@@ -93,7 +93,7 @@ export function runStep(before: RunState, _input: RunInput, dt: number): RunStat
   "worklet";
   if (before.status !== "playing" || !finite(dt, .000001, .1)) return before;
   const laneTime = Math.max(0, before.laneTime - dt), t = 1 - laneTime / LANE_SECONDS;
-  let s: RunState = { ...before, lives: stepLives(before.lives, dt), magnet: Math.max(0,before.magnet-dt), kite: Math.max(0,before.kite-dt), sandals: Math.max(0,before.sandals-dt), protection: before.kite > 0 && before.kite <= dt ? 1.2 : Math.max(0,before.protection-dt), time: before.time + dt, bufferTime: Math.max(0,before.bufferTime-dt), coyote: Math.max(0,before.coyote-dt), edgeTime: Math.max(0,before.edgeTime-dt), nearMiss: Math.max(0,before.nearMiss-dt), laneTime, poseLane: before.laneFrom + (before.lane - before.laneFrom) * (1 - (1 - t) ** 3), jump: Math.max(0, before.jump - dt), duck: Math.max(0, before.duck - dt), landing: before.jump > 0 && before.jump <= dt ? .13 : Math.max(0, before.landing - dt), cooldown: Math.max(0, before.cooldown - dt), feedback: Math.max(0, before.feedback - dt) };
+  let s: RunState = { ...before, lives: stepLives(before.lives, dt), magnet: Math.max(0,before.magnet-dt), kite: Math.max(0,before.kite-dt), sandals: Math.max(0,before.sandals-dt), protection: before.kite > 0 && before.kite <= dt ? 1.2 : Math.max(0,before.protection-dt), time: before.time + dt, bufferTime: Math.max(0,before.bufferTime-dt), coyote: Math.max(0,before.coyote-dt), edgeTime: Math.max(0,before.edgeTime-dt), nearMiss: Math.max(0,before.nearMiss-dt), laneTime, poseLane: before.laneFrom + (before.lane - before.laneFrom) * (1 - (1 - t) ** 3), jump: Math.max(0, before.jump - dt), duck: before.fastDrop ? before.duck : Math.max(0, before.duck - dt), landing: before.jump > 0 && before.jump <= dt ? .13 : Math.max(0, before.landing - dt), cooldown: Math.max(0, before.cooldown - dt), feedback: Math.max(0, before.feedback - dt) };
   const distance = runSpeed(s) * dt; s.travel += distance;
   s.rows = s.rows.map(row => ({ ...row, z: row.z + distance * approachRate(row.kind), bursts: row.bursts.map(t => Math.max(0, t - dt)) }));
   if (before.kite > 0 && !s.kite) s.elevation = 2.7;
@@ -101,7 +101,7 @@ export function runStep(before: RunState, _input: RunInput, dt: number): RunStat
   if (!s.jump && !s.kite) s.elevation = support <= s.elevation || support <= s.elevation + .15 ? Math.max(support, s.elevation - dt * (s.fastDrop ? 9 : 3.5)) : s.elevation;
   else if (s.jump > 0 && s.jump < s.jumpDuration / 2 && support > s.elevation && runnerHeight(before) >= support && runnerHeight(s) <= support) { s.elevation = support; s.jump = 0; s.landing = .13; }
   if (s.kite > 0) s.elevation = 0;
-  if (!s.jump && s.elevation <= support + .01) s.fastDrop = false;
+  if (!s.jump && s.elevation <= support + .01) { if (before.fastDrop) s.landing = .13; s.fastDrop = false; }
   if (before.jump > 0 && !s.jump && support > 0 && s.elevation >= support - .15) s.elevation = support;
   if (!s.jump && !s.kite && Math.abs(s.elevation-support) < .01) s.coyote = COYOTE_SECONDS;
   if (s.bufferTime <= 0) s.buffer = "none";

@@ -1,4 +1,4 @@
-import type { RunState } from './engine';
+import { runLearning, type RunState } from './engine';
 import { KITE_STRINGS } from '../scrolling/runnerAnchors';
 import React, { memo } from 'react';
 import { View } from 'react-native';
@@ -29,13 +29,30 @@ export function GhostMove({move}:{move:string}) {
 
 export const KiteRig = memo(function KiteRig(){return <Svg width={72} height={110} viewBox="0 0 72 110" accessible={false}><G stroke="#3E424F" strokeWidth={2.5} strokeLinejoin="round"><Path d="M36 3L68 36L36 72L4 36Z" fill="#79CFD1"/><Path d="M36 3V72L4 36Z" fill="#F3B178"/><Path d="M36 3V72M4 36H68" stroke="#FFF1CB"/><Path d={KITE_STRINGS} fill="none" stroke="#FFF0C9"/><Path d="M36 72Q24 80 39 88Q47 96 34 101" fill="none" stroke="#EF9B83"/></G></Svg>});
 
+/** Pure worklet selector for the active teaching move cue (-1 when hidden, 0..3 for CUE_MOVES). */
+export function teachingCueIndex(s: RunState): number {
+  'worklet';
+  if (runLearning(s)) return -1;
+  let next: RunState['rows'][number] | undefined;
+  for (let i = 0; i < s.rows.length; i++) {
+    const r = s.rows[i];
+    if (!r.passed && (!next || r.z > next.z)) next = r;
+  }
+  if (!next || next.z <= 0.35) return -1;
+  const move = next.action === 'idle' ? 4 : next.action === 'jump' ? 1 : 2;
+  if ((next.action === 'idle' && s.lane === next.shellLane) || (s.learned & move)) return -1;
+  return next.action === 'jump' ? 0 : next.action === 'duck' ? 1 : next.shellLane < s.lane ? 2 : 3;
+}
 /** Teaching never travels: opacity-only avoids a hidden-sprite transform flash on web.
- * All four moves are pre-mounted; the pose picks one on the UI thread. A passing row never
- * re-renders SVG text (that re-render was the remaining pickup hitch, L2). */
-function CueVariant({poses,index}:{poses:SharedValue<SpritePose[]>;index:number}) {
-  const style=useAnimatedStyle(()=>{const p=poses.value[57];return {opacity:p&&p.frame===index?p.opacity??0:0};});
+ * All four moves are pre-mounted; reads directly from UI-thread state (or legacy pose 57). */
+function CueVariant({poses,state,index}:{poses?:SharedValue<SpritePose[]>;state?:SharedValue<RunState>;index:number}) {
+  const style=useAnimatedStyle(()=>{
+    if (state) return { opacity: teachingCueIndex(state.value) === index ? 1 : 0 };
+    const p=poses?.value[57];
+    return {opacity:p&&p.frame===index?p.opacity??0:0};
+  });
   return <Animated.View pointerEvents="none" style={[{position:'absolute',left:0,top:0,width:110,height:60},style]}><GhostMove move={CUE_MOVES[index]}/></Animated.View>;
 }
-export const RunTeachingCue = memo(function RunTeachingCue({poses}:{poses:SharedValue<SpritePose[]>}) {
-  return <View pointerEvents="none" style={{width:110,height:60}}>{CUE_MOVES.map((_,i)=><CueVariant key={i} poses={poses} index={i}/>)}</View>;
+export const RunTeachingCue = memo(function RunTeachingCue({poses,state}:{poses?:SharedValue<SpritePose[]>;state?:SharedValue<RunState>}) {
+  return <View pointerEvents="none" style={{width:110,height:60}}>{CUE_MOVES.map((_,i)=><CueVariant key={i} poses={poses} state={state} index={i}/>)}</View>;
 });
