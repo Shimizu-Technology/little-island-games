@@ -12,6 +12,25 @@ import { effectLength, type Effect, type EffectKind } from "./Effects";
 import { pieceSound, type Poke } from "./SetPieces";
 import { useHomeFeedback } from "./homeSound";
 import type { CueKind, HomeMood } from "./delight";
+import type { CaptureToken } from "./useInteraction";
+
+function contactTokenKey(token: CaptureToken | undefined): string | undefined {
+  if (!token) return undefined;
+  if (token.landing !== undefined && token.epoch !== undefined) return `landing:${token.epoch}:${token.landing}`;
+  if (token.generation !== undefined && token.epoch !== undefined) return `token:${token.epoch}:${token.generation}`;
+  return undefined;
+}
+
+const MAX_TOKEN_CACHE = 32;
+function rememberToken(set: Set<string>, key: string) {
+  if (set.has(key)) set.delete(key);
+  set.add(key);
+  while (set.size > MAX_TOKEN_CACHE) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+    else break;
+  }
+}
 
 const tubs = new Set(["bathtub", "bubble-bath"]);
 /** Where to put an effect on a friend: the mouth or the top of the head, in room units. */
@@ -92,22 +111,87 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   }, []);
   const current = useCallback((id: string, token: number) => actions.current[id] === token, []);
 
-  const pickedUp = useCallback((subject?: SceneEntity) => {
+  const consumedPickups = useRef(new Set<string>());
+  const consumedContacts = useRef(new Set<string>());
+  const recentNudge = useRef<{ id: string; at: number }>({ id: "", at: -Infinity });
+
+  const pickedUp = useCallback((subject?: SceneEntity, token?: CaptureToken) => {
+    if (token) {
+      const key = `${token.epoch}:${token.generation}:${subject?.id ?? ""}`;
+      if (consumedPickups.current.has(key)) return;
+      rememberToken(consumedPickups.current, key);
+    }
     if (subject?.character) newAction(subject.id);
     feedback.haptic("pickup");
     feedback.play(subject?.character ? "lift" : "pick");
   }, [feedback, newAction]);
 
-  const landed = useCallback((proposal: DropProposal, subject: SceneEntity | undefined, before: Scene, after: Scene, landedId?: string) => {
-    // A catalog piece has no scene entity yet; its instance says what it is made of.
+  /** Presentation-synced quiet magnet-enter tick with built-in cooldown so hover never chatters. */
+  const magnetEntered = useCallback(() => {
+    feedback.hoverTick();
+  }, [feedback]);
+
+  /** Gentle tactile feedback when Play-mode fixed furniture wiggles on a short nudge. */
+  const nudged = useCallback((entity?: SceneEntity) => {
+    if (!entity?.item) return;
+    const now = Date.now();
+    if (recentNudge.current.id === entity.id && now - recentNudge.current.at < 260) return;
+    recentNudge.current = { id: entity.id, at: now };
+    feedback.play(materialOf(entity.item.item));
+  }, [feedback]);
+
+  /** Presentation-synced visual settle contact cue (fires on contact frame, before JS commit). */
+  const settleContact = useCallback((proposal: DropProposal, subject?: SceneEntity, token?: CaptureToken) => {
+    if (proposal.kind === "mouth" || proposal.kind === "staging" || proposal.kind === "transfer") return;
+    const key = contactTokenKey(token) ?? `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
+    if (consumedContacts.current.has(key)) return;
+    rememberToken(consumedContacts.current, key);
     const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
     if (proposal.discard) {
-      feedback.play('plop'); feedback.haptic('attach');
-      effect('sparkle', proposal.room, proposal.contact.x, proposal.contact.y - 28);
+      feedback.play("plop");
+      feedback.haptic("attach");
+      return;
     }
-    const sound = proposal.discard ? undefined : landingSound(made, proposal, before);
+    if (proposal.kind === "socket" && proposal.base === "lie") {
+      // Soft cloth bed-tuck rustle right on visual mattress contact, followed by a gentle cozy breath settle.
+      feedback.play("rustle");
+      feedback.haptic("attach");
+      later(220, () => { feedback.play("cloth"); });
+      return;
+    }
+    const sound = landingSound(made, proposal, sceneNow());
     if (sound) feedback.play(sound);
     if (attaches(proposal) || proposal.kind === "floor") feedback.haptic("attach");
+  }, [feedback, later, sceneNow]);
+
+  const landed = useCallback((proposal: DropProposal, subject: SceneEntity | undefined, before: Scene, after: Scene, landedId?: string, token?: CaptureToken) => {
+    // A catalog piece has no scene entity yet; its instance says what it is made of.
+    const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
+    const tokenKey = contactTokenKey(token);
+    const proposalKey = `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
+    let alreadyPlayed = false;
+    if (tokenKey && consumedContacts.current.has(tokenKey)) {
+      consumedContacts.current.delete(tokenKey);
+      alreadyPlayed = true;
+    } else if (!tokenKey && consumedContacts.current.has(proposalKey)) {
+      consumedContacts.current.delete(proposalKey);
+      alreadyPlayed = true;
+    }
+    if (proposal.discard) {
+      if (!alreadyPlayed) { feedback.play('plop'); feedback.haptic('attach'); }
+      effect('sparkle', proposal.room, proposal.contact.x, proposal.contact.y - 28);
+    }
+    if (!alreadyPlayed) {
+      if (proposal.kind === "socket" && proposal.base === "lie") {
+        feedback.play("rustle");
+        feedback.haptic("attach");
+        later(220, () => { feedback.play("cloth"); });
+      } else {
+        const sound = proposal.discard ? undefined : landingSound(made, proposal, before);
+        if (sound) feedback.play(sound);
+        if (attaches(proposal) || proposal.kind === "floor") feedback.haptic("attach");
+      }
+    }
     if (proposal.kind === "socket" && proposal.base === "bathe") {
       effect("bubbles", proposal.room, proposal.contact.x, proposal.contact.y - 10);
       effect("splash", proposal.room, proposal.contact.x, proposal.contact.y);
@@ -143,7 +227,7 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
       for (const g of near) { cueOn(g.id, "greet", g.dir); mood(g.id, "happy", GREET_MOOD_MS); }
       if (near.length) mood(friend.id, "happy", GREET_MOOD_MS);
     }
-  }, [cueOn, effect, feedback, mood]);
+  }, [cueOn, effect, feedback, later, mood]);
 
   /** HD-05: a bite or a sip, crumbs, then a happy wiggle; now and then a small burp. */
   const ate = useCallback((owner: SceneEntity, consume: "eat" | "drink") => {
@@ -316,5 +400,5 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     effect("sparkle", room, x, y);
   }, [effect, feedback]);
 
-  return { moods, effects, poke, pickedUp, landed, ate, tapped, refilled, restocked, palmShaken, touchedPiece, watchCooking, reduced };
+  return { moods, effects, poke, cancelAction: newAction, pickedUp, magnetEntered, settleContact, nudged, landed, ate, tapped, refilled, restocked, palmShaken, touchedPiece, watchCooking, reduced };
 }

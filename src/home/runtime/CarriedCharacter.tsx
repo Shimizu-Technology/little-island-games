@@ -4,9 +4,8 @@ import {G} from "react-native-svg";
 import type {CarryGrip} from "../../islander/rig/character";
 import type { Face, SceneEntity } from "../scene/types";
 import { EntityArt, type CharacterRender } from "./EntityArt";
-import { renderAnchors, carrySample } from "./rigGeometry";
-import { carryDisplay } from "./handFeel";
-import { faceSamples } from "./delight";
+import { renderAnchors } from "./rigGeometry";
+import { carryArticulation, carryDisplay, carryRigPivotY } from "./handFeel";
 import type { Interaction } from "./useInteraction";
 type GripBank={requested:SharedValue<boolean>;cursor:SharedValue<number>;active:SharedValue<boolean>;display:SharedValue<number>};
 const AnimatedGroup=Animated.createAnimatedComponent(G);
@@ -16,16 +15,15 @@ function GripLayer({holding,selected,children}:{holding:SharedValue<boolean>;sel
 }
 function CarryFrame({
   entity,
-  sample,
   face = 0,
   display,
   bank,
   order,
   reduced,
   renderCharacter,
+  frame,
 }: {
   entity: SceneEntity;
-  sample: number;
   /** HD-01: 0 the plain carry, 1 the glance, 2 the smile. */
   face?: 0 | 1 | 2;
   display: SharedValue<number>;
@@ -33,12 +31,9 @@ function CarryFrame({
   order:number;
   reduced: boolean;
   renderCharacter?: CharacterRender;
+  frame: { left: number; top: number; width: number; height: number };
 }) {
-  const options = carrySample(sample),
-    // Pip's hold hull reserves room for a separate vessel. Keep the cached
-    // body canvas on its loose hull; the held prop has its own drawing.
-    frame = renderAnchors(bank && entity.character?.slot === 1 ? {...entity,children:[]} : entity, true, options.tilt, options.limbLag).bounds;
-  const code = sample * 3 + face;
+  const code = face;
   const holding=useSharedValue(entity.children.length>0);
   // Only the next hidden canvas warms. A visible frame always gets its grip
   // immediately, including a pickup that interrupts the preparation.
@@ -51,13 +46,13 @@ function CarryFrame({
   const faceOverride: Face | undefined = face === 1 ? "surprised" : face === 2 ? "happy" : undefined;
   return (
     <Animated.View
+      testID={`carry-face-${face}`}
       style={[
         {
           position: "absolute",
           left: frame.left,
           top: frame.top,
           transformOrigin: [-frame.left, -frame.top, 0],
-          transform: [{ rotate: `${-options.tilt}deg` }],
         },
         style,
       ]}
@@ -68,15 +63,17 @@ function CarryFrame({
         carryGrip={carryGrip}
         reduced={reduced}
         renderCharacter={renderCharacter}
-        tilt={options.tilt}
-        limbLag={options.limbLag}
+        tilt={0}
+        limbLag={0}
         faceOverride={faceOverride}
       />
     </Animated.View>
   );
 }
-/** Authored rig frames switch entirely on the UI thread. Primary motion remains continuous.
- * HD-01: the glance and the smile are pre-mounted frames too, so a reaction never re-renders an SVG. */
+/**
+ * Continuous UI-thread carry articulation: three lightweight expression layers (plain, glance,
+ * smile) animated by the damped angular-momentum spring instead of a 15-frame binary flipbook.
+ */
 export function CarriedCharacter(props: {
   entity: SceneEntity;
   index: number;
@@ -85,17 +82,14 @@ export function CarriedCharacter(props: {
   renderCharacter?: CharacterRender;
 }) {
   const { slots, clock } = props.interaction, { index, reduced } = props;
-  const display = useDerivedValue(() => {
-    const d = carryDisplay(slots.value[index], clock.value, reduced);
-    return d.sample * 3 + d.face;
-  });
+  const display = useDerivedValue<number>(() => carryDisplay(slots.value[index], clock.value, reduced).face);
   const held=props.entity.children.length>0,warmGrip=!!props.entity.character,id=props.entity.id;
-  const requested=useSharedValue(held),cursor=useSharedValue(15),cycle=useSharedValue(0);
+  const frame = renderAnchors(warmGrip && props.entity.character?.slot === 1 ? { ...props.entity, children: [] } : props.entity, true, 0, 0).bounds;
+  const requested=useSharedValue(held),cursor=useSharedValue(3),cycle=useSharedValue(0);
   const cycleRef=React.useRef(0);
   const active=useDerivedValue(()=>slots.value[index].id===id);
-  const samples = reduced ? [0] : [-4, -3, -2, -1, 0, 1, 2, 3, 4];
-  const faces: [number, 1 | 2][] = reduced ? [[0, 1], [0, 2]] : [[0, 1], ...faceSamples.map((s) => [s, 2] as [number, 2])];
-  const count=samples.length+faces.length;
+  const faces: readonly (0 | 1 | 2)[] = [0, 1, 2];
+  const count=faces.length;
   const stopRef=React.useRef<(()=>void)|undefined>(undefined);
   const stopWarm=React.useCallback((key:number)=>{if(cycleRef.current===key)stopRef.current?.();},[]);
   const tick=React.useCallback(()=>{
@@ -113,14 +107,34 @@ export function CarriedCharacter(props: {
     warming.setActive(true);
   },[held,warmGrip,requested,cursor,warming,count,cycle]);
   const bank=React.useMemo<GripBank|undefined>(()=>warmGrip?{requested,cursor,active,display}:undefined,[warmGrip,requested,cursor,active,display]);
+  const articulatedStyle = useAnimatedStyle(() => {
+    const a = carryArticulation(slots.value[index], clock.value, reduced);
+    return {
+      opacity: 1,
+      transformOrigin: [0, carryRigPivotY(frame.top), 0],
+      transform: [
+        { rotate: `${a.counterTiltDeg}deg` },
+        { skewX: `${a.skewDeg}deg` },
+        { scaleX: a.scaleX },
+        { scaleY: a.scaleY },
+      ],
+    };
+  });
   return (
-    <>
-      {samples.map((sample) => (
-        <CarryFrame key={sample} sample={sample} bank={bank} order={reduced?0:Math.abs(sample)*2-(sample>0?1:0)} display={display} entity={props.entity} reduced={reduced} renderCharacter={props.renderCharacter} />
+    <Animated.View testID="carry-continuous-rig" pointerEvents="none" style={[{ position: "absolute", left: 0, top: 0 }, articulatedStyle]}>
+      {faces.map((face, i) => (
+        <CarryFrame
+          key={face}
+          face={face}
+          bank={bank}
+          order={i}
+          display={display}
+          entity={props.entity}
+          reduced={reduced}
+          renderCharacter={props.renderCharacter}
+          frame={frame}
+        />
       ))}
-      {faces.map(([sample, face],i) => (
-        <CarryFrame key={`${sample}:${face}`} sample={sample} face={face} bank={bank} order={samples.length+i} display={display} entity={props.entity} reduced={reduced} renderCharacter={props.renderCharacter} />
-      ))}
-    </>
+    </Animated.View>
   );
 }

@@ -22,7 +22,7 @@ export type RestingFlags = {
   dragTargets: string[];
   /** Targets of any live proposal: the friend's anticipating face. */
   targets: string[];
-  /** Socket furniture whose front piece the overlay is drawing. */
+  /** Socket furniture whose front piece the overlay is drawing during settle. */
   fronts: string[];
   /** HD-06: friends at rest who notice food or a friend carried near them, and which way to lean. */
   notice: Notice[];

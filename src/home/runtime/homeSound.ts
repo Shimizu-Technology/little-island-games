@@ -19,8 +19,9 @@ export const soundLength: Record<HomeSound, number> = {
 };
 export const MAX_VOICES = 4;
 export const HAPTIC_GAP_MS = 100;
+export const HOVER_TICK_COOLDOWN_MS = 180;
 export type HapticKind = "pickup" | "attach";
-type Voice = { play(): void; seekTo(seconds: number): unknown; pause(): void; remove(): void };
+type Voice = { play(): void; seekTo(seconds: number): unknown; pause(): void; remove(): void; volume?: number };
 export type FeedbackDeps = {
   create: (sound: HomeSound) => Voice | undefined;
   haptic: (kind: HapticKind) => void;
@@ -29,6 +30,8 @@ export type FeedbackDeps = {
 export type HomeFeedback = {
   /** True when the sound was started. */
   play: (sound: HomeSound) => boolean;
+  /** Quiet magnet-enter tick with built-in cooldown so hovering never chatters. */
+  hoverTick: () => boolean;
   /** True when the device was asked to tap. */
   haptic: (kind: HapticKind) => boolean;
   /** Stops one cue early (sizzling food taken off the heat). */
@@ -43,24 +46,34 @@ export function createFeedback(deps: FeedbackDeps): HomeFeedback {
   for (const sound of homeSounds) {
     try { const voice = deps.create(sound); if (voice) voices[sound] = voice; } catch { /* A missing cue stays silent. */ }
   }
-  let live = false, lastHaptic = -Infinity;
+  let live = false, lastHaptic = -Infinity, lastHoverTick = -Infinity;
   const busy: { sound: HomeSound; until: number }[] = [];
   const silence = () => { for (const voice of Object.values(voices)) { try { voice?.pause(); } catch { /* Released. */ } } busy.length = 0; };
+  const playAt = (sound: HomeSound, volume?: number) => {
+    const voice = voices[sound];
+    if (!live || !voice) return false;
+    const now = deps.now();
+    for (let i = busy.length - 1; i >= 0; i--) if (busy[i].until <= now || busy[i].sound === sound) busy.splice(i, 1);
+    if (busy.length >= MAX_VOICES) return false;
+    try {
+      if (typeof voice.volume === "number") voice.volume = volume ?? 0.8;
+      void voice.seekTo(0);
+      voice.play();
+    } catch {
+      return false;
+    }
+    busy.push({ sound, until: now + soundLength[sound] });
+    return true;
+  };
   return {
     play(sound) {
-      const voice = voices[sound];
-      if (!live || !voice) return false;
+      return playAt(sound, 0.8);
+    },
+    hoverTick() {
       const now = deps.now();
-      for (let i = busy.length - 1; i >= 0; i--) if (busy[i].until <= now || busy[i].sound === sound) busy.splice(i, 1);
-      if (busy.length >= MAX_VOICES) return false;
-      try {
-        void voice.seekTo(0);
-        voice.play();
-      } catch {
-        return false;
-      }
-      busy.push({ sound, until: now + soundLength[sound] });
-      return true;
+      if (!live || now - lastHoverTick < HOVER_TICK_COOLDOWN_MS) return false;
+      lastHoverTick = now;
+      return playAt("pick", 0.28);
     },
     haptic(kind) {
       const now = deps.now();

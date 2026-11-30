@@ -143,6 +143,75 @@ export function faceSample(sample: number): number {
   return Math.max(-4, Math.min(4, Math.round(sample / 2) * 2));
 }
 
+export type CarrySpringState = {
+  swayAngle: number;
+  swayVelocity: number;
+  limbAngle: number;
+  limbVelocity: number;
+  stretchY: number;
+  stretchVelocity: number;
+  kickPhase: number;
+};
+
+export function emptyCarrySpring(): CarrySpringState {
+  "worklet";
+  return { swayAngle: 0, swayVelocity: 0, limbAngle: 0, limbVelocity: 0, stretchY: 0, stretchVelocity: 0, kickPhase: 0 };
+}
+
+/**
+ * Continuous damped angular-momentum spring driven by both horizontal and vertical drag velocity.
+ * Leftover angular momentum flows smoothly into stationary hover and gentle autonomous leg kicks,
+ * with zero binary step or 160 ms hard reset. Respects Reduce Motion cleanly.
+ */
+export function stepCarrySpring(
+  state: CarrySpringState,
+  vx: number,
+  vy: number,
+  stillMs: number,
+  dtMs: number,
+  reduced: boolean
+): CarrySpringState {
+  "worklet";
+  if (reduced) {
+    return { swayAngle: 0, swayVelocity: 0, limbAngle: 0, limbVelocity: 0, stretchY: 0, stretchVelocity: 0, kickPhase: 0 };
+  }
+  const dt = Math.max(0.001, Math.min(0.032, dtMs / 1000));
+  const clampedVx = Math.max(-1800, Math.min(1800, vx));
+  const clampedVy = Math.max(-1800, Math.min(1800, vy));
+  const verticalFactor = 1 + Math.max(-0.25, Math.min(0.35, -clampedVy / 1400));
+  const targetSway = Math.max(-8.5, Math.min(8.5, (clampedVx / 460) * 7.5 * verticalFactor));
+  const targetLimb = Math.max(-10, Math.min(10, (-clampedVx / 420) * 9.5 + (clampedVy / 900) * 2.2));
+  const targetStretch = Math.max(-0.045, Math.min(0.045, (-clampedVy / 1200) * 0.04));
+
+  const kickPhase = state.kickPhase + dt * ((Math.PI * 2) / (DANGLE_PERIOD_MS / 1000));
+  const stillT = Math.max(0, stillMs - DANGLE_AFTER_MS);
+  const idleRamp = Math.min(1, stillT / 320);
+  const idleSwayTarget = idleRamp > 0 ? DANGLE_DEGREES * 0.7 * idleRamp * Math.sin(kickPhase) : 0;
+  const kickCycle = stillT % KICK_EVERY_MS;
+  const kickWindow = stillT > KICK_EVERY_MS * 0.5 && kickCycle < KICK_MS;
+  const kickDir = Math.floor(stillT / KICK_EVERY_MS) % 2 ? -1 : 1;
+  const kickDrive = kickWindow ? Math.sin((kickCycle / KICK_MS) * Math.PI) * 5.2 * kickDir : 0;
+  const idleLimbTarget = idleRamp > 0 ? -3.4 * idleRamp * Math.cos(kickPhase) + kickDrive : 0;
+
+  const swayK = 145, swayC = 13.5;
+  const swayAcc = swayK * (targetSway + idleSwayTarget - state.swayAngle) - swayC * state.swayVelocity;
+  const swayVelocity = Math.max(-180, Math.min(180, state.swayVelocity + swayAcc * dt));
+  const swayAngle = Math.max(-10, Math.min(10, state.swayAngle + swayVelocity * dt));
+
+  const limbK = 98, limbC = 9.8;
+  const limbCoupling = (state.swayAngle - swayAngle) * 2.2;
+  const limbAcc = limbK * (targetLimb + idleLimbTarget - state.limbAngle) - limbC * state.limbVelocity + limbCoupling * 18;
+  const limbVelocity = Math.max(-220, Math.min(220, state.limbVelocity + limbAcc * dt));
+  const limbAngle = Math.max(-10, Math.min(10, state.limbAngle + limbVelocity * dt));
+
+  const stretchK = 190, stretchC = 20;
+  const stretchAcc = stretchK * (targetStretch - state.stretchY) - stretchC * state.stretchVelocity;
+  const stretchVelocity = Math.max(-1.5, Math.min(1.5, state.stretchVelocity + stretchAcc * dt));
+  const stretchY = Math.max(-0.045, Math.min(0.045, state.stretchY + stretchVelocity * dt));
+
+  return { swayAngle, swayVelocity, limbAngle, limbVelocity, stretchY, stretchVelocity, kickPhase };
+}
+
 // Resting reactions (HD-05, HD-06, HD-09, HC-01), drawn through the resting wobble channel.
 export type CueKind = "tap" | "happy" | "burp" | "stir" | "greet" | "hop";
 /** Reduce Motion: a reaction is a stationary dim for this long instead of motion. */

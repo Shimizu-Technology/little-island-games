@@ -4,7 +4,8 @@ import type { Bounds, HitShape, RoomPoint, Scene } from "../scene/types";
 import { itemFrontShapes, unionBounds } from "../art/silhouettes";
 export { shapeDistance, onShapes } from "../scene/hitShapes";
 /** `pan`: food seated in a stove's pan names that stove (HD-07). */
-export type PickProxy = { id: string; shape: HitShape; depth: number; paintOrder: number; span: number; actor?: boolean; fallback?: boolean; occupantOf?: string; pan?: string };
+export type PickProxy = { id: string; shape: HitShape; depth: number; paintOrder: number; span: number; actor?: boolean; fallback?: boolean; occupantOf?: string; heldBy?: string; pan?: string };
+export const ACTOR_GRAB_REACH_PT = 22;
 function translated(shape: HitShape, x: number, y: number): HitShape {
   switch (shape.kind) {
     case "box":
@@ -32,9 +33,25 @@ export function prepareHits(scene: Scene): Record<string, PickProxy[]> {
           const outline: Bounds = unionBounds(shapes) ?? { left: 0, top: 0, width: 0, height: 0 };
           const depth = paintDepth(e, scene) + (front ? 2 : 0) - (e.item?.layer === "ground" ? 100000 : 0);
           const span = Math.min(outline.width, outline.height);
-          const result: PickProxy[] = shapes.map(shape => ({ id: e.id, shape, depth, paintOrder, span, actor: !!e.character, ...(e.pan ? { pan: e.pan } : {}) }));
+          const result: PickProxy[] = shapes.map(shape => ({
+            id: e.id,
+            shape,
+            depth,
+            paintOrder,
+            span,
+            actor: !!e.character,
+            ...(e.attachment.kind === "hand" ? { heldBy: e.attachment.character } : {}),
+            ...(e.pan ? { pan: e.pan } : {}),
+          }));
           if (e.character && !front) {
-            result.push({ id: e.id, shape: { kind: "box", ...outline }, depth, paintOrder, span, actor: true, fallback: true });
+            // Generous head/hair halo upward without bloating downward past feet onto furniture frames.
+            const halo: Bounds = {
+              left: outline.left - 4,
+              top: outline.top - 10,
+              width: outline.width + 8,
+              height: outline.height + 10,
+            };
+            result.push({ id: e.id, shape: { kind: "box", ...halo }, depth, paintOrder, span, actor: true, fallback: true });
             if (e.attachment.kind === "socket") {
               const target = index.sockets.find(t => t.occupied === e.id);
               // Only the occupied cushion/blanket/water region proxies its occupant.
@@ -63,6 +80,8 @@ export function pickEntity(proxies: readonly PickProxy[], point: RoomPoint, scal
   "worklet";
   let exact: PickProxy | undefined;
   let near: PickProxy | undefined, nearDistance = Infinity;
+  let nearActor: PickProxy | undefined, nearActorDistance = Infinity;
+  const safeScale = Math.max(0.1, scale);
   for (const p of proxies) {
     const distance = shapeDistance(p.shape, point.x, point.y);
     if (distance === 0 && !p.fallback) {
@@ -70,8 +89,16 @@ export function pickEntity(proxies: readonly PickProxy[], point: RoomPoint, scal
       continue;
     }
     if (movable && movable[p.id] === false) continue;
-    const reach = p.actor ? 14 / Math.max(0.1, scale) : Math.min(8 / scale, Math.max(0, 22 / scale - p.span / 2));
+    const reach = p.actor
+      ? Math.min(ACTOR_GRAB_REACH_PT / safeScale, Math.max(18, p.span * 0.42))
+      : Math.min(8 / safeScale, Math.max(0, 22 / safeScale - p.span / 2));
     if (distance > reach) continue;
+    if (p.actor) {
+      if (!nearActor || distance < nearActorDistance || (distance === nearActorDistance && p.paintOrder > nearActor.paintOrder)) {
+        nearActor = p;
+        nearActorDistance = distance;
+      }
+    }
     if (!near || distance < nearDistance || (distance === nearDistance && p.paintOrder > near.paintOrder)) {
       near = p;
       nearDistance = distance;
@@ -85,13 +112,18 @@ export function pickEntity(proxies: readonly PickProxy[], point: RoomPoint, scal
       if (p.id !== exact.id && (!under || p.paintOrder > under.paintOrder) && shapeDistance(p.shape, point.x, point.y) === 0) under = p;
     if (under && under.pan === exact.id && (!movable || movable[under.id] !== false)) return under.id;
   }
-  // An exact foreground movable prop always keeps the touch. Covered-body proxies
-  // may pierce only their own furniture front, never another prop or fixture.
+  // An exact foreground movable prop keeps a direct touch on its own painted shape.
   if (exact && (!movable || movable[exact.id] !== false)) return exact.id;
   if (exact) {
     const occupant = proxies.find(p => p.occupantOf === exact.id && shapeDistance(p.shape, point.x, point.y) === 0 && (!movable || movable[p.id] !== false));
     if (occupant) return occupant.id;
+    // Slightly missing a free friend near fixed furniture still grabs the friend instead of panning,
+    // while intentional touches well onto a furniture frame keep the furniture.
+    if (nearActor && nearActorDistance <= 14 / safeScale && !proxies.some(p => p.id === nearActor!.id && p.occupantOf === exact!.id)) return nearActor.id;
   }
-  if (near && (!exact || near.paintOrder >= exact.paintOrder)) return near.id;
+  // Near Stassie's body (not an exact hit on a held item), prioritize Stassie over a held item's reach halo.
+  if (nearActor && near && near.heldBy === nearActor.id) return nearActor.id;
+  const nearReachOk = !exact || !near?.actor || nearDistance <= 14 / safeScale;
+  if (near && nearReachOk && (!exact || (near.paintOrder >= exact.paintOrder && !proxies.some(p => p.id === near!.id && p.occupantOf === exact!.id)))) return near.id;
   return exact?.id;
 }

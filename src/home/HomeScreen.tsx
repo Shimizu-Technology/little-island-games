@@ -462,7 +462,7 @@ export function HomeScreen({
     cook: (id, roomId) => live.current.store.dispatch({ type: "cook", id, roomId }),
     isHeld: (id) => (runtime.current?.slots.get() ?? []).some((s) => !!s?.id && s.phase !== "settling" && (s.id === id || s.restId === id)),
   });
-  const { watchCooking, pickedUp: delightPickup, landed: delightLanded, ate: delightAte } = delight;
+  const { watchCooking, cancelAction: delightCancelAction, pickedUp: delightPickup, landed: delightLanded, ate: delightAte } = delight;
   React.useEffect(() => watchCooking(scene), [scene, watchCooking]);
   const recordLayoutRef = useRef<(() => void) | undefined>(undefined);
   const ghost = useSharedValue<CatalogGhost>({ active: false, x: 0, y: 0 });
@@ -716,7 +716,14 @@ export function HomeScreen({
             const owner = live.current.scene.rooms[result.proposal.room].targets.find(t => t.id === result.proposal.target)?.owner;
             restoreFocus(result.proposal.kind === "mouth" ? owner : result.identities[result.proposal.id]);
           }
-          delightLanded(result.proposal, before.entities[proposal.id], before, destination, result.identities[result.proposal.id]);
+          delightLanded(
+            result.proposal,
+            before.entities[proposal.id],
+            before,
+            destination,
+            result.identities[result.proposal.id],
+            token
+          );
           // Rule 49: food dropped into a hot pan starts sizzling with the commit, not a render later.
           watchCooking(destination);
         } else runtime.current!.finish(index, false, undefined, undefined, undefined, token);
@@ -753,12 +760,16 @@ export function HomeScreen({
         }
       }
       if (captured?.attachment.kind !== "container") setStorageId(undefined);
-      delightPickup(pickup.scene.entities[pickup.id]);
+      if (pickup.pending) {
+        if (captured?.character) delightCancelAction(captured.id);
+      } else {
+        delightPickup(captured, { generation: pickup.generation, epoch: pickup.epoch });
+      }
       watchCooking(live.current.scene);
       setPickups((current) => current.map((p, i) => (i === pickup.slot ? pickup : p)));
       setSelected(undefined);
     },
-    [delightPickup, watchCooking]
+    [delightCancelAction, delightPickup, watchCooking]
   );
   const onClear = useCallback(
     (index: number, id?: string, reason?: "capacity" | "storage-capacity") => {
@@ -781,6 +792,16 @@ export function HomeScreen({
     (index: number, destination: Scene) =>
       setPickups((current) => current.map((p, i) => (i === index && p ? { ...p, destination } : p))),
     []
+  );
+  const { pickedUp: feelPickup, magnetEntered: feelMagnet, settleContact: feelContact, nudged: feelNudge } = delight;
+  const onFeelEvent = useCallback(
+    (event: import("./runtime/useInteraction").FeelEvent) => {
+      if (event.type === "pickup") feelPickup(event.entity, event.token);
+      else if (event.type === "magnet-enter") feelMagnet();
+      else if (event.type === "settle-contact") feelContact(event.proposal, event.subject, event.token);
+      else if (event.type === "nudge") feelNudge(event.entity);
+    },
+    [feelPickup, feelMagnet, feelContact, feelNudge]
   );
   const dispatch = (action: HomeAction) => store.dispatch({ ...action, roomId: room });
   const takeFromStorage = useCallback((id: string, ownerId?: string) => {
@@ -1332,6 +1353,7 @@ export function HomeScreen({
     onTap,
     onClear,
     onDestination,
+    onFeelEvent,
     onFrameReport: lab ? setFrameReport : undefined,
     onReleaseProbe: lab ? onReleaseProbe : undefined,
     onTrace: lab && labKit ? onTrace : undefined,

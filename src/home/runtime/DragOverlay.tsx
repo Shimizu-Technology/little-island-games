@@ -4,9 +4,11 @@ import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedVal
 import { paintedBounds } from "../art/silhouettes";
 import { locationIds as roomIds } from "../catalogMore";
 import { roomOrigin, type Building } from "../camera";
-import { anchorsFor } from "../scene/species";
-import { renderAnchors, carryBinding, carrySample } from "./rigGeometry";
+import { renderAnchors, carryBinding, limbBottom } from "./rigGeometry";
 import { settleProgress } from "./settle";
+import { poseToken, poseVariants } from "./poseBank";
+import { poseLaidOut } from "./poseAck";
+import { authoredTargetAngle, settleLeanAngle, socketFootprint, type SupportPlane } from "./poseHandoff";
 import type { CharacterBase, Scene, SceneEntity } from "../scene/types";
 import { groupIds, restingVisible } from "./group";
 import { LandingPreview } from "./LandingPreview";
@@ -15,7 +17,7 @@ import { SettleArt } from "./SettleArt";
 import { EntityArt, artFrame, type CharacterRender } from "./EntityArt";
 import { emptyDragSlot, zoneAt, type Interaction, type Pickup } from "./useInteraction";
 import { capabilityOf } from "../world";
-import { carryDisplay, pickupTransform, footprintShadow, landingSquash } from "./handFeel";
+import { carriedPropPose, carryRigPivotY, pickupTransform, footprintShadow, landingSquash } from "./handFeel";
 import { FRIEND_GIVE, materialGive, materialOf } from "./delight";
 
 /** Bounded spring flourish; ends before the overlay hands back to resting art. */
@@ -47,6 +49,41 @@ function samePreparedFood(previous: Pickup, next: Pickup): boolean {
   return isLooseFood(before) && isLooseFood(after) && JSON.stringify(before) === JSON.stringify(after);
 }
 
+/** Shared socket-keyed support-plane map for both human and pet sockets. */
+export function buildSupportPlanes(
+  scene: { entities: Scene["entities"]; rooms?: Scene["rooms"] },
+  building: Building
+): Record<string, SupportPlane> {
+  const planes: Record<string, SupportPlane> = {};
+  for (const entity of Object.values(scene.entities)) {
+    if (!entity.item || !capabilityOf(entity.item.item).sockets?.length) continue;
+    const frame = artFrame(entity);
+    const hull = paintedBounds(entity) ?? {
+      left: entity.contact.x + frame.left,
+      top: entity.contact.y + frame.top,
+      width: frame.width,
+      height: frame.height,
+    };
+    const roomOffset = roomOrigin(roomIds.indexOf(entity.room), building);
+    const base = hull.top + roomOffset.y + hull.height;
+    const roomSockets = scene.rooms?.[entity.room]?.sockets.filter((t) => t.owner === entity.id) ?? [];
+    let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+    for (const target of roomSockets) {
+      if (target.attachment.kind !== "socket") continue;
+      const fp = socketFootprint(target, roomOffset);
+      planes[`${entity.id}:${target.attachment.socket}`] = { ...fp, base };
+      minL = Math.min(minL, fp.left);
+      minT = Math.min(minT, fp.top);
+      maxR = Math.max(maxR, fp.left + fp.width);
+      maxB = Math.max(maxB, fp.top + fp.height);
+    }
+    planes[entity.id] = Number.isFinite(minL)
+      ? { left: minL, top: minT, width: maxR - minL, height: maxB - minT, base }
+      : { ...hull, left: hull.left + roomOffset.x, top: hull.top + roomOffset.y, base };
+  }
+  return planes;
+}
+
 const OverlayGroup = memo(function OverlayGroup({
   pickup,
   interaction,
@@ -54,6 +91,7 @@ const OverlayGroup = memo(function OverlayGroup({
   reduced,
   renderCharacter,
   socketBases,
+  supportPlanes,
   hidden = false,
 }: {
   pickup: Pickup;
@@ -62,6 +100,7 @@ const OverlayGroup = memo(function OverlayGroup({
   reduced: boolean;
   renderCharacter?: CharacterRender;
   socketBases?: SocketBases;
+  supportPlanes?: Record<string, { left: number; top: number; width: number; height: number; base: number }>;
   hidden?:boolean;
 }) {
   const { scene, id } = pickup;
@@ -98,14 +137,10 @@ const OverlayGroup = memo(function OverlayGroup({
   const visualInteraction = { ...interaction, slots: channel, clock: channelClock } as Interaction;
   const { slots, camera, clock } = visualInteraction;
   const origin = roomOrigin(roomIds.indexOf(root.room), building);
-  const supportPlanes = useMemo(() => !root.character ? {} : Object.fromEntries(Object.values(scene.entities).flatMap((entity) => {
-    if (!entity.item || !capabilityOf(entity.item.item).sockets?.length) return [];
-    const frame = artFrame(entity), hull = paintedBounds(entity) ?? {
-      left: entity.contact.x + frame.left, top: entity.contact.y + frame.top, width: frame.width, height: frame.height };
-    const origin = roomOrigin(roomIds.indexOf(entity.room), building);
-    return [[entity.id, { ...hull, left: hull.left + origin.x, top: hull.top + origin.y,
-      base: hull.top + origin.y + hull.height }]];
-  })), [scene, building, root.character]);
+  const fallbackPlanes = useMemo(() => {
+    if (!root.character || supportPlanes) return supportPlanes ?? {};
+    return buildSupportPlanes(scene, building);
+  }, [scene, building, root.character, supportPlanes]);
   const ids = groupIds(scene, id);
   const destination =
     (pickup.destination &&
@@ -178,7 +213,7 @@ const OverlayGroup = memo(function OverlayGroup({
         ? Math.max(0, 1 - (clock.value - slot.settleAt) / 140)
         : Math.max(0, Math.min(1, (clock.value - slot.liftedAt) / 90));
     const settling = slot.phase === "settling" && slot.settleAt > 0 || slot.phase === "pending" && slot.pausedElapsed > 0;
-    const fade = settling ? 1 - settleProgress(slot.phase === "pending" ? slot.pausedElapsed : clock.value - slot.settleAt, reduced, slot.duration) : 1;
+    const fade = settling ? 1 - settleProgress(slot.phase === "pending" ? slot.pausedElapsed : clock.value - slot.settleAt, reduced, slot.duration, slot.releaseProgressVel ?? 0) : 1;
     const aim={x:slot.x-dest.x+(root.visual?.x ?? root.bounds.left+root.bounds.width/2),y:slot.y-dest.y+(root.visual?.y ?? root.bounds.top+root.bounds.height/2)};
     const obscured=!root.character && p?.kind==='floor' && floorCueHidden(floorMask,root,p.room,p.contact,aim,camera.value.a,footprint);
     return {
@@ -239,6 +274,8 @@ const OverlayGroup = memo(function OverlayGroup({
                 destination={destination}
                 pickup={pickup}
                 interaction={visualInteraction}
+                supportPlanes={fallbackPlanes}
+                bases={bases}
                 reduced={reduced}
               />
             );
@@ -247,7 +284,7 @@ const OverlayGroup = memo(function OverlayGroup({
               <SettleArt
                 key={entity.id}
                 source={root}
-                supportPlanes={supportPlanes}
+                supportPlanes={fallbackPlanes}
                 destination={destination}
                 grip={pickup.grip}
                 interaction={visualInteraction}
@@ -292,6 +329,7 @@ const OverlayGroup = memo(function OverlayGroup({
   );
 }, (previous, next) => (previous.pickup === next.pickup || samePreparedFood(previous.pickup, next.pickup)) &&
   previous.hidden === next.hidden && previous.building === next.building && previous.socketBases === next.socketBases &&
+  previous.supportPlanes === next.supportPlanes &&
   previous.reduced === next.reduced && previous.renderCharacter === next.renderCharacter &&
   previous.interaction.slots === next.interaction.slots && previous.interaction.camera === next.interaction.camera);
 
@@ -301,6 +339,8 @@ function CarriedProp({
   destination,
   pickup,
   interaction,
+  supportPlanes,
+  bases,
   reduced,
 }: {
   entity: SceneEntity;
@@ -308,37 +348,79 @@ function CarriedProp({
   destination: SceneEntity;
   pickup: Pickup;
   interaction: Interaction;
+  supportPlanes?: Record<string, SupportPlane>;
+  bases?: readonly CharacterBase[];
   reduced: boolean;
 }) {
-  const { slots, clock } = interaction,
+  const { slots, clock, poseLayouts } = interaction,
     index = pickup.slot;
   const frame = artFrame(entity),
     grip = pickup.grip ?? { x: 0, y: 0 },
-    start = carryBinding(root, grip),
-    end = carryBinding(destination, grip, start.marker);
-  const hands = Array.from({ length: 9 }, (_, i) => {
-    const opts = carrySample(i - 4),
-      hand = renderAnchors(root, true, opts.tilt, opts.limbLag).hand;
-    const radians = (-opts.tilt * Math.PI) / 180;
-    return {
-      x: hand.x * Math.cos(radians) - hand.y * Math.sin(radians),
-      y: hand.x * Math.sin(radians) + hand.y * Math.cos(radians),
-    };
-  });
-  const final = anchorsFor(destination.character!.slot, destination.base, destination.facing, destination.action).hand;
+    start = carryBinding(root, grip);
+  const carryAnchors = renderAnchors(root, true, 0, 0);
+  const carryFrame = renderAnchors(
+    root.character?.slot === 1 ? { ...root, children: [] } : root,
+    true,
+    0,
+    0
+  ).bounds;
+  const pivotY = carryRigPivotY(carryFrame.top);
+  const variants = poseVariants({ ...root, action: destination.action });
+  const mountedTokens = variants
+    .filter((v) => !bases || bases.includes(v.base))
+    .map((v) => poseToken(v.base, v.facing, v.action));
+  const poses = Object.fromEntries(
+    variants.map((v) => {
+      const a = renderAnchors(v);
+      return [
+        poseToken(v.base, v.facing, v.action),
+        {
+          head: a.head,
+          hand: a.hand,
+          bottom: limbBottom(v),
+          angle: authoredTargetAngle(v.character!.slot, v.base, v.facing),
+          lean: settleLeanAngle(v.base, v.facing),
+        },
+      ];
+    })
+  );
+  const actor = root.id;
   const style = useAnimatedStyle(() => {
-    const s = slots.value[index],
-      elapsed = s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt;
-    const settling = (s.phase === "settling" && s.settleAt) || (s.phase === "pending" && s.settleAt);
-    const p = settling ? settleProgress(elapsed, reduced, s.duration) : 0,
-      blend = p;
-    const hand = hands[carryDisplay(s, clock.value, reduced).sample + 4];
-    const x = hand.x + start.x + (end.x - start.x) * p,
-      y = hand.y + start.y + (end.y - start.y) * p;
-    return { transform: [{ translateX: x + (final.x - x) * blend }, { translateY: y + (final.y - y) * blend }] };
+    const s = slots.value[index];
+    const base = s.proposal?.base ?? root.base;
+    const facing = s.proposal?.facing ?? root.facing;
+    const requested = poseToken(base, facing, destination.action);
+    const pose = poses[requested] ?? poses[poseToken("stand", "front", destination.action)];
+    const landed = mountedTokens.includes(requested) && poseLaidOut(poseLayouts?.value, actor, requested);
+    const attachment = s.proposal?.attachment;
+    const support =
+      attachment?.kind === "socket"
+        ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
+        : undefined;
+    const sample = carriedPropPose(
+      s,
+      clock.value,
+      reduced,
+      carryAnchors.hand,
+      carryAnchors.head,
+      pivotY,
+      start,
+      pose,
+      landed,
+      support
+    );
+    return {
+      transformOrigin: [-frame.left, -frame.top, 0],
+      transform: [
+        { translateX: sample.x },
+        { translateY: sample.y },
+        { rotate: `${sample.rotateDeg}deg` },
+      ],
+    };
   });
   return (
     <Animated.View
+      testID={`carried-prop-${entity.id}`}
       style={[
         { position: "absolute", left: frame.left, top: frame.top, width: frame.width, height: frame.height },
         style,
@@ -381,6 +463,14 @@ export function DragOverlay(props: {
   // A stable identity unless a room's furniture offer changes.
   const basesKey = JSON.stringify(socketBasesOf(props.scene));
   const socketBases = useMemo(() => JSON.parse(basesKey) as SocketBases, [basesKey]);
+  const supportPlanesKey = useMemo(
+    () => JSON.stringify(buildSupportPlanes(props.scene, props.building)),
+    [props.scene, props.building]
+  );
+  const supportPlanes = useMemo(
+    () => JSON.parse(supportPlanesKey) as Record<string, { left: number; top: number; width: number; height: number; base: number }>,
+    [supportPlanesKey]
+  );
   const items: Pickup[] = warm.map(p => props.pickups.find(active => active?.id === p.id) ?? p);
   for (const pickup of props.pickups) if (pickup && !pickup.scene.entities[pickup.id]?.character &&
     !items.some(p => p.id === pickup.id)) items.push(pickup);
@@ -398,7 +488,7 @@ export function DragOverlay(props: {
         (e.room === (props.activeRoom ?? "home") || props.pickups.some((p) => p?.id === e.id))).map((entity) => {
         const pickup = props.pickups.find((p) => p?.id === entity.id) ??
           { id: entity.id, slot: 0, scene: props.scene, generation: 0, epoch: 0 };
-        return <OverlayGroup key={entity.id} pickup={pickup} interaction={props.interaction} building={props.building} reduced={props.reduced} renderCharacter={props.renderCharacter} socketBases={socketBases} />;
+        return <OverlayGroup key={entity.id} pickup={pickup} interaction={props.interaction} building={props.building} reduced={props.reduced} renderCharacter={props.renderCharacter} socketBases={socketBases} supportPlanes={supportPlanes} />;
       })}
       {items.map(pickup => <OverlayGroup key={pickup.id} hidden={props.hiddenByMeal?.includes(pickup.id)} pickup={pickup} interaction={props.interaction} building={props.building} reduced={props.reduced} renderCharacter={props.renderCharacter} />)}
       <SupportFronts scene={props.scene} interaction={props.interaction} building={props.building} reduced={props.reduced} />
@@ -421,10 +511,14 @@ function SupportFront({ entity, interaction, building, reduced }: {
 }) {
   const frame = artFrame(entity), origin = roomOrigin(roomIds.indexOf(entity.room), building);
   const { restingFlags } = interaction;
-  const style = useAnimatedStyle(() => ({ opacity: restingFlags.value.fronts.includes(entity.id) ? 1 : 0 }));
-  return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+  const style = useAnimatedStyle(() => {
+    const flags = restingFlags.value;
+    const settling = flags?.fronts?.includes(entity.id) ?? false;
+    return { opacity: settling ? 1 : 0 };
+  });
+  return <Animated.View testID={`support-front-${entity.id}`} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[{ position: "absolute", left: origin.x + entity.contact.x + frame.left,
       top: origin.y + entity.contact.y + frame.top }, style]}>
-    <EntityArt entity={entity} front reduced={reduced} />
+    <EntityArt entity={entity} front incomingOccupied reduced={reduced} />
   </Animated.View>;
 }

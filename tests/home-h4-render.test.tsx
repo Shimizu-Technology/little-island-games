@@ -44,11 +44,11 @@ describe('HD-01 the carried friend has glance and smile frames, and exactly one 
     const interaction = { slots: { value: [slot, emptyDragSlot()] }, clock: { value: 1000 } } as unknown as Interaction;
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => { tree = TestRenderer.create(<CarriedCharacter entity={friend} index={0} interaction={interaction} reduced={reduced} />); });
-    const frames = tree.root.findAll((n) => String(n.type) === 'AnimatedView');
+    const frames = tree.root.findAll((n) => String(n.type) === 'AnimatedView' && String(n.props.testID).startsWith('carry-face-'));
     const faces = tree.root.findAll((n) => String(n.type) === 'EntityArt').map((n) => n.props.face);
     expect(faces.filter((f) => f === 'surprised')).toHaveLength(1);
-    expect(faces.filter((f) => f === 'happy')).toHaveLength(reduced ? 1 : 5);
-    expect(frames).toHaveLength(reduced ? 3 : 15);
+    expect(faces.filter((f) => f === 'happy')).toHaveLength(1);
+    expect(frames).toHaveLength(3);
     const shown = () => frames.filter((f) => f.props.style[1].evaluate().opacity === 1);
     for (const [t, face] of [[1000, 'surprised'], [1240, 'happy'], [2400, 'happy'], [5200, 'happy']] as const) {
       (interaction.clock as any).value = t;

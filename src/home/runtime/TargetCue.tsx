@@ -62,13 +62,42 @@ export function TargetCue({ target, interaction, ownerName }: { target: Target; 
   </Animated.View>;
   if (target.kind === 'socket') {
     const region = target.rim ?? target.activation ?? target.core ?? { left: target.contact.x - 26, top: target.contact.y - 12, width: 52, height: 24 };
+    const active = target.activation ?? target.core ?? region;
     const pose = target.base === 'lie' ? 'M23 25H54M28 25V35M51 25L59 35'
       : target.base === 'bathe' ? 'M31 25V33M12 32Q32 46 54 32M12 24h1m41-5h1'
       : 'M28 25V34H47V44';
+    const localX = target.contact.x - (region.left - 5);
+    const localY = target.contact.y - (region.top - 5);
+    const matLeft = active.left - (region.left - 5);
+    const matTop = active.top - (region.top - 5);
     return <Animated.View testID="socket-landing-outline" pointerEvents="none"
       accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[{ position: 'absolute', left: region.left - 5, top: region.top - 5, width: region.width + 10, height: region.height + 10,
-        borderRadius: 22, borderWidth: 5, borderColor: '#F5BF49', backgroundColor: '#FFD66B33' }, style]}>
+        borderRadius: 22, borderWidth: 5, borderColor: '#F5BF49', backgroundColor: '#FFD66B2B' }, style]}>
+      {target.base === 'lie' && (
+        <View testID="bed-hover-silhouette" pointerEvents="none" style={{ position: 'absolute', left: matLeft + 6, top: matTop + 6,
+          width: Math.max(48, active.width - 12), height: Math.max(26, active.height - 12), borderRadius: 18,
+          backgroundColor: '#FFF8E47A', borderWidth: 2, borderColor: '#F5BF4988', alignItems: 'center', justifyContent: 'center' }}>
+          <Svg width={Math.min(110, Math.max(54, active.width - 20))} height={32} viewBox="0 0 110 32">
+            <Path d="M18 5A9 9 0 1 1 17.99 5Z" fill="#8F6338" opacity={0.34} />
+            <Path d="M30 16Q56 8 88 14Q98 16 102 22H28Z" fill="#3C8D84" opacity={0.32} />
+          </Svg>
+          <View testID="bed-hover-zzz" style={{ position: 'absolute', left: 10, top: -18, paddingHorizontal: 7, paddingVertical: 2,
+            borderRadius: 10, backgroundColor: '#FFF8E9EE', borderWidth: 1.5, borderColor: '#E6AB37' }}>
+            <Text maxFontSizeMultiplier={1.1} style={{ fontSize: 11, fontWeight: '800', color: '#8A561F', letterSpacing: 0.5 }}>Zzz</Text>
+          </View>
+        </View>
+      )}
+      {target.base === 'sit' && (
+        <View testID="seat-hover-silhouette" pointerEvents="none" style={{ position: 'absolute', left: localX - 24, top: localY - 34,
+          width: 48, height: 42, borderRadius: 20, backgroundColor: '#FFF8E475', borderWidth: 2, borderColor: '#F5BF4988',
+          alignItems: 'center', justifyContent: 'center' }}>
+          <Svg width={36} height={34} viewBox="0 0 36 34">
+            <Path d="M17 3.5A5.5 5.5 0 1 1 16.99 3.5Z" fill="#8F6338" opacity={0.36} />
+            <Path d="M12 16H21V24H28V29H12Z" fill="#477D60" opacity={0.34} />
+          </Svg>
+        </View>
+      )}
       <View testID={`hover-pose-${target.base}`} style={{ position: 'absolute', right: 8, top: -58,
         width: 76, height: 62, borderRadius: 22, borderWidth: 3, borderColor: '#E6AB37', backgroundColor: '#FFF5D9', alignItems: 'center', justifyContent: 'center' }}>
         <Svg width={68} height={52} viewBox="0 0 68 52"><Circle cx={target.base === 'lie' ? 14 : target.base === 'bathe' ? 31 : 28} cy={target.base === 'lie' ? 22 : 14} r={6} fill="none" stroke="#9C6528" strokeWidth={5}/><Path d={pose} fill="none" stroke="#9C6528" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"/></Svg>
@@ -78,33 +107,32 @@ export function TargetCue({ target, interaction, ownerName }: { target: Target; 
   if (target.kind !== "surface") return null;
   return (
     <Animated.View
+      testID="table-landing-spot"
       accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
       style={[
         {
           position: "absolute",
-          left: target.contact.x - 22,
+          left: target.contact.x - 26,
           top: target.contact.y - 12,
-          width: 44,
+          width: 52,
           height: 24,
           borderRadius: 30,
-          borderWidth: 3,
+          borderWidth: 2.5,
           borderColor: "#78B693",
-          backgroundColor: "#E8F7C899",
+          backgroundColor: "#72503D33",
+          alignItems: "center",
+          justifyContent: "center",
         },
         style,
       ]}
     >
       <View
         style={{
-          position: "absolute",
-          left: 12,
-          top: 5,
-          width: 14,
-          height: 7,
-          borderBottomWidth: 3,
-          borderColor: "#477D60",
-          borderRadius: 9,
+          width: 30,
+          height: 10,
+          borderRadius: 12,
+          backgroundColor: "#477D6055",
         }}
       />
     </Animated.View>

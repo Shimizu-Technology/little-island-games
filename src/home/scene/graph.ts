@@ -328,11 +328,11 @@ export function buildRoomIndex(room: RoomId, state: RoomState, revision = JSON.s
         attachment: { kind: "socket", item: entity.id, socket: socket.id },
         contact,
         core: rectCore(contact, Math.min(32, itemSize(item) * 0.12)),
-        // Lying contacts are at the pillow. The visible blanket is also a destination.
+        // Lying contacts are at the pillow. Cushions and blankets are generous destinations too.
         activation: socket.kind === "lie" ? lyingActivation(item, socket.id)
           : socket.kind === "bathe" ? furnitureActivation(item, { left: 12, top: 48, width: 128, height: 65 })
           : item.item === "stove" ? furnitureActivation(item, { left: 25, top: 95, width: 100, height: 55 })
-          : item.item === "sofa" ? furnitureActivation(item, { left: socket.id.includes("right") ? 77 : 20, top: 63, width: 55, height: 52 }) : undefined,
+          : seatActivation(item, socket.id),
         // Reclining remains an explicit pictorial destination; cushions naturally mean sitting.
         hidden: item.item === "sofa" && socket.kind === "lie",
         base: socket.kind,
@@ -357,12 +357,12 @@ export function buildRoomIndex(room: RoomId, state: RoomState, revision = JSON.s
           owner: entity.id,
           attachment: { kind: "surface", parent: entity.id, slot },
           contact,
-          core: { left: surface.x - entity.body!.w * 19, top: surface.y - 16, width: entity.body!.w * 38, height: 32 },
+          core: { left: surface.x - entity.body!.w * 19, top: surface.y - 36, width: entity.body!.w * 38, height: 72 },
           support: {
             left: surface.x - entity.body!.w * 19,
-            top: surface.y - 16,
+            top: surface.y - 36,
             width: entity.body!.w * 38,
-            height: 32,
+            height: 72,
           },
           base: "stand",
           facing: "front",
@@ -458,6 +458,30 @@ export function buildRoomIndex(room: RoomId, state: RoomState, revision = JSON.s
   };
 }
 
+/** Authored cushion activation regions for seats so chairs, stools, and benches match sofa/bed forgiveness. */
+function seatActivation(item: Instance, socket: string): Bounds | undefined {
+  switch (item.item) {
+    case "sofa":
+      return furnitureActivation(item, { left: socket.includes("right") ? 75 : 18, top: 58, width: 58, height: 60 });
+    case "chair":
+    case "rocking-chair":
+      return furnitureActivation(item, { left: 16, top: 48, width: 118, height: 78 });
+    case "armchair":
+      return furnitureActivation(item, { left: 12, top: 44, width: 126, height: 82 });
+    case "beanbag":
+      return furnitureActivation(item, { left: 14, top: 50, width: 122, height: 80 });
+    case "stool":
+      return furnitureActivation(item, { left: 20, top: 54, width: 110, height: 70 });
+    case "bench":
+      return furnitureActivation(item, { left: socket.includes("right") ? 72 : 10, top: 56, width: 68, height: 68 });
+    case "floor-cushion":
+      return furnitureActivation(item, { left: 14, top: 70, width: 122, height: 66 });
+    case "beach-blanket":
+      return furnitureActivation(item, { left: socket.includes("right") ? 74 : 18, top: 58, width: 58, height: 60 });
+    default:
+      return undefined;
+  }
+}
 /** Bounds from SeatShape's 150-unit bedding art, reflected exactly like SeatArt. */
 function lyingActivation(item: Instance, socket: string): Bounds {
   const bed = ["bed", "cloud-bed", "bunk-bed"].includes(item.item);

@@ -477,18 +477,28 @@ export function resolve(index: RoomIndex, subject: SceneEntity, anchor: RoomPoin
       const lowerBody = { ...bodyBounds, top: bodyBounds.top + bodyBounds.height / 2, height: bodyBounds.height / 2 };
       const bodyCentre = roomPoint(lowerBody.left + lowerBody.width / 2, lowerBody.top + lowerBody.height / 2);
       const socketBody = target.kind === "socket" && !!subject.character && !!(ctx.contact || ctx.aim || ctx.silhouette);
+      const retaining = ctx.previous?.target === target.id;
+      const activationPad = retaining ? Math.min(18, 12 / Math.max(0.25, ctx.scale)) : 0;
+      const activationRegion = target.activation && activationPad > 0
+        ? {
+            left: target.activation.left - activationPad,
+            top: target.activation.top - activationPad,
+            width: target.activation.width + activationPad * 2,
+            height: target.activation.height + activationPad * 2,
+          }
+        : target.activation;
       const activationHit =
-        socketBody && !!target.activation && (
-          contains(target.activation, point) || contains(target.activation, bodyCentre) ||
-          (!!ctx.contact && contains(target.activation, ctx.contact)) ||
-          bodyOverlap(lowerBody, target.activation) >= 0.2
+        socketBody && !!activationRegion && (
+          contains(activationRegion, point) || contains(activationRegion, bodyCentre) ||
+          (!!ctx.contact && contains(activationRegion, ctx.contact)) ||
+          bodyOverlap(lowerBody, activationRegion) >= (retaining ? 0.12 : 0.2)
         );
       const distance = socketBody ? Math.min(
         Math.hypot(point.x - centre.x, point.y - centre.y),
         activationHit ? Math.hypot(bodyCentre.x - centre.x, bodyCentre.y - centre.y) : Infinity,
         ctx.contact ? Math.hypot(ctx.contact.x - centre.x, ctx.contact.y - centre.y) : Infinity,
       ) : Math.hypot(targetPoint.x - centre.x, targetPoint.y - centre.y);
-      const exitRadius = ctx.previous?.target === target.id ? radius * 1.25 : radius;
+      const exitRadius = retaining ? radius * 1.25 : radius;
       const onFace = !!face && !!subject.body?.edible && distance <= exitRadius;
       const torsoHalfW = face ? face.headRadius * 1.1 : 0;
       const onUpperTorso =
@@ -513,7 +523,7 @@ export function resolve(index: RoomIndex, subject: SceneEntity, anchor: RoomPoin
           Math.min(point.x + supportWidth / 2, support.left + support.width) -
             Math.max(point.x - supportWidth / 2, support.left)
         );
-        if (!contains(support, point) || overlap / supportWidth < 0.6) continue;
+        if (!contains(support, point) || overlap / supportWidth < 0.45) continue;
       }
       if (!target.trash && !fitsGroup(index, subject, move, group, ctx.avoidFurnitureOverlap, ctx.catalog)) continue;
       candidates.push({
