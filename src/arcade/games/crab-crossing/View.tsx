@@ -24,27 +24,25 @@ export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, s
 }) {
   const reduced = useReducedMotion();
   const cues = useCrabCues(onTone, active, reduced);
-  const { runtime, frameTick, snapshot: s, dispatch, down, drag, release } = useCrabCanvasLoop(initial, active, helper, reduced, cues);
-  const touching = useRef(false), reported = useRef(false);
-  const [releasedWin, setReleasedWin] = useState(false);
-  const releaseTouch = useCallback(() => {
-    touching.current = false;
-    if (s.phase === 'cleared') setReleasedWin(true);
-  }, [s.phase]);
+  const { runtime, frameTick, snapshot: s, dispatch, down, drag, release, held, settled } = useCrabCanvasLoop(initial, active, helper, reduced, cues);
+  const reported = useRef(false);
+  const [arrowHeld, setArrowHeld] = useState(false), [lastActive, setLastActive] = useState(active);
+  // Reset a held button at the pause boundary before committing the new active state.
+  if (lastActive !== active) { setLastActive(active); if (arrowHeld) setArrowHeld(false); }
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const blur = () => { release(-1, true); releaseTouch(); };
+    const blur = () => { release(-1, true); setArrowHeld(false); };
     window.addEventListener('blur', blur);
     return () => window.removeEventListener('blur', blur);
-  }, [release, releaseTouch]);
+  }, [release]);
   useEffect(() => {
     const result = crabResult(s);
-    if (!result || !active || reported.current || (result.cleared && touching.current)) return;
+    if (!result || !active || reported.current || (result.cleared && (held || arrowHeld))) return;
     const timer = setTimeout(() => {
       if (!reported.current) { reported.current = true; onResult(result); }
     }, result.cleared ? 300 : s.phase === 'rest' ? 320 : 0);
     return () => clearTimeout(timer);
-  }, [s, active, releasedWin, onResult]);
+  }, [s, active, held, arrowHeld, onResult]);
   const move = useCallback((direction: Direction) => { if (active) dispatch({ type: 'hop', direction }); }, [active, dispatch]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
@@ -64,11 +62,11 @@ export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, s
   }, [runtime, reduced, outfit, debug]);
   const learning = crabLearning(s), l = crabConfig(s);
   const compactChip = { backgroundColor: '#102F39DC', borderRadius: 16, paddingHorizontal: 9, minHeight: 38, justifyContent: 'center' as const };
-  return <View testID="crab-world" onTouchStart={() => { touching.current = true; }} onTouchEnd={releaseTouch} onTouchCancel={releaseTouch}
+  return <View testID="crab-world"
     style={{ flex: 1, overflow: 'hidden', backgroundColor: '#69BBAF' }}>
     <CrabSurface active={active} down={down} drag={drag} release={release} accessibleHop={() => move('up')}
       label={`Crab Crossing world. Tap to hop forward, swipe left, right, or back. ${s.bumps} bumps.`}>
-      <GameCanvas width={Math.max(1, size)} height={Math.max(1, height)} draw={draw} frameTick={frameTick} active={active} testID="crab-canvas"/>
+      <GameCanvas width={Math.max(1, size)} height={Math.max(1, height)} draw={draw} frameTick={frameTick} active={active && !settled} testID="crab-canvas"/>
     </CrabSurface>
       <View testID="crab-hud" pointerEvents="box-none" style={{ position: "absolute", top: overlayTop + 10, left: 10, right: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
         <View style={compactChip} accessibilityLabel={`Score ${s.score}. ${s.crossed} of ${s.level === "endless" ? "endless" : l.target} burrows`}>
@@ -81,11 +79,11 @@ export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, s
         </View>
       </View>
       <View pointerEvents="box-none" style={{ position: "absolute", right: 10, bottom: 12, gap: 4, alignItems: "center" }}>
-        <OverlayArrow label="Move forward" glyph="↑" onPressIn={() => move("up")} active={active}/>
+        <OverlayArrow label="Move forward" glyph="↑" onPressIn={() => { setArrowHeld(true); move("up"); }} onPressOut={() => setArrowHeld(false)} active={active}/>
         <View style={{ flexDirection: "row", gap: 4 }}>
-          <OverlayArrow label="Move left" glyph="←" onPressIn={() => move("left")} active={active}/>
-          <OverlayArrow label="Move back" glyph="↓" onPressIn={() => move("down")} active={active}/>
-          <OverlayArrow label="Move right" glyph="→" onPressIn={() => move("right")} active={active}/>
+          <OverlayArrow label="Move left" glyph="←" onPressIn={() => { setArrowHeld(true); move("left"); }} onPressOut={() => setArrowHeld(false)} active={active}/>
+          <OverlayArrow label="Move back" glyph="↓" onPressIn={() => { setArrowHeld(true); move("down"); }} onPressOut={() => setArrowHeld(false)} active={active}/>
+          <OverlayArrow label="Move right" glyph="→" onPressIn={() => { setArrowHeld(true); move("right"); }} onPressOut={() => setArrowHeld(false)} active={active}/>
         </View>
       </View>
       {s.hops < 3 && <View testID="crab-hint" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -99,6 +97,6 @@ export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, s
     </View>;
 }
 
-function OverlayArrow({ label, glyph, onPressIn, active }: { label: string; glyph: string; onPressIn: () => void; active: boolean }) {
-  return <PressableScale accessibilityRole="button" accessibilityLabel={label} disabled={!active} onPressIn={onPressIn} style={{ width: 44, height: 44, borderRadius: 13, justifyContent: "center", alignItems: "center", backgroundColor: "#102F39B8", borderWidth: 1, borderColor: "#DDF3D2A8" }}><Text maxFontSizeMultiplier={1} style={{ color: "#FFF7D9", fontSize: 27, fontWeight: "900" }}>{glyph}</Text></PressableScale>;
+function OverlayArrow({ label, glyph, onPressIn, onPressOut, active }: { label: string; glyph: string; onPressIn: () => void; onPressOut: () => void; active: boolean }) {
+  return <PressableScale accessibilityRole="button" accessibilityLabel={label} disabled={!active} onPressIn={onPressIn} onPressOut={onPressOut} style={{ width: 44, height: 44, borderRadius: 13, justifyContent: "center", alignItems: "center", backgroundColor: "#102F39B8", borderWidth: 1, borderColor: "#DDF3D2A8" }}><Text maxFontSizeMultiplier={1} style={{ color: "#FFF7D9", fontSize: 27, fontWeight: "900" }}>{glyph}</Text></PressableScale>;
 }

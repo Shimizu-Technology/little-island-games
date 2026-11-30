@@ -1,7 +1,8 @@
 import { burst, createParticlePool, stepParticles, type ParticlePool } from '../../../gamekit/particles';
 import { stepHitstop, stepShake, triggerHitstop, triggerShake, type Hitstop, type Shake } from '../../../gamekit/motion';
-import { crabLanes, crabLearning, crabPosition, crabStep, crabTransition, waterLane, type CrabInput, type CrabState } from './engine';
+import { crabLearning, crabPosition, crabStep, crabTransition, waterLane, type CrabInput, type CrabState } from './engine';
 import { crabCameraStep, type CrabCamera } from './camera';
+import { createCrabScene, type CrabScene } from './canvasScene';
 import type { Direction } from '../grid/rules';
 
 export type CrabCue = { key: string; combo?: number };
@@ -11,7 +12,7 @@ export type CrabRuntime = {
   landing: number; facing: Direction; streak: number; cues: CrabCue[];
   crash: { x: number; y: number; age: number; splash: boolean };
   ripples: Ripple[]; rippleCursor: number; particles: ParticlePool;
-  hitstop: Hitstop; shake: Shake; camera: CrabCamera; homes: number[];
+  hitstop: Hitstop; shake: Shake; camera: CrabCamera; homes: number[]; scene: CrabScene; terminalAge: number;
 };
 export const CRAB_FIXED_STEP = 1 / 120;
 export function createCrabRuntime(state: CrabState): CrabRuntime {
@@ -22,7 +23,7 @@ export function createCrabRuntime(state: CrabState): CrabRuntime {
     ripples: Array.from({ length: 8 }, () => ({ x: 0, y: 0, age: 1, splash: false })), rippleCursor: 0,
     particles: createParticlePool(80, state.seed), hitstop: { remaining: 0 },
     shake: { remaining: 0, duration: 1, strength: 0, x: 0, y: 0 },
-    camera: { x: state.x, y: state.y, vx: 0, vy: 0 }, homes: [],
+    camera: { x: state.x, y: state.y, vx: 0, vy: 0 }, homes: [], scene: createCrabScene(state), terminalAge: 0,
   };
 }
 function ripple(r: CrabRuntime, x: number, y: number, splash: boolean) {
@@ -57,7 +58,7 @@ function observe(r: CrabRuntime, before: CrabState, next: CrabState, reduced: bo
   } else if (before.hop && (!next.hop || launched)) {
     r.landing = 0;
     const x = before.hop.toX, y = before.hop.toY;
-    if (crabLanes(next).some(l => l.row === y && waterLane(l))) ripple(r, x, y, false);
+    if (r.scene.lanes.some(l => l.row === y && waterLane(l))) ripple(r, x, y, false);
     if (y < before.hop.fromY) {
       r.streak++;
       if (r.streak > 1) r.cues.push({ key: 'crab-hop', combo: r.streak - 2 });
@@ -74,6 +75,15 @@ function observe(r: CrabRuntime, before: CrabState, next: CrabState, reduced: bo
 export function crabInput(r: CrabRuntime, input: CrabInput, reduced = false) {
   'worklet';
   observe(r, r.state, crabTransition(r.state, input), reduced);
+}
+/** One visibility boundary for the actor, pose and camera; never expires on a fatal hit. */
+export function crabCrashVisible(r: CrabRuntime) {
+  'worklet';
+  return r.state.phase === 'rest' || (r.crash.age < 1 && r.state.respawn > 0);
+}
+export function crabFrameSettled(r: CrabRuntime) {
+  'worklet';
+  return r.state.phase !== 'play' && r.terminalAge >= .8;
 }
 export function advanceCrabFrame(r: CrabRuntime, elapsed: number, reduced = false) {
   'worklet';
@@ -92,14 +102,21 @@ export function advanceCrabFrame(r: CrabRuntime, elapsed: number, reduced = fals
     // Do not consume the rest of this frame after a collision.
     if (r.hitstop.remaining > 0) { r.accumulator = 0; break; }
   }
-  const p = crabPosition(r.state);
-  crabCameraStep(r.camera, p.x, p.y, dt, reduced || r.state.respawn > 0);
+  r.terminalAge = r.state.phase === 'play' ? 0 : r.terminalAge + dt;
+  if (!crabCrashVisible(r)) {
+    const p = crabPosition(r.state);
+    // Respawn is a camera journey, not an instantaneous reset during the impact.
+    crabCameraStep(r.camera, p.x, p.y, dt, reduced);
+  } else {
+    // Freeze the existing view through hitstop/impact. Fatal hits hold until handoff.
+    r.camera.vx = 0; r.camera.vy = 0;
+  }
   return r;
 }
 /** Upright squash/stretch is anchored at the feet, independent of the ground projection. */
 export function crabShape(r: CrabRuntime, reduced = false) {
   'worklet';
-  if (r.crash.age < .55 && !r.crash.splash) return { x: 1.45, y: .28 };
+  if (crabCrashVisible(r) && !r.crash.splash) return { x: 1.45, y: .28 };
   if (reduced) return { x: 1, y: 1 };
   if (r.pressed && !r.state.hop) return { x: 1.25, y: .65 };
   if (r.state.hop) {

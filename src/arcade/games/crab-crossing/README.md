@@ -39,6 +39,30 @@ and Reduce Motion. Disabled play (pause, sound off or effects off) stops queued 
 and disposes both voices/listeners; resuming creates a fresh pool. Unmount does the
 same cleanup. Late cue/rewind callbacks cannot revive a disposed pool.
 
+## Native performance and lifecycle follow-up (R3)
+
+`canvasScene.ts` allocates the round's lanes, actor slots, four polygon points,
+projected-anchor buffers and gradient colors once. Drawing inverse-projects the
+viewport corners to a padded row band, intersects each row with the horizontal
+and vertical viewport bounds, and reuses those buffers. Flat road paint emits only
+a top quad. Actor ordering uses an in-place insertion sort; no lane generation,
+object-list construction or polygon/coordinate array literals run in the draw pass.
+The high-rank phone probe drops from 2,828 calls / 631 polygons to 881 / 259, with
+zero degenerate quads. These are operation budgets, not physical-device FPS claims.
+
+Text temporarily cancels world scale and uses logical-pixel font sizes of at least
+8 px. The jeepney cabin/windows leave a clear body panel for the sign below them.
+The same crash-visibility predicate controls camera hold, actor location and pancake:
+nonfatal hits hold until the engine actually respawns; fatal hits hold through the
+result handoff. Camera return uses the spring after respawn, respecting Reduce Motion.
+
+The input hook owns the held-pointer gate independently of parent React touch
+cancellation. Native move/up/cancel events process every changed touch ID. Arrows
+own their separate press-in/press-out gate and reset at the pause boundary. Runtime
+initialization is lazy, frame ticks only increment, resume drops its stale first
+frame delta, and terminal feedback settles before both simulation and canvas clocks
+stop. A held winning pointer can still release/cancel after those clocks stop.
+
 ## Acceptance and limits
 
 Required automated coverage is in `tests/crab-skia-feel.test.tsx` and

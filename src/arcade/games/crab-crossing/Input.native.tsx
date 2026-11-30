@@ -15,20 +15,19 @@ export function CrabSurface({ children, active, label, down, drag, release, acce
     })
     .onTouchesMove(event => {
       'worklet';
-      const point = event.changedTouches[0];
-      // eslint-disable-next-line react-hooks/purity -- Read the UI clock only when a native touch moves.
-      if (point) drag(point.id, point.absoluteX, point.absoluteY, Date.now());
+      for (const point of event.changedTouches) {
+        // eslint-disable-next-line react-hooks/purity -- Read the UI clock only when a native touch moves.
+        drag(point.id, point.absoluteX, point.absoluteY, Date.now());
+      }
     })
     .onTouchesUp((event, manager) => {
       'worklet';
-      const point = event.changedTouches[0];
-      if (point) release(point.id, false);
+      for (const point of event.changedTouches) release(point.id, false);
       manager.end();
     })
     .onTouchesCancelled((event, manager) => {
       'worklet';
-      const point = event.changedTouches[0];
-      if (point) release(point.id, true);
+      for (const point of event.changedTouches) release(point.id, true);
       manager.fail();
     })
     .onFinalize(() => {

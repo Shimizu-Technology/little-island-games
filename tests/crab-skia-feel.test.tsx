@@ -4,12 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { crabConfig, crabHopHeight, crabLanes, crabLevel, crabPosition, crabResult, crabStep, crabTransition, createCrab, laneObjects, supported, validCrab } from '../src/arcade/games/crab-crossing/engine';
-import { advanceCrabFrame, crabInput, crabShape, createCrabRuntime } from '../src/arcade/games/crab-crossing/presentation';
+import { advanceCrabFrame, crabCrashVisible, crabInput, crabShape, createCrabRuntime } from '../src/arcade/games/crab-crossing/presentation';
 import { crabAnchor, crabDepthOrder, drawCrabWorld } from '../src/arcade/games/crab-crossing/canvasDraw';
 import { crabSwipe } from '../src/arcade/games/crab-crossing/touch';
 import { emitCrabCues } from '../src/arcade/games/crab-crossing/audioCues';
 import { CrabBoard } from '../src/arcade/games/crab-crossing/View';
 import { CrabSurface } from '../src/arcade/games/crab-crossing/Input';
+import { CrabSurface as NativeCrabSurface } from '../src/arcade/games/crab-crossing/Input.native';
+import * as presentation from '../src/arcade/games/crab-crossing/presentation';
 import { GameCanvas } from '../src/gamekit/GameCanvas';
 import type { Draw2D } from '../src/gamekit/draw2d';
 import type { CrabRuntime, CrabCue } from '../src/arcade/games/crab-crossing/presentation';
@@ -34,7 +36,7 @@ vi.mock('expo-audio', () => ({ createAudioPlayer: (source: unknown) => {
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
 vi.mock('expo-haptics', () => ({ impactAsync: audio.impact, ImpactFeedbackStyle: { Heavy: 'heavy' } }));
 
-const probe = vi.hoisted(() => ({ frame: undefined as ((info: { timestamp: number; timeSincePreviousFrame: number }) => void) | undefined, runtime: undefined as { value: CrabRuntime } | undefined, reduced: false }));
+const probe = vi.hoisted(() => ({ frame: undefined as ((info: { timestamp: number; timeSincePreviousFrame: number }) => void) | undefined, runtime: undefined as { value: CrabRuntime } | undefined, reduced: false, nativeHandlers: {} as Record<string, (...args: unknown[]) => void>, frameActive: vi.fn() }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'android' } }));
 vi.mock('react-native-reanimated', () => ({
   useSharedValue: (value: unknown) => {
@@ -42,15 +44,22 @@ vi.mock('react-native-reanimated', () => ({
     if (value && typeof value === 'object' && 'particles' in value) probe.runtime = shared as { value: CrabRuntime };
     return shared;
   },
-  useFrameCallback: (fn: typeof probe.frame) => { probe.frame = fn; return undefined; },
+  useFrameCallback: (fn: typeof probe.frame) => { probe.frame = fn; return useRef({ setActive: probe.frameActive }).current; },
   runOnJS: (fn: unknown) => fn, runOnUI: (fn: unknown) => fn,
 }));
+vi.mock('react-native-gesture-handler', () => ({ GestureDetector: 'GestureDetector', Gesture: { Manual: () => {
+  const chain: object = new Proxy({}, { get: (_, key) => (...args: unknown[]) => {
+    if (typeof args[0] === 'function') probe.nativeHandlers[String(key)] = args[0] as (...args: unknown[]) => void;
+    return chain;
+  } });
+  return chain;
+} } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => probe.reduced }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/LivesHud', () => ({ HeartsHud: 'HeartsHud' }));
-let tree: ReactTestRenderer | undefined;
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; probe.runtime = undefined; probe.reduced = false; audio.players.length = 0; audio.impact.mockClear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+let tree: ReactTestRenderer | undefined, nativeTree: ReactTestRenderer | undefined;
+afterEach(async () => { if (nativeTree) await act(async () => nativeTree!.unmount()); nativeTree = undefined; probe.frameActive.mockClear(); if (tree) await act(async () => tree!.unmount()); tree = undefined; probe.runtime = undefined; probe.reduced = false; audio.players.length = 0; audio.impact.mockClear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const start = () => createCrab(crabLevel('w1-1'), 120);
 function advance(r: CrabRuntime, frames = 16, hz = 120) { for (let i = 0; i < frames; i++) advanceCrabFrame(r, 1 / hz); }
 async function mount(initial = start(), active = true, onTone = vi.fn(), onResult = vi.fn()) {
@@ -93,11 +102,9 @@ describe('Crab canvas input and lifecycle', () => {
     const props = tree!.root.findByType(CrabBoard).props as React.ComponentProps<typeof CrabBoard>;
     await act(async () => tree!.update(<CrabBoard {...props} helper/>)); expect(r.value.state.helper).toBe(true);
     await act(async () => tree!.update(<CrabBoard {...props} helper={false}/>)); expect(r.value.state.helper).toBe(false);
-    const world = tree!.root.find(n => String(n.type) === 'View' && n.props.testID === 'crab-world');
-    world.props.onTouchStart();
     await act(async () => tree!.root.find(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === 'Move forward').props.onPressIn());
     await frames(16); await act(async () => { await vi.advanceTimersByTimeAsync(400); }); expect(onResult).not.toHaveBeenCalled();
-    await act(async () => world.props.onTouchEnd()); await act(async () => { await vi.advanceTimersByTimeAsync(310); });
+    await act(async () => tree!.root.find(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === 'Move forward').props.onPressOut()); await act(async () => { await vi.advanceTimersByTimeAsync(310); });
     expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: true }));
   });
 });
@@ -182,6 +189,110 @@ function AudioConsumer({ active, reduced }: { active: boolean; reduced: boolean 
   return null;
 }
 const flushAudio = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+describe('R1 native draw and input regressions', () => {
+  it('culls viewport rows/spans, reuses all geometry/actor buffers, and emits no flat side quads', () => {
+    const budgets: { viewport: number[]; level: string; calls: number; polygons: number; rows: number }[] = [];
+    for (const [w, h] of [[390, 844], [1024, 768]]) for (const id of ['w1-1', 'w6-1', 'learn-1'] as const) {
+      const r = createCrabRuntime(createCrab(crabLevel(id), 120)), scene = r.scene;
+      const actors = scene.actors, members = new Set(actors), points = scene.points, anchors = scene.anchors, lanes = scene.lanes;
+      let calls = 0, polygons = 0;
+      const arrays = new Set<unknown>();
+      const ctx = new Proxy({}, { get: (_, key) => (...args: unknown[]) => {
+        calls++;
+        if (key === 'fillPolygon') {
+          polygons++; arrays.add(args[0]);
+          const p = args[0] as { x: number; y: number }[];
+          let area = 0;
+          for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; area += p[i].x * q.y - q.x * p[i].y; }
+          expect(Math.abs(area)).toBeGreaterThan(1e-8);
+        }
+        if (key === 'fillText') expect(Number(args[3])).toBeGreaterThanOrEqual(8);
+      } }) as Draw2D;
+      drawCrabWorld(ctx, w, h, r, false, 'island');
+      budgets.push({ viewport: [w, h], level: id, calls, polygons, rows: scene.rowsDrawn });
+      expect(calls).toBeLessThan(1000); expect(polygons).toBeLessThan(280); expect(scene.rowsDrawn).toBeLessThan(30);
+      for (const cameraY of [2, 5, 9.99, 10.01]) {
+        r.camera.y = cameraY; r.state.travel += .08;
+        drawCrabWorld(ctx, w, h, r, false, 'island');
+        expect(scene.actors).toBe(actors); expect(scene.points).toBe(points); expect(scene.anchors).toBe(anchors); expect(scene.lanes).toBe(lanes);
+        expect(scene.actors.every(a => members.has(a))).toBe(true);
+      }
+      expect(arrays.size).toBe(1); expect(arrays.has(points)).toBe(true);
+    }
+    expect(budgets).toHaveLength(6);
+  });
+  it.each([false, true])('holds crash camera and pancake through the actual nonfatal respawn (reduced %s)', reduced => {
+    const s = start(), road = crabLanes(s).find(l => l.row === 8)!;
+    const x = laneObjects(road, 0).find(x => x >= 0 && x <= 8)!;
+    const r = createCrabRuntime({ ...s, x, y: 8 });
+    const camera = { x: r.camera.x, y: r.camera.y };
+    advanceCrabFrame(r, .01, reduced); expect(r.state.lives.hearts).toBe(2);
+    for (let i = 0; i < 30; i++) {
+      expect(crabCrashVisible(r)).toBe(true); expect(crabShape(r, reduced)).toEqual({ x: 1.45, y: .28 });
+      expect(r.camera).toMatchObject(camera); advanceCrabFrame(r, .01, reduced);
+    }
+    while (r.state.respawn > 0) advanceCrabFrame(r, .01, reduced);
+    expect(crabCrashVisible(r)).toBe(false); expect(crabShape(r, reduced).y).toBeGreaterThan(.9);
+    if (reduced) expect(r.camera.y).toBe(10);
+    else { expect(r.camera.y).toBeGreaterThan(8); expect(r.camera.y).toBeLessThan(10); }
+  });
+  it('never un-pancakes or teleports a fatal hit, including the 320ms handoff and settled clock', async () => {
+    vi.useFakeTimers();
+    const s = start(), road = crabLanes(s).find(l => l.row === 8)!;
+    const x = laneObjects(road, 0).find(x => x >= 0 && x <= 8)!;
+    const { r, onResult } = await mount({ ...s, x, y: 8, lives: { ...s.lives, hearts: 1 } });
+    await frames(2); expect(r.value.state.phase).toBe('rest');
+    const camera = { ...r.value.camera };
+    await frames(38);
+    expect(r.value.camera).toEqual(camera); expect(crabShape(r.value)).toEqual({ x: 1.45, y: .28 });
+    expect(crabCrashVisible(r.value)).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(321); }); expect(onResult).toHaveBeenCalledOnce();
+    await frames(70); expect(probe.frameActive).toHaveBeenLastCalledWith(false);
+    expect(tree!.root.findByType(GameCanvas).props.active).toBe(false);
+    const clock = r.value.clock; await frames(20); expect(r.value.clock).toBe(clock);
+    expect(r.value.camera).toEqual(camera); expect(crabShape(r.value)).toEqual({ x: 1.45, y: .28 });
+  });
+  it('gates a held desktop-style swipe win until pointer release/cancel, even after settling', async () => {
+    vi.useFakeTimers();
+    const { surface, r, onResult } = await mount({ ...start(), y: 1, crossed: 1, score: 100, hops: 10 });
+    await act(async () => { surface.down(12, 100, 100, 0); surface.drag(12, 100, 88, 50); });
+    expect(tree!.root.find(n => String(n.type) === 'View' && n.props.testID === 'crab-world').props.onTouchCancel).toBeUndefined();
+    await frames(120); expect(r.value.state.phase).toBe('cleared');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); expect(onResult).not.toHaveBeenCalled();
+    expect(probe.frameActive).toHaveBeenLastCalledWith(false);
+    await act(async () => surface.release(-1, true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(301); }); expect(onResult).toHaveBeenCalledOnce();
+  });
+  it('uses every changed native touch, including the tracked finger after an unrelated touch', async () => {
+    const { surface, r } = await mount();
+    await act(async () => { nativeTree = create(<NativeCrabSurface {...surface as React.ComponentProps<typeof NativeCrabSurface>}/>); });
+    const manager = { begin: vi.fn(), activate: vi.fn(), end: vi.fn(), fail: vi.fn() };
+    const finger = (id: number, x: number) => ({ id, absoluteX: x, absoluteY: 100 });
+    await act(async () => probe.nativeHandlers.onTouchesDown({ allTouches: [finger(3, 100)], changedTouches: [finger(3, 100)] }, manager));
+    await act(async () => probe.nativeHandlers.onTouchesMove({ changedTouches: [finger(7, 300), finger(3, 120)] }, manager));
+    expect(r.value.state.hop?.toX).toBe(5);
+    await act(async () => probe.nativeHandlers.onTouchesUp({ changedTouches: [finger(7, 300), finger(3, 120)] }, manager));
+    expect(r.value.pressed).toBe(false); expect(r.value.state.hops).toBe(1);
+    await act(async () => probe.nativeHandlers.onTouchesDown({ allTouches: [finger(4, 100)], changedTouches: [finger(4, 100)] }, manager));
+    await act(async () => probe.nativeHandlers.onTouchesCancelled({ changedTouches: [finger(7, 300), finger(4, 100)] }, manager));
+    expect(r.value.pressed).toBe(false); expect(manager.fail).toHaveBeenCalled();
+  });
+  it('initializes round scratch once across HUD renders and uses one monotonic render tick', async () => {
+    const factory = vi.spyOn(presentation, 'createCrabRuntime');
+    try {
+      await mount(); const props = tree!.root.findByType(CrabBoard).props as React.ComponentProps<typeof CrabBoard>;
+      const tick = tree!.root.findByType(GameCanvas).props.frameTick;
+      let before = tick.value;
+      const surface = tree!.root.findByType(CrabSurface).props;
+      await act(async () => surface.down(1, 100, 100, 0)); expect(tick.value).toBe(before + 1); before = tick.value;
+      await frames(1); expect(tick.value).toBe(before + 1); before = tick.value;
+      await act(async () => surface.release(1, true)); expect(tick.value).toBe(before + 1);
+      await act(async () => tree!.update(<CrabBoard {...props} helper/>));
+      expect(factory).toHaveBeenCalledOnce();
+    } finally { factory.mockRestore(); }
+  });
+});
 
 describe('Crab local bonk audio ownership', () => {
   it('overlaps two bonks, releases listeners/players on unmount, and ignores late cue callbacks', async () => {
@@ -284,7 +395,7 @@ let frame; const effects=[];
 const originalLoad=Module._load;
 const gesture=new Proxy({}, {get:(_,key)=>key==='then'?undefined:(...args)=>{ for(const a of args)if(typeof a==='function')audit(a,'gesture.'+key); return gesture; }});
 Module._load=function(id,parent,main){
- if(id==='react')return {__esModule:true,default:{createElement:()=>null},useCallback:fn=>fn.__workletHash?fn:native(fn),useMemo:fn=>fn(),useEffect:fn=>effects.push(fn),useState:s=>[s,native(()=>{})]};
+ if(id==='react')return {__esModule:true,default:{createElement:()=>null},useCallback:fn=>fn.__workletHash?fn:native(fn),useMemo:fn=>fn(),useRef:value=>({current:value}),useEffect:fn=>effects.push(fn),useState:s=>[typeof s==='function'?s():s,native(()=>{})]};
  if(id==='react-native')return {View:'View'};
  if(id==='react-native-reanimated')return {useSharedValue:value=>native({value,modify(fn){audit(fn,'modify');this.value=fn(this.value);}}),useFrameCallback:fn=>{frame=fn;audit(fn,'frame');return native({setActive(){}});},runOnJS:native(fn=>fn),runOnUI:native(fn=>fn)};
  if(id==='react-native-gesture-handler')return {Gesture:{Manual:()=>gesture},GestureDetector:'GestureDetector'};

@@ -49,9 +49,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function host(testID: string) {
-  return tree!.root.find(node => typeof node.type === "string" && node.props.testID === testID);
-}
 function styles(node: ReactTestInstance) {
   return Object.assign({}, ...[node.props.style].flat().map(style => typeof style === "function" ? style() : style));
 }
@@ -136,8 +133,9 @@ async function start(initial: CrabState, reduced = false) {
   return { frames, commits, onTone, onResult };
 }
 
-function press(label: string) {
+function press(label: string, held = false) {
   tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === label).props.onPressIn();
+  if (!held) tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === label).props.onPressOut();
 }
 
 type DrawCall = { name: string; args: unknown[]; x: number; y: number; sx: number; sy: number; opacity: number };
@@ -163,10 +161,9 @@ const shadow = (calls: DrawCall[]) => calls.find(c => c.name === "fillOval" && c
 it("animates accepted and buffered hops, grounded shadow and landing recoil without per-frame React commits", async () => {
   const initial = createCrab(crabLevel("w2-2"), 7);
   const { frames, commits, onTone } = await start(initial);
-  const count = commits.mock.calls.length, idle = shadow(canvasFrame());
+  const idle = shadow(canvasFrame());
   expect(tree!.root.findAllByType(GameCanvas)).toHaveLength(1);
   const draw = tree!.root.findByType(GameCanvas).props.draw;
-  const world = host("crab-world");
   const forward = tree!.root.find(node => typeof node.type === "string" && typeof node.props.onAccessibilityTap === "function");
   expect(forward.props.accessibilityRole).toBe("button");
   expect(forward.props.accessibilityLabel).toContain("Tap to hop forward");
@@ -178,9 +175,10 @@ it("animates accepted and buffered hops, grounded shadow and landing recoil with
     expect(arrow.props.onPress).toBeUndefined();
   }
   await act(async () => {
-    world.props.onTouchStart(); forward.props.onAccessibilityTap(); world.props.onTouchEnd();
+    forward.props.onAccessibilityTap();
     press("Move left"); press("Move right"); press("Move right"); // Still only two buffer slots.
   });
+  const count = commits.mock.calls.length; // Input ownership may publish; animation frames must not.
   expect(probe.runtime!.value.state.queue).toEqual(["left", "right"]);
   expect(onTone.mock.calls).toEqual([["crab-hop", true]]);
   expect(crabShape(probe.runtime!.value).y).toBeGreaterThan(1); // Launch stretch follows crouch.
@@ -227,6 +225,21 @@ it("keeps the full upright hero and outfit inside the single Android canvas thro
   }
 });
 
+it("draws bus signs below their windows with unscaled logical-pixel fonts", async () => {
+  await start(createCrab(crabLevel("w2-2"), 120));
+  let windowBottom = -Infinity, signs = 0;
+  for (const c of canvasFrame()) {
+    if (c.name === "fillOval" && c.args[4] === "#233F4840") windowBottom = -Infinity;
+    if (c.name === "fillRRect" && c.args[5] === "#395D68") windowBottom = Math.max(windowBottom, c.y + (Number(c.args[1]) + Number(c.args[3])) * c.sy);
+    if (c.name === "fillText") {
+      expect(Number(c.args[3])).toBeGreaterThanOrEqual(8);
+      expect(c.sx).toBeCloseTo(1); expect(c.sy).toBeCloseTo(1);
+      if (c.args[0] === "HÅFA ADAI") { signs++; expect(c.y - Number(c.args[3])).toBeGreaterThan(windowBottom); }
+    }
+  }
+  expect(signs).toBeGreaterThan(0);
+});
+
 it("shows water landing and splash feedback on the corresponding actual rule outcomes", async () => {
   const level = crabLevel("w1-1"), initial = createCrab(level, 120);
   const log = crabLanes(initial).find(lane => lane.row === 4)!;
@@ -251,7 +264,7 @@ it("shows water landing and splash feedback on the corresponding actual rule out
 it.each([false, true])("scores the goal and waits for finger-up with Reduce Motion %s", async reduced => {
   const level = crabLevel("w1-1"), state = createCrab(level, 120), crossed = level.target - 1;
   const { frames, onTone, onResult } = await start({ ...state, y: 1, furthest: 1, crossed, score: crossed * 100, hops: crossed * 10 }, reduced);
-  await act(async () => { host("crab-world").props.onTouchStart(); press("Move forward"); });
+  await act(async () => { press("Move forward", true); });
   await frames(4);
   expect(crabShape(probe.runtime!.value, reduced).y === 1).toBe(reduced);
   const airborneShadow = shadow(canvasFrame());
@@ -267,7 +280,7 @@ it.each([false, true])("scores the goal and waits for finger-up with Reduce Moti
     expect(probe.runtime!.value.particles.particles.every(p => p.life === 0)).toBe(true);
   }
   await act(async () => { await vi.advanceTimersByTimeAsync(310); }); expect(onResult).not.toHaveBeenCalled();
-  await act(async () => host("crab-world").props.onTouchEnd());
+  await act(async () => tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === "Move forward").props.onPressOut());
   await act(async () => { await vi.advanceTimersByTimeAsync(310); });
   expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: true }));
   await frames(10); await act(async () => { await vi.advanceTimersByTimeAsync(500); });
