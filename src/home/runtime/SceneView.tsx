@@ -6,7 +6,7 @@ import { KitchenBin } from "./KitchenBin";
 import { COCOS_PALM_HOTSPOT, isEntitySwimming } from "../waterZone";
 import { activityFaceOf } from "./expressions";
 import { HomeMotionContext } from "./HomeMotionContext";
-import { defaultAtmosphere } from "../atmosphere";
+import { defaultAtmosphere, skyPalette } from "../atmosphere";
 import { WeatherOverlay } from "./WeatherOverlay";
 import { familySlots } from "../family";
 import React, { memo, useMemo } from "react";
@@ -616,6 +616,11 @@ export const SceneView = React.memo(function SceneView({
     transformOrigin: "left top",
     transform: [{ translateX: camera.value.tx }, { translateY: camera.value.ty }, { scale: camera.value.a }],
   }));
+  const timeOfDay = (state.atmosphere ?? defaultAtmosphere).timeOfDay;
+  const outdoorBackdrop =
+    building.place === roomIds.indexOf("chamorro-village")
+      ? "#182442"
+      : skyPalette[timeOfDay][0];
   return (
     <HomeMotionContext.Provider value={!!liveRoom}><GestureDetector gesture={interaction.gesture} touchAction="none">
       <View
@@ -627,8 +632,8 @@ export const SceneView = React.memo(function SceneView({
         {/* The rooms are clipped to the play area; the carried layer below is not, so a thing
             carried onto a room button or the Friends button stays visible above the bar. */}
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, top: 0, width: viewport.width, height: viewport.height,
-          overflow: "hidden", backgroundColor: "#BEE4DD" }}>
-        <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={StyleSheet.absoluteFill}><SkyArt time={(state.atmosphere ?? defaultAtmosphere).timeOfDay} moon={building.place !== roomIds.indexOf("chamorro-village")} /></View>
+          overflow: "hidden", backgroundColor: building.place === undefined ? "#BEE4DD" : outdoorBackdrop }}>
+        {building.place === undefined && <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={StyleSheet.absoluteFill}><SkyArt time={timeOfDay} moon={building.place !== roomIds.indexOf("chamorro-village")} /></View>}
         <Animated.View
           testID={Platform.OS === "web" ? "house-camera" : undefined}
           accessible={false}

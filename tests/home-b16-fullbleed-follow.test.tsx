@@ -1,0 +1,645 @@
+import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HomeScreen } from "../src/home/HomeScreen";
+import { HomePanels } from "../src/home/runtime/HomePanels";
+import {
+  cozyFocusCamera,
+  fitCamera,
+  minCameraScale,
+  zoomCamera,
+  type Viewport,
+} from "../src/home/runtime/CameraController";
+import { locationBuilding, roomOrigin } from "../src/home/camera";
+import { locationIds, type RoomId } from "../src/home/catalogMore";
+import { guamPlaceIds } from "../src/home/locations";
+import {
+  homeReducer,
+  instance,
+  MAX_INSTANCES,
+  starterHome,
+  validHome,
+  type HomeStateV2,
+} from "../src/home/model";
+import { buildScene } from "../src/home/scene/graph";
+import { apply } from "../src/home/scene/proposal";
+import { roomToScreen } from "../src/home/scene/camera";
+import { housePoint, roomPoint } from "../src/home/scene/types";
+import { isInWaterZone } from "../src/home/waterZone";
+
+const hoisted = vi.hoisted(() => ({
+  window: { width: 390, height: 844 },
+  chrome: {} as any,
+  panels: {} as any,
+  places: {} as any,
+  scene: {} as any,
+  options: {} as any,
+  camera: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+  cameraCalls: [] as { to: any; door: boolean; immediate: boolean; cancel: boolean; fade: boolean }[],
+  proposals: [] as any[],
+}));
+
+const flat = (style: any): any =>
+  typeof style === "function"
+    ? flat(style({ pressed: false }))
+    : Array.isArray(style)
+      ? Object.assign({}, ...style.map(flat))
+      : style ?? {};
+
+vi.mock("react-native", () => ({
+  View: "View",
+  Text: "Text",
+  TextInput: "TextInput",
+  Pressable: "Pressable",
+  Image: "Image",
+  Platform: { OS: "ios" },
+  AppState: { addEventListener: () => ({ remove() {} }), currentState: "active" },
+  AccessibilityInfo: { sendAccessibilityEvent() {} },
+  useWindowDimensions: () => hoisted.window,
+  StyleSheet: {
+    absoluteFill: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
+    create: (s: unknown) => s,
+    flatten: (s: unknown) => flat(s),
+  },
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+}));
+vi.mock("expo-router", () => ({
+  router: { push: vi.fn(), replace: vi.fn(), canGoBack: () => false },
+}));
+vi.mock("expo-haptics", () => ({
+  impactAsync: () => Promise.resolve(),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
+vi.mock("react-native-gesture-handler", () => ({
+  GestureDetector: "GestureDetector",
+  Gesture: {
+    Manual: () => new Proxy({}, { get: () => () => ({}) }),
+    Pan: () => new Proxy({}, { get: () => () => ({}) }),
+  },
+}));
+vi.mock("react-native-svg", () =>
+  Object.fromEntries(
+    ["G", "Circle", "Ellipse", "Rect", "Path", "Defs", "ClipPath", "Pattern", "LinearGradient", "RadialGradient", "Stop", "Image", "Text"]
+      .map((k) => [k, k])
+      .concat([["default", "Svg"]])
+  )
+);
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "AnimatedView", createAnimatedComponent: (c: unknown) => c },
+  Easing: { sin: "sin", inOut: (v: unknown) => v, linear: (v: number) => v },
+  ReduceMotion: { System: "system" },
+  useSharedValue: (initial: unknown) =>
+    React.useRef({
+      value: initial,
+      get() {
+        return this.value;
+      },
+      set(next: unknown) {
+        this.value = typeof next === "function" ? (next as (c: unknown) => unknown)(this.value) : next;
+      },
+      modify(fn: (c: unknown) => unknown) {
+        const next = fn(this.value);
+        if (next !== undefined) this.value = next;
+      },
+    }).current,
+  useAnimatedStyle: (fn: () => unknown) => ({ evaluate: fn, ...((fn() as Record<string, unknown>) ?? {}) }),
+  withTiming: (v: unknown) => v,
+  withRepeat: (v: unknown) => v,
+  cancelAnimation: () => {},
+  runOnJS: (fn: unknown) => fn,
+  runOnUI: (fn: unknown) => fn,
+}));
+vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
+vi.mock("../src/state/Store", () => ({
+  useStore: () => ({ save: { settings: { sound: true, effects: true } }, saving: false, error: null }),
+}));
+vi.mock("../src/home/runtime/visibility", () => ({ useHomeVisible: () => true }));
+vi.mock("../src/home/runtime/homeSound", () => ({
+  useHomeFeedback: () => ({
+    play: () => {},
+    haptic: () => {},
+    hoverTick: () => true,
+    stop: () => {},
+    setLive: () => {},
+    silence: () => {},
+    dispose: () => {},
+  }),
+}));
+vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
+vi.mock("../src/ui/icons", () => {
+  const glyph = (name: string) => {
+    const MockGlyph = () => React.createElement("Glyph", { name });
+    MockGlyph.displayName = name;
+    return MockGlyph;
+  };
+  return Object.fromEntries(
+    [
+      "ArrowClockwise",
+      "ArrowCounterClockwise",
+      "ArrowLeft",
+      "CaretLeft",
+      "CaretRight",
+      "Check",
+      "CoatHanger",
+      "DotsThree",
+      "PencilSimple",
+      "Star",
+      "Sun",
+      "UsersThree",
+    ].map((n) => [n, glyph(n)])
+  );
+});
+vi.mock("../src/home/runtime/SceneView", () => ({
+  SceneView: (props: any) => {
+    hoisted.scene = props;
+    return React.createElement("SceneView");
+  },
+}));
+vi.mock("../src/home/runtime/HomeChrome", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/home/runtime/HomeChrome")>();
+  return {
+    ...actual,
+    HomeChrome: (props: any) => {
+      hoisted.chrome = props;
+      return React.createElement(actual.HomeChrome, props);
+    },
+  };
+});
+vi.mock("../src/home/runtime/HomePanels", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/home/runtime/HomePanels")>();
+  return {
+    ...actual,
+    HomePanels: (props: any) => {
+      hoisted.panels = props;
+      return React.createElement(actual.HomePanels, props);
+    },
+  };
+});
+vi.mock("../src/home/PlacesSheet", () => ({
+  PlacesSheet: (props: any) => {
+    hoisted.places = props;
+    return React.createElement("PlacesSheet");
+  },
+}));
+vi.mock("../src/home/runtime/FriendDrawer", () => ({ FriendDrawer: () => null }));
+vi.mock("../src/home/runtime/DesignTools", () => ({ DesignTools: () => null, portraitDrawerHeightFor: () => 200 }));
+vi.mock("../src/home/runtime/Destinations", () => ({ Destinations: () => null }));
+vi.mock("../src/home/runtime/StagingTray", () => ({ StagingTray: () => null }));
+vi.mock("../src/home/runtime/StorageTray", () => ({ StorageTray: () => null, StorageFullNote: () => null }));
+vi.mock("../src/home/runtime/UndoNote", () => ({ UndoNote: () => null }));
+vi.mock("../src/home/runtime/DebugOverlay", () => ({ DebugOverlay: () => null }));
+vi.mock("../src/home/HomeClosetSheet", () => ({ HomeClosetSheet: () => null, closetSheetHeightRatio: () => 0.5 }));
+vi.mock("../src/home/HomeBadgesSheet", () => ({ HomeBadgesSheet: () => null }));
+vi.mock("../src/home/runtime/useInteraction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/home/runtime/useInteraction")>();
+  return {
+    ...actual,
+    useInteraction: (options: any) => {
+      hoisted.options = options;
+      if (!hoisted.cameraCalls.length) hoisted.camera = options.initialCamera;
+      return {
+        camera: { get: () => hoisted.camera, value: hoisted.camera },
+        slots: { get: () => [{}, {}], value: [{}, {}] },
+        veil: { value: 0 },
+        dropZones: { set: () => {} },
+        roomHover: { value: null },
+        drawerHover: { value: false },
+        cancelAll: () => {},
+        animateCamera: (to: any, door = false, immediate = false, cancel = false, fade = false) => {
+          hoisted.camera = to;
+          hoisted.cameraCalls.push({ to, door, immediate, cancel, fade });
+        },
+        animateProposal: (proposal: any) => {
+          hoisted.proposals.push(proposal);
+          return true;
+        },
+        zoomBy: (ratio: number) => {
+          hoisted.camera = zoomCamera(
+            hoisted.camera,
+            ratio,
+            options.viewport.width / 2,
+            options.viewport.height / 2,
+            options.viewport,
+            options.building
+          );
+        },
+        showCue: () => {},
+        clearCue: () => {},
+        showHint: () => {},
+      };
+    },
+  };
+});
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let tree: TestRenderer.ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  hoisted.window = { width: 390, height: 844 };
+  hoisted.cameraCalls = [];
+  hoisted.proposals = [];
+  hoisted.chrome = {};
+  hoisted.panels = {};
+  hoisted.places = {};
+  hoisted.scene = {};
+  hoisted.options = {};
+});
+
+afterEach(async () => {
+  if (tree) await act(async () => tree!.unmount());
+  tree = undefined;
+  vi.unstubAllGlobals();
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+function expectCoversViewport(cam: { a: number; d: number; tx: number; ty: number }, view: Viewport, building: { width: number; height: number }) {
+  const left = cam.tx;
+  const top = cam.ty;
+  const right = cam.tx + building.width * cam.a;
+  const bottom = cam.ty + building.height * cam.d;
+  expect(left).toBeLessThanOrEqual(0.01);
+  expect(top).toBeLessThanOrEqual(0.01);
+  expect(right).toBeGreaterThanOrEqual(view.width - 0.01);
+  expect(bottom).toBeGreaterThanOrEqual(view.height - 0.01);
+}
+
+describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Following", () => {
+  it("1A. outdoor places stay full-bleed edge-to-edge on portrait phone (390×569) and tablet (1024×700) at fit, focus, and aggressive zoom-out", () => {
+    const viewports: Viewport[] = [
+      { width: 390, height: 569 },
+      { width: 1024, height: 700 },
+    ];
+    for (const view of viewports) {
+      for (const place of guamPlaceIds) {
+        const index = locationIds.indexOf(place);
+        const building = locationBuilding(index, view.width / view.height > 1.8);
+        const coverFloor = Math.max(view.width / 800, view.height / 560);
+
+        expect(minCameraScale(view, building)).toBeCloseTo(coverFloor, 6);
+
+        const fitted = fitCamera(view, building);
+        expect(fitted.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
+        expectCoversViewport(fitted, view, building);
+
+        const focused = cozyFocusCamera(index, view, building, { x: 190, y: 280 });
+        expect(focused.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
+        expectCoversViewport(focused, view, building);
+
+        let zoomed = focused;
+        for (const ratio of [0.2, 0.5, 1 / 1.3, 1 / 1.3, 0.1]) {
+          zoomed = zoomCamera(zoomed, ratio, view.width / 2, view.height / 2, view, building);
+          expect(zoomed.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
+          expectCoversViewport(zoomed, view, building);
+        }
+      }
+
+      // Our House keeps its 2×2 dollhouse overview min scale unchanged.
+      const house = locationBuilding(locationIds.indexOf("home"), view.width / view.height > 1.8);
+      const houseMin = Math.min(view.width / house.width, view.height / house.height);
+      expect(minCameraScale(view, house)).toBeCloseTo(houseMin, 6);
+      expect(fitCamera(view, house).a).toBeCloseTo(houseMin, 6);
+    }
+  });
+
+  it("1B. HomePanels hides Whole place outdoors while keeping Whole house indoors, and outdoor places never enter overview", async () => {
+    // Direct HomePanels render: outdoors=true hides Whole place even if onOverview is supplied.
+    await act(async () => {
+      tree = TestRenderer.create(
+        <HomePanels
+          outdoors
+          more
+          friends={false}
+          bottom={76}
+          scene={buildScene(starterHome())}
+          onClose={() => {}}
+          onFriends={() => {}}
+          onZoom={() => {}}
+          onBring={() => {}}
+          onOverview={() => {}}
+        />
+      );
+    });
+    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole place" })).toHaveLength(0);
+    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole house" })).toHaveLength(0);
+    await act(async () => tree!.unmount());
+    tree = undefined;
+
+    // Indoors keeps Whole house.
+    await act(async () => {
+      tree = TestRenderer.create(
+        <HomePanels
+          outdoors={false}
+          more
+          friends={false}
+          bottom={76}
+          scene={buildScene(starterHome())}
+          onClose={() => {}}
+          onFriends={() => {}}
+          onZoom={() => {}}
+          onBring={() => {}}
+          onOverview={() => {}}
+        />
+      );
+    });
+    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole house" })).toHaveLength(1);
+    await act(async () => tree!.unmount());
+    tree = undefined;
+
+    // Mounted HomeScreen in Tumon Beach: overview stays false across onOverview, onCameraChange(true), and header resize.
+    const state = starterHome();
+    state.current = "tumon-beach";
+    await act(async () => {
+      tree = TestRenderer.create(<HomeScreen initialState={state} persist={() => true} />);
+    });
+
+    expect(hoisted.panels.outdoors).toBe(true);
+    expect(hoisted.panels.onOverview).toBeUndefined();
+
+    await act(async () => {
+      hoisted.chrome.onOverview();
+      hoisted.options.onCameraChange(true, locationIds.indexOf("tumon-beach"));
+      hoisted.chrome.onHeaderLayout(140);
+    });
+    expect(hoisted.chrome.overview).toBe(false);
+    expect(hoisted.options.overview).toBe(false);
+    const view = hoisted.options.viewport;
+    expect(hoisted.camera.a).toBeGreaterThanOrEqual(Math.max(view.width / 800, view.height / 560) - 1e-6);
+  });
+
+  it("2A. PlacesSheet and HomeChrome switches ALWAYS bring slot 0 even from House overview=true, while overview canvas taps keep bringHero=false", async () => {
+    let saved: HomeStateV2 = starterHome();
+    await act(async () => {
+      tree = TestRenderer.create(
+        <HomeScreen
+          initialState={saved}
+          persist={(next) => {
+            saved = next;
+            return true;
+          }}
+        />
+      );
+    });
+
+    // Enter House overview (2×2 dollhouse)
+    await act(async () => {
+      hoisted.chrome.onOverview();
+    });
+    expect(hoisted.chrome.overview).toBe(true);
+
+    // Direct tap on Kitchen in dollhouse overview canvas keeps bringHero=false (slot 0 stays in My room).
+    const kitchenOrigin = roomOrigin(locationIds.indexOf("kitchen"), hoisted.options.building);
+    const kitchenScreen = roomToScreen(roomPoint(400, 300), hoisted.camera, housePoint(kitchenOrigin.x, kitchenOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(undefined, kitchenScreen, 1000);
+    });
+    expect(saved.current).toBe("kitchen");
+    expect(saved.rooms.home.characters.some((c) => c.slot === 0)).toBe(true);
+    expect(saved.rooms.kitchen.characters.some((c) => c.slot === 0)).toBe(false);
+
+    // Enter House overview again, then switch to Tumon Beach via PlacesSheet -> slot 0 MUST follow!
+    await act(async () => {
+      hoisted.chrome.onOverview();
+    });
+    expect(hoisted.chrome.overview).toBe(true);
+    await act(async () => {
+      hoisted.chrome.onPlaces();
+    });
+    await act(async () => {
+      hoisted.places.onRoom("tumon-beach");
+    });
+    expect(saved.current).toBe("tumon-beach");
+    expect(saved.rooms["tumon-beach"].characters.some((c) => c.slot === 0)).toBe(true);
+    expect(validHome(saved)).toBe(true);
+
+    // Go back to House, enter House overview again, then use HomeChrome < > (onRoom) to Kitchen -> slot 0 MUST follow!
+    await act(async () => {
+      hoisted.chrome.onRoom("home");
+    });
+    expect(saved.rooms.home.characters.some((c) => c.slot === 0)).toBe(true);
+    await act(async () => {
+      hoisted.chrome.onOverview();
+    });
+    expect(hoisted.chrome.overview).toBe(true);
+    await act(async () => {
+      hoisted.chrome.onRoom("kitchen");
+    });
+    expect(saved.current).toBe("kitchen");
+    expect(saved.rooms.kitchen.characters.some((c) => c.slot === 0)).toBe(true);
+    expect(validHome(saved)).toBe(true);
+  });
+
+  it("2B. IMG_8646 full roundtrip: slot 0 wearing swim-ring in Tumon Beach water (with staged item) follows across every location and stays framed", async () => {
+    const state = starterHome();
+    state.current = "tumon-beach";
+    const hero = state.rooms.home.characters.shift()!;
+    const ring = state.rooms["tumon-beach"].instances.find((i) => i.item === "swim-ring")!;
+    hero.at = roomPoint(300, 290);
+    hero.holding = ring.id;
+    state.rooms["tumon-beach"].characters.push(hero);
+    // Add staged picnic basket like IMG_8646 StagingTray
+    state.rooms.home.instances.push({ ...instance("staged-basket", "carry-basket", 4, 8), staged: true });
+    expect(validHome(state)).toBe(true);
+
+    let saved: HomeStateV2 = state;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <HomeScreen
+          initialState={state}
+          persist={(next) => {
+            saved = next;
+            return true;
+          }}
+        />
+      );
+    });
+
+    const route: RoomId[] = [
+      "home",
+      "kitchen",
+      "treehouse",
+      "beach",
+      "chamorro-village",
+      "cocos-island",
+      "tumon-beach",
+    ];
+    for (const dest of route) {
+      await act(async () => {
+        hoisted.chrome.onPlaces();
+      });
+      await act(async () => {
+        hoisted.places.onRoom(dest);
+      });
+      expect(saved.current).toBe(dest);
+      expect(validHome(saved)).toBe(true);
+
+      const destHero = saved.rooms[dest].characters.find((c) => c.slot === 0);
+      expect(destHero, `slot 0 missing in ${dest}`).toBeDefined();
+      expect(destHero?.staged).toBeUndefined();
+      expect(destHero?.holding, `swim-ring lost in ${dest}`).toBeDefined();
+      const heldItem = saved.rooms[dest].instances.find((i) => i.id === destHero?.holding);
+      expect(heldItem?.item).toBe("swim-ring");
+      // Staged basket stays preserved
+      expect(saved.rooms.home.instances.some((i) => i.id === "staged-basket" && i.staged)).toBe(true);
+
+      // Verify slot 0 is visibly framed on screen on 390px phone!
+      const destScene = buildScene(saved);
+      const entity = destScene.entities["character/0"];
+      const destBuilding = locationBuilding(locationIds.indexOf(dest), false);
+      const origin = roomOrigin(locationIds.indexOf(dest), destBuilding);
+      const cam = hoisted.camera;
+      const screenX = (origin.x + entity.contact.x) * cam.a + cam.tx;
+      expect(screenX, `hero offscreen in ${dest}`).toBeGreaterThan(20);
+      expect(screenX, `hero offscreen in ${dest}`).toBeLessThan(hoisted.options.viewport.width - 20);
+    }
+  });
+
+  it("2C. transfer reducer handles seated hero and crowded MAX_INSTANCES rooms without losing slot 0 to staging", () => {
+    const state = starterHome();
+    // Seat slot 0 on beach-blanket in tumon-beach
+    const hero = state.rooms.home.characters.shift()!;
+    state.rooms["tumon-beach"].characters.push({
+      slot: hero.slot,
+      anchor: "seat",
+      pose: "sit",
+      seatId: "place-beach-blanket",
+      socket: { itemId: "place-beach-blanket", socketId: "left" },
+    });
+    // Pack kitchen up to MAX_INSTANCES with small props so floor is crowded
+    let count = state.rooms.kitchen.instances.filter((i) => !i.in && !i.staged).length;
+    for (let x = 0; x < 14 && count < MAX_INSTANCES; x += 2) {
+      for (let y = 2; y < 10 && count < MAX_INSTANCES; y += 2) {
+        const cand = instance(`crowd-${x}-${y}`, "shell", x, y);
+        const next = { ...state, rooms: { ...state.rooms, kitchen: { ...state.rooms.kitchen, instances: [...state.rooms.kitchen.instances, cand] } } };
+        if (validHome(next)) {
+          state.rooms.kitchen.instances.push(cand);
+          count++;
+        }
+      }
+    }
+    expect(validHome(state)).toBe(true);
+
+    const moved = homeReducer(state, {
+      type: "transfer",
+      slot: 0,
+      roomId: "tumon-beach",
+      room: "kitchen",
+      x: 5,
+      y: 7,
+    });
+    expect(validHome(moved.state)).toBe(true);
+    const kitchenHero = moved.state.rooms.kitchen.characters.find((c) => c.slot === 0);
+    expect(kitchenHero).toBeDefined();
+    expect(kitchenHero?.staged).toBeUndefined();
+    expect(kitchenHero?.anchor).toBe("floor");
+  });
+
+  it("2D. initialRoom deep-link transfers slot 0 to any location (chamorro-village, home, tumon-beach) even with another character present, and frames hero X", async () => {
+    for (const targetRoom of ["chamorro-village", "tumon-beach", "home"] as const) {
+      const state = starterHome();
+      // Place slot 0 in kitchen and slot 1 in targetRoom already
+      const hero = state.rooms.home.characters.find((c) => c.slot === 0)!;
+      state.rooms.home.characters = state.rooms.home.characters.filter((c) => c.slot !== 0);
+      state.rooms.kitchen.characters.push({ ...hero, x: 6, y: 7 });
+
+      const buddy = state.rooms.home.characters.find((c) => c.slot === 1)!;
+      state.rooms.home.characters = state.rooms.home.characters.filter((c) => c.slot !== 1);
+      state.rooms[targetRoom].characters.push({ ...buddy, x: 12, y: 8 });
+      expect(validHome(state)).toBe(true);
+
+      let saved: HomeStateV2 = state;
+      await act(async () => {
+        tree = TestRenderer.create(
+          <HomeScreen
+            initialState={state}
+            initialRoom={targetRoom}
+            persist={(next) => {
+              saved = next;
+              return true;
+            }}
+          />
+        );
+      });
+
+      expect(saved.current).toBe(targetRoom);
+      const arrived = saved.rooms[targetRoom].characters.find((c) => c.slot === 0);
+      expect(arrived, `slot 0 did not arrive in ${targetRoom}`).toBeDefined();
+      expect(arrived?.staged).toBeUndefined();
+      expect(saved.rooms[targetRoom].characters.some((c) => c.slot === 1)).toBe(true);
+      expect(validHome(saved)).toBe(true);
+
+      const destScene = buildScene(saved);
+      const entity = destScene.entities["character/0"];
+      const destBuilding = locationBuilding(locationIds.indexOf(targetRoom), false);
+      const origin = roomOrigin(locationIds.indexOf(targetRoom), destBuilding);
+      const screenX = (origin.x + entity.contact.x) * hoisted.camera.a + hoisted.camera.tx;
+      expect(screenX).toBeGreaterThan(20);
+      expect(screenX).toBeLessThan(hoisted.options.viewport.width - 20);
+
+      await act(async () => tree!.unmount());
+      tree = undefined;
+      hoisted.cameraCalls = [];
+    }
+  });
+
+  it("2E. tap-to-walk, tap-to-swim, and tap-to-sit on beach-blanket all move slot 0 while wearing swim-ring in Tumon Beach", async () => {
+    const state = starterHome();
+    state.current = "tumon-beach";
+    const hero = state.rooms.home.characters.shift()!;
+    const ring = state.rooms["tumon-beach"].instances.find((i) => i.item === "swim-ring")!;
+    hero.at = roomPoint(300, 290);
+    hero.holding = ring.id;
+    state.rooms["tumon-beach"].characters.push(hero);
+
+    await act(async () => {
+      tree = TestRenderer.create(<HomeScreen initialState={state} persist={() => true} />);
+    });
+
+    const cam = hoisted.camera;
+    const beachOrigin = roomOrigin(locationIds.indexOf("tumon-beach"), hoisted.options.building);
+
+    // 1. Tap open water -> swims while keeping swim-ring
+    hoisted.proposals = [];
+    const waterTap = roomToScreen(roomPoint(480, 300), cam, housePoint(beachOrigin.x, beachOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(undefined, waterTap, 1000);
+    });
+    expect(hoisted.proposals).toHaveLength(1);
+    expect(hoisted.proposals[0].kind).toBe("floor");
+    expect(isInWaterZone("tumon-beach", hoisted.proposals[0].contact)).toBe(true);
+    const appliedWater = apply(state, hoisted.proposals[0]);
+    expect("state" in appliedWater && validHome(appliedWater.state)).toBe(true);
+    expect((appliedWater as { state: HomeStateV2 }).state.rooms["tumon-beach"].characters[0].holding).toBe(ring.id);
+
+    // 2. Tap open sand -> walks onto sand keeping swim-ring
+    hoisted.proposals = [];
+    const sandTap = roomToScreen(roomPoint(620, 490), cam, housePoint(beachOrigin.x, beachOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(undefined, sandTap, 2000);
+    });
+    expect(hoisted.proposals).toHaveLength(1);
+    expect(hoisted.proposals[0].kind).toBe("floor");
+    expect(isInWaterZone("tumon-beach", hoisted.proposals[0].contact)).toBe(false);
+    const appliedSand = apply(state, hoisted.proposals[0]);
+    expect("state" in appliedSand && validHome(appliedSand.state)).toBe(true);
+
+    // 3. Tap anchored beach-blanket -> sits slot 0 onto beach-blanket cleanly (takes off swim-ring beside blanket)
+    hoisted.proposals = [];
+    const blanket = hoisted.scene.scene.entities["tumon-beach/item/place-beach-blanket"];
+    const blanketTap = roomToScreen(blanket.contact, cam, housePoint(beachOrigin.x, beachOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(blanket.id, blanketTap, 3000);
+    });
+    expect(hoisted.proposals).toHaveLength(1);
+    expect(hoisted.proposals[0].kind).toBe("socket");
+    expect(hoisted.proposals[0].target).toContain("place-beach-blanket/socket/");
+    const appliedBlanket = apply(state, hoisted.proposals[0]);
+    expect("state" in appliedBlanket && validHome(appliedBlanket.state)).toBe(true);
+    const seatedHero = (appliedBlanket as { state: HomeStateV2 }).state.rooms["tumon-beach"].characters.find((c) => c.slot === 0);
+    expect(seatedHero?.seatId).toBe("place-beach-blanket");
+  });
+});

@@ -208,9 +208,11 @@ function fitsGroup(index: RoomIndex, subject: SceneEntity, root: EntityMove, gro
     const entity = move.id === subject.id ? subject : index.entities[move.id];
     if (move.attachment.kind === "container") return true;
     if (subject.floaty && root.attachment.kind === "socket" && entity.item?.item === "swim-ring") return true;
-    const owner = move.attachment.kind === "hand" ? index.entities[move.attachment.character] : undefined;
+    const holderId = move.attachment.kind === "hand" ? move.attachment.character : undefined;
+    const ownerMove = holderId ? moves.find((m) => m.id === holderId) : undefined;
+    const owner = holderId ? index.entities[holderId] : undefined;
     const bounds = entity.character ? anchorsFor(entity.character.slot, move.base, move.facing).bounds
-      : entity.item?.item === "swim-ring" && owner?.character ? floatyFrame(owner.character.slot, owner.base, owner.facing) : entity.bounds;
+      : entity.item?.item === "swim-ring" && owner?.character ? floatyFrame(owner.character.slot, ownerMove?.base ?? owner.base, ownerMove?.facing ?? owner.facing) : entity.bounds;
     const placed = translatedBounds(bounds, move.contact);
     if (!contained(placed)) return false;
     // Grid footprints alone do not describe tall/wide fixture silhouettes. A Design
@@ -675,6 +677,7 @@ export function resolve(index: RoomIndex, subject: SceneEntity, anchor: RoomPoin
       continue;
     let contact = wall ? gridToRoom(cell, true) : location.contact;
     if (subject.character) contact = standingContact(contact, subject.character.slot);
+    if (subject.character && subject.floaty) contact = floatyContact(contact, subject.character.slot, subject.facing);
     const attachment: Attachment = { kind: "floor", room: index.room, at: contact };
     const move = rootMove(
       subject,
