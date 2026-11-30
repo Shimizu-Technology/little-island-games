@@ -5,6 +5,7 @@ export function crabProject(x: number, y: number) {
   return { x: CRAB_CAMERA.a * x + CRAB_CAMERA.c * y, y: CRAB_CAMERA.b * x + CRAB_CAMERA.d * y };
 }
 export function crabFraming(width: number, height: number) {
+  "worklet";
   // Vertical screen scan crosses diagonals, not the projected grid Y axis.
   const pitch = CRAB_CAMERA.d - CRAB_CAMERA.b * CRAB_CAMERA.c / CRAB_CAMERA.a;
   const unit = height / (12 * pitch);
@@ -26,4 +27,16 @@ export function crabGroundTransform(width: number, height: number): GroundTransf
     { scaleY: Math.sin(58 * Math.PI / 180) }, { rotate: "-22deg" },
     { translateX: width / 2 }, { translateY: height / 2 },
   ];
+}
+
+export type CrabCamera = { x: number; y: number; vx: number; vy: number };
+/** Critically damped analytic spring. Its target is ground contact, never hop Z. */
+export function crabCameraStep(camera: CrabCamera, x: number, y: number, dt: number, reset = false) {
+  'worklet';
+  if (reset) { camera.x = x; camera.y = y; camera.vx = 0; camera.vy = 0; return; }
+  const h = Math.max(0, Math.min(.05, dt)), omega = 16, decay = Math.exp(-omega * h);
+  const dx = camera.x - x, dy = camera.y - y;
+  const ax = camera.vx + omega * dx, ay = camera.vy + omega * dy;
+  camera.x = x + (dx + ax * h) * decay; camera.vx = (camera.vx - omega * ax * h) * decay;
+  camera.y = y + (dy + ay * h) * decay; camera.vy = (camera.vy - omega * ay * h) * decay;
 }
