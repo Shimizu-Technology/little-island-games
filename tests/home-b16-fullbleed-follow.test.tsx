@@ -13,6 +13,7 @@ import {
 } from "../src/home/runtime/CameraController";
 import { OutdoorBackdrop, OutdoorEdgeBlend, OUTDOOR_EXTENT, outdoorFallbackColor } from "../src/home/art/OutdoorBackdrop";
 import { AtmosphereLighting } from "../src/home/art/AtmosphereLighting";
+import { useInteraction } from "../src/home/runtime/useInteraction";
 import { locationBuilding, roomOrigin } from "../src/home/camera";
 import { locationIds, type RoomId } from "../src/home/catalogMore";
 import { guamPlaceIds } from "../src/home/locations";
@@ -47,6 +48,8 @@ const hoisted = vi.hoisted(() => ({
   camera: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
   cameraCalls: [] as { to: any; door: boolean; immediate: boolean; cancel: boolean; fade: boolean }[],
   proposals: [] as any[],
+  useRealInteraction: false,
+  gestureHandlers: {} as Record<string, (...args: any[]) => void>,
 }));
 
 const flat = (style: any): any =>
@@ -85,13 +88,22 @@ vi.mock("expo-haptics", () => ({
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: "GestureDetector",
   Gesture: {
-    Manual: () => new Proxy({}, { get: () => () => ({}) }),
+    Manual: () => {
+      const chain: Record<string, (...args: any[]) => any> = {};
+      for (const name of ["onTouchesDown", "onTouchesMove", "onTouchesUp", "onTouchesCancelled"]) {
+        chain[name] = (fn: (...args: any[]) => void) => {
+          hoisted.gestureHandlers[name] = fn;
+          return chain;
+        };
+      }
+      return chain;
+    },
     Pan: () => new Proxy({}, { get: () => () => ({}) }),
   },
 }));
 vi.mock("react-native-svg", () =>
   Object.fromEntries(
-    ["G", "Circle", "Ellipse", "Rect", "Path", "Defs", "ClipPath", "Pattern", "LinearGradient", "RadialGradient", "Stop", "Image", "Text"]
+    ["G", "Circle", "Ellipse", "Rect", "Path", "Defs", "ClipPath", "Mask", "Pattern", "LinearGradient", "RadialGradient", "Stop", "Image", "Text"]
       .map((k) => [k, k])
       .concat([["default", "Svg"]])
   )
@@ -100,6 +112,7 @@ vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView", createAnimatedComponent: (c: unknown) => c },
   Easing: { sin: "sin", inOut: (v: unknown) => v, linear: (v: number) => v },
   ReduceMotion: { System: "system" },
+  useFrameCallback: () => ({ callbackId: 1 }),
   useSharedValue: (initial: unknown) =>
     React.useRef({
       value: initial,
@@ -207,6 +220,7 @@ vi.mock("../src/home/runtime/useInteraction", async (importOriginal) => {
   return {
     ...actual,
     useInteraction: (options: any) => {
+      if (hoisted.useRealInteraction) return actual.useInteraction(options);
       hoisted.options = options;
       if (!hoisted.cameraCalls.length) hoisted.camera = options.initialCamera;
       return {
@@ -258,6 +272,8 @@ beforeEach(() => {
   hoisted.places = {};
   hoisted.scene = {};
   hoisted.options = {};
+  hoisted.useRealInteraction = false;
+  hoisted.gestureHandlers = {};
 });
 
 afterEach(async () => {
@@ -495,6 +511,149 @@ describe("Build 16/17 — Outdoor Place Zoom-Out, Seamless Backdrop & 100% Relia
     const homeLighting = tree!.root.findByProps({ testID: "room-lighting-night" });
     expect(flat(homeLighting.props.style)).toMatchObject({ width: "100%", height: "100%" });
     expect(tree!.root.findAllByProps({ testID: "outdoor-lighting-wash-night" })).toHaveLength(0);
+  });
+
+  it("1D (R1-02). cancelled outdoor pinch publishes final outdoorWide state in both zoom directions, while non-camera cancel skips onCameraChange", async () => {
+    hoisted.useRealInteraction = true;
+    const tumonIndex = locationIds.indexOf("tumon-beach");
+    const viewport: Viewport = { width: 390, height: 569 };
+    const building = locationBuilding(tumonIndex, false);
+    const state = starterHome();
+    state.current = "tumon-beach";
+    const scene = buildScene(state);
+    const manager = { activate: vi.fn(), end: vi.fn() };
+
+    let latestInteraction: ReturnType<typeof useInteraction> | undefined;
+    const onCameraChange = vi.fn();
+
+    function Harness({ initialCamera }: { initialCamera: ReturnType<typeof fitCamera> }) {
+      latestInteraction = useInteraction({
+        scene,
+        building,
+        viewport,
+        initialCamera,
+        reduced: true,
+        designing: false,
+        overview: false,
+        onCameraChange,
+        onPickup: () => {},
+        onCommit: () => {},
+        onTap: () => {},
+        onClear: () => {},
+        currentRoom: "tumon-beach",
+      });
+      return null;
+    }
+
+    // 1. Pinch-out to fit scale followed by onTouchesCancelled -> onCameraChange(false, 4, true).
+    const cozyCam = cozyFocusCamera(tumonIndex, viewport, building);
+    await act(async () => {
+      tree = TestRenderer.create(<Harness initialCamera={cozyCam} />);
+    });
+    await act(async () => {
+      hoisted.gestureHandlers.onTouchesDown(
+        {
+          changedTouches: [
+            { id: 1, x: 100, y: 50 },
+            { id: 2, x: 300, y: 50 },
+          ],
+          allTouches: [
+            { id: 1, x: 100, y: 50 },
+            { id: 2, x: 300, y: 50 },
+          ],
+          numberOfTouches: 2,
+        },
+        manager
+      );
+      hoisted.gestureHandlers.onTouchesMove(
+        {
+          changedTouches: [
+            { id: 1, x: 180, y: 50 },
+            { id: 2, x: 220, y: 50 },
+          ],
+          numberOfTouches: 2,
+        },
+        manager
+      );
+      hoisted.gestureHandlers.onTouchesCancelled(
+        {
+          changedTouches: [
+            { id: 1, x: 180, y: 50 },
+            { id: 2, x: 220, y: 50 },
+          ],
+        },
+        manager
+      );
+    });
+    expect(latestInteraction!.camera.get().a).toBeCloseTo(minCameraScale(viewport, building), 5);
+    expect(onCameraChange).toHaveBeenCalledTimes(1);
+    expect(onCameraChange).toHaveBeenLastCalledWith(false, tumonIndex, true);
+
+    // 2. Non-camera touch cancelled (cameraGesture === false) -> onCameraChange must NOT fire.
+    onCameraChange.mockClear();
+    await act(async () => {
+      hoisted.gestureHandlers.onTouchesDown(
+        {
+          changedTouches: [{ id: 3, x: 195, y: 80 }],
+          allTouches: [{ id: 3, x: 195, y: 80 }],
+          numberOfTouches: 1,
+        },
+        manager
+      );
+      hoisted.gestureHandlers.onTouchesCancelled(
+        { changedTouches: [{ id: 3, x: 195, y: 80 }] },
+        manager
+      );
+    });
+    expect(onCameraChange).not.toHaveBeenCalled();
+
+    await act(async () => tree!.unmount());
+    tree = undefined;
+
+    // 3. Pinch-in from wide fitCamera followed by onTouchesCancelled -> onCameraChange(false, 4, false).
+    onCameraChange.mockClear();
+    const wideCam = fitCamera(viewport, building);
+    await act(async () => {
+      tree = TestRenderer.create(<Harness initialCamera={wideCam} />);
+    });
+    await act(async () => {
+      hoisted.gestureHandlers.onTouchesDown(
+        {
+          changedTouches: [
+            { id: 10, x: 170, y: 50 },
+            { id: 11, x: 220, y: 50 },
+          ],
+          allTouches: [
+            { id: 10, x: 170, y: 50 },
+            { id: 11, x: 220, y: 50 },
+          ],
+          numberOfTouches: 2,
+        },
+        manager
+      );
+      hoisted.gestureHandlers.onTouchesMove(
+        {
+          changedTouches: [
+            { id: 10, x: 90, y: 50 },
+            { id: 11, x: 300, y: 50 },
+          ],
+          numberOfTouches: 2,
+        },
+        manager
+      );
+      hoisted.gestureHandlers.onTouchesCancelled(
+        {
+          changedTouches: [
+            { id: 10, x: 90, y: 50 },
+            { id: 11, x: 300, y: 50 },
+          ],
+        },
+        manager
+      );
+    });
+    expect(latestInteraction!.camera.get().a).toBeGreaterThan(minCameraScale(viewport, building) * 1.15);
+    expect(onCameraChange).toHaveBeenCalledTimes(1);
+    expect(onCameraChange).toHaveBeenLastCalledWith(false, tumonIndex, false);
   });
 
   it("2A. PlacesSheet and HomeChrome switches ALWAYS bring slot 0 even from House overview=true, while overview canvas taps keep bringHero=false", async () => {

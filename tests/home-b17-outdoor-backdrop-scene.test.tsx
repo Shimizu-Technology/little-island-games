@@ -31,7 +31,7 @@ vi.mock("react-native-gesture-handler", () => ({
 }));
 vi.mock("react-native-svg", () =>
   Object.fromEntries(
-    ["G", "Circle", "Ellipse", "Line", "Rect", "Path", "Defs", "ClipPath", "Pattern", "LinearGradient", "RadialGradient", "Stop", "Image", "Text"]
+    ["G", "Circle", "Ellipse", "Line", "Rect", "Path", "Defs", "ClipPath", "Mask", "Pattern", "LinearGradient", "RadialGradient", "Stop", "Image", "Text"]
       .map((k) => [k, k])
       .concat([["default", "Svg"]])
   )

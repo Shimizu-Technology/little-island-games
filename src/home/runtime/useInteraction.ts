@@ -1249,6 +1249,17 @@ export function useInteraction({
     if (zeroTouches) suppressed.set([]);
     if (healed || zeroTouches) wakeFrames();
   };
+  const finishCameraGesture = () => {
+    "worklet";
+    // A tap or non-camera cancel may navigate on JS. Never overwrite that navigation with a stale camera state.
+    if (!cameraGesture.value) return;
+    cameraGesture.set(false);
+    const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
+    const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
+    const overview = building.place === undefined && camera.value.a <= fitScale * 1.15;
+    const outdoorWide = building.place !== undefined && camera.value.a <= fitScale * 1.05;
+    runOnJS(onCameraChange)(overview, index, outdoorWide);
+  };
   const gesture = Gesture.Manual()
     .onTouchesDown((event, manager) => {
       manager.activate();
@@ -1394,13 +1405,7 @@ export function useInteraction({
         multiTouch.set(false);
         pinchDistance.set(0);
         manager.end();
-        const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
-        const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
-        const overview = building.place === undefined && camera.value.a <= fitScale * 1.15;
-        const outdoorWide = building.place !== undefined && camera.value.a <= fitScale * 1.05;
-        // A tap may navigate on JS. Do not overwrite that navigation with the old overview camera.
-        if (cameraGesture.value) runOnJS(onCameraChange)(overview, index, outdoorWide);
-        cameraGesture.set(false);
+        finishCameraGesture();
       }
     })
     .onTouchesCancelled((event, manager) => {
@@ -1410,6 +1415,7 @@ export function useInteraction({
       multiTouch.set(false);
       pinchDistance.set(0);
       manager.end();
+      finishCameraGesture();
     });
 
   const frameCallback = useCallback((frame: FrameInfo) => {
@@ -1756,6 +1762,7 @@ export function useInteraction({
   const cancelInput = () => {
     "worklet";
     const held = slots.value.some(slot => !!slot.id);
+    cameraGesture.set(false);
     cameraTween.set(null);
     veil.set(0);
     revealPan.set(null);
