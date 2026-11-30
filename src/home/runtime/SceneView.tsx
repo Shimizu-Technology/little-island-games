@@ -211,7 +211,7 @@ const RestingEntity = memo(function RestingEntity({
   const anticipationTargets = useMemo(() => targetKey.split("|"), [targetKey]);
   const landingTargets = useMemo(() => landingKey.split("|"), [landingKey]);
   const waterStyle = useAnimatedStyle(() => ({ opacity: firstRest(restingFlags.value, owners)?.hide || firstFollow(restingMotion.value, owners) ? 0 : 1 }));
-  const clipStyle = useAnimatedStyle(() => ({ height: swimming && !firstFollow(restingMotion.value, owners) ? waterline - frame.top : frame.height, overflow: "hidden" as const }));
+  const clipStyle = useAnimatedStyle(() => ({ height: swimming && !firstFollow(restingMotion.value, owners) ? waterline - frame.top + 2 : frame.height, overflow: "hidden" as const }));
   // HM-13: one shared resting state, changed only on pickup, press, target and front edges.
   // The motion channel carries per-frame values only while art follows before its overlay
   // is ready, or while something wobbles; otherwise nothing here runs during a drag.
@@ -262,11 +262,13 @@ const RestingEntity = memo(function RestingEntity({
     const landingScaleY = landing ? (cushionDip && !reduced ? 0.96 : 1.02) : 1;
     return { opacity: hidden ? 0 : dim,
       transformOrigin: rest ? [rest.gx - frame.left, rest.gy - frame.top, 0]
-        : owned ? [ownerPivot!.x, ownerPivot!.y, 0] : [-frame.left, -frame.top, 0],
+        : owned ? [ownerPivot!.x, ownerPivot!.y, 0]
+        : swimming ? [-frame.left, waterline - frame.top, 0]
+        : [-frame.left, -frame.top, 0],
       transform: [
-        { translateX: follow ? follow.dx : 0 },
-        { translateY: follow ? follow.dy : sink + landingShiftY + (bob?.dy ?? 0) + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 5 : 3.5) : 0) },
-        { rotate: `${follow ? follow.tilt : wobble + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 2 : 4) : 0)}deg` },
+        { translateX: follow ? follow.dx : (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 2 : 1.5) : 0) },
+        { translateY: follow ? follow.dy : sink + landingShiftY + (bob?.dy ?? 0) + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 4.5 : 3.5) : 0) },
+        { rotate: `${follow ? follow.tilt : wobble + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 3.2 : 4.5) : 0)}deg` },
         { scaleX: follow ? follow.sx : (pressed ? 1.02 : landingScaleX) },
         { scaleY: follow ? follow.sy : (pressed ? entity.character ? .99 : 1.02 : landing ? landingScaleY :
           (life && !rest ? 1 + BREATH_SCALE * lifeBreath(life.value, seed) : 1) * (bob?.sy ?? 1)) },
@@ -410,7 +412,7 @@ const RestingEntity = memo(function RestingEntity({
       {from ? <SetDownMotion key={token} id={entity.id} from={from} frame={frame} reduced={reduced} onFinished={finishSetDown} shadow={floorDrink?groundShadow:undefined}>{drawing}</SetDownMotion> : drawing}
       {swimming && !front && entity.character && <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, top: 0, width: frame.width, height: frame.height }, waterStyle]}>
         <SwimBobDriver live={live} reduced={reduced} swimBob={swimBob}/>
-        <UnderwaterLegs slot={entity.character.slot} width={frame.width} surface={sink + waterline - frame.top}/>
+        <UnderwaterLegs slot={entity.character.slot} width={frame.width} surface={sink + waterline - frame.top} swimBob={swimBob} reduced={reduced} live={live}/>
         <WaterRipples slot={entity.character.slot} width={frame.width} height={frame.height} surface={sink + waterline - frame.top} reduced={reduced} live={live} buoyant={!!entity.floaty}/>
       </Animated.View>}
 

@@ -215,9 +215,15 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     const friend = landed?.item?.item === "swim-ring" && landed.attachment.kind === "hand" ? after.entities[landed.attachment.character] : landed;
     if (friend?.character?.socket?.socketId.replace(/^pet-/, "") === "chef") { cueOn(friend.id, "stir"); mood(friend.id, "happy", GREET_MOOD_MS); }
     if (friend?.character && proposal.kind !== "staging" && isEntitySwimming(friend, after)) {
-      effect("splash", proposal.room, friend.contact.x, friend.contact.y - 6);
-      effect("bubbles", proposal.room, friend.contact.x, friend.contact.y - 12);
-      effect("sparkle", proposal.room, friend.contact.x, friend.contact.y - 32);
+      const prior = before.entities[friend.id];
+      if (prior && prior.room === proposal.room && isEntitySwimming(prior, before) &&
+        Math.hypot(friend.contact.x - prior.contact.x, friend.contact.y - prior.contact.y) >= 24) {
+        effect("splash", proposal.room, (prior.contact.x + friend.contact.x) / 2, (prior.contact.y + friend.contact.y) / 2 + 6);
+      }
+      // Keep water effects anchored cleanly at the waterline so sparkles never clutter the swimmer's face.
+      effect("splash", proposal.room, friend.contact.x, friend.contact.y + 4);
+      effect("bubbles", proposal.room, friend.contact.x, friend.contact.y + 2);
+      effect("sparkle", proposal.room, friend.contact.x + (friend.facing === "left" ? -28 : 28), friend.contact.y + 8);
       feedback.play("splash");
       cueOn(friend.id, "hop");
       mood(friend.id, "happy", GREET_MOOD_MS);
@@ -270,9 +276,9 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     if (entity.character) {
       if (isEntitySwimming(entity, sceneNow())) {
         newAction(entity.id);
-        effect("splash", entity.room, entity.contact.x, entity.contact.y - 8);
-        effect("bubbles", entity.room, entity.contact.x, entity.contact.y - 14);
-        effect("sparkle", entity.room, entity.contact.x, entity.contact.y - 34);
+        effect("splash", entity.room, entity.contact.x, entity.contact.y + 4);
+        effect("bubbles", entity.room, entity.contact.x, entity.contact.y + 2);
+        effect("sparkle", entity.room, entity.contact.x + (entity.facing === "left" ? -28 : 28), entity.contact.y + 8);
         feedback.play("splash");
         cueOn(entity.id, "hop");
         mood(entity.id, "cheer", GREET_MOOD_MS);

@@ -90,7 +90,7 @@ function RoomArrowDropButton({
   );
 }
 
-/** Compact Friends drawer button that also registers as the H3 friend-staging drop zone (HR-01). */
+/** Kid-friendly labeled "People" pill button that opens the Friends drawer and acts as the H3 staging drop zone (HR-01). */
 function FriendsDropButton({
   open,
   target,
@@ -119,24 +119,42 @@ function FriendsDropButton({
 
   const ring = useAnimatedStyle(() => ({
     opacity: hover?.value ? 1 : 0,
-    transform: [{ scale: hover?.value ? 1.18 : 1 }],
+    transform: [{ scale: hover?.value ? 1.12 : 1 }],
   }));
 
   return (
     <View ref={ref} collapsable={false} onLayout={measure} style={styles.dropTargetWrap}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dropRing, ring]} />
-      <IconButton
+      <PressTarget
         testID="home-friends-button"
-        glyph={UsersThree}
         accessibilityLabel="Friends drawer"
         accessibilityHint="Open the friends drawer, or drop a friend here to wait."
         selected={open}
-        tone={open ? "lagoon" : "ink"}
-        filled={open}
         onPress={onPress}
         target={target}
-        style={[styles.topButton, open && styles.topButtonSelected]}
-      />
+        style={[
+          styles.topButton,
+          styles.peopleButton,
+          target === "child" && styles.peopleButtonLarge,
+          open && styles.topButtonSelected,
+        ]}
+      >
+        <Icon
+          glyph={UsersThree}
+          tone={open ? "lagoon" : "ink"}
+          weight={open ? "fill" : "bold"}
+          size={target === "child" ? 22 : 18}
+        />
+        <Text
+          variant="small"
+          tone={open ? "lagoon" : "ink"}
+          maxFontSizeMultiplier={1.2}
+          numberOfLines={1}
+          style={styles.peopleLabel}
+        >
+          People
+        </Text>
+      </PressTarget>
     </View>
   );
 }
@@ -278,7 +296,7 @@ export function HomeChrome({
   const nextRoom = roomIds[(currentIndex + 1) % roomIds.length];
   const controlTarget = large ? "child" : "adult";
   const showRedoButton = designing || showRedo;
-  const wrapHeader = (isGuamPlace(room) && width < 600) || (large && width < 720) || (designing && width < 500) || ((showRedoButton || canUndo) && width < 430);
+  const wrapHeader = width < 440 || (isGuamPlace(room) && width < 600) || (large && width < 720) || (designing && width < 500) || ((showRedoButton || canUndo) && width < 430);
   const measureKey = `${room}:${width}:${large ? 1 : 0}:${designing ? 1 : 0}:${showRedoButton ? 1 : 0}:${canUndo ? 1 : 0}`;
 
   const actionControls = (
@@ -487,6 +505,22 @@ const styles = StyleSheet.create({
   topButtonSelected: {
     backgroundColor: theme.colors.lagoonSoft,
     borderColor: theme.colors.lagoon,
+  },
+  peopleButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingHorizontal: 11,
+    borderRadius: theme.radius.full,
+  },
+  peopleButtonLarge: {
+    paddingHorizontal: 14,
+    gap: 6,
+  },
+  peopleLabel: {
+    fontWeight: "800",
+    fontSize: 13,
   },
   dropTargetWrap: {
     position: "relative",

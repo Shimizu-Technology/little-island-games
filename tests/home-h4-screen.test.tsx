@@ -576,15 +576,14 @@ it('reveals the meal only after presentation and releases its captured source on
  expect(harness.handoffs).toContainEqual([source,meal.capture]);
 });
 
-it('double tapping empty space zooms in on an 844×390 landscape phone', async () => {
+it('does not accidentally zoom in when double tapping empty floor on an 844×390 landscape phone', async () => {
   harness.viewport = { width: 844, height: 390 };
   await open(starterHome());
   const initial = cozyRoomScale(harness.options.viewport);
   await act(async () => harness.options.onTap(undefined, { x: 200, y: 250 }, 1000));
   await act(async () => harness.options.onTap(undefined, { x: 200, y: 250 }, 1100));
   expect(initial).toBeCloseTo(1.055);
-  expect(harness.zoom.a).toBeCloseTo(initial * 1.4);
-  expect(harness.zoom.a).toBeGreaterThan(initial);
+  expect(harness.zoom).toBeUndefined();
 });
 
 async function drawInput(input: any) {

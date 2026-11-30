@@ -9,6 +9,7 @@ import { buildScene } from '../src/home/scene/graph';
 import { roomPoint } from '../src/home/scene/types';
 const harness = vi.hoisted(() => ({ repeat: vi.fn((v: unknown) => ({ loop: v })), cancel: vi.fn(), play: vi.fn(), stop: vi.fn(), cue: vi.fn() }));
 vi.mock('react-native', () => ({ View: 'View' }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Path: 'Path' }));
 vi.mock('react-native-reanimated', () => ({
   default: { View: 'AnimatedView' }, Easing: { sin: 'sin', inOut: (v: unknown) => v },
   useSharedValue: (initial: number) => React.useRef({ value: initial, set(v: unknown) { this.value = v as number; } }).current,
