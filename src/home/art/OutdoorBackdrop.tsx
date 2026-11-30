@@ -47,6 +47,48 @@ function chamorroGroutX(x550: number, y: number): number {
   return CHAMORRO_VP_X + ((x550 - CHAMORRO_VP_X) * (y - CHAMORRO_VP_Y)) / (550 - CHAMORRO_VP_Y);
 }
 
+/**
+ * Generates smooth overlapping horizontal strips fading from opacity 0 -> 1 over [yStart..yEnd],
+ * enabling a 2D horizontal-gradient × vertical-alpha feather with zero SVG <Mask> quirks and
+ * exact 100% pixel continuity at y = 560.
+ */
+const FEATHER_STEPS = [
+  { t: 0.0, op: 0.04 },
+  { t: 0.09, op: 0.09 },
+  { t: 0.18, op: 0.16 },
+  { t: 0.27, op: 0.25 },
+  { t: 0.36, op: 0.36 },
+  { t: 0.45, op: 0.48 },
+  { t: 0.54, op: 0.61 },
+  { t: 0.63, op: 0.74 },
+  { t: 0.72, op: 0.85 },
+  { t: 0.81, op: 0.93 },
+  { t: 0.9, op: 0.98 },
+] as const;
+
+function HorizontalFeatherBands({
+  yStart,
+  ySolid,
+  yBottom,
+  fill,
+}: {
+  yStart: number;
+  ySolid: number;
+  yBottom: number;
+  fill: string;
+}) {
+  const span = ySolid - yStart;
+  const bandH = span / FEATHER_STEPS.length + 1.5;
+  return (
+    <G>
+      {FEATHER_STEPS.map(({ t, op }, idx) => (
+        <Rect key={idx} x={-4} y={yStart + t * span} width={808} height={bandH} fill={fill} opacity={op} />
+      ))}
+      <Rect x={-4} y={ySolid - 1} width={808} height={yBottom - ySolid + 1} fill={fill} opacity={1} />
+    </G>
+  );
+}
+
 /** Soft four-point storybook twilight star matching chamorro-village.webp. */
 function TwilightStar({ x, y, r }: { x: number; y: number; r: number }) {
   const inner = r * 0.28;
@@ -117,22 +159,24 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
                 <Stop offset="0" stopColor="#76D9F7" />
                 <Stop offset="1" stopColor="#9CE7F7" />
               </LinearGradient>
-              {/* Exact horizontal bottom-row sand palette across x=-600..1400 */}
+              {/* Exact horizontal bottom-row sand palette across x=-600..1400 (0..800 maps to 0.30..0.70) */}
               <LinearGradient id={id("sand-h")} x1="0" y1="0" x2="1" y2="0">
                 <Stop offset="0" stopColor="#E9C489" />
-                <Stop offset="0.33" stopColor="#EBC78D" />
-                <Stop offset="0.44" stopColor="#F2D19A" />
-                <Stop offset="0.51" stopColor="#FAE0A7" />
+                <Stop offset="0.3" stopColor="#E9C489" />
+                <Stop offset="0.39" stopColor="#F0CE97" />
+                <Stop offset="0.46" stopColor="#F2D19A" />
+                <Stop offset="0.515" stopColor="#F9DFA7" />
                 <Stop offset="0.59" stopColor="#F3D39B" />
-                <Stop offset="0.69" stopColor="#EAC68A" />
+                <Stop offset="0.68" stopColor="#EAC68A" />
+                <Stop offset="0.7" stopColor="#E8C384" />
                 <Stop offset="1" stopColor="#E8C384" />
               </LinearGradient>
-              {/* Gentle warm foreground darkening so sand right below y=560 stays luminous */}
+              {/* Gentle warm foreground darkening starting smoothly below y=568 so y=560 has zero brightness jump */}
               <LinearGradient id={id("sand-depth")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#D7A768" stopOpacity={0} />
-                <Stop offset="0.14" stopColor="#D7A768" stopOpacity={0.08} />
-                <Stop offset="0.52" stopColor="#D29E5E" stopOpacity={0.24} />
-                <Stop offset="1" stopColor="#C18B4C" stopOpacity={0.44} />
+                <Stop offset="0.06" stopColor="#D7A768" stopOpacity={0} />
+                <Stop offset="0.48" stopColor="#D29E5E" stopOpacity={0.22} />
+                <Stop offset="1" stopColor="#C18B4C" stopOpacity={0.42} />
               </LinearGradient>
               <LinearGradient id={id("ocean-side")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#4FC3D8" />
@@ -154,29 +198,6 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
             <TropicalCloud x={340} y={-375} scale={1.12} opacity={0.8} />
             <TropicalCloud x={720} y={-445} scale={0.95} opacity={0.74} />
 
-            {/* Softly complete the top-right cloud clipped at y=0 (exact span x = 594..689) */}
-            <Path
-              d="M594 8C592 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 692 -4 689 8Z"
-              fill="#FCF2D7"
-            />
-            <Path
-              d="M594 3C593 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 691 -5 689 3"
-              fill="none"
-              stroke="#C9AA83"
-              strokeWidth={1.6}
-              opacity={0.48}
-            />
-
-            {/* Illustrated palm frond tips continuing exact top-left (x=0..52) & top-right (x=760..800) crowns */}
-            <G stroke="#3E5629" strokeWidth={1.8} strokeLinejoin="round">
-              <Path d="M12 6C-10 -24 -44 -48 -98 -44C-52 -24 -16 -6 4 6Z" fill="#5F9047" />
-              <Path d="M28 6C16 -30 -10 -60 -52 -68C-14 -42 6 -16 18 6Z" fill="#73A452" />
-              <Path d="M48 6C42 -22 30 -44 12 -54C26 -32 34 -12 38 6Z" fill="#82B35B" />
-              <Path d="M788 6C810 -24 844 -48 898 -44C852 -24 816 -6 796 6Z" fill="#5F9047" />
-              <Path d="M772 6C784 -30 810 -60 852 -68C814 -42 794 -16 782 6Z" fill="#73A452" />
-              <Path d="M762 6C768 -20 778 -40 794 -50C780 -30 774 -12 770 6Z" fill="#82B35B" />
-            </G>
-
             {/* Left/right side continuations for wide tablets/landscape */}
             <Path d="M-600 250L-600 185Q-380 155 -160 178Q-65 186 4 176L4 252Z" fill="#629957" />
             <Path d="M796 252L796 164Q940 148 1120 175L1400 190L1400 252Z" fill="#5D9452" />
@@ -192,25 +213,25 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
 
             {/* Soft illustrated sand wave contours & dune highlights */}
             <G fill="none" strokeLinecap="round">
-              <Path d="M-260 618Q40 590 310 620T880 612T1240 626" stroke="#DDA96B" strokeWidth={6} opacity={0.26} />
-              <Path d="M-240 612Q40 584 310 614T880 606" stroke="#FDF2CE" strokeWidth={4} opacity={0.4} />
-              <Path d="M-320 688Q-20 718 270 682T850 698T1300 680" stroke="#D7A162" strokeWidth={7} opacity={0.24} />
-              <Path d="M-300 680Q-20 710 270 674T850 690" stroke="#FCEFCA" strokeWidth={4} opacity={0.36} />
-              <Path d="M-280 772Q80 744 410 782T1020 764" stroke="#D19A5B" strokeWidth={8} opacity={0.22} />
-              <Path d="M-260 764Q80 736 410 774T1020 756" stroke="#FBEBC1" strokeWidth={4} opacity={0.32} />
-              <Path d="M-340 878Q120 914 490 870T1140 890" stroke="#CB9253" strokeWidth={9} opacity={0.2} />
-              <Path d="M-300 998Q90 962 440 1006T1120 990" stroke="#C58B4D" strokeWidth={10} opacity={0.18} />
+              <Path d="M-260 622Q40 594 310 624T880 616T1240 630" stroke="#DDA96B" strokeWidth={6} opacity={0.24} />
+              <Path d="M-240 616Q40 588 310 618T880 610" stroke="#FDF2CE" strokeWidth={4} opacity={0.38} />
+              <Path d="M-320 692Q-20 722 270 686T850 702T1300 684" stroke="#D7A162" strokeWidth={7} opacity={0.22} />
+              <Path d="M-300 684Q-20 714 270 678T850 694" stroke="#FCEFCA" strokeWidth={4} opacity={0.34} />
+              <Path d="M-280 776Q80 748 410 786T1020 768" stroke="#D19A5B" strokeWidth={8} opacity={0.2} />
+              <Path d="M-260 768Q80 740 410 778T1020 760" stroke="#FBEBC1" strokeWidth={4} opacity={0.3} />
+              <Path d="M-340 882Q120 918 490 874T1140 894" stroke="#CB9253" strokeWidth={9} opacity={0.18} />
+              <Path d="M-300 1002Q90 966 440 1010T1120 994" stroke="#C58B4D" strokeWidth={10} opacity={0.16} />
             </G>
 
             {/* Subtle tiny pebbles & beach shells continuing the foreground texture */}
             <G opacity={0.78}>
-              <Ellipse cx={142} cy={626} rx={6} ry={3.2} fill="#FBF2DE" stroke="#6B513D" strokeWidth={1.3} />
-              <Ellipse cx={166} cy={632} rx={3.4} ry={2} fill="#E5C8A3" stroke="#6B513D" strokeWidth={1.1} />
-              <Path d="M620 648Q628 638 636 648Q628 652 620 648Z" fill="#F6D1BD" stroke="#6B513D" strokeWidth={1.3} />
-              <Ellipse cx={318} cy={716} rx={5.2} ry={2.8} fill="#F9EED7" stroke="#6B513D" strokeWidth={1.2} />
-              <Ellipse cx={708} cy={768} rx={4.5} ry={2.4} fill="#EED3A7" stroke="#6B513D" strokeWidth={1.2} />
-              <Path d="M202 848Q211 837 220 848Q211 852 202 848Z" fill="#F5DFC2" stroke="#6B513D" strokeWidth={1.2} />
-              <Ellipse cx={518} cy={892} rx={5.5} ry={2.8} fill="#F7ECD3" stroke="#6B513D" strokeWidth={1.2} />
+              <Ellipse cx={142} cy={630} rx={6} ry={3.2} fill="#FBF2DE" stroke="#6B513D" strokeWidth={1.3} />
+              <Ellipse cx={166} cy={636} rx={3.4} ry={2} fill="#E5C8A3" stroke="#6B513D" strokeWidth={1.1} />
+              <Path d="M620 652Q628 642 636 652Q628 656 620 652Z" fill="#F6D1BD" stroke="#6B513D" strokeWidth={1.3} />
+              <Ellipse cx={318} cy={720} rx={5.2} ry={2.8} fill="#F9EED7" stroke="#6B513D" strokeWidth={1.2} />
+              <Ellipse cx={708} cy={772} rx={4.5} ry={2.4} fill="#EED3A7" stroke="#6B513D" strokeWidth={1.2} />
+              <Path d="M202 852Q211 841 220 852Q211 856 202 852Z" fill="#F5DFC2" stroke="#6B513D" strokeWidth={1.2} />
+              <Ellipse cx={518} cy={896} rx={5.5} ry={2.8} fill="#F7ECD3" stroke="#6B513D" strokeWidth={1.2} />
             </G>
           </>
         )}
@@ -323,24 +344,23 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
                 <Stop offset="0" stopColor="#65CAEC" />
                 <Stop offset="1" stopColor="#94E2F3" />
               </LinearGradient>
-              {/* One smooth horizontal gradient matching exact bottom row across sand -> shallows -> lagoon -> reef */}
+              {/* Smooth horizontal gradient matching exact bottom row across sand -> shallows -> lagoon (0..800 maps to 0.30..0.70) */}
               <LinearGradient id={id("bot-h")} x1="0" y1="0" x2="1" y2="0">
                 <Stop offset="0" stopColor="#E6BE84" />
-                <Stop offset="0.4" stopColor="#EDCB97" />
+                <Stop offset="0.39" stopColor="#EDCB97" />
                 <Stop offset="0.435" stopColor="#F0E9D4" />
-                <Stop offset="0.47" stopColor="#DCE4C4" />
-                <Stop offset="0.515" stopColor="#C8EFE4" />
-                <Stop offset="0.55" stopColor="#9EE7E0" />
-                <Stop offset="0.61" stopColor="#A6E3D4" />
-                <Stop offset="0.66" stopColor="#8FD7D3" />
-                <Stop offset="0.7" stopColor="#7DC7C5" />
+                <Stop offset="0.475" stopColor="#DCE6CC" />
+                <Stop offset="0.52" stopColor="#C3EDE4" />
+                <Stop offset="0.57" stopColor="#9FE5DC" />
+                <Stop offset="0.64" stopColor="#94DDD5" />
+                <Stop offset="0.7" stopColor="#7DC9C7" />
                 <Stop offset="1" stopColor="#72BEC0" />
               </LinearGradient>
               <LinearGradient id={id("lagoon-depth")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#5AAAB0" stopOpacity={0} />
-                <Stop offset="0.18" stopColor="#63B8BC" stopOpacity={0.14} />
-                <Stop offset="0.55" stopColor="#53A3AA" stopOpacity={0.34} />
-                <Stop offset="1" stopColor="#428B96" stopOpacity={0.54} />
+                <Stop offset="0.06" stopColor="#5AAAB0" stopOpacity={0} />
+                <Stop offset="0.45" stopColor="#58AEB4" stopOpacity={0.28} />
+                <Stop offset="1" stopColor="#428B96" stopOpacity={0.5} />
               </LinearGradient>
               <LinearGradient id={id("sand-diag")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#EDCB97" />
@@ -348,9 +368,9 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
                 <Stop offset="1" stopColor="#D4A468" />
               </LinearGradient>
               <LinearGradient id={id("shallows-diag")} x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#DCE4C6" stopOpacity={0.88} />
-                <Stop offset="0.38" stopColor="#C4EAE0" stopOpacity={0.68} />
-                <Stop offset="1" stopColor="#75C8C6" stopOpacity={0.18} />
+                <Stop offset="0" stopColor="#DCE6CC" stopOpacity={0.85} />
+                <Stop offset="0.38" stopColor="#C3EDE4" stopOpacity={0.62} />
+                <Stop offset="1" stopColor="#75C8C6" stopOpacity={0.14} />
               </LinearGradient>
             </Defs>
 
@@ -366,27 +386,6 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
             <TropicalCloud x={790} y={-125} scale={0.94} opacity={0.85} />
             <TropicalCloud x={430} y={-465} scale={1.1} opacity={0.76} />
 
-            {/* Softly complete the top-right cloud clipped at y=0 (exact span x = 592..749) */}
-            <Path
-              d="M592 8C590 -10 612 -22 638 -19C655 -38 696 -40 718 -20C739 -21 754 -8 749 8Z"
-              fill="#FCFAE3"
-            />
-            <Path
-              d="M598 3C634 8 708 7 744 3"
-              stroke="#F3E2C4"
-              strokeWidth={4}
-              fill="none"
-              opacity={0.7}
-            />
-
-            {/* Illustrated coconut palm crown fronds continuing exact top-left span (x = 33..133) */}
-            <G stroke="#365726" strokeWidth={1.8} strokeLinejoin="round">
-              <Path d="M46 6C12 -26 -38 -56 -110 -48C-44 -28 -4 -8 28 6Z" fill="#4E823D" />
-              <Path d="M72 6C48 -36 4 -76 -62 -86C-2 -56 32 -22 54 6Z" fill="#5F9448" />
-              <Path d="M96 6C92 -34 114 -68 158 -78C128 -48 110 -18 106 6Z" fill="#6CA24F" />
-              <Path d="M124 6C136 -22 162 -44 198 -44C166 -28 144 -8 134 6Z" fill="#77AC57" />
-            </G>
-
             {/* Side extensions: lush green left foliage, clear lagoon right */}
             <Rect x={-600} y={120} width={604} height={444} fill="#467536" />
             <Rect x={796} y={244} width={604} height={320} fill="#7ADFD9" />
@@ -395,7 +394,7 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
             <Rect x={-600} y={556} width={2000} height={1204} fill={`url(#${id("bot-h")})`} />
             <Rect x={-600} y={556} width={2000} height={1204} fill={`url(#${id("lagoon-depth")})`} />
 
-            {/* Organic diagonal shoreline continuation sweeping smoothly down-left from x=255..440 */}
+            {/* Organic diagonal shoreline continuation sweeping smoothly down-left from x=255..445 */}
             <Path
               d="M-600 558L445 558Q355 685 215 805Q55 935 -210 1055L-600 1110Z"
               fill={`url(#${id("shallows-diag")})`}
@@ -405,44 +404,35 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
               fill={`url(#${id("sand-diag")})`}
             />
 
-            {/* Soft organic white surf foam ribbons aligned to exact painting foam peaks (268, 330, 420, 530) */}
+            {/* Soft organic white surf foam ribbons continuing diagonally into foreground */}
             <G fill="none" strokeLinecap="round">
-              <Path d="M268 558Q208 634 104 714T-150 868" stroke="#F4F2E3" strokeWidth={11} opacity={0.82} />
-              <Path d="M276 558Q218 636 116 718T-135 876" stroke="#FFFFFF" strokeWidth={4.5} opacity={0.55} />
-              <Path d="M332 558Q264 646 154 736T-110 906" stroke="#ECF9F3" strokeWidth={6.5} opacity={0.58} />
-              <Path d="M422 558Q346 658 228 762T-45 948" stroke="#E8FAF5" strokeWidth={6.5} opacity={0.52} />
-              <Path d="M528 558Q448 666 332 778T65 978" stroke="#DDF8F2" strokeWidth={5.5} opacity={0.44} />
+              <Path d="M268 558Q208 634 104 714T-150 868" stroke="#F4F2E3" strokeWidth={11} opacity={0.78} />
+              <Path d="M276 558Q218 636 116 718T-135 876" stroke="#FFFFFF" strokeWidth={4.5} opacity={0.5} />
+              <Path d="M332 558Q264 646 154 736T-110 906" stroke="#ECF9F3" strokeWidth={6.5} opacity={0.54} />
+              <Path d="M422 558Q346 658 228 762T-45 948" stroke="#E8FAF5" strokeWidth={6.5} opacity={0.48} />
+              <Path d="M528 558Q448 666 332 778T65 978" stroke="#DDF8F2" strokeWidth={5.5} opacity={0.4} />
             </G>
 
             {/* Clear turquoise lagoon water shimmers */}
             <G fill="none" stroke="#E0FBF7" strokeLinecap="round">
-              <Path d="M505 628Q558 616 612 630" strokeWidth={4} opacity={0.42} />
-              <Path d="M645 668Q698 656 750 668" strokeWidth={3.8} opacity={0.36} />
-              <Path d="M425 734Q486 720 548 734" strokeWidth={4} opacity={0.38} />
-              <Path d="M590 792Q660 778 726 794" strokeWidth={4} opacity={0.34} />
-              <Path d="M340 856Q412 840 485 856" strokeWidth={3.8} opacity={0.32} />
-              <Path d="M535 918Q612 902 688 920" strokeWidth={3.8} opacity={0.28} />
+              <Path d="M505 636Q558 624 612 638" strokeWidth={4} opacity={0.42} />
+              <Path d="M645 676Q698 664 750 676" strokeWidth={3.8} opacity={0.36} />
+              <Path d="M425 740Q486 726 548 740" strokeWidth={4} opacity={0.38} />
+              <Path d="M590 798Q660 784 726 800" strokeWidth={4} opacity={0.34} />
+              <Path d="M340 862Q412 846 485 862" strokeWidth={3.8} opacity={0.32} />
+              <Path d="M535 924Q612 908 688 926" strokeWidth={3.8} opacity={0.28} />
             </G>
 
-            {/* Illustrated foreground tropical hibiscus foliage on bottom-left (x=-600..186) */}
+            {/* Lower hibiscus foliage apron continuing smoothly below y=560 on bottom-left */}
             <G>
               <Path
-                d="M-600 554L184 554Q162 618 102 664Q34 712 -64 734L-600 778Z"
+                d="M-600 554L184 554Q162 620 102 666Q34 714 -64 736L-600 780Z"
                 fill="#3E6B30"
               />
-              <Ellipse cx={18} cy={608} rx={64} ry={30} transform="rotate(-14 18 608)" fill="#4E803A" stroke="#2D4E22" strokeWidth={1.6} />
-              <Ellipse cx={96} cy={590} rx={52} ry={24} transform="rotate(-22 96 590)" fill="#609344" stroke="#2D4E22" strokeWidth={1.6} />
-              <Ellipse cx={148} cy={572} rx={36} ry={16} transform="rotate(-18 148 572)" fill="#6E9F4B" stroke="#2D4E22" strokeWidth={1.5} />
-              <Ellipse cx={-56} cy={654} rx={82} ry={38} transform="rotate(-10 -56 654)" fill="#355B29" />
-              {/* Matching outlined coral & pink hibiscus blossoms */}
-              <G transform="translate(76 588)" stroke="#6C342B" strokeWidth={1.4}>
-                <Circle cx={-12} cy={-8} r={14} fill="#DF7358" />
-                <Circle cx={12} cy={-8} r={14} fill="#E47E60" />
-                <Circle cx={-10} cy={12} r={13} fill="#D96B52" />
-                <Circle cx={11} cy={11} r={13} fill="#E27A5E" />
-                <Circle cx={0} cy={1} r={5.8} fill="#F8DF8E" stroke="none" />
-              </G>
-              <G transform="translate(18 648) scale(0.86)" stroke="#753953" strokeWidth={1.4}>
+              <Ellipse cx={18} cy={612} rx={64} ry={30} transform="rotate(-14 18 612)" fill="#4E803A" stroke="#2D4E22" strokeWidth={1.6} />
+              <Ellipse cx={96} cy={594} rx={52} ry={24} transform="rotate(-22 96 594)" fill="#609344" stroke="#2D4E22" strokeWidth={1.6} />
+              <Ellipse cx={-56} cy={656} rx={82} ry={38} transform="rotate(-10 -56 656)" fill="#355B29" />
+              <G transform="translate(18 650) scale(0.86)" stroke="#753953" strokeWidth={1.4}>
                 <Circle cx={-11} cy={-7} r={13} fill="#E889A2" />
                 <Circle cx={11} cy={-7} r={13} fill="#EE96AD" />
                 <Circle cx={-9} cy={11} r={12} fill="#DE7B95" />
@@ -458,8 +448,9 @@ export const OutdoorBackdrop = React.memo(function OutdoorBackdrop({ place }: { 
 });
 
 /**
- * Thin feathered edge strips laid right over the 800×560 painting perimeter (under lighting & actors)
- * so there is zero hard rectangular seam between the painted illustration and OutdoorBackdrop.
+ * Feathered edge strips and continuous foreground overlaps laid right over the 800×560 painting
+ * perimeter (under AtmosphereLighting and actors) so palm crowns, clouds, beach sand, plaza tiles,
+ * surf foam, and hibiscus foliage flow seamlessly across y = 0 and y = 560 with zero horizontal cut.
  */
 export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: { place: GuamPlaceId }) {
   const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -470,29 +461,70 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
       testID={`outdoor-edge-blend-${place}`}
       pointerEvents="none"
       accessible={false}
-      style={{ position: "absolute", left: -4, top: -4, width: 808, height: 568 }}
+      style={{ position: "absolute", left: -4, top: -96, width: 808, height: 736 }}
     >
-      <Svg width="100%" height="100%" viewBox="-4 -4 808 568" accessible={false}>
+      <Svg width="100%" height="100%" viewBox="-4 -96 808 736" accessible={false}>
         {place === "tumon-beach" && (
           <>
             <Defs>
               <LinearGradient id={id("top")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#76D9F7" stopOpacity={1} />
-                <Stop offset="0.3" stopColor="#76D9F7" stopOpacity={0.76} />
+                <Stop offset="0.3" stopColor="#76D9F7" stopOpacity={0.78} />
                 <Stop offset="1" stopColor="#76D9F7" stopOpacity={0} />
               </LinearGradient>
-              <LinearGradient id={id("bot")} x1="0" y1="1" x2="0" y2="0">
-                <Stop offset="0" stopColor="#F0CE96" stopOpacity={0.92} />
-                <Stop offset="0.34" stopColor="#F0CE96" stopOpacity={0.56} />
-                <Stop offset="1" stopColor="#F0CE96" stopOpacity={0} />
+              {/* Exact same horizontal sand palette as OutdoorBackdrop (mapped to x=-4..804) */}
+              <LinearGradient id={id("sand-h")} x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor="#E9C489" />
+                <Stop offset="0.22" stopColor="#F0CE97" />
+                <Stop offset="0.4" stopColor="#F2D19A" />
+                <Stop offset="0.54" stopColor="#F9DFA7" />
+                <Stop offset="0.72" stopColor="#F3D39B" />
+                <Stop offset="0.95" stopColor="#EAC68A" />
+                <Stop offset="1" stopColor="#E8C384" />
+              </LinearGradient>
+              <LinearGradient id={id("cloud-fade")} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#FCF2D7" stopOpacity={0.96} />
+                <Stop offset="0.6" stopColor="#FCF2D7" stopOpacity={0.78} />
+                <Stop offset="1" stopColor="#FCF2D7" stopOpacity={0} />
               </LinearGradient>
             </Defs>
-            {/* Sky feather strictly in open sky spans (leaving palm fronds & top-right cloud crisp) */}
-            <Rect x={54} y={-4} width={538} height={22} fill={`url(#${id("top")})`} />
-            <Rect x={691} y={-4} width={67} height={22} fill={`url(#${id("top")})`} />
-            {/* Continuous seamless full-width sand bottom feather with soft sunlit center warmth */}
-            <Rect x={-4} y={536} width={808} height={28} fill={`url(#${id("bot")})`} />
-            <Ellipse cx={426} cy={562} rx={190} ry={16} fill="#FAE0A7" opacity={0.42} />
+
+            {/* Sky feather across open sky spans */}
+            <Rect x={48} y={-4} width={548} height={24} fill={`url(#${id("top")})`} />
+            <Rect x={688} y={-4} width={72} height={24} fill={`url(#${id("top")})`} />
+
+            {/* Continuous top-right cloud bridge overlapping y=-32..+12 so zero flat cut shows */}
+            <Path
+              d="M594 12C590 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 693 -4 689 12Z"
+              fill={`url(#${id("cloud-fade")})`}
+            />
+            <Path
+              d="M594 2C593 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 691 -5 689 2"
+              fill="none"
+              stroke="#C9AA83"
+              strokeWidth={1.6}
+              opacity={0.48}
+            />
+
+            {/* Continuous palm frond overlaps extending cleanly down to y=+14 over the top corner cuts */}
+            <G stroke="#3B5427" strokeWidth={1.7} strokeLinejoin="round">
+              {/* Top-left palm crown */}
+              <Path d="M18 14C-6 -18 -40 -44 -92 -42C-48 -22 -14 -4 8 14Z" fill="#5D8E46" />
+              <Path d="M32 13C18 -26 -8 -58 -48 -68C-12 -40 8 -14 22 13Z" fill="#72A351" />
+              <Path d="M50 11C42 -18 28 -40 12 -52C26 -28 36 -8 42 11Z" fill="#82B35B" />
+              {/* Inner center-stem strokes to match painted palm fronds */}
+              <Path d="M10 12C-10 -12 -38 -32 -76 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M26 11C12 -20 -10 -46 -40 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              {/* Top-right palm crown */}
+              <Path d="M782 14C806 -18 840 -44 892 -42C848 -22 814 -4 792 14Z" fill="#5D8E46" />
+              <Path d="M768 13C782 -26 808 -58 848 -68C812 -40 792 -14 778 13Z" fill="#72A351" />
+              <Path d="M760 11C768 -18 780 -38 794 -48C780 -26 772 -8 766 11Z" fill="#82B35B" />
+              <Path d="M790 12C810 -12 838 -32 876 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M774 11C788 -20 810 -46 840 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+            </G>
+
+            {/* Wide 46px horizontal-gradient vertical feather (y=518..564) -> 100% pixel-identical at y=560 */}
+            <HorizontalFeatherBands yStart={518} ySolid={558} yBottom={566} fill={`url(#${id("sand-h")})`} />
           </>
         )}
 
@@ -530,30 +562,76 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
             <Defs>
               <LinearGradient id={id("top")} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#65CAEC" stopOpacity={1} />
-                <Stop offset="0.3" stopColor="#65CAEC" stopOpacity={0.76} />
+                <Stop offset="0.3" stopColor="#65CAEC" stopOpacity={0.78} />
                 <Stop offset="1" stopColor="#65CAEC" stopOpacity={0} />
               </LinearGradient>
-              <LinearGradient id={id("bot-water")} x1="0" y1="1" x2="0" y2="0">
-                <Stop offset="0" stopColor="#A6E2D6" stopOpacity={0.52} />
-                <Stop offset="0.45" stopColor="#A6E2D6" stopOpacity={0.22} />
-                <Stop offset="1" stopColor="#A6E2D6" stopOpacity={0} />
+              {/* Soft cloud feather bridging top-right cloud (x=560..755) cleanly into sky above */}
+              <LinearGradient id={id("cloud-fade")} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#FCFAE3" stopOpacity={0.95} />
+                <Stop offset="0.58" stopColor="#FAF3D9" stopOpacity={0.76} />
+                <Stop offset="1" stopColor="#FAF3D9" stopOpacity={0} />
+              </LinearGradient>
+              {/* Exact horizontal bottom-row palette matching OutdoorBackdrop across x=-4..804 (0..1) */}
+              <LinearGradient id={id("bot-h")} x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor="#467635" />
+                <Stop offset="0.21" stopColor="#52823B" />
+                <Stop offset="0.24" stopColor="#EDCB97" />
+                <Stop offset="0.34" stopColor="#F0E9D4" />
+                <Stop offset="0.44" stopColor="#DCE6CC" />
+                <Stop offset="0.55" stopColor="#C3EDE4" />
+                <Stop offset="0.68" stopColor="#9FE5DC" />
+                <Stop offset="0.85" stopColor="#94DDD5" />
+                <Stop offset="1" stopColor="#7DC9C7" />
               </LinearGradient>
             </Defs>
-            {/* Sky feather strictly in open sky spans (leaving left palms & right cloud crisp) */}
-            <Rect x={136} y={-4} width={454} height={22} fill={`url(#${id("top")})`} />
-            <Rect x={751} y={-4} width={53} height={22} fill={`url(#${id("top")})`} />
-            {/* Soft organic water/sand/foliage bridge right across y=560 (zero vertical block steps) */}
-            <Rect x={260} y={544} width={544} height={20} fill={`url(#${id("bot-water")})`} />
-            <Ellipse cx={224} cy={561} rx={52} ry={12} fill="#EDCB97" opacity={0.62} />
-            <Ellipse cx={334} cy={561} rx={82} ry={11} fill="#DCE4C5" opacity={0.5} />
-            <Ellipse cx={755} cy={561} rx={68} ry={12} fill="#84CECC" opacity={0.44} />
-            {/* Soft surf foam bridge strokes crossing y=560 naturally */}
-            <Path d="M276 548Q271 556 266 564" stroke="#F4F2E3" strokeWidth={8} strokeLinecap="round" fill="none" opacity={0.68} />
-            <Path d="M430 550Q425 557 420 564" stroke="#E8FAF5" strokeWidth={5.5} strokeLinecap="round" fill="none" opacity={0.48} />
-            <Path d="M535 550Q530 557 526 564" stroke="#DDF8F2" strokeWidth={5} strokeLinecap="round" fill="none" opacity={0.42} />
-            {/* Subtle overlapping hibiscus leaf tips bridging y=552..566 on bottom-left */}
-            <Ellipse cx={136} cy={560} rx={26} ry={10} transform="rotate(-14 136 560)" fill="#588A3F" opacity={0.85} />
-            <Ellipse cx={32} cy={561} rx={36} ry={11} transform="rotate(-8 32 561)" fill="#457233" opacity={0.85} />
+
+            {/* Sky feather across open cyan sky spans */}
+            <Rect x={132} y={-4} width={456} height={24} fill={`url(#${id("top")})`} />
+            <Rect x={748} y={-4} width={56} height={24} fill={`url(#${id("top")})`} />
+
+            {/* Softly complete & feather the top-right cloud (x=580..752) into the sky above */}
+            <Path
+              d="M586 14C584 -10 608 -22 636 -19C654 -38 696 -40 718 -20C740 -21 756 -8 750 14Z"
+              fill={`url(#${id("cloud-fade")})`}
+            />
+
+            {/* Continuous palm crown fronds overlapping cleanly down to y=+14 over the top-left slice */}
+            <G stroke="#355625" strokeWidth={1.7} strokeLinejoin="round">
+              <Path d="M52 14C16 -22 -36 -54 -106 -46C-42 -26 -2 -4 34 14Z" fill="#4D813C" />
+              <Path d="M78 14C52 -32 6 -74 -58 -84C0 -54 36 -18 58 14Z" fill="#5E9347" />
+              <Path d="M98 13C94 -30 116 -66 158 -78C128 -46 112 -14 108 13Z" fill="#6BA14E" />
+              <Path d="M126 12C138 -20 162 -42 196 -44C166 -26 144 -6 136 12Z" fill="#77AC57" />
+              <Path d="M44 12C12 -18 -32 -42 -84 -42" fill="none" stroke="#3F662B" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M70 12C46 -26 8 -60 -42 -72" fill="none" stroke="#3F662B" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M102 11C104 -22 122 -52 148 -68" fill="none" stroke="#3F662B" strokeWidth={1.5} opacity={0.8} />
+            </G>
+
+            {/* Wide 44px horizontal-gradient vertical feather (y=516..568) -> 100% seamless dissolve across y=560 */}
+            <HorizontalFeatherBands yStart={516} ySolid={558} yBottom={568} fill={`url(#${id("bot-h")})`} />
+
+            {/* Continuous organic white surf-foam wave arcs crossing y=540..620 so shoreline never breaks */}
+            <G fill="none" strokeLinecap="round">
+              <Path d="M294 536Q268 564 218 614" stroke="#F4F2E3" strokeWidth={10.5} opacity={0.82} />
+              <Path d="M298 538Q274 566 226 616" stroke="#FFFFFF" strokeWidth={4.2} opacity={0.6} />
+              <Path d="M358 538Q330 568 276 620" stroke="#EEF9F4" strokeWidth={6.5} opacity={0.62} />
+              <Path d="M448 538Q420 568 364 622" stroke="#E8FAF5" strokeWidth={6.5} opacity={0.56} />
+              <Path d="M554 538Q526 568 470 622" stroke="#DDF8F2" strokeWidth={5.5} opacity={0.48} />
+              <Path d="M676 544Q652 572 608 614" stroke="#D7F7F2" strokeWidth={4.5} opacity={0.38} />
+            </G>
+
+            {/* Continuous hibiscus leaves & blossom overlapping y=544..612 so the left bush flows seamlessly */}
+            <G>
+              <Ellipse cx={146} cy={568} rx={36} ry={16} transform="rotate(-18 146 568)" fill="#6B9C49" stroke="#2D4E22" strokeWidth={1.5} />
+              <Ellipse cx={94} cy={584} rx={48} ry={22} transform="rotate(-20 94 584)" fill="#5B8F41" stroke="#2D4E22" strokeWidth={1.5} />
+              <Ellipse cx={26} cy={574} rx={44} ry={18} transform="rotate(-10 26 574)" fill="#4A7C38" stroke="#2D4E22" strokeWidth={1.5} />
+              <G transform="translate(76 588)" stroke="#6C342B" strokeWidth={1.4}>
+                <Circle cx={-12} cy={-8} r={14} fill="#DF7358" />
+                <Circle cx={12} cy={-8} r={14} fill="#E47E60" />
+                <Circle cx={-10} cy={12} r={13} fill="#D96B52" />
+                <Circle cx={11} cy={11} r={13} fill="#E27A5E" />
+                <Circle cx={0} cy={1} r={5.8} fill="#F8DF8E" stroke="none" />
+              </G>
+            </G>
           </>
         )}
       </Svg>
