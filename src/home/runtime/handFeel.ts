@@ -79,6 +79,97 @@ export type CarriedPoseSpec = {
   lean: number;
 };
 
+export type TargetSettleAffine = {
+  outerRotateDeg: number;
+  skewDeg: number;
+  scaleX: number;
+  scaleY: number;
+  innerRotateDeg: number;
+};
+
+/**
+ * Composes `poseHandoff`'s rotation with `carryArticulation`'s decaying affine transform
+ * so the target pose inherits the exact visible carry orientation, skew, and stretch at
+ * the opaque swap (0° jump even when `supportEntry === 0` with nonzero `lag`/`stretchY`),
+ * and relaxes to identity (`outerRotateDeg = 0`, `skew = 0`, `scale = 1`, `inner = 0`) at arrival.
+ *
+ * Matrix order (right-to-left on target art authored at `R(angle)`):
+ *   `R(outerRotateDeg) · SkewX(skewDeg) · Scale(scaleX, scaleY) · R(innerRotateDeg)`
+ */
+export function targetSettleAffine(
+  sample: { rotation: number; carryRotation: number },
+  angle: number,
+  articulation: { skewDeg: number; counterTiltDeg: number; scaleX: number; scaleY: number },
+  reduced: boolean
+): TargetSettleAffine {
+  'worklet';
+  if (reduced) {
+    return { outerRotateDeg: 0, skewDeg: 0, scaleX: 1, scaleY: 1, innerRotateDeg: 0 };
+  }
+  const hasCarry =
+    articulation.skewDeg !== 0 ||
+    articulation.counterTiltDeg !== 0 ||
+    articulation.scaleX !== 1 ||
+    articulation.scaleY !== 1;
+  if (!hasCarry) {
+    const rot = sample.rotation === 0 ? 0 : sample.rotation;
+    return { outerRotateDeg: rot, skewDeg: 0, scaleX: 1, scaleY: 1, innerRotateDeg: 0 };
+  }
+  const outer = sample.carryRotation + articulation.counterTiltDeg;
+  const inner = angle === 0 ? 0 : -angle;
+  return {
+    outerRotateDeg: outer === 0 ? 0 : outer,
+    skewDeg: articulation.skewDeg === 0 ? 0 : articulation.skewDeg,
+    scaleX: articulation.scaleX,
+    scaleY: articulation.scaleY,
+    innerRotateDeg: inner,
+  };
+}
+
+/**
+ * Applies `TargetPose`'s exact RN transform stack:
+ * `translate(tx, ty) · R(outerRotateDeg) · SkewX(skewDeg) · Scale(scaleX, scaleY) · R(innerRotateDeg)`
+ * about `pivot`.
+ */
+export function transformTargetPoint(
+  point: Point,
+  pivot: Point,
+  tx: number,
+  ty: number,
+  affine: TargetSettleAffine
+): Point {
+  'worklet';
+  let dx = point.x - pivot.x;
+  let dy = point.y - pivot.y;
+  if (affine.innerRotateDeg !== 0) {
+    const r1 = (affine.innerRotateDeg * Math.PI) / 180;
+    const c1 = Math.cos(r1);
+    const s1 = Math.sin(r1);
+    const nx = dx * c1 - dy * s1;
+    const ny = dx * s1 + dy * c1;
+    dx = nx;
+    dy = ny;
+  }
+  dx *= affine.scaleX;
+  dy *= affine.scaleY;
+  if (affine.skewDeg !== 0) {
+    dx += Math.tan((affine.skewDeg * Math.PI) / 180) * dy;
+  }
+  if (affine.outerRotateDeg !== 0) {
+    const r2 = (affine.outerRotateDeg * Math.PI) / 180;
+    const c2 = Math.cos(r2);
+    const s2 = Math.sin(r2);
+    const nx = dx * c2 - dy * s2;
+    const ny = dx * s2 + dy * c2;
+    dx = nx;
+    dy = ny;
+  }
+  return {
+    x: pivot.x + dx + tx,
+    y: pivot.y + dy + ty,
+  };
+}
+
 /**
  * Computes the exact room-space hand attachment `(x, y)` and rotation (degrees) for a prop
  * held by a carried or settling character, sharing CarriedCharacter's continuous rig
@@ -111,12 +202,13 @@ export function carriedPropPose(
     support,
     pose.lean
   );
-  if (active && landed && sample.targetOpacity > 0) {
-    const targetRot = reduced ? 0 : sample.rotation;
-    const hand = transformAboutPivot(pose.hand, pose.head, targetRot, sample.x, sample.y);
-    return { x: hand.x, y: hand.y, rotateDeg: targetRot, target: true };
-  }
   const articulation = carryArticulation(slot, now, reduced);
+  if (active && landed && sample.targetOpacity > 0) {
+    const affine = targetSettleAffine(sample, pose.angle, articulation, reduced);
+    const hand = transformTargetPoint(pose.hand, pose.head, sample.x, sample.y, affine);
+    const rawRot = reduced ? 0 : affine.outerRotateDeg + affine.innerRotateDeg;
+    return { x: hand.x, y: hand.y, rotateDeg: rawRot === 0 ? 0 : rawRot, target: true };
+  }
   const articulatedHand = transformCarryPoint(carryHand, carryPivotY, articulation);
   const carryRot = active && !reduced && sample.carryOpacity > 0 ? sample.carryRotation : 0;
   const tx = start.x + (pose.head.x - carryHead.x - start.x) * p;

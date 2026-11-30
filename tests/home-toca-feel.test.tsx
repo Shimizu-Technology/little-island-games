@@ -15,6 +15,7 @@ import {
   poseHandoff,
   settleContactThreshold,
   settleLeanAngle,
+  socketSupportBounds,
   supportEntry,
   transformAboutPivot,
 } from "../src/home/runtime/poseHandoff";
@@ -23,10 +24,11 @@ import { poseToken } from "../src/home/runtime/poseBank";
 import { carryBinding, limbBottom, renderAnchors } from "../src/home/runtime/rigGeometry";
 import { settleLateralEnvelope, settleProgress } from "../src/home/runtime/settle";
 import { DANGLE_AFTER_MS, emptyCarrySpring, stepCarrySpring } from "../src/home/runtime/delight";
-import { carriedPropPose, carryArticulation, carryRigPivotY } from "../src/home/runtime/handFeel";
+import { carriedPropPose, carryArticulation, carryRigPivotY, targetSettleAffine, transformTargetPoint } from "../src/home/runtime/handFeel";
 import { ACTOR_GRAB_REACH_PT, pickEntity, prepareHits } from "../src/home/runtime/pick";
 import { createFeedback, HOVER_TICK_COOLDOWN_MS, type HomeSound } from "../src/home/runtime/homeSound";
-import { DragOverlay } from "../src/home/runtime/DragOverlay";
+import { buildSupportPlanes, DragOverlay } from "../src/home/runtime/DragOverlay";
+import { SettleArt } from "../src/home/runtime/SettleArt";
 import { CarriedCharacter } from "../src/home/runtime/CarriedCharacter";
 import { TargetCue } from "../src/home/runtime/TargetCue";
 import { useDelight } from "../src/home/runtime/useDelight";
@@ -38,7 +40,7 @@ const hoisted = vi.hoisted(() => ({
   haptic: vi.fn(),
   hoverTick: vi.fn(() => true),
   stop: vi.fn(),
-  frameCallbacks: [] as Array<{ fn: (info: { timestamp: number; timeSincePreviousFrame: number | null }) => void; active: boolean }>,
+  frameCallbacks: [] as { fn: (info: { timestamp: number; timeSincePreviousFrame: number | null }) => void; active: boolean }[],
   gestureHandlers: {} as Record<string, (...args: unknown[]) => void>,
 }));
 
@@ -243,7 +245,7 @@ describe("Build 14 Wave 2 — Island Home Toca Boca Feel Overhaul", () => {
       { label: "inside-release", from: { x: 140, y: 270 }, to: { x: 122, y: 292 } },
     ] as const;
 
-    const cases: Array<[0 | 1 | 2, CharacterBase, Facing]> = [];
+    const cases: [0 | 1 | 2, CharacterBase, Facing][] = [];
     for (const slot of [0, 1, 2] as const) {
       for (const base of ["stand", "sit", "lie", "bathe"] as const) {
         if (slot === 2 && base === "bathe") continue;
@@ -647,9 +649,11 @@ describe("Build 14 Wave 2 — Island Home Toca Boca Feel Overhaul", () => {
             );
             const prop = carriedPropPose(settleSlot, now, false, carryAnchors.hand, carryAnchors.head, pivotY, start, pose, true, support);
             if (handoff.targetOpacity > 0) {
-              const expected = transformAboutPivot(pose.hand, pose.head, handoff.rotation, handoff.x, handoff.y);
+              const a = carryArticulation(settleSlot, now, false);
+              const affine = targetSettleAffine(handoff, pose.angle, a, false);
+              const expected = transformTargetPoint(pose.hand, pose.head, handoff.x, handoff.y, affine);
               expect(Math.hypot(prop.x - expected.x, prop.y - expected.y), `${id}/${facing}/${targetBase} post-swap`).toBeLessThan(1e-6);
-              expect(prop.rotateDeg).toBeCloseTo(handoff.rotation, 6);
+              expect(prop.rotateDeg).toBeCloseTo(affine.outerRotateDeg + affine.innerRotateDeg, 6);
               if (p === 1) {
                 expect(prop.x).toBeCloseTo(pose.hand.x, 6);
                 expect(prop.y).toBeCloseTo(pose.hand.y, 6);
@@ -1012,6 +1016,420 @@ describe("Build 14 Wave 2 — Island Home Toca Boca Feel Overhaul", () => {
       h.stepFrame(16);
       expect(h.feelEvents.filter((e) => e.type === "settle-contact")).toHaveLength(1);
       await h.unmount();
+    }
+  });
+
+  it("R2-01: preserves the full carry affine transform seamlessly across the opaque pose swap (0° jump & 0 prop drift at supportEntry=0 and outside approach)", async () => {
+    // Generic RN 2x2 matrix composer from evaluated style.transform arrays (right-to-left).
+    type Mat2 = [number, number, number, number]; // [a, b, c, d] => [a*x + b*y, c*x + d*y]
+    const mul = (m1: Mat2, m2: Mat2): Mat2 => [
+      m1[0] * m2[0] + m1[1] * m2[2],
+      m1[0] * m2[1] + m1[1] * m2[3],
+      m1[2] * m2[0] + m1[3] * m2[2],
+      m1[2] * m2[1] + m1[3] * m2[3],
+    ];
+    const rotMat = (deg: number): Mat2 => {
+      const r = (deg * Math.PI) / 180;
+      return [Math.cos(r), -Math.sin(r), Math.sin(r), Math.cos(r)];
+    };
+    const parseDeg = (v: string) => Number.parseFloat(v.replace("deg", ""));
+    const linearOf = (transforms: Record<string, unknown>[]): Mat2 => {
+      let m: Mat2 = [1, 0, 0, 1];
+      for (const t of transforms) {
+        if (typeof t.rotate === "string") m = mul(m, rotMat(parseDeg(t.rotate)));
+        else if (typeof t.skewX === "string") m = mul(m, [1, Math.tan((parseDeg(t.skewX) * Math.PI) / 180), 0, 1]);
+        else if (typeof t.scaleX === "number") m = mul(m, [t.scaleX, 0, 0, 1]);
+        else if (typeof t.scaleY === "number") m = mul(m, [1, 0, 0, t.scaleY]);
+      }
+      return m;
+    };
+    const applyRenderedTransform = (
+      point: { x: number; y: number },
+      origin: { x: number; y: number },
+      transforms: Record<string, unknown>[]
+    ) => {
+      let tx = 0, ty = 0;
+      for (const t of transforms) {
+        if (typeof t.translateX === "number") tx += t.translateX;
+        if (typeof t.translateY === "number") ty += t.translateY;
+      }
+      const m = linearOf(transforms);
+      const dx = point.x - origin.x, dy = point.y - origin.y;
+      return { x: origin.x + m[0] * dx + m[1] * dy + tx, y: origin.y + m[2] * dx + m[3] * dy + ty };
+    };
+    const verticalAxisDeg = (m: Mat2) => (Math.atan2(-m[1], m[3]) * 180) / Math.PI;
+
+    const state = starterHome();
+    const cup = instance("r2-cup", "coconut-drink", 4, 5);
+    state.rooms.home.instances.push(cup);
+    state.rooms.home.characters[0].holding = cup.id;
+    state.rooms.home.characters.forEach((c) => { c.socket = undefined; c.pose = "stand"; });
+    const scene = buildScene(state);
+    const bed = Object.values(scene.rooms.home.entities).find((e) => e.item?.item === "bed")!;
+    const bedSocket = scene.rooms.home.sockets.find((t) => t.owner === bed.id && t.base === "lie" && !t.pet)!;
+    const building = buildingLayout(4);
+    const planes = buildSupportPlanes(scene, building);
+    const bedPlane = planes[`${bed.id}:${bedSocket.attachment.kind === "socket" ? bedSocket.attachment.socket : ""}`];
+
+    // Check human, Pip, and Crab × right/left × lie/sit × inside-mattress (supportEntry=0) & outside-approach!
+    for (const id of ["character/0", "character/1", "character/2"] as const) {
+      for (const facing of ["front", "left"] as const) {
+        for (const base of ["lie", "sit"] as const) {
+          const source = { ...scene.entities[id], facing };
+          const destination = { ...source, base, facing };
+          const token = poseToken(base, facing, destination.action);
+          const insideFrom = { x: bedPlane.left + bedPlane.width / 2, y: bedPlane.top + bedPlane.height / 2 };
+          const outsideFrom = { x: bedPlane.left + bedPlane.width / 2, y: bedPlane.top - 140 };
+          const to = { x: bedPlane.left + bedPlane.width / 2, y: bedPlane.top + bedPlane.height / 2 };
+
+          for (const [label, from, elapsed] of [
+            ["inside-entry-0", insideFrom, 0],
+            ["outside-mid-settle", outsideFrom, 96],
+            ["arrival-p1", outsideFrom, 240],
+          ] as const) {
+            const slot = {
+              ...emptyDragSlot(),
+              id: source.id,
+              subject: source,
+              ready: true,
+              painted: true,
+              phase: "settling" as const,
+              settleAt: 1000,
+              duration: 240,
+              lag: 10,
+              stretchY: 0.04,
+              releaseX: from.x,
+              releaseY: from.y,
+              targetX: to.x,
+              targetY: to.y,
+              proposal: {
+                kind: "socket" as const,
+                id: source.id,
+                room: "home" as const,
+                attachment: bedSocket.attachment,
+                contact: bedSocket.contact,
+                base,
+                facing,
+                target: bedSocket.id,
+                revision: scene.revision,
+                reason: "r2-01",
+                moves: [],
+              },
+            };
+            const clock = { value: 1000 + elapsed };
+            const interaction = {
+              slots: { value: [slot, emptyDragSlot()] },
+              clock,
+              poseLayouts: { value: { [poseAckKey(source.id, token)]: 1 } },
+              acknowledgePose: () => {},
+              forgetPose: () => {},
+            } as unknown as Interaction;
+
+            let tree!: TestRenderer.ReactTestRenderer;
+            await act(async () => {
+              tree = TestRenderer.create(
+                <SettleArt
+                  source={source}
+                  destination={destination}
+                  interaction={interaction}
+                  index={0}
+                  reduced={false}
+                  supportPlanes={planes}
+                  renderCharacter={() => React.createElement("Body")}
+                />
+              );
+            });
+
+            // Evaluate the ACTUAL rendered style arrays of Carry (from * carry-continuous-rig) vs TargetPose!
+            const animatedViews = tree.root.findAllByType("AnimatedView" as never);
+            const fromView = animatedViews[0];
+            const rigView = tree.root.findByProps({ testID: "carry-continuous-rig" });
+            const targetViews = animatedViews.slice(-8);
+            const activeTarget = targetViews.find((v) => v.props.style[1].evaluate().opacity === 1);
+
+            const fromStyle = fromView.props.style[1].evaluate();
+            const rigStyle = rigView.props.style[1].evaluate();
+            const p = settleProgress(elapsed, false, 240, 0);
+            const intrinsic = authoredTargetAngle(source.character!.slot, base, facing);
+
+            if (activeTarget) {
+              const targetStyle = activeTarget.props.style[1].evaluate();
+              const targetWorldMat = mul(linearOf(targetStyle.transform), rotMat(intrinsic));
+              if (label === "arrival-p1") {
+                expect(targetStyle.transform[2].rotate).toBe("0deg");
+                expect(linearOf(targetStyle.transform)).toEqual([1, 0, 0, 1]);
+              } else {
+                // Compose what Carry's world matrix is at this exact same progress p (using sample.carryRotation).
+                const a = carryArticulation(slot, clock.value, false);
+                const head = renderAnchors(source, true).head;
+                const start = carryBinding(source, { x: 0, y: 0 });
+                const destAnchors = renderAnchors(destination);
+                const sample = poseHandoff(
+                  p,
+                  from,
+                  to,
+                  { x: head.x + start.x, y: head.y + start.y },
+                  destAnchors.head,
+                  limbBottom(destination),
+                  intrinsic,
+                  bedPlane,
+                  settleLeanAngle(base, facing)
+                );
+                const carryWorldMat = mul(rotMat(sample.carryRotation), linearOf(rigStyle.transform));
+                // Verify both orientation AND full 2x2 affine matrix match with zero discontinuity!
+                expect(
+                  Math.abs(verticalAxisDeg(targetWorldMat) - verticalAxisDeg(carryWorldMat)),
+                  `${id}/${facing}/${base} ${label}`
+                ).toBeLessThan(1e-6);
+                for (let k = 0; k < 4; k++) {
+                  expect(targetWorldMat[k], `${id}/${facing}/${base} ${label} mat[${k}]`).toBeCloseTo(carryWorldMat[k], 6);
+                }
+                // Specifically verify inside-entry-0 preserves the nonzero ~-10.4° carry lean (not snapping to 0°)!
+                if (label === "inside-entry-0") {
+                  expect(Math.abs(a.skewDeg)).toBeGreaterThan(5);
+                  expect(Math.abs(verticalAxisDeg(targetWorldMat))).toBeGreaterThan(9);
+                }
+              }
+            } else {
+              // Pre-swap: Carry is visible and Target is hidden; verify fromView is opaque.
+              expect(fromStyle.opacity).toBe(1);
+            }
+            await act(async () => tree.unmount());
+          }
+        }
+      }
+    }
+
+    // Also verify held-prop drift on rendered <DragOverlay> at supportEntry=0 with lag=10, stretchY=0.04!
+    const hero = scene.entities["character/0"];
+    const cupEntity = scene.entities["home/item/r2-cup"];
+    const insidePt = { x: bedPlane.left + bedPlane.width / 2, y: bedPlane.top + bedPlane.height / 2 };
+    const lieToken = poseToken("lie", bedSocket.facing, "hold");
+    const slot = {
+      ...emptyDragSlot(),
+      id: hero.id,
+      subject: hero,
+      ready: true,
+      painted: true,
+      phase: "settling" as const,
+      settleAt: 1000,
+      duration: 240,
+      lag: 10,
+      stretchY: 0.04,
+      releaseX: insidePt.x,
+      releaseY: insidePt.y,
+      targetX: insidePt.x,
+      targetY: insidePt.y,
+      proposal: {
+        kind: "socket" as const,
+        id: hero.id,
+        room: "home" as const,
+        attachment: bedSocket.attachment,
+        contact: bedSocket.contact,
+        base: "lie" as const,
+        facing: bedSocket.facing,
+        target: bedSocket.id,
+        revision: scene.revision,
+        reason: "r2-01-prop",
+        moves: [],
+      },
+    };
+    const interaction = {
+      slots: { value: [slot, emptyDragSlot()] },
+      clock: { value: 1000 },
+      camera: { value: { a: 1, d: 1, tx: 0, ty: 0 } },
+      restingFlags: { value: restingFlagsOf([slot, emptyDragSlot()], []) },
+      poseLayouts: { value: { [poseAckKey(hero.id, lieToken)]: 1 } },
+      acknowledgePose: () => {},
+      forgetPose: () => {},
+      ready: () => {},
+      unready: () => {},
+    } as unknown as Interaction;
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <DragOverlay
+          scene={scene}
+          pickups={[{ id: hero.id, slot: 0, scene, generation: 1, epoch: 0, grip: { x: 0, y: 0 } }]}
+          interaction={interaction}
+          building={building}
+          reduced={false}
+        />
+      );
+    });
+    const propStyle = tree.root.findByProps({ testID: `carried-prop-${cupEntity.id}` }).props.style[1].evaluate();
+    const destHero = { ...hero, base: "lie" as const, facing: bedSocket.facing, action: "hold" as const };
+    const destAnchors = renderAnchors(destHero);
+    const heroOverlay = tree.root.findByProps({ nativeID: `drag-overlay-${hero.id}` });
+    const activeTargetView = heroOverlay
+      .findAllByType("AnimatedView" as never)
+      .find((v) => {
+        const s = v.props.style?.[1]?.evaluate?.();
+        return s && s.opacity === 1 && typeof s.transform?.[3]?.skewX === "string";
+      });
+    expect(activeTargetView).toBeDefined();
+    const tStyle = activeTargetView!.props.style[1].evaluate();
+    const renderedTargetHand = applyRenderedTransform(destAnchors.hand, destAnchors.head, tStyle.transform);
+    expect(
+      Math.hypot(propStyle.transform[0].translateX - renderedTargetHand.x, propStyle.transform[1].translateY - renderedTargetHand.y)
+    ).toBeLessThan(1e-6);
+    await act(async () => tree.unmount());
+  });
+
+  it("R2-02: keeps landing deduplication identity stable through a pending regrab after contact (exactly one landing cue)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10000);
+    const state = starterHome();
+    state.rooms.home.characters.forEach((c, idx) => {
+      c.socket = undefined;
+      c.pose = "stand";
+      c.x = idx === 0 ? 6 : 12 + idx;
+      c.y = idx === 0 ? 8 : 9;
+    });
+    const scene = buildScene(state);
+    const building = buildingLayout(4);
+    const homeOrigin = roomOrigin(roomIds.indexOf("home"), building);
+    const hero = scene.entities["character/0"];
+    const viewport = { width: 800, height: 600 };
+    const initialCamera = focusCamera(roomIds.indexOf("home"), viewport, building);
+
+    const contactTokens: { generation: number; epoch: number; landing?: number }[] = [];
+    const commitTokens: { generation: number; epoch: number; landing?: number }[] = [];
+    let runtime!: Interaction;
+    let delightApi!: ReturnType<typeof useDelight>;
+
+    function Host() {
+      delightApi = useDelight({ soundOn: true, reduced: false, cue: () => {}, getScene: () => scene, cook: () => {} });
+      runtime = useInteraction({
+        scene,
+        building,
+        viewport,
+        initialCamera,
+        reduced: false,
+        designing: false,
+        onCameraChange: () => {},
+        onPickup: () => {},
+        onCommit: (_slot, proposal, _at, token) => {
+          commitTokens.push(token);
+          delightApi.landed(proposal, hero, scene, scene, hero.id, token);
+        },
+        onTap: () => {},
+        onClear: () => {},
+        onFeelEvent: (event) => {
+          if (event.type === "settle-contact") {
+            contactTokens.push(event.token);
+            delightApi.settleContact(event.proposal, event.subject, event.token);
+          }
+        },
+      });
+      return null;
+    }
+
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<Host />);
+    });
+    const stepFrame = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      const now = Date.now();
+      for (const cb of hoisted.frameCallbacks) {
+        if (cb.active) cb.fn({ timestamp: now, timeSincePreviousFrame: ms });
+      }
+    };
+
+    // 1. Start accepted zero-distance floor settle (contactThreshold === 0) and present contact.
+    const floorProposal = resolve(scene.rooms.home, hero, hero.contact, { scale: 1, floorOnly: true, release: true });
+    const startHouse = { x: homeOrigin.x + hero.contact.x, y: homeOrigin.y + hero.contact.y };
+    runtime.animateProposal(floorProposal, undefined, startHouse);
+    runtime.ready(0, hero.id, undefined, runtime.slots.get()[0].generation);
+    await act(async () => { stepFrame(16); });
+    expect(contactTokens).toHaveLength(1);
+    expect(contactTokens[0].landing).toBeDefined();
+    expect(hoisted.play.mock.calls).toEqual([["cloth"]]);
+
+    // 2. Touch the still-settling actor (increments generation!) and release WITHOUT moving (resumes same settle).
+    const cam = runtime.camera.get();
+    const heroPt = { x: startHouse.x * cam.a + cam.tx, y: (startHouse.y - 40) * cam.d + cam.ty };
+    const manager = { activate: () => {}, end: () => {} };
+    await act(async () => {
+      hoisted.gestureHandlers.onTouchesDown?.({ changedTouches: [{ id: 1, x: heroPt.x, y: heroPt.y }], allTouches: [{ id: 1 }] }, manager);
+    });
+    expect(runtime.slots.get()[0].generation).toBeGreaterThan(contactTokens[0].generation);
+    expect(runtime.slots.get()[0].phase).toBe("pending");
+    await act(async () => {
+      hoisted.gestureHandlers.onTouchesUp?.({ changedTouches: [{ id: 1, x: heroPt.x, y: heroPt.y }] }, manager);
+    });
+    expect(runtime.slots.get()[0].phase).toBe("settling");
+
+    // 3. Advance through commit -> commit has NEW generation, SAME landing token, and ZERO duplicate cloth!
+    await act(async () => {
+      for (let i = 0; i < 40; i++) stepFrame(16);
+    });
+    expect(commitTokens).toHaveLength(1);
+    expect(commitTokens[0].generation).toBeGreaterThan(contactTokens[0].generation);
+    expect(commitTokens[0].landing).toBe(contactTokens[0].landing);
+    expect(hoisted.play.mock.calls).toEqual([["cloth"]]);
+
+    await act(async () => tree.unmount());
+  });
+
+  it("R2-03: resolves visual pose handoff and contact feedback from the exact same pet & human socket support planes on multi-socket bunk bed", () => {
+    const state = starterHome();
+    state.rooms.home.instances.push(instance("test-bunk", "bunk-bed", 9, 4), instance("test-chair-pet", "chair", 13, 6));
+    const scene = buildScene(state);
+    const building = buildingLayout(4);
+    const homeOrigin = roomOrigin(roomIds.indexOf("home"), building);
+    const planes = buildSupportPlanes(scene, building);
+
+    const bunkId = "home/item/test-bunk";
+    const bunkSockets = scene.rooms.home.sockets.filter((t) => t.owner === bunkId);
+    expect(bunkSockets.some((t) => t.pet && t.attachment.kind === "socket" && t.attachment.socket === "pet-upper")).toBe(true);
+    expect(bunkSockets.some((t) => t.pet && t.attachment.kind === "socket" && t.attachment.socket === "pet-lower")).toBe(true);
+
+    // Every socket on the bunk bed (human upper/lower AND pet pet-upper/pet-lower) and chair (human + pet) must agree bit-for-bit.
+    const testTargets = [
+      ...bunkSockets,
+      ...scene.rooms.home.sockets.filter((t) => t.owner === "home/item/test-chair-pet"),
+    ];
+    for (const target of testTargets) {
+      if (target.attachment.kind !== "socket") continue;
+      const key = `${target.attachment.item}:${target.attachment.socket}`;
+      const renderedPlane = planes[key];
+      expect(renderedPlane, `missing plane for ${key}`).toBeDefined();
+
+      const contactBounds = socketSupportBounds(
+        target.attachment.item,
+        target.attachment.socket,
+        target.id,
+        scene.rooms.home,
+        scene.entities,
+        homeOrigin
+      );
+      expect(contactBounds, `missing contactBounds for ${key}`).toEqual({
+        left: renderedPlane.left,
+        top: renderedPlane.top,
+        width: renderedPlane.width,
+        height: renderedPlane.height,
+      });
+
+      const dest = { x: homeOrigin.x + target.contact.x, y: homeOrigin.y + target.contact.y };
+      const fromAbove = { x: dest.x, y: dest.y - 240 };
+      const proposal = {
+        kind: "socket" as const,
+        id: target.pet ? "character/1" : "character/0",
+        room: "home" as const,
+        attachment: target.attachment,
+        contact: target.contact,
+        base: target.base,
+        facing: target.facing,
+        target: target.id,
+        revision: scene.revision,
+        reason: key,
+        moves: [],
+      };
+      const visualThreshold = supportEntry(fromAbove, dest, renderedPlane);
+      const feedbackThreshold = settleContactThreshold(fromAbove, dest, proposal, scene.rooms.home, scene.entities, homeOrigin);
+      expect(feedbackThreshold, `threshold sync for ${key}`).toBe(visualThreshold);
     }
   });
 });

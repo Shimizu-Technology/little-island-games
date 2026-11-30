@@ -70,11 +70,74 @@ export function supportEntry(from: Point, to: Point, footprint: Bounds): number 
   return enter <= exit ? Math.max(0, Math.min(1, enter)) : 1;
 }
 
+/** Exact house-space support footprint for one socket target (human or pet). */
+export function socketFootprint(
+  target: { activation?: Bounds; core: Bounds },
+  roomOffset: Point
+): Bounds {
+  "worklet";
+  const box = target.activation ?? target.core;
+  return {
+    left: box.left + roomOffset.x,
+    top: box.top + roomOffset.y,
+    width: box.width,
+    height: box.height,
+  };
+}
+
+/**
+ * Shared socket-keyed support footprint lookup for BOTH human and pet sockets.
+ * Used identically by `settleContactThreshold` and `DragOverlay`'s `supportPlanes`
+ * so visual pose handoff and contact feedback always share bit-for-bit identical bounds.
+ */
+export function socketSupportBounds(
+  item: string,
+  socket: string | undefined,
+  targetId: string | undefined,
+  roomIndex: RoomIndex | undefined,
+  entities: Record<string, SceneEntity> | undefined,
+  roomOffset: Point
+): Bounds | undefined {
+  "worklet";
+  if (roomIndex) {
+    for (const t of roomIndex.sockets) {
+      if (
+        (targetId && t.id === targetId) ||
+        (t.attachment.kind === "socket" && t.attachment.item === item && t.attachment.socket === socket)
+      ) {
+        return socketFootprint(t, roomOffset);
+      }
+    }
+    let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+    for (const t of roomIndex.sockets) {
+      if (t.owner !== item) continue;
+      const fp = socketFootprint(t, roomOffset);
+      minL = Math.min(minL, fp.left);
+      minT = Math.min(minT, fp.top);
+      maxR = Math.max(maxR, fp.left + fp.width);
+      maxB = Math.max(maxB, fp.top + fp.height);
+    }
+    if (Number.isFinite(minL)) {
+      return { left: minL, top: minT, width: maxR - minL, height: maxB - minT };
+    }
+  }
+  const owner = entities?.[item];
+  if (owner) {
+    return {
+      left: owner.contact.x + owner.bounds.left + roomOffset.x,
+      top: owner.contact.y + owner.bounds.top + roomOffset.y,
+      width: owner.bounds.width,
+      height: owner.bounds.height,
+    };
+  }
+  return undefined;
+}
+
 /**
  * Shared visual contact progress threshold for settle audio/haptics.
- * For socket supports (bed, chair, tub), this uses the exact same `supportEntry`
- * slab intersection that drives `poseHandoff`'s pose swap and blanket tuck
- * (including `0` when released already inside the mattress/seat).
+ * For socket supports (bed, chair, tub, including pet sockets), this uses the exact
+ * same `socketSupportBounds` + `supportEntry` slab intersection that drives `poseHandoff`'s
+ * pose swap and blanket tuck (including `0` when released already inside the support).
  * For non-socket drops, contact occurs on arrival touchdown (`0` if already in place,
  * else `0.9` matching landing squash peak).
  */
@@ -88,39 +151,15 @@ export function settleContactThreshold(
 ): number {
   "worklet";
   if (proposal.attachment.kind === "socket") {
-    const item = proposal.attachment.item;
-    const socket = proposal.attachment.socket;
-    let box: Bounds | undefined;
-    if (roomIndex) {
-      for (const t of roomIndex.sockets) {
-        if (
-          t.id === proposal.target ||
-          (t.attachment.kind === "socket" && t.attachment.item === item && t.attachment.socket === socket)
-        ) {
-          box = t.activation ?? t.core;
-          break;
-        }
-      }
-    }
-    if (!box && entities) {
-      const owner = entities[item];
-      if (owner) {
-        box = {
-          left: owner.contact.x + owner.bounds.left,
-          top: owner.contact.y + owner.bounds.top,
-          width: owner.bounds.width,
-          height: owner.bounds.height,
-        };
-      }
-    }
-    if (box) {
-      return supportEntry(from, to, {
-        left: box.left + roomOffset.x,
-        top: box.top + roomOffset.y,
-        width: box.width,
-        height: box.height,
-      });
-    }
+    const footprint = socketSupportBounds(
+      proposal.attachment.item,
+      proposal.attachment.socket,
+      proposal.target,
+      roomIndex,
+      entities,
+      roomOffset
+    );
+    if (footprint) return supportEntry(from, to, footprint);
     return 0.35;
   }
   const dist = Math.hypot(to.x - from.x, to.y - from.y);

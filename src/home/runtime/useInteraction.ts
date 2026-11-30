@@ -53,7 +53,7 @@ import {
   type RestingMotion,
 } from "./restingState";
 
-export type CaptureToken = { generation: number; epoch: number };
+export type CaptureToken = { generation: number; epoch: number; landing?: number };
 export type FeelEvent =
   | { type: "pickup"; entity: SceneEntity; token: CaptureToken }
   | { type: "magnet-enter"; target: string; kind: DropProposal["kind"]; base?: SceneEntity["base"] }
@@ -240,6 +240,7 @@ export const emptyDragSlot = (): DragSlot => {
   return {
     generation: 0,
     epoch: 0,
+    landing: undefined,
     createdAt: eventTime(),
     consumed: false,
     absoluteX: 0,
@@ -342,7 +343,8 @@ export function useInteraction({
   onRoomHover?: (room: RoomId) => void;
 }) {
   const epoch = useSharedValue(0),
-    captureSequence = useSharedValue(0);
+    captureSequence = useSharedValue(0),
+    settleSequence = useSharedValue(0);
   const defaultOffset = useSharedValue({ x: 0, y: 0 });
   const offset = viewportOffset ?? defaultOffset;
   const camera = useSharedValue(initialCamera);
@@ -644,6 +646,7 @@ export function useInteraction({
               targetY: nextTargetY,
               proposal: committed ? proposal : undefined,
               acceptedRelease: committed ? true : false,
+              landing: committed ? s.landing : undefined,
               contactThreshold:
                 committed && proposal
                   ? retargeted
@@ -989,6 +992,8 @@ export function useInteraction({
             releaseLateralY = latY * scaleLat;
           }
         }
+        const landing = settleSequence.value + 1;
+        settleSequence.set(landing);
         const contactThreshold = settleContactThreshold(
           { x: slot.x, y: slot.y },
           at,
@@ -1005,6 +1010,7 @@ export function useInteraction({
               releaseProgressVel,
               releaseLateralX,
               releaseLateralY,
+              landing,
               acceptedRelease: true,
               contactThreshold,
               contactSignaled: false,
@@ -1039,6 +1045,7 @@ export function useInteraction({
                     ...slot,
                     phase: "settling",
                     proposal: undefined,
+                    landing: undefined,
                     acceptedRelease: false,
                     contactThreshold: undefined,
                     contactSignaled: true,
@@ -1196,6 +1203,7 @@ export function useInteraction({
               targetX: s.committed ? s.targetX : s.sourceX,
               targetY: s.committed ? s.targetY : s.sourceY,
               proposal: s.committed ? s.proposal : undefined,
+              landing: s.committed ? s.landing : undefined,
               acceptedRelease: s.committed ? s.acceptedRelease : false,
               contactSignaled: s.committed ? s.contactSignaled : true,
               committed: true,
@@ -1223,7 +1231,7 @@ export function useInteraction({
           s.phase = "settling"; s.releaseX = s.x; s.releaseY = s.y;
           s.targetX = s.sourceX; s.targetY = s.sourceY; s.settleAt = eventTime();
           s.committed = true; s.commitRequested = false; s.mealPending = false;
-          s.proposal = undefined; s.acceptedRelease = false; s.contactThreshold = undefined; s.contactSignaled = true;
+          s.proposal = undefined; s.landing = undefined; s.acceptedRelease = false; s.contactThreshold = undefined; s.contactSignaled = true;
           s.revision = renderedRevision.value;
           s.consumed = !!s.catalog;
         }
@@ -1623,7 +1631,7 @@ export function useInteraction({
                   type: "settle-contact",
                   proposal: slot.proposal,
                   subject: slot.subject,
-                  token: { generation: slot.generation, epoch: slot.epoch },
+                  token: { generation: slot.generation, epoch: slot.epoch, landing: slot.landing },
                 });
             }
             if (slot.finished && slot.catalog && !slot.landedAt) slot.landedAt = now;
@@ -1634,7 +1642,7 @@ export function useInteraction({
               slot.commitAt = now;
               slot.settleAt = now;
               runOnJS(onCommit)(i, slot.proposal, { x: slot.releaseX, y: slot.releaseY },
-                { generation: slot.generation, epoch: slot.epoch });
+                { generation: slot.generation, epoch: slot.epoch, landing: slot.landing });
             }
             const entity = prepared.value.entities[slot.restId ?? slot.id];
             const nativeReady = slot.consumed || (entity && restingLayoutReady(entity, laidOut.value, layoutTokens.value) &&
@@ -1846,6 +1854,8 @@ export function useInteraction({
       }
       const generation = captureSequence.value + 1;
       captureSequence.set(generation);
+      const landing = settleSequence.value + 1;
+      settleSequence.set(landing);
       const warm = !subjectOverride && overlayLayouts.value[subject.id] !== undefined && (!!subject.body?.small || !!subject.character && index === 0);
       const now = eventTime();
       const contactThreshold = settleContactThreshold(
@@ -1857,7 +1867,7 @@ export function useInteraction({
         dest
       );
       const slot: DragSlot = { ...emptyDragSlot(), id: subject.id, subject, pointer: -1000 - index,
-        generation, epoch: epoch.value, phase: "settling", synthetic: true, catalog: !!subjectOverride,
+        generation, epoch: epoch.value, landing, phase: "settling", synthetic: true, catalog: !!subjectOverride,
         carryBounds: warm ? overlayLayouts.value[subject.id]?.bounds : undefined,
         ready: warm, liftedAt: warm ? now : 0,
         sourceX: from.x, sourceY: from.y, releaseX: from.x, releaseY: from.y, x: from.x, y: from.y,
@@ -1877,7 +1887,7 @@ export function useInteraction({
             x: slot.targetX, y: slot.targetY, commitRequested: true, commitAt: now, settleAt: now };
           return current;
         });
-        runOnJS(onCommit)(index, proposal, from, { generation, epoch: slot.epoch });
+        runOnJS(onCommit)(index, proposal, from, { generation, epoch: slot.epoch, landing });
       }
     })();
     return true;

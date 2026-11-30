@@ -8,7 +8,7 @@ import { renderAnchors, carryBinding, limbBottom } from "./rigGeometry";
 import { settleProgress } from "./settle";
 import { poseToken, poseVariants } from "./poseBank";
 import { poseLaidOut } from "./poseAck";
-import { authoredTargetAngle, settleLeanAngle, type SupportPlane } from "./poseHandoff";
+import { authoredTargetAngle, settleLeanAngle, socketFootprint, type SupportPlane } from "./poseHandoff";
 import type { CharacterBase, Scene, SceneEntity } from "../scene/types";
 import { groupIds, restingVisible } from "./group";
 import { LandingPreview } from "./LandingPreview";
@@ -47,6 +47,41 @@ function samePreparedFood(previous: Pickup, next: Pickup): boolean {
   const before = previous.scene.entities[previous.id];
   const after = next.scene.entities[next.id];
   return isLooseFood(before) && isLooseFood(after) && JSON.stringify(before) === JSON.stringify(after);
+}
+
+/** Shared socket-keyed support-plane map for both human and pet sockets. */
+export function buildSupportPlanes(
+  scene: { entities: Scene["entities"]; rooms?: Scene["rooms"] },
+  building: Building
+): Record<string, SupportPlane> {
+  const planes: Record<string, SupportPlane> = {};
+  for (const entity of Object.values(scene.entities)) {
+    if (!entity.item || !capabilityOf(entity.item.item).sockets?.length) continue;
+    const frame = artFrame(entity);
+    const hull = paintedBounds(entity) ?? {
+      left: entity.contact.x + frame.left,
+      top: entity.contact.y + frame.top,
+      width: frame.width,
+      height: frame.height,
+    };
+    const roomOffset = roomOrigin(roomIds.indexOf(entity.room), building);
+    const base = hull.top + roomOffset.y + hull.height;
+    const roomSockets = scene.rooms?.[entity.room]?.sockets.filter((t) => t.owner === entity.id) ?? [];
+    let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+    for (const target of roomSockets) {
+      if (target.attachment.kind !== "socket") continue;
+      const fp = socketFootprint(target, roomOffset);
+      planes[`${entity.id}:${target.attachment.socket}`] = { ...fp, base };
+      minL = Math.min(minL, fp.left);
+      minT = Math.min(minT, fp.top);
+      maxR = Math.max(maxR, fp.left + fp.width);
+      maxB = Math.max(maxB, fp.top + fp.height);
+    }
+    planes[entity.id] = Number.isFinite(minL)
+      ? { left: minL, top: minT, width: maxR - minL, height: maxB - minT, base }
+      : { ...hull, left: hull.left + roomOffset.x, top: hull.top + roomOffset.y, base };
+  }
+  return planes;
 }
 
 const OverlayGroup = memo(function OverlayGroup({
@@ -104,15 +139,7 @@ const OverlayGroup = memo(function OverlayGroup({
   const origin = roomOrigin(roomIds.indexOf(root.room), building);
   const fallbackPlanes = useMemo(() => {
     if (!root.character || supportPlanes) return supportPlanes ?? {};
-    const planes: Record<string, { left: number; top: number; width: number; height: number; base: number }> = {};
-    for (const entity of Object.values(scene.entities)) {
-      if (!entity.item || !capabilityOf(entity.item.item).sockets?.length) continue;
-      const frame = artFrame(entity), hull = paintedBounds(entity) ?? {
-        left: entity.contact.x + frame.left, top: entity.contact.y + frame.top, width: frame.width, height: frame.height };
-      const roomOffset = roomOrigin(roomIds.indexOf(entity.room), building);
-      planes[entity.id] = { ...hull, left: hull.left + roomOffset.x, top: hull.top + roomOffset.y, base: hull.top + roomOffset.y + hull.height };
-    }
-    return planes;
+    return buildSupportPlanes(scene, building);
   }, [scene, building, root.character, supportPlanes]);
   const ids = groupIds(scene, id);
   const destination =
@@ -436,38 +463,10 @@ export function DragOverlay(props: {
   // A stable identity unless a room's furniture offer changes.
   const basesKey = JSON.stringify(socketBasesOf(props.scene));
   const socketBases = useMemo(() => JSON.parse(basesKey) as SocketBases, [basesKey]);
-  const supportPlanesKey = useMemo(() => {
-    const planes: Record<string, { left: number; top: number; width: number; height: number; base: number }> = {};
-    for (const entity of Object.values(props.scene.entities)) {
-      if (!entity.item || !capabilityOf(entity.item.item).sockets?.length) continue;
-      const frame = artFrame(entity), hull = paintedBounds(entity) ?? {
-        left: entity.contact.x + frame.left, top: entity.contact.y + frame.top, width: frame.width, height: frame.height };
-      const roomOffset = roomOrigin(roomIds.indexOf(entity.room), props.building);
-      const base = hull.top + roomOffset.y + hull.height;
-      const roomSockets = props.scene.rooms[entity.room]?.sockets.filter((t) => t.owner === entity.id && !t.pet) ?? [];
-      let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
-      for (const target of roomSockets) {
-        if (target.attachment.kind !== "socket") continue;
-        const box = target.activation ?? target.core;
-        const plane = {
-          left: box.left + roomOffset.x,
-          top: box.top + roomOffset.y,
-          width: box.width,
-          height: box.height,
-          base,
-        };
-        planes[`${entity.id}:${target.attachment.socket}`] = plane;
-        minL = Math.min(minL, plane.left);
-        minT = Math.min(minT, plane.top);
-        maxR = Math.max(maxR, plane.left + plane.width);
-        maxB = Math.max(maxB, plane.top + plane.height);
-      }
-      planes[entity.id] = Number.isFinite(minL)
-        ? { left: minL, top: minT, width: maxR - minL, height: maxB - minT, base }
-        : { ...hull, left: hull.left + roomOffset.x, top: hull.top + roomOffset.y, base };
-    }
-    return JSON.stringify(planes);
-  }, [props.scene, props.building]);
+  const supportPlanesKey = useMemo(
+    () => JSON.stringify(buildSupportPlanes(props.scene, props.building)),
+    [props.scene, props.building]
+  );
   const supportPlanes = useMemo(
     () => JSON.parse(supportPlanesKey) as Record<string, { left: number; top: number; width: number; height: number; base: number }>,
     [supportPlanesKey]

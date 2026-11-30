@@ -14,6 +14,13 @@ import { useHomeFeedback } from "./homeSound";
 import type { CueKind, HomeMood } from "./delight";
 import type { CaptureToken } from "./useInteraction";
 
+function contactTokenKey(token: CaptureToken | undefined): string | undefined {
+  if (!token) return undefined;
+  if (token.landing !== undefined && token.epoch !== undefined) return `landing:${token.epoch}:${token.landing}`;
+  if (token.generation !== undefined && token.epoch !== undefined) return `token:${token.epoch}:${token.generation}`;
+  return undefined;
+}
+
 const MAX_TOKEN_CACHE = 32;
 function rememberToken(set: Set<string>, key: string) {
   if (set.has(key)) set.delete(key);
@@ -136,9 +143,7 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   /** Presentation-synced visual settle contact cue (fires on contact frame, before JS commit). */
   const settleContact = useCallback((proposal: DropProposal, subject?: SceneEntity, token?: CaptureToken) => {
     if (proposal.kind === "mouth" || proposal.kind === "staging" || proposal.kind === "transfer") return;
-    const key = token
-      ? `token:${token.epoch}:${token.generation}`
-      : `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
+    const key = contactTokenKey(token) ?? `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
     if (consumedContacts.current.has(key)) return;
     rememberToken(consumedContacts.current, key);
     const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
@@ -162,7 +167,7 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   const landed = useCallback((proposal: DropProposal, subject: SceneEntity | undefined, before: Scene, after: Scene, landedId?: string, token?: CaptureToken) => {
     // A catalog piece has no scene entity yet; its instance says what it is made of.
     const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
-    const tokenKey = token ? `token:${token.epoch}:${token.generation}` : undefined;
+    const tokenKey = contactTokenKey(token);
     const proposalKey = `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
     let alreadyPlayed = false;
     if (tokenKey && consumedContacts.current.has(tokenKey)) {

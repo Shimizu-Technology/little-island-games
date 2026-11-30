@@ -9,6 +9,7 @@ import { poseToken, poseVariants } from "./poseBank";
 import { nextPoseMount, poseLaidOut } from "./poseAck";
 import { settleProgress } from "./settle";
 import { authoredTargetAngle, poseHandoff, settleLeanAngle, type SupportPlane } from "./poseHandoff";
+import { carryArticulation, targetSettleAffine } from "./handFeel";
 import type { Interaction } from "./useInteraction";
 
 /** Destination trees mount before release. A single opaque art swap happens
@@ -109,9 +110,19 @@ function TargetPose({ entity, source, startHead, interaction, index, reduced, su
       : undefined;
     const sample = poseHandoff(p, { x: s.releaseX, y: s.releaseY }, { x: s.targetX, y: s.targetY },
       startHead, head, bottom, angle, support, lean);
+    const articulation = active
+      ? carryArticulation(s, clock.value, reduced)
+      : { skewDeg: 0, counterTiltDeg: 0, scaleX: 1, scaleY: 1 };
+    const affine = targetSettleAffine(sample, angle, articulation, reduced);
     return { opacity: selected.value && active ? sample.targetOpacity : 0,
       transformOrigin: [head.x - frame.left, head.y - frame.top, 0], transform: [
-        { translateX: sample.x }, { translateY: sample.y }, { rotate: `${reduced ? 0 : sample.rotation}deg` },
+        { translateX: sample.x },
+        { translateY: sample.y },
+        { rotate: `${affine.outerRotateDeg}deg` },
+        { skewX: `${affine.skewDeg}deg` },
+        { scaleX: affine.scaleX },
+        { scaleY: affine.scaleY },
+        { rotate: `${affine.innerRotateDeg}deg` },
       ] };
 
   });
