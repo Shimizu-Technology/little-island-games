@@ -1,15 +1,15 @@
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 
-export type Feel = "tap" | "select" | "success" | "warning" | "medium";
+export type Feel = "tap" | "select" | "success" | "warning" | "medium" | "soft" | "heavy";
 
 /**
  * Light physical confirmation on iPhone. iPad has no Taptic Engine and the system
  * setting (Settings → Sounds & Haptics) can turn it off, so nothing depends on it.
  * Web is skipped: browser vibration is unreliable and can surprise a child.
  */
-export function feel(kind: Feel) {
-  if (Platform.OS === "web") return;
+export function feel(kind: Feel, options: { enabled?: boolean; reduceMotion?: boolean } = {}) {
+  if (Platform.OS === "web" || options.enabled === false || options.reduceMotion) return;
   try {
     const done =
       kind === "success"
@@ -18,7 +18,7 @@ export function feel(kind: Feel) {
           ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
           : kind === "select"
             ? Haptics.selectionAsync()
-            : Haptics.impactAsync(kind === "medium" ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
+            : Haptics.impactAsync(kind === "heavy" ? Haptics.ImpactFeedbackStyle.Heavy : kind === "soft" ? Haptics.ImpactFeedbackStyle.Soft : kind === "medium" ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
     void done.catch(() => {});
   } catch {
     /* Haptics are optional feedback. */
@@ -27,3 +27,14 @@ export function feel(kind: Feel) {
 
 /** Feedback tones double as haptic cues so every game gets the same feel. */
 export const toneFeel: Record<string, Feel> = { tap: "tap", match: "select", win: "success" };
+
+/** Action vocabulary shared by arcade callers; old feel(kind) calls remain valid. */
+export const arcadeFeel: Record<string, Feel> = {
+  'flight-flap': 'soft', 'flight-fruit': 'tap', 'flight-clear': 'success', 'flight-bump': 'heavy',
+  'crab-hop': 'tap', 'crab-splash': 'medium', 'crab-goal': 'success',
+  'lagoon-snap': 'soft', 'lagoon-jump': 'medium', 'lagoon-roll': 'medium', 'lagoon-lane': 'soft',
+  'lagoon-land': 'medium', 'lagoon-splash': 'medium', 'lagoon-shell': 'tap', 'lagoon-thump': 'heavy',
+  'lagoon-power': 'success', 'run-near': 'warning', 'run-edge': 'warning',
+  'clear': 'success', 'sticker': 'success', 'checkpoint': 'success', 'star': 'success',
+  'rail-step': 'tap', 'rail-chirp': 'tap', 'rail-nest': 'success', 'coral': 'heavy', 'bump': 'heavy',
+};

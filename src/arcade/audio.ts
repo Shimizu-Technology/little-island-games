@@ -1,8 +1,10 @@
 import { runEffects } from './games/lagoon-run/effects.generated';
-import { createAudioPlayer, useAudioPlayer, type AudioSource, type AudioPlayer } from "expo-audio";
-import { useCallback, useEffect, useState } from "react";
+import { createAudioPlayer, useAudioPlayer, type AudioSource } from "expo-audio";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSoundControls } from "../components/Audio";
-import { feel } from "../components/feel";
+import { useReducedMotion } from "react-native-reanimated";
+import { createVoicePool } from "./voicePool";
+import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 const tones: Record<string, AudioSource> = {
@@ -12,22 +14,27 @@ const tones: Record<string, AudioSource> = {
   "shell-0": require("../../assets/arcade/shell-0.wav"), "shell-1": require("../../assets/arcade/shell-1.wav"), "shell-2": require("../../assets/arcade/shell-2.wav"), "shell-3": require("../../assets/arcade/shell-3.wav"), "shell-4": require("../../assets/arcade/shell-4.wav"), "shell-5": require("../../assets/arcade/shell-5.wav"),
 };
 const flightTones: Record<string, () => AudioSource> = {
-  "flight-flap": () => require("../../assets/arcade/fruit-bat/flap.wav"),
+  "flight-flap": () => require("../../assets/arcade/kit/flap.wav"),
   "flight-fruit": () => require("../../assets/arcade/fruit-bat/fruit.wav"),
   "flight-clear": () => require("../../assets/arcade/fruit-bat/clear.wav"),
-  "flight-bump": () => require("../../assets/arcade/fruit-bat/bonk.wav"),
+  "flight-bump": () => require("../../assets/arcade/kit/bonk.wav"),
 };
 const lagoonTones: Record<string, () => AudioSource> = {
+  "lagoon-jump": () => runEffects.jump,
+  "lagoon-roll": () => runEffects.roll,
+  "lagoon-lane": () => require("../../assets/arcade/kit/lane.wav"),
+  "lagoon-land": () => require("../../assets/arcade/kit/land.wav"),
+  "lagoon-splash": () => require("../../assets/arcade/kit/splash.wav"),
   "lagoon-snap": () => require("../../assets/arcade/lagoon-sfx/snap.wav"),
   "lagoon-shell": () => require("../../assets/arcade/lagoon-sfx/shell.wav"),
-  "lagoon-power": () => require("../../assets/arcade/lagoon-sfx/power.wav"),
-  "lagoon-thump": () => require("../../assets/arcade/lagoon-sfx/thump.wav"),
+  "lagoon-power": () => runEffects.power,
+  "lagoon-thump": () => runEffects.hit,
   "run-near": () => runEffects.near,
   "run-edge": () => require("../../assets/audio/tap.wav"),
 };
 const crabTones: Record<string, () => AudioSource> = {
-  "crab-hop": () => require("../../assets/arcade/crab-sfx/hop.wav"),
-  "crab-splash": () => require("../../assets/arcade/crab-sfx/splash.wav"),
+  "crab-hop": () => require("../../assets/arcade/kit/hop.wav"),
+  "crab-splash": () => require("../../assets/arcade/kit/splash.wav"),
   "crab-goal": () => require("../../assets/arcade/crab-sfx/goal.wav"),
 };
 const railTones: Record<string, () => AudioSource> = {
@@ -35,21 +42,37 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-chirp": () => require("../../assets/arcade/rail-sfx/chirp.wav"),
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
 };
-const musicSources = { reef: require("../../assets/arcade/reef-loop.wav"), song: require("../../assets/arcade/song-loop.wav") };
+const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
+/** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
+const comboSources: AudioSource[] = [
+  require('../../assets/arcade/kit/combo-0.wav'), require('../../assets/arcade/kit/combo-1.wav'),
+  require('../../assets/arcade/kit/combo-2.wav'), require('../../assets/arcade/kit/combo-3.wav'),
+  require('../../assets/arcade/kit/combo-4.wav'), require('../../assets/arcade/kit/combo-5.wav'),
+  require('../../assets/arcade/kit/combo-6.wav'), require('../../assets/arcade/kit/combo-7.wav'),
+];
+export function comboIndex(step: number) { return Number.isFinite(step) ? Math.max(0, Math.min(7, Math.floor(step))) : 0; }
+export type ArcadeAudioOptions = { combo?: number; haptic?: boolean };
+/** Optional capability lets existing game callback consumers keep their string API. */
+export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void };
 export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false) {
-  // One preloaded player per effect. Swapping sources with replace() reloads the asset on the
-  // main thread and stalled the frame on every flap/hop; rewinding a loaded player does not.
-  const [effects] = useState<Record<string, AudioPlayer>>(() => {
-    const players = Object.fromEntries(Object.entries(tones).map(([key, source]) => [key, createAudioPlayer(source)]));
-    const gameTones = game === "fruit-bat-flight" ? flightTones
-      : game === "lagoon-run" ? lagoonTones
-      : game === "crab-crossing" ? crabTones
-      : game === "rail-parade" ? railTones : {};
-    for (const [key, source] of Object.entries(gameTones)) players[key] = createAudioPlayer(source());
-    return players;
-  });
-  useEffect(() => () => { for (const player of Object.values(effects)) { try { player.remove(); } catch { /* Already released. */ } } }, [effects]);
-  const loop = useAudioPlayer(game === "shell-song" ? musicSources.song : musicSources.reef);
+  const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const sources: Record<string, AudioSource> = { ...tones };
+    const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones : {};
+    for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
+    comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
+    const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
+    for (const [key, source] of Object.entries(sources)) {
+      const fast = key.startsWith('combo-') || key.startsWith('shell-') || key === 'flight-flap' || key === 'flight-fruit'
+        || key === 'crab-hop' || key.startsWith('lagoon-') || key === 'rail-step';
+      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : 1);
+    }
+    effects.current = bank;
+    return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
+  }, [game]);
+  const loop = useAudioPlayer(game === 'shell-song' ? musicSources.song : musicSources.reef);
   const speech = useSoundControls(settings.sound && active);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/immutability -- SDK AudioPlayer properties intentionally mutate its native handle.
@@ -57,24 +80,25 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     try { if (active && !sheetOpen && music && settings.sound) loop.play(); else loop.pause(); } catch { /* Browser playback may need the next touch. */ }
     return () => { try { loop.pause(); } catch { /* Unmounted player. */ } };
   }, [loop, music, settings.sound, active, sheetOpen]);
-  useEffect(() => { if (!active || sheetOpen || !settings.sound || settings.effects === false) { for (const player of Object.values(effects)) { try { player.pause(); } catch { /* Disposed player. */ } } } }, [effects, settings.sound, settings.effects, active, sheetOpen]);
-  const tone = useCallback((key: string, haptic = true) => {
-    if (!active || sheetOpen) return;
-    if (haptic) {
-      if (key.startsWith("lagoon-")) {
-        feel(key === "lagoon-thump" ? "warning" : key === "lagoon-power" ? "medium" : "tap");
-      } else if (key === "flight-flap" || key === "flight-fruit" || key === "flight-clear") feel("tap");
-      else if (key === "flight-bump") feel("warning");
-      else if (key === "crab-hop" || key === "crab-splash") feel("tap");
-      else if (key === "crab-goal") feel("success");
-      else if (key === "rail-step" || key === "rail-chirp") feel("tap");
-      else if (key === "rail-nest") feel("success");
-      else feel(key === "clear" || key === "sticker" ? "success" : "select");
+  useEffect(() => {
+    const enabled = active && !sheetOpen && settings.sound && settings.effects !== false;
+    for (const pool of Object.values(effects.current)) pool.setEnabled(enabled);
+  }, [game, settings.sound, settings.effects, active, sheetOpen]);
+  const play = useCallback((key: string, options: ArcadeAudioOptions = {}) => {
+    if (!active || sheetOpen || !settings.sound || settings.effects === false) return;
+    if (options.haptic !== false) feel(arcadeFeel[key] ?? (key.startsWith('shell-') ? 'tap' : 'select'), { reduceMotion: reduced });
+    const sound = options.combo === undefined ? key : `combo-${comboIndex(options.combo)}`;
+    effects.current[sound]?.play();
+  }, [settings.sound, settings.effects, active, sheetOpen, reduced]);
+  const tone = useMemo(() => {
+    function cue(key: string, hapticOrOptions: boolean | ArcadeAudioOptions = true, options: ArcadeAudioOptions = {}) {
+      play(key, typeof hapticOrOptions === 'boolean' ? { ...options, haptic: hapticOrOptions } : hapticOrOptions);
     }
-    const player = effects[key];
-    if (!settings.sound || settings.effects === false || !player) return;
-    try { void player.seekTo(0).catch(() => {}); player.play(); } catch { /* Visible feedback always accompanies a sound. */ }
-  }, [effects, settings.sound, settings.effects, active, sheetOpen]);
-  const say = useCallback((key: string, automatic = false) => { const played = speech.play(key, automatic); return played; }, [speech]);
-  return { tone, say, stop: speech.stop };
+    // eslint-disable-next-line react-hooks/immutability -- Initialize a capability on this newly constructed callback; no existing callback/ref is mutated.
+    cue.play = play;
+    return cue;
+  }, [play]);
+  const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
+  const say = useCallback((key: string, automatic = false) => speech.play(key, automatic), [speech]);
+  return { tone, play, playCombo, say, stop: speech.stop };
 }
