@@ -10,9 +10,9 @@ import type { RoomId } from "../catalogMore";
  * nothing waits, and under Reduce Motion each is a short fade in place.
  */
 export type EffectKind = "crumbs" | "bubbles" | "splash" | "steam" | "burp" | "zzz" | "sparkle";
-export type Effect = { key: string; kind: EffectKind; room: RoomId; x: number; y: number };
+export type Effect = { key: string; kind: EffectKind; room: RoomId; x: number; y: number; waterline?: boolean };
 export const effectLength: Record<EffectKind, number> = { crumbs: 700, bubbles: 1500, splash: 600, steam: 900, burp: 760, zzz: 1100, sparkle: 650 };
-type Particle = {
+export type Particle = {
   x0: number;
   y0: number;
   x1: number;
@@ -35,8 +35,59 @@ function spread(n: number, i: number) {
   return ((Math.sin(n * 12.9898 + i * 78.233) * 43758.5453) % 1 + 1) % 1;
 }
 
-export function particlesOf(kind: EffectKind, seed: number): Particle[] {
+export function particlesOf(kind: EffectKind, seed: number, waterline = false): Particle[] {
   const r = (i: number) => spread(seed, i);
+  if (waterline) {
+    // Swimming waterline-constrained trajectories: spread laterally along the turquoise surface
+    // so every particle's full extent (center ± rendered radius) stays at/below the waterline
+    // (topEdge >= +2 room units) and strictly clear of eyes & mouths across all 6 family slots.
+    if (kind === "bubbles") {
+      return Array.from({ length: 6 }, (_, i) => {
+        const side = i % 2 ? 1 : -1;
+        return {
+          x0: side * (32 + r(i) * 14),
+          y0: 12 + r(i + 2) * 6,
+          x1: side * (62 + r(i + 1) * 28),
+          y1: 10 + r(i + 4) * 10,
+          size: 8 + r(i + 7) * 5,
+          color: i % 3 === 0 ? "rgba(255, 253, 247, 0.56)" : i % 3 === 1 ? "rgba(216, 250, 248, 0.56)" : "rgba(186, 244, 244, 0.52)",
+          rim: i % 2 === 0 ? "#8AD4CE" : "#C4F8F6",
+          delay: i * 95,
+          ring: true,
+        };
+      });
+    }
+    if (kind === "splash") {
+      return Array.from({ length: 7 }, (_, i) => {
+        const side = i % 2 ? 1 : -1;
+        return {
+          x0: side * (22 + r(i) * 12),
+          y0: 10 + r(i + 2) * 5,
+          x1: side * (48 + r(i + 1) * 30),
+          y1: 8 + r(i + 3) * 10,
+          size: 7 + r(i + 5) * 4,
+          color: ["#5BC4D0", "#8AE3EA", "#43AEB9"][i % 3],
+          delay: i * 18,
+          gloss: true,
+        };
+      });
+    }
+    if (kind === "sparkle") {
+      return Array.from({ length: 5 }, (_, i) => {
+        const side = i % 2 ? 1 : -1;
+        return {
+          x0: side * (20 + r(i) * 16),
+          y0: 9 + r(i + 1) * 6,
+          x1: side * (46 + r(i + 3) * 30),
+          y1: 10 + r(i + 2) * 10,
+          size: 6 + r(i + 5) * 3,
+          color: ["#F5C249", "#FFE38A", "#7FC7BF", "#9BF2F0"][i % 4],
+          delay: i * 35,
+          gloss: true,
+        };
+      });
+    }
+  }
   switch (kind) {
     case "crumbs":
       return Array.from({ length: 3 }, (_, i) => ({
@@ -197,6 +248,34 @@ function ZMark({ size, color }: { size: number; color: string }) {
   );
 }
 
+/** Pure particle trajectory sampler matching Dot's animated frame geometry (for trajectory verification). */
+export function sampleParticle(p: Particle, progress: number, length: number, reduced: boolean): { x: number; y: number; radius: number; opacity: number } {
+  const start = p.delay / length;
+  const span = Math.max(0.2, 1 - start);
+  const t = Math.max(0, Math.min(1, (progress - start) / span));
+  if (reduced) {
+    return {
+      x: (p.x0 + p.x1) / 2,
+      y: (p.y0 + p.y1) / 2,
+      radius: p.size / 2,
+      opacity: t > 0 && t < 1 ? 0.9 : 0,
+    };
+  }
+  const fade = t < 0.15 ? t / 0.15 : t > 0.7 ? (1 - t) / 0.3 : 1;
+  const scale = p.ring ? 0.6 + 0.5 * t : p.soft ? 0.5 + 0.9 * t : 1;
+  return {
+    x: p.x0 + (p.x1 - p.x0) * t,
+    y: p.y0 + (p.y1 - p.y0) * t,
+    radius: (p.size * scale) / 2,
+    opacity: t > 0 && t < 1 ? fade * (p.soft ? 0.58 : 1) : 0,
+  };
+}
+
+/** Deterministic seed matching OneEffect's particle key hashing. */
+export function effectSeed(key: string): number {
+  return [...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+}
+
 const OneEffect = memo(function OneEffect({ effect, reduced }: { effect: Effect; reduced: boolean }) {
   const length = effectLength[effect.kind];
   const progress = useSharedValue(0);
@@ -205,10 +284,10 @@ const OneEffect = memo(function OneEffect({ effect, reduced }: { effect: Effect;
     // system setting would otherwise skip straight to its invisible end.
     progress.set(withTiming(1, { duration: reduced ? Math.min(length, 400) : length, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
   }, [progress, length, reduced]);
-  const seed = [...effect.key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+  const seed = effectSeed(effect.key);
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: effect.x, top: effect.y }}>
-      {particlesOf(effect.kind, seed).map((p, i) => (
+      {particlesOf(effect.kind, seed, !!effect.waterline).map((p, i) => (
         <Dot key={i} p={p} progress={progress} length={length} reduced={reduced} />
       ))}
     </View>

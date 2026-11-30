@@ -2,6 +2,7 @@ import type { RoomId } from './catalogMore';
 import type { Scene, SceneEntity } from './scene/types';
 
 function lerpCurve(value: number, knots: readonly (readonly [number, number])[]): number {
+  "worklet";
   if (value <= knots[0][0]) return knots[0][1];
   for (let i = 1; i < knots.length; i++) {
     const [x0, y0] = knots[i - 1];
@@ -55,21 +56,25 @@ export function waterSurfaceMinY(room: RoomId): number {
 }
 
 export function waterShoreY(room: RoomId, x: number): number | undefined {
+  "worklet";
   if (room !== 'tumon-beach') return undefined;
   const clampedX = Math.max(0, Math.min(755, x));
   return lerpCurve(clampedX, TUMON_SHORE_KNOTS);
 }
 
 export function cocosShoreX(y: number): number {
+  "worklet";
   const clampedY = Math.max(256, Math.min(560, y));
   return lerpCurve(clampedY, COCOS_SHORE_KNOTS);
 }
 
 export function isBeachWaterRoom(room: RoomId): boolean {
+  "worklet";
   return room === 'tumon-beach' || room === 'cocos-island';
 }
 
 export function isInWaterZone(room: RoomId, point: { x: number; y: number }): boolean {
+  "worklet";
   if (room === 'tumon-beach') {
     if (point.x < 12 || point.x > 755 || point.y < 256) return false;
     const shoreY = waterShoreY(room, point.x)!;

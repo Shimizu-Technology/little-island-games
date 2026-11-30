@@ -192,11 +192,17 @@ export function resolveDropZone(
 }
 export const CAMERA_EASE_MS = 180;
 export const DOOR_MS = 180;
-export type CameraTween = { from: CameraMatrix; to: CameraMatrix; since: number; duration: number; door: boolean };
-/** Smooth ease for one room move; a door holds the old view, swaps under a full veil, then clears. */
+export const PLACE_FADE_MS = 200;
+export type CameraTween = { from: CameraMatrix; to: CameraMatrix; since: number; duration: number; door: boolean; fade?: boolean };
+/** Smooth ease for one room move; a door holds the old view, swaps under a full veil, then clears.
+ * A cross-building place fade snaps the camera immediately to `to` while gently clearing the warm veil 1 -> 0. */
 export function cameraTweenSample(tween: CameraTween, now: number): { camera: CameraMatrix; veil: number; done: boolean } {
   "worklet";
   const t = Math.max(0, Math.min(1, (now - tween.since) / tween.duration));
+  if (tween.fade) {
+    const ease = 1 - Math.pow(1 - t, 2);
+    return { camera: tween.to, veil: t === 1 ? 0 : 1 - ease, done: t === 1 };
+  }
   // The veil reaches full cover early, holds it across the swap, then clears: no frame shows a cut.
   if (tween.door) return { camera: t < 0.5 ? tween.from : tween.to, veil: Math.min(1, 1.8 * (1 - Math.abs(2 * t - 1))), done: t === 1 };
   // Ease out: most of the move happens at once, then it settles. No hesitation at the start.
@@ -1892,17 +1898,29 @@ export function useInteraction({
     })();
     return true;
   };
-  /** HM-12: ease in 180 ms, or veil another floor. Immediate layout resets atomically cancel an earlier tween. */
-  const animateCamera = (to: CameraMatrix, door = false, immediate = false, cancel = false) => {
+  /** HM-12: ease in 180 ms, veil another floor, or snap+fade across distinct place buildings. */
+  const animateCamera = (to: CameraMatrix, door = false, immediate = false, cancel = false, fade = false) => {
     runOnUI(() => {
       "worklet";
       if (cancel) cancelInput();
       revealPan.set(null);
       inertia.set({ x: 0, y: 0, since: 0, lastMove: 0 });
       if (reduced || immediate) {
+        if (!reduced && !cancel && cameraTween.value?.fade) {
+          camera.set(to);
+          cameraTween.set({ ...cameraTween.value, from: to, to });
+          return;
+        }
         cameraTween.set(null);
         veil.set(0);
         camera.set(to);
+        return;
+      }
+      if (fade) {
+        camera.set(to);
+        veil.set(1);
+        cameraTween.set({ from: to, to, since: eventTime(), duration: PLACE_FADE_MS, door: false, fade: true });
+        wakeFrames();
         return;
       }
       cameraTween.set({ from: camera.value, to, since: eventTime(), duration: door ? DOOR_MS : CAMERA_EASE_MS, door });

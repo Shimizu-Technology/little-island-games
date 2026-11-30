@@ -1,4 +1,4 @@
-import { waterSurfaceMinY } from "../waterZone";
+import { isInWaterZone, waterSurfaceMinY } from "../waterZone";
 import { floatyContact, floatyFrame } from "../floaty";
 import { rigSlot } from "../family";
 import type { RoomId } from "../catalogMore";
@@ -380,7 +380,26 @@ function exactFloorMove(index: RoomIndex, subject: SceneEntity, point: RoomPoint
   const beachMinY = waterSurfaceMinY(index.room);
   const waterProp = !!subject.item && (subject.item.item === "swim-ring" || subject.item.item === "outrigger-canoe" || subject.item.item === "beach-surfboard" || subject.item.item === "sea-turtle");
   const floorContact = slot !== undefined ? standingContact(point, slot, beachMinY) : roomPoint(Math.max(8, Math.min(792, point.x)), Math.max(waterProp ? beachMinY : 350, Math.min(552, point.y)));
-  const contact = slot !== undefined && subject.floaty ? floatyContact(floorContact, slot, subject.facing) : floorContact;
+  const swimDx = floorContact.x - subject.contact.x;
+  const nextFacing: Facing =
+    slot !== undefined &&
+    subject.room === index.room &&
+    isInWaterZone(index.room, floorContact) &&
+    Math.abs(swimDx) >= 16
+      ? swimDx < 0
+        ? "left"
+        : "right"
+      : subject.facing;
+  const orientedContact = (() => {
+    if (slot === undefined) return floorContact;
+    if (subject.floaty) return floatyContact(floorContact, slot, nextFacing);
+    const bounds = anchorsFor(slot, "stand", nextFacing).bounds;
+    return roomPoint(
+      Math.max(8 - bounds.left, Math.min(792 - (bounds.left + bounds.width), floorContact.x)),
+      Math.max(Math.max(beachMinY, 8 - bounds.top), Math.min(552 - (bounds.top + bounds.height), floorContact.y))
+    );
+  })();
+  const contact = orientedContact;
   // The exact contact decides containment and visibility. The bounded grid cell only decides
   // occupancy, including the legal floor strip above row zero and the room edges.
   const y = Math.max(0, Math.min(12 - (subject.body?.h ?? 1), Math.round((contact.y - 386) / 14.4)));
@@ -389,9 +408,9 @@ function exactFloorMove(index: RoomIndex, subject: SceneEntity, point: RoomPoint
   if (!floorCellAllowed(index, subject, group, cell)) return;
   if (slot !== undefined) {
     if (contact.y >= 350 && (index.floor.find((location) => location.cell.x === x && location.cell.y === y)?.blockers ?? []).some((id) => !group.some((e) => e.id === id) && !index.entities[id]?.body?.underfoot)) return;
-    if (occludedFraction(translatedBounds(anchorsFor(slot, "stand", "front").bounds, contact), contact.y + 1, index.occlusionBands) > 0.25) return;
+    if (occludedFraction(translatedBounds(anchorsFor(slot, "stand", nextFacing).bounds, contact), contact.y + 1, index.occlusionBands) > 0.25) return;
   }
-  const exact = rootMove(subject, index.room, { kind: "floor", room: index.room, at: contact }, contact, slot !== undefined ? "stand" : subject.base, subject.facing, cell);
+  const exact = rootMove(subject, index.room, { kind: "floor", room: index.room, at: contact }, contact, slot !== undefined ? "stand" : subject.base, nextFacing, cell);
   return fitsGroup(index, subject, exact, group, ctx.avoidFurnitureOverlap, ctx.catalog) ? exact : undefined;
 }
 function placedInRoom(index: RoomIndex, entity: SceneEntity): boolean {
