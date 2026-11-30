@@ -35,7 +35,9 @@ The shared audio callback supplies polyphonic hops, splash, goal and optional
 pentatonic progress chimes. Legacy string/boolean callbacks keep their original
 hop/goal events. `audioRuntime.ts` supplies a local two-voice bonk pool because the
 shared Crab bank does not register that cue. It follows sound/effects, active state
-and Reduce Motion, and disposes its voices on unmount.
+and Reduce Motion. Disabled play (pause, sound off or effects off) stops queued attacks
+and disposes both voices/listeners; resuming creates a fresh pool. Unmount does the
+same cleanup. Late cue/rewind callbacks cannot revive a disposed pool.
 
 ## Acceptance and limits
 
@@ -50,11 +52,12 @@ start, crouch/release, swipes/arrows/keyboard, pause/resume, learning numbers, c
 and saved stars. External screenshots, logs and the case ledger live under
 `little-island-games-artifacts/v4/b14-w4-crab-crossing/`.
 
-The five legacy renderer assertions in `tests/crab-crossing-premium.test.tsx` still
-expect the removed View/pose tree and release-based `onPress` arrows. They need
-migration by the integration owner; this task's test write scope is limited to
-`crab-camera.test.ts` and the new Skia feel suite. This is a known full-suite CI
-follow-up, not a passing legacy suite. The illustration asset tests still pass.
+The legacy premium suite now checks the canvas commands and UI-loop state for
+buffered hops, shadow fade/lift, landing recoil, full hero/outfit bounds, water
+feedback and the finger-up goal gate, with Reduce Motion coverage. Its illustration
+asset/ink and PCM contracts remain unchanged. The feel suite also exercises the
+actual platform audio hook with instrumented players, including pause/mute/unmount,
+queued async rewinds, fresh resume voices and reduced-motion haptics.
 
 Native device gestures, physical 120 Hz performance, audible polyphony, Taptic
 comfort, VoiceOver and family acceptance remain unrun. Public distribution remains

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,27 @@ import { CrabBoard } from '../src/arcade/games/crab-crossing/View';
 import { CrabSurface } from '../src/arcade/games/crab-crossing/Input';
 import { GameCanvas } from '../src/gamekit/GameCanvas';
 import type { Draw2D } from '../src/gamekit/draw2d';
-import type { CrabRuntime } from '../src/arcade/games/crab-crossing/presentation';
+import type { CrabRuntime, CrabCue } from '../src/arcade/games/crab-crossing/presentation';
+import { useCrabCues as useRuntimeCrabCues } from '../src/arcade/games/crab-crossing/audioRuntime';
+import { AudioPreferences } from '../src/components/Audio';
+import type { Settings } from '../src/state/validation';
+
+await vi.hoisted(async () => {
+  const { default: Module } = await import('node:module');
+  (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
+});
+const audio = vi.hoisted(() => ({
+  players: [] as { source: unknown; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; seekTo: ReturnType<typeof vi.fn<() => Promise<void>>>; listeners: Set<(s: Record<string, unknown>) => void> }[],
+  impact: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('expo-audio', () => ({ createAudioPlayer: (source: unknown) => {
+  const p = { source, play: vi.fn(), pause: vi.fn(), remove: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), listeners: new Set<(s: Record<string, unknown>) => void>(),
+    addListener(_event: string, fn: (s: Record<string, unknown>) => void) { this.listeners.add(fn); return { remove: () => this.listeners.delete(fn) }; },
+  };
+  audio.players.push(p); return p;
+} }));
+vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
+vi.mock('expo-haptics', () => ({ impactAsync: audio.impact, ImpactFeedbackStyle: { Heavy: 'heavy' } }));
 
 const probe = vi.hoisted(() => ({ frame: undefined as ((info: { timestamp: number; timeSincePreviousFrame: number }) => void) | undefined, runtime: undefined as { value: CrabRuntime } | undefined, reduced: false }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'android' } }));
@@ -30,7 +50,7 @@ vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/LivesHud', () => ({ HeartsHud: 'HeartsHud' }));
 let tree: ReactTestRenderer | undefined;
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; probe.runtime = undefined; probe.reduced = false; vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; probe.runtime = undefined; probe.reduced = false; audio.players.length = 0; audio.impact.mockClear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const start = () => createCrab(crabLevel('w1-1'), 120);
 function advance(r: CrabRuntime, frames = 16, hz = 120) { for (let i = 0; i < frames; i++) advanceCrabFrame(r, 1 / hz); }
 async function mount(initial = start(), active = true, onTone = vi.fn(), onResult = vi.fn()) {
@@ -148,6 +168,68 @@ describe('Crab physics, rules and feedback', () => {
     expect(crabSwipe(11, 1, 100)).toBeNull(); expect(crabSwipe(3, 0, 1)).toBeNull();
     expect(crabSwipe(6, 1, 8)).toBe('right'); expect(crabSwipe(0, -12, 100)).toBe('up');
     expect(crabSwipe(-12, 2, 100)).toBe('left'); expect(crabSwipe(1, 12, 100)).toBe('down');
+  });
+});
+
+let runtimeCues: (cues: CrabCue[]) => void;
+const audioTone = vi.fn<(key: string, haptic?: boolean) => void>();
+function AudioHarness({ active = true, reduced = false, prefs = {} }: { active?: boolean; reduced?: boolean; prefs?: Partial<Settings> & { epoch?: number } }) {
+  return <AudioPreferences.Provider value={prefs}><AudioConsumer active={active} reduced={reduced}/></AudioPreferences.Provider>;
+}
+function AudioConsumer({ active, reduced }: { active: boolean; reduced: boolean }) {
+  const cues = useRuntimeCrabCues(audioTone, active, reduced);
+  useEffect(() => { runtimeCues = cues; }, [cues]);
+  return null;
+}
+const flushAudio = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+describe('Crab local bonk audio ownership', () => {
+  it('overlaps two bonks, releases listeners/players on unmount, and ignores late cue callbacks', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    await act(async () => { tree = create(<AudioHarness/>); });
+    expect(audio.players).toHaveLength(2);
+    expect(audio.players.every(p => String(p.source).endsWith('/assets/arcade/kit/bonk.wav'))).toBe(true);
+    const cue = runtimeCues;
+    cue([{ key: 'bonk' }, { key: 'bonk' }, { key: 'bonk' }]);
+    audio.players.forEach(p => expect(p.play).toHaveBeenCalledOnce()); // Third attack queues.
+    expect(audio.impact).toHaveBeenLastCalledWith('heavy');
+    const players = [...audio.players];
+    await act(async () => { tree!.unmount(); }); tree = undefined;
+    for (const p of players) { expect(p.pause).toHaveBeenCalledOnce(); expect(p.remove).toHaveBeenCalledOnce(); expect(p.listeners.size).toBe(0); }
+    const count = audioTone.mock.calls.length;
+    cue([{ key: 'bonk' }]); await flushAudio(); expect(audioTone).toHaveBeenCalledTimes(count);
+    players.forEach(p => expect(p.play).toHaveBeenCalledOnce());
+  });
+  it.each([{ active: false }, { prefs: { sound: false } }, { prefs: { effects: false } }])('disposes on disable %j, cancels pending rewind attacks and creates fresh voices on resume', async disabled => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    await act(async () => { tree = create(<AudioHarness/>); });
+    const players = [...audio.players], cue = runtimeCues;
+    let finishSeek!: () => void;
+    players[0].seekTo.mockImplementationOnce(() => new Promise<void>(resolve => { finishSeek = resolve; }));
+    cue([{ key: 'bonk' }, { key: 'bonk' }, { key: 'bonk' }]);
+    for (const fn of players[0].listeners) fn({ didJustFinish: true });
+    await act(async () => { tree!.update(<AudioHarness {...disabled}/>); });
+    for (const p of players) { expect(p.pause).toHaveBeenCalled(); expect(p.remove).toHaveBeenCalledOnce(); expect(p.listeners.size).toBe(0); }
+    finishSeek(); await flushAudio(); cue([{ key: 'bonk' }]);
+    players.forEach(p => expect(p.play).toHaveBeenCalledOnce());
+    await act(async () => { tree!.update(<AudioHarness/>); });
+    expect(audio.players).toHaveLength(4);
+    runtimeCues([{ key: 'bonk' }]); expect(audio.players[2].play).toHaveBeenCalledOnce();
+  });
+  it('allocates no players while initially disabled and suppresses Taptic with Reduce Motion while retaining audio', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    for (const disabled of [{ active: false }, { prefs: { sound: false } }, { prefs: { effects: false } }]) {
+      await act(async () => { tree = create(<AudioHarness {...disabled}/>); });
+      runtimeCues([{ key: 'bonk' }]); expect(audio.players).toHaveLength(0); expect(audio.impact).not.toHaveBeenCalled();
+      await act(async () => { tree!.unmount(); }); tree = undefined;
+    }
+    await act(async () => { tree = create(<AudioHarness reduced/>); });
+    const cue = runtimeCues; cue([{ key: 'bonk' }]);
+    expect(audio.players[0].play).toHaveBeenCalledOnce(); expect(audio.impact).not.toHaveBeenCalled();
+    await act(async () => { tree!.update(<AudioHarness reduced={false}/>); });
+    cue([{ key: 'bonk' }]); expect(audio.impact).toHaveBeenCalledExactlyOnceWith('heavy');
+    await act(async () => { tree!.update(<AudioHarness prefs={{ epoch: 2 }}/>); });
+    expect(audio.players).toHaveLength(4); audio.players.slice(0, 2).forEach(p => expect(p.remove).toHaveBeenCalledOnce());
   });
 });
 
