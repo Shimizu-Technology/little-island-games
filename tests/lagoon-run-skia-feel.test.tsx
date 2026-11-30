@@ -11,6 +11,7 @@ import {
   JUMP_SECONDS,
   rowSafe,
   runStep,
+  runSupport,
   runTransition,
   SLIDE_SECONDS,
   validRun,
@@ -23,10 +24,12 @@ import {
   createLagoonFxState,
   drawLagoon3DFrame,
   project3D,
+  NEAR_PLANE_Z,
   laneGroundY,
   resolveLagoonPalette,
   resolveRunnerOutfit,
   stepLagoonFx,
+  emitLagoonFxEvents,
   stepLagoonVisualFx,
   interpolatedRowZ,
   interpolatedTravel,
@@ -378,6 +381,166 @@ describe('Perspective draw safety and painter order', () => {
       expect(fx.queue.every(item => storage.has(item))).toBe(true);
       for (let j = 1; j < active.length; j++) expect(active[j].z).toBeGreaterThanOrEqual(active[j - 1].z);
     }
+  });
+});
+
+describe('R2 review: complete solids, lateral occlusion, background coverage and text fit', () => {
+  const pal = resolveLagoonPalette('w1'), outfit = resolveRunnerOutfit('island');
+  function oneRow(z: number, kind: HazardKind = 'canoe') {
+    const s = createRun(runLevels[1], 771, false);
+    s.rows = [{ ...s.rows[0], z, kind, lane: 1, second: -1, third: false, surface: 'sand', shellTaken: 7, power: 'none' }];
+    return s;
+  }
+  function context() { return createCanvasDraw2D(mockCanvas2D() as unknown as CanvasRenderingContext2D); }
+
+  it('keeps every elevated surface throughout engine support, including the W1-2 deck at z=1.60', () => {
+    for (const surface of ['ramp', 'boardwalk', 'gap', 'canoe-roof'] as const) {
+      const s = oneRow(1.60); s.rows[0].surface = surface; s.rows[0].shellLane = 1; s.rows[0].length = .72;
+      for (const z of [1.56, 1.60, 1.70, 1.734]) {
+        s.rows[0].z = z;
+        expect(runSupport(s)).toBeCloseTo(.85);
+        const fx = createLagoonFxState();
+        drawLagoon3DFrame(context(), 390, 844, s, fx, pal, outfit, false);
+        expect(fx.queue.slice(0, fx.queueCount).some(item => item.type === 1 && item.row === 0), `${surface} support z=${z}`).toBe(true);
+      }
+      s.rows[0].z = NEAR_PLANE_Z + .72 + .015 + .001;
+      const fx = createLagoonFxState();
+      drawLagoon3DFrame(context(), 390, 844, s, fx, pal, outfit, false);
+      expect(fx.queue.slice(0, fx.queueCount).some(item => item.type === 1)).toBe(false);
+    }
+  });
+
+  it('keeps long hulls at z=1.32, clips roofs at the near plane, and removes fully passed hulls', () => {
+    for (const kind of ['canoe', 'moving-canoe'] as const) for (const [w, h] of [[390, 844], [1024, 768], [852, 393]]) {
+      const s = oneRow(1.32, kind), fx = createLagoonFxState(17, w, h), ctx = context();
+      let roofs = 0, fronts = 0;
+      const points: Point2D[][] = [];
+      ctx.fillPolygon = (poly, color) => {
+        if (color === '#F9D894') { roofs++; points.push(poly.map(p => ({ ...p }))); }
+        if (color === '#269D99' || color === '#E45E49') fronts++;
+      };
+      drawLagoon3DFrame(ctx, w, h, s, fx, pal, outfit, false);
+      expect(fx.queue.slice(0, fx.queueCount).some(item => item.type === 2)).toBe(true);
+      expect(roofs).toBe(1);
+      // Once the front crosses the plane, preserve the roof's far end and clip
+      // its near vertices in world space instead of flattening the whole roof.
+      s.rows[0].z = NEAR_PLANE_Z + .10; roofs = 0; fronts = 0; points.length = 0;
+      drawLagoon3DFrame(ctx, w, h, s, fx, pal, outfit, false);
+      expect(roofs).toBe(1); expect(fronts).toBe(0); expect(points[0]).toHaveLength(4);
+      const p = { x: 0, y: 0, scale: 0 };
+      project3D(fx.metrics, -.47, 1.55, NEAR_PLANE_Z, p);
+      expect(points[0].some(v => Math.abs(v.x - p.x) < 1e-6 && Math.abs(v.y - p.y) < 1e-6)).toBe(true);
+      // The ground-level roof is below the viewport before its stern is culled.
+      expect(p.y).toBeGreaterThan(h);
+      expect(points[0].every(v => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
+      s.rows[0].z = NEAR_PLANE_Z + .24 + .001;
+      drawLagoon3DFrame(ctx, w, h, s, fx, pal, outfit, false);
+      expect(fx.queue.slice(0, fx.queueCount).some(item => item.type === 2)).toBe(false);
+    }
+  });
+
+  it('finishes immutable trailing geometry after real engine recycling without extending engine support', () => {
+    for (const kind of ['canoe', 'moving-canoe', 'wall'] as const) {
+      const before = createRun(runLevels[1], 771, false), deck = kind === 'wall';
+      before.travel = 4; before.lane = before.poseLane = before.laneFrom = deck ? 1 : 0;
+      before.elevation = deck ? .85 : 0;
+      before.rows = before.rows.map((r, i) => i === 0 ? { ...r, z: deck ? 1.758 : 1.489, passed: true, kind, second: -1, third: false, shellLane: 1, length: .72, surface: deck ? 'boardwalk' : 'sand', shellTaken: 7, power: 'none' } : { ...r, surface: 'sand' });
+      Object.freeze(before.rows[0]);
+      const after = runStep(before, { type: 'idle' }, 1 / 60), fx = createLagoonFxState(), ctx = context();
+      expect(after.rows[0].serial).not.toBe(before.rows[0].serial);
+      emitLagoonFxEvents(fx, before, after, fx.metrics, false);
+      expect(fx.trailing[0].row).toBe(before.rows[0]);
+      drawLagoon3DFrame(ctx, 390, 844, after, fx, pal, outfit, false, before, .5);
+      const retired = fx.queue.slice(0, fx.queueCount).find(item => item.row === -1 && item.type === (deck ? 1 : 2));
+      expect(retired).toBeDefined();
+      expect(retired!.actorZ).toBeCloseTo(before.rows[0].z + (after.travel - before.travel) * .5 * (kind === 'moving-canoe' ? 1.12 : 1));
+      if (deck) expect(runSupport(after)).toBe(0); // presentation never grants stale support
+      fx.hitstop.remaining = .05;
+      drawLagoon3DFrame(ctx, 390, 844, after, fx, pal, outfit, false, before, .1);
+      const frozen = fx.queue.slice(0, fx.queueCount).find(item => item.row === -1)!.actorZ;
+      drawLagoon3DFrame(ctx, 390, 844, after, fx, pal, outfit, false, before, .9);
+      expect(fx.queue.slice(0, fx.queueCount).find(item => item.row === -1)!.actorZ).toBe(frozen);
+      const cleared = { ...after, travel: before.travel + (NEAR_PLANE_Z + fx.trailing[0].extent - before.rows[0].z) / fx.trailing[0].rate + .01 };
+      drawLagoon3DFrame(ctx, 390, 844, cleared, fx, pal, outfit, false);
+      expect(fx.trailing[0].row).toBeNull();
+      expect(fx.trailing).toHaveLength(10);
+      // Replay/reset must discard any retained geometry from the previous course.
+      emitLagoonFxEvents(fx, before, after, fx.metrics, false);
+      const reset = createRun(runLevels[1], 771, false);
+      emitLagoonFxEvents(fx, reset, runStep(reset, { type: 'idle' }, 1 / 60), fx.metrics, false);
+      expect(fx.trailing.every(slot => slot.row === null)).toBe(true);
+    }
+  });
+
+  it('reuses clipping storage across the exact near boundary and passing foreground frames', () => {
+    const s = oneRow(NEAR_PLANE_Z + .10), fx = createLagoonFxState(), ctx = context();
+    const polygons = new Set<readonly Point2D[]>(), points = new Set<Point2D>();
+    let warmup = true;
+    ctx.fillPolygon = poly => {
+      if (warmup) { polygons.add(poly); poly.forEach(p => points.add(p)); }
+      else { expect(polygons.has(poly)).toBe(true); poly.forEach(p => expect(points.has(p)).toBe(true)); }
+    };
+    drawLagoon3DFrame(ctx, 390, 844, s, fx, pal, outfit, false);
+    const clipBuffer = fx.clip5, slots = [...fx.clip5]; warmup = false;
+    for (const z of [1.28, 1.32, NEAR_PLANE_Z, NEAR_PLANE_Z + .0001, NEAR_PLANE_Z + .10, NEAR_PLANE_Z + .24]) {
+      s.rows[0].z = z;
+      drawLagoon3DFrame(ctx, 390, 844, s, fx, pal, outfit, false);
+      expect(fx.clipCount).toBeLessThanOrEqual(5);
+      expect(fx.clip5).toBe(clipBuffer); expect(fx.clip5.every((p, i) => p === slots[i])).toBe(true);
+    }
+  });
+
+  it('paints same-depth neighboring solids outer-to-inner from either side of the camera', () => {
+    for (const pair of [[1, 2], [0, 1]]) for (const cameraX of [-.378, 0, .378]) {
+      const s = oneRow(1); s.lane = s.poseLane = s.laneFrom = 0;
+      s.rows[0].lane = pair[0]; s.rows[0].second = pair[1]; s.rows[0].secondKind = 'moving-canoe';
+      const fx = createLagoonFxState(); fx.camX.value = cameraX;
+      drawLagoon3DFrame(context(), 390, 844, s, fx, pal, outfit, false);
+      const solids = fx.queue.slice(0, fx.queueCount).filter(item => item.type === 2);
+      expect(solids).toHaveLength(2);
+      expect(Math.abs((solids[0].lane - 1) * 1.05 - cameraX)).toBeGreaterThanOrEqual(Math.abs((solids[1].lane - 1) * 1.05 - cameraX));
+      expect(solids.every(item => item.z === 1)).toBe(true); // sorting never perturbs physical z
+      if (pair[0] === 1) expect(solids.map(item => item.lane)).toEqual([2, 1]);
+    }
+  });
+
+  it('covers every viewport edge with sky/sea at .94 zoom and maximum shake in all directions', () => {
+    for (const [w, h] of [[390, 844], [1024, 768], [852, 393]]) for (const dx of [-7.5, 7.5]) for (const dy of [-7.5, 7.5]) {
+      const fx = createLagoonFxState(17, w, h), ctx = context();
+      fx.camZoom.value = .94; fx.shake.x = dx; fx.shake.y = dy;
+      const rects: { sky: boolean; top: number; bottom: number }[] = [];
+      ctx.fillLinearRect = (x, y, rw, rh, _x0, y0, _x1, y1, colors) => {
+        if (colors !== pal.skyGrad && colors !== pal.seaGrad) return;
+        const left = w / 2 + dx + .94 * (x - w / 2), right = w / 2 + dx + .94 * (x + rw - w / 2);
+        expect(left).toBeLessThanOrEqual(0); expect(right).toBeGreaterThanOrEqual(w);
+        const hz = fx.metrics.horizonY;
+        rects.push({ sky: colors === pal.skyGrad, top: hz + dy + .94 * (y - hz), bottom: hz + dy + .94 * (y + rh - hz) });
+        expect(y0).toBe(colors === pal.skyGrad ? 0 : hz);
+        expect(y1).toBe(colors === pal.skyGrad ? hz + 8 : h); // gradient stops unchanged
+      };
+      drawLagoon3DFrame(ctx, w, h, oneRow(0), fx, pal, outfit, false);
+      expect(rects).toHaveLength(2);
+      const sky = rects.find(r => r.sky)!, sea = rects.find(r => !r.sky)!;
+      expect(sky.top).toBeLessThanOrEqual(0); expect(sea.bottom).toBeGreaterThanOrEqual(h);
+      expect(sky.bottom).toBeGreaterThanOrEqual(sea.top);
+    }
+  });
+
+  it('hides narrow trolley bumper labels and unreadably distant learning-gate numbers', () => {
+    const s = oneRow(-1), ctx = context(), labels: string[] = [];
+    ctx.fillText = text => { labels.push(text); };
+    drawLagoon3DFrame(ctx, 390, 844, s, createLagoonFxState(), pal, outfit, false);
+    expect(labels).not.toContain('Håfa Adai');
+    s.rows[0].z = .9;
+    drawLagoon3DFrame(ctx, 390, 844, s, createLagoonFxState(), pal, outfit, false);
+    expect(labels).toContain('Håfa Adai');
+    const learn = createRun(runLevels.find(l => l.world === 'learn')!, 771, false);
+    learn.rows = [{ ...learn.rows[0], z: -5 }]; labels.length = 0;
+    drawLagoon3DFrame(ctx, 390, 844, learn, createLagoonFxState(), resolveLagoonPalette('learn'), outfit, false);
+    expect(labels).toHaveLength(0);
+    learn.rows[0].z = .9;
+    drawLagoon3DFrame(ctx, 390, 844, learn, createLagoonFxState(), resolveLagoonPalette('learn'), outfit, false);
+    expect(labels).toHaveLength(3);
   });
 });
 

@@ -125,8 +125,13 @@ export type ProjectedPoint = { x: number; y: number; scale: number };
 // Engine z grows toward contact=1. Camera/world depth grows away from the viewer.
 const WORLD_Z = 9;
 const CAMERA_DISTANCE = 3.2;
+// Close enough that ground-level trolley roofs have left even a landscape viewport
+// before their stern reaches this plane. Clip geometry here, never flatten its depth.
+const NEAR_DEPTH = .25;
+export const NEAR_PLANE_Z = 1 + (CAMERA_DISTANCE - NEAR_DEPTH) / WORLD_Z;
 const LANE_WIDTH = 1.05;
-type SceneItem = { z: number; type: number; row: number; lane: number; detail: number };
+type SceneItem = { z: number; type: number; row: number; lane: number; detail: number; lateral: number; actorZ: number };
+type TrailingGeometry = { row: TrailRow | null; z: number; travel: number; rate: number; extent: number };
 
 export type TrackMetrics = {
   w: number;
@@ -160,7 +165,12 @@ export type LagoonFxState = {
   metrics: TrackMetrics;
   point: ProjectedPoint;
   queue: SceneItem[];
+  trailing: TrailingGeometry[];
+  trailingCursor: number;
+  trailingTravel: number;
   queueCount: number;
+  clipCount: number;
+  clip5: MutablePoint[];
   poly3: MutablePoint[];
   poly4: MutablePoint[];
   poly5: MutablePoint[];
@@ -376,8 +386,13 @@ export function createLagoonFxState(seed = 17, w = 390, h = 660): LagoonFxState 
     prevState: null,
     metrics: computeTrackMetrics(w, h),
     point: { x: 0, y: 0, scale: 0 },
-    queue: Array.from({ length: 192 }, () => ({ z: 0, type: 0, row: 0, lane: 0, detail: 0 })),
+    queue: Array.from({ length: 192 }, () => ({ z: 0, type: 0, row: 0, lane: 0, detail: 0, lateral: 0, actorZ: 0 })),
+    trailing: Array.from({ length: 10 }, () => ({ row: null, z: 0, travel: 0, rate: 1, extent: 0 })),
+    trailingCursor: 0,
+    trailingTravel: 0,
     queueCount: 0,
+    clipCount: 0,
+    clip5: makePoints(5),
     poly3: makePoints(3),
     poly4: makePoints(4),
     poly5: makePoints(5),
@@ -390,7 +405,7 @@ export function createLagoonFxState(seed = 17, w = 390, h = 660): LagoonFxState 
  * Clipping the near plane prevents infinite/negative Draw2D dimensions as solids pass us. */
 export function project3D(m: TrackMetrics, x: number, y: number, z: number, out: ProjectedPoint): void {
   'worklet';
-  const depth = Math.max(.65, CAMERA_DISTANCE + (1 - z) * WORLD_Z);
+  const depth = Math.max(NEAR_DEPTH, CAMERA_DISTANCE + (1 - z) * WORLD_Z);
   const scale = m.pxPerZ / depth;
   out.x = m.w * .5 + (x - m.cameraX) * scale;
   out.y = m.horizonY + (m.cameraHeight + m.cameraLift - y) * scale;
@@ -459,6 +474,33 @@ export function spawnPopup(
   slot.color = color;
 }
 
+/** Full trailing extent, including the limestone cap, in engine z units. */
+function hazardDepth(kind: HazardKind): number {
+  'worklet';
+  return isCanoe(kind) ? CANOE_DEPTH : HAZARDS[kind] === 'jump' ? .052 : HAZARDS[kind] === 'duck' ? .055 : .107;
+}
+
+/** Engine rows recycle before their geometry has necessarily passed the camera.
+ * Retain immutable row references in a bounded presentation pool, never extend
+ * engine support/collision lifetime or alter spawn timing. Travel drives these too. */
+function rememberTrailingGeometry(fx: LagoonFxState, before: RunState, after: RunState): void {
+  'worklet';
+  if (after.travel < fx.trailingTravel) {
+    for (let i = 0; i < fx.trailing.length; i++) fx.trailing[i].row = null;
+  }
+  fx.trailingTravel = after.travel;
+  for (let i = 0; i < before.rows.length; i++) {
+    const row = before.rows[i];
+    if (!after.rows[i] || after.rows[i].serial === row.serial) continue;
+    const slot = fx.trailing[fx.trailingCursor];
+    fx.trailingCursor = (fx.trailingCursor + 1) % fx.trailing.length;
+    slot.row = row; slot.z = row.z; slot.travel = before.travel;
+    slot.rate = row.kind === 'moving-canoe' || row.kind === 'coconut' ? 1.12 : 1;
+    slot.extent = runLearning(before) ? .045 : Math.max(row.surface === 'sand' ? 0 : row.length + DECK_TAIL,
+      hazardDepth(row.kind), row.second >= 0 ? hazardDepth(row.secondKind) : 0);
+  }
+}
+
 /** Emit discrete gameplay FX bursts (particles, popups, hitstop, shake triggers) once per fixed tick. */
 export function emitLagoonFxEvents(
   fx: LagoonFxState,
@@ -468,6 +510,7 @@ export function emitLagoonFxEvents(
   reduced: boolean,
 ): void {
   'worklet';
+  rememberTrailingGeometry(fx, before, after);
   const rx = runnerScreenX(m, after.poseLane);
   const trackGroundY = laneGroundY(m, after.poseLane);
   const groundY = trackGroundY - verticalLiftPx(m, runnerSupport(after, after, 1, after.poseLane), after.poseLane);
@@ -475,12 +518,12 @@ export function emitLagoonFxEvents(
 
   // Jump takeoff puff
   if (!reduced && after.jump > before.jump) {
-    burst(fx.particles, 'dust', rx - 4, groundY - 2, 7, '#FFF3D6');
+    burst(fx.particles, 'dust', rx, groundY - 2, 7, '#FFF3D6');
   }
 
   // Lane switch puff
   if (!reduced && after.lane !== before.lane && before.jump <= 0 && before.kite <= 0) {
-    burst(fx.particles, 'dust', rx - 6, laneGroundY(m, before.poseLane) - 2, 5, '#F5DEB0');
+    burst(fx.particles, 'dust', rx, laneGroundY(m, before.poseLane) - 2, 5, '#F5DEB0');
   }
 
   // Touchdown / fast-drop slam landing dust burst + subtle slam shake
@@ -596,13 +639,13 @@ export function stepLagoonVisualFx(
       if (fx.footstepAccum >= 0.13) {
         fx.footstepAccum = 0;
         const dustCol = s.poseLane < 0.5 ? '#F5DFB0' : '#E7C896';
-        burst(fx.particles, 'dust', rx - 10, groundY - 2, 2, dustCol);
+        burst(fx.particles, 'dust', rx, groundY - 2, 2, dustCol);
       }
     } else if (!reduced && s.duck > 0 && !s.fastDrop && s.elevation <= 0.05) {
       fx.footstepAccum += safeDt * 1.4;
       if (fx.footstepAccum >= 0.08) {
         fx.footstepAccum = 0;
-        burst(fx.particles, 'dust', rx - 14, groundY - 2, 2, '#F7E1B8');
+        burst(fx.particles, 'dust', rx, groundY - 2, 2, '#F7E1B8');
       }
     }
   }
@@ -793,7 +836,8 @@ function drawSkyAndCelestial(
 ): void {
   'worklet';
   // 1. Tropical sky gradient (precomputed array -> zero allocation)
-  ctx.fillLinearRect(0, 0, m.w, m.horizonY + 8, 0, 0, 0, m.horizonY + 8, pal.skyGrad);
+  const pad = Math.ceil(Math.max(m.w, m.h) * .12) + 24;
+  ctx.fillLinearRect(-pad, -pad, m.w + pad * 2, m.horizonY + 8 + pad, 0, 0, 0, m.horizonY + 8, pal.skyGrad);
 
   // 2. Sun or Moon
   const sx = m.w * pal.sunX;
@@ -936,11 +980,41 @@ function drawPowerRing(
 }
 
 
+/** Emit one clipped edge into fixed scratch storage (Sutherland–Hodgman, one plane).
+ * A convex quad yields at most five vertices. Interpolate world x/y before projection. */
+function clipEdge(fx: LagoonFxState, m: TrackMetrics,
+  ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
+  'worklet';
+  const aInside = az <= NEAR_PLANE_Z, bInside = bz <= NEAR_PLANE_Z;
+  if (aInside !== bInside && az !== NEAR_PLANE_Z && bz !== NEAR_PLANE_Z) {
+    const t = (NEAR_PLANE_Z - az) / (bz - az);
+    project3D(m, lerp(ax, bx, t), lerp(ay, by, t), NEAR_PLANE_Z, fx.point);
+    const out = fx.clip5[fx.clipCount++]; out.x = fx.point.x; out.y = fx.point.y;
+  }
+  if (bInside) {
+    project3D(m, bx, by, bz, fx.point);
+    const out = fx.clip5[fx.clipCount++]; out.x = fx.point.x; out.y = fx.point.y;
+  }
+}
+
 /** Project a quad directly into the shared scratch buffer; no return objects or closures. */
 function worldQuad(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics,
   x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
   x2: number, y2: number, z2: number, x3: number, y3: number, z3: number, color: string): void {
   'worklet';
+  if (z0 > NEAR_PLANE_Z && z1 > NEAR_PLANE_Z && z2 > NEAR_PLANE_Z && z3 > NEAR_PLANE_Z) return;
+  if (z0 > NEAR_PLANE_Z || z1 > NEAR_PLANE_Z || z2 > NEAR_PLANE_Z || z3 > NEAR_PLANE_Z) {
+    fx.clipCount = 0;
+    clipEdge(fx, m, x3, y3, z3, x0, y0, z0);
+    clipEdge(fx, m, x0, y0, z0, x1, y1, z1);
+    clipEdge(fx, m, x1, y1, z1, x2, y2, z2);
+    clipEdge(fx, m, x2, y2, z2, x3, y3, z3);
+    if (fx.clipCount < 3) return;
+    const out = fx.clipCount === 3 ? fx.poly3 : fx.clipCount === 4 ? fx.poly4 : fx.poly5;
+    for (let i = 0; i < fx.clipCount; i++) { out[i].x = fx.clip5[i].x; out[i].y = fx.clip5[i].y; }
+    ctx.fillPolygon(out, color);
+    return;
+  }
   const p = fx.point, q = fx.poly4;
   project3D(m, x0, y0, z0, p); q[0].x = p.x; q[0].y = p.y;
   project3D(m, x1, y1, z1, p); q[1].x = p.x; q[1].y = p.y;
@@ -965,7 +1039,8 @@ function solid(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, x: number, base:
 function drawCoast(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette): void {
   'worklet';
   const hz = m.horizonY;
-  ctx.fillLinearRect(0, hz, m.w, m.h - hz, 0, hz, 0, m.h, pal.seaGrad);
+  const pad = Math.ceil(Math.max(m.w, m.h) * .12) + 24;
+  ctx.fillLinearRect(-pad, hz, m.w + pad * 2, m.h - hz + pad, 0, hz, 0, m.h, pal.seaGrad);
   // Stationary distant headland: forward travel must never make the horizon scroll sideways.
   fillPoly7(ctx, fx.poly7, m.w * .03, hz + 2, m.w * .10, hz - 24,
     m.w * .18, hz - 31, m.w * .23, hz - 60, m.w * .30, hz - 61,
@@ -993,6 +1068,7 @@ function drawTrack(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonS
   const step = .055, shift = wrapScroll(travel, step);
   for (let i = 0; i < 100; i++) {
     const z = 1.28 - i * step + shift;
+    if (z < -1.8) break; // Subpixel distant seams only create invisible native paths.
     worldQuad(ctx, fx, m, -1.55, .008, z - .004, 1.55, .008, z - .004,
       1.55, .008, z, -1.55, .008, z, pal.plankSeam);
   }
@@ -1090,13 +1166,14 @@ function drawHazard(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: Lagoon
         sideX, base + 1.35, zz - .033, sideX, base + .74, zz - .033, '#B2EBE5');
     }
     solid(ctx, fx, m, x, base + TALL_BLOCK_UNITS, z - .015, .84, .035, CANOE_DEPTH - .03, '#FFF0C9', '#FFF0C9', '#D8B570');
+    if (z > NEAR_PLANE_Z) return;
     project3D(m, x, base, z, fx.point);
     const sx = fx.point.x, sy = fx.point.y, u = fx.point.scale;
     ctx.fillRRect(sx - .36 * u, sy - 1.30 * u, .72 * u, .49 * u, .06 * u, '#164D62');
     ctx.fillRRect(sx - .32 * u, sy - 1.27 * u, .64 * u, .18 * u, .03 * u, '#9AE2DF');
     ctx.strokeLine(sx, sy - 1.28 * u, sx, sy - .84 * u, '#FFF1CC', Math.max(1, .035 * u));
     ctx.fillRect(sx - .43 * u, sy - .61 * u, .86 * u, .12 * u, '#FFF0C9');
-    if (u > 24) ctx.fillText('Håfa Adai', sx, sy - .35 * u, Math.max(8, .13 * u), '#FFF5D8', 'center');
+    if (.94 * u >= 52) ctx.fillText('Håfa Adai', sx, sy - .35 * u, Math.max(8, .13 * u), '#FFF5D8', 'center');
     for (let i = -1; i <= 1; i += 2) {
       if (moving) { ctx.save(); ctx.alpha(.22); ctx.fillCircle(sx + i * .31 * u, sy - .21 * u, .16 * u, '#FFF9B1'); ctx.restore(); }
       ctx.fillCircle(sx + i * .31 * u, sy - .21 * u, .065 * u, moving ? '#FFF9B1' : '#FFE2A0');
@@ -1108,6 +1185,7 @@ function drawHazard(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: Lagoon
     solid(ctx, fx, m, x - .43, base, z, .10, 1.48, .055, '#B57F49', '#FFE3A0', '#765239');
     solid(ctx, fx, m, x + .43, base, z, .10, 1.48, .055, '#B57F49', '#FFE3A0', '#765239');
     solid(ctx, fx, m, x, base + .74, z, .96, .58, .055, '#EE755B', '#FFE6AE', '#B54B4E');
+    if (z + .002 > NEAR_PLANE_Z) return;
     project3D(m, x, base + 1.00, z + .002, fx.point);
     const u = fx.point.scale;
     if (u > 20) ctx.fillText(kind === 'banner' ? 'Håfa Adai' : '↓  ROLL  ↓', fx.point.x, fx.point.y, Math.max(8, .14 * u), '#FFF9DE', 'center');
@@ -1118,6 +1196,7 @@ function drawHazard(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: Lagoon
     solid(ctx, fx, m, x, base, z, .87, .70, .052, front, '#FFE5B6', '#A55940');
     worldQuad(ctx, fx, m, x - .435, base + .34, z + .002, x + .435, base + .34, z + .002,
       x + .435, base + .48, z + .002, x - .435, base + .48, z + .002, '#FFF6DC');
+    if (z > NEAR_PLANE_Z) return;
     project3D(m, x, base + .55, z, fx.point);
     if (fx.point.scale > 28) ctx.fillText('↑', fx.point.x, fx.point.y, Math.max(8, fx.point.scale * .16), '#603F37', 'center');
     if (kind === 'crab') {
@@ -1134,7 +1213,7 @@ function drawHazard(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: Lagoon
     // A carved limestone cap stays below the boosted clearance of 1.65u.
     solid(ctx, fx, m, x, base + TALL_BLOCK_UNITS, z + .002, .97, TALL_CREST_UNITS - TALL_BLOCK_UNITS,
       .105, rock ? '#4EA168' : '#C98A54', '#E4D5A4', pal.cliffShade);
-    if (!rock) {
+    if (!rock && z + .003 <= NEAR_PLANE_Z) {
       project3D(m, x, base + 1.00, z + .003, fx.point);
       const u = fx.point.scale;
       ctx.fillOval(fx.point.x - .23 * u, fx.point.y - .12 * u, .14 * u, .09 * u, '#4D493E');
@@ -1150,11 +1229,12 @@ function drawGate(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, row: TrailRow
   solid(ctx, fx, m, x - .47, 0, z, .055, 1.88, .04, '#FCE4AD', '#FFF8D9', '#9E835C');
   solid(ctx, fx, m, x + .47, 0, z, .055, 1.88, .04, '#FCE4AD', '#FFF8D9', '#9E835C');
   solid(ctx, fx, m, x, 1.12, z, .88, .72, .045, color, '#FFF6CD', '#846F9E');
+  if (z + .003 > NEAR_PLANE_Z) return;
   project3D(m, x, 1.31, z + .003, fx.point);
   const u = fx.point.scale, sx = fx.point.x, sy = fx.point.y;
   if (aligned) { ctx.save(); ctx.alpha(.30); ctx.fillCircle(sx, sy - .17 * u, .39 * u, '#FFF9B1'); ctx.restore(); }
   const value = row.fact.choices[lane];
-  ctx.fillText(SMALL_NUM_LABELS[value] ?? '?', sx, sy, Math.max(8, .48 * u), '#23384F', 'center');
+  if (u > 14) ctx.fillText(SMALL_NUM_LABELS[value] ?? '?', sx, sy, Math.max(8, .48 * u), '#23384F', 'center');
 }
 
 /** Rear-view runner: symmetric shoulders, back of head, alternating shoe soles towards camera. */
@@ -1231,14 +1311,33 @@ function drawRearIslander(ctx: Draw2D, s: RunState, poseLane: number, height: nu
 }
 
 /** Fixed storage insertion sort. The runner and every actor participate in the same z ordering. */
-function enqueue(fx: LagoonFxState, z: number, type: number, row: number, lane: number, detail = 0): void {
+function enqueue(fx: LagoonFxState, z: number, type: number, row: number, lane: number, detail = 0, actorZ = z): void {
   'worklet';
   if (fx.queueCount >= fx.queue.length) return;
   const slot = fx.queue[fx.queueCount];
-  slot.z = z; slot.type = type; slot.row = row; slot.lane = lane; slot.detail = detail;
+  // Equal-depth solids paint outer lanes first, so their sterns cannot cover
+  // the near front of a solid closer to the camera's sightline. Preserve true z.
+  const lateral = type === 2 || type === 4 ? Math.abs((lane - 1) * LANE_WIDTH - fx.metrics.cameraX) : 0;
+  slot.z = z; slot.type = type; slot.row = row; slot.lane = lane; slot.detail = detail; slot.lateral = lateral; slot.actorZ = actorZ;
   let i = fx.queueCount;
-  while (i > 0 && fx.queue[i - 1].z > z) { fx.queue[i] = fx.queue[i - 1]; i--; }
+  while (i > 0 && (fx.queue[i - 1].z > z || fx.queue[i - 1].z === z && fx.queue[i - 1].lateral < lateral)) { fx.queue[i] = fx.queue[i - 1]; i--; }
   fx.queue[i] = slot; fx.queueCount++;
+}
+
+/** Negative row indexes name immutable recycled geometry in the presentation pool. */
+function queueTrailRow(fx: LagoonFxState, row: TrailRow, index: number, z: number, time: number, learn: boolean): void {
+  'worklet';
+  if (z < -5) return;
+  if (learn) {
+    if (z - .045 <= NEAR_PLANE_Z) for (let lane = 0; lane < 3; lane++) enqueue(fx, z, 4, index, lane);
+    return;
+  }
+  if (row.surface !== 'sand' && z - row.length - DECK_TAIL <= NEAR_PLANE_Z) enqueue(fx, Math.min(.999, z), 1, index, row.shellLane, 0, z);
+  if (z - hazardDepth(row.kind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, obstacleLane(row, time));
+  if (row.second >= 0 && z - hazardDepth(row.secondKind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, row.second, 1);
+  if (row.third && z - hazardDepth(row.kind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, row.shellLane);
+  for (let c = 0; c < 3; c++) if (!(row.shellTaken & 1 << c) && z + c * .07 <= 1.25) enqueue(fx, z + c * .07, 3, index, row.shellLane, c);
+  if (row.power !== 'none' && !row.powerDone && z + .23 <= 1.25) enqueue(fx, z + .23, 6, index, row.shellLane);
 }
 
 /** One Metal/Skia canvas; perspective world solids, never native-view billboards.
@@ -1276,24 +1375,19 @@ export function drawLagoon3DFrame(ctx: Draw2D, w: number, h: number, curr: RunSt
   enqueue(fx, 1, 5, 0, poseLane);
   for (let i = 0; i < curr.rows.length; i++) {
     const row = curr.rows[i], z = interpolatedRowZ(prev, curr, i, a);
-    if (z < -5 || z > 1.56) continue;
-    if (learn) {
-      if (z <= 1.28) for (let lane = 0; lane < 3; lane++) enqueue(fx, z, 4, i, lane);
-      continue;
-    }
-    if (row.surface !== 'sand') enqueue(fx, Math.min(.999, z), 1, i, row.shellLane);
-    if (z <= 1.28) {
-      enqueue(fx, z, 2, i, obstacleLane(row, time));
-      if (row.second >= 0) enqueue(fx, z, 2, i, row.second, 1);
-      if (row.third) enqueue(fx, z, 2, i, row.shellLane);
-    }
-    for (let c = 0; c < 3; c++) if (!(row.shellTaken & 1 << c) && z + c * .07 <= 1.25) enqueue(fx, z + c * .07, 3, i, row.shellLane, c);
-    if (row.power !== 'none' && !row.powerDone && z + .23 <= 1.25) enqueue(fx, z + .23, 6, i, row.shellLane);
+    queueTrailRow(fx, row, i, z, time, learn);
+  }
+  for (let i = 0; i < fx.trailing.length; i++) {
+    const slot = fx.trailing[i], row = slot.row;
+    if (!row) continue;
+    const z = slot.z + (travel - slot.travel) * slot.rate;
+    if (z - slot.extent > NEAR_PLANE_Z) { slot.row = null; continue; }
+    queueTrailRow(fx, row, -1 - i, z, time, learn);
   }
   for (let i = 0; i < fx.queueCount; i++) {
-    const item = fx.queue[i], row = curr.rows[item.row];
+    const item = fx.queue[i], row = item.row >= 0 ? curr.rows[item.row] : fx.trailing[-1 - item.row].row!;
     if (item.type === 0) drawScenery(ctx, fx, m, pal, item.lane, item.z, item.detail);
-    else if (item.type === 1) drawSurface(ctx, fx, m, pal, row, interpolatedRowZ(prev, curr, item.row, a));
+    else if (item.type === 1) drawSurface(ctx, fx, m, pal, row, item.actorZ);
     else if (item.type === 2) drawHazard(ctx, fx, m, pal, row, item.lane, item.detail === 1 ? row.secondKind : row.kind, item.z, time);
     else if (item.type === 4) drawGate(ctx, fx, m, row, item.lane, item.z, !row.passed && Math.round(poseLane) === item.lane);
     else if (item.type === 5) drawRearIslander(ctx, curr, poseLane, runnerH, time, fx, m, pal, outfit, reduced, prev, a);
