@@ -380,7 +380,7 @@ export function snapshotFlightPrev(fx: FlightFx, s: FlightState) {
  */
 export function reconcileFlightPrev(fx: FlightFx, before: FlightState, after: FlightState) {
   "worklet";
-  const bumpOrRetry = after.bumps !== before.bumps || after.cue === "try";
+  const bumpOrRetry = after.bumps !== before.bumps || (after.event !== before.event && after.cue === "try");
   if (
     after.command !== before.command ||
     after.lives.hit !== before.lives.hit ||
@@ -786,11 +786,23 @@ function drawPalmPipe(
     ctx.fillPolygon(PIPE_FROND_UPPER_RIGHT_POLY, frondHighlight);
     ctx.restore();
 
-    // Solid rounded lip cap strictly inside [gateX - TRUNK_HALF, gateX + TRUNK_HALF]
+    // Solid rounded lip cap + 2px stroke inset by half-stroke (1px) so ALL opaque paint stays strictly inside [gateX - TRUNK_HALF, gateX + TRUNK_HALF]
     const upperCapY = topEdgeY - capH;
-    ctx.fillLinearRect(capLeft, upperCapY, capW, capH, capLeft, upperCapY, capLeft + capW, upperCapY, capColors);
+    const capStroke = 2;
+    const halfStroke = capStroke / 2;
+    ctx.fillLinearRect(
+      capLeft + halfStroke,
+      upperCapY + halfStroke,
+      capW - capStroke,
+      capH - capStroke,
+      capLeft + halfStroke,
+      upperCapY + halfStroke,
+      capLeft + capW - halfStroke,
+      upperCapY + halfStroke,
+      capColors,
+    );
     ctx.fillRect(capLeft + 4, upperCapY + 2.5, 5, capH - 5, "rgba(255,255,240,0.32)");
-    ctx.strokeRRect(capLeft, upperCapY, capW, capH, 4.5, outline, 2);
+    ctx.strokeRRect(capLeft + halfStroke, upperCapY + halfStroke, capW - capStroke, capH - capStroke, 3.5, outline, capStroke);
   }
 
   // --- LOWER PALM TRUNK ---
@@ -816,10 +828,22 @@ function drawPalmPipe(
     ctx.fillPolygon(PIPE_FROND_LOWER_RIGHT_POLY, frondHighlight);
     ctx.restore();
 
-    // Solid rounded lip cap strictly inside [gateX - TRUNK_HALF, gateX + TRUNK_HALF]
-    ctx.fillLinearRect(capLeft, bottomEdgeY, capW, capH, capLeft, bottomEdgeY, capLeft + capW, bottomEdgeY, capColors);
+    // Solid rounded lip cap + 2px stroke inset by half-stroke (1px) so ALL opaque paint stays strictly inside [gateX - TRUNK_HALF, gateX + TRUNK_HALF]
+    const capStroke = 2;
+    const halfStroke = capStroke / 2;
+    ctx.fillLinearRect(
+      capLeft + halfStroke,
+      bottomEdgeY + halfStroke,
+      capW - capStroke,
+      capH - capStroke,
+      capLeft + halfStroke,
+      bottomEdgeY + halfStroke,
+      capLeft + capW - halfStroke,
+      bottomEdgeY + halfStroke,
+      capColors,
+    );
     ctx.fillRect(capLeft + 4, bottomEdgeY + 2.5, 5, capH - 5, "rgba(255,255,240,0.32)");
-    ctx.strokeRRect(capLeft, bottomEdgeY, capW, capH, 4.5, outline, 2);
+    ctx.strokeRRect(capLeft + halfStroke, bottomEdgeY + halfStroke, capW - capStroke, capH - capStroke, 3.5, outline, capStroke);
   }
 }
 

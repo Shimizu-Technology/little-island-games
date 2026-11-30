@@ -285,13 +285,27 @@ describe("R1 review regression coverage (R1-01 through R1-05)", () => {
       debug: false,
     });
     const expectedCenterX = 0.5 * FLIGHT_W;
-    const capStrokes = spy.calls.filter(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT);
+    // Check ALL opaque pipe strokeRRect calls (both shafts and both caps) INCLUDING strokeWidth / 2 painted extents!
+    const pipeStrokes = spy.calls.filter(c => c.op === "strokeRRect");
+    expect(pipeStrokes.length).toBeGreaterThanOrEqual(4);
+    const capStrokes = pipeStrokes.filter(c => {
+      const [, , , height, , , strokeWidth] = c.args as [number, number, number, number, number, string, number];
+      return height + strokeWidth === PIPE_CAP_HEIGHT;
+    });
     expect(capStrokes).toHaveLength(2);
-    for (const call of capStrokes) {
-      const [x, , width] = call.args as [number, number, number];
-      expect(x).toBeGreaterThanOrEqual(expectedCenterX - TRUNK_HALF);
-      expect(x + width).toBeLessThanOrEqual(expectedCenterX + TRUNK_HALF);
+    for (const call of pipeStrokes) {
+      const [x, , width, , , , strokeWidth] = call.args as [number, number, number, number, number, string, number];
+      const paintedLeft = x - strokeWidth / 2;
+      const paintedRight = x + width + strokeWidth / 2;
+      expect(paintedLeft).toBeGreaterThanOrEqual(expectedCenterX - TRUNK_HALF);
+      expect(paintedRight).toBeLessThanOrEqual(expectedCenterX + TRUNK_HALF);
     }
+    // Exact R2-01 repro: bat center (93.6, 201), vy 0, gateX 131.1 — outer painted cap edge [117.1, 145.1] must not intersect bat right edge (116.6)
+    const r2GateX = 131.1;
+    expect(batTouchesGate(201 / FLIGHT_H, 0, r2GateX / FLIGHT_W, center, gap)).toBe(false);
+    expect(
+      batTouchesRect(batX, 201, 0, r2GateX - PIPE_CAP_HALF, upperLipY - PIPE_CAP_HEIGHT, r2GateX + PIPE_CAP_HALF, upperLipY),
+    ).toBe(false);
   });
 
   it("R1-02: reuses pre-allocated polygon templates and viewport struct with zero per-frame object/array allocations", () => {
@@ -433,8 +447,8 @@ describe("R1 review regression coverage (R1-01 through R1-05)", () => {
     expect(spy1.calls.slice(0, worldStart1)).toEqual(spy0.calls.slice(0, worldStart0));
 
     // Meanwhile, essential gameplay palm pipes DO advance with travel
-    const capX0 = spy0.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
-    const capX1 = spy1.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
+    const capX0 = spy0.calls.find(c => c.op === "strokeRRect" && (c.args[3] as number) + (c.args[6] as number) === PIPE_CAP_HEIGHT)?.args[0] as number;
+    const capX1 = spy1.calls.find(c => c.op === "strokeRRect" && (c.args[3] as number) + (c.args[6] as number) === PIPE_CAP_HEIGHT)?.args[0] as number;
     expect(capX1).toBeLessThan(capX0);
   });
 
@@ -481,6 +495,21 @@ describe("R1 review regression coverage (R1-01 through R1-05)", () => {
     const textsAt1 = spyAt1.calls.filter(c => c.op === "fillText").map(c => c.args.slice(0, 3));
     expect(textsAt0).toEqual(textsAt1);
 
+    // R2-02: The NEXT ordinary idle step retains persistent cue "try" and MUST resume smooth 120Hz interpolation at alpha = 0.5!
+    snapshotFlightPrev(fx, after);
+    const nextOrdinary = flightStep(after, { type: "idle" }, FIXED_DT);
+    reconcileFlightPrev(fx, after, nextOrdinary);
+    expect(nextOrdinary.cue).toBe("try");
+    expect(nextOrdinary.bumps).toBe(after.bumps);
+    expect(fx.prevGates[0].x).toBe(after.gates[0].x);
+    expect(fx.prevGates[0].x).not.toBe(nextOrdinary.gates[0].x);
+    expect(fx.prevY).toBe(after.y);
+    expect(fx.prevY).not.toBe(nextOrdinary.y);
+    const spyMid = createSpyDraw2D();
+    drawFlightScene(spyMid.ctx, FLIGHT_W, FLIGHT_H, nextOrdinary, fx, 0.5, opts);
+    const portalMidX = spyMid.calls.find(c => c.op === "fillText")?.args[1] as number;
+    expect(portalMidX).toBeCloseTo(((after.gates[0].x + nextOrdinary.gates[0].x) / 2) * FLIGHT_W, 5);
+
     // Learning World boundary reset (ceiling bump without heart loss)
     const boundaryBefore: FlightState = { ...initial, waiting: false, y: 0.01, vy: -0.4, cooldown: 0 };
     const fxBoundary = createFlightFx(boundaryBefore, 9);
@@ -526,7 +555,7 @@ describe("R1 review regression coverage (R1-01 through R1-05)", () => {
       stepFlightFxVisuals(fx, 1 / 120, false, false);
       const spy = createSpyDraw2D();
       drawFlightScene(spy.ctx, FLIGHT_W, FLIGHT_H, after, fx, alpha, opts);
-      const firstCapX = spy.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
+      const firstCapX = spy.calls.find(c => c.op === "strokeRRect" && (c.args[3] as number) + (c.args[6] as number) === PIPE_CAP_HEIGHT)?.args[0] as number;
       pipeXPerFrame.push(firstCapX);
       particleXs.push(trackedParticle.x);
       flashes.push(fx.flash);
