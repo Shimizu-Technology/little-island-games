@@ -24,8 +24,6 @@ export type RestingFlags = {
   targets: string[];
   /** Socket furniture whose front piece the overlay is drawing during settle. */
   fronts: string[];
-  /** Socket furniture being hovered by a character before release (pillow/blanket lift). */
-  hoverFronts: string[];
   /** HD-06: friends at rest who notice food or a friend carried near them, and which way to lean. */
   notice: Notice[];
 };
@@ -37,7 +35,7 @@ export type RestingMotion = { key: string; follow: RestingFollow[]; wobble: Reco
   dim: Record<string, number> };
 export const emptyRestingFlags = (): RestingFlags => {
   "worklet";
-  return { key: "", rest: [], pressed: [], dragTargets: [], targets: [], fronts: [], hoverFronts: [], notice: [] };
+  return { key: "", rest: [], pressed: [], dragTargets: [], targets: [], fronts: [], notice: [] };
 };
 export const emptyRestingMotion = (): RestingMotion => {
   "worklet";
@@ -70,9 +68,6 @@ export function restingFlagsOf(slots: readonly DragSlot[], pointers: readonly Po
     if (s.ready && (s.settleAt > 0 || s.pausedElapsed > 0) && attachment?.kind === "socket") {
       flags.fronts.push(attachment.item);
       key += `f${attachment.item};`;
-    } else if (s.ready && s.phase === "dragging" && s.subject?.character && s.proposal?.attachment.kind === "socket") {
-      flags.hoverFronts.push(s.proposal.attachment.item);
-      key += `hf${s.proposal.attachment.item};`;
     }
   }
   for (const p of pointers) if (p.phase === "pending" && p.entity) { flags.pressed.push(p.entity); key += `p${p.entity};`; }

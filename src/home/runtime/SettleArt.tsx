@@ -8,16 +8,8 @@ import { carryBinding, renderAnchors, limbBottom } from "./rigGeometry";
 import { poseToken, poseVariants } from "./poseBank";
 import { nextPoseMount, poseLaidOut } from "./poseAck";
 import { settleProgress } from "./settle";
-import { poseHandoff, type SupportPlane } from "./poseHandoff";
+import { authoredTargetAngle, poseHandoff, settleLeanAngle, type SupportPlane } from "./poseHandoff";
 import type { Interaction } from "./useInteraction";
-
-export function settleArticulationAngle(base: CharacterBase, facing: string): number {
-  "worklet";
-  if (base === "lie") return facing === "left" ? 90 : -90;
-  if (base === "sit") return facing === "left" ? 12 : -12;
-  if (base === "bathe") return facing === "left" ? 14 : -14;
-  return 0;
-}
 
 /** Destination trees mount before release. A single opaque art swap happens
  * during continuous travel, with continuous angular articulation from carry into target pose. */
@@ -35,7 +27,10 @@ export function SettleArt({ source, destination = source, grip = { x: 0, y: 0 },
   const mounted = variants.filter((v) => !bases || bases.includes(v.base));
   const mountedTokens = mounted.map((v) => poseToken(v.base, v.facing, v.action));
   const poses = Object.fromEntries(variants.map((v) => [poseToken(v.base, v.facing, v.action), {
-    head: renderAnchors(v).head, bottom: limbBottom(v), angle: settleArticulationAngle(v.base, v.facing),
+    head: renderAnchors(v).head,
+    bottom: limbBottom(v),
+    angle: authoredTargetAngle(v.character!.slot, v.base, v.facing),
+    lean: settleLeanAngle(v.base, v.facing),
   }]));
   const from = useAnimatedStyle(() => {
     const s = slots.value[index];
@@ -54,7 +49,7 @@ export function SettleArt({ source, destination = source, grip = { x: 0, y: 0 },
       ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
       : undefined;
     const sample = poseHandoff(p, { x: s.releaseX, y: s.releaseY }, { x: s.targetX, y: s.targetY },
-      { x: head.x + start.x, y: head.y + start.y }, pose.head, pose.bottom, pose.angle, support);
+      { x: head.x + start.x, y: head.y + start.y }, pose.head, pose.bottom, pose.angle, support, pose.lean);
     return { opacity: active && landed ? sample.carryOpacity : 1, transformOrigin: [head.x, head.y, 0], transform: [
       { translateX: start.x + (pose.head.x - head.x - start.x) * p },
       { translateY: start.y + (pose.head.y - head.y - start.y) * p },
@@ -77,7 +72,8 @@ function TargetPose({ entity, source, startHead, interaction, index, reduced, su
   const { slots, clock } = interaction, frame = artFrame(entity), head = renderAnchors(entity).head;
   const token = poseToken(entity.base, entity.facing, entity.action);
   const bottom = limbBottom(entity);
-  const angle = settleArticulationAngle(entity.base, entity.facing);
+  const angle = authoredTargetAngle(entity.character!.slot, entity.base, entity.facing);
+  const lean = settleLeanAngle(entity.base, entity.facing);
   // F1: this mount's own identity. Its native layout acknowledgement is keyed by the actor and
   // pose, and only this mount can clear it: another friend unmounting leaves it alone.
   const actor = source.id;
@@ -112,7 +108,7 @@ function TargetPose({ entity, source, startHead, interaction, index, reduced, su
       ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
       : undefined;
     const sample = poseHandoff(p, { x: s.releaseX, y: s.releaseY }, { x: s.targetX, y: s.targetY },
-      startHead, head, bottom, angle, support);
+      startHead, head, bottom, angle, support, lean);
     return { opacity: selected.value && active ? sample.targetOpacity : 0,
       transformOrigin: [head.x - frame.left, head.y - frame.top, 0], transform: [
         { translateX: sample.x }, { translateY: sample.y }, { rotate: `${reduced ? 0 : sample.rotation}deg` },

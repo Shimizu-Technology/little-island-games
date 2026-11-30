@@ -38,6 +38,7 @@ import { pickupScene, type PickupScene } from "./pickupScene";
 import { layoutToken, restingLayoutReady } from "./layout";
 import { acknowledgePoseIn, forgetPoseIn, poseLaidOut, type PoseAcks } from "./poseAck";
 import { settleProgress, settleLateralEnvelope, canRevealResting } from "./settle";
+import { settleContactThreshold } from "./poseHandoff";
 import { releaseWindow, type ProbeFrame, type ProbeRelease, type ReleaseProbe } from "./frameProbe";
 import { anchorsFor } from "../scene/species";
 import { poseToken } from "./poseBank";
@@ -54,9 +55,9 @@ import {
 
 export type CaptureToken = { generation: number; epoch: number };
 export type FeelEvent =
-  | { type: "pickup"; entity: SceneEntity }
+  | { type: "pickup"; entity: SceneEntity; token: CaptureToken }
   | { type: "magnet-enter"; target: string; kind: DropProposal["kind"]; base?: SceneEntity["base"] }
-  | { type: "settle-contact"; proposal: DropProposal; subject?: SceneEntity }
+  | { type: "settle-contact"; proposal: DropProposal; subject?: SceneEntity; token: CaptureToken }
   | { type: "nudge"; entity: SceneEntity };
 export const MAGNET_HOVER_COOLDOWN_MS = 180;
 export const FIXED_FURNITURE_PAN_PT = 18;
@@ -109,6 +110,8 @@ export type DragSlot = CaptureToken & {
   releaseProgressVel?: number;
   releaseLateralX?: number;
   releaseLateralY?: number;
+  acceptedRelease?: boolean;
+  contactThreshold?: number;
   contactSignaled?: boolean;
   lastMagnetTarget?: string;
   lastMagnetAt?: number;
@@ -138,6 +141,8 @@ export type Pickup = CaptureToken & {
   destination?: Scene;
   identities?: Record<string, string>;
   committedId?: string;
+  /** True during pre-drag press preparation (`contact`), false/omitted once drag or synthetic move activates. */
+  pending?: boolean;
 };
 export const ROOM_HOVER_MS = 300;
 export const BACKGROUND_TAP_MS = 500;
@@ -270,6 +275,8 @@ export const emptyDragSlot = (): DragSlot => {
     releaseProgressVel: 0,
     releaseLateralX: 0,
     releaseLateralY: 0,
+    acceptedRelease: false,
+    contactThreshold: undefined,
     contactSignaled: false,
     lastMagnetTarget: undefined,
     lastMagnetAt: 0,
@@ -622,6 +629,8 @@ export function useInteraction({
     const restEntity = destination && destination.entities[identity ?? proposal?.id ?? slot.restId ?? slot.id];
     const retargeted = committed && proposal && proposal.kind !== "mouth" && !(slot.synthetic && proposal.kind === "staging") &&
       (Math.abs(origin.x + proposal.contact.x - slot.targetX) > .01 || Math.abs(origin.y + proposal.contact.y - slot.targetY) > .01);
+    const nextTargetX = committed && proposal ? (proposal.kind === "mouth" || (slot.synthetic && proposal.kind === "staging") ? slot.targetX : origin.x + proposal.contact.x) : slot.sourceX;
+    const nextTargetY = committed && proposal ? (proposal.kind === "mouth" || (slot.synthetic && proposal.kind === "staging") ? slot.targetY : origin.y + proposal.contact.y) : slot.sourceY;
     slots.set(
       current.map((s, i) =>
         i !== index
@@ -631,9 +640,24 @@ export function useInteraction({
               phase: "settling",
               releaseX: s.settleAt && committed && !retargeted ? s.releaseX : s.x,
               releaseY: s.settleAt && committed && !retargeted ? s.releaseY : s.y,
-              targetX: committed && proposal ? proposal.kind === "mouth" || s.synthetic && proposal.kind === "staging" ? s.targetX : origin.x + proposal.contact.x : s.sourceX,
-              targetY: committed && proposal ? proposal.kind === "mouth" || s.synthetic && proposal.kind === "staging" ? s.targetY : origin.y + proposal.contact.y : s.sourceY,
-              proposal,
+              targetX: nextTargetX,
+              targetY: nextTargetY,
+              proposal: committed ? proposal : undefined,
+              acceptedRelease: committed ? true : false,
+              contactThreshold:
+                committed && proposal
+                  ? retargeted
+                    ? settleContactThreshold(
+                        { x: s.x, y: s.y },
+                        { x: nextTargetX, y: nextTargetY },
+                        proposal,
+                        prepared.get().rooms[proposal.room],
+                        prepared.get().entities,
+                        room
+                      )
+                    : s.contactThreshold
+                  : undefined,
+              contactSignaled: committed ? s.contactSignaled : true,
               // A refused stationary mouth drop still travels back to its source.
               duration: !committed && s.duration === 0 ? undefined : s.duration,
               mealPending: committed && mealPending,
@@ -837,7 +861,8 @@ export function useInteraction({
         };
         captureSequence.set(Math.max(captureSequence.value, slot.generation));
         slots.set(slots.value.map((s, i) => (i === index ? slot : s)));
-        if (onFeelEvent && effect.type === "pickup") runOnJS(onFeelEvent)({ type: "pickup", entity });
+        if (onFeelEvent && effect.type === "pickup")
+          runOnJS(onFeelEvent)({ type: "pickup", entity, token: { generation: slot.generation, epoch: slot.epoch } });
         if (onReleaseProbe && effect.type === "pickup") probePending.set([...probePending.value,
           {at:eventTime(),phase:"pickup",id:entity.id,kind:"pickup"}]);
         if (existing < 0 || !visible?.ready) runOnJS(onPickup)({
@@ -847,6 +872,7 @@ export function useInteraction({
             grip: { x: pointer.grip.x, y: pointer.grip.y },
             generation: slot.generation,
             epoch: slot.epoch,
+            pending: effect.type === "contact",
           });
       } else if (effect.type === "drag") {
         const index = slots.value.findIndex((s) => s.id === effect.entity);
@@ -963,6 +989,14 @@ export function useInteraction({
             releaseLateralY = latY * scaleLat;
           }
         }
+        const contactThreshold = settleContactThreshold(
+          { x: slot.x, y: slot.y },
+          at,
+          effect.proposal,
+          prepared.value.rooms[effect.proposal.room],
+          prepared.value.entities,
+          origin
+        );
         slots.set(
           slots.value.map((s, i) =>
             i === index ? { ...s, phase: "settling", proposal: effect.proposal, settledId: effect.entity,
@@ -971,6 +1005,8 @@ export function useInteraction({
               releaseProgressVel,
               releaseLateralX,
               releaseLateralY,
+              acceptedRelease: true,
+              contactThreshold,
               contactSignaled: false,
               x: reduced ? at.x : s.x,
               y: reduced ? at.y : s.y,
@@ -984,7 +1020,7 @@ export function useInteraction({
         const pending = slots.value.findIndex((s) => s.id === effect.entity && s.phase === "pending" && !s.committed);
         if (pending >= 0) {
           const s = slots.value[pending];
-          if (s.proposal) {
+          if (s.proposal && s.acceptedRelease) {
             slots.set(slots.value.map((slot, i) => i === pending ? { ...slot, phase: "settling",
               settleAt: s.synthetic && !s.pausedElapsed ? 0 : eventTime() - s.pausedElapsed, commitRequested: false } : slot));
             continue;
@@ -1002,6 +1038,10 @@ export function useInteraction({
                 ? {
                     ...slot,
                     phase: "settling",
+                    proposal: undefined,
+                    acceptedRelease: false,
+                    contactThreshold: undefined,
+                    contactSignaled: true,
                     releaseX: s.x,
                     releaseY: s.y,
                     targetX: s.sourceX,
@@ -1156,6 +1196,8 @@ export function useInteraction({
               targetX: s.committed ? s.targetX : s.sourceX,
               targetY: s.committed ? s.targetY : s.sourceY,
               proposal: s.committed ? s.proposal : undefined,
+              acceptedRelease: s.committed ? s.acceptedRelease : false,
+              contactSignaled: s.committed ? s.contactSignaled : true,
               committed: true,
               revision: renderedRevision.value,
               settleAt: eventTime() - (s.committed ? s.pausedElapsed : 0),
@@ -1181,7 +1223,8 @@ export function useInteraction({
           s.phase = "settling"; s.releaseX = s.x; s.releaseY = s.y;
           s.targetX = s.sourceX; s.targetY = s.sourceY; s.settleAt = eventTime();
           s.committed = true; s.commitRequested = false; s.mealPending = false;
-          s.proposal = undefined; s.revision = renderedRevision.value;
+          s.proposal = undefined; s.acceptedRelease = false; s.contactThreshold = undefined; s.contactSignaled = true;
+          s.revision = renderedRevision.value;
           s.consumed = !!s.catalog;
         }
         return current;
@@ -1565,11 +1608,23 @@ export function useInteraction({
             slot.lag *= 1 - progress;
             slot.stretchY = (slot.stretchY ?? 0) * (1 - progress);
             slot.finished = progress === 1;
-            // Sync landing/bed-tuck audio & haptics directly to the visual contact frame,
-            // before JS save commit runs.
-            if (!slot.contactSignaled && slot.proposal && (progress >= 0.55 || reduced || slot.finished)) {
+            // Sync landing/bed-tuck audio & haptics directly to the visual contact frame
+            // (`supportEntry` for socket supports, arrival touchdown for floor/surface),
+            // strictly for genuine accepted releases (never cancelled restores).
+            if (
+              slot.acceptedRelease &&
+              !slot.contactSignaled &&
+              slot.proposal &&
+              (reduced || slot.finished || progress >= (slot.contactThreshold ?? 1))
+            ) {
               slot.contactSignaled = true;
-              if (onFeelEvent) runOnJS(onFeelEvent)({ type: "settle-contact", proposal: slot.proposal, subject: slot.subject });
+              if (onFeelEvent)
+                runOnJS(onFeelEvent)({
+                  type: "settle-contact",
+                  proposal: slot.proposal,
+                  subject: slot.subject,
+                  token: { generation: slot.generation, epoch: slot.epoch },
+                });
             }
             if (slot.finished && slot.catalog && !slot.landedAt) slot.landedAt = now;
             // Motion and pose start at release on UI. Apply/save only after travel;
@@ -1793,13 +1848,22 @@ export function useInteraction({
       captureSequence.set(generation);
       const warm = !subjectOverride && overlayLayouts.value[subject.id] !== undefined && (!!subject.body?.small || !!subject.character && index === 0);
       const now = eventTime();
+      const contactThreshold = settleContactThreshold(
+        from,
+        end,
+        proposal,
+        prepared.value.rooms[proposal.room],
+        prepared.value.entities,
+        dest
+      );
       const slot: DragSlot = { ...emptyDragSlot(), id: subject.id, subject, pointer: -1000 - index,
         generation, epoch: epoch.value, phase: "settling", synthetic: true, catalog: !!subjectOverride,
         carryBounds: warm ? overlayLayouts.value[subject.id]?.bounds : undefined,
         ready: warm, liftedAt: warm ? now : 0,
         sourceX: from.x, sourceY: from.y, releaseX: from.x, releaseY: from.y, x: from.x, y: from.y,
         targetX: end.x, targetY: end.y,
-        proposal, settleAt: 0, duration: Math.min(400, Math.max(240,
+        proposal, acceptedRelease: true, contactThreshold, contactSignaled: reduced,
+        settleAt: 0, duration: Math.min(400, Math.max(240,
           Math.hypot(end.x - from.x, end.y - from.y) * camera.value.a * 1.2)),
       };
       slots.set(current.map((s, i) => i === index ? slot : s));

@@ -5,7 +5,7 @@ import type {CarryGrip} from "../../islander/rig/character";
 import type { Face, SceneEntity } from "../scene/types";
 import { EntityArt, type CharacterRender } from "./EntityArt";
 import { renderAnchors } from "./rigGeometry";
-import { carryArticulation, carryDisplay } from "./handFeel";
+import { carryArticulation, carryDisplay, carryRigPivotY } from "./handFeel";
 import type { Interaction } from "./useInteraction";
 type GripBank={requested:SharedValue<boolean>;cursor:SharedValue<number>;active:SharedValue<boolean>;display:SharedValue<number>};
 const AnimatedGroup=Animated.createAnimatedComponent(G);
@@ -111,7 +111,7 @@ export function CarriedCharacter(props: {
     const a = carryArticulation(slots.value[index], clock.value, reduced);
     return {
       opacity: 1,
-      transformOrigin: [0, frame.top * 0.25, 0],
+      transformOrigin: [0, carryRigPivotY(frame.top), 0],
       transform: [
         { rotate: `${a.counterTiltDeg}deg` },
         { skewX: `${a.skewDeg}deg` },

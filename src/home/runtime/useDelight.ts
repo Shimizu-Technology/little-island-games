@@ -12,6 +12,18 @@ import { effectLength, type Effect, type EffectKind } from "./Effects";
 import { pieceSound, type Poke } from "./SetPieces";
 import { useHomeFeedback } from "./homeSound";
 import type { CueKind, HomeMood } from "./delight";
+import type { CaptureToken } from "./useInteraction";
+
+const MAX_TOKEN_CACHE = 32;
+function rememberToken(set: Set<string>, key: string) {
+  if (set.has(key)) set.delete(key);
+  set.add(key);
+  while (set.size > MAX_TOKEN_CACHE) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+    else break;
+  }
+}
 
 const tubs = new Set(["bathtub", "bubble-bath"]);
 /** Where to put an effect on a friend: the mouth or the top of the head, in room units. */
@@ -92,15 +104,16 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   }, []);
   const current = useCallback((id: string, token: number) => actions.current[id] === token, []);
 
-  const recentPickup = useRef<{ id: string; at: number }>({ id: "", at: -Infinity });
-  const recentContact = useRef<{ key: string; at: number }>({ key: "", at: -Infinity });
+  const consumedPickups = useRef(new Set<string>());
+  const consumedContacts = useRef(new Set<string>());
   const recentNudge = useRef<{ id: string; at: number }>({ id: "", at: -Infinity });
 
-  const pickedUp = useCallback((subject?: SceneEntity) => {
-    const id = subject?.id ?? "";
-    const now = Date.now();
-    if (id && recentPickup.current.id === id && now - recentPickup.current.at < 140) return;
-    recentPickup.current = { id, at: now };
+  const pickedUp = useCallback((subject?: SceneEntity, token?: CaptureToken) => {
+    if (token) {
+      const key = `${token.epoch}:${token.generation}:${subject?.id ?? ""}`;
+      if (consumedPickups.current.has(key)) return;
+      rememberToken(consumedPickups.current, key);
+    }
     if (subject?.character) newAction(subject.id);
     feedback.haptic("pickup");
     feedback.play(subject?.character ? "lift" : "pick");
@@ -121,10 +134,13 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   }, [feedback]);
 
   /** Presentation-synced visual settle contact cue (fires on contact frame, before JS commit). */
-  const settleContact = useCallback((proposal: DropProposal, subject?: SceneEntity) => {
+  const settleContact = useCallback((proposal: DropProposal, subject?: SceneEntity, token?: CaptureToken) => {
     if (proposal.kind === "mouth" || proposal.kind === "staging" || proposal.kind === "transfer") return;
-    const key = `${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
-    recentContact.current = { key, at: Date.now() };
+    const key = token
+      ? `token:${token.epoch}:${token.generation}`
+      : `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
+    if (consumedContacts.current.has(key)) return;
+    rememberToken(consumedContacts.current, key);
     const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
     if (proposal.discard) {
       feedback.play("plop");
@@ -143,11 +159,19 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     if (attaches(proposal) || proposal.kind === "floor") feedback.haptic("attach");
   }, [feedback, later, sceneNow]);
 
-  const landed = useCallback((proposal: DropProposal, subject: SceneEntity | undefined, before: Scene, after: Scene, landedId?: string) => {
+  const landed = useCallback((proposal: DropProposal, subject: SceneEntity | undefined, before: Scene, after: Scene, landedId?: string, token?: CaptureToken) => {
     // A catalog piece has no scene entity yet; its instance says what it is made of.
     const made = subject ?? (proposal.item ? ({ item: proposal.item } as SceneEntity) : undefined);
-    const contactKey = `${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
-    const alreadyPlayed = recentContact.current.key === contactKey && Date.now() - recentContact.current.at < 500;
+    const tokenKey = token ? `token:${token.epoch}:${token.generation}` : undefined;
+    const proposalKey = `proposal:${proposal.id}:${proposal.kind}:${proposal.target ?? ""}`;
+    let alreadyPlayed = false;
+    if (tokenKey && consumedContacts.current.has(tokenKey)) {
+      consumedContacts.current.delete(tokenKey);
+      alreadyPlayed = true;
+    } else if (!tokenKey && consumedContacts.current.has(proposalKey)) {
+      consumedContacts.current.delete(proposalKey);
+      alreadyPlayed = true;
+    }
     if (proposal.discard) {
       if (!alreadyPlayed) { feedback.play('plop'); feedback.haptic('attach'); }
       effect('sparkle', proposal.room, proposal.contact.x, proposal.contact.y - 28);
@@ -371,5 +395,5 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     effect("sparkle", room, x, y);
   }, [effect, feedback]);
 
-  return { moods, effects, poke, pickedUp, magnetEntered, settleContact, nudged, landed, ate, tapped, refilled, restocked, palmShaken, touchedPiece, watchCooking, reduced };
+  return { moods, effects, poke, cancelAction: newAction, pickedUp, magnetEntered, settleContact, nudged, landed, ate, tapped, refilled, restocked, palmShaken, touchedPiece, watchCooking, reduced };
 }

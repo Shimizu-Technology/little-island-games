@@ -2,6 +2,7 @@ import type { SceneEntity } from '../scene/types';
 import type { DragSlot } from './useInteraction';
 import { carryLift, carriedPropGrowth } from './carry';
 import { settleProgress } from './settle';
+import { poseHandoff, transformAboutPivot, type Point, type SupportPlane } from './poseHandoff';
 import { dangle, giggleTilt, pickupFace, squashCurve, squashDepth, squashes, squashScale, SQUASH_MS } from './delight';
 
 /**
@@ -38,6 +39,91 @@ export function carryArticulation(slot: DragSlot, now: number, reduced: boolean)
     scaleX: 1 - stretch * 0.5,
     scaleY: 1 + stretch,
   };
+}
+
+/** Shared pivot Y for CarriedCharacter's continuous articulation transform. */
+export function carryRigPivotY(frameTop: number): number {
+  'worklet';
+  return frameTop * 0.25;
+}
+
+/**
+ * Exact RN transform stack of CarriedCharacter's carry-continuous-rig:
+ * `rotate(counterTiltDeg) * skewX(skewDeg) * scaleX * scaleY` about `(0, pivotY)`.
+ */
+export function transformCarryPoint(
+  point: Point,
+  pivotY: number,
+  articulation: { skewDeg: number; counterTiltDeg: number; scaleX: number; scaleY: number }
+): Point {
+  'worklet';
+  const sx = point.x * articulation.scaleX;
+  const sy = (point.y - pivotY) * articulation.scaleY;
+  const skew = Math.tan((articulation.skewDeg * Math.PI) / 180);
+  const kx = sx + skew * sy;
+  const ky = sy;
+  const rad = (articulation.counterTiltDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: kx * cos - ky * sin,
+    y: kx * sin + ky * cos + pivotY,
+  };
+}
+
+export type CarriedPoseSpec = {
+  head: Point;
+  hand: Point;
+  bottom: number;
+  angle: number;
+  lean: number;
+};
+
+/**
+ * Computes the exact room-space hand attachment `(x, y)` and rotation (degrees) for a prop
+ * held by a carried or settling character, sharing CarriedCharacter's continuous rig
+ * transform and SettleArt's head-pivoted pose handoff for zero hand-to-prop drift.
+ */
+export function carriedPropPose(
+  slot: DragSlot,
+  now: number,
+  reduced: boolean,
+  carryHand: Point,
+  carryHead: Point,
+  carryPivotY: number,
+  start: Point,
+  pose: CarriedPoseSpec,
+  landed: boolean,
+  support?: SupportPlane
+): { x: number; y: number; rotateDeg: number; target: boolean } {
+  'worklet';
+  const active = (slot.phase === 'settling' && slot.settleAt > 0) || (slot.phase === 'pending' && slot.pausedElapsed > 0);
+  const elapsed = slot.phase === 'pending' ? slot.pausedElapsed : now - slot.settleAt;
+  const p = active ? settleProgress(elapsed - (slot.travelDelay ?? 0), reduced, slot.duration, slot.releaseProgressVel ?? 0) : 0;
+  const sample = poseHandoff(
+    p,
+    { x: slot.releaseX, y: slot.releaseY },
+    { x: slot.targetX, y: slot.targetY },
+    { x: carryHead.x + start.x, y: carryHead.y + start.y },
+    pose.head,
+    pose.bottom,
+    pose.angle,
+    support,
+    pose.lean
+  );
+  if (active && landed && sample.targetOpacity > 0) {
+    const targetRot = reduced ? 0 : sample.rotation;
+    const hand = transformAboutPivot(pose.hand, pose.head, targetRot, sample.x, sample.y);
+    return { x: hand.x, y: hand.y, rotateDeg: targetRot, target: true };
+  }
+  const articulation = carryArticulation(slot, now, reduced);
+  const articulatedHand = transformCarryPoint(carryHand, carryPivotY, articulation);
+  const carryRot = active && !reduced && sample.carryOpacity > 0 ? sample.carryRotation : 0;
+  const tx = start.x + (pose.head.x - carryHead.x - start.x) * p;
+  const ty = start.y + (pose.head.y - carryHead.y - start.y) * p;
+  const hand = transformAboutPivot(articulatedHand, carryHead, carryRot, tx, ty);
+  const rawRot = reduced ? 0 : carryRot + articulation.counterTiltDeg;
+  return { x: hand.x, y: hand.y, rotateDeg: rawRot === 0 ? 0 : rawRot, target: false };
 }
 
 /** HD-01: a carried friend's giggle and dangle, as degrees about the grip. Zero for props. */

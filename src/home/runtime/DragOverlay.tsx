@@ -4,9 +4,11 @@ import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedVal
 import { paintedBounds } from "../art/silhouettes";
 import { locationIds as roomIds } from "../catalogMore";
 import { roomOrigin, type Building } from "../camera";
-import { anchorsFor } from "../scene/species";
-import { renderAnchors, carryBinding, carrySample } from "./rigGeometry";
+import { renderAnchors, carryBinding, limbBottom } from "./rigGeometry";
 import { settleProgress } from "./settle";
+import { poseToken, poseVariants } from "./poseBank";
+import { poseLaidOut } from "./poseAck";
+import { authoredTargetAngle, settleLeanAngle, type SupportPlane } from "./poseHandoff";
 import type { CharacterBase, Scene, SceneEntity } from "../scene/types";
 import { groupIds, restingVisible } from "./group";
 import { LandingPreview } from "./LandingPreview";
@@ -15,7 +17,7 @@ import { SettleArt } from "./SettleArt";
 import { EntityArt, artFrame, type CharacterRender } from "./EntityArt";
 import { emptyDragSlot, zoneAt, type Interaction, type Pickup } from "./useInteraction";
 import { capabilityOf } from "../world";
-import { carryDisplay, pickupTransform, footprintShadow, landingSquash } from "./handFeel";
+import { carriedPropPose, carryRigPivotY, pickupTransform, footprintShadow, landingSquash } from "./handFeel";
 import { FRIEND_GIVE, materialGive, materialOf } from "./delight";
 
 /** Bounded spring flourish; ends before the overlay hands back to resting art. */
@@ -245,6 +247,8 @@ const OverlayGroup = memo(function OverlayGroup({
                 destination={destination}
                 pickup={pickup}
                 interaction={visualInteraction}
+                supportPlanes={fallbackPlanes}
+                bases={bases}
                 reduced={reduced}
               />
             );
@@ -308,6 +312,8 @@ function CarriedProp({
   destination,
   pickup,
   interaction,
+  supportPlanes,
+  bases,
   reduced,
 }: {
   entity: SceneEntity;
@@ -315,38 +321,79 @@ function CarriedProp({
   destination: SceneEntity;
   pickup: Pickup;
   interaction: Interaction;
+  supportPlanes?: Record<string, SupportPlane>;
+  bases?: readonly CharacterBase[];
   reduced: boolean;
 }) {
-  const { slots, clock } = interaction,
+  const { slots, clock, poseLayouts } = interaction,
     index = pickup.slot;
   const frame = artFrame(entity),
     grip = pickup.grip ?? { x: 0, y: 0 },
-    start = carryBinding(root, grip),
-    end = carryBinding(destination, grip, start.marker);
-  const hands = Array.from({ length: 9 }, (_, i) => {
-    const opts = carrySample(i - 4),
-      hand = renderAnchors(root, true, opts.tilt, opts.limbLag).hand;
-    const radians = (-opts.tilt * Math.PI) / 180;
-    return {
-      x: hand.x * Math.cos(radians) - hand.y * Math.sin(radians),
-      y: hand.x * Math.sin(radians) + hand.y * Math.cos(radians),
-    };
-  });
-  const final = anchorsFor(destination.character!.slot, destination.base, destination.facing, destination.action).hand;
+    start = carryBinding(root, grip);
+  const carryAnchors = renderAnchors(root, true, 0, 0);
+  const carryFrame = renderAnchors(
+    root.character?.slot === 1 ? { ...root, children: [] } : root,
+    true,
+    0,
+    0
+  ).bounds;
+  const pivotY = carryRigPivotY(carryFrame.top);
+  const variants = poseVariants({ ...root, action: destination.action });
+  const mountedTokens = variants
+    .filter((v) => !bases || bases.includes(v.base))
+    .map((v) => poseToken(v.base, v.facing, v.action));
+  const poses = Object.fromEntries(
+    variants.map((v) => {
+      const a = renderAnchors(v);
+      return [
+        poseToken(v.base, v.facing, v.action),
+        {
+          head: a.head,
+          hand: a.hand,
+          bottom: limbBottom(v),
+          angle: authoredTargetAngle(v.character!.slot, v.base, v.facing),
+          lean: settleLeanAngle(v.base, v.facing),
+        },
+      ];
+    })
+  );
+  const actor = root.id;
   const style = useAnimatedStyle(() => {
-    const s = slots.value[index],
-      elapsed = s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt;
-    const settling = (s.phase === "settling" && s.settleAt) || (s.phase === "pending" && s.settleAt);
-    const p = settling ? settleProgress(elapsed, reduced, s.duration, s.releaseProgressVel ?? 0) : 0,
-      blend = p;
-    const hand = hands[carryDisplay(s, clock.value, reduced).sample + 4];
-    const swayShiftX = reduced || settling ? 0 : (s.lag ?? 0) * 0.65;
-    const x = hand.x + swayShiftX + start.x + (end.x - start.x) * p,
-      y = hand.y + start.y + (end.y - start.y) * p;
-    return { transform: [{ translateX: x + (final.x - x) * blend }, { translateY: y + (final.y - y) * blend }] };
+    const s = slots.value[index];
+    const base = s.proposal?.base ?? root.base;
+    const facing = s.proposal?.facing ?? root.facing;
+    const requested = poseToken(base, facing, destination.action);
+    const pose = poses[requested] ?? poses[poseToken("stand", "front", destination.action)];
+    const landed = mountedTokens.includes(requested) && poseLaidOut(poseLayouts?.value, actor, requested);
+    const attachment = s.proposal?.attachment;
+    const support =
+      attachment?.kind === "socket"
+        ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
+        : undefined;
+    const sample = carriedPropPose(
+      s,
+      clock.value,
+      reduced,
+      carryAnchors.hand,
+      carryAnchors.head,
+      pivotY,
+      start,
+      pose,
+      landed,
+      support
+    );
+    return {
+      transformOrigin: [-frame.left, -frame.top, 0],
+      transform: [
+        { translateX: sample.x },
+        { translateY: sample.y },
+        { rotate: `${sample.rotateDeg}deg` },
+      ],
+    };
   });
   return (
     <Animated.View
+      testID={`carried-prop-${entity.id}`}
       style={[
         { position: "absolute", left: frame.left, top: frame.top, width: frame.width, height: frame.height },
         style,
