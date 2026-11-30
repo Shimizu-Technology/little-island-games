@@ -1396,6 +1396,7 @@ export function useInteraction({
         manager.end();
         const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
         const overview =
+          building.place === undefined &&
           camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
         // A tap may navigate on JS. Do not overwrite that navigation with the old overview camera.
         if (cameraGesture.value) runOnJS(onCameraChange)(overview, index);

@@ -1,6 +1,7 @@
 import { shop } from "../market";
 import { guamPlaceIds } from "../locations";
-import { MAX_PALM_COCONUTS } from "../waterZone";
+import { MAX_PALM_COCONUTS, waterSurfaceMinY } from "../waterZone";
+import { floatyContact } from "../floaty";
 import { compactAtmosphere, validAtmosphere } from "../atmosphere";
 import { seasonalPacks } from "../seasonal";
 import { familySlots } from "../family";
@@ -14,7 +15,9 @@ import { apply, resolve } from "./proposal";
 import { panStoveOf } from "./pan";
 import { panSeats } from "./panSeats";
 import { buildScene, itemEntity, movingGroup } from "./graph";
-import { characterEntityId, itemEntityId, roomPoint } from "./types";
+import { standingContact } from "./spatial";
+import { anchorsFor } from "./species";
+import { characterEntityId, gridCell, itemEntityId, roomPoint } from "./types";
 import type { HomeAction, HomeResult, HomeStateV2, Ownership } from "../model";
 import type { DropProposal } from "./proposal";
 import type { RoomId } from "../catalogMore";
@@ -242,12 +245,72 @@ export function reduceSceneAction(save: HomeStateV2, action: HomeAction, ownersh
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return fail("Choose a floor spot.");
     // Cross-room indexes include the source group so a carried graph travels atomically.
     const combined = { ...targetIndex, entities: { ...scene.entities } };
-    const proposal = resolve(combined, subject, roomPoint(point.x, point.y), {
+    let proposal = resolve(combined, subject, roomPoint(point.x, point.y), {
       scale: 1,
       release: true,
       target: target?.id,
       floorOnly: !target && (action.type === "transfer" || action.anchor !== "seat"),
     });
+    // An explicit room transfer must never silently vanish a character into the Friends drawer
+    // when a heavily decorated room leaves every floor cell occluded or occupied.
+    if (action.type === "transfer" && !target && proposal.kind === "staging") {
+      const group = movingGroup(combined, subject);
+      const hand = anchorsFor(action.slot, "stand", "front", subject.action).hand;
+      const body = anchorsFor(action.slot, "stand", "front").bounds;
+      const minBodyX = 8 - body.left;
+      const maxBodyX = 792 - (body.left + body.width);
+      const minBodyY = Math.max(waterSurfaceMinY(destination), 8 - body.top);
+      const maxBodyY = Math.min(540, 552 - (body.top + body.height));
+      const baseContact = standingContact(roomPoint(point.x, point.y), action.slot, waterSurfaceMinY(destination));
+      let contact = subject.floaty ? floatyContact(baseContact, action.slot, "front") : baseContact;
+      for (const child of group.slice(1)) {
+        if (child.attachment.kind !== "hand" || child.item?.item === "swim-ring") continue;
+        const minX = Math.max(minBodyX, 8 - hand.x - child.bounds.left);
+        const maxX = Math.min(maxBodyX, 792 - hand.x - (child.bounds.left + child.bounds.width));
+        const minY = Math.max(minBodyY, 8 - hand.y - child.bounds.top);
+        const maxY = Math.min(maxBodyY, 552 - hand.y - (child.bounds.top + child.bounds.height));
+        if (minX <= maxX && minY <= maxY) {
+          contact = roomPoint(
+            Math.max(minX, Math.min(maxX, contact.x)),
+            Math.max(minY, Math.min(maxY, contact.y))
+          );
+        }
+      }
+      const cellY = Math.max(0, Math.min(11, Math.round((contact.y - 386) / 14.4)));
+      const cellX = Math.max(0, Math.min(19, Math.round((contact.x - 43 - cellY * 1.5) / 37.5)));
+      const rootMove = {
+        id: subject.id,
+        room: destination,
+        attachment: { kind: "floor" as const, room: destination, at: contact },
+        contact,
+        cell: gridCell(cellX, cellY),
+        base: "stand" as const,
+        facing: "front" as const,
+      };
+      const moves = [
+        rootMove,
+        ...group.slice(1).map((child) => ({
+          id: child.id,
+          room: destination,
+          attachment: child.attachment,
+          contact:
+            child.attachment.kind === "hand"
+              ? child.item?.item === "swim-ring"
+                ? contact
+                : roomPoint(contact.x + hand.x, contact.y + hand.y)
+              : contact,
+          base: child.base,
+          facing: child.facing,
+        })),
+      ];
+      proposal = {
+        ...rootMove,
+        kind: "floor",
+        revision: combined.revision,
+        reason: "Contained floor fallback for explicit room transfer",
+        moves,
+      };
+    }
     const result = commit(proposal);
     return action.type === "transfer" && result.state !== save
       ? { ...result, state: { ...result.state, current: destination } }

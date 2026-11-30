@@ -57,7 +57,7 @@ import { DebugOverlay } from "./runtime/DebugOverlay";
 import { CapacityCue, CAPACITY_CUE_MS, CAPACITY_MESSAGE } from "./runtime/CapacityCue";
 import { MEAL_MS, type Meal } from "./runtime/meal";
 import { type CharacterRender } from "./runtime/EntityArt";
-import { boundCamera, fitCamera, cozyFocusCamera as focusCamera, cozyRoomScale as roomScale, roomAtScreen, type Viewport } from "./runtime/CameraController";
+import { boundCamera, fitCamera, cozyFocusCamera as focusCamera, minCameraScale, cozyRoomScale as roomScale, roomAtScreen, type Viewport } from "./runtime/CameraController";
 import { useInteraction, type Interaction, type Pickup, type CaptureToken } from "./runtime/useInteraction";
 import { groupIds, restingVisible } from "./runtime/group";
 import { anchorsFor, species } from "./scene/species";
@@ -320,32 +320,6 @@ export function HomeScreen({
     Object.values(mealFinishers.current).forEach(entry => entry.release());
     mealFinishers.current = {};
   }, []);
-  // Deep-link entry (`/island-home?room=tumon-beach` or `cocos-island`): switch room and bring the Islander if empty.
-  React.useEffect(() => {
-    if (!initialRoom || initialRoomApplied.current === initialRoom) return;
-    initialRoomApplied.current = initialRoom;
-    const current = store.getState();
-    setRoom(initialRoom);
-    if (current.current !== initialRoom) {
-      store.dispatch({ type: "room", room: initialRoom });
-    }
-    if ((initialRoom === "tumon-beach" || initialRoom === "cocos-island") && current.rooms[initialRoom].characters.length === 0) {
-      const heroRoom = roomIds.find((id) => current.rooms[id].characters.some((c) => c.slot === 0));
-      if (heroRoom && heroRoom !== initialRoom) {
-        const pt = arrivalPoint(initialRoom, 0);
-        const cell = roomToGrid(roomPoint(pt.x, pt.y));
-        store.dispatch({
-          type: "transfer",
-          slot: 0,
-          roomId: heroRoom,
-          room: initialRoom,
-          x: Math.max(0, Math.min(19, Math.round(cell.x))),
-          y: Math.max(0, Math.min(11, Math.round(cell.y))),
-        });
-      }
-    }
-    onConsumeIntent?.();
-  }, [initialRoom, onConsumeIntent, store]);
   // Persist secret/special place discovery on first visit.
   React.useEffect(() => {
     if (room !== "cocos-island" && room !== "tumon-beach") return;
@@ -976,6 +950,46 @@ export function HomeScreen({
       live.current.store.dispatch({ type: "room", room: id });
     }
   }, [building.place, clearClosetDraft, floorOf, overview, room, roomFocusPoint, viewport, window.width, window.height]);
+  // Deep-link entry (`/island-home?room=...`): switch room, transfer unstaged slot 0 from any other room, and frame hero X.
+  React.useEffect(() => {
+    if (!initialRoom || initialRoomApplied.current === initialRoom || initialSheet === "closet") return;
+    initialRoomApplied.current = initialRoom;
+    const current = store.getState();
+    setOverview(false);
+    setRoom(initialRoom);
+    if (current.current !== initialRoom) {
+      store.dispatch({ type: "room", room: initialRoom });
+    }
+    const heroRoom = roomIds.find((id) => current.rooms[id].characters.some((c) => c.slot === 0));
+    const heroChar = heroRoom ? current.rooms[heroRoom].characters.find((c) => c.slot === 0) : undefined;
+    if (heroRoom && heroRoom !== initialRoom && heroChar && !heroChar.staged && !live.current.designing && !live.current.activeSheet) {
+      const pt = arrivalPoint(initialRoom, 0);
+      const cell = roomToGrid(roomPoint(pt.x, pt.y));
+      store.dispatch({
+        type: "transfer",
+        slot: 0,
+        roomId: heroRoom,
+        room: initialRoom,
+        x: Math.max(0, Math.min(19, Math.round(cell.x))),
+        y: Math.max(0, Math.min(11, Math.round(cell.y))),
+      });
+      if (store.getState().current !== initialRoom) {
+        store.dispatch({ type: "room", room: initialRoom });
+      }
+      const after = store.getState();
+      const admitted = after.rooms[initialRoom].characters.find((c) => c.slot === 0 && !c.staged);
+      if (admitted) {
+        const admittedX = characterPoint(after.rooms[initialRoom], admitted).x;
+        const destBuilding = locationBuilding(roomIds.indexOf(initialRoom), window.width / window.height > 1.8);
+        runtime.current?.animateCamera(
+          focusCamera(roomIds.indexOf(initialRoom), viewport, destBuilding, roomFocusPoint(viewport, admittedX)),
+          false,
+          true
+        );
+      }
+    }
+    onConsumeIntent?.();
+  }, [initialRoom, initialSheet, onConsumeIntent, roomFocusPoint, store, viewport, window.height, window.width]);
   const lastHop = useRef(0);
   const hopRoom = useCallback((destination: RoomId) => {
     if (live.current.designing || overview || live.current.activeSheet) return;
@@ -1286,29 +1300,69 @@ export function HomeScreen({
       insertAt(current.placing, point.x, point.y);
       return;
     }
-    // Tap-to-walk / tap-to-swim: tapping open floor, flat floor rugs/mats, or open ocean water smoothly moves the room's hero there.
+    // Tap-to-walk / tap-to-swim / tap-to-sit: tapping open floor, flat floor rugs/mats, anchored seats/blankets,
+    // or open ocean water smoothly moves the room's hero there.
+    const tappedCap = entity?.item ? capabilityOf(entity.item.item) : undefined;
     const walkableFloorRug =
       !!entity?.item &&
       entity.body?.layer === "ground" &&
-      !capabilityOf(entity.item.item).moveInPlay &&
-      !capabilityOf(entity.item.item).toggle &&
+      !tappedCap?.moveInPlay &&
+      !tappedCap?.toggle &&
       !storageCapacity(entity.item.item) &&
-      !capabilityOf(entity.item.item).sockets?.length;
-    if ((!id || walkableFloorRug) && !current.selected && !current.designing && !current.activeSheet && !friends && !more && !atmosphereOpen && !placesOpen && !marketOpen) {
+      !tappedCap?.sockets?.length;
+    const tappableSeat =
+      !!entity?.item &&
+      !tappedCap?.moveInPlay &&
+      !tappedCap?.toggle &&
+      !storageCapacity(entity.item.item) &&
+      !!tappedCap?.sockets?.length;
+    if ((!id || walkableFloorRug || tappableSeat) && !current.selected && !current.designing && !current.activeSheet && !friends && !more && !atmosphereOpen && !placesOpen && !marketOpen) {
       const cam = runtime.current!.camera.get();
       const tappedIndex = roomAtScreen(point.x, point.y, cam, building);
       if (tappedIndex >= 0 && roomIds[tappedIndex] === current.room) {
         const origin = roomOrigin(tappedIndex, building);
         const local = screenToRoom(point, cam, housePoint(origin.x, origin.y));
+        const hero = current.scene.entities["character/0"];
+        const mover =
+          hero && hero.room === current.room && hero.attachment.kind !== "staging"
+            ? hero
+            : Object.values(current.scene.rooms[current.room].entities)
+                .filter((e) => !!e.character && e.attachment.kind !== "staging")
+                .sort((a, b) => a.character!.slot - b.character!.slot)[0];
+        if (tappableSeat && entity && mover) {
+          const moverSlot = mover.character!.slot;
+          const supported = species[moverSlot].supportedSockets;
+          const seatSocket = current.scene.rooms[current.room].sockets
+            .filter(
+              (t) =>
+                t.owner === entity.id &&
+                !t.occupied &&
+                !t.conflicts?.some((cid) => cid !== mover.id) &&
+                !!t.pet === (moverSlot === 2) &&
+                supported.includes(t.base as "stand" | "sit" | "lie" | "bathe")
+            )
+            .sort(
+              (a, b) =>
+                Math.hypot(a.contact.x - local.x, a.contact.y - local.y) -
+                Math.hypot(b.contact.x - local.x, b.contact.y - local.y)
+            )[0];
+          if (seatSocket) {
+            const seatProposal = resolve(
+              { ...current.scene.rooms[current.room], entities: current.scene.entities },
+              mover,
+              seatSocket.contact,
+              { scale: cam.a, target: seatSocket.id, release: true }
+            );
+            if (seatProposal.kind === "socket") {
+              runtime.current!.animateProposal(seatProposal);
+              return;
+            }
+          } else if (mover.parent === entity.id) {
+            return;
+          }
+        }
         const minWalkY = isBeachWaterRoom(current.room) ? 248 : 320;
         if (local.y >= minWalkY && local.y <= 556) {
-          const hero = current.scene.entities["character/0"];
-          const mover =
-            hero && hero.room === current.room && hero.attachment.kind !== "staging"
-              ? hero
-              : Object.values(current.scene.rooms[current.room].entities)
-                  .filter((e) => !!e.character && e.attachment.kind !== "staging")
-                  .sort((a, b) => a.character!.slot - b.character!.slot)[0];
           if (mover && Math.hypot(mover.contact.x - local.x, mover.contact.y - local.y) >= 8) {
             const proposal = resolve(
               { ...current.scene.rooms[current.room], entities: current.scene.entities },
@@ -1415,12 +1469,13 @@ export function HomeScreen({
     overview,
     portalsEnabled: !activeSheet && !friends && !more && !atmosphereOpen && !placesOpen && !marketOpen,
     onCameraChange: (all, index) => {
-      setOverview(all);
+      const nextOverview = building.place === undefined && all;
+      setOverview(nextOverview);
       if (index >= 0) setRoom(roomIds[index]);
       // P1-3: Swiping or panning to another room / overview cancels an active Closet try-on draft.
       if (live.current.activeSheet === "closet") {
         const heroRoom = live.current.scene.entities["character/0"]?.room ?? live.current.room;
-        if (all || (index >= 0 && roomIds[index] !== heroRoom)) {
+        if (nextOverview || (index >= 0 && roomIds[index] !== heroRoom)) {
           clearClosetDraft();
         }
       }
@@ -1556,9 +1611,10 @@ export function HomeScreen({
       before,
       housePoint(oldOrigin.x, oldOrigin.y)
     );
-    const scale = (before.a * roomScale(viewport)) / roomScale(old.viewport);
+    const scale = Math.max(minCameraScale(viewport, building), (before.a * roomScale(viewport)) / roomScale(old.viewport));
+    const effectiveOverview = overview && building.place === undefined;
     interaction.animateCamera(
-      overview
+      effectiveOverview
         ? fitCamera(viewport, building)
         : boundCamera(
             {
@@ -1820,6 +1876,10 @@ export function HomeScreen({
           setFriends(!friends);
         }}
         onOverview={() => {
+          if (building.place !== undefined) {
+            setOverview(false);
+            return;
+          }
           interaction.cancelAll();
           if (activeSheet === "closet") clearClosetDraft();
           setSelected(undefined);
@@ -1844,7 +1904,7 @@ export function HomeScreen({
         badgesOpen={activeSheet === "badges"}
         hasNewCloset={hasNewCloset}
         closetButtonRef={closetButtonRef}
-        onRoom={goRoom}
+        onRoom={(id) => goRoom(id, { bringHero: !live.current.designing && !live.current.activeSheet })}
         roomHover={interaction.roomHover}
         onRoomRect={onRoomRect}
         friendsOpen={friends}
@@ -2016,9 +2076,9 @@ export function HomeScreen({
         {scene.entities[selected].floaty && <Pressable testID="take-off-floaty" accessibilityRole="button" accessibilityLabel="Take off floaty" onPress={takeOffFloaty} style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 12, borderRadius: 16, backgroundColor: "#D4F5F2", borderWidth: 2, borderColor: "#438F91" }}><Text style={{ color: "#315C56", fontSize: 14, fontWeight: "700" }}>Take off floaty</Text></Pressable>}
         {roomHops(scene.entities[selected].room).map(hop => <Pressable key={hop.kind} testID={`quick-room-hop-${hop.room}`} accessibilityRole="button" accessibilityLabel={`Move selected friend to ${roomNames[hop.room]}`} onPress={() => hopRoom(hop.room)} style={{ minHeight: 48, minWidth: 48, flexShrink: 1, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: "#FFF1CE", borderWidth: 2, borderColor: "#B58B55" }}><Text style={{ color: "#315C56", fontSize: 14, fontWeight: "700", textAlign: "center" }}>{hop.kind === "ladder" ? "Climb" : "Hop"} · {roomNames[hop.room]}</Text></Pressable>)}
       </View>}
-      {marketOpen && <React.Suspense fallback={null}><MarketSheet state={store.state} dispatch={action => store.dispatch(action)} message={store.message} reduced={reduced} canUndo={store.canUndo} onUndo={() => store.dispatch({ type: "undo" })} onClose={() => setMarketOpen(false)} onHome={() => { setMarketOpen(false); goRoom("kitchen"); }}/></React.Suspense>}
+      {marketOpen && <React.Suspense fallback={null}><MarketSheet state={store.state} dispatch={action => store.dispatch(action)} message={store.message} reduced={reduced} canUndo={store.canUndo} onUndo={() => store.dispatch({ type: "undo" })} onClose={() => setMarketOpen(false)} onHome={() => { setMarketOpen(false); goRoom("kitchen", { bringHero: !live.current.designing && !live.current.activeSheet }); }}/></React.Suspense>}
       {!marketOpen && !placesOpen && !overview && !activeSheet && !friends && !more && !selected && !designing && room === "kitchen" && marketContents(store.state).length > 0 && <Pressable testID="unpack-market-basket" accessibilityRole="button" accessibilityLabel="Stock fridge from Carry Basket" onPress={() => store.dispatch({ type: "market-unpack" })} style={{ position: "absolute", top: headerHeight + 8, alignSelf: "center", zIndex: 46, padding: 12, minHeight: 48, borderRadius: 18, backgroundColor: "#FFF1CE", borderWidth: 2, borderColor: "#B58B55" }}><Text style={{ color: "#315C56", fontWeight: "700" }}>Carry Basket · {marketContents(store.state).length}/4 · Stock fridge</Text></Pressable>}
-      {placesOpen && <React.Suspense fallback={null}><PlacesSheet room={room} discoveredPlaces={store.state.discoveredPlaces} onRoom={goRoom} onClose={() => setPlacesOpen(false)} onMarket={() => { interaction.cancelAll(); setPlacesOpen(false); setMarketOpen(true); }} onGame={route => { interaction.cancelAll(); setPlacesOpen(false); router.push(route); }}/></React.Suspense>}
+      {placesOpen && <React.Suspense fallback={null}><PlacesSheet room={room} discoveredPlaces={store.state.discoveredPlaces} onRoom={(id) => goRoom(id, { bringHero: !live.current.designing && !live.current.activeSheet })} onClose={() => setPlacesOpen(false)} onMarket={() => { interaction.cancelAll(); setPlacesOpen(false); setMarketOpen(true); }} onGame={route => { interaction.cancelAll(); setPlacesOpen(false); router.push(route); }}/></React.Suspense>}
       {discoveryToast && (
         <Pressable
           testID="cocos-discovery-toast"
@@ -2086,7 +2146,7 @@ export function HomeScreen({
           setFriends(true);
         }}
         overview={overview}
-        onOverview={() => {
+        onOverview={building.place === undefined ? () => {
           const next = !overview;
           interaction.animateCamera(
             next ? fitCamera(viewport, building) : focusCamera(roomIds.indexOf(room), viewport, building),
@@ -2099,7 +2159,7 @@ export function HomeScreen({
             setFriends(false);
             setOverview(next);
           });
-        }}
+        } : undefined}
         onFind={find}
         onZoom={(ratio) => {
           interaction.zoomBy(ratio);
