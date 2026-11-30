@@ -79,7 +79,7 @@ export function rowSafe(s: RunState, row: TrailRow, contactOnly = false): boolea
   };
   return avoids(obstacleLane(row,s.time), row.kind) && avoids(row.second,row.secondKind) && (!row.third || avoids(row.shellLane,row.kind));
 }
-export function shellHeight(row: TrailRow, c: number) { "worklet"; return row.sky ? 2.7 : surfaceProfile(row, row.surface === "ramp" ? -c * .07 : row.surface === "gap" ? RAMP_DEPTH : 0) + (row.action === "jump" ? (row.surface === "gap" ? [.3,.65,.35] : [.65,.9,.55])[c] : 0); }
+export function shellHeight(row: TrailRow, c: number) { "worklet"; return row.sky ? 2.7 : surfaceProfile(row, row.surface === "ramp" ? -c * .07 : row.surface === "gap" ? RAMP_DEPTH : 0) + (row.action === "jump" ? (row.surface === "gap" ? c === 0 ? .3 : c === 1 ? .65 : .35 : c === 0 ? .65 : c === 1 ? .9 : .55) : 0); }
 export function collectPower(s: RunState, kind: PowerKind): RunState {
   "worklet";
   if (kind === "none") return s;
