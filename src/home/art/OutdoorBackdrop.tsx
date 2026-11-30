@@ -480,9 +480,10 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
         {place === "tumon-beach" && (
           <>
             <Defs>
-              <LinearGradient id={id("top")} x1="0" y1="0" x2="0" y2="1">
+              <LinearGradient id={id("top")} x1="0" y1="-4" x2="0" y2="14" gradientUnits="userSpaceOnUse">
                 <Stop offset="0" stopColor="#76D9F7" stopOpacity={1} />
-                <Stop offset="0.3" stopColor="#76D9F7" stopOpacity={0.78} />
+                <Stop offset="0.24" stopColor="#76D9F7" stopOpacity={1} />
+                <Stop offset="0.56" stopColor="#76D9F7" stopOpacity={0.55} />
                 <Stop offset="1" stopColor="#76D9F7" stopOpacity={0} />
               </LinearGradient>
               {/* Exact same horizontal sand palette as OutdoorBackdrop in room userSpaceOnUse */}
@@ -509,10 +510,16 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
                 <Stop offset="0.93" stopColor="#F1D099" stopOpacity={1} />
                 <Stop offset="1" stopColor="#F1D099" stopOpacity={1} />
               </LinearGradient>
-              <LinearGradient id={id("cloud-mask-grad")} x1="0" y1="-34" x2="0" y2="18" gradientUnits="userSpaceOnUse">
+              <LinearGradient id={id("cloud-mask-grad")} x1="0" y1="-34" x2="0" y2="10" gradientUnits="userSpaceOnUse">
                 <Stop offset="0" stopColor="#FFFFFF" />
-                <Stop offset="0.64" stopColor="#FFFFFF" />
-                <Stop offset="0.82" stopColor="#999999" />
+                <Stop offset="0.76" stopColor="#FFFFFF" />
+                <Stop offset="0.9" stopColor="#888888" />
+                <Stop offset="1" stopColor="#000000" />
+              </LinearGradient>
+              <LinearGradient id={id("palm-mask-grad")} x1="0" y1="4" x2="0" y2="26" gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor="#FFFFFF" />
+                <Stop offset="0.45" stopColor="#A6A6A6" />
+                <Stop offset="0.82" stopColor="#333333" />
                 <Stop offset="1" stopColor="#000000" />
               </LinearGradient>
               {SvgMask && (
@@ -520,25 +527,29 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
                   <SvgMask id={id("sand-mask")} x={-4} y={516} width={808} height={46} maskUnits="userSpaceOnUse">
                     <Rect x={-4} y={516} width={808} height={46} fill={`url(#${id("sand-mask-grad")})`} />
                   </SvgMask>
-                  <SvgMask id={id("cloud-mask")} x={586} y={-34} width={112} height={52} maskUnits="userSpaceOnUse">
-                    <Rect x={586} y={-34} width={112} height={52} fill={`url(#${id("cloud-mask-grad")})`} />
+                  <SvgMask id={id("cloud-mask")} x={586} y={-34} width={112} height={44} maskUnits="userSpaceOnUse">
+                    <Rect x={586} y={-34} width={112} height={44} fill={`url(#${id("cloud-mask-grad")})`} />
+                  </SvgMask>
+                  <SvgMask id={id("palm-mask")} x={-100} y={-80} width={1000} height={108} maskUnits="userSpaceOnUse">
+                    <Rect x={-100} y={-80} width={1000} height={84} fill="#FFFFFF" />
+                    <Rect x={-100} y={4} width={1000} height={24} fill={`url(#${id("palm-mask-grad")})`} />
                   </SvgMask>
                 </>
               )}
             </Defs>
 
-            {/* Sky feather across open sky spans */}
-            <Rect x={48} y={-4} width={546} height={24} fill={`url(#${id("top")})`} />
-            <Rect x={690} y={-4} width={70} height={24} fill={`url(#${id("top")})`} />
+            {/* Continuous sky feather across top edge behind palm fronds (softens any clipped y=0 raster leaf stubs) */}
+            <Rect x={-4} y={-4} width={600} height={18} fill={`url(#${id("top")})`} />
+            <Rect x={686} y={-4} width={118} height={18} fill={`url(#${id("top")})`} />
 
             {/* Smoothly dissolved top-right cloud bridge (monotonic fade into painted cloud below y=0) */}
             <G mask={SvgMask ? `url(#${id("cloud-mask")})` : undefined}>
               <Path
-                d="M593 18C590 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 693 -4 689 18Z"
+                d="M596 10C593 -10 608 -20 623 -17C635 -32 661 -31 673 -15C686 -15 691 -4 686 10Z"
                 fill="#FCF2D7"
               />
               <Path
-                d="M594 2C593 -10 607 -20 623 -17C635 -32 661 -31 673 -15C686 -15 691 -5 689 2"
+                d="M596 1C595 -10 608 -20 623 -17C635 -32 661 -31 673 -15C685 -15 690 -5 688 1"
                 fill="none"
                 stroke="#C9AA83"
                 strokeWidth={1.6}
@@ -546,18 +557,23 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
               />
             </G>
 
-            {/* Continuous palm frond overlaps extending cleanly down to y=+14 over the top corner cuts */}
-            <G stroke="#3B5427" strokeWidth={1.7} strokeLinejoin="round">
-              <Path d="M18 14C-6 -18 -40 -44 -92 -42C-48 -22 -14 -4 8 14Z" fill="#5D8E46" />
-              <Path d="M32 13C18 -26 -8 -58 -48 -68C-12 -40 8 -14 22 13Z" fill="#72A351" />
-              <Path d="M50 11C42 -18 28 -40 12 -52C26 -28 36 -8 42 11Z" fill="#82B35B" />
-              <Path d="M10 12C-10 -12 -38 -32 -76 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
-              <Path d="M26 11C12 -20 -10 -46 -40 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
-              <Path d="M782 14C806 -18 840 -44 892 -42C848 -22 814 -4 792 14Z" fill="#5D8E46" />
-              <Path d="M768 13C782 -26 808 -58 848 -68C812 -40 792 -14 778 13Z" fill="#72A351" />
-              <Path d="M760 11C768 -18 780 -38 794 -48C780 -26 772 -8 766 11Z" fill="#82B35B" />
-              <Path d="M790 12C810 -12 838 -32 876 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
-              <Path d="M774 11C788 -20 810 -46 840 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+            {/* Tapered palm frond overlaps monotonically dissolved into painted top corner crowns (zero flat bottom cuts) */}
+            <G
+              mask={SvgMask ? `url(#${id("palm-mask")})` : undefined}
+              stroke="#3B5427"
+              strokeWidth={1.7}
+              strokeLinejoin="round"
+            >
+              <Path d="M4 34C-10 -8 -44 -38 -92 -42C-48 -20 -12 4 4 34Z" fill="#5D8E46" />
+              <Path d="M22 36C14 -16 -10 -54 -48 -68C-10 -38 10 -4 22 36Z" fill="#72A351" />
+              <Path d="M36 34C42 -8 34 -36 16 -54C30 -24 42 4 36 34Z" fill="#84B558" />
+              <Path d="M4 30C-12 -6 -40 -28 -76 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M20 32C10 -14 -10 -42 -40 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M796 34C810 -8 844 -38 892 -42C848 -20 812 4 796 34Z" fill="#5D8E46" />
+              <Path d="M778 36C786 -16 810 -54 848 -68C810 -38 790 -4 778 36Z" fill="#72A351" />
+              <Path d="M764 34C758 -8 766 -36 784 -54C770 -24 758 4 764 34Z" fill="#84B558" />
+              <Path d="M796 30C812 -6 840 -28 876 -36" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
+              <Path d="M780 32C790 -14 810 -42 840 -58" fill="none" stroke="#476630" strokeWidth={1.5} opacity={0.8} />
             </G>
 
             {/* True monotonic smooth GPU mask dissolve (y=516..562) -> pixel-identical to OutdoorBackdrop at y=560 */}
@@ -601,9 +617,10 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
         {place === "cocos-island" && (
           <>
             <Defs>
-              <LinearGradient id={id("top")} x1="0" y1="0" x2="0" y2="1">
+              <LinearGradient id={id("top")} x1="0" y1="-4" x2="0" y2="14" gradientUnits="userSpaceOnUse">
                 <Stop offset="0" stopColor="#65CAEC" stopOpacity={1} />
-                <Stop offset="0.3" stopColor="#65CAEC" stopOpacity={0.78} />
+                <Stop offset="0.24" stopColor="#65CAEC" stopOpacity={1} />
+                <Stop offset="0.56" stopColor="#65CAEC" stopOpacity={0.55} />
                 <Stop offset="1" stopColor="#65CAEC" stopOpacity={0} />
               </LinearGradient>
               {/* Soft painterly cloud colors matching cocos-island.webp top-right cloud (no dark outline) */}
@@ -631,6 +648,12 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
                 <Stop offset="0.92" stopColor="#A6E2D6" stopOpacity={1} />
                 <Stop offset="1" stopColor="#A6E2D6" stopOpacity={1} />
               </LinearGradient>
+              <LinearGradient id={id("cocos-palm-mask-grad")} x1="0" y1="5" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor="#FFFFFF" />
+                <Stop offset="0.45" stopColor="#A6A6A6" />
+                <Stop offset="0.82" stopColor="#333333" />
+                <Stop offset="1" stopColor="#000000" />
+              </LinearGradient>
               <CocosShorelineDefs id={id} />
               {SvgMask && (
                 <>
@@ -640,14 +663,17 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
                   <SvgMask id={id("cocos-cloud-mask")} x={578} y={-42} width={182} height={66} maskUnits="userSpaceOnUse">
                     <Rect x={578} y={-42} width={182} height={66} fill={`url(#${id("cocos-cloud-mask-grad")})`} />
                   </SvgMask>
+                  <SvgMask id={id("cocos-palm-mask")} x={-110} y={-90} width={320} height={122} maskUnits="userSpaceOnUse">
+                    <Rect x={-110} y={-90} width={320} height={95} fill="#FFFFFF" />
+                    <Rect x={-110} y={5} width={320} height={27} fill={`url(#${id("cocos-palm-mask-grad")})`} />
+                  </SvgMask>
                 </>
               )}
             </Defs>
 
-            {/* Sky feather across open cyan sky spans (including tiny far-left sky pocket x=-4..30) */}
-            <Rect x={-4} y={-4} width={34} height={20} fill={`url(#${id("top")})`} />
-            <Rect x={136} y={-4} width={452} height={24} fill={`url(#${id("top")})`} />
-            <Rect x={750} y={-4} width={54} height={24} fill={`url(#${id("top")})`} />
+            {/* Continuous cyan sky feather across top edge behind palm fronds (eliminates clipped y=0 raster leaf cuts) */}
+            <Rect x={-4} y={-4} width={592} height={18} fill={`url(#${id("top")})`} />
+            <Rect x={750} y={-4} width={54} height={18} fill={`url(#${id("top")})`} />
 
             {/* Soft painterly top-right cloud bridge dissolved smoothly over y=0..24 (zero horizontal splice) */}
             <G mask={SvgMask ? `url(#${id("cocos-cloud-mask")})` : undefined}>
@@ -657,17 +683,22 @@ export const OutdoorEdgeBlend = React.memo(function OutdoorEdgeBlend({ place }: 
               />
             </G>
 
-            {/* Continuous palm canopy radiating from painted palm center (84, 64) smoothly across y=0..+20 */}
-            <G stroke="#335323" strokeWidth={1.6} strokeLinejoin="round">
-              <Path d="M62 20C22 -14 -28 -44 -96 -38C-38 -22 4 -2 40 20Z" fill="#4B7E3A" />
-              <Path d="M78 18C52 -24 10 -66 -54 -78C2 -50 38 -16 62 18Z" fill="#5D9246" />
-              <Path d="M90 16C84 -28 102 -64 142 -78C118 -44 104 -14 100 16Z" fill="#6BA04E" />
-              <Path d="M108 16C122 -18 150 -44 190 -48C158 -28 134 -6 122 16Z" fill="#77AC57" />
-              <Path d="M84 22C74 -8 48 -36 16 -52C44 -28 62 -2 72 22Z" fill="#689D4B" />
-              <Path d="M52 17C18 -14 -24 -36 -74 -35" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
-              <Path d="M72 16C48 -20 12 -54 -38 -68" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
-              <Path d="M94 14C96 -22 110 -50 134 -66" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
-              <Path d="M114 14C128 -14 150 -34 176 -40" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
+            {/* Tapered palm fronds converging toward painted crown center (84, 64), monotonically dissolved across y=5..30 */}
+            <G
+              mask={SvgMask ? `url(#${id("cocos-palm-mask")})` : undefined}
+              stroke="#335323"
+              strokeWidth={1.6}
+              strokeLinejoin="round"
+            >
+              <Path d="M68 46C30 4 -24 -40 -96 -38C-36 -20 22 6 68 46Z" fill="#4B7E3A" />
+              <Path d="M78 48C50 -14 10 -64 -54 -78C4 -48 48 -6 78 48Z" fill="#5D9246" />
+              <Path d="M80 48C64 0 42 -36 14 -54C44 -24 70 8 80 48Z" fill="#689D4B" />
+              <Path d="M86 48C80 -18 102 -62 142 -78C118 -40 100 2 86 48Z" fill="#6BA04E" />
+              <Path d="M96 46C116 -12 148 -42 190 -48C156 -24 124 8 96 46Z" fill="#82B052" />
+              <Path d="M64 42C28 0 -22 -34 -74 -35" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
+              <Path d="M76 44C50 -14 12 -52 -38 -68" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
+              <Path d="M88 44C94 -16 110 -48 134 -66" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
+              <Path d="M98 42C118 -8 148 -32 176 -40" fill="none" stroke="#3D642B" strokeWidth={1.4} opacity={0.8} />
             </G>
 
             {/* True monotonic smooth GPU mask dissolve into IDENTICAL CocosShorelineLayers (zero stripe or step at y=560) */}
