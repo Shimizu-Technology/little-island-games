@@ -17,6 +17,7 @@ import { useArenaSize } from './stage';
 
 export type LagoonSkiaSceneProps = {
   state: SharedValue<RunState>;
+  renderAlpha: SharedValue<number>;
   fx: SharedValue<LagoonFxState>;
   frameTick: SharedValue<number>;
   world: WorldId;
@@ -27,11 +28,12 @@ export type LagoonSkiaSceneProps = {
 };
 
 /**
- * Single 120fps GPU GameCanvas rendering the entire 2D side-scrolling Guam Lagoon Run world.
- * Driven directly by UI-thread shared values + frameTick with zero per-frame React renders.
+ * Single GPU GameCanvas rendering the entire 2D side-scrolling Guam Lagoon Run world.
+ * Interpolates prev -> curr by fixed-clock remainder for smooth 120 Hz motion with zero per-frame allocations.
  */
 export const LagoonSkiaScene = memo(function LagoonSkiaScene({
   state,
+  renderAlpha,
   fx,
   frameTick,
   world,
@@ -50,9 +52,22 @@ export const LagoonSkiaScene = memo(function LagoonSkiaScene({
   const draw = useCallback(
     (ctx: Draw2D, w: number, h: number) => {
       'worklet';
-      drawLagoon2DFrame(ctx, w, h, state.value, fx.value, palette, runnerOutfit, reduced);
+      const curr = state.value;
+      const fxState = fx.value;
+      drawLagoon2DFrame(
+        ctx,
+        w,
+        h,
+        curr,
+        fxState,
+        palette,
+        runnerOutfit,
+        reduced,
+        fxState.prevState ?? curr,
+        renderAlpha.value,
+      );
     },
-    [state, fx, palette, runnerOutfit, reduced],
+    [state, renderAlpha, fx, palette, runnerOutfit, reduced],
   );
 
   return (

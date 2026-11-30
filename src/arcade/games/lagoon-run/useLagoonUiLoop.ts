@@ -9,16 +9,21 @@ import type { ArcadeResult } from "../../types";
  * Own the round with a React key. Gesture worklets write input; poses stay on UI.
  * React receives compact changed HUD/event fields and results; unchanged HUD ticks send nothing.
  */
-export function useLagoonUiLoop<S, I, H>({ initial, input, step, result, onFrame, onResult, active, pose, select, drain, measure }: {
+const TERMINAL_FX_MAX_SECONDS = 1.0;
+
+export function useLagoonUiLoop<S, I, H>({ initial, input, step, result, onFrame, onTerminalFrame, onResult, active, pose, select, drain, measure }: {
   measure?: { enabled?: boolean; tick: SharedValue<number>; tags: SharedValue<string[]>; events: (a:S,b:S)=>string[]; onEvent?: (a:S,b:S)=>void };
   initial: S; input: SharedValue<I>; step: (s: S, input: I, dt: number) => S;
-  result?: (s: S) => ArcadeResult | null; onFrame?: (s: S) => void;
+  result?: (s: S) => ArcadeResult | null; onFrame?: (s: S, alpha: number, dt: number) => void;
+  /** Optional bounded post-terminal FX tick (runs after result is reported while simulation & commands stay stopped). */
+  onTerminalFrame?: (s: S, dt: number) => boolean;
   pose?: PoseBuilder<S>; select: (s: S) => H;
   /** UI-owned mailbox: remove only commands acknowledged by the fixed step. */
   drain?: (input: I, state: S) => I;
   onResult?: (result: ArcadeResult) => void; active: boolean;
 }) {
   const state = useSharedValue(initial), enabled = useSharedValue(false), reported = useSharedValue(false);
+  const terminalElapsed = useSharedValue(0);
   const clock = useSharedValue({ remainder: 0, ticks: 0, dropped: 0 }), lastHud = useSharedValue(0);
   const [snapshot, setSnapshot] = useState(() => select(initial));
   const [outcome, setOutcome] = useState<ArcadeResult | null>(null);
@@ -36,9 +41,18 @@ export function useLagoonUiLoop<S, I, H>({ initial, input, step, result, onFrame
   }, []);
   const callback = useCallback<Parameters<typeof useFrameCallback>[0]>(info => {
     "worklet";
-    if (!enabled.value || reported.value) return;
+    if (!enabled.value) return;
+    const rawDt = (info.timeSincePreviousFrame ?? 0) / 1000;
+    const frameDt = rawDt > 0 ? Math.min(0.05, rawDt) : FIXED_DT;
+    if (reported.value) {
+      if (onTerminalFrame && terminalElapsed.value < TERMINAL_FX_MAX_SECONDS) {
+        terminalElapsed.set(terminalElapsed.value + frameDt);
+        if (!onTerminalFrame(state.value, frameDt)) terminalElapsed.set(TERMINAL_FX_MAX_SECONDS);
+      }
+      return;
+    }
     const started = performance.now(), old = state.value;
-    const before = arcadeEvent(state.value), advanced = advanceClock(clock.value, (info.timeSincePreviousFrame ?? 0) / 1000);
+    const before = arcadeEvent(state.value), advanced = advanceClock(clock.value, rawDt);
     clock.set(advanced.clock);
     if (pose && !currentPose.value.length) {
       const p = pose.build(state.value); previousPose.set(p); currentPose.set(p);
@@ -52,8 +66,9 @@ export function useLagoonUiLoop<S, I, H>({ initial, input, step, result, onFrame
       if (end) break;
     }
     if (advanced.steps) state.set(next);
-    if (pose) pose.target.set(interpolatePoses(previousPose.value, currentPose.value, end ? 1 : advanced.clock.remainder / FIXED_DT, pose.snapDistance));
-    onFrame?.(next);
+    const alpha = end ? 1 : advanced.clock.remainder / FIXED_DT;
+    if (pose) pose.target.set(interpolatePoses(previousPose.value, currentPose.value, alpha, pose.snapDistance));
+    onFrame?.(next, alpha, frameDt);
     if (end || before !== arcadeEvent(next) || info.timestamp - lastHud.value >= 100) {
       lastHud.set(info.timestamp);
       const payload = select(next);
@@ -66,8 +81,11 @@ export function useLagoonUiLoop<S, I, H>({ initial, input, step, result, onFrame
       }
       measure.onEvent?.(old,next);
     }
-    if (end) reported.set(true);
-  }, [enabled, reported, state, clock, step, input, result, onFrame, lastHud, publish, pose, select, drain, sent, previousPose, currentPose, measure]);
+    if (end) {
+      reported.set(true);
+      terminalElapsed.set(0);
+    }
+  }, [enabled, reported, terminalElapsed, state, clock, step, input, result, onFrame, onTerminalFrame, lastHud, publish, pose, select, drain, sent, previousPose, currentPose, measure]);
   const frame = useFrameCallback(callback, false);
   useEffect(() => {
     enabled.set(active);

@@ -15,7 +15,7 @@ import { HarborPlanks, HarborEnvironment, RunCamera, SpeedLines } from '../lagoo
 import { DeckBase, DeckHaze, DeckLight } from '../lagoon-run/Backdrop';
 import { RunArena, type LagoonInsets } from '../lagoon-run/Arena';
 import { LagoonSkiaScene } from '../lagoon-run/LagoonSkiaScene';
-import { computeTrackMetrics, consumeLagoonHitstop, createLagoonFxState, stepLagoonFx, type LagoonFxState } from '../lagoon-run/skiaTrackDraw';
+import { consumeLagoonHitstop, createLagoonFxState, emitLagoonFxEvents, setLagoonPrevState, stepLagoonTerminalFx, stepLagoonVisualFx, syncTrackMetrics, type LagoonFxState } from '../lagoon-run/skiaTrackDraw';
 import { FlightPalm, FlightForest, FlightShore, FlightWideSky, Fruit } from "../fruit-bat-flight/Art";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -255,8 +255,8 @@ function useRunSnapshot<T>(state:SharedValue<RunState>, select:(s:RunState)=>T) 
   useAnimatedReaction(()=>select(state.value),(next,previous)=>{if(!samePublication(next,previous))runOnJS(setSnapshot)(next);},[state,select]);
   return snapshot;
 }
-const RunScene=memo(function RunScene({state,fx,frameTick,world,atmosphere,outfit,reduced,active}:{state:SharedValue<RunState>;fx:SharedValue<LagoonFxState>;frameTick:SharedValue<number>;world:WorldId;atmosphere?:Atmosphere;outfit:OutfitId;reduced:boolean;active:boolean}) {
-  return <LagoonSkiaScene state={state} fx={fx} frameTick={frameTick} world={world} atmosphere={atmosphere} outfit={outfit} reduced={reduced} active={active}/>;
+const RunScene=memo(function RunScene({state,renderAlpha,fx,frameTick,world,atmosphere,outfit,reduced,active}:{state:SharedValue<RunState>;renderAlpha:SharedValue<number>;fx:SharedValue<LagoonFxState>;frameTick:SharedValue<number>;world:WorldId;atmosphere?:Atmosphere;outfit:OutfitId;reduced:boolean;active:boolean}) {
+  return <LagoonSkiaScene state={state} renderAlpha={renderAlpha} fx={fx} frameTick={frameTick} world={world} atmosphere={atmosphere} outfit={outfit} reduced={reduced} active={active}/>;
 });
 function displayRun(s:RunState) {"worklet";const h=runHud(s);return {level:h.level,passed:h.passed,score:h.score,lives:h.lives,powers:h.powers,next:h.next,shellNotes:runLearning(s)?0:s.shells};}
 /**
@@ -316,38 +316,60 @@ function RunRound(props:BoardProps & {replay:boolean;witness:number;quietHud:boo
   useEffect(()=>{const timer=setTimeout(()=>setReady(true),120);return()=>clearTimeout(timer);},[]);
   const active=props.active && ready;
   const level = replay ? replayLevel : props.level, seed = replay ? 771 : props.seed;
+  const [initial] = useState(() => ({...createRun(level, seed, replay?false:helper),learned:replay?0:learnedRunMoves}));
   const tick = useSharedValue(0), tags = useSharedValue<string[]>([]);
-  const frameTick = useSharedValue(0);
+  const frameTick = useSharedValue(0), renderAlpha = useSharedValue(1);
   const arenaSize = useSharedValue({ w: 390, h: 660 });
   const fx = useSharedValue<LagoonFxState>(createLagoonFxState(seed));
   const { observe, visual } = useRunFeedback(reduced, active, onTone);
   const measure = useMemo(() => ({ enabled: debug, tick, tags, events: runEventTags }), [debug, tick, tags]);
   const step = useCallback((before: RunState, i: Commands<RunInput>, dt: number) => {
     "worklet";
-    if (replay && witness && Math.round(before.time * 60) >= witness) return before;
-    const metrics = computeTrackMetrics(arenaSize.value.w, arenaSize.value.h);
+    if (replay && witness && Math.round(before.time * 60) >= witness) {
+      setLagoonPrevState(fx.value, before);
+      return before;
+    }
+    const metrics = syncTrackMetrics(fx.value.metrics, arenaSize.value.w, arenaSize.value.h);
     const simDt = consumeLagoonHitstop(fx.value, dt);
     if (simDt <= 0) {
-      stepLagoonFx(fx.value, before, before, dt, metrics, reduced);
+      setLagoonPrevState(fx.value, before);
       return before;
     }
     const start = replay && runResult(before) ? createRun(replayLevel, 771, false) : before;
     const after = replay
       ? runFrame(start, { ...i, helper: false, queue: [{ id: start.command + 1, action: fixtureInput(start) }] }, simDt)
       : runFrame(start, i, simDt);
-    stepLagoonFx(fx.value, start, after, dt, metrics, reduced);
+    emitLagoonFxEvents(fx.value, start, after, metrics, reduced);
+    setLagoonPrevState(fx.value, fx.value.hitstop.remaining > 0 || start !== before ? after : start);
     observe(start, after);
     if (!replay && start.learned !== after.learned) runOnJS(rememberRunMoves)(after.learned);
     return after;
   }, [replay, witness, replayLevel, observe, fx, arenaSize, reduced]);
-  const onFrame = useCallback(() => {
+  const onFrame = useCallback((next: RunState, alpha: number, frameDt: number) => {
     "worklet";
+    const metrics = syncTrackMetrics(fx.value.metrics, arenaSize.value.w, arenaSize.value.h);
+    stepLagoonVisualFx(fx.value, next, frameDt, metrics, reduced);
+    renderAlpha.set(alpha);
     frameTick.set(frameTick.value + 1);
-  }, [frameTick]);
+  }, [fx, arenaSize, reduced, renderAlpha, frameTick]);
+  const onTerminalFrame = useCallback((terminalState: RunState, frameDt: number) => {
+    "worklet";
+    setLagoonPrevState(fx.value, terminalState);
+    renderAlpha.set(1);
+    const keepGoing = stepLagoonTerminalFx(fx.value, terminalState, frameDt, reduced);
+    frameTick.set(frameTick.value + 1);
+    return keepGoing;
+  }, [fx, renderAlpha, frameTick, reduced]);
   const resultFn = useCallback((s:RunState)=>{ "worklet"; return replay ? null : runResult(s); },[replay]);
-  const [initial] = useState(() => ({...createRun(level, seed, replay?false:helper),learned:replay?0:learnedRunMoves}));
   const { input, send } = useMailbox<RunInput>(helper, active);
-  const { snapshot: s, outcome: result, state } = useLagoonUiLoop({ initial, input, step, onFrame, result: resultFn, select: selectRun, drain: drainCommands, active, measure });
+  const { snapshot: s, outcome: result, state } = useLagoonUiLoop({ initial, input, step, onFrame, onTerminalFrame, result: resultFn, select: selectRun, drain: drainCommands, active, measure });
+  useEffect(() => {
+    runOnUI(() => {
+      "worklet";
+      setLagoonPrevState(fx.value, state.value);
+      renderAlpha.set(1);
+    })();
+  }, [active, fx, state, renderAlpha]);
   const meterLabel=useRunMeter(lagoonMeasurement(Constants.expoConfig,debug), active, state,tick,tags,replay,seed);
   useOutcome(s, result, props);
   const onArenaSize = useCallback((w: number, h: number) => {
@@ -367,6 +389,6 @@ function RunRound(props:BoardProps & {replay:boolean;witness:number;quietHud:boo
   const world = level === "endless" ? "w3" : level.world;
   const pad = <><Control overlay disabled={!active} label="Move left" glyph="←" mailbox={input} action={{ type: "left" }} feedback={() => actionTone({ type: "left" })} onPress={() => action({ type: "left" })}/><Control overlay disabled={!active} label="Jump" glyph="↑" mailbox={input} action={{ type: "jump" }} feedback={() => actionTone({ type: "jump" })} onPress={() => action({ type: "jump" })}/><Control overlay disabled={!active} label="Roll or drop" glyph="↓" mailbox={input} action={{ type: "duck" }} feedback={() => actionTone({ type: "duck" })} onPress={() => action({ type: "duck" })}/><Control overlay disabled={!active} label="Move right" glyph="→" mailbox={input} action={{ type: "right" }} feedback={() => actionTone({ type: "right" })} onPress={() => action({ type: "right" })}/></>;
   const controls = <RunControls insets={props.overlayInsets} arrows={arrows} onToggle={toggleArrows} pad={pad} finish={level === "endless" ? <Button compact quiet maxFontSizeMultiplier={HUD_TEXT_MAX} onPress={() => send({ type: "finish" })}>Finish free run</Button> : undefined}/>;
-  return <RunArena canvas onArenaSize={onArenaSize} active={active} world={world} controls={controls} overlay={<RunHitFlash impact={visual.impact} reduced={reduced}/>} hud={quietHud?null:<RunTopChrome state={state} learn={learn} top={props.overlayTop ?? 0} insets={props.overlayInsets}/>}><RunScene state={state} fx={fx} frameTick={frameTick} world={world} atmosphere={props.atmosphere} outfit={props.outfit} reduced={reduced} active={active}/><GestureDetector gesture={swipe} touchAction="none"><Animated.View collapsable={false} testID="run-touch" accessible accessibilityRole="button" accessibilityLabel="Lagoon track. Swipe to steer, up to jump, down to duck" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, ...(Platform.OS === "web" ? { touchAction: "none" as const } : {}) }}/></GestureDetector>{debug && <Text testID="lagoon-meter" pointerEvents="none" style={{position:"absolute",top:150,left:5,color:"white",backgroundColor:"#14273E",fontSize:11}}>{witness?`${replayLevel.id.toUpperCase()} / 771 / frozen tick ${witness} | `:""}{meterLabel}</Text>}</RunArena>;
+  return <RunArena canvas onArenaSize={onArenaSize} active={active} world={world} controls={controls} overlay={<RunHitFlash impact={visual.impact} reduced={reduced}/>} hud={quietHud?null:<RunTopChrome state={state} learn={learn} top={props.overlayTop ?? 0} insets={props.overlayInsets}/>}><RunScene state={state} renderAlpha={renderAlpha} fx={fx} frameTick={frameTick} world={world} atmosphere={props.atmosphere} outfit={props.outfit} reduced={reduced} active={active}/><GestureDetector gesture={swipe} touchAction="none"><Animated.View collapsable={false} testID="run-touch" accessible accessibilityRole="button" accessibilityLabel="Lagoon track. Swipe to steer, up to jump, down to duck" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, ...(Platform.OS === "web" ? { touchAction: "none" as const } : {}) }}/></GestureDetector>{debug && <Text testID="lagoon-meter" pointerEvents="none" style={{position:"absolute",top:150,left:5,color:"white",backgroundColor:"#14273E",fontSize:11}}>{witness?`${replayLevel.id.toUpperCase()} / 771 / frozen tick ${witness} | `:""}{meterLabel}</Text>}</RunArena>;
 }
 export function ScrollBoard({ game, ...props }: BoardProps & { game: ScrollGame }) { return game === "fruit-bat-flight" ? <FlightBoard {...props}/> : <RunBoard {...props}/>; }

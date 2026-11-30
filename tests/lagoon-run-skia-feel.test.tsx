@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCanvasDraw2D } from '../src/gamekit/canvas2d';
+import type { Draw2D, Point2D } from '../src/gamekit/draw2d';
 import {
   createRun,
+  JUMP_SECONDS,
+  rowSafe,
   runStep,
   runTransition,
   SLIDE_SECONDS,
@@ -24,7 +27,10 @@ import {
   resolveLagoonPalette,
   resolveRunnerOutfit,
   stepLagoonFx,
+  tallObstacleTopY,
   trackZToX,
+  verticalLiftPx,
+  type LagoonFxState,
 } from '../src/arcade/games/lagoon-run/skiaTrackDraw';
 import { runAudioCues, runSounds } from '../src/arcade/games/lagoon-run/feedback';
 import { teachingCueIndex } from '../src/arcade/games/lagoon-run/Art';
@@ -40,8 +46,12 @@ type Frame = (info: {
 
 const probe = vi.hoisted(() => ({
   frame: null as Frame | null,
+  frameActive: vi.fn(),
   reduced: false,
   canvases: 0,
+  state: null as { value: RunState; set(next: RunState): void } | null,
+  fx: null as { value: LagoonFxState } | null,
+  lastCanvasProps: null as Record<string, unknown> | null,
 }));
 
 vi.mock('react-native', () => ({
@@ -73,15 +83,23 @@ vi.mock('react-native-reanimated', () => ({
       f(...args),
   useFrameCallback: (f: Frame) => {
     probe.frame = f;
-    return useRef({ setActive() {} }).current;
+    return useRef({ setActive: probe.frameActive }).current;
   },
-  useSharedValue: (value: unknown) =>
-    useRef({
+  useSharedValue: (value: unknown) => {
+    const shared = useRef({
       value,
       set(next: unknown) {
         this.value = next;
       },
-    }).current,
+    }).current;
+    if (value && typeof value === 'object' && 'rows' in value) {
+      probe.state = shared as { value: RunState; set(next: RunState): void };
+    }
+    if (value && typeof value === 'object' && 'particles' in value) {
+      probe.fx = shared as { value: LagoonFxState };
+    }
+    return shared;
+  },
   useAnimatedStyle: (style: () => unknown) => style(),
   useAnimatedReaction: () => {},
   cancelAnimation: vi.fn(),
@@ -147,6 +165,7 @@ vi.mock('../src/arcade/games/scrolling/FeelArt', () => ({
 vi.mock('../src/gamekit/GameCanvas', () => ({
   GameCanvas: (props: Record<string, unknown>) => {
     probe.canvases++;
+    probe.lastCanvasProps = props;
     return React.createElement('GameCanvas', props);
   },
 }));
@@ -159,8 +178,12 @@ afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
   probe.frame = null;
+  probe.frameActive.mockClear();
   probe.reduced = false;
   probe.canvases = 0;
+  probe.state = null;
+  probe.fx = null;
+  probe.lastCanvasProps = null;
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -430,6 +453,9 @@ describe('RunBoard mounts ONE GPU GameCanvas with zero per-frame React re-render
           />
         </Profiler>,
       );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
       await vi.advanceTimersByTimeAsync(150);
     });
 
@@ -440,7 +466,7 @@ describe('RunBoard mounts ONE GPU GameCanvas with zero per-frame React re-render
     expect(tree!.root.findByProps({ testID: 'run-top' })).toBeDefined();
     expect(tree!.root.findByProps({ testID: 'run-chrome-bottom' })).toBeDefined();
 
-    // Advance 20 steady UI frames with zero React commits
+    // Advance 20 live steady UI frames with zero React commits
     const baselineCommits = commits.mock.calls.length;
     for (let i = 1; i <= 20; i++) {
       await act(async () => {
@@ -451,6 +477,381 @@ describe('RunBoard mounts ONE GPU GameCanvas with zero per-frame React re-render
         });
       });
     }
+    expect(probe.state!.value.travel).toBeGreaterThan(0.1);
     expect(commits).toHaveBeenCalledTimes(baselineCommits);
+  });
+});
+
+describe('R1 review regressions: clearance agreement, zero-alloc draw, terminal FX & 120 Hz interpolation', () => {
+  it('R1-1: keeps tall obstacles visually above normal jump apex (1.0u) and below boosted clearance (> 1.65u) across all lanes & viewports', () => {
+    const viewports: [number, number][] = [
+      [390, 844],
+      [1024, 768],
+      [852, 393],
+    ];
+    const tallKinds: HazardKind[] = ['rock', 'wall', 'canoe', 'moving-canoe'];
+    const pal = resolveLagoonPalette('w1');
+    const outfit = resolveRunnerOutfit('island');
+
+    for (const [w, h] of viewports) {
+      const m = computeTrackMetrics(w, h);
+      for (const lane of [0, 1, 2]) {
+        for (const kind of tallKinds) {
+          const base = createRun(runLevels[0], 771, false);
+          const row = {
+            ...base.rows[0],
+            z: 1,
+            lane,
+            second: -1,
+            third: false,
+            shellLane: (lane + 1) % 3,
+            kind,
+            secondKind: kind,
+            surface: 'sand' as const,
+            power: 'none' as const,
+            shellTaken: 7,
+          };
+          const apexState: RunState = {
+            ...base,
+            lane,
+            poseLane: lane,
+            laneFrom: lane,
+            jump: JUMP_SECONDS / 2,
+            jumpDuration: JUMP_SECONDS,
+            elevation: 0,
+            kite: 0,
+            rows: [row, ...base.rows.slice(1).map(r => ({ ...r, z: -4 }))],
+          };
+          const boostedState: RunState = {
+            ...apexState,
+            jump: 0,
+            elevation: 1.66,
+          };
+
+          // Engine contract check
+          expect(rowSafe(apexState, row, true), `${w}x${h} lane=${lane} ${kind} normal jump`).toBe(false);
+          expect(rowSafe(boostedState, row, true), `${w}x${h} lane=${lane} ${kind} boosted`).toBe(true);
+
+          // Probe actual Draw2D obstacle top Y emitted near runnerX at z=1
+          let obstacleMinY = Infinity;
+          let inObstacleRegion = false;
+          const fx = createLagoonFxState(7, w, h);
+          const runnerX = m.runnerX;
+          const recordY = (x: number, y: number) => {
+            if (x >= runnerX - 35 && x <= runnerX + 120 && y < m.trackBottom && y > m.horizonY - 60) {
+              if (inObstacleRegion) obstacleMinY = Math.min(obstacleMinY, y);
+            }
+          };
+          const probeCtx: Draw2D = {
+            save() {},
+            restore() {},
+            translate() {},
+            rotate() {},
+            scale() {},
+            alpha() {},
+            clipRect() {},
+            fillRect(x, y, rw, _rh, color) {
+              if (color === '#A56840' || color === '#E85E47') {
+                inObstacleRegion = true;
+                recordY(x + rw / 2, y);
+                inObstacleRegion = false;
+              }
+            },
+            fillRRect(x, y, rw, _rh, _r, color) {
+              if (color === '#A56840' || color === '#C98A54') {
+                inObstacleRegion = true;
+                recordY(x + rw / 2, y);
+                inObstacleRegion = false;
+              }
+            },
+            strokeRRect() {},
+            fillLinearRect() {},
+            fillCircle() {},
+            strokeCircle() {},
+            fillOval(x, y, ow, _oh, color) {
+              if (color === '#4EA168') {
+                inObstacleRegion = true;
+                recordY(x + ow / 2, y);
+                inObstacleRegion = false;
+              }
+            },
+            fillPolygon(pts: readonly Point2D[], color: string) {
+              if (color === '#7C838E' || color === '#FFF3D4' || color === '#F4DFB0') {
+                inObstacleRegion = true;
+                for (const p of pts) recordY(p.x, p.y);
+                inObstacleRegion = false;
+              }
+            },
+            strokeLine() {},
+            drawImage() {},
+            fillPill() {},
+            fillText() {},
+          };
+
+          drawLagoon2DFrame(probeCtx, w, h, apexState, fx, pal, outfit, true);
+          const feetNormalY = laneGroundY(m, lane) - verticalLiftPx(m, 1.0, lane);
+          const feetBoostedY = laneGroundY(m, lane) - verticalLiftPx(m, 1.66, lane);
+          const blockingTopY = tallObstacleTopY(m, 0, lane);
+
+          expect(obstacleMinY, `${w}x${h} lane=${lane} ${kind} drew obstacle`).toBeLessThan(Infinity);
+          // Smaller Y is higher on screen: normal jump feet MUST stay visually BELOW obstacle top!
+          expect(feetNormalY, `${w}x${h} lane=${lane} ${kind} normal jump blocked`).toBeGreaterThan(blockingTopY + 10);
+          expect(feetNormalY, `${w}x${h} lane=${lane} ${kind} normal jump below drawn top`).toBeGreaterThan(obstacleMinY + 10);
+          // Boosted clearance (> 1.65u) MUST visually clear the drawn obstacle top (including moss/finial crests)!
+          expect(feetBoostedY, `${w}x${h} lane=${lane} ${kind} boosted clears drawn top`).toBeLessThan(obstacleMinY);
+        }
+      }
+    }
+  });
+
+  it('R1-2: performs zero fresh polygon, point, gradient, or metrics allocations during steady frames', () => {
+    const pal = resolveLagoonPalette('w1');
+    const outfit = resolveRunnerOutfit('island');
+    const state = createRun(runLevels[0], 771, false);
+
+    for (const [w, h] of [
+      [390, 844],
+      [1024, 768],
+      [852, 393],
+    ]) {
+      const fx = createLagoonFxState(17, w, h);
+      const seenPolys = new Set<readonly Point2D[]>();
+      const seenPoints = new Set<Point2D>();
+      const seenGrads = new Set<readonly string[]>();
+      let newPolys = 0;
+      let newPoints = 0;
+      let newGrads = 0;
+      let recording = false;
+
+      const auditCtx: Draw2D = {
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        scale() {},
+        alpha() {},
+        clipRect() {},
+        fillRect() {},
+        fillRRect() {},
+        strokeRRect() {},
+        fillLinearRect(_x, _y, _w, _h, _x0, _y0, _x1, _y1, colors) {
+          if (recording) {
+            if (!seenGrads.has(colors)) newGrads++;
+          } else {
+            seenGrads.add(colors);
+          }
+        },
+        fillCircle() {},
+        strokeCircle() {},
+        fillOval() {},
+        fillPolygon(pts) {
+          if (recording) {
+            if (!seenPolys.has(pts)) newPolys++;
+            for (let i = 0; i < pts.length; i++) {
+              if (!seenPoints.has(pts[i])) newPoints++;
+            }
+          } else {
+            seenPolys.add(pts);
+            for (let i = 0; i < pts.length; i++) seenPoints.add(pts[i]);
+          }
+        },
+        strokeLine() {},
+        drawImage() {},
+        fillPill() {},
+        fillText() {},
+      };
+
+      // Warmup frame 1 records reused buffers
+      const metricsRef = fx.metrics;
+      drawLagoon2DFrame(auditCtx, w, h, state, fx, pal, outfit, false);
+      expect(seenPolys.size).toBeGreaterThan(0);
+      expect(seenGrads.size).toBeGreaterThan(0);
+
+      // Steady frames 2 and 3 must allocate ZERO new buffers/points/gradients/metrics
+      recording = true;
+      const next = runStep(state, { type: 'idle' }, 1 / 60);
+      drawLagoon2DFrame(auditCtx, w, h, next, fx, pal, outfit, false, state, 0.5);
+      drawLagoon2DFrame(auditCtx, w, h, next, fx, pal, outfit, false, state, 1);
+
+      expect(fx.metrics).toBe(metricsRef);
+      expect(newPolys, `${w}x${h} fresh polygon arrays`).toBe(0);
+      expect(newPoints, `${w}x${h} fresh point objects`).toBe(0);
+      expect(newGrads, `${w}x${h} fresh gradient arrays`).toBe(0);
+    }
+  });
+
+  it('R1-3: continues bounded crash particles, hitstop, shake & redraws during final-hit delay while onResult fires once', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    await act(async () => {
+      tree = create(
+        <RunBoard
+          level={runLevels[0]}
+          seed={771}
+          active
+          helper={false}
+          outfit="island"
+          onResult={onResult}
+          onTone={() => {}}
+          debug={false}
+        />,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    // Position a fatal last-heart collision with a rock at z = 0.999
+    const current = probe.state!.value;
+    const fatalState: RunState = {
+      ...current,
+      learned: 7,
+      lane: 1,
+      poseLane: 1,
+      laneFrom: 1,
+      lives: { ...current.lives, hearts: 1, invulnerable: 0 },
+      rows: current.rows.map((r, i) =>
+        i === 0
+          ? { ...r, z: 0.999, kind: 'rock', lane: 1, second: -1, third: false, passed: false, surface: 'sand', power: 'none' }
+          : { ...r, z: -4 },
+      ),
+    };
+    probe.state!.set(fatalState);
+
+    // Frame 1: triggers final collision -> status becomes 'stumbled', hitstop=0.05, shake>0, particles active
+    await act(async () => {
+      probe.frame!({ timestamp: 17, timeSincePreviousFrame: 17, timeSinceFirstFrame: 17 });
+    });
+    expect(probe.state!.value.status).toBe('stumbled');
+    const fx = probe.fx!.value;
+    const initialHitstop = fx.hitstop.remaining;
+    const initialShake = fx.shake.remaining;
+    const activeParticle = fx.particles.particles.find(p => p.life > 0)!;
+    expect(activeParticle).toBeDefined();
+    const initialLife = activeParticle.life;
+    const initialX = activeParticle.x;
+    const tickAfterCrash = (probe.lastCanvasProps!.frameTick as { value: number }).value;
+    const frozenTravel = probe.state!.value.travel;
+
+    // Subsequent 12 frames during the 320ms result delay: FX progress, simulation stays stopped!
+    for (let i = 2; i <= 13; i++) {
+      await act(async () => {
+        probe.frame!({ timestamp: i * 17, timeSincePreviousFrame: 17, timeSinceFirstFrame: i * 17 });
+      });
+    }
+    expect(fx.hitstop.remaining).toBeLessThan(initialHitstop);
+    expect(fx.hitstop.remaining).toBe(0);
+    expect(fx.shake.remaining).toBeLessThan(initialShake);
+    expect(activeParticle.life).toBeLessThan(initialLife);
+    expect(activeParticle.x).not.toBe(initialX);
+    expect((probe.lastCanvasProps!.frameTick as { value: number }).value).toBeGreaterThan(tickAfterCrash + 6);
+    expect(probe.state!.value.travel).toBe(frozenTravel);
+
+    // Advance past 320ms delay -> onResult fires strictly ONCE
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(onResult).toHaveBeenCalledTimes(1);
+
+    // Pausing shuts down the frame callback cleanly
+    await act(async () => {
+      tree!.update(
+        <RunBoard
+          level={runLevels[0]}
+          seed={771}
+          active={false}
+          helper={false}
+          outfit="island"
+          onResult={onResult}
+          onTone={() => {}}
+          debug={false}
+        />,
+      );
+    });
+    expect(probe.frameActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('R1-4: interpolates obstacle & world positions smoothly at 120 Hz and freezes world motion during hitstop', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      tree = create(
+        <RunBoard
+          level={runLevels[0]}
+          seed={771}
+          active
+          helper={false}
+          outfit="island"
+          onResult={() => {}}
+          onTone={() => {}}
+          debug={false}
+        />,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    // Place a single rock approaching at z = 0.20 in lane 0 so we can measure its drawn X each 120 Hz frame
+    const s0 = probe.state!.value;
+    probe.state!.set({
+      ...s0,
+      rows: s0.rows.map((r, i) =>
+        i === 0
+          ? { ...r, z: 0.2, kind: 'rock', lane: 0, second: -1, third: false, surface: 'sand', power: 'none', shellTaken: 7 }
+          : { ...r, z: -4 },
+      ),
+    });
+
+    const drawFn = probe.lastCanvasProps!.draw as (ctx: Draw2D, w: number, h: number) => void;
+    const captureRockX = () => {
+      let rockX = NaN;
+      const ctx: Draw2D = {
+        save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, alpha() {}, clipRect() {},
+        fillRect() {}, fillRRect() {}, strokeRRect() {}, fillLinearRect() {},
+        fillCircle() {}, strokeCircle() {}, fillOval() {},
+        fillPolygon(pts, color) {
+          if (color === '#7C838E' && Number.isNaN(rockX)) rockX = pts[0].x;
+        },
+        strokeLine() {}, drawImage() {}, fillPill() {}, fillText() {},
+      };
+      drawFn(ctx, 390, 844);
+      return rockX;
+    };
+
+    // Advance 8 frames at 120 Hz (8.333 ms per frame)
+    const xs: number[] = [];
+    for (let i = 1; i <= 8; i++) {
+      await act(async () => {
+        probe.frame!({
+          timestamp: i * (1000 / 120),
+          timeSincePreviousFrame: 1000 / 120,
+          timeSinceFirstFrame: i * (1000 / 120),
+        });
+      });
+      xs.push(captureRockX());
+    }
+
+    // Starting after the first 60 Hz step (index 1), every single 120 Hz frame MUST advance strictly monotonically!
+    for (let i = 2; i < xs.length; i++) {
+      expect(xs[i], `120Hz frame ${i} (${xs.map(v => v.toFixed(2)).join(', ')})`).toBeLessThan(xs[i - 1]);
+    }
+
+    // During 50ms hitstop, world obstacle X MUST stay completely stationary across consecutive 120 Hz frames!
+    probe.fx!.value.hitstop.remaining = 0.05;
+    const frozenXs: number[] = [];
+    for (let i = 9; i <= 12; i++) {
+      await act(async () => {
+        probe.frame!({
+          timestamp: i * (1000 / 120),
+          timeSincePreviousFrame: 1000 / 120,
+          timeSinceFirstFrame: i * (1000 / 120),
+        });
+      });
+      frozenXs.push(captureRockX());
+    }
+    expect(frozenXs[1]).toBeCloseTo(frozenXs[0], 6);
+    expect(frozenXs[2]).toBeCloseTo(frozenXs[0], 6);
   });
 });
