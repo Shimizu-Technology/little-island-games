@@ -5,7 +5,8 @@ import Svg, { Ellipse, Path } from 'react-native-svg';
 import { Text } from '../../../components/Text';
 import { ArcadeSprite, type SpritePose } from '../../Sprite';
 import { HERO_SCALE, projectTrack } from './camera';
-import { runBumped, runSounds } from './feedback';
+import { runAudioCues, runBumped, runSounds, type RunAudioCue } from './feedback';
+import type { ArcadeTone } from '../../audio';
 import { runnerHeight, runLearning, type RunState } from './engine';
 import { visualRunHeight } from './geometry';
 import { IMPACT_MS, LANDING_DUST } from './kinetics';
@@ -33,7 +34,7 @@ function runnerContact(s: RunState) {
   return { x, y: y - visualRunHeight(runnerHeight(s)) * 85 };
 }
 
-export function useRunFeedback(reduced: boolean, active: boolean, onTone: (key: string, haptic?: boolean) => void) {
+export function useRunFeedback(reduced: boolean, active: boolean, onTone: ArcadeTone) {
   const dustA = useBurst(), dustB = useBurst(), dustC = useBurst();
   const shellA = useBurst(), shellB = useBurst(), shellC = useBurst(), shellD = useBurst(), shellE = useBurst();
   const dust = useMemo(() => [dustA, dustB, dustC], [dustA, dustB, dustC]);
@@ -52,7 +53,11 @@ export function useRunFeedback(reduced: boolean, active: boolean, onTone: (key: 
     };
   }, [active, dust, shells, impact]);
 
-  const playSounds = useCallback((keys: string[]) => {
+  const playSounds = useCallback((keys: string[], cues: RunAudioCue[]) => {
+    if (onTone.play) {
+      for (const cue of cues) onTone.play(cue.key, { combo: cue.combo });
+      return;
+    }
     for (const key of keys) onTone(key, key.startsWith('lagoon-') || key === 'clear');
   }, [onTone]);
   const observe = useCallback((before: RunState, after: RunState) => {
@@ -80,7 +85,9 @@ export function useRunFeedback(reduced: boolean, active: boolean, onTone: (key: 
     }
     if (runBumped(before, after)) animateAge(impact, IMPACT_MS);
     const keys = runSounds(before, after);
-    if (keys.length) runOnJS(playSounds)(keys);
+    if (keys.length || after.landing > before.landing || before.fastDrop && !after.fastDrop) {
+      runOnJS(playSounds)(keys, runAudioCues(before, after, keys));
+    }
   }, [dust, shells, impact, cursor, reduced, playSounds]);
 
   return { observe, visual };
