@@ -4,6 +4,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { skyPalette, type Atmosphere } from '../atmosphere';
 import type { RoomId } from '../catalogMore';
+import { isGuamPlace } from '../locations';
+import { OUTDOOR_EXTENT } from './OutdoorBackdrop';
 import { WeatherOverlay } from '../runtime/WeatherOverlay';
 
 /** Authored glass bounds in the painted 800 × 560 room. Curtains and wooden frames stay intact. */
@@ -31,24 +33,36 @@ const WindowSky = React.memo(function WindowSky({ time, width, height, moon }: {
   </Svg>;
 });
 /** Both tiny sky layers stay mounted: subsequent taps only change native opacity. */
-const TimeLighting = React.memo(function TimeLighting({ room, time, shown, reduced }: {
-  room: RoomId; time: 'sunset' | 'night'; shown: boolean; reduced: boolean;
+const TimeLighting = React.memo(function TimeLighting({ room, time, shown, reduced, extended = false }: {
+  room: RoomId; time: 'sunset' | 'night'; shown: boolean; reduced: boolean; extended?: boolean;
 }) {
   const opacity = useSharedValue(shown ? 1 : 0);
   React.useEffect(() => {
     opacity.value = withTiming(shown ? 1 : 0, { duration: reduced ? 0 : 160 });
   }, [shown, reduced, opacity]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const roomLeft = extended ? -OUTDOOR_EXTENT.left : 0;
+  const roomTop = extended ? -OUTDOOR_EXTENT.top : 0;
   return <Animated.View pointerEvents="none" style={[{ position: 'absolute', width: '100%', height: '100%' }, style]}>
     {/* Native tints and nested soft pools replace the full-room SVG gradient wash. */}
-    <View style={{ position: 'absolute', width: '100%', height: '100%', backgroundColor: time === 'night' ? '#283254' : '#E78E6E', opacity: time === 'night' ? .48 : .19 }}/>
-    {[{ left: 20, top: 105, width: 780, height: 520, opacity: .06 },
+    <View testID={extended ? `outdoor-lighting-wash-${time}` : undefined} style={{ position: 'absolute', width: '100%', height: '100%', backgroundColor: time === 'night' ? '#283254' : '#E78E6E', opacity: time === 'night' ? .48 : .19 }}/>
+    {!extended && [{ left: 20, top: 105, width: 780, height: 520, opacity: .06 },
       { left: 95, top: 155, width: 630, height: 420, opacity: .07 },
       { left: 185, top: 215, width: 450, height: 300, opacity: .09 }].map((pool, n) =>
       <View key={n} style={{ position: 'absolute', left: `${pool.left / 8}%`, top: `${pool.top / 5.6}%`, width: `${pool.width / 8}%`, height: `${pool.height / 5.6}%`, borderRadius: 400, backgroundColor: '#FFD599', opacity: pool.opacity }}/>
     )}
+    {extended && time === 'sunset' && (
+      <View style={{ position: 'absolute', left: 0, top: roomTop - 220, width: '100%', height: 920, borderRadius: 460, backgroundColor: '#FFD599', opacity: .08 }}/>
+    )}
     {time === 'night' && (room === 'tumon-beach' || room === 'cocos-island') && (
-      <Svg testID={`bioluminescent-shimmer-${room}`} width="100%" height="100%" viewBox="0 0 800 560" style={{ position: 'absolute' }} accessible={false}>
+      <Svg
+        testID={`bioluminescent-shimmer-${room}`}
+        width={extended ? 800 : '100%'}
+        height={extended ? 560 : '100%'}
+        viewBox="0 0 800 560"
+        style={extended ? { position: 'absolute', left: roomLeft, top: roomTop, width: 800, height: 560 } : { position: 'absolute' }}
+        accessible={false}
+      >
         {(room === 'tumon-beach'
           ? [[110, 310, 36], [235, 336, 48], [385, 320, 52], [530, 332, 42], [655, 312, 34], [175, 364, 30], [455, 358, 34]]
           : [[445, 330, 42], [585, 348, 52], [705, 326, 38], [520, 412, 46], [665, 430, 50], [485, 495, 40], [630, 512, 48]]
@@ -65,11 +79,18 @@ const TimeLighting = React.memo(function TimeLighting({ room, time, shown, reduc
     </View>)}
   </Animated.View>;
 });
-/** Lighting affects the room illustration, never target contrast, actors, or chrome. */
+/** Lighting affects the room illustration (and full extended outdoor backdrop), never target contrast, actors, or chrome. */
 export const AtmosphereLighting = React.memo(function AtmosphereLighting({ room, atmosphere: a, reduced, active }: { room: RoomId; atmosphere: Atmosphere; reduced: boolean; active: boolean }) {
-  return <View testID={`room-lighting-${a.timeOfDay}`} pointerEvents="none" style={{ position: 'absolute', width: '100%', height: '100%', overflow: 'hidden' }}>
-    <TimeLighting room={room} time="sunset" shown={a.timeOfDay === 'sunset'} reduced={reduced}/>
-    <TimeLighting room={room} time="night" shown={a.timeOfDay === 'night'} reduced={reduced}/>
+  const extended = isGuamPlace(room);
+  return <View
+    testID={`room-lighting-${a.timeOfDay}`}
+    pointerEvents="none"
+    style={extended
+      ? { position: 'absolute', ...OUTDOOR_EXTENT, overflow: 'hidden' }
+      : { position: 'absolute', width: '100%', height: '100%', overflow: 'hidden' }}
+  >
+    <TimeLighting room={room} time="sunset" shown={a.timeOfDay === 'sunset'} reduced={reduced} extended={extended}/>
+    <TimeLighting room={room} time="night" shown={a.timeOfDay === 'night'} reduced={reduced} extended={extended}/>
     {windows[room].map((w, n, all) => <View key={n} style={{ position: 'absolute', left: `${w.x / 8}%`, top: `${w.y / 5.6}%`, width: `${w.width / 8}%`, height: `${w.height / 5.6}%`, borderRadius: w.round ?? 1, overflow: 'hidden' }}>
       <WeatherOverlay weather={a.weather} width={w.width} height={w.height} reduced={reduced} active={active} count={4 / all.length}/>
     </View>)}

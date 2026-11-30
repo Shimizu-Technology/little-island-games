@@ -5,11 +5,14 @@ import { HomeScreen } from "../src/home/HomeScreen";
 import { HomePanels } from "../src/home/runtime/HomePanels";
 import {
   cozyFocusCamera,
+  cozyRoomScale,
   fitCamera,
   minCameraScale,
   zoomCamera,
   type Viewport,
 } from "../src/home/runtime/CameraController";
+import { OutdoorBackdrop, OutdoorEdgeBlend, OUTDOOR_EXTENT, outdoorFallbackColor } from "../src/home/art/OutdoorBackdrop";
+import { AtmosphereLighting } from "../src/home/art/AtmosphereLighting";
 import { locationBuilding, roomOrigin } from "../src/home/camera";
 import { locationIds, type RoomId } from "../src/home/catalogMore";
 import { guamPlaceIds } from "../src/home/locations";
@@ -264,57 +267,65 @@ afterEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-function expectCoversViewport(cam: { a: number; d: number; tx: number; ty: number }, view: Viewport, building: { width: number; height: number }) {
-  const left = cam.tx;
-  const top = cam.ty;
-  const right = cam.tx + building.width * cam.a;
-  const bottom = cam.ty + building.height * cam.d;
-  expect(left).toBeLessThanOrEqual(0.01);
-  expect(top).toBeLessThanOrEqual(0.01);
-  expect(right).toBeGreaterThanOrEqual(view.width - 0.01);
-  expect(bottom).toBeGreaterThanOrEqual(view.height - 0.01);
-}
+describe("Build 16/17 — Outdoor Place Zoom-Out, Seamless Backdrop & 100% Reliable Avatar Following", () => {
+  it("1A. outdoor places zoom all the way out to fitCamera on phone (390×569) and tablet (1024×700), zoom in to 1.75×, and open with balanced panoramic framing on phone", () => {
+    const phone: Viewport = { width: 390, height: 569 };
+    const tablet: Viewport = { width: 1024, height: 700 };
 
-describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Following", () => {
-  it("1A. outdoor places stay full-bleed edge-to-edge on portrait phone (390×569) and tablet (1024×700) at fit, focus, and aggressive zoom-out", () => {
-    const viewports: Viewport[] = [
-      { width: 390, height: 569 },
-      { width: 1024, height: 700 },
-    ];
-    for (const view of viewports) {
+    for (const view of [phone, tablet]) {
       for (const place of guamPlaceIds) {
         const index = locationIds.indexOf(place);
         const building = locationBuilding(index, view.width / view.height > 1.8);
-        const coverFloor = Math.max(view.width / 800, view.height / 560);
+        const fitFloor = Math.min(view.width / 800, view.height / 560);
+        const maxCeil = Math.max(fitFloor, Math.max(view.width / 800, view.height / 560) * 1.75);
 
-        expect(minCameraScale(view, building)).toBeCloseTo(coverFloor, 6);
+        // Outdoor places can zoom all the way out to see the full 800px width (phone) or 560px height (tablet).
+        expect(minCameraScale(view, building)).toBeCloseTo(fitFloor, 6);
 
         const fitted = fitCamera(view, building);
-        expect(fitted.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
-        expectCoversViewport(fitted, view, building);
+        expect(fitted.a).toBeCloseTo(fitFloor, 6);
+        expect(fitted.tx).toBeCloseTo((view.width - 800 * fitFloor) / 2, 4);
+        expect(fitted.ty).toBeCloseTo((view.height - 560 * fitFloor) / 2, 4);
 
         const focused = cozyFocusCamera(index, view, building, { x: 190, y: 280 });
-        expect(focused.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
-        expectCoversViewport(focused, view, building);
-
-        let zoomed = focused;
-        for (const ratio of [0.2, 0.5, 1 / 1.3, 1 / 1.3, 0.1]) {
-          zoomed = zoomCamera(zoomed, ratio, view.width / 2, view.height / 2, view, building);
-          expect(zoomed.a).toBeGreaterThanOrEqual(coverFloor - 1e-6);
-          expectCoversViewport(zoomed, view, building);
+        if (view === phone) {
+          // Balanced panoramic opening framing on portrait phone: wider than Build 16's cramped cozyRoomScale (~1.02),
+          // narrower than full-width fitFloor (0.4875), cleanly zoomable both ways.
+          expect(focused.a).toBeGreaterThan(fitFloor);
+          expect(focused.a).toBeLessThan(cozyRoomScale(view));
+          expect(focused.a).toBeCloseTo(fitFloor * 1.35, 6);
+        } else {
+          // Tablet landscape keeps crisp cozyRoomScale while still allowing zoom-out to fitFloor.
+          expect(focused.a).toBeCloseTo(cozyRoomScale(view), 6);
+          expect(focused.a).toBeGreaterThanOrEqual(fitFloor);
         }
+
+        // Aggressive zoom-out clamps smoothly to fitFloor (full scene visible!).
+        let zoomedOut = focused;
+        for (const ratio of [1 / 1.3, 1 / 1.3, 0.5, 0.2]) {
+          zoomedOut = zoomCamera(zoomedOut, ratio, view.width / 2, view.height / 2, view, building);
+        }
+        expect(zoomedOut.a).toBeCloseTo(fitFloor, 6);
+
+        // Aggressive zoom-in clamps smoothly to 1.75× max.
+        let zoomedIn = focused;
+        for (const ratio of [1.5, 1.5, 1.5, 1.5]) {
+          zoomedIn = zoomCamera(zoomedIn, ratio, view.width / 2, view.height / 2, view, building);
+        }
+        expect(zoomedIn.a).toBeCloseTo(maxCeil, 6);
       }
 
-      // Our House keeps its 2×2 dollhouse overview min scale unchanged.
+      // Our House keeps its 2×2 dollhouse overview min scale and focused cozyRoomScale unchanged.
       const house = locationBuilding(locationIds.indexOf("home"), view.width / view.height > 1.8);
       const houseMin = Math.min(view.width / house.width, view.height / house.height);
       expect(minCameraScale(view, house)).toBeCloseTo(houseMin, 6);
       expect(fitCamera(view, house).a).toBeCloseTo(houseMin, 6);
+      expect(cozyFocusCamera(0, view, house).a).toBeCloseTo(cozyRoomScale(view), 6);
     }
   });
 
-  it("1B. HomePanels hides Whole place outdoors while keeping Whole house indoors, and outdoor places never enter overview", async () => {
-    // Direct HomePanels render: outdoors=true hides Whole place even if onOverview is supplied.
+  it("1B. HomePanels exposes Whole place outdoors and Whole house indoors; Whole place toggles wide/focused view WITHOUT entering overview so play interactions stay 100% active", async () => {
+    // Direct HomePanels render: outdoors=true shows Whole place when onOverview is supplied.
     await act(async () => {
       tree = TestRenderer.create(
         <HomePanels
@@ -331,7 +342,7 @@ describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Followin
         />
       );
     });
-    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole place" })).toHaveLength(0);
+    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole place" })).toHaveLength(1);
     expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole house" })).toHaveLength(0);
     await act(async () => tree!.unmount());
     tree = undefined;
@@ -354,28 +365,136 @@ describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Followin
       );
     });
     expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole house" })).toHaveLength(1);
+    expect(tree!.root.findAllByProps({ accessibilityLabel: "Whole place" })).toHaveLength(0);
     await act(async () => tree!.unmount());
     tree = undefined;
 
-    // Mounted HomeScreen in Tumon Beach: overview stays false across onOverview, onCameraChange(true), and header resize.
+    // Mounted HomeScreen in Tumon Beach with slot 0 present.
     const state = starterHome();
     state.current = "tumon-beach";
+    const hero = state.rooms.home.characters.shift()!;
+    hero.at = roomPoint(260, 485);
+    state.rooms["tumon-beach"].characters.push(hero);
+
+    let saved: HomeStateV2 = state;
     await act(async () => {
-      tree = TestRenderer.create(<HomeScreen initialState={state} persist={() => true} />);
+      tree = TestRenderer.create(
+        <HomeScreen
+          initialState={state}
+          persist={(next) => {
+            saved = next;
+            return true;
+          }}
+        />
+      );
     });
 
-    expect(hoisted.panels.outdoors).toBe(true);
-    expect(hoisted.panels.onOverview).toBeUndefined();
+    const view = hoisted.options.viewport;
+    const beachBuilding = hoisted.options.building;
+    const fitScale = minCameraScale(view, beachBuilding);
 
+    expect(hoisted.panels.outdoors).toBe(true);
+    expect(typeof hoisted.panels.onOverview).toBe("function");
+    expect(hoisted.panels.overview).toBe(false);
+    expect(hoisted.camera.a).toBeCloseTo(fitScale * 1.35, 5);
+
+    // Tap "Whole place" -> zooms all the way out to fitCamera, highlights Whole place, NEVER enters overview!
     await act(async () => {
-      hoisted.chrome.onOverview();
-      hoisted.options.onCameraChange(true, locationIds.indexOf("tumon-beach"));
+      hoisted.panels.onOverview();
+    });
+    expect(hoisted.camera.a).toBeCloseTo(fitScale, 5);
+    expect(hoisted.panels.overview).toBe(true);
+    expect(hoisted.chrome.overview).toBe(false);
+    expect(hoisted.options.overview).toBe(false);
+    expect(hoisted.scene.liveRoom).toBe("tumon-beach");
+
+    // While zoomed all the way out: tap-to-swim STILL works!
+    hoisted.proposals = [];
+    const beachOrigin = roomOrigin(locationIds.indexOf("tumon-beach"), beachBuilding);
+    const wideWaterTap = roomToScreen(roomPoint(620, 310), hoisted.camera, housePoint(beachOrigin.x, beachOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(undefined, wideWaterTap, 1000);
+    });
+    expect(hoisted.proposals).toHaveLength(1);
+    expect(hoisted.proposals[0].kind).toBe("floor");
+    expect(isInWaterZone("tumon-beach", hoisted.proposals[0].contact)).toBe(true);
+
+    // While zoomed all the way out: header layout resize keeps wide view without entering overview.
+    await act(async () => {
       hoisted.chrome.onHeaderLayout(140);
     });
     expect(hoisted.chrome.overview).toBe(false);
     expect(hoisted.options.overview).toBe(false);
-    const view = hoisted.options.viewport;
-    expect(hoisted.camera.a).toBeGreaterThanOrEqual(Math.max(view.width / 800, view.height / 560) - 1e-6);
+    expect(hoisted.camera.a).toBeCloseTo(minCameraScale(hoisted.options.viewport, hoisted.options.building), 5);
+
+    // Tap "Whole place" again -> smoothly returns to focused panoramic play framing!
+    await act(async () => {
+      hoisted.panels.onOverview();
+    });
+    expect(hoisted.panels.overview).toBe(false);
+    expect(hoisted.camera.a).toBeCloseTo(minCameraScale(hoisted.options.viewport, hoisted.options.building) * 1.35, 5);
+
+    // Pinch-out callback (onCameraChange) updates Whole place highlight while keeping overview=false.
+    await act(async () => {
+      hoisted.options.onCameraChange(false, locationIds.indexOf("tumon-beach"), true);
+    });
+    expect(hoisted.panels.overview).toBe(true);
+    expect(hoisted.chrome.overview).toBe(false);
+    expect(hoisted.options.overview).toBe(false);
+
+    // PlacesSheet switch from wide outdoor view brings slot 0 cleanly and resets wide highlight.
+    await act(async () => {
+      hoisted.chrome.onPlaces();
+    });
+    await act(async () => {
+      hoisted.places.onRoom("chamorro-village");
+    });
+    expect(saved.current).toBe("chamorro-village");
+    expect(saved.rooms["chamorro-village"].characters.some((c) => c.slot === 0)).toBe(true);
+    expect(hoisted.panels.overview).toBe(false);
+  });
+
+  it("1C. OutdoorBackdrop, OutdoorEdgeBlend, and unified AtmosphereLighting cover the full extended outdoor area across Day/Sunset/Night without double-tinting", async () => {
+    for (const place of guamPlaceIds) {
+      await act(async () => {
+        tree = TestRenderer.create(
+          <>
+            <OutdoorBackdrop place={place} />
+            <OutdoorEdgeBlend place={place} />
+            <AtmosphereLighting room={place} atmosphere={{ timeOfDay: "sunset", weather: "clear" }} reduced active />
+          </>
+        );
+      });
+
+      const backdrop = tree!.root.findByProps({ testID: `outdoor-backdrop-${place}` });
+      expect(flat(backdrop.props.style)).toMatchObject(OUTDOOR_EXTENT);
+
+      const edgeBlend = tree!.root.findByProps({ testID: `outdoor-edge-blend-${place}` });
+      expect(edgeBlend).toBeDefined();
+
+      // Lighting wrapper extends to OUTDOOR_EXTENT so top sky, 800×560 painting, and bottom ground share ONE single wash.
+      const lighting = tree!.root.findByProps({ testID: "room-lighting-sunset" });
+      expect(flat(lighting.props.style)).toMatchObject(OUTDOOR_EXTENT);
+      expect(tree!.root.findAllByProps({ testID: "outdoor-lighting-wash-sunset" })).toHaveLength(1);
+      expect(tree!.root.findAllByProps({ testID: "outdoor-lighting-wash-night" })).toHaveLength(1);
+
+      // Fallback colors adapt to Day / Sunset / Night for each outdoor place.
+      expect(outdoorFallbackColor(place, "day")).not.toBe(outdoorFallbackColor(place, "sunset"));
+      expect(outdoorFallbackColor(place, "day")).not.toBe(outdoorFallbackColor(place, "night"));
+
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+
+    // Indoors ("home") stays room-scoped (100% × 100%) and never renders outdoor extended lighting washes.
+    await act(async () => {
+      tree = TestRenderer.create(
+        <AtmosphereLighting room="home" atmosphere={{ timeOfDay: "night", weather: "clear" }} reduced active />
+      );
+    });
+    const homeLighting = tree!.root.findByProps({ testID: "room-lighting-night" });
+    expect(flat(homeLighting.props.style)).toMatchObject({ width: "100%", height: "100%" });
+    expect(tree!.root.findAllByProps({ testID: "outdoor-lighting-wash-night" })).toHaveLength(0);
   });
 
   it("2A. PlacesSheet and HomeChrome switches ALWAYS bring slot 0 even from House overview=true, while overview canvas taps keep bringHero=false", async () => {

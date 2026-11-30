@@ -247,6 +247,7 @@ export function HomeScreen({
   const [placesOpen, setPlacesOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
   const [overview, setOverview] = useState(false),
+    [outdoorWide, setOutdoorWide] = useState(false),
     [room, setRoom] = useState<RoomId>(() =>
       initialSheet === "closet" ? heroRoomInState(store.state) : (initialRoom ?? store.state.current)
     );
@@ -897,6 +898,7 @@ export function HomeScreen({
     setFriends(false);
     setRoom(id);
     setOverview(false);
+    setOutdoorWide(false);
     const latestState = live.current.store.getState();
     if (id === "cocos-island" && !latestState.discoveredPlaces?.includes("cocos-island")) {
       setDiscoveryToast("You discovered Secret Cocos Island!");
@@ -956,6 +958,7 @@ export function HomeScreen({
     initialRoomApplied.current = initialRoom;
     const current = store.getState();
     setOverview(false);
+    setOutdoorWide(false);
     setRoom(initialRoom);
     if (current.current !== initialRoom) {
       store.dispatch({ type: "room", room: initialRoom });
@@ -1046,6 +1049,7 @@ export function HomeScreen({
       setMore(false);
       setFriends(false);
       setOverview(false);
+      setOutdoorWide(false);
       setClosetInitialItem(item);
       setBadgeInitial(undefined);
       setPreviewLook(
@@ -1468,9 +1472,10 @@ export function HomeScreen({
     designing,
     overview,
     portalsEnabled: !activeSheet && !friends && !more && !atmosphereOpen && !placesOpen && !marketOpen,
-    onCameraChange: (all, index) => {
+    onCameraChange: (all, index, wide) => {
       const nextOverview = building.place === undefined && all;
       setOverview(nextOverview);
+      setOutdoorWide(building.place !== undefined && !!wide);
       if (index >= 0) setRoom(roomIds[index]);
       // P1-3: Swiping or panning to another room / overview cancels an active Closet try-on draft.
       if (live.current.activeSheet === "closet") {
@@ -1498,6 +1503,7 @@ export function HomeScreen({
         if (next !== heroRoom) clearClosetDraft();
       }
       setOverview(false);
+      setOutdoorWide(false);
       setRoom(next);
       live.current.store.dispatch({ type: "room", room: next });
     },
@@ -1613,8 +1619,9 @@ export function HomeScreen({
     );
     const scale = Math.max(minCameraScale(viewport, building), (before.a * roomScale(viewport)) / roomScale(old.viewport));
     const effectiveOverview = overview && building.place === undefined;
+    const keepWide = effectiveOverview || (outdoorWide && building.place !== undefined);
     interaction.animateCamera(
-      effectiveOverview
+      keepWide
         ? fitCamera(viewport, building)
         : boundCamera(
             {
@@ -1710,6 +1717,7 @@ export function HomeScreen({
     const targetBuilding = locationBuilding(roomIds.indexOf(hero.room), window.width / window.height > 1.8);
     setRoom(hero.room);
     setOverview(false);
+    setOutdoorWide(false);
     store.dispatch({ type: "room", room: hero.room });
     const targetCam = focusCamera(roomIds.indexOf(hero.room), viewport, targetBuilding, {
       x: hero.contact.x + hero.bounds.left + hero.bounds.width / 2,
@@ -1876,15 +1884,24 @@ export function HomeScreen({
           setFriends(!friends);
         }}
         onOverview={() => {
-          if (building.place !== undefined) {
-            setOverview(false);
-            return;
-          }
           interaction.cancelAll();
           if (activeSheet === "closet") clearClosetDraft();
           setSelected(undefined);
           setMore(false);
           setFriends(false);
+          if (building.place !== undefined) {
+            const nextWide = !outdoorWide;
+            const hero = live.current.scene.entities["character/0"];
+            const heroX = hero && hero.room === room && hero.attachment.kind !== "staging" ? hero.contact.x : undefined;
+            setOverview(false);
+            setOutdoorWide(nextWide);
+            interaction.animateCamera(
+              nextWide
+                ? fitCamera(viewport, building)
+                : focusCamera(roomIds.indexOf(room), viewport, building, roomFocusPoint(viewport, heroX))
+            );
+            return;
+          }
           const next = !overview;
           setOverview(next);
           interaction.animateCamera(
@@ -2145,8 +2162,28 @@ export function HomeScreen({
           setMore(false);
           setFriends(true);
         }}
-        overview={overview}
-        onOverview={building.place === undefined ? () => {
+        overview={building.place === undefined ? overview : outdoorWide}
+        onOverview={() => {
+          if (building.place !== undefined) {
+            const nextWide = !outdoorWide;
+            const hero = live.current.scene.entities["character/0"];
+            const heroX = hero && hero.room === room && hero.attachment.kind !== "staging" ? hero.contact.x : undefined;
+            interaction.animateCamera(
+              nextWide
+                ? fitCamera(viewport, building)
+                : focusCamera(roomIds.indexOf(room), viewport, building, roomFocusPoint(viewport, heroX)),
+              false, false, true
+            );
+            React.startTransition(() => {
+              if (activeSheet === "closet") clearClosetDraft();
+              setSelected(undefined);
+              setMore(false);
+              setFriends(false);
+              setOverview(false);
+              setOutdoorWide(nextWide);
+            });
+            return;
+          }
           const next = !overview;
           interaction.animateCamera(
             next ? fitCamera(viewport, building) : focusCamera(roomIds.indexOf(room), viewport, building),
@@ -2159,7 +2196,7 @@ export function HomeScreen({
             setFriends(false);
             setOverview(next);
           });
-        } : undefined}
+        }}
         onFind={find}
         onZoom={(ratio) => {
           interaction.zoomBy(ratio);

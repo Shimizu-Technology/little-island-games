@@ -72,6 +72,12 @@ vi.mock('react-native-reanimated', async () => {
 vi.mock('../src/home/art/Room', () => ({ RoomArt: () => null, ShoreArt: () => null, SkyArt: () => null }));
 vi.mock('../src/home/art/More', () => ({ RoomShellArt: () => null }));
 vi.mock('../src/home/BuildingArt', () => ({ BuildingArt: () => null, BuildingTrim: () => null, TerraceArt: () => null }));
+vi.mock('../src/home/art/OutdoorBackdrop', () => ({
+  OutdoorBackdrop: () => null,
+  OutdoorEdgeBlend: () => null,
+  outdoorFallbackColor: () => '#48BAE8',
+  OUTDOOR_EXTENT: { left: -600, top: -1200, width: 2000, height: 2960 },
+}));
 vi.mock('../src/home/runtime/WeatherOverlay', () => ({ WeatherOverlay: () => null }));
 vi.mock('../src/home/runtime/Effects', () => ({ Effects: () => null }));
 vi.mock('../src/home/runtime/SetPieces', () => ({ SetPieces: () => null }));

@@ -331,7 +331,7 @@ export function useInteraction({
   designing: boolean;
   overview?: boolean;
   portalsEnabled?: boolean;
-  onCameraChange: (overview: boolean, index: number) => void;
+  onCameraChange: (overview: boolean, index: number, outdoorWide?: boolean) => void;
   onPickup: (pickup: Pickup) => void;
   onCommit: (slot: number, proposal: DropProposal, at: { x: number; y: number }, token: CaptureToken) => void;
   onTap: (id: EntityId | undefined, point: ScreenPoint, now: number) => void;
@@ -562,7 +562,7 @@ export function useInteraction({
     const origin = roomOrigin(roomIds.indexOf(destination), building);
     // Gaps return visibly to the committed source instead of cancelling invisibly.
     const anchor = index < 0 ? subject.contact : roomPoint(slot.x - origin.x, slot.y - origin.y);
-    const wholeHouse = camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
+    const wholeHouse = building.place === undefined && camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
     const hop = subject.character && !designing && !overview && !wholeHouse && portalsEnabled && destination === activeRoom.value && roomPortalsClear(prepared.value, destination) && index >= 0 ? roomHopAt(destination,
       screenToRoom(screenPoint(slot.pointerX, slot.pointerY), camera.value, housePoint(origin.x, origin.y))) : undefined;
     if (hop && prepared.value.rooms[hop.room]) {
@@ -1395,11 +1395,11 @@ export function useInteraction({
         pinchDistance.set(0);
         manager.end();
         const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
-        const overview =
-          building.place === undefined &&
-          camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
+        const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
+        const overview = building.place === undefined && camera.value.a <= fitScale * 1.15;
+        const outdoorWide = building.place !== undefined && camera.value.a <= fitScale * 1.05;
         // A tap may navigate on JS. Do not overwrite that navigation with the old overview camera.
-        if (cameraGesture.value) runOnJS(onCameraChange)(overview, index);
+        if (cameraGesture.value) runOnJS(onCameraChange)(overview, index, outdoorWide);
         cameraGesture.set(false);
       }
     })
@@ -1936,6 +1936,10 @@ export function useInteraction({
       const target = zoomCamera(cameraTween.value?.to ?? camera.value, factor,
         viewport.width / 2, viewport.height / 2, viewport, building);
       cancelInput();
+      if (building.place !== undefined) {
+        const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
+        runOnJS(onCameraChange)(false, building.place, target.a <= fitScale * 1.05);
+      }
       if (reduced) { camera.set(target); return; }
       cameraTween.set({ from: camera.value, to: target, since: eventTime(), duration: CAMERA_EASE_MS, door: false });
       wakeFrames();
