@@ -254,8 +254,28 @@ export function reduceSceneAction(save: HomeStateV2, action: HomeAction, ownersh
     // An explicit room transfer must never silently vanish a character into the Friends drawer
     // when a heavily decorated room leaves every floor cell occluded or occupied.
     if (action.type === "transfer" && !target && proposal.kind === "staging") {
+      const group = movingGroup(combined, subject);
+      const hand = anchorsFor(action.slot, "stand", "front", subject.action).hand;
+      const body = anchorsFor(action.slot, "stand", "front").bounds;
+      const minBodyX = 8 - body.left;
+      const maxBodyX = 792 - (body.left + body.width);
+      const minBodyY = Math.max(waterSurfaceMinY(destination), 8 - body.top);
+      const maxBodyY = Math.min(540, 552 - (body.top + body.height));
       const baseContact = standingContact(roomPoint(point.x, point.y), action.slot, waterSurfaceMinY(destination));
-      const contact = subject.floaty ? floatyContact(baseContact, action.slot, "front") : baseContact;
+      let contact = subject.floaty ? floatyContact(baseContact, action.slot, "front") : baseContact;
+      for (const child of group.slice(1)) {
+        if (child.attachment.kind !== "hand" || child.item?.item === "swim-ring") continue;
+        const minX = Math.max(minBodyX, 8 - hand.x - child.bounds.left);
+        const maxX = Math.min(maxBodyX, 792 - hand.x - (child.bounds.left + child.bounds.width));
+        const minY = Math.max(minBodyY, 8 - hand.y - child.bounds.top);
+        const maxY = Math.min(maxBodyY, 552 - hand.y - (child.bounds.top + child.bounds.height));
+        if (minX <= maxX && minY <= maxY) {
+          contact = roomPoint(
+            Math.max(minX, Math.min(maxX, contact.x)),
+            Math.max(minY, Math.min(maxY, contact.y))
+          );
+        }
+      }
       const cellY = Math.max(0, Math.min(11, Math.round((contact.y - 386) / 14.4)));
       const cellX = Math.max(0, Math.min(19, Math.round((contact.x - 43 - cellY * 1.5) / 37.5)));
       const rootMove = {
@@ -267,8 +287,6 @@ export function reduceSceneAction(save: HomeStateV2, action: HomeAction, ownersh
         base: "stand" as const,
         facing: "front" as const,
       };
-      const group = movingGroup(combined, subject);
-      const hand = anchorsFor(action.slot, "stand", "front", subject.action).hand;
       const moves = [
         rootMove,
         ...group.slice(1).map((child) => ({

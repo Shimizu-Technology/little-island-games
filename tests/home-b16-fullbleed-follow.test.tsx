@@ -17,14 +17,21 @@ import {
   homeReducer,
   instance,
   MAX_INSTANCES,
+  placedInstances,
   starterHome,
   validHome,
   type HomeStateV2,
 } from "../src/home/model";
+import { floorPoint } from "../src/home/geometry";
+import { visualBox } from "../src/home/world";
+import { floatyFrame } from "../src/home/floaty";
 import { buildScene } from "../src/home/scene/graph";
-import { apply } from "../src/home/scene/proposal";
+import { apply, resolve } from "../src/home/scene/proposal";
+import { contained, translatedBounds } from "../src/home/scene/spatial";
+import { anchorsFor } from "../src/home/scene/species";
 import { roomToScreen } from "../src/home/scene/camera";
 import { housePoint, roomPoint } from "../src/home/scene/types";
+import { editHistory, type History } from "../src/home/useHomeStore";
 import { isInWaterZone } from "../src/home/waterZone";
 
 const hoisted = vi.hoisted(() => ({
@@ -498,7 +505,149 @@ describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Followin
     }
   });
 
-  it("2C. transfer reducer handles seated hero and crowded MAX_INSTANCES rooms without losing slot 0 to staging", () => {
+  it("2C. transfer fallback engages when real resolve() returns staging on a fully occluded/blocked valid room (preserving ring, carried container, counts, containment, and undo/redo)", () => {
+    const buildFullyBlockedRoom = () => {
+      // Fill every legal 16×12 furniture cell with 4×2 bookcases/shelves (depth at y=10 is 544.4 > standingContact max 541)
+      // and position the front-right row cleanly inside [8..792]×[8..552] so its tall silhouette occludes doorway columns x=16..19.
+      const items = [];
+      const clampAt = (itemId: string, x: number, y: number) => {
+        const b = visualBox(itemId, 0, false);
+        return {
+          x: Math.max(8 - b.left + 1, Math.min(792 - (b.left + b.width) - 1, x)),
+          y: Math.max(8 - b.top + 1, Math.min(552 - (b.top + b.height) - 1, y)),
+        };
+      };
+      for (let y = 0; y < 10; y += 2) {
+        for (let x = 0; x < 16; x += 4) {
+          const item = instance(`block-table-${x}-${y}`, "table", x, y);
+          const fp = floorPoint(x, y);
+          item.at = clampAt("table", fp.x, fp.y);
+          items.push(item);
+        }
+      }
+      for (let x = 0; x < 16; x += 2) {
+        const item = instance(`block-fridge-${x}-10`, "fridge", x, 10);
+        const frontX = 610 + (x / 2) * 24;
+        item.at = clampAt("fridge", frontX, 460);
+        items.push(item);
+      }
+      return items;
+    };
+
+    // Case 1: Unstaged hero wearing a swim-ring in Tumon Beach water.
+    const ringState = starterHome();
+    ringState.current = "tumon-beach";
+    const hero = ringState.rooms.home.characters.shift()!;
+    const ring = ringState.rooms["tumon-beach"].instances.find((i) => i.item === "swim-ring")!;
+    hero.at = roomPoint(300, 290);
+    hero.holding = ring.id;
+    ringState.rooms["tumon-beach"].characters.push(hero);
+    ringState.rooms.kitchen.instances = buildFullyBlockedRoom();
+    expect(validHome(ringState)).toBe(true);
+
+    // Precondition: prove the REAL resolver returns `kind === "staging"` for this valid destination!
+    const preScene = buildScene(ringState);
+    const point = floorPoint(5, 7);
+    const directProposal = resolve(
+      { ...preScene.rooms.kitchen, entities: { ...preScene.entities } },
+      preScene.entities["character/0"],
+      roomPoint(point.x, point.y),
+      { scale: 1, release: true, floorOnly: true }
+    );
+    expect(directProposal.kind).toBe("staging");
+
+    const beforeFurnitureIds = ringState.rooms.kitchen.instances.map((i) => i.id);
+    const startHistory: History = { present: ringState, past: [], future: [] };
+    const afterTransfer = editHistory(startHistory, {
+      type: "transfer",
+      slot: 0,
+      roomId: "tumon-beach",
+      room: "kitchen",
+      x: 5,
+      y: 7,
+    });
+
+    expect(validHome(afterTransfer.present)).toBe(true);
+    expect(afterTransfer.present.current).toBe("kitchen");
+    const destHero = afterTransfer.present.rooms.kitchen.characters.find((c) => c.slot === 0);
+    expect(destHero).toBeDefined();
+    expect(destHero?.staged).toBeUndefined();
+    expect(destHero?.anchor).toBe("floor");
+    expect(destHero?.holding).toBe(ring.id);
+    // Existing kitchen furniture preserved intact, plus the carried swim-ring (+1).
+    expect(afterTransfer.present.rooms.kitchen.instances.length).toBe(beforeFurnitureIds.length + 1);
+    for (const id of beforeFurnitureIds) {
+      expect(afterTransfer.present.rooms.kitchen.instances.some((i) => i.id === id)).toBe(true);
+    }
+    expect(placedInstances(afterTransfer.present.rooms.kitchen)).toHaveLength(beforeFurnitureIds.length);
+    // Character AND worn swim-ring are both strictly contained inside [8..792] x [8..552].
+    const postScene = buildScene(afterTransfer.present);
+    const postHero = postScene.entities["character/0"];
+    expect(contained(translatedBounds(anchorsFor(0, "stand", postHero.facing).bounds, postHero.contact))).toBe(true);
+    expect(contained(translatedBounds(floatyFrame(0, "stand", postHero.facing), postHero.contact))).toBe(true);
+
+    // Undo restores exact original rooms (hero + swim-ring back in Tumon Beach); Redo reapplies cleanly.
+    const undone = editHistory(afterTransfer, { type: "undo" });
+    expect(validHome(undone.present)).toBe(true);
+    expect(undone.present.rooms).toEqual(ringState.rooms);
+    const redone = editHistory(undone, { type: "redo" });
+    expect(validHome(redone.present)).toBe(true);
+    expect(redone.present.rooms).toEqual(afterTransfer.present.rooms);
+
+    // Case 2: Hero carrying a filled carry-basket (container + child item) into the same blocked room.
+    const basketState = starterHome();
+    basketState.current = "tumon-beach";
+    const basketHero = basketState.rooms.home.characters.shift()!;
+    const basket = instance("hero-basket", "carry-basket", 4, 8);
+    const mango = { ...instance("basket-mango", "mango", 4, 8), in: basket.id };
+    basketState.rooms["tumon-beach"].instances.push(basket, mango);
+    basketHero.at = roomPoint(220, 480);
+    basketHero.holding = basket.id;
+    basketState.rooms["tumon-beach"].characters.push(basketHero);
+    basketState.rooms.kitchen.instances = buildFullyBlockedRoom();
+    expect(validHome(basketState)).toBe(true);
+
+    const edgePoint = floorPoint(19, 7);
+    const basketPre = buildScene(basketState);
+    const basketDirect = resolve(
+      { ...basketPre.rooms.kitchen, entities: { ...basketPre.entities } },
+      basketPre.entities["character/0"],
+      roomPoint(edgePoint.x, edgePoint.y),
+      { scale: 1, release: true, floorOnly: true }
+    );
+    expect(basketDirect.kind).toBe("staging");
+
+    const basketHistory: History = { present: basketState, past: [], future: [] };
+    const basketMoved = editHistory(basketHistory, {
+      type: "transfer",
+      slot: 0,
+      roomId: "tumon-beach",
+      room: "kitchen",
+      x: 19,
+      y: 7,
+    });
+    expect(validHome(basketMoved.present)).toBe(true);
+    const movedBasketHero = basketMoved.present.rooms.kitchen.characters.find((c) => c.slot === 0);
+    expect(movedBasketHero?.staged).toBeUndefined();
+    expect(movedBasketHero?.holding).toBe(basket.id);
+    const movedMango = basketMoved.present.rooms.kitchen.instances.find((i) => i.id === mango.id);
+    expect(movedMango?.in).toBe(basket.id);
+    expect(basketMoved.present.rooms.kitchen.instances.length).toBe(beforeFurnitureIds.length + 2);
+    expect(placedInstances(basketMoved.present.rooms.kitchen)).toHaveLength(beforeFurnitureIds.length);
+    const basketPostScene = buildScene(basketMoved.present);
+    const postBasketHero = basketPostScene.entities["character/0"];
+    const postBasket = basketPostScene.entities[`kitchen/item/${basket.id}`];
+    expect(contained(translatedBounds(anchorsFor(0, "stand", postBasketHero.facing).bounds, postBasketHero.contact))).toBe(true);
+    expect(contained(translatedBounds(postBasket.bounds, postBasket.contact))).toBe(true);
+    const basketUndone = editHistory(basketMoved, { type: "undo" });
+    expect(validHome(basketUndone.present)).toBe(true);
+    expect(basketUndone.present.rooms).toEqual(basketState.rooms);
+    const basketRedone = editHistory(basketUndone, { type: "redo" });
+    expect(validHome(basketRedone.present)).toBe(true);
+    expect(basketRedone.present.rooms).toEqual(basketMoved.present.rooms);
+  });
+
+  it("2C-cap. transfer succeeds into a MAX_INSTANCES (48) destination room from a seated hero while preserving all 48 placed items", () => {
     const state = starterHome();
     // Seat slot 0 on beach-blanket in tumon-beach
     const hero = state.rooms.home.characters.shift()!;
@@ -509,18 +658,14 @@ describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Followin
       seatId: "place-beach-blanket",
       socket: { itemId: "place-beach-blanket", socketId: "left" },
     });
-    // Pack kitchen up to MAX_INSTANCES with small props so floor is crowded
-    let count = state.rooms.kitchen.instances.filter((i) => !i.in && !i.staged).length;
-    for (let x = 0; x < 14 && count < MAX_INSTANCES; x += 2) {
-      for (let y = 2; y < 10 && count < MAX_INSTANCES; y += 2) {
-        const cand = instance(`crowd-${x}-${y}`, "shell", x, y);
-        const next = { ...state, rooms: { ...state.rooms, kitchen: { ...state.rooms.kitchen, instances: [...state.rooms.kitchen.instances, cand] } } };
-        if (validHome(next)) {
-          state.rooms.kitchen.instances.push(cand);
-          count++;
-        }
+    // Pack kitchen to literally MAX_INSTANCES (48) placed items (small props + floor items).
+    state.rooms.kitchen.instances = [];
+    for (let x = 0; x < 16 && state.rooms.kitchen.instances.length < MAX_INSTANCES; x += 2) {
+      for (let y = 0; y < 12 && state.rooms.kitchen.instances.length < MAX_INSTANCES; y += 2) {
+        state.rooms.kitchen.instances.push(instance(`cap-shell-${x}-${y}`, "shell", x, y));
       }
     }
+    expect(placedInstances(state.rooms.kitchen)).toHaveLength(MAX_INSTANCES);
     expect(validHome(state)).toBe(true);
 
     const moved = homeReducer(state, {
@@ -532,6 +677,7 @@ describe("Build 16 — Full-Bleed Outdoor Places & 100% Reliable Avatar Followin
       y: 7,
     });
     expect(validHome(moved.state)).toBe(true);
+    expect(placedInstances(moved.state.rooms.kitchen)).toHaveLength(MAX_INSTANCES);
     const kitchenHero = moved.state.rooms.kitchen.characters.find((c) => c.slot === 0);
     expect(kitchenHero).toBeDefined();
     expect(kitchenHero?.staged).toBeUndefined();
