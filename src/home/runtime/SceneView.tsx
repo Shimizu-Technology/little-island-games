@@ -7,6 +7,8 @@ import { COCOS_PALM_HOTSPOT, isEntitySwimming } from "../waterZone";
 import { activityFaceOf } from "./expressions";
 import { HomeMotionContext } from "./HomeMotionContext";
 import { defaultAtmosphere, skyPalette } from "../atmosphere";
+import { isGuamPlace } from "../locations";
+import { OutdoorBackdrop, outdoorFallbackColor } from "../art/OutdoorBackdrop";
 import { WeatherOverlay } from "./WeatherOverlay";
 import { familySlots } from "../family";
 import React, { memo, useMemo } from "react";
@@ -617,10 +619,11 @@ export const SceneView = React.memo(function SceneView({
     transform: [{ translateX: camera.value.tx }, { translateY: camera.value.ty }, { scale: camera.value.a }],
   }));
   const timeOfDay = (state.atmosphere ?? defaultAtmosphere).timeOfDay;
-  const outdoorBackdrop =
-    building.place === roomIds.indexOf("chamorro-village")
-      ? "#182442"
-      : skyPalette[timeOfDay][0];
+  const placeCandidate = building.place !== undefined ? roomIds[building.place] : undefined;
+  const outdoorPlace = placeCandidate && isGuamPlace(placeCandidate) ? placeCandidate : undefined;
+  const outdoorBackdrop = outdoorPlace
+    ? outdoorFallbackColor(outdoorPlace, timeOfDay)
+    : skyPalette[timeOfDay][0];
   return (
     <HomeMotionContext.Provider value={!!liveRoom}><GestureDetector gesture={interaction.gesture} touchAction="none">
       <View
@@ -641,7 +644,9 @@ export const SceneView = React.memo(function SceneView({
           style={[{ position: "absolute", width: building.width, height: building.height }, cameraStyle]}
         >
           <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={{ position: "absolute", width: building.width, height: building.height }}>
-            {building.place === undefined && <BuildingArt building={building} />}
+            {building.place === undefined
+              ? <BuildingArt building={building} />
+              : outdoorPlace && <OutdoorBackdrop place={outdoorPlace} />}
           </View>
           {roomIds.map((roomId, index) => {
             if (building.place !== undefined ? index !== building.place : index >= 4) return null;

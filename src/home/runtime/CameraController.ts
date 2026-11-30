@@ -7,9 +7,7 @@ import { roomOrigin } from "../camera";
 export type Viewport = { width: number; height: number };
 export function minCameraScale(view: Viewport, building: Building): number {
   "worklet";
-  return building.place !== undefined
-    ? Math.max(view.width / building.width, view.height / building.height)
-    : Math.min(view.width / building.width, view.height / building.height);
+  return Math.min(view.width / building.width, view.height / building.height);
 }
 export function fitCamera(view: Viewport, building: Building): CameraMatrix {
   "worklet";
@@ -135,7 +133,12 @@ export function cozyRoomScale(view: Viewport): number {
 }
 export function cozyFocusCamera(index: number, view: Viewport, building: Building, at = { x: 400, y: view.width > view.height ? 390 : 280 }): CameraMatrix {
   'worklet';
-  const origin = roomOrigin(index, building), scale = Math.max(cozyRoomScale(view), minCameraScale(view, building));
+  const origin = roomOrigin(index, building);
+  const fitScale = minCameraScale(view, building);
+  const baseScale = building.place !== undefined && portraitPhone(view)
+    ? Math.max(fitScale, Math.min(cozyRoomScale(view), fitScale * 1.35))
+    : cozyRoomScale(view);
+  const scale = Math.max(baseScale, fitScale);
   return boundCamera({ a: scale, b: 0, c: 0, d: scale,
     tx: view.width / 2 - (origin.x + at.x) * scale,
     ty: view.height / 2 - (origin.y + at.y) * scale }, view, building);

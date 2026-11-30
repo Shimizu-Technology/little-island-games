@@ -11,6 +11,7 @@ import type { RoomId } from "../catalogMore";
 import { BadgeGlyph } from "../../badges/BadgeArt";
 import { tracks, type BadgeId } from "../../badges/engine";
 import { isGuamPlace } from "../locations";
+import { OutdoorEdgeBlend } from "./OutdoorBackdrop";
 import { RoomTrim } from "./RoomFinish";
 import { CottageFascia } from "./ShellDetails";
 
@@ -263,6 +264,7 @@ export function StageRoom({ room, theme, badges = EMPTY_BADGES, onBadgePress, li
 }) {
   return <View style={{ width: '100%', height: '100%' }} accessible={false}>
     <RoomPainting room={room} theme={theme} badges={badges} live={live}/>
+    {isGuamPlace(room) && <OutdoorEdgeBlend place={room}/>}
     <AtmosphereLighting room={room} atmosphere={atmosphere} reduced={reduced} active={weatherActive}/>
     <RoomFinish room={room} theme={theme} badges={badges} onBadgePress={onBadgePress}/>
   </View>;

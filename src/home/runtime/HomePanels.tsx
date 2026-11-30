@@ -62,9 +62,9 @@ export function HomePanels({
         <Tool label="Close home controls" symbol="×" onPress={onClose} large={large} />
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: 6 }}>
-        {onOverview && !outdoors && (
+        {onOverview && (
           <Tool
-            label="Whole house"
+            label={outdoors ? "Whole place" : "Whole house"}
             symbol="⌂"
             selected={overview}
             onPress={() => {

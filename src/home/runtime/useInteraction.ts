@@ -331,7 +331,7 @@ export function useInteraction({
   designing: boolean;
   overview?: boolean;
   portalsEnabled?: boolean;
-  onCameraChange: (overview: boolean, index: number) => void;
+  onCameraChange: (overview: boolean, index: number, outdoorWide?: boolean) => void;
   onPickup: (pickup: Pickup) => void;
   onCommit: (slot: number, proposal: DropProposal, at: { x: number; y: number }, token: CaptureToken) => void;
   onTap: (id: EntityId | undefined, point: ScreenPoint, now: number) => void;
@@ -562,7 +562,7 @@ export function useInteraction({
     const origin = roomOrigin(roomIds.indexOf(destination), building);
     // Gaps return visibly to the committed source instead of cancelling invisibly.
     const anchor = index < 0 ? subject.contact : roomPoint(slot.x - origin.x, slot.y - origin.y);
-    const wholeHouse = camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
+    const wholeHouse = building.place === undefined && camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
     const hop = subject.character && !designing && !overview && !wholeHouse && portalsEnabled && destination === activeRoom.value && roomPortalsClear(prepared.value, destination) && index >= 0 ? roomHopAt(destination,
       screenToRoom(screenPoint(slot.pointerX, slot.pointerY), camera.value, housePoint(origin.x, origin.y))) : undefined;
     if (hop && prepared.value.rooms[hop.room]) {
@@ -1249,6 +1249,17 @@ export function useInteraction({
     if (zeroTouches) suppressed.set([]);
     if (healed || zeroTouches) wakeFrames();
   };
+  const finishCameraGesture = () => {
+    "worklet";
+    // A tap or non-camera cancel may navigate on JS. Never overwrite that navigation with a stale camera state.
+    if (!cameraGesture.value) return;
+    cameraGesture.set(false);
+    const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
+    const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
+    const overview = building.place === undefined && camera.value.a <= fitScale * 1.15;
+    const outdoorWide = building.place !== undefined && camera.value.a <= fitScale * 1.05;
+    runOnJS(onCameraChange)(overview, index, outdoorWide);
+  };
   const gesture = Gesture.Manual()
     .onTouchesDown((event, manager) => {
       manager.activate();
@@ -1394,13 +1405,7 @@ export function useInteraction({
         multiTouch.set(false);
         pinchDistance.set(0);
         manager.end();
-        const index = roomAtScreen(viewport.width / 2, viewport.height / 2, camera.value, building);
-        const overview =
-          building.place === undefined &&
-          camera.value.a <= Math.min(viewport.width / building.width, viewport.height / building.height) * 1.15;
-        // A tap may navigate on JS. Do not overwrite that navigation with the old overview camera.
-        if (cameraGesture.value) runOnJS(onCameraChange)(overview, index);
-        cameraGesture.set(false);
+        finishCameraGesture();
       }
     })
     .onTouchesCancelled((event, manager) => {
@@ -1410,6 +1415,7 @@ export function useInteraction({
       multiTouch.set(false);
       pinchDistance.set(0);
       manager.end();
+      finishCameraGesture();
     });
 
   const frameCallback = useCallback((frame: FrameInfo) => {
@@ -1756,6 +1762,7 @@ export function useInteraction({
   const cancelInput = () => {
     "worklet";
     const held = slots.value.some(slot => !!slot.id);
+    cameraGesture.set(false);
     cameraTween.set(null);
     veil.set(0);
     revealPan.set(null);
@@ -1936,6 +1943,10 @@ export function useInteraction({
       const target = zoomCamera(cameraTween.value?.to ?? camera.value, factor,
         viewport.width / 2, viewport.height / 2, viewport, building);
       cancelInput();
+      if (building.place !== undefined) {
+        const fitScale = Math.min(viewport.width / building.width, viewport.height / building.height);
+        runOnJS(onCameraChange)(false, building.place, target.a <= fitScale * 1.05);
+      }
       if (reduced) { camera.set(target); return; }
       cameraTween.set({ from: camera.value, to: target, since: eventTime(), duration: CAMERA_EASE_MS, door: false });
       wakeFrames();
