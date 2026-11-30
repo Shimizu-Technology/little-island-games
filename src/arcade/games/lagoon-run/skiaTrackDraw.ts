@@ -22,7 +22,6 @@ import type { WorldId } from '../../types';
 import { HAZARDS, type HazardKind, type PowerKind } from './course';
 import {
   JUMP_SECONDS,
-  LANE_SECONDS,
   SLIDE_SECONDS,
   obstacleLane,
   runLearning,
@@ -45,7 +44,7 @@ export const TALL_BLOCK_UNITS = 1.55;
 /** Upper bound of decorative crests (moss/tiki finial) so boosted jumps (> 1.65) visibly clear them too. */
 export const TALL_CREST_UNITS = 1.60;
 
-const FROND_ANGLES: readonly number[] = [-2.55, -2.05, -1.35, -0.55, 0.12, 0.65];
+const FROND_ANGLES: readonly number[] = [-2.9, -2.4, -1.9, -1.2, -.6, -.12];
 const FLAG_COLORS: readonly string[] = ['#FF7657', '#FFD55A', '#44B8B0', '#FF7657'];
 const BADGE_COLORS: readonly string[] = ['#F6C76D', '#8CE2D8', '#D9AEF0'];
 const SMALL_NUM_LABELS: readonly string[] = Array.from({ length: 120 }, (_, i) => String(i));
@@ -122,6 +121,17 @@ export type FloatingPopup = {
 };
 
 type MutablePoint = { x: number; y: number };
+export type ProjectedPoint = { x: number; y: number; scale: number };
+// Engine z grows toward contact=1. Camera/world depth grows away from the viewer.
+const WORLD_Z = 9;
+const CAMERA_DISTANCE = 3.2;
+// Close enough that ground-level trolley roofs have left even a landscape viewport
+// before their stern reaches this plane. Clip geometry here, never flatten its depth.
+const NEAR_DEPTH = .25;
+export const NEAR_PLANE_Z = 1 + (CAMERA_DISTANCE - NEAR_DEPTH) / WORLD_Z;
+const LANE_WIDTH = 1.05;
+type SceneItem = { z: number; type: number; row: number; lane: number; detail: number; lateral: number; actorZ: number };
+type TrailingGeometry = { row: TrailRow | null; z: number; travel: number; rate: number; extent: number };
 
 export type TrackMetrics = {
   w: number;
@@ -133,6 +143,9 @@ export type TrackMetrics = {
   trackBottom: number;
   bandH: number;
   elevPx: number;
+  cameraX: number;
+  cameraLift: number;
+  cameraHeight: number;
 };
 
 export type LagoonFxState = {
@@ -140,6 +153,7 @@ export type LagoonFxState = {
   hitstop: Hitstop;
   shake: Shake;
   camY: Spring;
+  camX: Spring;
   camZoom: Spring;
   gaitPhase: number;
   footstepAccum: number;
@@ -149,6 +163,14 @@ export type LagoonFxState = {
   popupCursor: number;
   prevState: RunState | null;
   metrics: TrackMetrics;
+  point: ProjectedPoint;
+  queue: SceneItem[];
+  trailing: TrailingGeometry[];
+  trailingCursor: number;
+  trailingTravel: number;
+  queueCount: number;
+  clipCount: number;
+  clip5: MutablePoint[];
   poly3: MutablePoint[];
   poly4: MutablePoint[];
   poly5: MutablePoint[];
@@ -313,17 +335,14 @@ export function syncTrackMetrics(m: TrackMetrics, w: number, h: number): TrackMe
   const safeW = w > 10 ? w : 390;
   const safeH = h > 10 ? h : 660;
   if (m.w === safeW && m.h === safeH && m.bandH > 0) return m;
-  const runnerX = clamp(safeW * 0.24, 72, 250);
-  const aheadW = Math.max(200, safeW - runnerX);
-  const pxPerZ = clamp(aheadW / 1.48, 185, 410);
-  const compact = safeH < 500;
-  const horizonY = safeH * (compact ? 0.36 : 0.43);
-  const trackTop = safeH * (compact ? 0.50 : 0.56);
-  const trackBottom = safeH * (compact ? 0.86 : 0.87);
-  const bandH = (trackBottom - trackTop) / 3;
-  // Unified vertical unit scale so tall obstacles (1.55..1.60u) rise clearly above normal jump (1.0u)
-  // while boosted clearance (> 1.65u) clears them cleanly across all 3 lanes & viewports.
-  const elevPx = clamp(bandH * 0.62, 34, 54);
+  const runnerX = safeW * .5;
+  const elevPx = Math.min(safeW * .245, safeH * .24);
+  const pxPerZ = elevPx * CAMERA_DISTANCE;
+  const horizonY = safeH * .34;
+  const trackTop = horizonY + safeH * .07;
+  const trackBottom = safeH * .82;
+  const bandH = elevPx * LANE_WIDTH;
+  m.cameraHeight = (trackBottom - horizonY) / elevPx;
   m.w = safeW;
   m.h = safeH;
   m.runnerX = runnerX;
@@ -339,7 +358,7 @@ export function syncTrackMetrics(m: TrackMetrics, w: number, h: number): TrackMe
 export function computeTrackMetrics(w: number, h: number): TrackMetrics {
   'worklet';
   return syncTrackMetrics(
-    { w: 0, h: 0, runnerX: 0, pxPerZ: 0, horizonY: 0, trackTop: 0, trackBottom: 0, bandH: 0, elevPx: 0 },
+    { w: 0, h: 0, runnerX: 0, pxPerZ: 0, horizonY: 0, trackTop: 0, trackBottom: 0, bandH: 0, elevPx: 0, cameraX: 0, cameraLift: 0, cameraHeight: 0 },
     w,
     h,
   );
@@ -356,6 +375,7 @@ export function createLagoonFxState(seed = 17, w = 390, h = 660): LagoonFxState 
     hitstop: { remaining: 0 },
     shake: { remaining: 0, duration: 0.22, strength: 0, x: 0, y: 0 },
     camY: { value: 0, velocity: 0 },
+    camX: { value: 0, velocity: 0 },
     camZoom: { value: 1, velocity: 0 },
     gaitPhase: 0,
     footstepAccum: 0,
@@ -365,6 +385,14 @@ export function createLagoonFxState(seed = 17, w = 390, h = 660): LagoonFxState 
     popupCursor: 0,
     prevState: null,
     metrics: computeTrackMetrics(w, h),
+    point: { x: 0, y: 0, scale: 0 },
+    queue: Array.from({ length: 192 }, () => ({ z: 0, type: 0, row: 0, lane: 0, detail: 0, lateral: 0, actorZ: 0 })),
+    trailing: Array.from({ length: 10 }, () => ({ row: null, z: 0, travel: 0, rate: 1, extent: 0 })),
+    trailingCursor: 0,
+    trailingTravel: 0,
+    queueCount: 0,
+    clipCount: 0,
+    clip5: makePoints(5),
     poly3: makePoints(3),
     poly4: makePoints(4),
     poly5: makePoints(5),
@@ -373,31 +401,59 @@ export function createLagoonFxState(seed = 17, w = 390, h = 660): LagoonFxState 
   };
 }
 
-export function laneGroundY(m: TrackMetrics, lane: number): number {
+/** In-place pinhole projection. x/y are world units, z is engine contact depth.
+ * Clipping the near plane prevents infinite/negative Draw2D dimensions as solids pass us. */
+export function project3D(m: TrackMetrics, x: number, y: number, z: number, out: ProjectedPoint): void {
   'worklet';
-  return m.trackTop + (lane + 0.64) * m.bandH;
+  const depth = Math.max(NEAR_DEPTH, CAMERA_DISTANCE + (1 - z) * WORLD_Z);
+  const scale = m.pxPerZ / depth;
+  out.x = m.w * .5 + (x - m.cameraX) * scale;
+  out.y = m.horizonY + (m.cameraHeight + m.cameraLift - y) * scale;
+  out.scale = scale;
+}
+/** Interpolate row z safely across 60->120 Hz frames; snap on row recycle or learning pushback. */
+export function interpolatedRowZ(prev: RunState, curr: RunState, idx: number, alpha: number): number {
+  'worklet';
+  const cr = curr.rows[idx];
+  if (alpha >= 1 || prev === curr) return cr.z;
+  const pr = prev.rows[idx];
+  if (!pr || pr.serial !== cr.serial || cr.z < pr.z - 0.1) return cr.z;
+  return lerp(pr.z, cr.z, alpha);
 }
 
-export function laneDepthScale(lane: number): number {
+/** Interpolate world travel safely; snap on reset or jump backwards. */
+export function interpolatedTravel(prev: RunState, curr: RunState, alpha: number): number {
   'worklet';
-  return 0.90 + lane * 0.10;
+  if (alpha >= 1 || prev === curr || curr.travel < prev.travel) return curr.travel;
+  return lerp(prev.travel, curr.travel, alpha);
 }
 
-/** Unified engine-unit vertical lift (used identically by runner jump, decks, shells & obstacles). */
-export function verticalLiftPx(m: TrackMetrics, heightUnits: number, lane: number): number {
+/** The same lane/support profile as the engine, at the interpolated presentation depth. */
+function runnerSupport(s: RunState, prev: RunState, alpha: number, lane: number): number {
   'worklet';
-  return heightUnits * m.elevPx * laneDepthScale(lane);
+  if (runLearning(s)) return 0;
+  let support = 0;
+  for (let i = 0; i < s.rows.length; i++) {
+    const row = s.rows[i];
+    if (Math.abs(lane - row.shellLane) < .4) support = Math.max(support, surfaceProfile(row, interpolatedRowZ(prev, s, i, alpha) - 1, lane));
+  }
+  return support;
 }
-
-/** Screen Y of the blocking top of a tall lane obstacle (rock/wall/canoe) on a lane & surface base. */
+export function laneGroundY(m: TrackMetrics, _lane: number): number {
+  'worklet';
+  return m.horizonY + (m.cameraHeight + m.cameraLift) * m.elevPx;
+}
+export function verticalLiftPx(m: TrackMetrics, heightUnits: number, _lane: number): number {
+  'worklet';
+  return heightUnits * m.elevPx;
+}
 export function tallObstacleTopY(m: TrackMetrics, baseUnits: number, lane: number): number {
   'worklet';
   return laneGroundY(m, lane) - verticalLiftPx(m, baseUnits + TALL_BLOCK_UNITS, lane);
 }
-
-export function trackZToX(m: TrackMetrics, z: number): number {
+function runnerScreenX(m: TrackMetrics, lane: number): number {
   'worklet';
-  return m.runnerX + (1 - z) * m.pxPerZ;
+  return m.w * .5 + ((lane - 1) * LANE_WIDTH - m.cameraX) * m.elevPx;
 }
 
 export function spawnPopup(
@@ -418,6 +474,33 @@ export function spawnPopup(
   slot.color = color;
 }
 
+/** Full trailing extent, including the limestone cap, in engine z units. */
+function hazardDepth(kind: HazardKind): number {
+  'worklet';
+  return isCanoe(kind) ? CANOE_DEPTH : HAZARDS[kind] === 'jump' ? .052 : HAZARDS[kind] === 'duck' ? .055 : .107;
+}
+
+/** Engine rows recycle before their geometry has necessarily passed the camera.
+ * Retain immutable row references in a bounded presentation pool, never extend
+ * engine support/collision lifetime or alter spawn timing. Travel drives these too. */
+function rememberTrailingGeometry(fx: LagoonFxState, before: RunState, after: RunState): void {
+  'worklet';
+  if (after.travel < fx.trailingTravel) {
+    for (let i = 0; i < fx.trailing.length; i++) fx.trailing[i].row = null;
+  }
+  fx.trailingTravel = after.travel;
+  for (let i = 0; i < before.rows.length; i++) {
+    const row = before.rows[i];
+    if (!after.rows[i] || after.rows[i].serial === row.serial) continue;
+    const slot = fx.trailing[fx.trailingCursor];
+    fx.trailingCursor = (fx.trailingCursor + 1) % fx.trailing.length;
+    slot.row = row; slot.z = row.z; slot.travel = before.travel;
+    slot.rate = row.kind === 'moving-canoe' || row.kind === 'coconut' ? 1.12 : 1;
+    slot.extent = runLearning(before) ? .045 : Math.max(row.surface === 'sand' ? 0 : row.length + DECK_TAIL,
+      hazardDepth(row.kind), row.second >= 0 ? hazardDepth(row.secondKind) : 0);
+  }
+}
+
 /** Emit discrete gameplay FX bursts (particles, popups, hitstop, shake triggers) once per fixed tick. */
 export function emitLagoonFxEvents(
   fx: LagoonFxState,
@@ -427,17 +510,20 @@ export function emitLagoonFxEvents(
   reduced: boolean,
 ): void {
   'worklet';
-  const groundY = laneGroundY(m, after.poseLane);
-  const ry = groundY - verticalLiftPx(m, runnerHeight(after), after.poseLane);
+  rememberTrailingGeometry(fx, before, after);
+  const rx = runnerScreenX(m, after.poseLane);
+  const trackGroundY = laneGroundY(m, after.poseLane);
+  const groundY = trackGroundY - verticalLiftPx(m, runnerSupport(after, after, 1, after.poseLane), after.poseLane);
+  const ry = trackGroundY - verticalLiftPx(m, runnerHeight(after), after.poseLane);
 
   // Jump takeoff puff
   if (!reduced && after.jump > before.jump) {
-    burst(fx.particles, 'dust', m.runnerX - 4, groundY - 2, 7, '#FFF3D6');
+    burst(fx.particles, 'dust', rx, groundY - 2, 7, '#FFF3D6');
   }
 
   // Lane switch puff
   if (!reduced && after.lane !== before.lane && before.jump <= 0 && before.kite <= 0) {
-    burst(fx.particles, 'dust', m.runnerX - 6, laneGroundY(m, before.poseLane) - 2, 5, '#F5DEB0');
+    burst(fx.particles, 'dust', rx, laneGroundY(m, before.poseLane) - 2, 5, '#F5DEB0');
   }
 
   // Touchdown / fast-drop slam landing dust burst + subtle slam shake
@@ -446,7 +532,7 @@ export function emitLagoonFxEvents(
     burst(
       fx.particles,
       'dust',
-      m.runnerX,
+      rx,
       groundY - 2,
       fastDropLanded ? 12 : 7,
       fastDropLanded ? '#FFF6DB' : '#F2D29B',
@@ -461,12 +547,12 @@ export function emitLagoonFxEvents(
     const gained = after.shells - before.shells;
     fx.comboCount += gained;
     if (!reduced) {
-      burst(fx.particles, 'sparkle', m.runnerX + 8, ry - 26, Math.min(18, 8 * gained), '#FFE066');
-      burst(fx.particles, 'sparkle', m.runnerX + 8, ry - 26, 4, '#FFFDF8');
+      burst(fx.particles, 'sparkle', rx + 8, ry - 26, Math.min(18, 8 * gained), '#FFE066');
+      burst(fx.particles, 'sparkle', rx + 8, ry - 26, 4, '#FFFDF8');
     }
     spawnPopup(
       fx,
-      m.runnerX + 12,
+      rx + 12,
       ry - 48,
       gained === 1 ? '+10' : gained === 2 ? '+20' : '+30',
       '#FFE57F',
@@ -476,10 +562,10 @@ export function emitLagoonFxEvents(
   // Learning answer clear burst
   if (runLearning(after) && after.passed > before.passed) {
     if (!reduced) {
-      burst(fx.particles, 'sparkle', m.runnerX + 12, ry - 28, 16, '#7EF5DE');
-      burst(fx.particles, 'sparkle', m.runnerX + 12, ry - 28, 8, '#FFE47A');
+      burst(fx.particles, 'sparkle', rx + 12, ry - 28, 16, '#7EF5DE');
+      burst(fx.particles, 'sparkle', rx + 12, ry - 28, 8, '#FFE47A');
     }
-    spawnPopup(fx, m.runnerX + 10, ry - 52, '+40', '#8BF7E2');
+    spawnPopup(fx, rx + 10, ry - 52, '+40', '#8BF7E2');
   }
 
   // Power pickup burst
@@ -493,7 +579,7 @@ export function emitLagoonFxEvents(
             ? '#8EE09C'
             : '#FF9E80';
     if (!reduced) {
-      burst(fx.particles, 'sparkle', m.runnerX + 4, ry - 24, 16, pColor);
+      burst(fx.particles, 'sparkle', rx + 4, ry - 24, 16, pColor);
     }
   }
 
@@ -513,7 +599,7 @@ export function emitLagoonFxEvents(
     }
   }
   if (!reduced && nearCanoe && (after.nearMissEvent > before.nearMissEvent || runBumped(before, after))) {
-    burst(fx.particles, 'splash', m.runnerX + 6, groundY - 6, 14, '#7CE6E8');
+    burst(fx.particles, 'splash', rx + 6, groundY - 6, 14, '#7CE6E8');
   }
 
   // Bump / crash: 50ms hitstop + damped shake + star/leaf crash debris!
@@ -522,9 +608,9 @@ export function emitLagoonFxEvents(
     triggerHitstop(fx.hitstop, 0.05);
     triggerShake(fx.shake, 7.5, 0.24);
     if (!reduced) {
-      burst(fx.particles, 'debris', m.runnerX + 6, ry - 24, 12, '#FF9E6D');
-      burst(fx.particles, 'sparkle', m.runnerX + 6, ry - 30, 8, '#FFE87A');
-      burst(fx.particles, 'feather', m.runnerX + 4, ry - 20, 6, '#6AC47B');
+      burst(fx.particles, 'debris', rx + 6, ry - 24, 12, '#FF9E6D');
+      burst(fx.particles, 'sparkle', rx + 6, ry - 30, 8, '#FFE87A');
+      burst(fx.particles, 'feather', rx + 4, ry - 20, 6, '#6AC47B');
     }
   }
 }
@@ -543,26 +629,28 @@ export function stepLagoonVisualFx(
 
   if (s.status === 'playing' && fx.hitstop.remaining <= 0) {
     const spd = runSpeed(s);
-    const airborne = s.jump > 0 || s.kite > 0 || s.elevation > 0.05;
+    const support = runnerSupport(s, s, 1, s.poseLane);
+    const airborne = s.jump > 0 || s.kite > 0 || s.fastDrop || s.elevation > support + .05;
     fx.gaitPhase += safeDt * spd * (airborne ? 6.5 : 15.5);
-    const groundY = laneGroundY(m, s.poseLane);
+    const rx = runnerScreenX(m, s.poseLane);
+    const groundY = laneGroundY(m, s.poseLane) - verticalLiftPx(m, support, s.poseLane);
     if (!reduced && !airborne && s.duck <= 0) {
       fx.footstepAccum += safeDt * spd;
       if (fx.footstepAccum >= 0.13) {
         fx.footstepAccum = 0;
         const dustCol = s.poseLane < 0.5 ? '#F5DFB0' : '#E7C896';
-        burst(fx.particles, 'dust', m.runnerX - 10, groundY - 2, 2, dustCol);
+        burst(fx.particles, 'dust', rx, groundY - 2, 2, dustCol);
       }
     } else if (!reduced && s.duck > 0 && !s.fastDrop && s.elevation <= 0.05) {
       fx.footstepAccum += safeDt * 1.4;
       if (fx.footstepAccum >= 0.08) {
         fx.footstepAccum = 0;
-        burst(fx.particles, 'dust', m.runnerX - 14, groundY - 2, 2, '#F7E1B8');
+        burst(fx.particles, 'dust', rx, groundY - 2, 2, '#F7E1B8');
       }
     }
   }
 
-  // Always animate particles, shake, popups, and smooth camera even during hitstop!
+  // Particles, shake and popups finish during hitstop; the optical camera stays frozen.
   stepParticles(fx.particles, safeDt);
   stepShake(fx.shake, safeDt, reduced);
 
@@ -573,13 +661,17 @@ export function stepLagoonVisualFx(
 
   // Smooth vertical camera follow (lifts gently on jumps, ramps, and kite glide)
   const height = runnerHeight(s);
-  const targetCamY = reduced ? 0 : clamp(verticalLiftPx(m, height, s.poseLane) * 0.28, 0, m.h * 0.14);
-  stepSpring(fx.camY, targetCamY, safeDt, 4.2, 0.85);
+  const targetCamY = reduced ? 0 : clamp(height * .18, 0, .5);
+  // Freeze the optical camera along with the world on impact. Particles/shake still finish.
+  if (s.status === 'playing' && fx.hitstop.remaining <= 0) {
+    stepSpring(fx.camY, targetCamY, safeDt, 4.2, .85);
+    stepSpring(fx.camX, reduced ? 0 : (s.poseLane - 1) * LANE_WIDTH * .36, safeDt, 3.8, .92);
+  }
 
   // Subtle speed-zoom breath (gentle zoom-out as pace rises or kite glides)
   const speedNorm = clamp((runSpeed(s) - 0.42) / 0.42, 0, 1);
   const targetZoom = reduced ? 1 : 1 - speedNorm * 0.032 - (s.kite > 0 ? 0.025 : 0);
-  stepSpring(fx.camZoom, targetZoom, safeDt, 2.8, 0.9);
+  if (s.status === 'playing' && fx.hitstop.remaining <= 0) stepSpring(fx.camZoom, targetZoom, safeDt, 2.8, .9);
 }
 
 /** Combined step helper (used by deterministic tests and single-rate callers). */
@@ -699,33 +791,6 @@ function fillPoly5(
   ctx.fillPolygon(buf as readonly Point2D[], color);
 }
 
-function fillPoly6(
-  ctx: Draw2D,
-  buf: MutablePoint[],
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  x3: number,
-  y3: number,
-  x4: number,
-  y4: number,
-  x5: number,
-  y5: number,
-  color: string,
-): void {
-  'worklet';
-  buf[0].x = x0; buf[0].y = y0;
-  buf[1].x = x1; buf[1].y = y1;
-  buf[2].x = x2; buf[2].y = y2;
-  buf[3].x = x3; buf[3].y = y3;
-  buf[4].x = x4; buf[4].y = y4;
-  buf[5].x = x5; buf[5].y = y5;
-  ctx.fillPolygon(buf as readonly Point2D[], color);
-}
-
 function fillPoly7(
   ctx: Draw2D,
   buf: MutablePoint[],
@@ -762,23 +827,6 @@ function wrapScroll(offset: number, period: number): number {
   return r < 0 ? r + period : r;
 }
 
-/** Interpolate row z safely across 60->120 Hz frames; snap on row recycle or learning pushback. */
-export function interpolatedRowZ(prev: RunState, curr: RunState, idx: number, alpha: number): number {
-  'worklet';
-  const cr = curr.rows[idx];
-  if (alpha >= 1 || prev === curr) return cr.z;
-  const pr = prev.rows[idx];
-  if (!pr || pr.serial !== cr.serial || cr.z < pr.z - 0.1) return cr.z;
-  return lerp(pr.z, cr.z, alpha);
-}
-
-/** Interpolate world travel safely; snap on reset or jump backwards. */
-export function interpolatedTravel(prev: RunState, curr: RunState, alpha: number): number {
-  'worklet';
-  if (alpha >= 1 || prev === curr || curr.travel < prev.travel) return curr.travel;
-  return lerp(prev.travel, curr.travel, alpha);
-}
-
 function drawSkyAndCelestial(
   ctx: Draw2D,
   m: TrackMetrics,
@@ -788,7 +836,8 @@ function drawSkyAndCelestial(
 ): void {
   'worklet';
   // 1. Tropical sky gradient (precomputed array -> zero allocation)
-  ctx.fillLinearRect(0, 0, m.w, m.horizonY + 8, 0, 0, 0, m.horizonY + 8, pal.skyGrad);
+  const pad = Math.ceil(Math.max(m.w, m.h) * .12) + 24;
+  ctx.fillLinearRect(-pad, -pad, m.w + pad * 2, m.horizonY + 8 + pad, 0, 0, 0, m.horizonY + 8, pal.skyGrad);
 
   // 2. Sun or Moon
   const sx = m.w * pal.sunX;
@@ -799,7 +848,7 @@ function drawSkyAndCelestial(
     for (let i = 0; i < 16; i++) {
       const starX = ((i * 97 + 23) % 100) * 0.01 * m.w;
       const starY = ((i * 53 + 11) % 72) * 0.01 * m.horizonY + 12;
-      const twinkle = 0.45 + 0.55 * Math.sin(windPhase * 1.4 + i * 1.7);
+      const twinkle = clamp(.45 + .55 * Math.sin(windPhase * 1.4 + i * 1.7), 0, 1);
       ctx.save();
       ctx.alpha(twinkle);
       ctx.fillCircle(starX, starY, i % 3 === 0 ? 2.1 : 1.3, '#FFF8DA');
@@ -825,7 +874,7 @@ function drawSkyAndCelestial(
 
   // 3. Soft cumulus clouds at 0.10x parallax
   const cloudPeriod = Math.max(520, m.w + 220);
-  const cloudShift = wrapScroll(scrollPx * 0.10 + windPhase * 6, cloudPeriod);
+  const cloudShift = wrapScroll(windPhase * 6, cloudPeriod);
   const cloudColor = pal.isNight ? '#3A537C' : pal.isRain ? '#8FA3A6' : '#FFFDF8';
   const cloudShade = pal.isNight ? '#283C60' : pal.isRain ? '#6D8287' : '#EFE7D8';
 
@@ -844,643 +893,6 @@ function drawSkyAndCelestial(
   }
 }
 
-function drawTwoLoversAndSea(
-  ctx: Draw2D,
-  m: TrackMetrics,
-  fx: LagoonFxState,
-  pal: LagoonScenePalette,
-  scrollPx: number,
-  windPhase: number,
-): void {
-  'worklet';
-  const hz = m.horizonY;
-
-  // Far Guam volcanic ridges (0.25x parallax)
-  const ridgePeriod = 540;
-  const ridgeShift = wrapScroll(scrollPx * 0.25, ridgePeriod);
-  const startX = -ridgeShift - ridgePeriod;
-  for (let gx = startX; gx < m.w + ridgePeriod; gx += ridgePeriod) {
-    fillPoly6(
-      ctx,
-      fx.poly6,
-      gx, hz + 6,
-      gx + 90, hz - 28,
-      gx + 195, hz - 44,
-      gx + 310, hz - 18,
-      gx + 430, hz - 38,
-      gx + 540, hz + 6,
-      pal.hillFar,
-    );
-  }
-
-  // Iconic Two Lovers Point (Puntan Dos Amantes) terraced limestone headland
-  const cliffPeriod = 680;
-  const cliffShift = wrapScroll(scrollPx * 0.25, cliffPeriod);
-  const cliffH = clamp(m.h * 0.12, 54, 96);
-  for (let cx = -cliffShift - cliffPeriod; cx < m.w + cliffPeriod; cx += cliffPeriod) {
-    const base = cx + 290;
-    fillPoly7(
-      ctx,
-      fx.poly7,
-      base - 150, hz + 4,
-      base - 88, hz - cliffH * 0.55,
-      base - 24, hz - cliffH * 0.88,
-      base + 52, hz - cliffH,
-      base + 92, hz - cliffH * 0.92,
-      base + 108, hz - cliffH * 0.42,
-      base + 118, hz + 4,
-      pal.cliffRock,
-    );
-    fillPoly5(
-      ctx,
-      fx.poly5,
-      base + 52, hz - cliffH,
-      base + 92, hz - cliffH * 0.92,
-      base + 108, hz - cliffH * 0.42,
-      base + 118, hz + 4,
-      base + 60, hz + 4,
-      pal.cliffShade,
-    );
-    fillPoly7(
-      ctx,
-      fx.poly7,
-      base - 94, hz - cliffH * 0.50,
-      base - 26, hz - cliffH * 0.92,
-      base + 56, hz - cliffH - 6,
-      base + 96, hz - cliffH * 0.92,
-      base + 84, hz - cliffH * 0.74,
-      base + 20, hz - cliffH * 0.76,
-      base - 64, hz - cliffH * 0.42,
-      pal.cliffCap,
-    );
-    fillPoly4(
-      ctx,
-      fx.poly4,
-      base - 230, hz + 4,
-      base - 160, hz - cliffH * 0.36,
-      base - 78, hz - cliffH * 0.50,
-      base - 18, hz + 4,
-      pal.hillMid,
-    );
-  }
-
-  // Turquoise Philippine Sea band
-  const seaH = Math.max(36, m.trackTop - hz + 10);
-  ctx.fillLinearRect(0, hz, m.w, seaH, 0, hz, 0, m.trackTop + 10, pal.seaGrad);
-
-  // Reef turquoise shallows ribbon near shoreline
-  ctx.save();
-  ctx.alpha(pal.isNight ? 0.25 : 0.42);
-  ctx.fillRect(0, m.trackTop - seaH * 0.28, m.w, seaH * 0.22, '#6CE2D5');
-  ctx.restore();
-
-  // Animated shimmering ocean sun-glints
-  const glintPeriod = 140;
-  const glintShift = wrapScroll(scrollPx * 0.30, glintPeriod);
-  ctx.save();
-  ctx.alpha(pal.isNight ? 0.32 : 0.48);
-  for (let row = 0; row < 4; row++) {
-    const gy = hz + 10 + row * (seaH * 0.21);
-    const waveBob = Math.sin(windPhase + row * 1.4) * 4;
-    for (let x = -glintShift + row * 34; x < m.w + glintPeriod; x += glintPeriod) {
-      ctx.fillPill(x + waveBob, gy, 32 + row * 8, 2.6, pal.seaGlint);
-    }
-  }
-  ctx.restore();
-
-  // Rolling white shoreline surf foam along top edge of Lane 0
-  const foamPeriod = 84;
-  const foamShift = wrapScroll(scrollPx * 0.48, foamPeriod);
-  ctx.save();
-  ctx.alpha(pal.isNight ? 0.38 : 0.72);
-  for (let x = -foamShift - foamPeriod; x < m.w + foamPeriod; x += foamPeriod) {
-    const surge = Math.sin(windPhase * 1.6 + x * 0.04) * 2.2;
-    ctx.fillPill(x, m.trackTop - 5 + surge, 54, 5, '#FFFDF8');
-    ctx.fillPill(x + 38, m.trackTop - 2 - surge * 0.6, 36, 3.5, '#DDF8F5');
-  }
-  ctx.restore();
-}
-
-function drawPalmTree(
-  ctx: Draw2D,
-  fx: LagoonFxState,
-  baseX: number,
-  baseY: number,
-  height: number,
-  lean: number,
-  pal: LagoonScenePalette,
-  sway: number,
-): void {
-  'worklet';
-  const topX = baseX + lean + sway * 4;
-  const topY = baseY - height;
-  const midX = baseX + lean * 0.42 + sway * 1.5;
-  const midY = baseY - height * 0.52;
-
-  ctx.strokeLine(baseX, baseY, midX, midY, pal.palmTrunk, 7.5);
-  ctx.strokeLine(midX, midY, topX, topY, pal.palmTrunk, 5.2);
-
-  for (let i = 0; i < FROND_ANGLES.length; i++) {
-    const ang = FROND_ANGLES[i] + sway * 0.08;
-    const len = height * (i % 2 === 0 ? 0.50 : 0.42);
-    const tipX = topX + Math.cos(ang) * len;
-    const tipY = topY + Math.sin(ang) * len + 10;
-    const ctrlX = topX + Math.cos(ang - 0.25) * (len * 0.58);
-    const ctrlY = topY + Math.sin(ang - 0.25) * (len * 0.58) - 4;
-    const underX = topX + Math.cos(ang + 0.18) * (len * 0.52);
-    const underY = topY + Math.sin(ang + 0.18) * (len * 0.52) + 5;
-    fillPoly4(
-      ctx,
-      fx.poly4,
-      topX, topY,
-      ctrlX, ctrlY,
-      tipX, tipY,
-      underX, underY,
-      i % 2 === 0 ? pal.palmFrond : pal.palmFrondLit,
-    );
-  }
-  ctx.fillCircle(topX - 3, topY + 4, 3.6, '#6E4C2E');
-  ctx.fillCircle(topX + 4, topY + 5, 3.4, '#5B3D24');
-}
-
-function drawMidParallaxCoast(
-  ctx: Draw2D,
-  m: TrackMetrics,
-  fx: LagoonFxState,
-  pal: LagoonScenePalette,
-  scrollPx: number,
-  windPhase: number,
-): void {
-  'worklet';
-  const period = 360;
-  const shift = wrapScroll(scrollPx * 0.50, period);
-  const shoreY = m.trackTop - 2;
-  const sway = Math.sin(windPhase);
-  const tallPalmH = clamp(m.h * 0.13, 62, 102);
-  const shortPalmH = clamp(m.h * 0.10, 48, 82);
-  const farPalmH = clamp(m.h * 0.115, 54, 92);
-
-  for (let x = -shift - period; x < m.w + period; x += period) {
-    ctx.fillOval(x + 12, shoreY - 14, 72, 22, pal.hillNear);
-    ctx.fillOval(x + 190, shoreY - 12, 84, 20, pal.palmFrond);
-
-    drawPalmTree(ctx, fx, x + 52, shoreY, tallPalmH, -14, pal, sway);
-    drawPalmTree(ctx, fx, x + 82, shoreY, shortPalmH, 18, pal, -sway * 0.8);
-
-    // Traditional Guam Latte stone silhouette
-    const lx = x + 158;
-    fillPoly4(
-      ctx,
-      fx.poly4,
-      lx - 5, shoreY,
-      lx - 3.5, shoreY - 22,
-      lx + 3.5, shoreY - 22,
-      lx + 5, shoreY,
-      pal.cliffRock,
-    );
-    ctx.fillOval(lx - 9, shoreY - 30, 18, 10, pal.cliffRock);
-
-    // Coastal thatched palapa cabana
-    const hx = x + 236;
-    ctx.fillRect(hx - 24, shoreY - 24, 5, 24, pal.hutWall);
-    ctx.fillRect(hx + 19, shoreY - 24, 5, 24, pal.hutWall);
-    if (pal.isNight || pal.isFestival) {
-      ctx.save();
-      ctx.alpha(0.32);
-      ctx.fillCircle(hx, shoreY - 16, 18, pal.lampGlow);
-      ctx.restore();
-    }
-    ctx.fillCircle(hx, shoreY - 17, 4, pal.lampGlow);
-    fillPoly3(
-      ctx,
-      fx.poly3,
-      hx - 36, shoreY - 21,
-      hx, shoreY - 46,
-      hx + 36, shoreY - 21,
-      pal.hutRoof,
-    );
-    ctx.strokeLine(hx - 34, shoreY - 21, hx + 34, shoreY - 21, pal.hutWall, 2.5);
-
-    drawPalmTree(ctx, fx, x + 318, shoreY, farPalmH, -10, pal, sway * 0.9);
-  }
-}
-
-function drawThreeLaneTrack(
-  ctx: Draw2D,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-  scrollPx: number,
-  activeLane: number,
-  reduced: boolean,
-): void {
-  'worklet';
-  const top = m.trackTop;
-  const bh = m.bandH;
-
-  // --- Lane 0 (Back): Reef-Edge Golden Sand Trail ---
-  ctx.fillLinearRect(0, top, m.w, bh, 0, top, 0, top + bh, pal.sandGrad);
-  const sandStep = 72;
-  const sandShift = wrapScroll(scrollPx, sandStep);
-  ctx.save();
-  ctx.alpha(0.35);
-  for (let x = -sandShift; x < m.w + sandStep; x += sandStep) {
-    ctx.fillPill(x + 8, top + bh * 0.34, 26, 3.2, '#FFF5DC');
-    ctx.fillCircle(x + 48, top + bh * 0.72, 2.4, pal.plankSeam);
-  }
-  ctx.restore();
-
-  // --- Lane 1 (Middle): Sunlit Tumon Timber Boardwalk ---
-  const l1Top = top + bh;
-  ctx.fillRect(0, l1Top, m.w, bh, pal.plankMid);
-  ctx.fillRect(0, l1Top - 2.5, m.w, 4.5, pal.curb);
-  ctx.fillRect(0, l1Top + 1.5, m.w, 2, pal.accent);
-
-  const plankW = 34;
-  const plankShift = wrapScroll(scrollPx, plankW);
-  const firstIdx = Math.floor(scrollPx / plankW);
-  let idx = 0;
-  for (let x = -plankShift; x < m.w + plankW; x += plankW) {
-    const boardId = firstIdx + idx;
-    idx++;
-    const hasPaint = pal.paint.length > 0 && boardId % 5 === 0;
-    const tone = hasPaint
-      ? pal.paint[Math.abs(boardId) % pal.paint.length]
-      : boardId % 3 === 0
-        ? pal.plankLit
-        : boardId % 3 === 1
-          ? pal.plankMid
-          : pal.plankShade;
-    ctx.fillRect(x, l1Top + 3.5, plankW - 2, bh - 6, tone);
-    ctx.fillRect(x + plankW - 2, l1Top + 3.5, 2, bh - 6, pal.plankSeam);
-    ctx.fillCircle(x + 6, l1Top + 9, 1.3, pal.plankSeam);
-    ctx.fillCircle(x + 6, l1Top + bh - 8, 1.3, pal.plankSeam);
-  }
-
-  // --- Lane 2 (Front): Shoreline Coral Promenade ---
-  const l2Top = top + bh * 2;
-  ctx.fillLinearRect(0, l2Top, m.w, bh, 0, l2Top, 0, l2Top + bh, pal.promenadeGrad);
-  ctx.fillRect(0, l2Top - 2.5, m.w, 4.5, pal.curb);
-  ctx.fillRect(0, l2Top + 1.5, m.w, 2, pal.accent);
-
-  const tileW = 48;
-  const tileShift = wrapScroll(scrollPx, tileW);
-  ctx.save();
-  ctx.alpha(0.32);
-  for (let x = -tileShift; x < m.w + tileW; x += tileW) {
-    ctx.strokeLine(x, l2Top + 4, x - 6, l2Top + bh - 2, pal.plankSeam, 1.8);
-    ctx.fillPill(x + 12, l2Top + bh * 0.42, 18, 2.5, '#FFF5DC');
-  }
-  ctx.restore();
-
-  // Active lane subtle luminous guide highlight
-  if (!reduced) {
-    const activeTop = top + clamp(activeLane, 0, 2) * bh;
-    ctx.save();
-    ctx.alpha(0.14);
-    ctx.fillRect(0, activeTop + 3, m.w, bh - 5, '#FFFDF2');
-    ctx.alpha(0.45);
-    ctx.fillPill(m.runnerX - 24, activeTop + bh * 0.64 + 6, 48, 4, pal.accent);
-    ctx.restore();
-  }
-
-  // Lower pier timber apron + pilings below Lane 2
-  const skirtTop = m.trackBottom;
-  const skirtH = Math.max(24, m.h - skirtTop + 20);
-  ctx.fillRect(0, skirtTop, m.w, 6, pal.curb);
-  ctx.fillLinearRect(0, skirtTop + 6, m.w, skirtH, 0, skirtTop + 6, 0, m.h + 20, pal.skirtGrad);
-  const postStep = 96;
-  const postShift = wrapScroll(scrollPx, postStep);
-  for (let x = -postShift; x < m.w + postStep; x += postStep) {
-    ctx.fillRRect(x, skirtTop + 2, 12, skirtH, 3, pal.plankSeam);
-    ctx.fillOval(x + 28, m.h - 24, 34, 16, pal.palmFrond);
-    ctx.fillOval(x + 48, m.h - 18, 28, 14, pal.palmFrondLit);
-  }
-}
-
-function drawElevatedSurface(
-  ctx: Draw2D,
-  m: TrackMetrics,
-  fx: LagoonFxState,
-  pal: LagoonScenePalette,
-  row: TrailRow,
-  z: number,
-): void {
-  'worklet';
-  if (row.surface === 'sand') return;
-  const gy = laneGroundY(m, row.shellLane);
-  const deckH = verticalLiftPx(m, DECK_HEIGHT, row.shellLane);
-  const deckY = gy - deckH;
-
-  const startBehind = row.surface === 'gap' ? RAMP_DEPTH : 0;
-  const endBehind = row.length + DECK_TAIL;
-  const xStart = trackZToX(m, z - startBehind);
-  const xEnd = trackZToX(m, z - endBehind);
-
-  if (xEnd < -80 || xStart > m.w + 120) return;
-
-  if (row.surface === 'ramp') {
-    const xFoot = trackZToX(m, z + RAMP_DEPTH);
-    const xTop = trackZToX(m, z);
-    fillPoly3(ctx, fx.poly3, xFoot, gy, xTop, deckY, xTop, gy, pal.plankShade);
-    fillPoly4(ctx, fx.poly4, xFoot, gy, xTop, deckY, xTop, deckY + 9, xFoot + 8, gy, '#FFE08A');
-    ctx.strokeLine(xFoot, gy, xTop, deckY, pal.plankSeam, 2.5);
-    const midX = (xFoot + xTop) * 0.5;
-    const midY = (gy + deckY) * 0.5 + 4;
-    ctx.strokeLine(midX - 6, midY + 4, midX + 3, midY - 4, '#FFFDF8', 2.5);
-  }
-
-  const deckW = Math.max(8, xEnd - xStart);
-  const deckColor =
-    row.surface === 'canoe-roof'
-      ? '#419EA0'
-      : row.surface === 'gap'
-        ? '#E6AC65'
-        : pal.plankLit;
-  const trimColor = row.surface === 'canoe-roof' ? '#FFF2D0' : pal.plankSeam;
-
-  const pilingCount = Math.max(2, Math.floor(deckW / 54) + 1);
-  for (let p = 0; p < pilingCount; p++) {
-    const px = xStart + 6 + (p / Math.max(1, pilingCount - 1)) * Math.max(0, deckW - 12);
-    ctx.fillRect(px - 3, deckY + 8, 6, deckH - 8, pal.curb);
-  }
-
-  ctx.save();
-  ctx.alpha(0.24);
-  ctx.fillPill(xStart, gy - 3, deckW, 6, pal.shade);
-  ctx.restore();
-
-  ctx.fillRRect(xStart, deckY, deckW, 11, 3, deckColor);
-  ctx.fillRect(xStart + 2, deckY, Math.max(0, deckW - 4), 3, '#FFF5DC');
-  ctx.strokeRRect(xStart, deckY, deckW, 11, 3, trimColor, 1.8);
-}
-
-function drawCanoeObstacle(
-  ctx: Draw2D,
-  fx: LagoonFxState,
-  xBow: number,
-  gy: number,
-  hullLen: number,
-  lane: number,
-  moving: boolean,
-  time: number,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-): void {
-  'worklet';
-  const scale = laneDepthScale(lane);
-  const len = Math.max(46, hullLen);
-  // Sail/mast apex reaches TALL_BLOCK_UNITS (1.55u) above gy — clearly above normal jump (1.0u), below boosted (>1.65u).
-  const blockH = verticalLiftPx(m, TALL_BLOCK_UNITS, lane);
-  const hullY = gy - 3 * scale;
-  const hullTop = hullY - blockH * 0.44;
-  const sailTopY = gy - blockH;
-
-  // Turquoise lagoon water channel ribbon under canoe
-  ctx.fillPill(xBow - 12, gy - 5 * scale, len + 24, 12 * scale, '#3EC4C6');
-  ctx.save();
-  ctx.alpha(0.65);
-  ctx.fillPill(xBow - 4, gy - 2 * scale, len + 8, 4 * scale, '#D8FAF8');
-  ctx.restore();
-
-  // Side-profile traditional Chamorro proa hull
-  fillPoly6(
-    ctx,
-    fx.poly6,
-    xBow - 4, hullY - 12 * scale,
-    xBow + 10, hullY,
-    xBow + len - 10, hullY,
-    xBow + len + 4, hullY - 12 * scale,
-    xBow + len - 6, hullTop,
-    xBow + 8, hullTop,
-    moving ? '#D86B4A' : '#B57342',
-  );
-  ctx.strokeLine(
-    xBow + 2,
-    (hullY + hullTop) * 0.5,
-    xBow + len - 2,
-    (hullY + hullTop) * 0.5,
-    '#FFF2CE',
-    2.8 * scale,
-  );
-
-  // Tall lateen sail mast & glowing sail extending cleanly to gy - blockH (1.55u)
-  const mastX = xBow + len * 0.44;
-  ctx.strokeLine(mastX, hullTop + 3, mastX + 4, sailTopY, '#5A3A28', 3.4 * scale);
-  fillPoly3(
-    ctx,
-    fx.poly3,
-    mastX + 4, sailTopY,
-    mastX + len * 0.48, sailTopY + blockH * 0.46,
-    mastX + 2, hullTop + 2,
-    moving ? '#FFF3D4' : '#F4DFB0',
-  );
-  ctx.strokeLine(
-    mastX + 5,
-    sailTopY + blockH * 0.30,
-    mastX + len * 0.28,
-    sailTopY + blockH * 0.42,
-    moving ? '#FF7557' : '#2E968E',
-    2.8 * scale,
-  );
-
-  // Animated white bow wave spray for moving canoes
-  if (moving) {
-    const bob = Math.sin(time * 16) * 2.5;
-    ctx.fillCircle(xBow - 5, hullY - 6 * scale + bob, 5.5 * scale, '#FFFDF8');
-    ctx.fillCircle(xBow - 11, hullY - 2 * scale - bob * 0.7, 3.8 * scale, '#CFF8F8');
-  }
-
-  ctx.save();
-  ctx.alpha(0.22);
-  ctx.fillPill(xBow, gy + 3 * scale, len, 5 * scale, pal.shade);
-  ctx.restore();
-}
-
-function drawHazardActor(
-  ctx: Draw2D,
-  fx: LagoonFxState,
-  kind: HazardKind,
-  x: number,
-  gy: number,
-  lane: number,
-  time: number,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-): void {
-  'worklet';
-  const action = HAZARDS[kind];
-  const scale = laneDepthScale(lane);
-
-  if (isCanoe(kind)) {
-    drawCanoeObstacle(
-      ctx,
-      fx,
-      x,
-      gy,
-      CANOE_DEPTH * m.pxPerZ,
-      lane,
-      kind === 'moving-canoe',
-      time,
-      m,
-      pal,
-    );
-    return;
-  }
-
-  // Ground shadow
-  ctx.save();
-  ctx.alpha(0.28);
-  ctx.fillOval(x - 20 * scale, gy - 4 * scale, 40 * scale, 9 * scale, pal.shade);
-  ctx.restore();
-
-  if (action === 'jump') {
-    // Low compact obstacles sized around engine's 0.42u jump threshold -> clearly jumpable at 1.0u!
-    const jumpUnitPx = verticalLiftPx(m, JUMP_CLEARANCE_UNITS, lane);
-    if (kind === 'log') {
-      const w = 34 * scale, h = Math.max(18 * scale, jumpUnitPx * 1.02);
-      ctx.fillRRect(x - w / 2, gy - h, w, h, 8 * scale, '#8C5835');
-      ctx.fillOval(x - w / 2 + 2, gy - h + 2, 12 * scale, h - 4, '#DFB47E');
-      ctx.strokeCircle(x - w / 2 + 8 * scale, gy - h / 2, 4 * scale, '#8C5835', 1.4);
-      ctx.strokeLine(x - 2, gy - h + 6, x + w * 0.34, gy - h + 6, '#B87C4E', 2);
-      ctx.fillOval(x + 2, gy - h - 3 * scale, 12 * scale, 6 * scale, '#55A866');
-    } else if (kind === 'crate') {
-      const sz = Math.max(22 * scale, jumpUnitPx * 1.12);
-      ctx.fillRRect(x - sz / 2, gy - sz, sz, sz, 4 * scale, '#D89B54');
-      ctx.strokeRRect(x - sz / 2, gy - sz, sz, sz, 4 * scale, '#6E4524', 2.2);
-      ctx.strokeLine(x - sz / 2 + 3, gy - sz + 3, x + sz / 2 - 3, gy - 3, '#8F5B31', 2.2);
-      ctx.strokeLine(x + sz / 2 - 3, gy - sz + 3, x - sz / 2 + 3, gy - 3, '#8F5B31', 2.2);
-      ctx.fillRect(x - sz / 2 + 2, gy - sz + 2, sz - 4, 3.5, '#F9D697');
-    } else if (kind === 'cooler') {
-      const w = 32 * scale, h = Math.max(20 * scale, jumpUnitPx * 1.08);
-      ctx.fillRRect(x - w / 2, gy - h, w, h, 5 * scale, '#38A8A6');
-      ctx.fillRRect(x - w / 2 - 1, gy - h - 2, w + 2, 8 * scale, 4 * scale, '#FFFDF8');
-      ctx.strokeRRect(x - w / 2, gy - h, w, h, 5 * scale, '#225961', 2);
-      ctx.fillRect(x - 4 * scale, gy - h + 8 * scale, 8 * scale, 5 * scale, '#FF7D5C');
-    } else if (kind === 'coconut') {
-      const r = Math.max(11 * scale, jumpUnitPx * 0.54);
-      const cy = gy - r;
-      ctx.save();
-      ctx.translate(x, cy);
-      ctx.rotate(-time * 9);
-      ctx.fillCircle(0, 0, r, '#6E452B');
-      ctx.fillCircle(-3 * scale, -3 * scale, r * 0.65, '#8C5B3A');
-      ctx.fillCircle(4 * scale, -2 * scale, 2.5 * scale, '#3D2418');
-      ctx.fillCircle(2 * scale, 4 * scale, 2.5 * scale, '#3D2418');
-      ctx.strokeCircle(0, 0, r, '#3D2418', 1.8);
-      ctx.restore();
-    } else {
-      const bob = Math.abs(Math.sin(time * 14)) * 3 * scale;
-      const cy = gy - 12 * scale - bob;
-      ctx.strokeLine(x - 14 * scale, cy + 5, x - 19 * scale, gy - 1, '#B83D2E', 2.2);
-      ctx.strokeLine(x - 8 * scale, cy + 6, x - 11 * scale, gy - 1, '#B83D2E', 2.2);
-      ctx.strokeLine(x + 8 * scale, cy + 6, x + 11 * scale, gy - 1, '#B83D2E', 2.2);
-      ctx.strokeLine(x + 14 * scale, cy + 5, x + 19 * scale, gy - 1, '#B83D2E', 2.2);
-      ctx.fillOval(x - 15 * scale, cy - 9 * scale, 30 * scale, 18 * scale, '#E8573E');
-      ctx.fillOval(x - 9 * scale, cy - 6 * scale, 18 * scale, 8 * scale, '#FF8468');
-      const snap = Math.sin(time * 12) * 3;
-      ctx.fillCircle(x - 14 * scale, cy - 10 * scale + snap, 5 * scale, '#E8573E');
-      ctx.fillCircle(x + 14 * scale, cy - 10 * scale - snap, 5 * scale, '#E8573E');
-      ctx.fillCircle(x - 5 * scale, cy - 10 * scale, 2.8 * scale, '#FFFDF8');
-      ctx.fillCircle(x + 5 * scale, cy - 10 * scale, 2.8 * scale, '#FFFDF8');
-      ctx.fillCircle(x - 5 * scale, cy - 10 * scale, 1.3 * scale, '#1F2430');
-      ctx.fillCircle(x + 5 * scale, cy - 10 * scale, 1.3 * scale, '#1F2430');
-    }
-    return;
-  }
-
-  if (action === 'duck') {
-    const totalH = clamp(m.bandH * 0.74, 56, 66) * scale;
-    const clearance = totalH * 0.52;
-    const span = 21 * scale;
-    const barY = gy - totalH;
-    const barH = totalH - clearance;
-
-    ctx.fillRRect(x - span, gy - totalH, 6 * scale, totalH, 2.5, '#6C4A32');
-    ctx.fillRRect(x + span - 6 * scale, gy - totalH, 6 * scale, totalH, 2.5, '#8B6242');
-
-    const chevY = gy - clearance - 6 * scale + Math.sin(time * 8) * 2;
-    ctx.strokeLine(x - 6 * scale, chevY - 4, x, chevY + 2, '#FFE066', 2.4);
-    ctx.strokeLine(x + 6 * scale, chevY - 4, x, chevY + 2, '#FFE066', 2.4);
-
-    if (kind === 'net') {
-      ctx.fillRRect(x - span - 2, barY, span * 2 + 4, barH * 0.72, 4, '#2E8B92');
-      ctx.strokeRRect(x - span - 2, barY, span * 2 + 4, barH * 0.72, 4, '#FFF2CE', 1.8);
-      for (let g = -1; g <= 1; g++) {
-        ctx.strokeLine(x + g * 10 * scale, barY + 2, x + g * 10 * scale, barY + barH * 0.7, '#A8EBE8', 1.2);
-      }
-      ctx.strokeLine(x - span, barY + barH * 0.36, x + span, barY + barH * 0.36, '#A8EBE8', 1.2);
-    } else if (kind === 'banner') {
-      ctx.fillRRect(x - span - 4, barY, span * 2 + 8, 9 * scale, 3, '#D89B54');
-      for (let f = 0; f < 4; f++) {
-        const fxX = x - span + 3 + f * (span * 0.5);
-        const flutter = Math.sin(time * 9 + f) * 3;
-        fillPoly3(
-          ctx,
-          fx.poly3,
-          fxX, barY + 8 * scale,
-          fxX + span * 0.46, barY + 8 * scale,
-          fxX + span * 0.23 + flutter, gy - clearance,
-          FLAG_COLORS[f],
-        );
-      }
-    } else if (kind === 'frond') {
-      ctx.fillRRect(x - span - 6, barY, span * 2 + 12, barH * 0.68, 12 * scale, '#2F8356');
-      ctx.fillOval(x - span - 8, barY + 4, span * 1.4, barH * 0.52, '#4EA86D');
-      ctx.fillOval(x - 4, barY + 2, span * 1.4, barH * 0.55, '#3E9661');
-    } else {
-      ctx.strokeLine(x - span, barY + 12 * scale, x + span, barY + 12 * scale, '#FFF2CE', 3);
-      ctx.fillOval(x - 12 * scale, barY + 9 * scale, 10 * scale, 16 * scale, '#F0755A');
-      ctx.fillOval(x + 2 * scale, barY + 10 * scale, 10 * scale, 16 * scale, '#F7CE5B');
-    }
-    return;
-  }
-
-  // Tall full-lane obstacles ('rock' | 'wall'): derived directly from engine's 1.65u clearance rule!
-  // Solid blocking top sits at TALL_BLOCK_UNITS (1.55u) — visibly ABOVE normal jump apex (1.0u),
-  // while decorative crests stay <= TALL_CREST_UNITS (1.60u) so boosted jumps (> 1.65u) visibly clear!
-  const tallH = verticalLiftPx(m, TALL_BLOCK_UNITS, lane);
-  const crestExtra = verticalLiftPx(m, TALL_CREST_UNITS - TALL_BLOCK_UNITS, lane);
-  if (kind === 'rock') {
-    const rw = 40 * scale;
-    fillPoly6(
-      ctx,
-      fx.poly6,
-      x - rw * 0.52, gy,
-      x - rw * 0.44, gy - tallH * 0.65,
-      x - rw * 0.14, gy - tallH,
-      x + rw * 0.26, gy - tallH * 0.94,
-      x + rw * 0.52, gy - tallH * 0.44,
-      x + rw * 0.48, gy,
-      '#7C838E',
-    );
-    fillPoly5(
-      ctx,
-      fx.poly5,
-      x - rw * 0.14, gy - tallH,
-      x + rw * 0.26, gy - tallH * 0.94,
-      x + rw * 0.52, gy - tallH * 0.44,
-      x + rw * 0.48, gy,
-      x + rw * 0.04, gy,
-      '#58606E',
-    );
-    // Moss cap stays within TALL_CREST_UNITS (1.60u)
-    ctx.fillOval(x - rw * 0.28, gy - tallH - crestExtra, rw * 0.56, 12 * scale, '#4EA168');
-  } else {
-    // Tall carved bamboo/tiki harbor barrier wall spanning TALL_BLOCK_UNITS up to TALL_CREST_UNITS
-    const ww = 34 * scale;
-    const bodyH = tallH * 0.90;
-    const capH = tallH * 0.10 + crestExtra;
-    ctx.fillRRect(x - ww / 2, gy - bodyH, ww, bodyH, 5 * scale, '#A56840');
-    ctx.strokeRRect(x - ww / 2, gy - bodyH, ww, bodyH, 5 * scale, '#4F3020', 2.4);
-    ctx.fillRect(x - ww / 2 + 2, gy - bodyH * 0.80, ww - 4, 11 * scale, '#E85E47');
-    ctx.fillRect(x - ww / 2 + 2, gy - bodyH * 0.48, ww - 4, 11 * scale, '#FFF2CE');
-    // Tiki top finial capped cleanly at gy - (tallH + crestExtra)
-    ctx.fillRRect(x - ww * 0.36, gy - bodyH - capH, ww * 0.72, capH + 3, 4, '#C98A54');
-    ctx.fillCircle(x - 4 * scale, gy - bodyH - capH * 0.5, 2 * scale, '#FFFDF8');
-    ctx.fillCircle(x + 4 * scale, gy - bodyH - capH * 0.5, 2 * scale, '#FFFDF8');
-  }
-}
-
 function drawGoldenShell(
   ctx: Draw2D,
   x: number,
@@ -1489,7 +901,7 @@ function drawGoldenShell(
   time: number,
 ): void {
   'worklet';
-  const bob = Math.sin(time * 6 + x * 0.05) * 3.5;
+  const bob = Math.sin(time * 6 + x * .05) * scale;
   const cy = y + bob;
   const r = 11 * scale;
 
@@ -1498,13 +910,19 @@ function drawGoldenShell(
   ctx.fillCircle(x, cy, r * 1.55, '#FFE066');
   ctx.restore();
 
+  ctx.save();
+  ctx.translate(x, cy);
+  ctx.scale(.25 + .75 * Math.abs(Math.cos(time * 4 + x * .01)), 1);
+  ctx.translate(-x, -cy);
+  ctx.fillOval(x - r + 2 * scale, cy - r, r * 2, r * 2, '#AD731D');
   ctx.fillCircle(x, cy, r, '#F5B835');
   ctx.fillOval(x - r * 0.72, cy - r * 0.66, r * 1.44, r * 1.15, '#FFE078');
   ctx.strokeCircle(x, cy, r, '#8C591E', 1.8);
   ctx.strokeLine(x, cy + r * 0.65, x - r * 0.45, cy - r * 0.45, '#B57924', 1.3);
   ctx.strokeLine(x, cy + r * 0.65, x, cy - r * 0.62, '#B57924', 1.3);
   ctx.strokeLine(x, cy + r * 0.65, x + r * 0.45, cy - r * 0.45, '#B57924', 1.3);
-  ctx.fillCircle(x - r * 0.3, cy - r * 0.3, 2.4 * scale, '#FFFDF8');
+  ctx.fillCircle(x - r * .3, cy - r * .3, 2.4 * scale, '#FFFDF8');
+  ctx.restore();
 }
 
 function drawPowerRing(
@@ -1561,578 +979,449 @@ function drawPowerRing(
   }
 }
 
-function drawLearningGate(
-  ctx: Draw2D,
-  x: number,
-  gy: number,
-  scale: number,
-  value: number,
-  aligned: boolean,
-  laneIdx: number,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-): void {
+
+/** Emit one clipped edge into fixed scratch storage (Sutherland–Hodgman, one plane).
+ * A convex quad yields at most five vertices. Interpolate world x/y before projection. */
+function clipEdge(fx: LagoonFxState, m: TrackMetrics,
+  ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
   'worklet';
-  const postH = clamp(m.bandH * 0.42, 28, 38) * scale;
-  const badgeR = clamp(m.bandH * 0.25, 17, 22) * scale;
-  const fill = BADGE_COLORS[laneIdx % 3];
-
-  ctx.save();
-  ctx.alpha(0.24);
-  ctx.fillOval(x - 18 * scale, gy - 4 * scale, 36 * scale, 8 * scale, pal.shade);
-  ctx.restore();
-
-  ctx.fillRRect(x - 4 * scale, gy - postH, 8 * scale, postH, 3, '#7C5133');
-
-  if (aligned) {
-    ctx.save();
-    ctx.alpha(0.42);
-    ctx.fillCircle(x, gy - postH + 4, badgeR + 8 * scale, '#FFF3B0');
-    ctx.restore();
+  const aInside = az <= NEAR_PLANE_Z, bInside = bz <= NEAR_PLANE_Z;
+  if (aInside !== bInside && az !== NEAR_PLANE_Z && bz !== NEAR_PLANE_Z) {
+    const t = (NEAR_PLANE_Z - az) / (bz - az);
+    project3D(m, lerp(ax, bx, t), lerp(ay, by, t), NEAR_PLANE_Z, fx.point);
+    const out = fx.clip5[fx.clipCount++]; out.x = fx.point.x; out.y = fx.point.y;
   }
-
-  ctx.fillRRect(
-    x - badgeR,
-    gy - postH - badgeR + 4,
-    badgeR * 2,
-    badgeR * 2,
-    12 * scale,
-    fill,
-  );
-  ctx.strokeRRect(
-    x - badgeR,
-    gy - postH - badgeR + 4,
-    badgeR * 2,
-    badgeR * 2,
-    12 * scale,
-    aligned ? '#FFFDF8' : '#2C3D58',
-    aligned ? 3.2 : 2.2,
-  );
-  const inner = badgeR - 5 * scale;
-  ctx.fillRRect(
-    x - inner,
-    gy - postH - inner + 4,
-    inner * 2,
-    inner * 2,
-    8 * scale,
-    '#FFFDF8',
-  );
-  const label = value >= 0 && value < SMALL_NUM_LABELS.length ? SMALL_NUM_LABELS[value] : String(value);
-  ctx.fillText(
-    label,
-    x,
-    gy - postH + 12 * scale,
-    Math.round(21 * scale),
-    '#1F3047',
-    'center',
-  );
+  if (bInside) {
+    project3D(m, bx, by, bz, fx.point);
+    const out = fx.clip5[fx.clipCount++]; out.x = fx.point.x; out.y = fx.point.y;
+  }
 }
 
-/** Expressive articulated side-view Islander runner (facing RIGHT!) + Kite + Power Auras. */
-function drawSideViewIslander(
-  ctx: Draw2D,
-  s: RunState,
-  poseLane: number,
-  totalH: number,
-  time: number,
-  fx: LagoonFxState,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-  outfit: RunnerOutfitPalette,
-  reduced: boolean,
-): void {
+/** Project a quad directly into the shared scratch buffer; no return objects or closures. */
+function worldQuad(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics,
+  x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
+  x2: number, y2: number, z2: number, x3: number, y3: number, z3: number, color: string): void {
   'worklet';
-  const scale = laneDepthScale(poseLane);
-  const groundY = laneGroundY(m, poseLane);
-  const liftPx = verticalLiftPx(m, totalH, poseLane);
-  const rx = m.runnerX;
-  const ry = groundY - liftPx;
-
-  // 1. Ground shadow ALWAYS planted on runner's lane floor, shrinking smoothly with height!
-  const shadowScale = 1 / (1 + totalH * 0.45);
-  ctx.save();
-  ctx.alpha(clamp(0.36 * shadowScale, 0.08, 0.38));
-  ctx.fillOval(
-    rx - 22 * scale * shadowScale,
-    groundY - 4.5 * scale * shadowScale,
-    44 * scale * shadowScale,
-    10 * scale * shadowScale,
-    pal.shade,
-  );
-  ctx.restore();
-
-  const invulnAlpha =
-    s.lives.invulnerable > 0 && !reduced
-      ? 0.55 + 0.45 * Math.sin(time * 28)
-      : s.lives.invulnerable > 0
-        ? 0.72
-        : 1;
-
-  let scaleX = 1;
-  let scaleY = 1;
-  let leanRad = 0.14 + clamp((runSpeed(s) - 0.42) * 0.25, 0, 0.12);
-  let laneHop = 0;
-
-  if (!reduced && s.status === 'playing') {
-    if (s.laneTime > 0 && s.jump <= 0 && !s.fastDrop) {
-      const lt = Math.sin(Math.PI * (1 - s.laneTime / LANE_SECONDS));
-      laneHop = -5 * lt * lt;
-    }
-    if (s.jump > 0) {
-      const launchAge = Math.max(0, s.jumpDuration - s.jump);
-      const stretch = Math.max(0, 1 - launchAge / 0.10) ** 2;
-      scaleX = 1 - 0.12 * stretch;
-      scaleY = 1 + 0.15 * stretch;
-      const jumpFrac = 1 - s.jump / s.jumpDuration;
-      leanRad = lerp(-0.18, 0.26, jumpFrac);
-    } else if (s.landing > 0) {
-      const lAge = 0.13 - s.landing;
-      const squash = Math.cos(lAge * 36) * (s.landing / 0.13) ** 2;
-      scaleX = 1 + 0.18 * squash;
-      scaleY = 1 - 0.18 * squash;
-    } else if (s.fastDrop) {
-      scaleX = 1.08;
-      scaleY = 0.90;
-      leanRad = 0.45;
-    } else if (s.cooldown > 0) {
-      leanRad = -0.26;
-    }
-  }
-
-  const isAirborne = s.jump > 0 || s.kite > 0 || totalH > 0.08;
-  const isRolling = s.duck > 0 && !s.fastDrop;
-  const strideBounce =
-    !isAirborne && !isRolling && s.status === 'playing' && !reduced
-      ? Math.abs(Math.sin(fx.gaitPhase)) * 4.5 * scale
-      : 0;
-
-  ctx.save();
-  ctx.alpha(invulnAlpha);
-
-  // 2. Kite-Glide Canopy unfolding overhead (during kite power or spring-sandals boosts!)
-  const showKite = s.kite > 0 || (s.jump > 0 && s.jumpDuration > JUMP_SECONDS);
-  if (showKite) {
-    const kiteX = rx + 8 * scale;
-    const kiteY = ry - 86 * scale + Math.sin(fx.windPhase * 2.4) * 3;
-    const handX = rx + 10 * scale;
-    const handY = ry - 44 * scale;
-
-    ctx.strokeLine(handX - 5 * scale, handY, kiteX - 16 * scale, kiteY + 8 * scale, '#FFF5D6', 1.6);
-    ctx.strokeLine(handX + 3 * scale, handY, kiteX + 14 * scale, kiteY + 8 * scale, '#FFF5D6', 1.6);
-
-    const tailWave = Math.sin(fx.windPhase * 5) * 6;
-    ctx.strokeLine(
-      kiteX - 24 * scale,
-      kiteY + 4 * scale,
-      kiteX - 50 * scale,
-      kiteY + 12 * scale + tailWave,
-      '#FF8364',
-      2.6,
-    );
-    ctx.fillCircle(kiteX - 36 * scale, kiteY + 8 * scale + tailWave * 0.5, 3.2 * scale, '#FFE066');
-    ctx.fillCircle(kiteX - 48 * scale, kiteY + 11 * scale + tailWave, 3.2 * scale, '#6ED6D6');
-
-    fillPoly4(
-      ctx,
-      fx.poly4,
-      kiteX - 26 * scale, kiteY + 4 * scale,
-      kiteX + 4 * scale, kiteY - 14 * scale,
-      kiteX + 30 * scale, kiteY - 2 * scale,
-      kiteX + 2 * scale, kiteY + 14 * scale,
-      outfit.kiteA,
-    );
-    fillPoly3(
-      ctx,
-      fx.poly3,
-      kiteX - 26 * scale, kiteY + 4 * scale,
-      kiteX + 4 * scale, kiteY - 14 * scale,
-      kiteX + 2 * scale, kiteY + 14 * scale,
-      outfit.kiteB,
-    );
-    ctx.strokeLine(kiteX - 26 * scale, kiteY + 4 * scale, kiteX + 30 * scale, kiteY - 2 * scale, '#FFF4D0', 2);
-    ctx.strokeLine(kiteX + 4 * scale, kiteY - 14 * scale, kiteX + 2 * scale, kiteY + 14 * scale, '#FFF4D0', 2);
-  }
-
-  // 3. Active Power Auras
-  if (s.shield) {
-    ctx.save();
-    ctx.alpha(0.24);
-    ctx.fillCircle(rx, ry - 28 * scale, 34 * scale, '#96F0A8');
-    ctx.alpha(0.85);
-    ctx.strokeCircle(rx, ry - 28 * scale, 34 * scale, '#D8FFD8', 2.6);
-    ctx.restore();
-  }
-  if (s.magnet > 0) {
-    ctx.save();
-    ctx.alpha(0.55);
-    ctx.strokeCircle(rx + 6 * scale, ry - 28 * scale, (28 + Math.sin(time * 10) * 4) * scale, '#9EF7ED', 2.4);
-    ctx.restore();
-  }
-
-  // 4. Runner Root Transform anchored at feet!
-  ctx.translate(rx, ry + laneHop - strideBounce);
-  ctx.scale(scale * scaleX, scale * scaleY);
-
-  if (isRolling) {
-    const rollProgress = 1 - s.duck / SLIDE_SECONDS;
-    const spin = reduced ? 0 : rollProgress * Math.PI * 4;
-    ctx.save();
-    ctx.translate(0, -14);
-    ctx.rotate(spin);
-    ctx.fillCircle(0, 0, 14, outfit.shirt);
-    ctx.fillOval(-11, -11, 22, 11, outfit.shorts);
-    ctx.fillCircle(6, -5, 7.5, outfit.skin);
-    ctx.fillCircle(3, -8, 6.5, outfit.hair);
-    ctx.strokeCircle(0, 0, 14, '#2E3440', 2);
-    ctx.strokeCircle(0, 0, 17, '#FFF2CE', 1.8);
-    ctx.restore();
-    ctx.restore();
+  if (z0 > NEAR_PLANE_Z && z1 > NEAR_PLANE_Z && z2 > NEAR_PLANE_Z && z3 > NEAR_PLANE_Z) return;
+  if (z0 > NEAR_PLANE_Z || z1 > NEAR_PLANE_Z || z2 > NEAR_PLANE_Z || z3 > NEAR_PLANE_Z) {
+    fx.clipCount = 0;
+    clipEdge(fx, m, x3, y3, z3, x0, y0, z0);
+    clipEdge(fx, m, x0, y0, z0, x1, y1, z1);
+    clipEdge(fx, m, x1, y1, z1, x2, y2, z2);
+    clipEdge(fx, m, x2, y2, z2, x3, y3, z3);
+    if (fx.clipCount < 3) return;
+    const out = fx.clipCount === 3 ? fx.poly3 : fx.clipCount === 4 ? fx.poly4 : fx.poly5;
+    for (let i = 0; i < fx.clipCount; i++) { out[i].x = fx.clip5[i].x; out[i].y = fx.clip5[i].y; }
+    ctx.fillPolygon(out, color);
     return;
   }
+  const p = fx.point, q = fx.poly4;
+  project3D(m, x0, y0, z0, p); q[0].x = p.x; q[0].y = p.y;
+  project3D(m, x1, y1, z1, p); q[1].x = p.x; q[1].y = p.y;
+  project3D(m, x2, y2, z2, p); q[2].x = p.x; q[2].y = p.y;
+  project3D(m, x3, y3, z3, p); q[3].x = p.x; q[3].y = p.y;
+  ctx.fillPolygon(q, color);
+}
 
-  const phase = fx.gaitPhase;
-  const legSwing = isAirborne ? (s.fastDrop ? 0.9 : 0.75) : Math.sin(phase) * 0.85;
-  const backLegSwing = isAirborne ? (s.fastDrop ? -0.7 : -0.55) : Math.sin(phase + Math.PI) * 0.85;
-  const armSwing = isAirborne ? -0.95 : Math.sin(phase + Math.PI) * 0.85;
-  const frontArmSwing = isAirborne ? -0.65 : Math.sin(phase) * 0.85;
-
-  const hipY = -24;
-  const shoulderY = -43;
-
-  // Back Arm
-  ctx.save();
-  ctx.translate(1, shoulderY);
-  ctx.rotate(showKite ? -2.2 : armSwing + leanRad * 0.5);
-  ctx.strokeLine(0, 0, 0, 13, outfit.skinShade, 4.8);
-  ctx.fillCircle(0, 14, 3.2, outfit.skinShade);
-  ctx.restore();
-
-  // Back Leg
-  ctx.save();
-  ctx.translate(-2, hipY);
-  ctx.rotate(backLegSwing);
-  const backKneeY = 12;
-  const backShinBend = isAirborne ? 0.65 : Math.max(0, -backLegSwing * 0.7);
-  ctx.strokeLine(0, 0, 0, backKneeY, outfit.skinShade, 5.8);
-  ctx.translate(0, backKneeY);
-  ctx.rotate(backShinBend);
-  ctx.strokeLine(0, 0, 0, 11, outfit.skinShade, 5.2);
-  ctx.fillPill(-3, 9, 12, 5.5, s.sandals > 0 ? '#FFE066' : '#E0D6C0');
-  ctx.restore();
-
-  // Torso
-  ctx.save();
-  ctx.translate(0, hipY);
-  ctx.rotate(leanRad);
-
-  ctx.fillRRect(-8, -5, 16, 11, 4, outfit.shorts);
-  ctx.fillRRect(-8.5, -23, 17, 20, 5.5, outfit.shirt);
-  ctx.fillRRect(-4, -21, 9, 16, 3.5, outfit.trim);
-  ctx.fillRRect(-6, -21, 10, 15, 3, outfit.shirt);
-  if (outfit.hat === 'star') {
-    ctx.fillCircle(2, -13, 3.5, outfit.trim);
+/** Solid box, visible inward side and roof before its opaque front. z is the near face. */
+function solid(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, x: number, base: number,
+  z: number, width: number, height: number, depth: number, front: string, roof: string, side: string): void {
+  'worklet';
+  const l = x - width / 2, r = x + width / 2, top = base + height, back = z - depth;
+  const inner = x > m.cameraX ? l : r;
+  if (m.cameraX < l || m.cameraX > r) {
+    worldQuad(ctx, fx, m, inner, base, back, inner, top, back, inner, top, z, inner, base, z, side);
   }
-  ctx.strokeRRect(-8.5, -23, 17, 20, 5.5, '#2E3440', 1.6);
+  worldQuad(ctx, fx, m, l, top, back, r, top, back, r, top, z, l, top, z, roof);
+  worldQuad(ctx, fx, m, l, base, z, l, top, z, r, top, z, r, base, z, front);
+}
 
-  // Head (facing RIGHT)
-  const headY = -33;
-  const streamWave = Math.sin(fx.windPhase * 4.5 + phase * 0.5) * 3.5;
-  fillPoly4(
-    ctx,
-    fx.poly4,
-    -6, headY - 2,
-    -20, headY - 6 + streamWave,
-    -23, headY + 1 + streamWave,
-    -7, headY + 3,
-    outfit.hair,
-  );
-  ctx.strokeLine(-6, headY - 3, -18, headY - 1 - streamWave * 0.8, outfit.bandana, 3.2);
+function drawCoast(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette): void {
+  'worklet';
+  const hz = m.horizonY;
+  const pad = Math.ceil(Math.max(m.w, m.h) * .12) + 24;
+  ctx.fillLinearRect(-pad, hz, m.w + pad * 2, m.h - hz + pad, 0, hz, 0, m.h, pal.seaGrad);
+  // Stationary distant headland: forward travel must never make the horizon scroll sideways.
+  fillPoly7(ctx, fx.poly7, m.w * .03, hz + 2, m.w * .10, hz - 24,
+    m.w * .18, hz - 31, m.w * .23, hz - 60, m.w * .30, hz - 61,
+    m.w * .33, hz - 26, m.w * .36, hz + 2, pal.cliffRock);
+  fillPoly5(ctx, fx.poly5, m.w * .23, hz - 60, m.w * .30, hz - 61,
+    m.w * .33, hz - 26, m.w * .36, hz + 2, m.w * .28, hz + 2, pal.cliffShade);
+  fillPoly4(ctx, fx.poly4, m.w * .10, hz - 26, m.w * .23, hz - 64,
+    m.w * .30, hz - 65, m.w * .31, hz - 53, pal.cliffCap);
+  for (let i = 0; i < 7; i++) {
+    ctx.fillPill(i * m.w / 6 - 18, hz + 12 + i % 3 * 5, 38, 2, pal.seaGlint);
+  }
+}
 
-  ctx.fillCircle(1, headY, 10.2, outfit.skin);
-  ctx.fillOval(-9.5, headY - 11.2, 20.5, 11, outfit.hair);
-  ctx.fillRRect(-9, headY - 6, 19.5, 3.8, 1.8, outfit.bandana);
+function drawTrack(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette,
+  travel: number, lane: number): void {
+  'worklet';
+  // Shoulders, three straight tracks and rails all share the same camera and world speed.
+  worldQuad(ctx, fx, m, -5, 0, -9, 5, 0, -9, 5, 0, 1.29, -5, 0, 1.29, pal.sandLit);
+  worldQuad(ctx, fx, m, -1.65, -.04, -9, 1.65, -.04, -9, 1.65, -.04, 1.29, -1.65, -.04, 1.29, pal.plankShade);
+  for (let i = 0; i < 3; i++) {
+    const x = (i - 1) * LANE_WIDTH;
+    worldQuad(ctx, fx, m, x - .49, 0, -9, x + .49, 0, -9, x + .49, 0, 1.29, x - .49, 0, 1.29,
+      i === lane ? pal.plankLit : pal.plankMid);
+  }
+  const step = .055, shift = wrapScroll(travel, step);
+  for (let i = 0; i < 100; i++) {
+    const z = 1.28 - i * step + shift;
+    if (z < -1.8) break; // Subpixel distant seams only create invisible native paths.
+    worldQuad(ctx, fx, m, -1.55, .008, z - .004, 1.55, .008, z - .004,
+      1.55, .008, z, -1.55, .008, z, pal.plankSeam);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = -1.05 + Math.floor(i / 2) * LANE_WIDTH + (i % 2 === 0 ? -.38 : .38);
+    worldQuad(ctx, fx, m, x - .015, .025, -9, x + .015, .025, -9,
+      x + .015, .025, 1.29, x - .015, .025, 1.29, '#FFF0C9');
+  }
+  // Separators and coastal curb remain parallel all the way to the vanishing point.
+  for (let i = 0; i < 4; i++) {
+    const x = -1.575 + i * LANE_WIDTH;
+    worldQuad(ctx, fx, m, x - .025, .02, -9, x + .025, .02, -9,
+      x + .025, .02, 1.29, x - .025, .02, 1.29, pal.accent);
+  }
+}
 
+function drawScenery(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette,
+  x: number, z: number, kind: number): void {
+  'worklet';
+  project3D(m, x, 0, z, fx.point);
+  const sx = fx.point.x, sy = fx.point.y, scale = fx.point.scale / 80;
+  if (sx < -220 * scale || sx > m.w + 220 * scale) return;
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(scale, scale);
+  ctx.save(); ctx.alpha(.17); ctx.fillOval(-28, -4, 56, 9, pal.shade); ctx.restore();
+  if (kind === 0) {
+    const sway = Math.sin(fx.windPhase + x) * 3;
+    ctx.strokeLine(0, 0, -8, -74, pal.palmTrunk, 9);
+    ctx.strokeLine(-8, -74, 2, -156, pal.palmTrunk, 6);
+    for (let i = 0; i < FROND_ANGLES.length; i++) {
+      const a = FROND_ANGLES[i], tx = 2 + Math.cos(a) * 70, ty = -150 + Math.sin(a) * 47;
+      fillPoly4(ctx, fx.poly4, 2, -154, tx * .65, ty - 18 + sway, tx, ty + 20 + sway, tx * .45, ty + 2, i % 2 ? pal.palmFrond : pal.palmFrondLit);
+    }
+    ctx.fillCircle(-3, -149, 5, '#805137'); ctx.fillCircle(6, -147, 5, '#A47C41');
+  } else if (kind === 1) {
+    fillPoly4(ctx, fx.poly4, -13, 0, -8, -46, 8, -46, 13, 0, pal.cliffRock);
+    ctx.fillOval(-21, -61, 42, 19, pal.cliffRock);
+    ctx.fillOval(-21, -61, 42, 8, '#F0DBB0');
+  } else if (kind === 2) {
+    ctx.fillRect(-30, -48, 6, 48, pal.hutWall); ctx.fillRect(24, -48, 6, 48, pal.hutWall);
+    fillPoly3(ctx, fx.poly3, -49, -43, 0, -88, 49, -43, pal.hutRoof);
+    for (let i = 0; i < 7; i++) ctx.strokeLine(-36 + i * 12, -45, 0, -82, pal.plankShade, 1.2);
+    ctx.fillCircle(0, -48, 5, pal.lampGlow);
+  } else {
+    ctx.strokeLine(0, 0, 0, -100, '#FFF2CF', 3);
+    fillPoly4(ctx, fx.poly4, 0, -100, 35, -92, 29, -57 + Math.sin(fx.windPhase) * 4, 0, -66, FLAG_COLORS[kind % FLAG_COLORS.length]);
+  }
+  ctx.restore();
+}
+
+function drawSurface(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette,
+  row: TrailRow, z: number): void {
+  'worklet';
+  const x = (row.shellLane - 1) * LANE_WIDTH, l = x - .47, r = x + .47;
+  const start = z - (row.surface === 'gap' ? RAMP_DEPTH : 0), end = z - row.length - DECK_TAIL;
+  const color = row.surface === 'canoe-roof' ? '#48ADA7' : pal.plankLit;
+  solid(ctx, fx, m, x, 0, start, .94, DECK_HEIGHT, start - end, pal.plankShade, color, pal.curb);
+  if (row.surface === 'ramp') {
+    // Near foot -> far crest; same exact support endpoints as surfaceProfile.
+    worldQuad(ctx, fx, m, l, 0, z + RAMP_DEPTH, l, DECK_HEIGHT, z,
+      l, 0, z, l, 0, z + RAMP_DEPTH, pal.plankShade);
+    worldQuad(ctx, fx, m, r, 0, z + RAMP_DEPTH, r, DECK_HEIGHT, z,
+      r, 0, z, r, 0, z + RAMP_DEPTH, pal.plankShade);
+    worldQuad(ctx, fx, m, l, 0, z + RAMP_DEPTH, r, 0, z + RAMP_DEPTH,
+      r, DECK_HEIGHT, z, l, DECK_HEIGHT, z, '#EBC47C');
+    for (let i = 1; i < 7; i++) {
+      const t = i / 7, rz = z + RAMP_DEPTH * (1 - t);
+      worldQuad(ctx, fx, m, l, DECK_HEIGHT * t, rz, r, DECK_HEIGHT * t, rz,
+        r, DECK_HEIGHT * t + .012, rz - .003, l, DECK_HEIGHT * t + .012, rz - .003, '#FFF0BF');
+    }
+  }
+  for (let i = 1; i < 7; i++) {
+    const rz = lerp(end, start, i / 7);
+    worldQuad(ctx, fx, m, l, DECK_HEIGHT + .008, rz, r, DECK_HEIGHT + .008, rz,
+      r, DECK_HEIGHT + .008, rz - .003, l, DECK_HEIGHT + .008, rz - .003, pal.plankSeam);
+  }
+}
+
+function drawHazard(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette,
+  row: TrailRow, lane: number, kind: HazardKind, z: number, time: number): void {
+  'worklet';
+  const x = (lane - 1) * LANE_WIDTH, base = surfaceProfile(row, row.surface === 'gap' ? RAMP_DEPTH : 0, lane);
+  const action = HAZARDS[kind];
+  ctx.save(); ctx.alpha(.22);
+  worldQuad(ctx, fx, m, x - .48, .01, z + .018, x + .48, .01, z + .018,
+    x + .56, .01, z - .15, x - .56, .01, z - .15, pal.shade);
+  ctx.restore();
+  if (isCanoe(kind)) {
+    const moving = kind === 'moving-canoe', front = moving ? '#E45E49' : '#269D99';
+    solid(ctx, fx, m, x, base, z, .94, TALL_BLOCK_UNITS, CANOE_DEPTH, front, '#F9D894', '#206E77');
+    // Roof rails and genuinely extruded side windows follow the same depth as the hull.
+    const sideX = x > m.cameraX ? x - .472 : x + .472;
+    for (let i = 0; i < 4 && Math.abs(x - m.cameraX) > .472; i++) {
+      const zz = z - .035 - i * .047;
+      worldQuad(ctx, fx, m, sideX, base + .74, zz, sideX, base + 1.35, zz,
+        sideX, base + 1.35, zz - .033, sideX, base + .74, zz - .033, '#B2EBE5');
+    }
+    solid(ctx, fx, m, x, base + TALL_BLOCK_UNITS, z - .015, .84, .035, CANOE_DEPTH - .03, '#FFF0C9', '#FFF0C9', '#D8B570');
+    if (z > NEAR_PLANE_Z) return;
+    project3D(m, x, base, z, fx.point);
+    const sx = fx.point.x, sy = fx.point.y, u = fx.point.scale;
+    ctx.fillRRect(sx - .36 * u, sy - 1.30 * u, .72 * u, .49 * u, .06 * u, '#164D62');
+    ctx.fillRRect(sx - .32 * u, sy - 1.27 * u, .64 * u, .18 * u, .03 * u, '#9AE2DF');
+    ctx.strokeLine(sx, sy - 1.28 * u, sx, sy - .84 * u, '#FFF1CC', Math.max(1, .035 * u));
+    ctx.fillRect(sx - .43 * u, sy - .61 * u, .86 * u, .12 * u, '#FFF0C9');
+    if (.94 * u >= 52) ctx.fillText('Håfa Adai', sx, sy - .35 * u, Math.max(8, .13 * u), '#FFF5D8', 'center');
+    for (let i = -1; i <= 1; i += 2) {
+      if (moving) { ctx.save(); ctx.alpha(.22); ctx.fillCircle(sx + i * .31 * u, sy - .21 * u, .16 * u, '#FFF9B1'); ctx.restore(); }
+      ctx.fillCircle(sx + i * .31 * u, sy - .21 * u, .065 * u, moving ? '#FFF9B1' : '#FFE2A0');
+      ctx.fillPill(sx + i * .43 * u - .06 * u, sy - .04 * u, .16 * u, .07 * u, '#C4FBF1');
+      if (moving) ctx.strokeLine(sx + i * .48 * u, sy, sx + i * .55 * u, sy + (.05 + Math.abs(Math.sin(time * 18)) * .04) * u, '#F6FFED', Math.max(1, .02 * u));
+    }
+  } else if (action === 'duck') {
+    // Open gap: posts are narrow and only the overhead beam spans the lane.
+    solid(ctx, fx, m, x - .43, base, z, .10, 1.48, .055, '#B57F49', '#FFE3A0', '#765239');
+    solid(ctx, fx, m, x + .43, base, z, .10, 1.48, .055, '#B57F49', '#FFE3A0', '#765239');
+    solid(ctx, fx, m, x, base + .74, z, .96, .58, .055, '#EE755B', '#FFE6AE', '#B54B4E');
+    if (z + .002 > NEAR_PLANE_Z) return;
+    project3D(m, x, base + 1.00, z + .002, fx.point);
+    const u = fx.point.scale;
+    if (u > 20) ctx.fillText(kind === 'banner' ? 'Håfa Adai' : '↓  ROLL  ↓', fx.point.x, fx.point.y, Math.max(8, .14 * u), '#FFF9DE', 'center');
+    worldQuad(ctx, fx, m, x - .35, base + .79, z + .002, x + .35, base + .79, z + .002,
+      x + .35, base + .84, z + .002, x - .35, base + .84, z + .002, '#FFF1D4');
+  } else if (action === 'jump') {
+    const front = kind === 'crate' ? '#BD8654' : kind === 'cooler' ? '#42B8B2' : '#EF795F';
+    solid(ctx, fx, m, x, base, z, .87, .70, .052, front, '#FFE5B6', '#A55940');
+    worldQuad(ctx, fx, m, x - .435, base + .34, z + .002, x + .435, base + .34, z + .002,
+      x + .435, base + .48, z + .002, x - .435, base + .48, z + .002, '#FFF6DC');
+    if (z > NEAR_PLANE_Z) return;
+    project3D(m, x, base + .55, z, fx.point);
+    if (fx.point.scale > 28) ctx.fillText('↑', fx.point.x, fx.point.y, Math.max(8, fx.point.scale * .16), '#603F37', 'center');
+    if (kind === 'crab') {
+      const u = fx.point.scale, sx = fx.point.x, sy = fx.point.y + .49 * u;
+      for (let i = 0; i < 4; i++) {
+        const side = i % 2 ? 1 : -1;
+        ctx.strokeLine(sx + side * .38 * u, sy, sx + side * .54 * u, sy - (.05 + .05 * Math.sin(time * 20 + i)) * u, '#A44637', Math.max(1, .03 * u));
+      }
+    }
+  } else {
+    const rock = kind === 'rock';
+    solid(ctx, fx, m, x, base, z, .95, TALL_BLOCK_UNITS, .10,
+      rock ? '#7C838E' : '#A56840', rock ? '#BCC4BF' : '#E8C990', rock ? '#58606E' : '#775441');
+    // A carved limestone cap stays below the boosted clearance of 1.65u.
+    solid(ctx, fx, m, x, base + TALL_BLOCK_UNITS, z + .002, .97, TALL_CREST_UNITS - TALL_BLOCK_UNITS,
+      .105, rock ? '#4EA168' : '#C98A54', '#E4D5A4', pal.cliffShade);
+    if (!rock && z + .003 <= NEAR_PLANE_Z) {
+      project3D(m, x, base + 1.00, z + .003, fx.point);
+      const u = fx.point.scale;
+      ctx.fillOval(fx.point.x - .23 * u, fx.point.y - .12 * u, .14 * u, .09 * u, '#4D493E');
+      ctx.fillOval(fx.point.x + .09 * u, fx.point.y - .12 * u, .14 * u, .09 * u, '#4D493E');
+      ctx.strokeLine(fx.point.x - .17 * u, fx.point.y + .19 * u, fx.point.x + .17 * u, fx.point.y + .19 * u, '#FFF0CA', Math.max(1, .04 * u));
+    }
+  }
+}
+
+function drawGate(ctx: Draw2D, fx: LagoonFxState, m: TrackMetrics, row: TrailRow, lane: number, z: number, aligned: boolean): void {
+  'worklet';
+  const x = (lane - 1) * LANE_WIDTH, color = BADGE_COLORS[lane];
+  solid(ctx, fx, m, x - .47, 0, z, .055, 1.88, .04, '#FCE4AD', '#FFF8D9', '#9E835C');
+  solid(ctx, fx, m, x + .47, 0, z, .055, 1.88, .04, '#FCE4AD', '#FFF8D9', '#9E835C');
+  solid(ctx, fx, m, x, 1.12, z, .88, .72, .045, color, '#FFF6CD', '#846F9E');
+  if (z + .003 > NEAR_PLANE_Z) return;
+  project3D(m, x, 1.31, z + .003, fx.point);
+  const u = fx.point.scale, sx = fx.point.x, sy = fx.point.y;
+  if (aligned) { ctx.save(); ctx.alpha(.30); ctx.fillCircle(sx, sy - .17 * u, .39 * u, '#FFF9B1'); ctx.restore(); }
+  const value = row.fact.choices[lane];
+  if (u > 14) ctx.fillText(SMALL_NUM_LABELS[value] ?? '?', sx, sy, Math.max(8, .48 * u), '#23384F', 'center');
+}
+
+/** Rear-view runner: symmetric shoulders, back of head, alternating shoe soles towards camera. */
+function drawRearIslander(ctx: Draw2D, s: RunState, poseLane: number, height: number, time: number,
+  fx: LagoonFxState, m: TrackMetrics, pal: LagoonScenePalette, outfit: RunnerOutfitPalette, reduced: boolean, prev: RunState, alpha: number): void {
+  'worklet';
+  const rx = runnerScreenX(m, poseLane), ground = laneGroundY(m, poseLane);
+  const ry = ground - height * m.elevPx, scale = m.elevPx / 66;
+  // Floor shadow sits on actual support, never floats at the jump height.
+  const support = runnerSupport(s, prev, alpha, poseLane);
+  const shadow = 1 / (1 + Math.max(0, height - support) * .6);
+  ctx.save(); ctx.alpha(.28 * shadow);
+  ctx.fillOval(rx - 22 * scale * shadow, ground - support * m.elevPx - 4 * scale, 44 * scale * shadow, 9 * scale * shadow, pal.shade);
+  ctx.restore();
+  const airborne = s.jump > 0 || s.kite > 0 || s.fastDrop;
+  const rolling = s.duck > 0 && !s.fastDrop;
+  const gait = reduced ? 0 : fx.gaitPhase;
+  const bounce = !airborne && !rolling && !reduced ? Math.abs(Math.sin(gait)) * 2 : 0;
+  ctx.save();
+  if (s.lives.invulnerable > 0) ctx.alpha(reduced ? .75 : .65 + .35 * Math.cos(time * 28));
+  ctx.translate(rx, ry - bounce * scale); ctx.scale(scale, scale);
+  if (s.shield) { ctx.save(); ctx.alpha(.32); ctx.fillOval(-29, -76, 58, 82, '#9CF0A5'); ctx.restore(); }
+  if (s.magnet > 0) ctx.strokeCircle(0, -32, 31, '#9EF7ED', 1.6);
+  const kite = s.kite > 0 || s.jump > 0 && s.jumpDuration > JUMP_SECONDS;
+  if (kite) {
+    ctx.strokeLine(-16, -40, -35, -101, '#FFF3CF', 1.5); ctx.strokeLine(16, -40, 35, -101, '#FFF3CF', 1.5);
+    fillPoly4(ctx, fx.poly4, -49, -103, 0, -133, 49, -103, 0, -85, outfit.kiteA);
+    fillPoly3(ctx, fx.poly3, -49, -103, 0, -133, 0, -85, outfit.kiteB);
+    ctx.strokeLine(-49, -103, 49, -103, '#FFF3CF', 2); ctx.strokeLine(0, -133, 0, -85, '#FFF3CF', 2);
+    ctx.strokeLine(0, -85, Math.sin(fx.windPhase * 3) * 8, -69, outfit.bandana, 2);
+  }
+  if (rolling) {
+    ctx.translate(0, -13);
+    // Forward somersault is foreshortened vertically, never a sideways wheel.
+    const phase = (1 - s.duck / SLIDE_SECONDS) * Math.PI * 4;
+    ctx.scale(1, reduced ? 1 : .72 + .28 * Math.abs(Math.cos(phase)));
+    ctx.fillOval(-17, -15, 34, 29, outfit.shirtShade);
+    ctx.fillRRect(-13, -14, 26, 15, 7, outfit.shirt);
+    ctx.fillOval(-9, -13 + (reduced ? 0 : Math.sin(phase) * 9), 18, 13, outfit.hair);
+    ctx.fillPill(-13, 4, 10, 6, outfit.shoe); ctx.fillPill(3, 4, 10, 6, outfit.shoe);
+    ctx.restore(); return;
+  }
+  const lean = reduced ? 0 : clamp((s.lane - poseLane) * .26, -.23, .23);
+  ctx.rotate(lean);
+  const landing = reduced ? 0 : s.landing / .13;
+  ctx.scale(1 + landing * .12, 1 - landing * .12);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? -1 : 1;
+    const kick = airborne ? (s.fastDrop ? -2 : 6) : Math.sin(gait + i * Math.PI) * 6;
+    ctx.strokeLine(side * 6, -24, side * 8, -10 - Math.max(0, kick), outfit.skinShade, 7);
+    ctx.strokeLine(side * 8, -10 - Math.max(0, kick), side * 9, -2 - kick, outfit.skin, 6);
+    ctx.fillRRect(side * 9 - 6, -4 - kick, 12, 7, 3, s.sandals > 0 ? '#FFE066' : outfit.shoe);
+    ctx.strokeLine(side * 9 - 4, 1 - kick, side * 9 + 4, 1 - kick, '#43454D', 1.8);
+    const arm = airborne ? -9 : -Math.sin(gait + i * Math.PI) * 6;
+    ctx.strokeLine(side * 11, -45, side * 16, -33 + arm, outfit.shirtShade, 7);
+    ctx.strokeLine(side * 16, -33 + arm, side * 15, -25 + arm, outfit.skin, 5);
+  }
+  ctx.fillRRect(-11, -30, 22, 12, 4, outfit.shorts);
+  ctx.fillRRect(-13, -50, 26, 24, 7, outfit.shirtShade);
+  ctx.fillRRect(-10, -49, 20, 20, 6, outfit.shirt);
+  ctx.fillPill(-7, -43, 14, 3, outfit.trim);
+  if (outfit.hat === 'star') ctx.fillCircle(0, -36, 3, outfit.trim);
+  ctx.fillCircle(0, -59, 12, outfit.skin);
+  ctx.fillCircle(-11, -57, 3, outfit.skinShade); ctx.fillCircle(11, -57, 3, outfit.skinShade);
+  ctx.fillOval(-12, -72, 24, 23, outfit.hair);
+  ctx.fillRRect(-12, -64, 24, 4, 2, outfit.bandana);
+  const wave = reduced ? 0 : Math.sin(fx.windPhase * 4) * 4;
+  fillPoly4(ctx, fx.poly4, -3, -61, -8 + wave, -48, 1 + wave, -51, 3, -61, outfit.bandana);
   if (outfit.hat === 'sunhat') {
-    ctx.fillOval(-13, headY - 10, 28, 6.5, '#F4CC70');
-    ctx.fillRRect(-7, headY - 16, 16, 8, 4, '#E8B852');
-    ctx.fillRect(-7, headY - 10, 16, 2.5, '#E86E55');
-  } else if (outfit.hat === 'goggles') {
-    ctx.fillCircle(7.5, headY - 4.5, 3.8, '#8CF0E8');
-    ctx.strokeCircle(7.5, headY - 4.5, 3.8, '#2C4952', 1.5);
-  } else if (outfit.hat === 'star') {
-    ctx.fillCircle(7, headY - 5, 3.2, '#FFE066');
-  }
-
-  ctx.fillCircle(6.2, headY - 1, 1.9, '#232836');
-  ctx.fillCircle(6.8, headY - 1.6, 0.7, '#FFFDF8');
-  ctx.strokeLine(5.8, headY + 4.2, 9.2, headY + 3.2, '#7D4A38', 1.4);
-
-  if (s.cooldown > 0 || s.lives.hearts === 0) {
-    const orbit = time * 8;
-    ctx.fillCircle(Math.cos(orbit) * 11, headY - 15, 2.6, '#FFE066');
-    ctx.fillCircle(Math.cos(orbit + Math.PI) * 11, headY - 15, 2.6, '#FFFDF8');
-  }
-  ctx.restore();
-
-  // Front Leg
-  ctx.save();
-  ctx.translate(2, hipY);
-  ctx.rotate(legSwing);
-  const frontKneeY = 12;
-  const frontShinBend = isAirborne ? 0.85 : Math.max(0, -legSwing * 0.65);
-  ctx.strokeLine(0, 0, 0, frontKneeY, outfit.skin, 6);
-  ctx.translate(0, frontKneeY);
-  ctx.rotate(frontShinBend);
-  ctx.strokeLine(0, 0, 0, 11, outfit.skin, 5.4);
-  ctx.fillPill(-3, 9, 13, 6, s.sandals > 0 ? '#FFE26A' : outfit.shoe);
-  ctx.strokeLine(-2, 14, 9, 14, '#2E3440', 1.6);
-  ctx.restore();
-
-  // Front Arm
-  ctx.save();
-  ctx.translate(2, shoulderY);
-  ctx.rotate(showKite ? -2.0 : frontArmSwing + leanRad * 0.4);
-  ctx.strokeLine(0, 0, 0, 13.5, outfit.skin, 5);
-  ctx.fillCircle(0, 14.5, 3.4, outfit.skin);
-  ctx.restore();
-
+    ctx.fillOval(-19, -71, 38, 9, '#F7D17D'); ctx.fillRRect(-11, -82, 22, 14, 6, '#E8B852');
+    ctx.fillRect(-11, -71, 22, 3, outfit.bandana);
+  } else if (outfit.hat === 'goggles') ctx.strokeLine(-11, -68, 11, -68, '#80E7DE', 3);
   ctx.restore();
 }
 
-function drawSpeedLinesAndPopups(
-  ctx: Draw2D,
-  s: RunState,
-  travel: number,
-  fx: LagoonFxState,
-  m: TrackMetrics,
-  reduced: boolean,
-): void {
+/** Fixed storage insertion sort. The runner and every actor participate in the same z ordering. */
+function enqueue(fx: LagoonFxState, z: number, type: number, row: number, lane: number, detail = 0, actorZ = z): void {
   'worklet';
-  if (!reduced && s.status === 'playing') {
-    const spd = runSpeed(s);
-    const intensity = clamp(
-      (spd - 0.42) * 1.4 + (s.kite > 0 ? 0.45 : 0) + (s.sandals > 0 ? 0.25 : 0),
-      0.08,
-      0.65,
-    );
-    ctx.save();
-    ctx.alpha(intensity * 0.45);
-    const streakPeriod = m.w + 180;
-    for (let i = 0; i < 6; i++) {
-      const sx =
-        m.w -
-        wrapScroll(travel * m.pxPerZ * (1.35 + (i % 3) * 0.25) + i * 163, streakPeriod);
-      const sy = m.horizonY * 0.35 + i * ((m.trackBottom - m.horizonY * 0.35) / 6);
-      const len = 36 + (i % 3) * 24;
-      ctx.strokeLine(sx, sy, sx + len, sy, '#FFFDF5', 1.8);
-    }
-    ctx.restore();
-  }
-
-  for (let i = 0; i < fx.popups.length; i++) {
-    const pop = fx.popups[i];
-    if (pop.life <= 0) continue;
-    const t = 1 - pop.life / pop.duration;
-    const alpha = clamp(pop.life / (pop.duration * 0.45), 0, 1);
-    const py = pop.y - (reduced ? 0 : t * 26);
-    ctx.save();
-    ctx.alpha(alpha);
-    ctx.fillPill(pop.x - 22, py - 15, 44, 20, '#23344A');
-    ctx.fillText(pop.text, pop.x, py, 13, pop.color, 'center');
-    ctx.restore();
-  }
+  if (fx.queueCount >= fx.queue.length) return;
+  const slot = fx.queue[fx.queueCount];
+  // Equal-depth solids paint outer lanes first, so their sterns cannot cover
+  // the near front of a solid closer to the camera's sightline. Preserve true z.
+  const lateral = type === 2 || type === 4 ? Math.abs((lane - 1) * LANE_WIDTH - fx.metrics.cameraX) : 0;
+  slot.z = z; slot.type = type; slot.row = row; slot.lane = lane; slot.detail = detail; slot.lateral = lateral; slot.actorZ = actorZ;
+  let i = fx.queueCount;
+  while (i > 0 && (fx.queue[i - 1].z > z || fx.queue[i - 1].z === z && fx.queue[i - 1].lateral < lateral)) { fx.queue[i] = fx.queue[i - 1]; i--; }
+  fx.queue[i] = slot; fx.queueCount++;
 }
 
-function drawRowEntitiesOnLane(
-  ctx: Draw2D,
-  prev: RunState,
-  curr: RunState,
-  alpha: number,
-  poseLane: number,
-  runnerH: number,
-  time: number,
-  fx: LagoonFxState,
-  m: TrackMetrics,
-  pal: LagoonScenePalette,
-  lane: number,
-  learn: boolean,
-): void {
+/** Negative row indexes name immutable recycled geometry in the presentation pool. */
+function queueTrailRow(fx: LagoonFxState, row: TrailRow, index: number, z: number, time: number, learn: boolean): void {
   'worklet';
-  const gy = laneGroundY(m, lane);
-  const scale = laneDepthScale(lane);
-
-  // 1. Elevated surfaces belonging to this lane first
-  if (!learn) {
-    for (let i = 0; i < curr.rows.length; i++) {
-      const row = curr.rows[i];
-      if (row.shellLane === lane && row.surface !== 'sand') {
-        const rz = interpolatedRowZ(prev, curr, i, alpha);
-        drawElevatedSurface(ctx, m, fx, pal, row, rz);
-      }
-    }
+  if (z < -5) return;
+  if (learn) {
+    if (z - .045 <= NEAR_PLANE_Z) for (let lane = 0; lane < 3; lane++) enqueue(fx, z, 4, index, lane);
+    return;
   }
-
-  // 2. Obstacles, learning gates, shells, and power-up rings belonging to this lane
-  for (let i = 0; i < curr.rows.length; i++) {
-    const row = curr.rows[i];
-    const rz = interpolatedRowZ(prev, curr, i, alpha);
-    if (rz < -1.1 || rz > 1.75) continue;
-
-    if (learn) {
-      const gx = trackZToX(m, rz);
-      if (gx >= -60 && gx <= m.w + 60) {
-        const aligned = !row.passed && Math.round(poseLane) === lane;
-        drawLearningGate(ctx, gx, gy, scale, row.fact.choices[lane], aligned, lane, m, pal);
-      }
-      continue;
-    }
-
-    // Primary obstacle (may be a crossing crab!)
-    const obsLane = obstacleLane(row, time);
-    if (Math.round(obsLane) === lane) {
-      const ox = trackZToX(m, rz);
-      if (ox >= -140 && ox <= m.w + 120) {
-        const base = surfaceProfile(row, 0, obsLane);
-        const oy = laneGroundY(m, obsLane) - verticalLiftPx(m, base, obsLane);
-        drawHazardActor(ctx, fx, row.kind, ox, oy, obsLane, time, m, pal);
-      }
-    }
-
-    // Second obstacle
-    if (row.second === lane) {
-      const ox = trackZToX(m, rz);
-      if (ox >= -140 && ox <= m.w + 120) {
-        const base = surfaceProfile(row, 0, lane);
-        const oy = gy - verticalLiftPx(m, base, lane);
-        drawHazardActor(ctx, fx, row.secondKind, ox, oy, lane, time, m, pal);
-      }
-    }
-
-    // Optional third obstacle on shellLane
-    if (row.third && row.shellLane === lane) {
-      const ox = trackZToX(m, rz);
-      if (ox >= -140 && ox <= m.w + 120) {
-        const base = surfaceProfile(row, 0, lane);
-        const oy = gy - verticalLiftPx(m, base, lane);
-        drawHazardActor(ctx, fx, row.kind, ox, oy, lane, time, m, pal);
-      }
-    }
-
-    // Glowing golden shells (3 per row along shellLane)
-    if (row.shellLane === lane) {
-      for (let c = 0; c < 3; c++) {
-        const bit = 1 << c;
-        if (row.shellTaken & bit) continue;
-        const sz = rz + c * 0.07;
-        const sxRaw = trackZToX(m, sz);
-        if (sxRaw < -40 || sxRaw > m.w + 40) continue;
-        const syRaw = gy - verticalLiftPx(m, shellHeight(row, c), lane) - 18 * scale;
-        let sx = sxRaw;
-        let sy = syRaw;
-        if (curr.magnet > 0 && sz > 0.65 && sz < 1.05) {
-          const pull = clamp((sz - 0.65) / 0.35, 0, 1) ** 2;
-          sx = lerp(sxRaw, m.runnerX, pull * 0.85);
-          sy = lerp(syRaw, laneGroundY(m, poseLane) - verticalLiftPx(m, runnerH, poseLane) - 24, pull * 0.85);
-        }
-        drawGoldenShell(ctx, sx, sy, scale, time);
-      }
-
-      // Power-up ring
-      if (row.power !== 'none' && !row.powerDone) {
-        const pz = rz + 0.23;
-        const px = trackZToX(m, pz);
-        if (px >= -50 && px <= m.w + 50) {
-          const py = gy - 32 * scale;
-          drawPowerRing(ctx, fx, row.power, px, py, scale, time);
-        }
-      }
-    }
-  }
+  if (row.surface !== 'sand' && z - row.length - DECK_TAIL <= NEAR_PLANE_Z) enqueue(fx, Math.min(.999, z), 1, index, row.shellLane, 0, z);
+  if (z - hazardDepth(row.kind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, obstacleLane(row, time));
+  if (row.second >= 0 && z - hazardDepth(row.secondKind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, row.second, 1);
+  if (row.third && z - hazardDepth(row.kind) <= NEAR_PLANE_Z) enqueue(fx, z, 2, index, row.shellLane);
+  for (let c = 0; c < 3; c++) if (!(row.shellTaken & 1 << c) && z + c * .07 <= 1.25) enqueue(fx, z + c * .07, 3, index, row.shellLane, c);
+  if (row.power !== 'none' && !row.powerDone && z + .23 <= 1.25) enqueue(fx, z + .23, 6, index, row.shellLane);
 }
 
-/**
- * Master zero-allocation pure-worklet entry point for the 120 Hz 2D side-scrolling Guam GPU canvas.
- * Smoothly interpolates `prev -> curr` by `alpha` (snapped to 1 during hitstop/terminal freeze).
- */
-export function drawLagoon2DFrame(
-  ctx: Draw2D,
-  w: number,
-  h: number,
-  curr: RunState,
-  fx: LagoonFxState,
-  pal: LagoonScenePalette,
-  outfit: RunnerOutfitPalette,
-  reduced: boolean,
-  prev: RunState = curr,
-  alpha = 1,
-): void {
+/** One Metal/Skia canvas; perspective world solids, never native-view billboards.
+ * Scratch points, polygons, queue and palette gradients are allocated once in createLagoonFxState. */
+export function drawLagoon3DFrame(ctx: Draw2D, w: number, h: number, curr: RunState,
+  fx: LagoonFxState, pal: LagoonScenePalette, outfit: RunnerOutfitPalette, reduced: boolean,
+  prev: RunState = curr, alpha = 1): void {
   'worklet';
   const m = syncTrackMetrics(fx.metrics, w, h);
   const frozen = fx.hitstop.remaining > 0 || curr.status !== 'playing' || prev === curr;
   const a = frozen ? 1 : clamp(alpha, 0, 1);
-
+  const reset = curr.travel < prev.travel || Math.abs(curr.poseLane - prev.poseLane) > 1;
+  const poseLane = reset ? curr.poseLane : lerp(prev.poseLane, curr.poseLane, a);
+  const runnerH = reset ? runnerHeight(curr) : lerp(runnerHeight(prev), runnerHeight(curr), a);
   const travel = interpolatedTravel(prev, curr, a);
-  const time = a >= 1 || curr.time < prev.time ? curr.time : lerp(prev.time, curr.time, a);
-  const poseLane = a >= 1 ? curr.poseLane : lerp(prev.poseLane, curr.poseLane, a);
-  const runnerH = a >= 1 ? runnerHeight(curr) : lerp(runnerHeight(prev), runnerHeight(curr), a);
-
-  const scrollPx = travel * m.pxPerZ;
+  const time = curr.time < prev.time ? curr.time : lerp(prev.time, curr.time, a);
+  m.cameraX = reduced ? 0 : fx.camX.value;
+  m.cameraLift = reduced ? 0 : fx.camY.value;
   const learn = runLearning(curr);
-
-  ctx.save();
-  ctx.clipRect(0, 0, m.w, m.h);
-
-  const zoom = fx.camZoom.value;
-  const shakeX = fx.shake.x;
-  const shakeY = fx.shake.y;
-  const camLiftY = fx.camY.value;
-
-  if (Math.abs(zoom - 1) > 0.0005 || shakeX !== 0 || shakeY !== 0 || camLiftY !== 0) {
-    ctx.translate(m.w * 0.5 + shakeX, m.h * 0.5 + shakeY + camLiftY);
-    ctx.scale(zoom, zoom);
-    ctx.translate(-m.w * 0.5, -m.h * 0.5);
+  ctx.save(); ctx.clipRect(0, 0, m.w, m.h);
+  ctx.translate(fx.shake.x, fx.shake.y);
+  ctx.translate(m.w * .5, m.horizonY);
+  ctx.scale(fx.camZoom.value, fx.camZoom.value);
+  ctx.translate(-m.w * .5, -m.horizonY);
+  drawSkyAndCelestial(ctx, m, pal, 0, fx.windPhase);
+  drawCoast(ctx, fx, m, pal);
+  drawTrack(ctx, fx, m, pal, travel, curr.lane);
+  fx.queueCount = 0;
+  // Both shoulders use exactly the same travel as the rails and planks.
+  for (let i = 0; i < 18; i++) {
+    const z = 1.28 - wrapScroll(1.28 - (i * .30 + travel), 5.4);
+    enqueue(fx, z, 0, i, -2.20 - (i % 3) * .25, i % 4);
+    enqueue(fx, z - .14, 0, i, 2.20 + (i % 3) * .25, (i + 2) % 4);
   }
-
-  // 1. Sky, Sun/Moon, Clouds (0.10x)
-  drawSkyAndCelestial(ctx, m, pal, scrollPx, fx.windPhase);
-
-  // 2. Two Lovers Point Headland + Turquoise Philippine Sea (0.25x)
-  drawTwoLoversAndSea(ctx, m, fx, pal, scrollPx, fx.windPhase);
-
-  // 3. Palm Grove, Latte Stones & Coastal Cabanas (0.50x)
-  drawMidParallaxCoast(ctx, m, fx, pal, scrollPx, fx.windPhase);
-
-  // 4. Three Crisp Depth-Sorted Side-View Track Lanes (1.0x)
-  drawThreeLaneTrack(ctx, m, pal, scrollPx, curr.lane, reduced);
-
-  // 5. Back-to-Front Depth-Sorted Lanes & Articulated Side-View Runner
-  const runnerBand = poseLane < 0.5 ? 0 : poseLane < 1.5 ? 1 : 2;
-  for (let lane = 0; lane < 3; lane++) {
-    drawRowEntitiesOnLane(ctx, prev, curr, a, poseLane, runnerH, time, fx, m, pal, lane, learn);
-    if (lane === runnerBand) {
-      drawSideViewIslander(ctx, curr, poseLane, runnerH, time, fx, m, pal, outfit, reduced);
+  enqueue(fx, 1, 5, 0, poseLane);
+  for (let i = 0; i < curr.rows.length; i++) {
+    const row = curr.rows[i], z = interpolatedRowZ(prev, curr, i, a);
+    queueTrailRow(fx, row, i, z, time, learn);
+  }
+  for (let i = 0; i < fx.trailing.length; i++) {
+    const slot = fx.trailing[i], row = slot.row;
+    if (!row) continue;
+    const z = slot.z + (travel - slot.travel) * slot.rate;
+    if (z - slot.extent > NEAR_PLANE_Z) { slot.row = null; continue; }
+    queueTrailRow(fx, row, -1 - i, z, time, learn);
+  }
+  for (let i = 0; i < fx.queueCount; i++) {
+    const item = fx.queue[i], row = item.row >= 0 ? curr.rows[item.row] : fx.trailing[-1 - item.row].row!;
+    if (item.type === 0) drawScenery(ctx, fx, m, pal, item.lane, item.z, item.detail);
+    else if (item.type === 1) drawSurface(ctx, fx, m, pal, row, item.actorZ);
+    else if (item.type === 2) drawHazard(ctx, fx, m, pal, row, item.lane, item.detail === 1 ? row.secondKind : row.kind, item.z, time);
+    else if (item.type === 4) drawGate(ctx, fx, m, row, item.lane, item.z, !row.passed && Math.round(poseLane) === item.lane);
+    else if (item.type === 5) drawRearIslander(ctx, curr, poseLane, runnerH, time, fx, m, pal, outfit, reduced, prev, a);
+    else {
+      const height = item.type === 3 ? shellHeight(row, item.detail) + .20 : surfaceProfile(row, -.23) + .40;
+      project3D(m, (item.lane - 1) * LANE_WIDTH, height, item.z, fx.point);
+      let sx = fx.point.x, sy = fx.point.y;
+      const scale = fx.point.scale / 80;
+      if (item.type === 3) {
+        if (curr.magnet > 0 && item.z > .65) {
+          const pull = clamp((item.z - .65) / .35, 0, 1) ** 2;
+          sx = lerp(sx, runnerScreenX(m, poseLane), pull * .85);
+          sy = lerp(sy, laneGroundY(m, poseLane) - (runnerH + .40) * m.elevPx, pull * .85);
+        }
+        drawGoldenShell(ctx, sx, sy, scale, time);
+      } else drawPowerRing(ctx, fx, row.power, sx, sy, scale, time);
     }
   }
-
-  // 6. GPU Particles
   drawParticles(ctx, fx.particles);
-
-  // 7. Speed Wind Streaks & Floating Score Popups
-  drawSpeedLinesAndPopups(ctx, curr, travel, fx, m, reduced);
-
-  // 8. Rain ambience if Rain world or Rain atmosphere
+  for (let i = 0; i < fx.popups.length; i++) {
+    const pop = fx.popups[i];
+    if (pop.life <= 0) continue;
+    const t = 1 - pop.life / pop.duration, py = pop.y - (reduced ? 0 : t * 26);
+    ctx.save(); ctx.alpha(clamp(pop.life / (pop.duration * .45), 0, 1));
+    ctx.fillPill(pop.x - 22, py - 15, 44, 20, '#23344A');
+    ctx.fillText(pop.text, pop.x, py, 13, pop.color, 'center'); ctx.restore();
+  }
   if (pal.isRain && !reduced) {
-    ctx.save();
-    ctx.alpha(0.28);
-    const dropPeriod = 140;
-    const dropShift = wrapScroll(time * 420, dropPeriod);
+    ctx.save(); ctx.alpha(.28);
     for (let i = 0; i < 18; i++) {
-      const dx = ((i * 67 + 19) % Math.max(100, Math.floor(m.w))) + 4;
-      const dy = wrapScroll(i * 59 + dropShift, m.h + 40) - 20;
-      ctx.strokeLine(dx, dy, dx - 6, dy + 16, '#D9F2F7', 1.4);
+      const dx = (i * 67 + 19) % m.w, dy = wrapScroll(i * 59 + time * 420, m.h + 40) - 20;
+      ctx.strokeLine(dx, dy, dx - 3, dy + 16, '#D9F2F7', 1.4);
     }
     ctx.restore();
   }
-
   ctx.restore();
 }

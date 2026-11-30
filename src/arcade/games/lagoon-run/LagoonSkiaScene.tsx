@@ -8,7 +8,7 @@ import type { OutfitId } from '../../progress';
 import type { WorldId } from '../../types';
 import type { RunState } from './engine';
 import {
-  drawLagoon2DFrame,
+  drawLagoon3DFrame,
   resolveLagoonPalette,
   resolveRunnerOutfit,
   type LagoonFxState,
@@ -28,7 +28,7 @@ export type LagoonSkiaSceneProps = {
 };
 
 /**
- * Single GPU GameCanvas rendering the entire 2D side-scrolling Guam Lagoon Run world.
+ * Single GPU GameCanvas rendering the entire behind-the-back 3D Guam Lagoon Run world.
  * Interpolates prev -> curr by fixed-clock remainder for smooth 120 Hz motion with zero per-frame allocations.
  */
 export const LagoonSkiaScene = memo(function LagoonSkiaScene({
@@ -54,7 +54,7 @@ export const LagoonSkiaScene = memo(function LagoonSkiaScene({
       'worklet';
       const curr = state.value;
       const fxState = fx.value;
-      drawLagoon2DFrame(
+      drawLagoon3DFrame(
         ctx,
         w,
         h,
