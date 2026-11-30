@@ -1,4 +1,5 @@
 import { runLearning, type RunState } from './engine';
+import { CANOE_DEPTH, isCanoe } from './geometry';
 
 export function runBumped(a: RunState, b: RunState) {
   'worklet';
@@ -21,6 +22,16 @@ export function runSounds(a: RunState, b: RunState): string[] {
   return sounds;
 }
 
+function touchedCanoeWater(s: RunState) {
+  'worklet';
+  if (runLearning(s)) return false;
+  for (let i = 0; i < s.rows.length; i++) {
+    const r = s.rows[i];
+    if (r.z >= 0.96 && r.z <= 1 + CANOE_DEPTH && (isCanoe(r.kind) || (r.second >= 0 && isCanoe(r.secondKind)))) return true;
+  }
+  return false;
+}
+
 export type RunAudioCue = { key: string; combo?: number };
 /** Detailed sound events, separate from the stable legacy callback protocol. */
 export function runAudioCues(a: RunState, b: RunState, legacy: readonly string[] = runSounds(a, b)): RunAudioCue[] {
@@ -36,5 +47,6 @@ export function runAudioCues(a: RunState, b: RunState, legacy: readonly string[]
     } else cues.push({ key });
   }
   if (b.landing > a.landing || a.fastDrop && !b.fastDrop && !runBumped(a, b)) cues.push({ key: 'lagoon-land' });
+  if ((runBumped(a, b) || b.nearMissEvent > a.nearMissEvent) && touchedCanoeWater(b)) cues.push({ key: 'lagoon-splash' });
   return cues;
 }

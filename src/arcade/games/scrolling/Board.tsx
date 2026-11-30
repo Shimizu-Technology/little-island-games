@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import {lagoonMeasurement} from '../lagoon-run/measurement';
 import { LagoonFeedback, LandingDust, useRunFeedback, type RunFeedbackVisual } from '../lagoon-run/RunFeedback';
 import { runSwipe } from "../lagoon-run/swipe";
-import { RunHit, RunHitFlash } from "../lagoon-run/RunReaction";
+import { RunHitFlash } from "../lagoon-run/RunReaction";
 import { useLocalSearchParams } from "expo-router";
 import { useLagoonUiLoop } from "../lagoon-run/useLagoonUiLoop";
 import { useRunMeter, runEventTags } from "../lagoon-run/useRunMeter";
@@ -14,8 +14,8 @@ import { RunHud, HUD_TEXT_MAX } from '../lagoon-run/Hud';
 import { HarborPlanks, HarborEnvironment, RunCamera, SpeedLines } from '../lagoon-run/World';
 import { DeckBase, DeckHaze, DeckLight } from '../lagoon-run/Backdrop';
 import { RunArena, type LagoonInsets } from '../lagoon-run/Arena';
-import { useStage } from '../lagoon-run/stage';
-import { CONTACT, HERO_SCALE, HERO_ZOOM, TRACK_HEIGHT } from '../lagoon-run/camera';
+import { LagoonSkiaScene } from '../lagoon-run/LagoonSkiaScene';
+import { computeTrackMetrics, consumeLagoonHitstop, createLagoonFxState, stepLagoonFx, type LagoonFxState } from '../lagoon-run/skiaTrackDraw';
 import { FlightPalm, FlightForest, FlightShore, FlightWideSky, Fruit } from "../fruit-bat-flight/Art";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -29,7 +29,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { enqueueCommand, drainCommands } from "../../mailbox";
 import { flightHud, runHud } from "../../publication";
-import { HIDDEN_POSE, samePublication } from "../../poses";
+import { samePublication } from "../../poses";
 import { HeartsHud } from "../../LivesHud";
 import { useArcadeUiLoop } from "../../uiLoop";
 import { ArcadeSprite, type SpritePose } from "../../Sprite";
@@ -44,15 +44,15 @@ import { DepthSprite } from "../lagoon-run/DepthSprite";
 
 import { hazardBox } from "../lagoon-run/course";
 import { equation, type ScrollGame, type ScrollLevel } from "./content";
-import { BatRig, RunnerRig, LastHit } from "./FeelArt";
+import { BatRig } from "./FeelArt";
 import { FLIGHT_H, FLIGHT_W } from "../fruit-bat-flight/hull";
 import { FLIGHT_GATE_COUNT, FLIGHT_SLOT, FRUIT_SIZE, PALM_CAP_WIDTH, PALM_COLUMN_HEIGHT, PORTAL_HEIGHTS, PORTAL_SIZE, flightPoses } from "../fruit-bat-flight/presentation";
 import { FlightEffects, FlightFlash, useFlightCamera, useFlightFeedback } from "../fruit-bat-flight/Feedback";
-import { runPoses, RUN_SLOTS, NEAR_START, CANOE_START, INCLINE_START, INCLINE_STRIDE, POWER_AURA } from "./render";
+import { NEAR_START, CANOE_START, INCLINE_START, INCLINE_STRIDE, POWER_AURA } from "./render";
 
 import { runFrame, type Commands } from "./commands";
 export type BoardProps = { atmosphere?: Atmosphere; level: ScrollLevel | "endless"; seed: number; active: boolean; helper: boolean; outfit: OutfitId; onResult: (result: ArcadeResult, helped: boolean) => void; onTone: (key: string, haptic?: boolean) => void; onPause?: () => void; debug: boolean; overlayTop?: number; overlayInsets?: LagoonInsets };
-const W = 390, H = 660, still = HIDDEN_POSE;
+const W = 390, H = 660;
 const Portal = memo(function Portal({ value, index }: { value: number; index: number }) { return <Svg width={64} height={64} viewBox="0 0 64 64"><Rect x={3} y={3} width={58} height={58} rx={16} fill={["#F6C76D", "#A9E7E1", "#DEB1EF"][index]} stroke="#374565" strokeWidth={3}/><SvgText x={32} y={45} textAnchor="middle" fill="#27364E" fontWeight="900" fontSize={36}>{value}</SvgText></Svg>; });
 const Particle = memo(function Particle() { return <Svg width={12} height={12}><Path d="M6 0L8 4L12 6L8 8L6 12L4 8L0 6L4 4Z" fill="#FFE294"/></Svg>; });
 /** Dev-only UI-frame scheduling budget; never substitutes for native presented-frame acceptance. */
@@ -255,27 +255,22 @@ function useRunSnapshot<T>(state:SharedValue<RunState>, select:(s:RunState)=>T) 
   useAnimatedReaction(()=>select(state.value),(next,previous)=>{if(!samePublication(next,previous))runOnJS(setSnapshot)(next);},[state,select]);
   return snapshot;
 }
-function sceneSpec(s:RunState) { "worklet"; const h=runHud(s);return {spec:h.spec,dead:s.lives.hearts===0}; }
-const RunScene=memo(function RunScene({poses,state,learn,world,feedback}:{poses:SharedValue<SpritePose[]>;state:SharedValue<RunState>;learn:boolean;world:WorldId;feedback:RunFeedbackVisual}) {
-  const s=useRunSnapshot(state,sceneSpec);
-  // The runner is live vector art: supersample it to the stage's total zoom so it stays sharp.
-  const stage=useStage(),sample=Math.max(1,Math.min(2,Math.ceil(HERO_ZOOM*HERO_SCALE*stage.scale*4)/4));
-  const runner=useMemo(()=><LastHit dead={s.dead} x={195} y={TRACK_HEIGHT*CONTACT}><RunHit poses={poses}><RunnerRig poses={poses} sample={sample} wrap={frames=><View pointerEvents="none" style={{position:"absolute",left:-(80*sample-80)/2,top:-(132*sample-132)/2,width:80*sample,height:132*sample,transform:[{scale:1/sample}]}}>{frames}</View>}/></RunHit></LastHit>,[poses,s.dead,sample]);
-  return <RunLayer poses={poses} spec={s.spec} learn={learn} world={world} runner={runner} feedback={feedback}/>;
+const RunScene=memo(function RunScene({state,fx,frameTick,world,atmosphere,outfit,reduced,active}:{state:SharedValue<RunState>;fx:SharedValue<LagoonFxState>;frameTick:SharedValue<number>;world:WorldId;atmosphere?:Atmosphere;outfit:OutfitId;reduced:boolean;active:boolean}) {
+  return <LagoonSkiaScene state={state} fx={fx} frameTick={frameTick} world={world} atmosphere={atmosphere} outfit={outfit} reduced={reduced} active={active}/>;
 });
 function displayRun(s:RunState) {"worklet";const h=runHud(s);return {level:h.level,passed:h.passed,score:h.score,lives:h.lives,powers:h.powers,next:h.next,shellNotes:runLearning(s)?0:s.shells};}
 /**
  * Top chrome in one column under the shared header's measured height (P2-2): the slim HUD, then the
  * learning equation, then power rings and the teaching cue. Each sits below the content before it,
  * so nothing is placed by a fixed offset that larger text could overrun. The cue subscribes to
- * nothing: the pose carries the move.
+ * nothing: it reads the UI-thread state directly.
  */
-export function RunTopChrome({state,learn,poses,top,insets}:{state:SharedValue<RunState>;learn:boolean;poses:SharedValue<SpritePose[]>;top:number;insets?:LagoonInsets}) {
+export function RunTopChrome({state,learn,poses,top,insets}:{state:SharedValue<RunState>;learn:boolean;poses?:SharedValue<SpritePose[]>;top:number;insets?:LagoonInsets}) {
   const s=useRunSnapshot(state,displayRun);
   return <View pointerEvents="none" testID="run-top" style={{position:"absolute",left:10+(insets?.left??0),right:10+(insets?.right??0),top:top+4,gap:6}}>
     <RunHud s={s} learning={learn}/>
     {learn&&s.next?<View style={{alignSelf:"center",padding:8,borderRadius:14,backgroundColor:"#192B49"}}><Text testID="math-fact" maxFontSizeMultiplier={HUD_TEXT_MAX} style={{color:"#FFF4D3",fontSize:28,fontWeight:"900"}}>{equation(s.next)}</Text></View>:null}
-    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start"}}><View style={{flexDirection:"row",gap:4}}>{(["magnet","kite","sandals","shield"] as const).filter(k=>s.powers[k]>0).map(k=><PowerRing key={k} kind={k} remaining={s.powers[k]} state={state}/>)}</View><RunTeachingCue poses={poses}/></View>
+    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"flex-start"}}><View style={{flexDirection:"row",gap:4}}>{(["magnet","kite","sandals","shield"] as const).filter(k=>s.powers[k]>0).map(k=><PowerRing key={k} kind={k} remaining={s.powers[k]} state={state}/>)}</View><RunTeachingCue state={state} poses={poses}/></View>
   </View>;
 }
 /** Arrow buttons are an option, not the default look (LG-S3). The choice lasts for this app
@@ -322,27 +317,45 @@ function RunRound(props:BoardProps & {replay:boolean;witness:number;quietHud:boo
   const active=props.active && ready;
   const level = replay ? replayLevel : props.level, seed = replay ? 771 : props.seed;
   const tick = useSharedValue(0), tags = useSharedValue<string[]>([]);
+  const frameTick = useSharedValue(0);
+  const arenaSize = useSharedValue({ w: 390, h: 660 });
+  const fx = useSharedValue<LagoonFxState>(createLagoonFxState(seed));
   const { observe, visual } = useRunFeedback(reduced, active, onTone);
   const measure = useMemo(() => ({ enabled: debug, tick, tags, events: runEventTags }), [debug, tick, tags]);
   const step = useCallback((before: RunState, i: Commands<RunInput>, dt: number) => {
     "worklet";
     if (replay && witness && Math.round(before.time * 60) >= witness) return before;
+    const metrics = computeTrackMetrics(arenaSize.value.w, arenaSize.value.h);
+    const simDt = consumeLagoonHitstop(fx.value, dt);
+    if (simDt <= 0) {
+      stepLagoonFx(fx.value, before, before, dt, metrics, reduced);
+      return before;
+    }
     const start = replay && runResult(before) ? createRun(replayLevel, 771, false) : before;
     const after = replay
-      ? runFrame(start, { ...i, helper: false, queue: [{ id: start.command + 1, action: fixtureInput(start) }] }, dt)
-      : runFrame(start, i, dt);
+      ? runFrame(start, { ...i, helper: false, queue: [{ id: start.command + 1, action: fixtureInput(start) }] }, simDt)
+      : runFrame(start, i, simDt);
+    stepLagoonFx(fx.value, start, after, dt, metrics, reduced);
     observe(start, after);
     if (!replay && start.learned !== after.learned) runOnJS(rememberRunMoves)(after.learned);
     return after;
-  }, [replay, witness, replayLevel, observe]);
+  }, [replay, witness, replayLevel, observe, fx, arenaSize, reduced]);
+  const onFrame = useCallback(() => {
+    "worklet";
+    frameTick.set(frameTick.value + 1);
+  }, [frameTick]);
   const resultFn = useCallback((s:RunState)=>{ "worklet"; return replay ? null : runResult(s); },[replay]);
-  const [initial] = useState(() => ({...createRun(level, seed, replay?false:helper),learned:replay?0:learnedRunMoves})), poses = useSharedValue<SpritePose[]>(Array(RUN_SLOTS).fill(still));
+  const [initial] = useState(() => ({...createRun(level, seed, replay?false:helper),learned:replay?0:learnedRunMoves}));
   const { input, send } = useMailbox<RunInput>(helper, active);
-  const build = useCallback((s: RunState) => { "worklet"; return runPoses(s,reduced); }, [reduced]);
-  const pose = useMemo(() => ({ build, target: poses }), [build, poses]);
-  const { snapshot: s, outcome: result, state } = useLagoonUiLoop({ initial, input, step, result: resultFn, pose, select: selectRun, drain: drainCommands, active, measure });
+  const { snapshot: s, outcome: result, state } = useLagoonUiLoop({ initial, input, step, onFrame, result: resultFn, select: selectRun, drain: drainCommands, active, measure });
   const meterLabel=useRunMeter(lagoonMeasurement(Constants.expoConfig,debug), active, state,tick,tags,replay,seed);
   useOutcome(s, result, props);
+  const onArenaSize = useCallback((w: number, h: number) => {
+    runOnUI((width: number, height: number) => {
+      "worklet";
+      arenaSize.set({ w: width, h: height });
+    })(w, h);
+  }, [arenaSize]);
   const actionTone=useCallback((_a?:RunInput)=>{},[]); // Accepted actions emit from the fixed-step event observer.
   const action = useCallback((a:RunInput)=>{if(active)send(a);},[active,send]);
   useKeyboard(active, useCallback(key => action({ type: ["ArrowLeft", "KeyA"].includes(key) ? "left" : ["ArrowRight", "KeyD"].includes(key) ? "right" : ["ArrowDown", "KeyS"].includes(key) ? "duck" : "jump" }), [action]));
@@ -351,8 +364,9 @@ function RunRound(props:BoardProps & {replay:boolean;witness:number;quietHud:boo
   const learn = level !== "endless" && level.world === "learn";
   const [arrows,setArrows]=useRunArrows();
   const toggleArrows=useCallback(()=>setArrows(!arrows),[arrows,setArrows]);
+  const world = level === "endless" ? "w3" : level.world;
   const pad = <><Control overlay disabled={!active} label="Move left" glyph="←" mailbox={input} action={{ type: "left" }} feedback={() => actionTone({ type: "left" })} onPress={() => action({ type: "left" })}/><Control overlay disabled={!active} label="Jump" glyph="↑" mailbox={input} action={{ type: "jump" }} feedback={() => actionTone({ type: "jump" })} onPress={() => action({ type: "jump" })}/><Control overlay disabled={!active} label="Roll or drop" glyph="↓" mailbox={input} action={{ type: "duck" }} feedback={() => actionTone({ type: "duck" })} onPress={() => action({ type: "duck" })}/><Control overlay disabled={!active} label="Move right" glyph="→" mailbox={input} action={{ type: "right" }} feedback={() => actionTone({ type: "right" })} onPress={() => action({ type: "right" })}/></>;
   const controls = <RunControls insets={props.overlayInsets} arrows={arrows} onToggle={toggleArrows} pad={pad} finish={level === "endless" ? <Button compact quiet maxFontSizeMultiplier={HUD_TEXT_MAX} onPress={() => send({ type: "finish" })}>Finish free run</Button> : undefined}/>;
-  return <RunArena active={active} world={level === "endless" ? "w3" : level.world} controls={controls} overlay={<RunHitFlash impact={visual.impact} reduced={reduced}/>} hud={quietHud?null:<RunTopChrome state={state} learn={learn} poses={poses} top={props.overlayTop ?? 0} insets={props.overlayInsets}/>}><RunScene poses={poses} state={state} learn={learn} feedback={visual} world={level === "endless" ? "w3" : level.world}/><GestureDetector gesture={swipe} touchAction="none"><Animated.View collapsable={false} testID="run-touch" accessible accessibilityRole="button" accessibilityLabel="Lagoon track. Swipe to steer, up to jump, down to duck" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, ...(Platform.OS === "web" ? { touchAction: "none" as const } : {}) }}/></GestureDetector>{debug && <Text testID="lagoon-meter" pointerEvents="none" style={{position:"absolute",top:150,left:5,color:"white",backgroundColor:"#14273E",fontSize:11}}>{witness?`${replayLevel.id.toUpperCase()} / 771 / frozen tick ${witness} | `:""}{meterLabel}</Text>}</RunArena>;
+  return <RunArena canvas onArenaSize={onArenaSize} active={active} world={world} controls={controls} overlay={<RunHitFlash impact={visual.impact} reduced={reduced}/>} hud={quietHud?null:<RunTopChrome state={state} learn={learn} top={props.overlayTop ?? 0} insets={props.overlayInsets}/>}><RunScene state={state} fx={fx} frameTick={frameTick} world={world} atmosphere={props.atmosphere} outfit={props.outfit} reduced={reduced} active={active}/><GestureDetector gesture={swipe} touchAction="none"><Animated.View collapsable={false} testID="run-touch" accessible accessibilityRole="button" accessibilityLabel="Lagoon track. Swipe to steer, up to jump, down to duck" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, ...(Platform.OS === "web" ? { touchAction: "none" as const } : {}) }}/></GestureDetector>{debug && <Text testID="lagoon-meter" pointerEvents="none" style={{position:"absolute",top:150,left:5,color:"white",backgroundColor:"#14273E",fontSize:11}}>{witness?`${replayLevel.id.toUpperCase()} / 771 / frozen tick ${witness} | `:""}{meterLabel}</Text>}</RunArena>;
 }
 export function ScrollBoard({ game, ...props }: BoardProps & { game: ScrollGame }) { return game === "fruit-bat-flight" ? <FlightBoard {...props}/> : <RunBoard {...props}/>; }
