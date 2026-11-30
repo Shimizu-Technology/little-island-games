@@ -1,42 +1,33 @@
 import React, { Profiler, useRef } from "react";
 import { readFileSync } from "node:fs";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
-import type { SharedValue } from "react-native-reanimated";
 import { afterEach, expect, it, vi } from "vitest";
-import { SHADOW, TRAFFIC_PER_ROW } from "../src/arcade/games/crab-crossing/CrabMotion";
 import { CrabVehicle } from "../src/arcade/games/crab-crossing/CrabArt";
 import { CrabBoard } from "../src/arcade/games/crab-crossing/View";
-import { crabFraming } from "../src/arcade/games/crab-crossing/camera";
-import { crabLanes, crabLevel, createCrab, laneObjects, supported, type CrabState } from "../src/arcade/games/crab-crossing/engine";
+import { GameCanvas } from "../src/gamekit/GameCanvas";
+import { crabShape, type CrabRuntime } from "../src/arcade/games/crab-crossing/presentation";
+import type { Draw2D } from "../src/gamekit/draw2d";
+import { crabLanes, crabLevel, createCrab, supported, type CrabState } from "../src/arcade/games/crab-crossing/engine";
 import { crabActorFrame, illustrated } from "../src/arcade/games/crab-crossing/illustrated";
-import type { SpritePose } from "../src/arcade/poses";
 
-type Mutable = { value: unknown; set(next: unknown): void };
+type Mutable = { value: unknown; set(next: unknown): void; modify(fn: (value: unknown) => unknown): void };
 const probe = vi.hoisted(() => ({
-  poses: undefined as SharedValue<SpritePose[]> | undefined,
+  runtime: undefined as { value: CrabRuntime } | undefined,
+  frame: undefined as ((info: { timestamp: number; timeSincePreviousFrame: number }) => void) | undefined,
   reduced: vi.fn(() => false),
-  timing: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({ View: "View", Image: "Image", Platform: { OS: "android" } }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Ellipse: "Ellipse", G: "G", Path: "Path", Rect: "Rect" }));
 vi.mock("react-native-reanimated", () => ({
-  default: { View: "AnimatedView" },
   useSharedValue: (value: unknown) => {
-    const shared = useRef<Mutable>({ value, set(next) {
-      // Keep the pulse at its first frame until the simulated animation clock advances.
-      if (!(next && typeof next === "object" && "timing" in next)) this.value = next;
-    } }).current;
-    if (Array.isArray(value)) probe.poses = shared as SharedValue<SpritePose[]>;
+    const shared = useRef<Mutable>({ value, set(next) { this.value = next; }, modify(fn) { this.value = fn(this.value); } }).current;
+    if (value && typeof value === "object" && "particles" in value) probe.runtime = shared as { value: CrabRuntime };
     return shared;
   },
-  useAnimatedStyle: (style: () => unknown) => style,
-  useAnimatedReaction: () => {},
-  useFrameCallback: () => {},
-  cancelAnimation: () => {},
-  withTiming: (timing: number, config: unknown) => { probe.timing(config); return { timing }; },
-  withRepeat: () => 1,
-  withSequence: () => 1,
+  useFrameCallback: (fn: typeof probe.frame) => { probe.frame = fn; return undefined; },
+  runOnUI: (fn: unknown) => fn,
+  runOnJS: (fn: unknown) => fn,
 }));
 vi.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 vi.mock("../src/components/motion", () => ({ useReducedMotion: probe.reduced }));
@@ -51,16 +42,13 @@ let tree: ReactTestRenderer | undefined;
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  probe.poses = undefined;
+  probe.runtime = undefined;
+  probe.frame = undefined;
   probe.reduced.mockReset().mockReturnValue(false);
-  probe.timing.mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-function host(testID: string) {
-  return tree!.root.find(node => typeof node.type === "string" && node.props.testID === testID);
-}
 function styles(node: ReactTestInstance) {
   return Object.assign({}, ...[node.props.style].flat().map(style => typeof style === "function" ? style() : style));
 }
@@ -128,13 +116,11 @@ async function start(initial: CrabState, reduced = false) {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   probe.reduced.mockReturnValue(reduced);
-  let now = 0, scheduled: FrameRequestCallback | undefined;
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { scheduled = callback; return 1; });
-  vi.stubGlobal("cancelAnimationFrame", () => { scheduled = undefined; });
+  let now = 0;
   const frames = async (count: number) => act(async () => {
     for (let i = 0; i < count; i++) {
       now += 1000 / 60;
-      scheduled?.(now);
+      probe.frame?.({ timestamp: now, timeSincePreviousFrame: 1000 / 60 });
     }
   });
   const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn();
@@ -147,80 +133,111 @@ async function start(initial: CrabState, reduced = false) {
   return { frames, commits, onTone, onResult };
 }
 
-function press(label: string) {
-  tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === label).props.onPress();
+function press(label: string, held = false) {
+  tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === label).props.onPressIn();
+  if (!held) tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === label).props.onPressOut();
 }
 
-it("animates accepted and buffered hops, shadow lift and the landing puff with zero React commits", async () => {
+type DrawCall = { name: string; args: unknown[]; x: number; y: number; sx: number; sy: number; opacity: number };
+function canvasFrame() {
+  const calls: DrawCall[] = [];
+  let transform = { x: 0, y: 0, sx: 1, sy: 1, opacity: 1 };
+  const stack: typeof transform[] = [];
+  const ctx = new Proxy({}, { get: (_, key) => (...args: unknown[]) => {
+    const name = String(key);
+    if (name === "save") stack.push({ ...transform });
+    else if (name === "restore") transform = stack.pop()!;
+    else if (name === "translate") { transform.x += Number(args[0]) * transform.sx; transform.y += Number(args[1]) * transform.sy; }
+    else if (name === "scale") { transform.sx *= Number(args[0]); transform.sy *= Number(args[1]); }
+    else if (name === "alpha") transform.opacity *= Number(args[0]);
+    else calls.push({ name, args, ...transform });
+  } }) as Draw2D;
+  tree!.root.findByType(GameCanvas).props.draw(ctx, viewport.size, viewport.height);
+  expect(stack).toHaveLength(0);
+  return calls;
+}
+const shadow = (calls: DrawCall[]) => calls.find(c => c.name === "fillOval" && c.args[4] === "#234D51")!;
+
+it("animates accepted and buffered hops, grounded shadow and landing recoil without per-frame React commits", async () => {
   const initial = createCrab(crabLevel("w2-2"), 7);
   const { frames, commits, onTone } = await start(initial);
-  const count = commits.mock.calls.length;
-  const idle = probe.poses!.value[0];
-  const shadow = probe.poses!.value[SHADOW];
-  const world = host("crab-world");
+  const idle = shadow(canvasFrame());
+  expect(tree!.root.findAllByType(GameCanvas)).toHaveLength(1);
+  const draw = tree!.root.findByType(GameCanvas).props.draw;
   const forward = tree!.root.find(node => typeof node.type === "string" && typeof node.props.onAccessibilityTap === "function");
+  expect(forward.props.accessibilityRole).toBe("button");
+  expect(forward.props.accessibilityLabel).toContain("Tap to hop forward");
+  for (const label of ["Move forward", "Move left", "Move back", "Move right"]) {
+    const arrow = tree!.root.find(n => String(n.type) === "PressableScale" && n.props.accessibilityLabel === label);
+    expect(arrow.props.accessibilityRole).toBe("button");
+    expect(arrow.props.style).toMatchObject({ width: 44, height: 44 });
+    expect(arrow.props.onPressIn).toBeTypeOf("function");
+    expect(arrow.props.onPress).toBeUndefined();
+  }
   await act(async () => {
-    world.props.onTouchStart();
     forward.props.onAccessibilityTap();
-    world.props.onTouchEnd();
-    press("Move left");
-    press("Move right");
-    press("Move right"); // The engine has only two buffer slots.
+    press("Move left"); press("Move right"); press("Move right"); // Still only two buffer slots.
   });
+  const count = commits.mock.calls.length; // Input ownership may publish; animation frames must not.
+  expect(probe.runtime!.value.state.queue).toEqual(["left", "right"]);
   expect(onTone.mock.calls).toEqual([["crab-hop", true]]);
-  expect(styles(host("crab-kiko-body")).transform[1].scaleY).toBeLessThan(1);
+  expect(crabShape(probe.runtime!.value).y).toBeGreaterThan(1); // Launch stretch follows crouch.
   await frames(4);
-  expect(probe.poses!.value[0].angle).not.toBe(0);
-  expect(probe.poses!.value[SHADOW].scale!).toBeLessThan(shadow.scale!);
-  expect(probe.poses!.value[0].y).toBeLessThan(idle.y);
-  expect(styles(host("crab-kiko-body")).transform[1].scaleY).toBeGreaterThan(1);
+  const airborne = shadow(canvasFrame());
+  expect(Number(airborne.args[2])).toBeLessThan(Number(idle.args[2]));
+  expect(airborne.opacity).toBeLessThan(idle.opacity);
+  expect(crabShape(probe.runtime!.value).y).toBeLessThan(1); // Mid-air tuck.
+  expect(commits).toHaveBeenCalledTimes(count);
   await frames(4);
-  expect(styles(host("crab-sand-burst")).opacity).toBeGreaterThan(0);
-  expect(styles(host("crab-water-burst")).opacity).toBe(0);
-  expect(styles(host("crab-kiko-body")).transform[0].scaleX).toBeLessThan(0);
+  expect(probe.runtime!.value.landing).toBeLessThan(0.1);
+  expect(probe.runtime!.value.facing).toBe("left");
+  expect(probe.runtime!.value.ripples.every(r => r.age === 1)).toBe(true);
   await frames(64);
   expect(onTone.mock.calls).toEqual(Array.from({ length: 3 }, () => ["crab-hop", true]));
-  expect(styles(host("crab-hint").find(node => String(node.type) === "AnimatedView")).opacity).toBe(0);
-  expect(commits).toHaveBeenCalledTimes(count);
+  expect(tree!.root.findAll(node => typeof node.type === "string" && node.props.testID === "crab-hint")).toHaveLength(0);
+  // The only publication removes the introductory HUD hint after the third accepted hop.
+  expect(commits).toHaveBeenCalledTimes(count + 1);
+  expect(tree!.root.findByType(GameCanvas).props.draw).toBe(draw);
 });
 
-it("pads the full Android hero canvas for the worst hop, tilt and mirrored poses", async () => {
+it("keeps the full upright hero and outfit inside the single Android canvas through hop and facing extrema", async () => {
   const initial = createCrab(crabLevel("w6-1"), 120);
-  await start(initial);
-  const image = host("crab-kiko-art"), body = host("crab-kiko-body"), wrapper = body.parent!;
-  expect(image.props.source).toBe(illustrated.crab.source());
-  expect(host("crab-outfit-sunhat")).toBeDefined();
-
-  const box = styles(wrapper), inner = styles(body), art = styles(image);
-  const [cx, cy] = box.transformOrigin, [ox, oy] = inner.transformOrigin;
-  expect(box.width).toBeGreaterThan(inner.width);
-  expect(box.height).toBeGreaterThan(inner.height);
-  // Exercise the full decoded image, including transparent margins, with the extrema of the motion.
-  for (const scaleX of [-1.144, -0.847, 0.847, 1.144]) {
-    for (const scaleY of [0.84, 1.17]) {
-      for (const angle of [-0.14, 0.14]) {
-        for (const x of [art.left, art.left + art.width]) {
-          for (const y of [art.top, art.top + art.height]) {
-            const dx = inner.left + ox + (x - ox) * scaleX - cx;
-            const dy = inner.top + oy + (y - oy) * scaleY - cy;
-            const px = cx + 1.045 * (dx * Math.cos(angle) - dy * Math.sin(angle));
-            const py = cy + 1.045 * (dx * Math.sin(angle) + dy * Math.cos(angle));
-            expect(px).toBeGreaterThan(0);
-            expect(px).toBeLessThan(box.width);
-            expect(py).toBeGreaterThan(0);
-            expect(py).toBeLessThan(box.height);
-          }
-        }
+  const { frames } = await start(initial);
+  expect(tree!.root.findAllByType(GameCanvas)).toHaveLength(1);
+  expect(tree!.root.findByType(GameCanvas).props).toMatchObject({ width: viewport.size, height: viewport.height, testID: "crab-canvas" });
+  expect(crabLanes(initial).find(l => l.row === 9)?.kind).toBe("bike");
+  // Canvas actors have no per-sprite View crop. Check the actual transformed ink at each pose.
+  for (const direction of ["Move left", "Move right"]) {
+    await act(async () => press(direction));
+    for (let i = 0; i < 8; i++) {
+      const calls = canvasFrame();
+      expect(calls.some(c => c.name === "clipRect")).toBe(false);
+      const body = calls.filter(c => c.name === "fillCircle" && ["#8F563E", "#E7AE69", "#FFDA78"].includes(String(c.args[3])));
+      expect(body).toHaveLength(3); // Shell, shell highlight, sunhat outfit accent.
+      for (const c of body) {
+        const x = c.x + Number(c.args[0]) * c.sx, y = c.y + Number(c.args[1]) * c.sy;
+        const rx = Number(c.args[2]) * Math.abs(c.sx), ry = Number(c.args[2]) * Math.abs(c.sy);
+        expect(x - rx).toBeGreaterThan(0); expect(x + rx).toBeLessThan(viewport.size);
+        expect(y - ry).toBeGreaterThan(0); expect(y + ry).toBeLessThan(viewport.height);
       }
+      await frames(1);
     }
   }
+});
 
-  const bike = crabLanes(initial).find(lane => lane.row === 9)!;
-  expect(bike.kind).toBe("bike");
-  const slot = probe.poses!.value[1 + 9 * TRAFFIC_PER_ROW];
-  const { unit } = crabFraming(viewport.size, viewport.height);
-  expect(slot.opacity).toBe(1);
-  expect(slot.x).toBeCloseTo((laneObjects(bike, initial.travel)[0] - bike.span / 2 + 0.5) * unit);
+it("draws bus signs below their windows with unscaled logical-pixel fonts", async () => {
+  await start(createCrab(crabLevel("w2-2"), 120));
+  let windowBottom = -Infinity, signs = 0;
+  for (const c of canvasFrame()) {
+    if (c.name === "fillOval" && c.args[4] === "#233F4840") windowBottom = -Infinity;
+    if (c.name === "fillRRect" && c.args[5] === "#395D68") windowBottom = Math.max(windowBottom, c.y + (Number(c.args[1]) + Number(c.args[3])) * c.sy);
+    if (c.name === "fillText") {
+      expect(Number(c.args[3])).toBeGreaterThanOrEqual(8);
+      expect(c.sx).toBeCloseTo(1); expect(c.sy).toBeCloseTo(1);
+      if (c.args[0] === "HÅFA ADAI") { signs++; expect(c.y - Number(c.args[3])).toBeGreaterThan(windowBottom); }
+    }
+  }
+  expect(signs).toBeGreaterThan(0);
 });
 
 it("shows water landing and splash feedback on the corresponding actual rule outcomes", async () => {
@@ -228,43 +245,46 @@ it("shows water landing and splash feedback on the corresponding actual rule out
   const log = crabLanes(initial).find(lane => lane.row === 4)!;
   const safe = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(x => supported(log, x, 0) && supported(log, x, 0.2))!;
   const { frames, onTone } = await start({ ...initial, x: safe, y: 5 });
-  await act(async () => press("Move forward"));
-  await frames(8);
-  expect(styles(host("crab-water-burst")).opacity).toBeGreaterThan(0);
-  expect(styles(host("crab-sand-burst")).opacity).toBe(0);
+  await act(async () => press("Move forward")); await frames(8);
+  expect(probe.runtime!.value.state.bumps).toBe(0);
+  expect(probe.runtime!.value.ripples.some(r => r.age < 1 && !r.splash && r.y === 4)).toBe(true);
   expect(onTone.mock.calls).toEqual([["crab-hop", true]]);
+  expect(canvasFrame().some(c => c.name === "strokeCircle" && c.args[3] === "#E4FFF2")).toBe(true);
 
-  await act(async () => tree!.unmount());
-  tree = undefined;
+  await act(async () => tree!.unmount()); tree = undefined;
   const gap = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(x => !supported(log, x, 0) && !supported(log, x, 0.2))!;
   const splash = await start({ ...initial, x: gap, y: 5 });
-  await act(async () => press("Move forward"));
-  await splash.frames(8);
+  await act(async () => press("Move forward")); await splash.frames(8);
   expect(splash.onTone.mock.calls).toEqual([["crab-hop", true], ["crab-splash", true]]);
-  expect(styles(host("crab-water-burst")).opacity).toBe(0);
+  expect(probe.runtime!.value.crash.splash).toBe(true);
+  expect(probe.runtime!.value.ripples.some(r => r.age < 1 && r.splash)).toBe(true);
+  expect(probe.runtime!.value.particles.particles.filter(p => p.life > 0 && p.kind === "splash")).toHaveLength(24);
 });
 
 it.each([false, true])("scores the goal and waits for finger-up with Reduce Motion %s", async reduced => {
   const level = crabLevel("w1-1"), state = createCrab(level, 120), crossed = level.target - 1;
-  const { frames, onTone, onResult } = await start({ ...state, y: 1, furthest: 1, crossed, score: crossed * 100 }, reduced);
-  await act(async () => { host("crab-world").props.onTouchStart(); press("Move forward"); });
+  const { frames, onTone, onResult } = await start({ ...state, y: 1, furthest: 1, crossed, score: crossed * 100, hops: crossed * 10 }, reduced);
+  await act(async () => { press("Move forward", true); });
   await frames(4);
-  expect(probe.poses!.value[0].angle === 0).toBe(reduced);
-  expect(styles(host("crab-kiko-body")).transform[1].scaleY === 1).toBe(reduced);
+  expect(crabShape(probe.runtime!.value, reduced).y === 1).toBe(reduced);
+  const airborneShadow = shadow(canvasFrame());
+  expect(airborneShadow.opacity < .28).toBe(!reduced);
   await frames(4);
   expect(onTone.mock.calls).toEqual([["crab-hop", true], ["crab-goal", true]]);
+  expect(probe.runtime!.value.state.phase).toBe("cleared");
+  expect(probe.runtime!.value.homes).toContain(4);
+  expect(canvasFrame().filter(c => c.name === "fillText" && c.args[0] === "HOME")).toHaveLength(3);
   if (reduced) {
-    expect(tree!.root.findAll(node => typeof node.props.testID === "string" && node.props.testID.endsWith("-burst"))).toHaveLength(0);
-    expect(probe.timing).not.toHaveBeenCalledWith({ duration: 290 });
-  } else {
-    expect(styles(host("crab-goal-burst")).opacity).toBeGreaterThan(0);
-    expect(probe.timing).toHaveBeenCalledWith({ duration: 290 });
+    expect(crabShape(probe.runtime!.value, true)).toEqual({ x: 1, y: 1 });
+    expect(probe.runtime!.value.shake.x).toBe(0);
+    expect(probe.runtime!.value.particles.particles.every(p => p.life === 0)).toBe(true);
   }
-  await act(async () => { await vi.advanceTimersByTimeAsync(310); });
-  expect(onResult).not.toHaveBeenCalled();
-  await act(async () => host("crab-world").props.onTouchEnd());
+  await act(async () => { await vi.advanceTimersByTimeAsync(310); }); expect(onResult).not.toHaveBeenCalled();
+  await act(async () => tree!.root.find(node => String(node.type) === "PressableScale" && node.props.accessibilityLabel === "Move forward").props.onPressOut());
   await act(async () => { await vi.advanceTimersByTimeAsync(310); });
   expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: true }));
+  await frames(10); await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(onResult).toHaveBeenCalledTimes(1);
 });
 
 it("ships three compact 22050 Hz, 16-bit mono PCM cues", () => {

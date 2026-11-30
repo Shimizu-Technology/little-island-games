@@ -87,7 +87,7 @@ export const crabLevels: readonly CrabLevel[] = allLevelIds.map((id) => {
     ],
   };
 });
-export const crabLevel = (id: LevelId) => crabLevels.find((l) => l.id === id)!;
+export const crabLevel = (id: LevelId) => { "worklet"; return crabLevels.find((l) => l.id === id)!; };
 /** The seed a round plays: a scored level picks a certified traffic phase, Endless keeps free RNG. */
 export const crabScoredSeed = (level: CrabLevel | "endless", entropy: number) =>
   level === "endless" ? entropy >>> 0 : level.seeds[(entropy >>> 0) % level.seeds.length];
@@ -132,15 +132,18 @@ export type CrabInput =
   | { type: "hop"; direction: Direction }
   | { type: "helper"; value: boolean }
   | { type: "finish" };
-export const crabLearning = (s: CrabState) => s.level !== "endless" && s.level.world === "learn";
-export const crabConfig = (s: CrabState) => (s.level === "endless" ? crabLevel("w3-8") : s.level);
-export const waterLane = (l: Lane) => ["log", "turtle", "canoe", "island"].includes(l.kind);
+export const crabLearning = (s: CrabState) => { "worklet"; return s.level !== "endless" && s.level.world === "learn"; };
+export const crabConfig = (s: CrabState) => { "worklet"; return s.level === "endless" ? crabLevel("w3-8") : s.level; };
+export const waterLane = (l: Lane) => { "worklet"; return ["log", "turtle", "canoe", "island"].includes(l.kind); };
 /** Integrate this multiplier into travel; never multiply absolute time by a changed speed. */
-export const crabPace = (s: CrabState) =>
-  (s.helper ? 0.8 : 1) *
+export const crabPace = (s: CrabState) => {
+  "worklet";
+  return   (s.helper ? 0.8 : 1) *
   (1 + 0.15 * Math.min(1, (s.crossed + (10 - s.furthest) / 10) / crabConfig(s).target)) *
   (s.level === "endless" ? Math.min(1.6, 1 + s.crossed * 0.025) : 1);
+};
 export function crabLanes(s: CrabState): Lane[] {
+  "worklet";
   if (crabLearning(s)) return [];
   const l = crabConfig(s),
     speed = l.speed,
@@ -170,22 +173,34 @@ export function crabLanes(s: CrabState): Lane[] {
   ];
 }
 export function laneObjects(l: Lane, travel: number): number[] {
+  "worklet";
   const shift = (((l.offset + travel * l.speed) % l.spacing) + l.spacing) % l.spacing;
   return Array.from({ length: 6 }, (_, i) => shift + (i - 1) * l.spacing).filter((x) => x > -l.span && x < 9 + l.span);
 }
 /** The whole body must fit on the visible deck, including at clipped screen edges. */
-export const supported = (l: Lane, x: number, travel: number) =>
-  laneObjects(l, travel).some((p) => Math.abs(x - p) <= l.span / 2 - CRAB_RX);
+export const supported = (l: Lane, x: number, travel: number) => {
+  "worklet";
+  return laneObjects(l, travel).some((p) => Math.abs(x - p) <= l.span / 2 - CRAB_RX);
+};
 export function crabPosition(s: CrabState): { x: number; y: number; arc: number } {
+  "worklet";
   if (!s.hop) return { x: s.x, y: s.y, arc: 0 };
   const a = Math.min(1, s.hop.age / CRAB_HOP);
   return {
     x: s.hop.fromX + (s.hop.toX - s.hop.fromX) * a,
     y: s.hop.fromY + (s.hop.toY - s.hop.fromY) * a,
+    // Legacy collision-envelope lift. Rendering uses crabHopHeight for true world Z.
     arc: Math.sin(a * Math.PI) * 0.18,
   };
 }
+/** Visual world Z, projected straight upward; never changes certified collision geometry. */
+export function crabHopHeight(s: CrabState) {
+  "worklet";
+  const t = s.hop ? Math.min(1, s.hop.age / CRAB_HOP) : 0;
+  return 4 * 0.6 * t * (1 - t);
+}
 export function createCrab(level: CrabState["level"], seed: number, helper = false): CrabState {
+  "worklet";
   return {
     level,
     seed: seed >>> 0,
@@ -214,6 +229,7 @@ export function createCrab(level: CrabState["level"], seed: number, helper = fal
   };
 }
 function bump(s: CrabState, kind: "splat" | "splash"): CrabState {
+  "worklet";
   const lives = hitLives(s.lives);
   if (lives === s.lives) return s;
   const p = crabPosition(s),
@@ -239,6 +255,7 @@ function bump(s: CrabState, kind: "splat" | "splash"): CrabState {
   };
 }
 function collision(s: CrabState): CrabState {
+  "worklet";
   if (crabLearning(s)) return s;
   const p = crabPosition(s);
   if (s.shield > 0)
@@ -256,6 +273,7 @@ function collision(s: CrabState): CrabState {
   return s;
 }
 function startHop(s: CrabState, direction: Direction): CrabState {
+  "worklet";
   const d = delta[direction],
     x = s.x + d.x,
     y = s.y + d.y;
@@ -284,6 +302,7 @@ function startHop(s: CrabState, direction: Direction): CrabState {
   };
 }
 export function crabTransition(s: CrabState, input: CrabInput): CrabState {
+  "worklet";
   if (s.phase !== "play") return s;
   if (input.type === "helper")
     return typeof input.value === "boolean"
@@ -300,6 +319,7 @@ export function crabTransition(s: CrabState, input: CrabInput): CrabState {
   return startHop(s, input.direction);
 }
 function landed(s: CrabState): CrabState {
+  "worklet";
   const hop = s.hop!,
     cursor = s.cursor + Number(crabLearning(s) && hop.toY < hop.fromY && hop.toY > 0);
   let next = collision({
@@ -324,6 +344,7 @@ function landed(s: CrabState): CrabState {
     : { ...next, x: 4, y: 10, furthest: 10, respawn: 0.18, queue: [], message: "+100" };
 }
 export function crabStep(s: CrabState, input: CrabInput, dt: number): CrabState {
+  "worklet";
   if (input.type !== "tick") return crabTransition(s, input);
   if (s.phase !== "play" || !Number.isFinite(dt) || dt <= 0) return s;
   const step = Math.min(0.1, dt),
@@ -348,11 +369,13 @@ export function crabStep(s: CrabState, input: CrabInput, dt: number): CrabState 
   return next;
 }
 export function crabStars(s: CrabState): 0 | 1 | 2 | 3 {
+  "worklet";
   if (s.phase !== "cleared") return 0;
   const l = crabConfig(s);
   return s.bumps === 0 && s.hops <= l.par ? 3 : s.bumps <= 1 && s.hops <= l.par + l.target * 10 ? 2 : 1;
 }
 export function crabResult(s: CrabState): ArcadeResult | null {
+  "worklet";
   return s.phase === "play"
     ? null
     : {
