@@ -656,4 +656,87 @@ describe("Build 15 Wave B — Clean Place Transitions, Effortless Movement & Rea
       }
     }
   });
+
+  it.each([false, true])("R1-02b. downward and diagonal downward swim wakes stay strictly clear of arriving mouth & head across all 6 slots (reduced=%s)", async (reduced) => {
+    const progressSamples = [0.05, 0.15, 0.3, 0.5, 0.7, 0.9];
+    const paths = [
+      { label: "vertical-down", from: roomPoint(700, 300), to: roomPoint(700, 348) },
+      { label: "diagonal-down", from: roomPoint(640, 290), to: roomPoint(710, 355) },
+    ] as const;
+
+    for (const slot of familySlots) {
+      for (const buoyant of [false, true]) {
+        for (const facing of ["front", "left", "right"] as const) {
+          for (const swim of paths) {
+            const beforeState = starterHome();
+            const afterState = starterHome();
+            for (const r of Object.values(beforeState.rooms)) r.characters = [];
+            for (const r of Object.values(afterState.rooms)) r.characters = [];
+            const beforeRing = beforeState.rooms["cocos-island"].instances.find((i) => i.item === "swim-ring")!;
+            const afterRing = afterState.rooms["cocos-island"].instances.find((i) => i.item === "swim-ring")!;
+            beforeState.rooms["cocos-island"].characters = [
+              { slot, anchor: "floor", pose: "stand", x: 16, y: 0, at: swim.from, facing, ...(buoyant ? { holding: beforeRing.id } : {}) },
+            ];
+            afterState.rooms["cocos-island"].characters = [
+              { slot, anchor: "floor", pose: "stand", x: 16, y: 0, at: swim.to, facing, ...(buoyant ? { holding: afterRing.id } : {}) },
+            ];
+            const beforeScene = buildScene(beforeState);
+            const afterScene = buildScene(afterState);
+            const beforeSwimmer = beforeScene.entities[`character/${slot}`];
+            const afterSwimmer = afterScene.entities[`character/${slot}`];
+            const anchors = anchorsFor(slot, afterSwimmer.base, afterSwimmer.facing, afterSwimmer.action);
+            const offset = afterSwimmer.waterOffset ?? 0;
+            const mouth = { x: afterSwimmer.contact.x + anchors.mouth.x, y: afterSwimmer.contact.y + anchors.mouth.y + offset };
+            const head = { x: afterSwimmer.contact.x + anchors.head.x, y: afterSwimmer.contact.y + anchors.head.y + offset };
+
+            let api!: ReturnType<typeof useDelight>;
+            function Host() {
+              api = useDelight({ soundOn: false, reduced, cue: hoisted.cue, getScene: () => afterScene, cook: () => {} });
+              return null;
+            }
+            let localTree!: TestRenderer.ReactTestRenderer;
+            await act(async () => {
+              localTree = TestRenderer.create(<Host />);
+            });
+            await act(async () => {
+              api.landed(
+                {
+                  id: afterSwimmer.id,
+                  room: "cocos-island",
+                  kind: "floor",
+                  contact: afterSwimmer.contact,
+                  attachment: afterSwimmer.attachment,
+                } as any,
+                beforeSwimmer,
+                beforeScene,
+                afterScene,
+                afterSwimmer.id
+              );
+            });
+
+            // Must emit both midpoint wake splash + destination splash (total 2 splashes).
+            const splashes = api.effects.filter((e) => e.kind === "splash");
+            expect(splashes).toHaveLength(2);
+            for (const eff of api.effects) {
+              expect(eff.waterline).toBe(true);
+              const particles = particlesOf(eff.kind, effectSeed(eff.key), !!eff.waterline);
+              const length = effectLength[eff.kind];
+              for (const p of particles) {
+                for (const progress of progressSamples) {
+                  const s = sampleParticle(p, progress, length, reduced);
+                  if (s.opacity <= 0) continue;
+                  const cx = eff.x + s.x;
+                  const cy = eff.y + s.y;
+                  expect(cy - s.radius, `${swim.label} slot=${slot} buoyant=${buoyant} facing=${facing} ${eff.kind} t=${progress}`).toBeGreaterThan(mouth.y);
+                  expect(Math.hypot(cx - mouth.x, cy - mouth.y)).toBeGreaterThan(s.radius);
+                  expect(Math.hypot(cx - head.x, cy - head.y)).toBeGreaterThan(s.radius);
+                }
+              }
+            }
+            await act(async () => localTree.unmount());
+          }
+        }
+      }
+    }
+  });
 });

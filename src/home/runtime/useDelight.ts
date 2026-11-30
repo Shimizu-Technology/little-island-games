@@ -220,11 +220,12 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
       const prior = before.entities[friend.id];
       if (prior && prior.room === proposal.room && isEntitySwimming(prior, before) &&
         Math.hypot(friend.contact.x - prior.contact.x, friend.contact.y - prior.contact.y) >= 24) {
+        // Clamp wake Y to at least the arriving waterline so downward/diagonal swims never drop wake droplets into the arriving face.
         effect(
           "splash",
           proposal.room,
           (prior.contact.x + friend.contact.x) / 2,
-          Math.max((prior.contact.y + friend.contact.y) / 2, minSurface),
+          Math.max((prior.contact.y + friend.contact.y) / 2, surfaceY),
           true
         );
       }
