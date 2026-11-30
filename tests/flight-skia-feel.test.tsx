@@ -24,12 +24,17 @@ import {
   PARALLAX_CLIFFS,
   PARALLAX_GROUND,
   PARALLAX_SKY,
+  PIPE_CAP_HALF,
+  PIPE_CAP_HEIGHT,
+  PIPE_CAP_WIDTH,
   PITCH_DIVE,
   PITCH_UP,
+  reconcileFlightPrev,
+  snapshotFlightPrev,
   stepFlightFxVisuals,
 } from "../src/arcade/games/fruit-bat-flight/canvasDraw";
 import { createFlight, flightStep, flightTransition, type FlightState } from "../src/arcade/games/fruit-bat-flight/engine";
-import { FLIGHT_H, FLIGHT_W } from "../src/arcade/games/fruit-bat-flight/hull";
+import { batTouchesGate, batTouchesRect, FLIGHT_H, FLIGHT_W, TRUNK_HALF } from "../src/arcade/games/fruit-bat-flight/hull";
 
 type Frame = (info: { timestamp: number; timeSincePreviousFrame: number; timeSinceFirstFrame: number }) => void;
 
@@ -234,9 +239,304 @@ describe("Fruit Bat Flight Skia feel — pitch curve, parallax & viewport", () =
     const rotA = spyA.calls.filter(c => c.op === "rotate").map(c => c.args[0] as number);
     const rotB = spyB.calls.filter(c => c.op === "rotate").map(c => c.args[0] as number);
     expect(rotA.length).toBeGreaterThanOrEqual(3);
-    // Front and back wing rotations move downward on power stroke relative to glide
-    expect(rotB[1]).toBeLessThan(rotA[1]);
-    expect(rotB[2]).toBeLessThan(rotA[2]);
+    // Last 3 rotate calls are the bat [pitch, backWing, frontWing]
+    const batRotA = rotA.slice(-3);
+    const batRotB = rotB.slice(-3);
+    expect(batRotB[1]).toBeLessThan(batRotA[1]);
+    expect(batRotB[2]).toBeLessThan(batRotA[2]);
+  });
+});
+
+describe("R1 review regression coverage (R1-01 through R1-05)", () => {
+  it("R1-01: aligns solid pipe cap width strictly to TRUNK_HALF collision hull bounds", () => {
+    expect(PIPE_CAP_HALF).toBe(TRUNK_HALF);
+    expect(PIPE_CAP_WIDTH).toBe(TRUNK_HALF * 2);
+
+    // Exact Codex edge-contact repro: bat center (93.6, 203.2), gate center x 133.6, gap 0.36, upper lip y 211.2, vy 0
+    const batX = 0.24 * FLIGHT_W;
+    const gateX = 133.6;
+    const gap = 0.36;
+    const center = 0.5;
+    const upperLipY = (center - gap / 2) * FLIGHT_H;
+    const lowerLipY = (center + gap / 2) * FLIGHT_H;
+    expect(batTouchesGate(203.2 / FLIGHT_H, 0, gateX / FLIGHT_W, center, gap)).toBe(false);
+    expect(
+      batTouchesRect(batX, 203.2, 0, gateX - PIPE_CAP_HALF, upperLipY - PIPE_CAP_HEIGHT, gateX + PIPE_CAP_HALF, upperLipY),
+    ).toBe(false);
+    expect(
+      batTouchesRect(batX, lowerLipY + 8, 0, gateX - PIPE_CAP_HALF, lowerLipY, gateX + PIPE_CAP_HALF, lowerLipY + PIPE_CAP_HEIGHT),
+    ).toBe(false);
+
+    // Inspect actual solid pipe cap rects drawn by drawFlightScene for a single gate
+    const base = createFlight(flightLevels[0], 17);
+    const singleGateState: FlightState = {
+      ...base,
+      waiting: false,
+      gates: base.gates.map((g, i) => (i === 0 ? { ...g, x: 0.5, center: 0.5, base: 0.5 } : { ...g, x: 5 })),
+    };
+    const fx = createFlightFx(singleGateState, 17);
+    const spy = createSpyDraw2D();
+    drawFlightScene(spy.ctx, FLIGHT_W, FLIGHT_H, singleGateState, fx, 1, {
+      atmosphere: defaultAtmosphere,
+      world: "w1",
+      storm: false,
+      outfit: "island",
+      reduced: true,
+      debug: false,
+    });
+    const expectedCenterX = 0.5 * FLIGHT_W;
+    const capStrokes = spy.calls.filter(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT);
+    expect(capStrokes).toHaveLength(2);
+    for (const call of capStrokes) {
+      const [x, , width] = call.args as [number, number, number];
+      expect(x).toBeGreaterThanOrEqual(expectedCenterX - TRUNK_HALF);
+      expect(x + width).toBeLessThanOrEqual(expectedCenterX + TRUNK_HALF);
+    }
+  });
+
+  it("R1-02: reuses pre-allocated polygon templates and viewport struct with zero per-frame object/array allocations", () => {
+    const s = flightTransition(createFlight(flightLevels[0], 11), { type: "flap" });
+    const fx = createFlightFx(s, 11);
+    const vpRef = fx.viewport;
+    const opts = {
+      atmosphere: defaultAtmosphere,
+      world: "w1" as const,
+      storm: false,
+      outfit: "starlight" as const,
+      reduced: false,
+      debug: false,
+    };
+
+    const spy1 = createSpyDraw2D();
+    drawFlightScene(spy1.ctx, FLIGHT_W, FLIGHT_H, s, fx, 0.5, opts);
+    const polyRefs1 = new Set(spy1.calls.filter(c => c.op === "fillPolygon").map(c => c.args[0]));
+    expect(polyRefs1.size).toBeGreaterThanOrEqual(10);
+
+    const spy2 = createSpyDraw2D();
+    drawFlightScene(spy2.ctx, 1024, 768, { ...s, travel: 0.25, time: 0.5 }, fx, 0.5, opts);
+    const polyRefs2 = new Set(spy2.calls.filter(c => c.op === "fillPolygon").map(c => c.args[0]));
+    // Every polygon array drawn in frame 2 is a reused pre-allocated template from frame 1
+    for (const ref of polyRefs2) {
+      expect(polyRefs1.has(ref)).toBe(true);
+    }
+    expect(fx.viewport).toBe(vpRef);
+
+    // Static Babel AST allocation count: instrument every ObjectExpression / ArrayExpression inside canvasDraw draw helpers
+    const req = createRequire(import.meta.url);
+    const babel = req("@babel/core") as {
+      transformSync: (code: string, opts: Record<string, unknown>) => { code: string };
+    };
+    const rootDir = path.resolve(__dirname, "..");
+    const targetFile = path.join(rootDir, "src/arcade/games/fruit-bat-flight/canvasDraw.ts");
+    let frameAllocs = 0;
+    let counting = false;
+    const allocCounterPlugin = () => ({
+      visitor: {
+        ArrayExpression(nodePath: { node: { type: string }; replaceWith: (n: unknown) => void; skip: () => void }) {
+          if (nodePath.node.type !== "ArrayExpression") return;
+          nodePath.skip();
+          nodePath.replaceWith({
+            type: "CallExpression",
+            callee: { type: "Identifier", name: "__countAlloc" },
+            arguments: [nodePath.node],
+          });
+        },
+        ObjectExpression(nodePath: { node: { type: string }; replaceWith: (n: unknown) => void; skip: () => void }) {
+          if (nodePath.node.type !== "ObjectExpression") return;
+          nodePath.skip();
+          nodePath.replaceWith({
+            type: "CallExpression",
+            callee: { type: "Identifier", name: "__countAlloc" },
+            arguments: [nodePath.node],
+          });
+        },
+      },
+    });
+    const cache = new Map<string, Record<string, unknown>>();
+    const loadModule = (file: string): Record<string, unknown> => {
+      if (cache.has(file)) return cache.get(file)!;
+      const plugins: unknown[] = [
+        ["@babel/plugin-transform-typescript", { isTSX: file.endsWith(".tsx"), allExtensions: true }],
+        "@babel/plugin-transform-modules-commonjs",
+      ];
+      if (file === targetFile) plugins.unshift(allocCounterPlugin);
+      const code = babel.transformSync(readFileSync(file, "utf8"), {
+        filename: file,
+        configFile: false,
+        babelrc: false,
+        plugins,
+      }).code;
+      const mod = new Module(file) as Module & { _compile(code: string, filename: string): void };
+      mod.filename = file;
+      const originalRequire = mod.require.bind(mod);
+      mod.require = ((id: string) => {
+        if (id.startsWith(".")) {
+          const base = path.resolve(path.dirname(file), id);
+          return loadModule(base.endsWith(".ts") ? base : `${base}.ts`);
+        }
+        return originalRequire(id);
+      }) as NodeRequire;
+      const out = {};
+      cache.set(file, out);
+      mod._compile(code, file);
+      Object.assign(out, mod.exports);
+      return out;
+    };
+    (globalThis as Record<string, unknown>).__countAlloc = <T,>(value: T): T => {
+      if (counting) frameAllocs++;
+      return value;
+    };
+    try {
+      const exportsObj = loadModule(targetFile);
+      const drawInstrumented = exportsObj.drawFlightScene as typeof drawFlightScene;
+      const fxLocal = (exportsObj.createFlightFx as typeof createFlightFx)(s, 11);
+      const spy = createSpyDraw2D();
+      counting = true;
+      drawInstrumented(spy.ctx, FLIGHT_W, FLIGHT_H, s, fxLocal, 0.5, opts);
+      counting = false;
+      expect(frameAllocs).toBe(0);
+    } finally {
+      counting = false;
+      delete (globalThis as Record<string, unknown>).__countAlloc;
+    }
+  });
+
+  it("R1-03: freezes decorative sky clouds, cliffs, and canopy parallax under Reduce Motion while pipes still advance", () => {
+    const base = { ...createFlight(flightLevels[0], 17), waiting: false };
+    const s0 = { ...base, travel: 0, time: 0 };
+    const s1 = {
+      ...base,
+      travel: 0.25,
+      time: 0.6,
+      gates: base.gates.map(g => ({ ...g, x: g.x - 0.25 })),
+    };
+    const fx0 = createFlightFx(s0, 17);
+    const fx1 = createFlightFx(s1, 17);
+    const opts = {
+      atmosphere: defaultAtmosphere,
+      world: "w1" as const,
+      storm: false,
+      outfit: "island" as const,
+      reduced: true,
+      debug: false,
+    };
+
+    const spy0 = createSpyDraw2D();
+    const spy1 = createSpyDraw2D();
+    drawFlightScene(spy0.ctx, FLIGHT_W, FLIGHT_H, s0, fx0, 1, opts);
+    drawFlightScene(spy1.ctx, FLIGHT_W, FLIGHT_H, s1, fx1, 1, opts);
+
+    // Every decorative layer call occurs before the world-space `scale` call
+    const worldStart0 = spy0.calls.findIndex(c => c.op === "scale");
+    const worldStart1 = spy1.calls.findIndex(c => c.op === "scale");
+    expect(worldStart0).toBeGreaterThan(20);
+    expect(spy1.calls.slice(0, worldStart1)).toEqual(spy0.calls.slice(0, worldStart0));
+
+    // Meanwhile, essential gameplay palm pipes DO advance with travel
+    const capX0 = spy0.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
+    const capX1 = spy1.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
+    expect(capX1).toBeLessThan(capX0);
+  });
+
+  it("R1-04: snaps bat and gate interpolation history on Learning World wrong-answer retries and boundary resets", () => {
+    const learnLevel = flightLevels.find(l => l.world === "learn")!;
+    // Exact Codex Learning World wrong-answer repro (learn-1, seed 9, y 0.76, vy 0, gate 0 at x 0.17)
+    const initial = createFlight(learnLevel, 9);
+    const wrongChoice = initial.gates[0].fact.choices.findIndex(n => n !== initial.gates[0].fact.answer);
+    const wrongY = [0.24, 0.5, 0.76][wrongChoice];
+    const before: FlightState = {
+      ...initial,
+      waiting: false,
+      y: wrongY,
+      vy: 0,
+      gates: initial.gates.map((g, i) => (i === 0 ? { ...g, x: 0.17 } : g)),
+    };
+    const fx = createFlightFx(before, 9);
+    snapshotFlightPrev(fx, before);
+    const after = flightStep(before, { type: "idle" }, FIXED_DT);
+    reconcileFlightPrev(fx, before, after);
+
+    expect(after.cue).toBe("try");
+    expect(after.bumps).toBe(1);
+    expect(fx.prevY).toBe(after.y);
+    expect(fx.prevVy).toBe(after.vy);
+    for (let i = 0; i < after.gates.length; i++) {
+      expect(fx.prevGates[i].x).toBe(after.gates[i].x);
+    }
+
+    // Verify rendered bat and portal positions at interp = 0 match interp = 1 (zero teleport smear)
+    const opts = {
+      atmosphere: defaultAtmosphere,
+      world: "learn" as const,
+      storm: false,
+      outfit: "island" as const,
+      reduced: true,
+      debug: false,
+    };
+    const spyAt0 = createSpyDraw2D();
+    const spyAt1 = createSpyDraw2D();
+    drawFlightScene(spyAt0.ctx, FLIGHT_W, FLIGHT_H, after, fx, 0, opts);
+    drawFlightScene(spyAt1.ctx, FLIGHT_W, FLIGHT_H, after, fx, 1, opts);
+    const textsAt0 = spyAt0.calls.filter(c => c.op === "fillText").map(c => c.args.slice(0, 3));
+    const textsAt1 = spyAt1.calls.filter(c => c.op === "fillText").map(c => c.args.slice(0, 3));
+    expect(textsAt0).toEqual(textsAt1);
+
+    // Learning World boundary reset (ceiling bump without heart loss)
+    const boundaryBefore: FlightState = { ...initial, waiting: false, y: 0.01, vy: -0.4, cooldown: 0 };
+    const fxBoundary = createFlightFx(boundaryBefore, 9);
+    snapshotFlightPrev(fxBoundary, boundaryBefore);
+    const boundaryAfter = flightStep(boundaryBefore, { type: "idle" }, FIXED_DT);
+    reconcileFlightPrev(fxBoundary, boundaryBefore, boundaryAfter);
+    expect(boundaryAfter.bumps).toBe(1);
+    expect(boundaryAfter.lives.hit).toBe(0);
+    expect(fxBoundary.prevY).toBe(boundaryAfter.y);
+    expect(fxBoundary.prevVy).toBe(0);
+  });
+
+  it("R1-05: holds world positions completely stationary across 120Hz hitstop frames while particles, shake and flash advance", () => {
+    const start = { ...createFlight(flightLevels[0], 7), waiting: false, y: 0.98, vy: 0.6, cooldown: 0 };
+    const fx = createFlightFx(start, 7);
+    snapshotFlightPrev(fx, start);
+    const after = flightStep(start, { type: "idle" }, FIXED_DT);
+    reconcileFlightPrev(fx, start, after);
+    // Latch prev history and trigger hitstop on impact, matching FlightCanvasBoard
+    snapshotFlightPrev(fx, after);
+    emitCrashFx(fx, start.y, after.status === "bumped", false);
+
+    // Deliberately keep a non-zero prevTravel delta to verify drawFlightScene ALSO locks tInterp=1 during hitstop
+    fx.prevTravel = Math.max(0, after.travel - 0.006);
+    const opts = {
+      atmosphere: defaultAtmosphere,
+      world: "w1" as const,
+      storm: false,
+      outfit: "island" as const,
+      reduced: false,
+      debug: false,
+    };
+
+    const pipeXPerFrame: number[] = [];
+    const particleXs: number[] = [];
+    const flashes: number[] = [];
+    const trackedParticle = fx.particles.particles.find(p => p.life > 0)!;
+
+    // Simulate 4 consecutive 120Hz frames (33.3ms < 50ms hitstop) with oscillating remainder alphas 0, 0.5, 0, 0.5
+    for (const alpha of [0, 0.5, 0, 0.5]) {
+      const simDt = advanceFlightHitstop(fx, 1 / 120);
+      expect(simDt).toBe(0);
+      stepFlightFxVisuals(fx, 1 / 120, false, false);
+      const spy = createSpyDraw2D();
+      drawFlightScene(spy.ctx, FLIGHT_W, FLIGHT_H, after, fx, alpha, opts);
+      const firstCapX = spy.calls.find(c => c.op === "strokeRRect" && c.args[3] === PIPE_CAP_HEIGHT)?.args[0] as number;
+      pipeXPerFrame.push(firstCapX);
+      particleXs.push(trackedParticle.x);
+      flashes.push(fx.flash);
+    }
+
+    // World pipe X stays bit-for-bit stationary across every 120Hz hitstop frame (0px oscillation!)
+    expect(new Set(pipeXPerFrame).size).toBe(1);
+    // Particles and white flash continue animating smoothly during the freeze
+    expect(new Set(particleXs).size).toBe(4);
+    expect(flashes[3]).toBeLessThan(flashes[0]);
   });
 });
 

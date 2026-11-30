@@ -39,6 +39,7 @@ import {
   snapshotFlightPrev,
   stepFlightFxVisuals,
   stepFlightPostOutcome,
+  type FlightSceneOptions,
 } from "./canvasDraw";
 import { createFlight, flightLearning, flightResult, type FlightInput, type FlightState } from "./engine";
 import { FLIGHT_H, FLIGHT_W } from "./hull";
@@ -208,9 +209,11 @@ export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
         runOnJS(playAwardTone)(cleared.mango, learn, comboStep);
       }
 
-      // Crash / bump: 50ms hitstop, damped shake, white flash, feather/leaf burst, bonk audio + heavy Taptic
+      // Crash / bump: 50ms hitstop (latch prev history to post-collision state so world never oscillates),
+      // damped shake, white flash, feather/leaf burst, bonk audio + heavy Taptic
       const bumped = after.bumps > before.bumps;
       if (after.status === "bumped" || (bumped && after.cue !== "try")) {
+        snapshotFlightPrev(f, after);
         emitCrashFx(f, before.y, after.status === "bumped", reduced);
         runOnJS(playBumpTone)(false);
       } else if (bumped) {
@@ -284,6 +287,12 @@ export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
   const learn = world === "learn";
   const storm = level !== "endless" && level.storm;
 
+  // Hoist scene options outside the frame draw callback so ordinary frames allocate zero option literals.
+  const sceneOptions = useMemo<FlightSceneOptions>(
+    () => ({ atmosphere, world, storm, outfit, reduced, debug }),
+    [atmosphere, world, storm, outfit, reduced, debug],
+  );
+
   const draw = useCallback(
     (ctx: Draw2D, w: number, h: number) => {
       "worklet";
@@ -293,17 +302,13 @@ export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
       if (current.status !== "playing") {
         stepFlightPostOutcome(f, Date.now(), reduced, current.status === "bumped");
       }
-      const interp = current.status === "playing" ? clamp(clock.value.remainder / FIXED_DT, 0, 1) : 1;
-      drawFlightScene(ctx, w, h, current, f, interp, {
-        atmosphere,
-        world,
-        storm,
-        outfit,
-        reduced,
-        debug,
-      });
+      const interp =
+        current.status === "playing" && f.hitstop.remaining <= 0
+          ? clamp(clock.value.remainder / FIXED_DT, 0, 1)
+          : 1;
+      drawFlightScene(ctx, w, h, current, f, interp, sceneOptions);
     },
-    [state, fx, clock, atmosphere, world, storm, outfit, reduced, debug],
+    [state, fx, clock, reduced, sceneOptions],
   );
 
   const ready = useAnimatedStyle(() => ({ opacity: state.value.waiting && state.value.status === "playing" ? 1 : 0 }));
