@@ -36,7 +36,7 @@ const skia = host({
   Paint: host(() => resource('paint', { setAntiAlias: noop, setShader: noop, setColor: noop, setAlphaf: a => alphas.push(a), setStyle: noop, setStrokeWidth: noop })),
   PathBuilder: host({ Make: host(() => resource('builder', { moveTo: noop, lineTo: noop, close: noop, detach: () => resource('path') })) }),
   Font: host(face => { assert.ok(face); return resource('font', { setSize: noop, measureText: () => ({ width: 24 }) }); }),
-  FontMgr: host({ System: host(() => { fontLookups++; return resource('manager', { matchFamilyStyle: () => resource('typeface') }); }) }),
+  FontMgr: host({ System: host(() => { fontLookups++; return host({ matchFamilyStyle: () => resource('typeface') }); }) }),
   PictureRecorder: host(() => resource('recorder', { beginRecording: () => canvas, finishRecordingAsPicture: () => host({ picture: true }) })),
   Color: host(() => { colors++; return [0, 0, 0, 1]; }), XYWHRect: host((x, y, width, height) => ({ x, y, width, height })),
   RRectXY: host((rect, rx, ry) => ({ rect, rx, ry })), Shader: host({ MakeLinearGradient: host(() => resource('shader')) }),

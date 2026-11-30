@@ -71,7 +71,9 @@ export function exportPublic(target) {
     // Island Home's generated cues (scripts/generate-home-sounds.py): exactly the files homeSound.ts requires.
     const homeTones = [...readFileSync(join(root, 'src/home/runtime/homeSound.ts'), 'utf8')
       .matchAll(/require\("\.\.\/\.\.\/\.\.\/assets\/(home\/[a-z-]+\.wav)"\)/g)].map(m => m[1]);
-    const tones = new Set(['audio/tap.wav', 'audio/match.wav', 'audio/win.wav', ...homeTones,
+    const arcadeKitTones = [...readFileSync(join(root, 'src/arcade/audio.ts'), 'utf8')
+      .matchAll(/require\(["']\.\.\/\.\.\/assets\/(arcade\/kit\/[a-z0-9-]+\.wav)["']\)/g)].map(m => m[1]);
+    const tones = new Set([...arcadeKitTones, 'audio/tap.wav', 'audio/match.wav', 'audio/win.wav', ...homeTones,
       ...['song-loop', 'reef-loop', 'sticker', 'coral', 'clear', ...Array.from({ length: 6 }, (_, i) => `shell-${i}`)].map(n => `arcade/${n}.wav`),
       ...['goal', 'hop', 'splash'].map(n => `arcade/crab-sfx/${n}.wav`),
       ...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`),

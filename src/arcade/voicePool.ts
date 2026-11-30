@@ -14,7 +14,7 @@ export function createVoicePool(create: () => AudioPlayer, count = 4) {
       // SDK Web keeps `playing` stale after ended/rejected play; paused reads the
       // HTMLMediaElement directly. A grace period protects asynchronous starts.
       if (voice.busy && !voice.rewinding && now - voice.startedAt >= 32
-        && (voice.player.paused === true || voice.player.playing === false)) {
+        && (voice.player.paused === true || voice.player.playing === false || voice.player.currentStatus?.didJustFinish === true)) {
         voice.busy = false; rewind(voice);
       }
     }

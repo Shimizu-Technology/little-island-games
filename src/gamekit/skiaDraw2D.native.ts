@@ -6,10 +6,9 @@ export function systemScoreFont(size: number): SkFont {
   const runtime = globalThis as typeof globalThis & { __littleIslandDraw2DFont?: SkFont };
   if (!runtime.__littleIslandDraw2DFont) {
     const manager = Skia.FontMgr.System();
-    try {
-      const face = manager.matchFamilyStyle('System', { weight: 400, width: 5, slant: 0 });
-      try { runtime.__littleIslandDraw2DFont = Skia.Font(face, size); } finally { face.dispose(); }
-    } finally { manager.dispose(); }
+    // JsiSkFontMgr in Skia 2.6.2 does not expose dispose, despite its TS interface.
+    const face = manager.matchFamilyStyle('System', { weight: 400, width: 5, slant: 0 });
+    try { runtime.__littleIslandDraw2DFont = Skia.Font(face, size); } finally { face.dispose(); }
   }
   return runtime.__littleIslandDraw2DFont;
 }

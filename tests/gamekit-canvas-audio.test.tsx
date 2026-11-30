@@ -23,7 +23,7 @@ await vi.hoisted(async () => {
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
 const mock = vi.hoisted(() => ({
-  players: [] as { source: unknown; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seekTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; listeners: Set<(s: Record<string, unknown>) => void>; isLoaded: boolean; playing: boolean; paused: boolean }[],
+  players: [] as { source: unknown; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seekTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; listeners: Set<(s: Record<string, unknown>) => void>; isLoaded: boolean; playing: boolean; paused: boolean; currentStatus: { didJustFinish: boolean } }[],
   impact: vi.fn(() => Promise.resolve()), notification: vi.fn(() => Promise.resolve()), selection: vi.fn(() => Promise.resolve()),
   speech: { play: vi.fn(), stop: vi.fn() }, loop: { play: vi.fn(), pause: vi.fn(), loop: false, volume: 0 },
   os: 'ios', reduced: false, sprite: null as null | { width(): number; height(): number },
@@ -32,10 +32,10 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: (source: unknown) => {
-    const player = { source, isLoaded: true, playing: false, paused: true, play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(), listeners: new Set<(s: Record<string, unknown>) => void>(),
+    const player = { source, isLoaded: true, playing: false, paused: true, currentStatus: { didJustFinish: false }, play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(), listeners: new Set<(s: Record<string, unknown>) => void>(),
       addListener(_event: string, fn: (s: Record<string, unknown>) => void) { this.listeners.add(fn); return { remove: () => this.listeners.delete(fn) }; },
     };
-    player.play.mockImplementation(() => { player.playing = true; player.paused = false; });
+    player.play.mockImplementation(() => { player.playing = true; player.paused = false; player.currentStatus.didJustFinish = false; });
     player.pause.mockImplementation(() => { player.playing = false; player.paused = true; });
     mock.players.push(player); return player;
   },
@@ -62,7 +62,7 @@ vi.mock('@shopify/react-native-skia', () => ({
   Skia: {
     Paint: () => ({ setAntiAlias() {}, setShader() {}, setColor() {}, setAlphaf() {}, setStyle() {}, setStrokeWidth() {}, dispose: vi.fn() }),
     PathBuilder: { Make: () => ({ moveTo() {}, lineTo() {}, close() {}, detach: () => ({ dispose: vi.fn() }), dispose: vi.fn() }) },
-    FontMgr: { System: vi.fn(() => ({ matchFamilyStyle: () => ({ family: 'System', dispose: vi.fn() }), dispose: vi.fn() })) },
+    FontMgr: { System: vi.fn(() => ({ matchFamilyStyle: () => ({ family: 'System', dispose: vi.fn() }) })) },
     Font: (face: unknown) => { if (!face) throw new Error('Native Font needs a real typeface'); return { setSize() {}, measureText: () => ({ width: 24 }), dispose: vi.fn() }; },
     Color: () => [0, 0, 0, 1], XYWHRect: (x: number, y: number, width: number, height: number) => ({ x, y, width, height }),
     RRectXY: (rect: unknown, rx: number, ry: number) => ({ rect, rx, ry }),
@@ -283,6 +283,20 @@ describe('polyphonic arcade audio', () => {
     vi.setSystemTime(2500); pool.play(); await flush(); expect(player.play).toHaveBeenCalledTimes(15);
     // A genuinely playing tail stays untouched even after the startup grace.
     vi.setSystemTime(2600); pool.play(); expect(player.play).toHaveBeenCalledTimes(15);
+    expect(player.pause).not.toHaveBeenCalled(); pool.dispose();
+  });
+  it('recovers Web ended state without pause or status events while preserving active tails', async () => {
+    mock.os = 'web'; vi.useFakeTimers(); vi.setSystemTime(1000);
+    const { createAudioPlayer } = await import('expo-audio');
+    const pool = createVoicePool(() => createAudioPlayer(1), 1), player = mock.players[0];
+    pool.play();
+    player.currentStatus.didJustFinish = true;
+    // WebView state may retain both playing=true and paused=false after media.ended.
+    expect(player.playing).toBe(true); expect(player.paused).toBe(false);
+    vi.setSystemTime(1100); pool.play();
+    expect(player.seekTo).toHaveBeenCalledWith(0); expect(player.play).toHaveBeenCalledOnce();
+    await flush(); expect(player.play).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(1200); pool.play(); expect(player.play).toHaveBeenCalledTimes(2);
     expect(player.pause).not.toHaveBeenCalled(); pool.dispose();
   });
   it('protects Web starts during the grace period and cancels recovery on disposal', async () => {
