@@ -33,15 +33,17 @@ const preparedDrink: Meal = {key:0,action:'drink',offered:true,food:instance('pr
 export const DecorArt = memo(function DecorArt({
   entity,
   layer = "all",
+  incomingOccupied = false,
   reduced,
 }: {
   entity: SceneEntity;
   layer?: "back" | "front" | "all";
+  incomingOccupied?: boolean;
   reduced: boolean;
 }) {
   const item = entity.item!;
   const props = {
-    occupied: entity.children.some(id => id.startsWith('character/')),
+    occupied: incomingOccupied || entity.children.some(id => id.startsWith('character/')),
     size: itemSize(item),
     rotation: item.rotation,
     mirrored: item.mirrored,
@@ -70,6 +72,7 @@ export const EntityArt = memo(function EntityArt({
   standalone = false,
   floatyStyle,
   front = false,
+  incomingOccupied = false,
   reduced,
   renderCharacter,
   preview = false,
@@ -108,6 +111,7 @@ export const EntityArt = memo(function EntityArt({
   standalone?: boolean;
   floatyStyle?: React.ComponentProps<typeof Animated.View>["style"];
   front?: boolean;
+  incomingOccupied?: boolean;
   reduced: boolean;
   renderCharacter?: CharacterRender;
   preview?: boolean;
@@ -133,6 +137,7 @@ export const EntityArt = memo(function EntityArt({
       <View style={{ width: frame.width, height: frame.height }}>
         <DecorArt
           entity={entity}
+          incomingOccupied={incomingOccupied}
           layer={
             front ? "front" : capabilityOf(entity.item.item).sockets?.length ? "back" : "all"
           }
@@ -204,7 +209,7 @@ export const EntityArt = memo(function EntityArt({
       {ring("front")}
     </View>
   );
-}, (a, b) => a.onMealFinished === b.onMealFinished && a.onMealPresented === b.onMealPresented && a.meal === b.meal && a.mealStandby === b.mealStandby && a.mealVisible === b.mealVisible && a.idleStyle === b.idleStyle && a.gaze?.x === b.gaze?.x && a.gaze?.y === b.gaze?.y && a.standalone === b.standalone && a.floatyStyle === b.floatyStyle && a.carry === b.carry && a.front === b.front && a.reduced === b.reduced &&
+}, (a, b) => a.onMealFinished === b.onMealFinished && a.onMealPresented === b.onMealPresented && a.meal === b.meal && a.mealStandby === b.mealStandby && a.mealVisible === b.mealVisible && a.idleStyle === b.idleStyle && a.gaze?.x === b.gaze?.x && a.gaze?.y === b.gaze?.y && a.standalone === b.standalone && a.floatyStyle === b.floatyStyle && a.carry === b.carry && a.front === b.front && a.incomingOccupied === b.incomingOccupied && a.reduced === b.reduced &&
   a.renderCharacter === b.renderCharacter && a.preview === b.preview && a.actionOverride === b.actionOverride &&
   a.faceOverride === b.faceOverride && a.blink === b.blink && a.prepareMeal === b.prepareMeal && a.carryGrip === b.carryGrip && a.tilt === b.tilt && a.limbLag === b.limbLag &&
   a.entity.attachment.kind === b.entity.attachment.kind && a.entity.floaty === b.entity.floaty && a.entity.base === b.entity.base && a.entity.facing === b.entity.facing && (a.carry && b.carry || a.entity.action === b.entity.action) &&

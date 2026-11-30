@@ -17,21 +17,35 @@ export function supportEntry(from: Point, to: Point, footprint: Bounds): number 
   }
   return enter <= exit ? Math.max(0, Math.min(1, enter)) : 1;
 }
-/** Actor alpha is binary. Supports use the authored supported orientation from
- * the first contact frame; only free-floor art rotates around the moving head. */
+/**
+ * Actor alpha stays binary (never double-ghosted), while orientation articulates
+ * continuously from upright carry into the target posture across the full settle.
+ * At `p === swap`, carry world rotation (`angle * eased`) equals target world rotation
+ * (`-angle + angle * eased`), eliminating any angular pop on handoff.
+ */
 export function poseHandoff(p: number, from: Point, to: Point, startHead: Point,
   head: Point, lowestLimb: number, angle: number, support?: SupportPlane) {
   "worklet";
+  const clamped = Math.max(0, Math.min(1, p));
   const swap = support ? supportEntry(from, to, support) : .35;
-  const target = p >= swap;
-  const x = (startHead.x - head.x) * (1 - p);
-  let y = (startHead.y - head.y) * (1 - p);
+  const target = clamped >= swap;
+  const eased = clamped * clamped * (3 - 2 * clamped);
+  const x = (startHead.x - head.x) * (1 - clamped);
+  let y = (startHead.y - head.y) * (1 - clamped);
   if (support && target) {
     // Authored limb hull, including shoes/stroke, rather than only a
     // foot joint. The front occluder still paints above the supported actor.
-    const contactY = from.y + (to.y - from.y) * p;
+    const contactY = from.y + (to.y - from.y) * clamped;
     y = Math.min(y, support.base - contactY - lowestLimb);
   }
-  return { carryOpacity: target ? 0 : 1, targetOpacity: target ? 1 : 0,
-    x, y, rotation: support ? 0 : angle * (p - 1) };
+  const carryRotation = eased === 0 || angle === 0 ? 0 : angle * eased;
+  const rotation = eased === 1 || angle === 0 ? 0 : angle * (eased - 1);
+  return {
+    carryOpacity: target ? 0 : 1,
+    targetOpacity: target ? 1 : 0,
+    x,
+    y,
+    rotation,
+    carryRotation,
+  };
 }

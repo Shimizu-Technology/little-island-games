@@ -65,7 +65,9 @@ describe("round5 opaque pose handoff", () => {
          const p = settleProgress(ms, reduced), sample = poseHandoff(p, from, to,
            { x: carry.head.x + binding.x, y: carry.head.y + binding.y }, anchors.head, limbBottom({ ...source, base, facing: target.facing ?? "front" }), base === "lie" ? -90 : 0, support);
          if (p >= supportEntry(from, to, support)) {
-           expect(sample.carryOpacity).toBe(0); expect(sample.rotation).toBe(0);
+           expect(sample.carryOpacity).toBe(0);
+           expect(Math.abs(sample.rotation)).toBeLessThanOrEqual(90);
+           if (p === 1) expect(sample.rotation).toBe(0);
            const lowest = from.y + (to.y - from.y) * p + sample.y + limbBottom({ ...source, base, facing: target.facing ?? "front" });
            expect(lowest, `${id} slot${slot}@${ms}`).toBeLessThanOrEqual(support.base + .001);
          }

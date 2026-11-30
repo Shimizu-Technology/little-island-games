@@ -277,12 +277,12 @@ it('warms at most one hidden carry SVG per native frame, and prioritizes a visib
  await act(async()=>{tree=create(<CarriedCharacter entity={hero} interaction={interaction} index={0} reduced={false}/>);});
  const groups=()=>tree.root.findAll(n=>String(n.type)==='animated-g'&&String(n.props.testID).startsWith('carry-grip-'));
  const paint=()=>groups().map(n=>n.props.animatedProps.evaluate().opacity);
- let previous=paint();expect(previous).toHaveLength(60);
+ let previous=paint();expect(previous).toHaveLength(12);
  await act(async()=>tree.update(<CarriedCharacter entity={{...hero,children:['cup']}} interaction={interaction} index={0} reduced={false}/>));
  const flush=()=>clock.reactions.forEach(e=>e.tick());flush();
  const changed=(next:number[])=>{const n=next.filter((p,i)=>p!==previous[i]).length;previous=next;return n;};
  expect(changed(paint())).toBeLessThanOrEqual(4);
- // The far-left carry frame has not warmed yet, but must be ready on its first visible tick.
+ // An active carry expression frame warms immediately on its first visible tick.
  slots.value[0]={id:hero.id,lag:-10};flush();
  const first=groups().slice(0,4).map(n=>n.props.animatedProps.evaluate().opacity);
  expect(first).toEqual([0,1,0,1]);

@@ -232,11 +232,13 @@ describe("HM-03 anchored furniture in Play", () => {
     await act(async () => { renderer = TestRenderer.create(<Probe scene={scene} />); });
     touch("down", 100, 200); flushJS();
     expect(current.slots.get()[0].id).toBe("");
+    // Short slip nudges gently without yanking the camera; deliberate drag hands off to pan.
     touch("move", 112, 200); flushJS();
+    expect(current.fixtureNudges.get()[thing.id]).toBeGreaterThan(0);
+    expect(current.controller.get().pointers[0].entity).toBe(thing.id);
+    touch("move", 140, 230); flushJS();
     expect(current.controller.get().pointers).toMatchObject([{ phase: "camera" }]);
     expect(current.controller.get().pointers[0].entity).toBeUndefined();
-    expect(current.fixtureNudges.get()[thing.id]).toBeGreaterThan(0);
-    touch("move", 140, 230); flushJS();
     touch("up", 140, 230); flushJS();
     expect(committed).toBe(0);
     expect(current.slots.get()[0].id).toBe("");
@@ -264,7 +266,7 @@ describe("HM-03 anchored furniture in Play", () => {
   });
 });
 describe("actual runtime callback sequencing", () => {
-  it("Q3 release commits the visible floor preview during a pending target change", async () => {
+  it("Q3 release resolves pending target immediately with release:true without 60ms lag", async () => {
     const scene = fixture();
     const target = (id: string, x: number, y: number) => ({
       id, kind: "socket" as const, owner: `home/item/${id}`, attachment: { kind: "socket" as const, item: `home/item/${id}`, socket: "seat" },
@@ -280,9 +282,9 @@ describe("actual runtime callback sequencing", () => {
     const preview = current.slots.get()[0].proposal!;
     expect(preview.kind).toBe("floor"); expect(preview.pending?.target).toBe("next");
     touch("up",210,550);
-    expect(current.slots.get()[0].proposal).toEqual(preview);
-    expect(current.slots.get()[0].targetX).toBe(20+preview.contact.x);
-    expect(current.slots.get()[0].targetY).toBe(120+preview.contact.y);
+    expect(current.slots.get()[0].proposal?.target).toBe("next");
+    expect(current.slots.get()[0].targetX).toBe(20+220);
+    expect(current.slots.get()[0].targetY).toBe(120+430);
     await act(async () => renderer.unmount()); vi.useRealTimers();
   });
 

@@ -782,6 +782,16 @@ export function HomeScreen({
       setPickups((current) => current.map((p, i) => (i === index && p ? { ...p, destination } : p))),
     []
   );
+  const { pickedUp: feelPickup, magnetEntered: feelMagnet, settleContact: feelContact, nudged: feelNudge } = delight;
+  const onFeelEvent = useCallback(
+    (event: import("./runtime/useInteraction").FeelEvent) => {
+      if (event.type === "pickup") feelPickup(event.entity);
+      else if (event.type === "magnet-enter") feelMagnet();
+      else if (event.type === "settle-contact") feelContact(event.proposal, event.subject);
+      else if (event.type === "nudge") feelNudge(event.entity);
+    },
+    [feelPickup, feelMagnet, feelContact, feelNudge]
+  );
   const dispatch = (action: HomeAction) => store.dispatch({ ...action, roomId: room });
   const takeFromStorage = useCallback((id: string, ownerId?: string) => {
     const { scene: currentScene } = live.current;
@@ -1332,6 +1342,7 @@ export function HomeScreen({
     onTap,
     onClear,
     onDestination,
+    onFeelEvent,
     onFrameReport: lab ? setFrameReport : undefined,
     onReleaseProbe: lab ? onReleaseProbe : undefined,
     onTrace: lab && labKit ? onTrace : undefined,

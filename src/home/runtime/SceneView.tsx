@@ -243,6 +243,7 @@ const RestingEntity = memo(function RestingEntity({
   }, (dir, previous) => {
     if (dir !== previous) lean.set(withTiming(dir * NOTICE_DEGREES, { duration: 180 }));
   }, [leaner, sleeping, reduced]);
+  const cushionDip = !!entity.item && ["chair", "armchair", "rocking-chair", "stool", "bench", "sofa", "beanbag", "floor-cushion"].includes(entity.item.item);
   const style = useAnimatedStyle(() => {
     const flags = restingFlags.value, motion = restingMotion.value;
     const rest = firstRest(flags, owners);
@@ -256,15 +257,18 @@ const RestingEntity = memo(function RestingEntity({
     const bob = reduced ? undefined : motion.bob[presenter];
     const hidden = (front && flags.fronts.includes(entity.id)) || (rest?.hide ?? false);
     const dim = motion.dim[presenter] ?? 1;
+    const landingShiftY = landing && !reduced ? (cushionDip ? 2 : -3) : 0;
+    const landingScaleX = landing ? (cushionDip && !reduced ? 1.03 : 1.02) : 1;
+    const landingScaleY = landing ? (cushionDip && !reduced ? 0.96 : 1.02) : 1;
     return { opacity: hidden ? 0 : dim,
       transformOrigin: rest ? [rest.gx - frame.left, rest.gy - frame.top, 0]
         : owned ? [ownerPivot!.x, ownerPivot!.y, 0] : [-frame.left, -frame.top, 0],
       transform: [
         { translateX: follow ? follow.dx : 0 },
-        { translateY: follow ? follow.dy : sink + (landing && !reduced ? -3 : 0) + (bob?.dy ?? 0) + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 5 : 3.5) : 0) },
+        { translateY: follow ? follow.dy : sink + landingShiftY + (bob?.dy ?? 0) + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 5 : 3.5) : 0) },
         { rotate: `${follow ? follow.tilt : wobble + (swimming && !reduced ? (swimBob.value * 2 - 1) * (entity.floaty ? 2 : 4) : 0)}deg` },
-        { scaleX: follow ? follow.sx : (pressed || landing ? 1.02 : 1) },
-        { scaleY: follow ? follow.sy : (pressed ? entity.character ? .99 : 1.02 : landing ? 1.02 :
+        { scaleX: follow ? follow.sx : (pressed ? 1.02 : landingScaleX) },
+        { scaleY: follow ? follow.sy : (pressed ? entity.character ? .99 : 1.02 : landing ? landingScaleY :
           (life && !rest ? 1 + BREATH_SCALE * lifeBreath(life.value, seed) : 1) * (bob?.sy ?? 1)) },
       ] };
   });

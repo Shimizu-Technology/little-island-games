@@ -11,8 +11,16 @@ import { settleProgress } from "./settle";
 import { poseHandoff, type SupportPlane } from "./poseHandoff";
 import type { Interaction } from "./useInteraction";
 
+export function settleArticulationAngle(base: CharacterBase, facing: string): number {
+  "worklet";
+  if (base === "lie") return facing === "left" ? 90 : -90;
+  if (base === "sit") return facing === "left" ? 12 : -12;
+  if (base === "bathe") return facing === "left" ? 14 : -14;
+  return 0;
+}
+
 /** Destination trees mount before release. A single opaque art swap happens
- * during continuous travel, without waiting for a JS proposal render. */
+ * during continuous travel, with continuous angular articulation from carry into target pose. */
 export function SettleArt({ source, destination = source, grip = { x: 0, y: 0 }, interaction, index, reduced, supportPlanes,
   renderCharacter, bases }: {
   source: SceneEntity; destination?: SceneEntity; grip?: { x: number; y: number };
@@ -27,12 +35,13 @@ export function SettleArt({ source, destination = source, grip = { x: 0, y: 0 },
   const mounted = variants.filter((v) => !bases || bases.includes(v.base));
   const mountedTokens = mounted.map((v) => poseToken(v.base, v.facing, v.action));
   const poses = Object.fromEntries(variants.map((v) => [poseToken(v.base, v.facing, v.action), {
-    head: renderAnchors(v).head, bottom: limbBottom(v), angle: v.base === "lie" ? (v.facing === "left" ? 90 : -90) : 0,
+    head: renderAnchors(v).head, bottom: limbBottom(v), angle: settleArticulationAngle(v.base, v.facing),
   }]));
   const from = useAnimatedStyle(() => {
     const s = slots.value[index];
     const active = (s.phase === "settling" && s.settleAt > 0) || (s.phase === "pending" && s.pausedElapsed > 0);
-    const p = active ? settleProgress(s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt, reduced, s.duration) : 0;
+    const elapsed = s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt;
+    const p = active ? settleProgress(elapsed - (s.travelDelay ?? 0), reduced, s.duration, s.releaseProgressVel ?? 0) : 0;
     const base = s.proposal?.base ?? source.base, facing = s.proposal?.facing ?? source.facing;
     const requested = poseToken(base, facing, destination.action);
     const pose = poses[requested] ?? poses[poseToken("stand", "front", destination.action)];
@@ -41,12 +50,15 @@ export function SettleArt({ source, destination = source, grip = { x: 0, y: 0 },
     // F1: the acknowledgement must be this actor's own, not another friend's on the same slot.
     const landed = mountedTokens.includes(requested) && poseLaidOut(poseLayouts?.value, actor, requested);
     const attachment = s.proposal?.attachment;
-    const support = attachment?.kind === "socket" ? supportPlanes?.[attachment.item] : undefined;
+    const support = attachment?.kind === "socket"
+      ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
+      : undefined;
     const sample = poseHandoff(p, { x: s.releaseX, y: s.releaseY }, { x: s.targetX, y: s.targetY },
       { x: head.x + start.x, y: head.y + start.y }, pose.head, pose.bottom, pose.angle, support);
     return { opacity: active && landed ? sample.carryOpacity : 1, transformOrigin: [head.x, head.y, 0], transform: [
       { translateX: start.x + (pose.head.x - head.x - start.x) * p },
-      { translateY: start.y + (pose.head.y - head.y - start.y) * p }, { rotate: "0deg" },
+      { translateY: start.y + (pose.head.y - head.y - start.y) * p },
+      { rotate: `${active && !reduced && sample.carryOpacity > 0 ? sample.carryRotation : 0}deg` },
     ] };
   });
   return <>
@@ -65,7 +77,7 @@ function TargetPose({ entity, source, startHead, interaction, index, reduced, su
   const { slots, clock } = interaction, frame = artFrame(entity), head = renderAnchors(entity).head;
   const token = poseToken(entity.base, entity.facing, entity.action);
   const bottom = limbBottom(entity);
-  const angle = entity.base === "lie" ? (entity.facing === "left" ? 90 : -90) : 0;
+  const angle = settleArticulationAngle(entity.base, entity.facing);
   // F1: this mount's own identity. Its native layout acknowledgement is keyed by the actor and
   // pose, and only this mount can clear it: another friend unmounting leaves it alone.
   const actor = source.id;
@@ -89,18 +101,21 @@ function TargetPose({ entity, source, startHead, interaction, index, reduced, su
     if (!selected.value) return 0;
     const s = slots.value[index];
     const active = s.phase === "settling" && s.settleAt > 0 || s.phase === "pending" && s.pausedElapsed > 0;
-    return active ? settleProgress(s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt, reduced, s.duration) : 0;
+    const elapsed = s.phase === "pending" ? s.pausedElapsed : clock.value - s.settleAt;
+    return active ? settleProgress(elapsed - (s.travelDelay ?? 0), reduced, s.duration, s.releaseProgressVel ?? 0) : 0;
   });
   const style = useAnimatedStyle(() => {
     const p = progress.value;
     const s = slots.value[index], attachment = s.proposal?.attachment;
     const active = s.settleAt > 0 || s.pausedElapsed > 0;
-    const support = attachment?.kind === "socket" ? supportPlanes?.[attachment.item] : undefined;
+    const support = attachment?.kind === "socket"
+      ? (supportPlanes?.[`${attachment.item}:${attachment.socket}`] ?? supportPlanes?.[attachment.item])
+      : undefined;
     const sample = poseHandoff(p, { x: s.releaseX, y: s.releaseY }, { x: s.targetX, y: s.targetY },
       startHead, head, bottom, angle, support);
     return { opacity: selected.value && active ? sample.targetOpacity : 0,
       transformOrigin: [head.x - frame.left, head.y - frame.top, 0], transform: [
-        { translateX: sample.x }, { translateY: sample.y }, { rotate: `${sample.rotation}deg` },
+        { translateX: sample.x }, { translateY: sample.y }, { rotate: `${reduced ? 0 : sample.rotation}deg` },
       ] };
 
   });

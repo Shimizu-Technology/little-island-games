@@ -2,30 +2,50 @@ import type { SceneEntity } from '../scene/types';
 import type { DragSlot } from './useInteraction';
 import { carryLift, carriedPropGrowth } from './carry';
 import { settleProgress } from './settle';
-import { dangle, faceSample, giggleTilt, pickupFace, squashCurve, squashDepth, squashes, squashScale, SQUASH_MS } from './delight';
+import { dangle, giggleTilt, pickupFace, squashCurve, squashDepth, squashes, squashScale, SQUASH_MS } from './delight';
 
 /**
- * Which pre-mounted carry frame shows: the limb-lag sample (-4…4) and the face (HD-01:
- * 0 plain, 1 glance, 2 smile). The carried prop in a friend's hand reads the same sample,
- * so it stays in the hand whatever the legs do.
+ * Which expression carry frame shows (0 plain, 1 glance, 2 smile).
+ * Continuous limb sway and vertical stretch now animate smoothly on the UI thread via
+ * `carryArticulation` instead of stepping through quantized flipbook frames.
  */
-export function carryDisplay(slot: DragSlot, now: number, reduced: boolean): { sample: number; face: 0 | 1 | 2 } {
+export function carryDisplay(slot: DragSlot, now: number, _reduced: boolean): { sample: number; face: 0 | 1 | 2 } {
   'worklet';
-  const base = reduced ? 0 : Math.max(-4, Math.min(4, Math.round(slot.lag / 2.5)));
-  if (!slot.id || !slot.ready || slot.phase !== 'dragging') return { sample: base, face: 0 };
-  let sample = base;
-  if (!reduced) sample = Math.max(-4, Math.min(4, sample + dangle(now - Math.max(slot.lastMoveAt, slot.liftedAt)).sample));
+  if (!slot.id || !slot.ready || slot.phase !== 'dragging') return { sample: 0, face: 0 };
   const face = pickupFace(now - slot.liftedAt);
-  if (face === 1) sample = 0;
-  else if (face === 2) sample = reduced ? 0 : faceSample(sample);
-  return { sample, face };
+  return { sample: 0, face };
+}
+
+/** Continuous momentum-coupled carry articulation driven by the damped carry spring. */
+export function carryArticulation(slot: DragSlot, now: number, reduced: boolean): {
+  skewDeg: number;
+  counterTiltDeg: number;
+  scaleX: number;
+  scaleY: number;
+} {
+  'worklet';
+  if (reduced || !slot.id || !slot.ready) return { skewDeg: 0, counterTiltDeg: 0, scaleX: 1, scaleY: 1 };
+  const settling = slot.phase === 'settling' && slot.settleAt > 0 || slot.phase === 'pending' && slot.pausedElapsed > 0;
+  const elapsed = settling ? (slot.phase === 'pending' ? slot.pausedElapsed : now - slot.settleAt) : 0;
+  const damp = settling ? Math.max(0, 1 - settleProgress(elapsed - (slot.travelDelay ?? 0), reduced, slot.duration, slot.releaseProgressVel ?? 0)) : 1;
+  const lag = (slot.lag ?? 0) * damp;
+  const stretch = (slot.stretchY ?? 0) * damp;
+  const skewDeg = Math.max(-7.5, Math.min(7.5, lag * 0.72));
+  const counterTiltDeg = Math.max(-4, Math.min(4, lag * -0.32));
+  return {
+    skewDeg,
+    counterTiltDeg,
+    scaleX: 1 - stretch * 0.5,
+    scaleY: 1 + stretch,
+  };
 }
 
 /** HD-01: a carried friend's giggle and dangle, as degrees about the grip. Zero for props. */
 export function carrySway(slot: DragSlot, root: SceneEntity, now: number, reduced: boolean) {
   'worklet';
   if (reduced || !root.character || !slot.ready || slot.phase !== 'dragging') return 0;
-  return giggleTilt(now - slot.liftedAt) + dangle(now - Math.max(slot.lastMoveAt, slot.liftedAt)).tilt;
+  const springDriven = !!slot.springActive;
+  return giggleTilt(now - slot.liftedAt) + (springDriven ? 0 : dangle(now - Math.max(slot.lastMoveAt, slot.liftedAt)).tilt);
 }
 
 /** Resting and overlay art use exactly the same transform during their one-frame handoff. */
@@ -36,7 +56,7 @@ export function pickupTransform(slot: DragSlot, root: SceneEntity, scale: number
   const lift = reduced || !slot.ready ? 0 : Math.min(1, Math.max(0, (now - slot.liftedAt) / 90));
   const blend = settling && slot.proposal?.kind !== 'mouth' ? Math.max(0, 1 - elapsed / 140) : 1;
   const growth = root.character ? .04 : carriedPropGrowth;
-  const p = settling ? settleProgress(elapsed - slot.travelDelay, reduced, slot.duration) : 0;
+  const p = settling ? settleProgress(elapsed - (slot.travelDelay ?? 0), reduced, slot.duration, slot.releaseProgressVel ?? 0) : 0;
   const hop = !reduced && slot.synthetic && root.character && settling
     ? Math.sin(Math.PI * p) * Math.min(22 / scale, Math.hypot(slot.targetX - slot.releaseX, slot.targetY - slot.releaseY) * .12) : 0;
   const amount = reduced ? 0 : growth * (settling ? blend : lift);
