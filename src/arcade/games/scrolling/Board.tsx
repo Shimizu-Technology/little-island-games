@@ -1,5 +1,4 @@
-import { GlobalWeatherLayer } from '../../../atmosphere/GlobalWeatherLayer';
-import { defaultAtmosphere, atmosphereFlightPalette, type Atmosphere } from '../../../atmosphere/palette';
+import type { Atmosphere } from '../../../atmosphere/palette';
 import Constants from 'expo-constants';
 import {lagoonMeasurement} from '../lagoon-run/measurement';
 import { LagoonFeedback, LandingDust, useRunFeedback, type RunFeedbackVisual } from '../lagoon-run/RunFeedback';
@@ -16,26 +15,24 @@ import { DeckBase, DeckHaze, DeckLight } from '../lagoon-run/Backdrop';
 import { RunArena, type LagoonInsets } from '../lagoon-run/Arena';
 import { LagoonSkiaScene } from '../lagoon-run/LagoonSkiaScene';
 import { consumeLagoonHitstop, createLagoonFxState, emitLagoonFxEvents, setLagoonPrevState, stepLagoonTerminalFx, stepLagoonVisualFx, syncTrackMetrics, type LagoonFxState } from '../lagoon-run/skiaTrackDraw';
-import { FlightPalm, FlightForest, FlightShore, FlightWideSky, Fruit } from "../fruit-bat-flight/Art";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 import Svg, { Path, Rect, Text as SvgText } from "react-native-svg";
-import { runOnJS, runOnUI, useFrameCallback, useAnimatedReaction, useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
+import { runOnJS, runOnUI, useAnimatedReaction, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "../../../components/motion";
 import { Button } from "../../../components/ui";
 import { Text } from "../../../components/Text";
 import { UiPlayTarget } from "../../Input";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
+import type { ArcadeTone } from "../../audio";
 import { enqueueCommand, drainCommands } from "../../mailbox";
-import { flightHud, runHud } from "../../publication";
+import { runHud } from "../../publication";
 import { samePublication } from "../../poses";
-import { HeartsHud } from "../../LivesHud";
-import { useArcadeUiLoop } from "../../uiLoop";
 import { ArcadeSprite, type SpritePose } from "../../Sprite";
 import type { ArcadeResult, WorldId } from "../../types";
 import type { OutfitId } from "../../progress";
-import { createFlight, flightResult, type FlightInput } from "../fruit-bat-flight/engine";
+import { FlightCanvasBoard } from "../fruit-bat-flight/FlightCanvasBoard";
 import { createRun, runLearning, runResult, type RunInput, type RunState } from "../lagoon-run/engine";
 import { isCanoe } from "../lagoon-run/geometry";
 import { Deck, Canoe, PowerRing, RunTeachingCue, KiteRig } from "../lagoon-run/Art";
@@ -44,34 +41,13 @@ import { DepthSprite } from "../lagoon-run/DepthSprite";
 
 import { hazardBox } from "../lagoon-run/course";
 import { equation, type ScrollGame, type ScrollLevel } from "./content";
-import { BatRig } from "./FeelArt";
-import { FLIGHT_H, FLIGHT_W } from "../fruit-bat-flight/hull";
-import { FLIGHT_GATE_COUNT, FLIGHT_SLOT, FRUIT_SIZE, PALM_CAP_WIDTH, PALM_COLUMN_HEIGHT, PORTAL_HEIGHTS, PORTAL_SIZE, flightPoses } from "../fruit-bat-flight/presentation";
-import { FlightEffects, FlightFlash, useFlightCamera, useFlightFeedback } from "../fruit-bat-flight/Feedback";
 import { NEAR_START, CANOE_START, INCLINE_START, INCLINE_STRIDE, POWER_AURA } from "./render";
 
 import { runFrame, type Commands } from "./commands";
-export type BoardProps = { atmosphere?: Atmosphere; level: ScrollLevel | "endless"; seed: number; active: boolean; helper: boolean; outfit: OutfitId; onResult: (result: ArcadeResult, helped: boolean) => void; onTone: (key: string, haptic?: boolean) => void; onPause?: () => void; debug: boolean; overlayTop?: number; overlayInsets?: LagoonInsets };
+export type BoardProps = { atmosphere?: Atmosphere; level: ScrollLevel | "endless"; seed: number; active: boolean; helper: boolean; outfit: OutfitId; onResult: (result: ArcadeResult, helped: boolean) => void; onTone: ArcadeTone; onPause?: () => void; debug: boolean; overlayTop?: number; overlayInsets?: LagoonInsets };
 const W = 390, H = 660;
 const Portal = memo(function Portal({ value, index }: { value: number; index: number }) { return <Svg width={64} height={64} viewBox="0 0 64 64"><Rect x={3} y={3} width={58} height={58} rx={16} fill={["#F6C76D", "#A9E7E1", "#DEB1EF"][index]} stroke="#374565" strokeWidth={3}/><SvgText x={32} y={45} textAnchor="middle" fill="#27364E" fontWeight="900" fontSize={36}>{value}</SvgText></Svg>; });
 const Particle = memo(function Particle() { return <Svg width={12} height={12}><Path d="M6 0L8 4L12 6L8 8L6 12L4 8L0 6L4 4Z" fill="#FFE294"/></Svg>; });
-/** Dev-only UI-frame scheduling budget; never substitutes for native presented-frame acceptance. */
-function Budget({ active }: { active: boolean }) {
-  const samples = useSharedValue<number[]>([]), last = useSharedValue(0);
-  const [stats, setStats] = useState({ fps: 0, p95: 0, max: 0, hitches: 0 });
-  const callback = useCallback<Parameters<typeof useFrameCallback>[0]>(info => {
-    "worklet";
-    const gap = info.timeSincePreviousFrame;
-    if (!gap || gap <= 0) return;
-    const a = [...samples.value.slice(-179), gap]; samples.set(a);
-    if (info.timestamp - last.value < 500) return;
-    last.set(info.timestamp); const sorted = a.slice().sort((a, b) => a - b);
-    runOnJS(setStats)({ fps: 1000 * a.length / a.reduce((sum, n) => sum + n, 0), p95: sorted[Math.floor(sorted.length * .95)], max: sorted[sorted.length - 1], hitches: a.filter(n => n > 25).length });
-  }, [samples, last]);
-  const frame = useFrameCallback(callback, false);
-  useEffect(() => { frame.setActive(active); return () => frame.setActive(false); }, [frame, active]);
-  return <Text testID="arcade-budget" pointerEvents="none" style={{ position: "absolute", top: 110, left: 5, color: "#FFFFFF", backgroundColor: "#14273E", padding: 4, fontSize: 11 }}>UI {stats.fps.toFixed(1)} fps · p95 {stats.p95.toFixed(1)} / 16.7 ms · max {stats.max.toFixed(1)} · &gt;25 {stats.hitches}</Text>;
-}
 function useKeyboard(active: boolean, action: (key: string) => void) {
   useEffect(() => { if (Platform.OS !== "web" || !active) return; const handler = (e: KeyboardEvent) => { if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyA", "KeyD", "KeyW", "KeyS"].includes(e.code)) { e.preventDefault(); if (!e.repeat) action(e.code); } }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, [active, action]);
 }
@@ -97,117 +73,8 @@ function useOutcome(s: Pick<OutcomeHud, "helped"> & Partial<Pick<OutcomeHud, "ev
     const timer = setTimeout(report, result.outcome === "cleared" ? 380 : 320); return () => clearTimeout(timer);
   }, [result, active, onResult, s.helped]);
 }
-const FlightPortal = memo(function FlightPortal({ value }: { value: number }) {
-  return <View style={{ width: PORTAL_SIZE, height: PORTAL_SIZE, borderRadius: 19, backgroundColor: "#2A8C82", borderColor: "#88583E", borderWidth: 2, padding: 4 }}>
-    <View style={{ flex: 1, borderRadius: 13, backgroundColor: "#FFFDF8", borderColor: "#E4B774", borderWidth: 2, justifyContent: "center", alignItems: "center" }}>
-      <Text allowFontScaling={false} style={{ color: "#173D3A", fontSize: 30, fontWeight: "900" }}>{value}</Text>
-    </View>
-  </View>;
-});
-
-const FlightLayer = memo(function FlightLayer({ poses, facts, learn }: { poses: SharedValue<SpritePose[]>; facts: ReturnType<typeof flightHud>["facts"]; learn: boolean }) {
-  return <View testID="flight-art" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
-    {Array.from({ length: FLIGHT_GATE_COUNT }, (_, i) => learn ? facts[i]?.map((value, choice) => (
-      <ArcadeSprite key={`${i}-${choice}`} poses={poses} index={FLIGHT_SLOT.portal + i * PORTAL_HEIGHTS.length + choice} width={PORTAL_SIZE} height={PORTAL_SIZE}><FlightPortal value={value}/></ArcadeSprite>
-    )) : <React.Fragment key={i}>
-      <ArcadeSprite poses={poses} index={FLIGHT_SLOT.palm + i * 2} width={PALM_CAP_WIDTH} height={PALM_COLUMN_HEIGHT}><FlightPalm/></ArcadeSprite>
-      <ArcadeSprite poses={poses} index={FLIGHT_SLOT.palm + i * 2 + 1} width={PALM_CAP_WIDTH} height={PALM_COLUMN_HEIGHT}><FlightPalm bottom/></ArcadeSprite>
-      <ArcadeSprite poses={poses} index={FLIGHT_SLOT.fruit + i} width={FRUIT_SIZE} height={FRUIT_SIZE}><Fruit size={FRUIT_SIZE}/></ArcadeSprite>
-    </React.Fragment>)}
-  </View>;
-}, (a, b) => a.poses === b.poses && a.learn === b.learn && samePublication(a.facts, b.facts));
-
-const flightPill = {
-  backgroundColor: "#FFFDF8", borderWidth: 1, borderColor: "#C98C56",
-  borderRadius: 22, paddingHorizontal: 14, paddingVertical: 5,
-};
-
-/** Twinkles borrow the gameplay clock; no second frame callback, timer or animation loop. */
-function FlightTwinkles({ state, reduced, active }: { state: SharedValue<ReturnType<typeof createFlight>>; reduced: boolean; active: boolean }) {
-  const glow = useAnimatedStyle(() => ({ opacity: reduced || !active ? .8 : .65 + Math.sin((state.value.time + state.value.hover) * .9) * .25 }));
-  return <Animated.View testID="flight-star-glints" pointerEvents="none" accessible={false} style={[{ position: "absolute", left: 0, top: 0, right: 0, height: "27%" }, glow]}>
-    <Svg width="100%" height="100%" viewBox="0 0 390 180"><Path d="M45 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2ZM175 65l2 5 5 2-5 2-2 5-2-5-5-2 5-2ZM270 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#FFF5CC"/></Svg>
-  </Animated.View>;
-}
-
 export function FlightBoard(props: BoardProps) {
-  const { level, seed, active, helper, outfit, onTone, debug, atmosphere = defaultAtmosphere } = props;
-  const reduced = useReducedMotion();
-  const [initial] = useState(() => createFlight(level, seed, helper));
-  const [size, setSize] = useState({ width: FLIGHT_W, height: FLIGHT_H });
-  const poses = useSharedValue(flightPoses(initial, reduced));
-  const build = useCallback((state: typeof initial) => {
-    "worklet";
-    return flightPoses(state, reduced);
-  }, [reduced]);
-  const pose = useMemo(() => ({ build, target: poses }), [build, poses]);
-  const { input, send } = useMailbox<FlightInput>(helper, active);
-  const feedback = useFlightFeedback(reduced, onTone);
-  const { snapshot: s, outcome: result, state } = useArcadeUiLoop({
-    initial, input, step: feedback.step, result: flightResult, pose, select: flightHud, drain: drainCommands, active,
-  });
-  useOutcome({ helped: s.helped }, result, props);
-
-  const canFly = active && s.status === "playing";
-  const flapTone = useCallback(() => { onTone("flight-flap", true); }, [onTone]);
-  const flap = useCallback(() => {
-    if (canFly) { send({ type: "flap" }); flapTone(); }
-  }, [canFly, send, flapTone]);
-  useKeyboard(canFly, useCallback(() => flap(), [flap]));
-
-  const world = level === "endless" ? "w1" : level.world;
-  const learn = world === "learn", storm = level !== "endless" && level.storm;
-  const camera = useFlightCamera(feedback.impact, reduced);
-  const ready = useAnimatedStyle(() => ({ opacity: state.value.waiting && state.value.status === "playing" ? 1 : 0 }));
-  const scale = Math.min(size.width / FLIGHT_W, size.height / FLIGHT_H);
-  const extraTiles = scale === size.width / FLIGHT_W ? 0 : Math.ceil((size.width / scale - FLIGHT_W) / (2 * FLIGHT_W));
-  const sceneryTiles = 2 * extraTiles + 1, sceneryWidth = FLIGHT_W * sceneryTiles;
-  const arenaPosition = { position: "absolute" as const, height: FLIGHT_H, top: (size.height - FLIGHT_H) / 2, transform: [{ scale }], overflow: "hidden" as const };
-  const scoreLabel = level === "endless" ? `Score ${s.score}` : `Score ${s.score} of ${level.target}`;
-  return <View testID="flight-field" style={{ flex: 1, overflow: "hidden", backgroundColor: atmosphereFlightPalette(atmosphere).chrome }} onLayout={event => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width > 0 && height > 0) setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
-  }}>
-    <FlightWideSky atmosphere={atmosphere} world={world} storm={storm} width={size.width} height={size.height}/>
-    {atmosphere.timeOfDay === "night" && <FlightTwinkles state={state} active={active} reduced={reduced}/>}
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[arenaPosition, { width: sceneryWidth, left: (size.width - sceneryWidth) / 2 }]}>
-      <FlightForest poses={poses} storm={storm} tiles={sceneryTiles}/>
-      <FlightShore poses={poses} tiles={sceneryTiles}/>
-    </View>
-    <View pointerEvents="none" style={[arenaPosition, { width: FLIGHT_W, left: (size.width - FLIGHT_W) / 2 }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, camera]}>
-        <FlightLayer poses={poses} facts={s.facts} learn={learn}/>
-        <BatRig poses={poses} outfit={outfit} debug={debug}/>
-        <FlightEffects award={feedback.award} awardPulse={feedback.awardPulse} puffs={feedback.puffs} reduced={reduced}/>
-      </Animated.View>
-    </View>
-    <GlobalWeatherLayer atmosphere={atmosphere} width={size.width} height={size.height} active={active} reduced={reduced} tint={false}/>
-    <FlightFlash impact={feedback.impact} reduced={reduced}/>
-    <UiPlayTarget mailbox={input} action={{ type: "flap" }} onFeedback={flapTone} onAccessiblePress={flap}
-      testID="flight-touch" accessibilityLabel="Flight sky. Tap to flap" active={canFly} style={StyleSheet.absoluteFill}/>
-    <View pointerEvents="box-none" style={{ position: "absolute", top: 8, left: 8, right: 8, gap: 7, alignItems: "center" }}>
-      <View pointerEvents="box-none" style={{ alignSelf: "stretch", flexDirection: "row", alignItems: "center", justifyContent: learn ? "center" : "space-between", gap: 6 }}>
-        {s.lives && <View pointerEvents="none"><HeartsHud lives={s.lives} compact/></View>}
-        <View pointerEvents="none" accessible accessibilityLabel={scoreLabel} style={flightPill}>
-          <Text testID="flight-score" maxFontSizeMultiplier={1.5} style={{ color: "#173D3A", fontSize: 26, fontWeight: "900", fontVariant: ["tabular-nums"] }}>
-            {s.score}{level !== "endless" && <Text maxFontSizeMultiplier={1.5} style={{ fontSize: 15, color: "#47645D", fontWeight: "800" }}> / {level.target}</Text>}
-          </Text>
-        </View>
-      </View>
-      {learn && s.next && <View pointerEvents="none" style={flightPill}>
-        <Text testID="math-fact" maxFontSizeMultiplier={1.5} style={{ color: "#173D3A", fontSize: 23, fontWeight: "900" }}>{s.next}</Text>
-      </View>}
-    </View>
-    <Animated.View pointerEvents="none" accessibilityElementsHidden={!s.waiting} importantForAccessibility={s.waiting ? "auto" : "no-hide-descendants"}
-      style={[flightPill, { position: "absolute", top: learn ? "62%" : "31%", alignSelf: "center" }, ready]}>
-      <Text maxFontSizeMultiplier={1.5} style={{ color: "#173D3A", fontSize: 17, fontWeight: "900" }}>Tap to fly</Text>
-    </Animated.View>
-    <View pointerEvents="box-none" testID="flight-controls" style={{ position: "absolute", bottom: 8, right: 12, left: 12, alignItems: "flex-end" }}>
-      {level === "endless" && <Button compact quiet onPress={() => send({ type: "finish" })}>Finish free flight</Button>}
-    </View>
-    {debug && <Budget active={active}/>}
-  </View>;
+  return <FlightCanvasBoard {...props} />;
 }
 type RunRowSpec=ReturnType<typeof runHud>["spec"][number];
 const RunRow=memo(function RunRow({poses,row,i,learn,reduced,front=false}:{poses:SharedValue<SpritePose[]>;row:RunRowSpec;i:number;learn:boolean;reduced:boolean;front?:boolean}) {
