@@ -4,15 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeScreen } from "../src/home/HomeScreen";
 import { HomeChrome } from "../src/home/runtime/HomeChrome";
 import { HomeMotionContext } from "../src/home/runtime/HomeMotionContext";
+import { effectLength, effectSeed, particlesOf, sampleParticle } from "../src/home/runtime/Effects";
 import { SwimBobDriver, UnderwaterLegs, WaterRipples } from "../src/home/runtime/Swimming";
 import { useDelight } from "../src/home/runtime/useDelight";
 import { cameraTweenSample, PLACE_FADE_MS } from "../src/home/runtime/useInteraction";
 import { locationBuilding, roomOrigin } from "../src/home/camera";
 import { locationIds } from "../src/home/catalogMore";
+import { familySlots } from "../src/home/family";
 import { arrivalPoint } from "../src/home/locations";
 import { instance, starterHome, validHome, type HomeStateV2 } from "../src/home/model";
 import { buildScene } from "../src/home/scene/graph";
 import { apply, resolve } from "../src/home/scene/proposal";
+import { anchorsFor } from "../src/home/scene/species";
 import { roomToScreen } from "../src/home/scene/camera";
 import { housePoint, roomPoint } from "../src/home/scene/types";
 import { isInWaterZone } from "../src/home/waterZone";
@@ -514,8 +517,143 @@ describe("Build 15 Wave B — Clean Place Transitions, Effortless Movement & Rea
     const splashes = api.effects.filter((e) => e.kind === "splash");
     expect(splashes).toHaveLength(2);
     for (const eff of api.effects) {
+      expect(eff.waterline).toBe(true);
       expect(eff.y).toBeGreaterThanOrEqual(swimmerAfter.contact.y);
     }
     expect(hoisted.play).toHaveBeenCalledWith("splash");
+  });
+
+  it.each([false, true])("R1-01. door hop from right edge (x=650) frames admitted Kitchen destination hero visibly on screen (reduced=%s)", async (reduced) => {
+    hoisted.reduced = reduced;
+    const state = starterHome();
+    const cup = instance("hop-cup", "coconut-drink", 16, 8);
+    state.rooms.home.instances.push(cup);
+    state.rooms.home.characters[0] = {
+      slot: 0,
+      anchor: "floor",
+      pose: "stand",
+      x: 16,
+      y: 8,
+      at: roomPoint(650, 500),
+      holding: cup.id,
+    };
+    let saved: HomeStateV2 = state;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <HomeScreen
+          initialState={state}
+          persist={(next) => {
+            saved = next;
+            return true;
+          }}
+        />
+      );
+    });
+
+    // Tap the Kitchen door portal at room point (750, 480) in My room.
+    const homeOrigin = roomOrigin(locationIds.indexOf("home"), hoisted.options.building);
+    const doorScreenTap = roomToScreen(roomPoint(750, 480), hoisted.camera, housePoint(homeOrigin.x, homeOrigin.y));
+    await act(async () => {
+      hoisted.options.onTap(undefined, doorScreenTap, Date.now());
+    });
+
+    expect(saved.current).toBe("kitchen");
+    expect(validHome(saved)).toBe(true);
+    const kitchenScene = buildScene(saved);
+    const admittedHero = kitchenScene.entities["character/0"];
+    expect(admittedHero.room).toBe("kitchen");
+    expect(saved.rooms.kitchen.characters.find((c) => c.slot === 0)?.holding).toBe(cup.id);
+    expect(saved.rooms.kitchen.instances.some((i) => i.id === cup.id)).toBe(true);
+
+    // Final camera must place the ACTUAL admitted hero strictly inside the 390px phone viewport (not offscreen at -87.88px!).
+    const finalCam = hoisted.camera;
+    const kitchenOrigin = roomOrigin(locationIds.indexOf("kitchen"), hoisted.options.building);
+    const screenX = (kitchenOrigin.x + admittedHero.contact.x) * finalCam.a + finalCam.tx;
+    expect(screenX).toBeGreaterThan(40);
+    expect(screenX).toBeLessThan(hoisted.options.viewport.width - 40);
+  });
+
+  it.each([false, true])("R1-02. complete swimming particle trajectories stay strictly clear of mouths and eyes across all 6 family slots (reduced=%s)", async (reduced) => {
+    const progressSamples = [0.05, 0.15, 0.3, 0.5, 0.7, 0.9];
+    for (const slot of familySlots) {
+      for (const buoyant of [false, true]) {
+        for (const facing of ["front", "left", "right"] as const) {
+          for (const contactY of [256, 300] as const) {
+            const state = starterHome();
+            for (const r of Object.values(state.rooms)) r.characters = [];
+            const ring = state.rooms["tumon-beach"].instances.find((i) => i.item === "swim-ring")!;
+            state.rooms["tumon-beach"].characters = [
+              {
+                slot,
+                anchor: "floor",
+                pose: "stand",
+                x: 9,
+                y: 0,
+                at: roomPoint(400, contactY),
+                facing,
+                ...(buoyant ? { holding: ring.id } : {}),
+              },
+            ];
+            const scene = buildScene(state);
+            const swimmer = scene.entities[`character/${slot}`];
+            const anchors = anchorsFor(slot, swimmer.base, swimmer.facing, swimmer.action);
+            const offset = swimmer.waterOffset ?? 0;
+            const mouth = { x: swimmer.contact.x + anchors.mouth.x, y: swimmer.contact.y + anchors.mouth.y + offset };
+            const head = { x: swimmer.contact.x + anchors.head.x, y: swimmer.contact.y + anchors.head.y + offset };
+
+            let api!: ReturnType<typeof useDelight>;
+            function Host() {
+              api = useDelight({ soundOn: false, reduced, cue: hoisted.cue, getScene: () => scene, cook: () => {} });
+              return null;
+            }
+            let localTree!: TestRenderer.ReactTestRenderer;
+            await act(async () => {
+              localTree = TestRenderer.create(<Host />);
+            });
+
+            // Test BOTH tap and landing paths!
+            await act(async () => {
+              api.tapped(swimmer, {});
+            });
+            await act(async () => {
+              api.landed(
+                {
+                  id: swimmer.id,
+                  room: "tumon-beach",
+                  kind: "floor",
+                  contact: swimmer.contact,
+                  attachment: swimmer.attachment,
+                } as any,
+                swimmer,
+                scene,
+                scene,
+                swimmer.id
+              );
+            });
+
+            expect(api.effects.length).toBeGreaterThanOrEqual(6);
+            for (const eff of api.effects) {
+              expect(eff.waterline).toBe(true);
+              const particles = particlesOf(eff.kind, effectSeed(eff.key), !!eff.waterline);
+              const length = effectLength[eff.kind];
+              for (const p of particles) {
+                for (const progress of progressSamples) {
+                  const s = sampleParticle(p, progress, length, reduced);
+                  if (s.opacity <= 0) continue;
+                  const cx = eff.x + s.x;
+                  const cy = eff.y + s.y;
+                  const topEdge = cy - s.radius;
+                  // Entire particle circle stays strictly below the submerged mouth & eyes!
+                  expect(topEdge, `slot=${slot} buoyant=${buoyant} facing=${facing} y=${contactY} ${eff.kind} t=${progress}`).toBeGreaterThan(mouth.y);
+                  expect(Math.hypot(cx - mouth.x, cy - mouth.y)).toBeGreaterThan(s.radius);
+                  expect(Math.hypot(cx - head.x, cy - head.y)).toBeGreaterThan(s.radius);
+                }
+              }
+            }
+            await act(async () => localTree.unmount());
+          }
+        }
+      }
+    }
   });
 });

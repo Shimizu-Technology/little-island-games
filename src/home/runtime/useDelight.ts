@@ -1,4 +1,4 @@
-import { isEntitySwimming, isInWaterZone } from "../waterZone";
+import { isEntitySwimming, isInWaterZone, waterSurfaceMinY } from "../waterZone";
 import { isRestingSleeper } from "./expressions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RoomId } from "../catalogMore";
@@ -78,9 +78,9 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
   }, []);
   useEffect(() => () => { for (const timer of timers.current) clearTimeout(timer); }, []);
   const serial = useRef(0);
-  const effect = useCallback((kind: EffectKind, room: RoomId, x: number, y: number) => {
+  const effect = useCallback((kind: EffectKind, room: RoomId, x: number, y: number, waterline?: boolean) => {
     const key = `${kind}-${++serial.current}`;
-    setEffects((current) => [...current.slice(-11), { key, kind, room, x, y }]);
+    setEffects((current) => [...current.slice(-11), { key, kind, room, x, y, ...(waterline ? { waterline: true } : {}) }]);
     later(effectLength[kind] + 80, () => setEffects((current) => current.filter((e) => e.key !== key)));
   }, [later]);
   const moodTokens = useRef<Record<string, number>>({});
@@ -215,15 +215,23 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     const friend = landed?.item?.item === "swim-ring" && landed.attachment.kind === "hand" ? after.entities[landed.attachment.character] : landed;
     if (friend?.character?.socket?.socketId.replace(/^pet-/, "") === "chef") { cueOn(friend.id, "stir"); mood(friend.id, "happy", GREET_MOOD_MS); }
     if (friend?.character && proposal.kind !== "staging" && isEntitySwimming(friend, after)) {
+      const minSurface = waterSurfaceMinY(proposal.room);
+      const surfaceY = Math.max(friend.contact.y, minSurface);
       const prior = before.entities[friend.id];
       if (prior && prior.room === proposal.room && isEntitySwimming(prior, before) &&
         Math.hypot(friend.contact.x - prior.contact.x, friend.contact.y - prior.contact.y) >= 24) {
-        effect("splash", proposal.room, (prior.contact.x + friend.contact.x) / 2, (prior.contact.y + friend.contact.y) / 2 + 6);
+        effect(
+          "splash",
+          proposal.room,
+          (prior.contact.x + friend.contact.x) / 2,
+          Math.max((prior.contact.y + friend.contact.y) / 2, minSurface),
+          true
+        );
       }
-      // Keep water effects anchored cleanly at the waterline so sparkles never clutter the swimmer's face.
-      effect("splash", proposal.room, friend.contact.x, friend.contact.y + 4);
-      effect("bubbles", proposal.room, friend.contact.x, friend.contact.y + 2);
-      effect("sparkle", proposal.room, friend.contact.x + (friend.facing === "left" ? -28 : 28), friend.contact.y + 8);
+      // Emit waterline-constrained particles so complete trajectories stay strictly below mouths & eyes for all 6 slots.
+      effect("splash", proposal.room, friend.contact.x, surfaceY, true);
+      effect("bubbles", proposal.room, friend.contact.x, surfaceY, true);
+      effect("sparkle", proposal.room, friend.contact.x, surfaceY, true);
       feedback.play("splash");
       cueOn(friend.id, "hop");
       mood(friend.id, "happy", GREET_MOOD_MS);
@@ -276,9 +284,10 @@ export function useDelight({ soundOn, reduced, cue, clearCue = () => {}, getScen
     if (entity.character) {
       if (isEntitySwimming(entity, sceneNow())) {
         newAction(entity.id);
-        effect("splash", entity.room, entity.contact.x, entity.contact.y + 4);
-        effect("bubbles", entity.room, entity.contact.x, entity.contact.y + 2);
-        effect("sparkle", entity.room, entity.contact.x + (entity.facing === "left" ? -28 : 28), entity.contact.y + 8);
+        const surfaceY = Math.max(entity.contact.y, waterSurfaceMinY(entity.room));
+        effect("splash", entity.room, entity.contact.x, surfaceY, true);
+        effect("bubbles", entity.room, entity.contact.x, surfaceY, true);
+        effect("sparkle", entity.room, entity.contact.x, surfaceY, true);
         feedback.play("splash");
         cueOn(entity.id, "hop");
         mood(entity.id, "cheer", GREET_MOOD_MS);

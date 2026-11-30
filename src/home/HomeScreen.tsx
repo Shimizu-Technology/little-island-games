@@ -36,6 +36,7 @@ import { ItemArt } from "./art/Items";
 import { MoreItemArt } from "./art/More";
 import { moreCatalog } from "./catalogMore";
 import { itemIds, itemSpec, type ItemId } from "./catalog";
+import { characterPoint } from "./geometry";
 import { useHomeStore, RESTORE_NOTE, UNDO_NOTES } from "./useHomeStore";
 import { UndoNote } from "./runtime/UndoNote";
 import { buildScene, createSceneBuilder } from "./scene/graph";
@@ -911,7 +912,7 @@ export function HomeScreen({
     x: heroX ?? 400,
     y: view.width > view.height ? 390 : 280,
   }), []);
-  const goRoom = useCallback((id: RoomId, options?: { bringHero?: boolean }) => {
+  const goRoom = useCallback((id: RoomId, options?: { bringHero?: boolean; focusSlot?: number }) => {
     const interaction = runtime.current!;
     interaction.cancelAll();
     // P1-3: Switching rooms cancels any open Closet try-on draft so it never stays active offscreen.
@@ -926,27 +927,32 @@ export function HomeScreen({
     if (id === "cocos-island" && !latestState.discoveredPlaces?.includes("cocos-island")) {
       setDiscoveryToast("You discovered Secret Cocos Island!");
     }
+    const focusSlot = options?.focusSlot ?? 0;
     const shouldBringHero = options?.bringHero ?? (!overview && !live.current.designing && !live.current.activeSheet);
     const heroRoom = roomIds.find((r) => latestState.rooms[r].characters.some((c) => c.slot === 0));
     const heroChar = heroRoom ? latestState.rooms[heroRoom].characters.find((c) => c.slot === 0) : undefined;
     const willTransferHero = shouldBringHero && !!heroRoom && !!heroChar && !heroChar.staged && heroRoom !== id;
     const arrival = arrivalPoint(id, 0);
-    const heroFocusX = willTransferHero
-      ? arrival.x
-      : heroRoom === id && heroChar && !heroChar.staged
-        ? (live.current.scene.entities["character/0"]?.contact.x ?? arrival.x)
-        : 400;
+    const focusXIn = (state: HomeStateV2): number | undefined => {
+      const resident = state.rooms[id].characters.find((c) => c.slot === focusSlot && !c.staged);
+      return resident ? characterPoint(state.rooms[id], resident).x : undefined;
+    };
+    const predictedFocusX = willTransferHero ? arrival.x : (focusXIn(latestState) ?? 400);
     const destinationBuilding = locationBuilding(roomIds.indexOf(id), window.width / window.height > 1.8);
-    const destCamera = focusCamera(roomIds.indexOf(id), viewport, destinationBuilding, roomFocusPoint(viewport, heroFocusX));
     const crossBuilding = destinationBuilding.place !== building.place;
-    // Cross-building swaps snap immediately to the destination camera while clearing a gentle warm veil (no mismatched frame flash).
-    // Within Our House, another floor uses a door veil and the same floor eases smoothly across.
-    if (crossBuilding) {
-      pendingPlaceKey.current = destinationBuilding.place === undefined ? "house" : String(destinationBuilding.place);
-      interaction.animateCamera(destCamera, false, false, false, true);
-    } else {
-      interaction.animateCamera(destCamera, !overview && floorOf(id) !== floorOf(room));
-    }
+    const sameBuildingDoor = !overview && floorOf(id) !== floorOf(room);
+    const applyRoomCamera = (focusX: number) => {
+      const destCamera = focusCamera(roomIds.indexOf(id), viewport, destinationBuilding, roomFocusPoint(viewport, focusX));
+      // Cross-building swaps snap immediately to the destination camera while clearing a gentle warm veil (no mismatched frame flash).
+      // Within Our House, another floor uses a door veil and the same floor eases smoothly across.
+      if (crossBuilding) {
+        pendingPlaceKey.current = destinationBuilding.place === undefined ? "house" : String(destinationBuilding.place);
+        interaction.animateCamera(destCamera, false, false, false, true);
+      } else {
+        interaction.animateCamera(destCamera, sameBuildingDoor);
+      }
+    };
+    applyRoomCamera(predictedFocusX);
     // Start the UI-thread camera before the durable Store admission/write work.
     if (willTransferHero) {
       const cell = roomToGrid(roomPoint(arrival.x, arrival.y));
@@ -960,6 +966,11 @@ export function HomeScreen({
       });
       if (live.current.store.getState().current !== id) {
         live.current.store.dispatch({ type: "room", room: id });
+      }
+      // Reconcile camera focus with the actual admitted destination contact (e.g. if furniture shifted arrival).
+      const admittedFocusX = focusXIn(live.current.store.getState());
+      if (admittedFocusX !== undefined && Math.abs(admittedFocusX - predictedFocusX) > 1) {
+        applyRoomCamera(admittedFocusX);
       }
     } else {
       live.current.store.dispatch({ type: "room", room: id });
@@ -977,7 +988,7 @@ export function HomeScreen({
     const sourceRoom = chosen ? current.scene.entities[current.selected!]!.room : current.room;
     runtime.current?.cancelAll();
     if (friend) current.store.dispatch({ type: "transfer", slot: friend.slot, room: destination, roomId: sourceRoom, x: 9, y: 8 });
-    goRoom(destination);
+    goRoom(destination, { bringHero: false, focusSlot: friend ? friend.slot : 0 });
   }, [goRoom, overview]);
   const choose = useCallback((id: string) => {
     const entity = live.current.scene.entities[id];
@@ -1531,8 +1542,9 @@ export function HomeScreen({
         pendingPlaceKey.current = undefined;
         return;
       }
-      const hero = live.current.scene.entities["character/0"];
-      const heroX = hero && hero.room === room && hero.attachment.kind !== "staging" ? hero.contact.x : undefined;
+      const stateRoom = live.current.store.getState().rooms[room];
+      const resident = stateRoom.characters.find((c) => c.slot === 0 && !c.staged);
+      const heroX = resident ? characterPoint(stateRoom, resident).x : undefined;
       interaction.animateCamera(focusCamera(roomIds.indexOf(room), viewport, building, roomFocusPoint(viewport, heroX)), false, true);
       return;
     }
