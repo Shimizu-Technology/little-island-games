@@ -2,10 +2,10 @@ import React, { useEffect } from 'react';
 import { Canvas, Picture, Skia, useImage, type SkImage } from '@shopify/react-native-skia';
 import { useDerivedValue, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { createSkiaDraw2D } from './skiaDraw2D.native';
-import type { GameCanvasProps } from './GameCanvas.types';
+import type { GameCanvasProps, SpriteSource } from './GameCanvas.types';
 export type { GameCanvasProps } from './GameCanvas.types';
-function Sprite({ name, source, images }: { name: string; source: string | number; images: SharedValue<Record<string, SkImage>> }) {
-  const image = useImage(source);
+function Sprite({ name, source, images }: { name: string; source: SpriteSource; images: SharedValue<Record<string, SkImage>> }) {
+  const image = useImage(typeof source === 'object' ? source.uri : source);
   useEffect(() => {
     if (!image) return;
     images.modify(current => { 'worklet'; return { ...current, [name]: image }; });
@@ -30,9 +30,12 @@ export function GameCanvas({ width, height, draw, frameTick, active = true, spri
     // Establish dependency without crossing back to JS or scheduling React renders.
     void tick.value;
     const recorder = Skia.PictureRecorder();
-    const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, width, height));
-    draw(createSkiaDraw2D(canvas, images.value), width, height);
-    return recorder.finishRecordingAsPicture();
+    try {
+      const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, width, height));
+      const ctx = createSkiaDraw2D(canvas, images.value);
+      try { draw(ctx, width, height); return recorder.finishRecordingAsPicture(); }
+      finally { ctx.dispose(); }
+    } finally { recorder.dispose(); }
   }, [draw, width, height, tick, images]);
   return <>
     {sprites && Object.entries(sprites).map(([name, source]) => <Sprite key={name} name={name} source={source} images={images} />)}

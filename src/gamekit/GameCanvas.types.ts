@@ -1,7 +1,8 @@
 import type { StyleProp, ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import type { DrawFrame } from './draw2d';
-export type SpriteSources = Readonly<Record<string, number | string>>;
+export type SpriteSource = number | string | Readonly<{ uri: string }>;
+export type SpriteSources = Readonly<Record<string, SpriteSource>>;
 export type GameCanvasProps = {
   width: number;
   height: number;

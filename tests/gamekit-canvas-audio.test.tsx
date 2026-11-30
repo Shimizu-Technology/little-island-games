@@ -1,4 +1,4 @@
-import React, { Profiler } from 'react';
+import React, { Profiler, useEffect, useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -8,16 +8,14 @@ import { createCanvasDraw2D } from '../src/gamekit/canvas2d';
 import { clamp, lerp, rgba, type Draw2D } from '../src/gamekit/draw2d';
 import { burst, createParticlePool, drawParticles, stepParticles } from '../src/gamekit/particles';
 import { flappyPitch, stepHitstop, stepJump, stepShake, stepSpring, triggerHitstop, triggerShake } from '../src/gamekit/motion';
-import { GameCanvas } from '../src/gamekit/GameCanvas';
 import { GameCanvas as NativeCanvas } from '../src/gamekit/GameCanvas.native';
-import { GameCanvas as WebCanvas } from '../src/gamekit/GameCanvas.web';
+import { GameCanvas as WebCanvas, resolveSpriteURI } from '../src/gamekit/GameCanvas.web';
 import { createSkiaDraw2D } from '../src/gamekit/skiaDraw2D.native';
 import { useArcadeAudio, comboIndex } from '../src/arcade/audio';
 import { createVoicePool } from '../src/arcade/voicePool';
 import { arcadeFeel, feel } from '../src/components/feel';
 import { runAudioCues, runSounds } from '../src/arcade/games/lagoon-run/feedback';
-import { createRun, runTransition } from '../src/arcade/games/lagoon-run/engine';
-import { runLevels } from '../src/arcade/games/scrolling/content';
+import { createRun, runTransition, runLevels } from '../src/arcade/games/lagoon-run/engine';
 
 // This file alone owns its WAV loader; no existing protected test helper is changed.
 await vi.hoisted(async () => {
@@ -25,7 +23,7 @@ await vi.hoisted(async () => {
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
 const mock = vi.hoisted(() => ({
-  players: [] as { source: unknown; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seekTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; listeners: Set<(s: Record<string, unknown>) => void>; isLoaded: boolean }[],
+  players: [] as { source: unknown; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seekTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; listeners: Set<(s: Record<string, unknown>) => void>; isLoaded: boolean; playing: boolean; paused: boolean }[],
   impact: vi.fn(() => Promise.resolve()), notification: vi.fn(() => Promise.resolve()), selection: vi.fn(() => Promise.resolve()),
   speech: { play: vi.fn(), stop: vi.fn() }, loop: { play: vi.fn(), pause: vi.fn(), loop: false, volume: 0 },
   os: 'ios', reduced: false, sprite: null as null | { width(): number; height(): number },
@@ -34,9 +32,11 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: (source: unknown) => {
-    const player = { source, isLoaded: true, play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(), listeners: new Set<(s: Record<string, unknown>) => void>(),
+    const player = { source, isLoaded: true, playing: false, paused: true, play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(), listeners: new Set<(s: Record<string, unknown>) => void>(),
       addListener(_event: string, fn: (s: Record<string, unknown>) => void) { this.listeners.add(fn); return { remove: () => this.listeners.delete(fn) }; },
     };
+    player.play.mockImplementation(() => { player.playing = true; player.paused = false; });
+    player.pause.mockImplementation(() => { player.playing = false; player.paused = true; });
     mock.players.push(player); return player;
   },
   useAudioPlayer: () => mock.loop,
@@ -49,7 +49,10 @@ vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mo
 }));
 vi.mock('react-native-reanimated', () => ({
   useReducedMotion: () => mock.reduced,
-  useSharedValue: (initial: unknown) => React.useMemo(() => ({ value: initial, modify(fn: (v: unknown) => unknown) { this.value = fn(this.value); } }), []),
+  useSharedValue: (initial: unknown) => {
+    const shared = useRef({ value: initial, modify(fn: (v: unknown) => unknown) { this.value = fn(this.value); } });
+    return shared.current;
+  },
   useDerivedValue: (fn: () => unknown) => { mock.derived = fn; return { value: fn() }; },
   useFrameCallback: (fn: typeof mock.frame) => { mock.frame = fn; return React.useMemo(() => ({ setActive: mock.frameActive }), []); },
 }));
@@ -57,20 +60,20 @@ vi.mock('@shopify/react-native-skia', () => ({
   Canvas: 'Canvas', Picture: 'Picture', useImage: () => mock.sprite,
   ClipOp: { Intersect: 1 }, PaintStyle: { Stroke: 1, Fill: 0 }, TileMode: { Clamp: 0 },
   Skia: {
-    Paint: () => ({ setAntiAlias() {}, setShader() {}, setColor() {}, setAlphaf() {}, setStyle() {}, setStrokeWidth() {} }),
-    Path: { Make: () => ({ reset() {}, moveTo() {}, lineTo() {}, close() {} }) },
-    FontMgr: { System: () => ({ matchFamilyStyle: () => ({ family: 'System' }) }) },
-    Font: (face: unknown) => { if (!face) throw new Error('Native Font needs a real typeface'); return { setSize() {}, measureText: () => ({ width: 24 }) }; },
+    Paint: () => ({ setAntiAlias() {}, setShader() {}, setColor() {}, setAlphaf() {}, setStyle() {}, setStrokeWidth() {}, dispose: vi.fn() }),
+    PathBuilder: { Make: () => ({ moveTo() {}, lineTo() {}, close() {}, detach: () => ({ dispose: vi.fn() }), dispose: vi.fn() }) },
+    FontMgr: { System: vi.fn(() => ({ matchFamilyStyle: () => ({ family: 'System', dispose: vi.fn() }), dispose: vi.fn() })) },
+    Font: (face: unknown) => { if (!face) throw new Error('Native Font needs a real typeface'); return { setSize() {}, measureText: () => ({ width: 24 }), dispose: vi.fn() }; },
     Color: () => [0, 0, 0, 1], XYWHRect: (x: number, y: number, width: number, height: number) => ({ x, y, width, height }),
     RRectXY: (rect: unknown, rx: number, ry: number) => ({ rect, rx, ry }),
-    Shader: { MakeLinearGradient: vi.fn() },
-    PictureRecorder: () => ({ beginRecording: () => mock.canvas, finishRecordingAsPicture: () => ({ picture: true }) }),
+    Shader: { MakeLinearGradient: vi.fn(() => ({ dispose: vi.fn() })) },
+    PictureRecorder: () => ({ beginRecording: () => mock.canvas, finishRecordingAsPicture: () => ({ picture: true }), dispose: vi.fn() }),
   },
 }));
 
 let tree: ReactTestRenderer | undefined;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.sprite = null; mock.players.length = 0; mock.os = 'ios'; mock.reduced = false; vi.clearAllMocks(); });
-afterEach(async () => { if (tree) await act(async () => { tree!.unmount(); }); tree = undefined; vi.unstubAllGlobals(); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); delete (globalThis as typeof globalThis & { __littleIslandDraw2DFont?: unknown }).__littleIslandDraw2DFont; mock.sprite = null; mock.players.length = 0; mock.os = 'ios'; mock.reduced = false; vi.clearAllMocks(); });
+afterEach(async () => { if (tree) await act(async () => { tree!.unmount(); }); tree = undefined; vi.unstubAllGlobals(); vi.useRealTimers(); });
 const settings: Settings = { sound: true, help: true };
 const finish = (p: typeof mock.players[number]) => { for (const fn of p.listeners) fn({ didJustFinish: true, isLoaded: true }); };
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
@@ -98,7 +101,8 @@ describe('shared GPU canvas contract', () => {
   it('executes every Draw2D primitive on the HTML and Skia adapters with matching logical geometry', () => {
     const web = webContext(), image = { width: () => 20, height: () => 30 };
     scene(createCanvasDraw2D(web as unknown as CanvasRenderingContext2D, { bat: image as unknown as CanvasImageSource }));
-    scene(createSkiaDraw2D(mock.canvas as never, { bat: image as never }));
+    const native = createSkiaDraw2D(mock.canvas as never, { bat: image as never });
+    try { scene(native); } finally { native.dispose(); }
     expect(web.rotate).toHaveBeenCalledWith(Math.PI / 2); expect(mock.canvas.rotate).toHaveBeenCalledWith(90, 0, 0);
     expect(web.roundRect).toHaveBeenCalledWith(0, 1, 20, 10, 5);
     expect(mock.canvas.drawRRect.mock.calls[0][0]).toEqual({ rect: { x: 0, y: 1, width: 20, height: 10 }, rx: 5, ry: 5 });
@@ -119,6 +123,36 @@ describe('shared GPU canvas contract', () => {
     draw.fillLinearRect(0, 0, 1, 1, 0, 0, 0, 0, ['red']); expect(ctx.fillStyle).toBe('red'); expect(ctx.createLinearGradient).not.toHaveBeenCalled();
     expect(clamp(20, 0, 10)).toBe(10); expect(lerp(10, 20, .5)).toBe(15); expect(rgba(300, -1, 2.2, 2)).toBe('rgba(255,0,2,1)');
   });
+  it('guards negative oval/rounded geometry on both backends', () => {
+    const web = webContext(), ctx = createCanvasDraw2D(web as unknown as CanvasRenderingContext2D);
+    ctx.fillRRect(2, 3, -10, -20, 8, 'red'); ctx.fillOval(2, 3, -10, -20, 'red');
+    expect(web.roundRect).toHaveBeenCalledWith(2, 3, 0, 0, 0);
+    expect(web.ellipse).toHaveBeenCalledWith(2, 3, 0, 0, 0, 0, Math.PI * 2);
+    const native = createSkiaDraw2D(mock.canvas as never, {});
+    try { native.fillRRect(2, 3, -10, -20, 8, 'red'); native.fillOval(2, 3, -10, -20, 'red'); }
+    finally { native.dispose(); }
+    expect(mock.canvas.drawRRect).toHaveBeenCalledWith({ rect: { x: 2, y: 3, width: 0, height: 0 }, rx: 0, ry: 0 }, expect.anything());
+    expect(mock.canvas.drawOval).toHaveBeenCalledWith({ x: 2, y: 3, width: 0, height: 0 }, expect.anything());
+  });
+  it('caches Web images by URI across pause, resize, inline maps, and alias keys', async () => {
+    const ctx = webContext(), canvas = { width: 0, height: 0, getContext: () => ctx };
+    const loads: { src: string; onload?: () => void }[] = [];
+    vi.stubGlobal('Image', class { src = ''; onload?: () => void; constructor() { loads.push(this); } });
+    vi.stubGlobal('window', { devicePixelRatio: 1 }); vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 42));
+    const draw = (c: Draw2D) => c.drawImage('bat', 0, 0, 48, 32);
+    await act(async () => { tree = create(<WebCanvas width={100} height={100} draw={draw} sprites={{ bat: 7 }} active={false}/>, { createNodeMock: () => canvas }); });
+    loads[0].onload!();
+    await act(async () => { tree!.update(<WebCanvas width={200} height={120} draw={draw} sprites={{ bat: { uri: 'asset:7' }, alias: 'asset:7' }} active/>); });
+    await act(async () => { tree!.update(<WebCanvas width={200} height={120} draw={draw} sprites={{ bat: 'asset:7' }} active={false}/>); });
+    expect(loads).toHaveLength(1);
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(loads[0], 0, 0, 48, 32);
+    await act(async () => { tree!.update(<WebCanvas width={200} height={120} draw={draw} sprites={{ bat: { uri: 'asset:new' } }} active={false}/>); });
+    expect(loads).toHaveLength(2); const before = ctx.drawImage.mock.calls.length;
+    loads[0].onload!(); expect(ctx.drawImage).toHaveBeenCalledTimes(before);
+    loads[1].onload!(); expect(ctx.drawImage).toHaveBeenLastCalledWith(loads[1], 0, 0, 48, 32);
+    expect(resolveSpriteURI(8)).toBe('asset:8'); expect(resolveSpriteURI({ uri: 'plain:uri' })).toBe('plain:uri');
+  });
   it('uses a binary-free Node fallback and records 120 native frames with no React commits', async () => {
     const commits = vi.fn(), draw = vi.fn(scene);
     await act(async () => { tree = create(<Profiler id="canvas" onRender={commits}><NativeCanvas width={390} height={844} draw={draw} testID="gpu" /></Profiler>); });
@@ -126,6 +160,7 @@ describe('shared GPU canvas contract', () => {
     for (let i = 0; i < 120; i++) { mock.frame!({ timestamp: i * 1000 / 120 }); mock.derived!(); }
     expect(commits).toHaveBeenCalledTimes(initial); expect(draw).toHaveBeenCalledTimes(121);
     expect(mock.frameActive).toHaveBeenCalledWith(true);
+    const { GameCanvas } = await import('../src/gamekit/GameCanvas');
     await act(async () => { tree!.update(<GameCanvas width={10} height={20} draw={scene} testID="fallback" />); });
     expect(tree!.root.findAll(n => String(n.type) === 'View' && n.props.testID === 'fallback')[0].props.style[0]).toEqual({ width: 10, height: 20 });
     expect(mock.frameActive).toHaveBeenLastCalledWith(false);
@@ -202,7 +237,9 @@ describe('allocation-free particle and game-feel helpers', () => {
 
 let audio: ReturnType<typeof useArcadeAudio>;
 function AudioHarness({ game = 'lagoon-run', preferences = settings, active = true, sheet = false }: { game?: Parameters<typeof useArcadeAudio>[0]; preferences?: Settings; active?: boolean; sheet?: boolean }) {
-  audio = useArcadeAudio(game, preferences, true, active, sheet); return null;
+  const value = useArcadeAudio(game, preferences, true, active, sheet);
+  useEffect(() => { audio = value; });
+  return null;
 }
 const played = () => mock.players.filter(p => p.play.mock.calls.length);
 describe('polyphonic arcade audio', () => {
@@ -217,6 +254,45 @@ describe('polyphonic arcade audio', () => {
     ready(); await flush(); expect(voices[0].play).toHaveBeenCalledTimes(2);
     voices.forEach(p => expect(p.pause).not.toHaveBeenCalled());
     finish(voices[1]); await flush(); audio.tone('flight-flap'); expect(voices[1].play).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 25], ['rail-parade', 17], ['shell-song', 30],
+  ] as const)('bounds eager players for %s (including its loop)', async (game, expected) => {
+    await act(async () => { tree = create(<AudioHarness game={game}/>); });
+    expect(mock.players.length + 1).toBe(expected);
+    const combos = mock.players.filter(p => String(p.source).includes('/kit/combo-'));
+    expect(combos).toHaveLength(['lagoon-run', 'fruit-bat-flight', 'crab-crossing'].includes(game) ? 8 : 0);
+    // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
+    const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
+    expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+  });
+  it('recovers short Web cues and rejected starts without ended/status events or active-tail stealing', async () => {
+    mock.os = 'web'; vi.useFakeTimers(); vi.setSystemTime(1000);
+    const { createAudioPlayer } = await import('expo-audio');
+    const pool = createVoicePool(() => createAudioPlayer(1), 1), player = mock.players[0];
+    pool.play(); expect(player.play).toHaveBeenCalledOnce();
+    // SDK Web's playing flag can stay true when the underlying media is paused at its end.
+    for (let n = 0; n < 12; n++) {
+      vi.setSystemTime(1100 + n * 100); player.paused = true; player.playing = true;
+      pool.play(); expect(player.play).toHaveBeenCalledTimes(n + 1);
+      await flush(); expect(player.play).toHaveBeenCalledTimes(n + 2);
+    }
+    // A rejected autoplay start also leaves paused=true and must not lock the pool.
+    player.paused = true; player.play.mockImplementationOnce(() => { player.paused = true; player.playing = true; });
+    vi.setSystemTime(2400); pool.play(); await flush();
+    vi.setSystemTime(2500); pool.play(); await flush(); expect(player.play).toHaveBeenCalledTimes(15);
+    // A genuinely playing tail stays untouched even after the startup grace.
+    vi.setSystemTime(2600); pool.play(); expect(player.play).toHaveBeenCalledTimes(15);
+    expect(player.pause).not.toHaveBeenCalled(); pool.dispose();
+  });
+  it('protects Web starts during the grace period and cancels recovery on disposal', async () => {
+    mock.os = 'web'; vi.useFakeTimers(); vi.setSystemTime(1000);
+    const { createAudioPlayer } = await import('expo-audio');
+    const pool = createVoicePool(() => createAudioPlayer(1), 1), player = mock.players[0];
+    player.play.mockImplementation(() => { player.paused = true; });
+    pool.play(); pool.play(); expect(player.seekTo).not.toHaveBeenCalled();
+    vi.setSystemTime(1033); pool.play(); expect(player.seekTo).toHaveBeenCalledOnce();
+    pool.dispose(); await flush(); expect(player.play).toHaveBeenCalledOnce();
   });
   it('selects eight bundled ascending PCM pitches and preserves both boolean and options callers', async () => {
     await act(async () => { tree = create(<AudioHarness/>); });

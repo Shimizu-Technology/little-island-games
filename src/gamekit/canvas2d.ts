@@ -2,7 +2,8 @@ import { clamp, type Draw2D } from './draw2d';
 /** Kept independent of React/DOM construction so parity is testable in Node. */
 export function createCanvasDraw2D(ctx: CanvasRenderingContext2D, images: Readonly<Record<string, CanvasImageSource>> = {}): Draw2D {
   const rounded = (x: number, y: number, w: number, h: number, r: number) => {
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, clamp(r, 0, Math.min(w, h) / 2));
+    const width = Math.max(0, w), height = Math.max(0, h);
+    ctx.beginPath(); ctx.roundRect(x, y, width, height, clamp(r, 0, Math.min(width, height) / 2));
   };
   return {
     save() { ctx.save(); }, restore() { ctx.restore(); },
@@ -24,7 +25,7 @@ export function createCanvasDraw2D(ctx: CanvasRenderingContext2D, images: Readon
     },
     fillCircle(x, y, r, color) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); },
     strokeCircle(x, y, r, color, strokeWidth) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2); ctx.strokeStyle = color; ctx.lineWidth = strokeWidth; ctx.stroke(); },
-    fillOval(x, y, w, h, color) { ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); },
+    fillOval(x, y, w, h, color) { const width = Math.max(0, w), height = Math.max(0, h); ctx.beginPath(); ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); },
     fillPolygon(points, color) {
       if (points.length < 3) return;
       ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);

@@ -1,11 +1,24 @@
+import { Platform } from 'react-native';
 import type { AudioPlayer } from 'expo-audio';
 /** Bounded polyphony: active tails are never stolen. Excess attacks wait for a
  * rewound voice. No seek is issued in the attack path, and no frame timers run. */
 export function createVoicePool(create: () => AudioPlayer, count = 4) {
   let disposed = false, enabled = true, cursor = 0;
   const pending: number[] = [];
-  const voices = Array.from({ length: count }, () => ({ player: create(), busy: false, rewinding: false, ready: true, subscription: undefined as { remove(): void } | undefined }));
+  const voices = Array.from({ length: count }, () => ({ player: create(), busy: false, startedAt: 0, rewinding: false, ready: true, subscription: undefined as { remove(): void } | undefined }));
   type Voice = typeof voices[number];
+  function recoverStoppedWebVoices() {
+    if (Platform.OS !== 'web') return;
+    const now = Date.now();
+    for (const voice of voices) {
+      // SDK Web keeps `playing` stale after ended/rejected play; paused reads the
+      // HTMLMediaElement directly. A grace period protects asynchronous starts.
+      if (voice.busy && !voice.rewinding && now - voice.startedAt >= 32
+        && (voice.player.paused === true || voice.player.playing === false)) {
+        voice.busy = false; rewind(voice);
+      }
+    }
+  }
   function drain() {
     if (disposed || !enabled) return;
     while (pending.length) {
@@ -16,7 +29,7 @@ export function createVoicePool(create: () => AudioPlayer, count = 4) {
       }
       if (selected < 0) return;
       const voice = voices[selected]; cursor = (selected + 1) % voices.length;
-      pending.shift(); voice.busy = true; voice.ready = false;
+      pending.shift(); voice.busy = true; voice.ready = false; voice.startedAt = Date.now();
       try { voice.player.play(); } catch { voice.busy = false; rewind(voice); }
     }
   }
@@ -35,13 +48,14 @@ export function createVoicePool(create: () => AudioPlayer, count = 4) {
     voice.subscription = voice.player.addListener('playbackStatusUpdate', status => {
       if (disposed) return;
       if (status.didJustFinish && voice.busy && !voice.rewinding) { voice.busy = false; rewind(voice); }
+      else if (Platform.OS === 'web' && status.playing === false && voice.busy && Date.now() - voice.startedAt >= 32) { recoverStoppedWebVoices(); }
       else if (status.isLoaded && !voice.busy && !voice.rewinding) {
         if (!voice.ready) rewind(voice); else drain();
       }
     });
   }
   return {
-    play() { if (disposed || !enabled) return; if (pending.length < 16) pending.push(1); drain(); },
+    play() { if (disposed || !enabled) return; recoverStoppedWebVoices(); if (pending.length < 16) pending.push(1); drain(); },
     setEnabled(next: boolean) {
       enabled = next;
       if (!next) {

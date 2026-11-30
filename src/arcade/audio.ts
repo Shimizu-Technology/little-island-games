@@ -58,15 +58,21 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
   const reduced = useReducedMotion();
   useEffect(() => {
-    const sources: Record<string, AudioSource> = { ...tones };
+    const sources: Record<string, AudioSource> = {};
+    // Shared teaching/star-reveal callers use shell-0..4; only Shell Song uses shell-5.
+    for (const [key, source] of Object.entries(tones)) {
+      if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
+    }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
-    comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
+    if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
+      comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
+    }
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
-      const fast = key.startsWith('combo-') || key.startsWith('shell-') || key === 'flight-flap' || key === 'flight-fruit'
-        || key === 'crab-hop' || key.startsWith('lagoon-') || key === 'rail-step';
+      const fast = game === 'shell-song' && key.startsWith('shell-')
+        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : 1);
     }
     effects.current = bank;
