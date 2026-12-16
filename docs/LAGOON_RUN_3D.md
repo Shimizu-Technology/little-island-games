@@ -1,0 +1,53 @@
+# Lagoon Run 3D
+
+16 December 2026. Leon on the arcade: the games "are not bad, but they're not the real thing." He asked to start with Lagoon Run and iterate until it plays like the best-known three-lane endless runners.
+
+Lagoon Run stays our own game: its own name, Kai the Islander, a Guam beach world, island trams, bamboo hurdles, palm-frond awnings, gold scallop shells, our own levels and the app's own sound effects. The genre benchmark is used only for measured feel: camera, speed, timing and pacing. No characters, vehicles, art, levels or audio from any other game.
+
+## Why a rebuild, not another pass
+
+The 2D and 2.5D versions (Builds 14 and 15) modelled a 2.2-unit corridor with one hazard row at a time. A player never saw a long track ahead, long vehicles to run along, or a real speed ramp. Re-skinning that model can't produce the genre's feel, so the run is now a real 3D world.
+
+## Architecture
+
+- `src/arcade/games/lagoon-run/track/`: the engine. Pure TypeScript in metres.
+  - `tuning.ts` holds every feel constant.
+  - `course.ts` holds authored sections. Each one is mirrored at random and tagged with a difficulty tier.
+  - `engine.ts` runs fixed 1/120 s substeps, with:
+    - lanes, jump, roll and slam; roofs and ramps;
+    - moving trams anchored to the moment Kai enters their section;
+    - side bump (bounce back, wobble; a second bump inside 3.5 s costs a heart) versus frontal crash (heart, blink-through recovery);
+    - Shell Magnet, Kite Glide, Spring Sandals and Turtle Shield;
+    - trail markers every 50 m, learning arches, results and stars.
+- `src/arcade/games/lagoon-run/three/`: the renderer, three.js on `expo-gl`.
+  - One curved-world material bends the course away with distance.
+  - Props are merged, vertex-coloured low-poly geometry, one draw call each.
+  - Kai is a jointed rig (hips, knees, shoulders, elbows), posed every frame from engine state.
+  - Scenery is hashed per 7 m slot, so it streams without popping.
+  - The engine, input and drawing share one JS frame loop, so a swipe affects the next drawn frame.
+- `Board3D.tsx` mounts it.
+  - Swipes fire as soon as the finger passes 18 px, not on release.
+  - Web gets arrow and WASD keys.
+  - VoiceOver gets adjustable actions.
+  - The HUD is slim: shells, markers, hearts and power timers.
+
+## Contracts kept
+
+The level ids, worlds, Helper, hearts and the three-star rules are unchanged. The learning world still slows down for numbers, a wrong lane just brings the question round again, and nothing in it costs hearts. W1-1 still teaches jump, roll and lane changes before a heart can be lost. Results go through the same `onResult`.
+
+The level goals now use the 3D shell density: no hits plus 6 shells per trail marker.
+
+## Fairness proof
+
+`tests/lagoon-track-engine.test.ts` drives a look-ahead planning bot through:
+- every authored section, both mirrors, at the slowest level where its tier can appear and at the fastest course;
+- full courses;
+- the first 1.5 km of endless play.
+
+A section that can trap a careful player fails the suite. Three such traps were found and fixed while authoring.
+
+## Open
+
+- Tune camera and timing against the measured reference (`little-island-games-artifacts/v4/run-real-feel/reference/REFERENCE.md`).
+- Native frame rate on iPhone 15 and iPad, then Leon's device verdict.
+- Retire the 2D Skia renderer and its tests once the 3D run is accepted.
