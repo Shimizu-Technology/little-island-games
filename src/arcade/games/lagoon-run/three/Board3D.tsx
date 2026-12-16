@@ -11,7 +11,7 @@ import type { ArcadeTone } from '../../../audio';
 import type { ArcadeResult } from '../../../types';
 import { equation, type ScrollLevel } from '../../scrolling/content';
 import { createRun, isLearning, runFrame, runResult, runTransition, type RunInput, type RunState } from '../track/engine';
-import { MARKER_METRES } from '../track/tuning';
+import { MARKER_METRES, POWER_SECONDS } from '../track/tuning';
 import { GLStage } from './GLStage';
 import { Shell } from '../World';
 import { LagoonWorld } from './LagoonWorld';
@@ -132,20 +132,24 @@ export function Board3D(props: Board3DProps) {
       </View>
       {!learn && level !== 'endless' ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.metres % (hud.target * MARKER_METRES + 1)) / (hud.target * MARKER_METRES) * 100)}%` }]}/></View> : null}
       {learn && hud.fact ? <View style={styles.fact}><Text testID="math-fact" maxFontSizeMultiplier={1.4} style={styles.factText}>{hud.fact}</Text></View> : null}
-      <View style={styles.powers}>
-        {hud.magnet > 0 ? <PowerChip label="Shell Magnet" seconds={hud.magnet} color="#E8553F"/> : null}
-        {hud.kite > 0 ? <PowerChip label="Kite Glide" seconds={hud.kite} color="#2FA8A0"/> : null}
-        {hud.sandals > 0 ? <PowerChip label="Spring Sandals" seconds={hud.sandals} color="#E5A31F"/> : null}
-        {hud.shield ? <PowerChip label="Turtle Shield" color="#3BA676"/> : null}
-      </View>
+    </View>
+    <View pointerEvents="none" style={[styles.powers, { bottom: (level === 'endless' ? 64 : 18) + (inset?.bottom ?? 0) }]} testID="run-powers">
+      {hud.magnet > 0 ? <PowerBar label="Shell Magnet" left={hud.magnet} total={POWER_SECONDS.magnet}/> : null}
+      {hud.kite > 0 ? <PowerBar label="Kite Glide" left={hud.kite} total={POWER_SECONDS.kite}/> : null}
+      {hud.sandals > 0 ? <PowerBar label="Spring Sandals" left={hud.sandals} total={POWER_SECONDS.sandals}/> : null}
+      {hud.shield ? <PowerBar label="Turtle Shield"/> : null}
     </View>
     {level === 'endless' && !result ? <View style={[styles.finish, { bottom: 14 + (inset?.bottom ?? 0) }]}><Button compact quiet onPress={() => send({ type: 'finish' })}>Finish free run</Button></View> : null}
   </View>;
 }
 
-function PowerChip({ label, seconds, color }: { label: string; seconds?: number; color: string }) {
-  return <View style={[styles.chip, { backgroundColor: color }]} accessibilityLabel={seconds ? `${label}, ${seconds} seconds` : label}>
-    <Text maxFontSizeMultiplier={1.2} style={styles.chipText}>{label}{seconds ? ` · ${seconds}` : ''}</Text>
+/** A 10-segment bar that drains as the power runs out, green to red. The shield has no clock. */
+function PowerBar({ label, left, total }: { label: string; left?: number; total?: number }) {
+  const lit = left && total ? Math.ceil(left / total * 10) : 10;
+  const color = lit > 5 ? '#4CC46A' : lit > 2 ? '#F2B441' : '#E8553F';
+  return <View style={styles.power} accessibilityLabel={left ? `${label}, ${left} seconds left` : label}>
+    <Text maxFontSizeMultiplier={1.2} style={styles.powerText}>{label}</Text>
+    <View style={styles.segments}>{Array.from({ length: 10 }, (_, i) => <View key={i} style={[styles.segment, { backgroundColor: i < lit ? color : 'rgba(255,255,255,.25)' }]}/>)}</View>
   </View>;
 }
 
@@ -161,8 +165,10 @@ const styles = StyleSheet.create({
   barFill: { height: 6, backgroundColor: '#FFD15C' },
   fact: { alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 16, backgroundColor: '#192B49' },
   factText: { color: '#FFF4D3', fontSize: 30, fontWeight: '900' },
-  powers: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  chipText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  powers: { position: 'absolute', alignSelf: 'center', gap: 6, alignItems: 'center' },
+  power: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: 'rgba(20,39,62,.62)', alignItems: 'center', gap: 3 },
+  powerText: { color: '#FFF8E8', fontSize: 12, fontWeight: '800' },
+  segments: { flexDirection: 'row', gap: 2 },
+  segment: { width: 13, height: 7, borderRadius: 2 },
   finish: { position: 'absolute', alignSelf: 'center' },
 });

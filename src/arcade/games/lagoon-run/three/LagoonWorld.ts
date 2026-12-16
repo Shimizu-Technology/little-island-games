@@ -7,7 +7,7 @@ import { CAR_LENGTH, LANE_WIDTH, MARKER_METRES, ROLL_SECONDS, laneX } from '../t
 import { obstacleAt, isLearning, type RunState } from '../track/engine';
 import type { Obstacle } from '../track/course';
 import { buildKai, poseKai, type KaiRig } from './kai';
-import { arch, bar, hurdle, number, pickup, ramp, shell, stack, trolley } from './props';
+import { arch, bar, crabBody, crabClaw, crabLeg, hurdle, number, pickup, ramp, shell, stack, trolley } from './props';
 import { backdrop, ground, markerPost, railbed, sideProp, sky, SIDE_KINDS, SLEEPER, type SceneLook } from './scenery';
 import { bend, glow, lit } from './paint';
 
@@ -47,6 +47,10 @@ export class LagoonWorld {
   private cam = { x: 0, vx: 0, rise: 0, vr: 0, shake: 0 };
   private rollStart = -1;
   private look: SceneLook;
+  private crab = new Group();
+  private crabLegs: Group[] = [];
+  private crabClaws: Group[] = [];
+  private crabZ = 14;
 
   constructor(world: WorldId, outfit: OutfitId) {
     this.look = sceneLook(world);
@@ -70,6 +74,20 @@ export class LagoonWorld {
     this.props.add(this.shells);
     this.kai = buildKai(outfit);
     scene.add(this.kai.root);
+    // The chasing coconut crab, facing Kai's back.
+    this.crab.add(new Mesh(crabBody(), lit));
+    const leg = crabLeg(), claw = crabClaw();
+    for (let i = 0; i < 6; i++) {
+      const g = new Group(), side = i < 3 ? -1 : 1;
+      g.position.set(side * .95, .95, -.3 + (i % 3) * .45); g.rotation.z = side * 1.1; g.add(new Mesh(leg, lit));
+      this.crab.add(g); this.crabLegs.push(g);
+    }
+    for (const side of [-1, 1]) {
+      const g = new Group(); g.position.set(side * .75, 1.2, -.85); g.rotation.set(-1.2, 0, side * .5); g.add(new Mesh(claw, lit));
+      this.crab.add(g); this.crabClaws.push(g);
+    }
+    this.crab.scale.setScalar(.5);
+    scene.add(this.crab);
   }
 
   private pool(key: string, make: () => BufferGeometry): Pool {
@@ -114,6 +132,14 @@ export class LagoonWorld {
       heightAboveSupport: s.y - s.support,
     });
     this.kai.root.position.set(s.x, s.y, 0);
+    // The crab closes in at the start of a run and after a side bump, then drops back out of view.
+    const chasing = s.status === 'playing' && !isLearning(s) && (s.time < 3.3 || s.wobble > 0);
+    this.crabZ += ((chasing ? 2.3 : 16) - this.crabZ) * Math.min(1, dt * (chasing ? 6 : 1.5));
+    this.crab.visible = this.crabZ < 15;
+    this.crab.position.set(s.x * .9, s.support * .9, this.crabZ);
+    const scuttle = this.phase * 1.4;
+    this.crabLegs.forEach((g, i) => { g.rotation.x = Math.sin(scuttle + i * 1.7) * .45; });
+    this.crabClaws.forEach((g, i) => { g.rotation.x = -1.2 + Math.sin(scuttle * .5 + i * Math.PI) * .35; });
 
     // Camera: translates (never yaws) toward 73% of Kai's lane offset on a critically damped
     // spring, so Kai visibly overshoots then the view settles. It rises onto roofs and kites,
@@ -128,7 +154,9 @@ export class LagoonWorld {
     const cam = this.camera;
     cam.fov = aspect >= .9 ? CAMERA.landscapeVfov : CAMERA.vfov;
     cam.aspect = aspect;
-    cam.position.set(c.x + shake, CAMERA.height + c.rise, CAMERA.behind);
+    // A frontal crash pushes the camera in briefly toward Kai.
+    const push = reduced ? 0 : Math.sin(Math.min(1, s.crash / .55) * Math.PI) * 1.6;
+    cam.position.set(c.x + shake, CAMERA.height + c.rise - push * .45, CAMERA.behind - push);
     cam.rotation.set(-CAMERA.pitch * Math.PI / 180, 0, 0);
     cam.updateProjectionMatrix();
     this.far.position.x = c.x;
