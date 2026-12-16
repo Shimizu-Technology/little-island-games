@@ -58,7 +58,7 @@ function hairParts(c: RunnerStyle): BufferGeometry[] {
   const h = c.hair, cap = (scale: [number, number, number] = [1.02, .9, 1.02], y = .2) => ball(.205, [0, y, .02], h, 14, scale);
   switch (c.hairStyle) {
     case 'buzz-cut': return [ball(.203, [0, .19, .01], h, 14, [1, .84, 1])];
-    case 'mohawk-fade': return [ball(.203, [0, .19, .01], h, 14, [1, .84, 1]), box(.08, .14, .42, [0, .36, .03], h)];
+    case 'mohawk-fade': return [ball(.203, [0, .19, .01], h, 14, [1, .84, 1]), box(.06, .09, .36, [0, .35, .02], h)];
     case 'short-spiky': return [cap(), ...[-.12, 0, .12].flatMap(x => [cone(.06, .16, [x, .38, .02], h, 5, [-.3, 0, -x * 2]), cone(.055, .14, [x * .8, .31, .16], h, 5, [.9, 0, -x * 2])])];
     case 'curls': return [cap([1.06, .95, 1.06]), ...[[-.15, .3, .1], [0, .36, .1], [.15, .3, .1], [-.18, .14, .1], [0, .2, .19], [.18, .14, .1], [-.09, .06, .17], [.09, .06, .17]].map(p => ball(.085, p as [number, number, number], h, 8))];
     case 'afro-puffs': return [cap(), ball(.13, [-.18, .36, .03], h, 10), ball(.13, [.18, .36, .03], h, 10)];
@@ -75,11 +75,11 @@ function hairParts(c: RunnerStyle): BufferGeometry[] {
 
 function hatParts(c: RunnerStyle): BufferGeometry[] {
   switch (c.hat) {
-    case 'sunhat': return [cyl(.31, .31, .03, [0, .27, 0], c.trim, 16), cyl(.16, .18, .13, [0, .34, 0], c.shirt, 12)];
-    case 'woven-sunhat': return [cyl(.32, .32, .03, [0, .27, 0], '#D9B16E', 16), cyl(.16, .18, .13, [0, .34, 0], '#C99B57', 12), cyl(.182, .182, .03, [0, .3, 0], c.shirt, 12)];
+    case 'sunhat': return [cyl(.31, .31, .03, [0, .31, 0], c.trim, 16), cyl(.16, .19, .13, [0, .38, 0], c.shirt, 12)];
+    case 'woven-sunhat': return [cyl(.32, .32, .03, [0, .31, 0], '#D9B16E', 16), cyl(.16, .19, .13, [0, .38, 0], '#C99B57', 12), cyl(.19, .19, .03, [0, .34, 0], c.shirt, 12)];
     case 'cap': case 'captain-cap': {
       const crown = c.hat === 'captain-cap' ? '#31466B' : c.shirt;
-      return [ball(.215, [0, .24, .01], crown, 14, [1, .62, 1]), box(.2, .025, .14, [0, .22, -.24], c.hat === 'captain-cap' ? '#1F2B40' : c.trim), cyl(.216, .216, .03, [0, .22, .01], c.trim, 14)];
+      return [ball(.232, [0, .23, .02], crown, 14, [1, .7, 1]), box(.2, .025, .14, [0, .23, -.25], c.hat === 'captain-cap' ? '#1F2B40' : c.trim), cyl(.233, .233, .03, [0, .23, .02], c.trim, 14)];
     }
     case 'bookworm-beanie': return [ball(.22, [0, .25, .01], c.shirt, 14, [1, .75, 1]), cyl(.222, .222, .06, [0, .2, .01], c.trim, 14), ball(.06, [0, .42, .01], c.trim, 8)];
     case 'flower-crown': return [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i / 8 * Math.PI * 2; return ball(.045, [Math.sin(a) * .19, .3, Math.cos(a) * .19], i % 2 ? '#F49AB5' : '#FFD45E', 6); });
