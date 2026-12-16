@@ -1,9 +1,7 @@
-import { Group, Mesh, type BufferGeometry } from 'three';
+import { CircleGeometry, Group, Mesh, type BufferGeometry } from 'three';
 import type { OutfitId } from '../../../progress';
 import { resolveRunnerOutfit } from '../skiaTrackDraw';
-import { ball, box, capsule, cone, cyl, lit, merge, paint } from './paint';
-import { CircleGeometry } from 'three';
-import { shadowMat } from './paint';
+import { ball, box, capsule, cone, cyl, lit, merge, paint, shadowMat } from './paint';
 
 /**
  * Kai, the Islander, as a jointed low-poly rig seen from behind. Every limb hangs from a real

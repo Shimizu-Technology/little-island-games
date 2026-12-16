@@ -1,5 +1,7 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import { View, type ViewStyle } from 'react-native';
+
+const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { WebGLRenderer } from 'three';
 
@@ -11,8 +13,7 @@ export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, d
  */
 export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active: boolean; testID?: string }) {
   const frame = useRef(onFrame), live = useRef(active);
-  frame.current = onFrame;
-  live.current = active;
+  useLayoutEffect(() => { frame.current = onFrame; live.current = active; }, [onFrame, active]);
   const stop = useRef<() => void>(() => {});
   useEffect(() => () => stop.current(), []);
   const create = (gl: ExpoWebGLRenderingContext) => {
@@ -34,7 +35,7 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
     raf = requestAnimationFrame(tick);
     stop.current = () => { running = false; cancelAnimationFrame(raf); renderer.dispose(); };
   };
-  return <View style={StyleSheet.absoluteFill} pointerEvents="none" testID={testID}>
-    <GLView style={StyleSheet.absoluteFill} onContextCreate={create} msaaSamples={4}/>
+  return <View style={FILL} pointerEvents="none" testID={testID}>
+    <GLView style={FILL} onContextCreate={create} msaaSamples={4}/>
   </View>;
 }

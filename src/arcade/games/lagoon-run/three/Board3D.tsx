@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
@@ -39,54 +39,77 @@ const CUE_SOUND: Partial<Record<RunState['cue'], string>> = {
   shell: 'lagoon-shell', power: 'lagoon-power', stumble: 'lagoon-snap', crash: 'lagoon-thump', shield: 'lagoon-splash', edge: 'run-edge', answer: 'clear', try: 'shell-0',
 };
 
+/**
+ * Owns one run outside React: engine state, queued input, sound cues and HUD publishing. The frame
+ * loop and input handlers call its methods; React only renders what it publishes.
+ */
+class RunController {
+  state: RunState;
+  private inputs: RunInput[] = [];
+  private lastHud: Hud;
+  private streak = { count: 0, at: 0 };
+  active = false; helper = false;
+  onTone: ArcadeTone = () => {};
+  onHud: (hud: Hud) => void = () => {};
+  onEnd: (result: ArcadeResult) => void = () => {};
+  constructor(level: ScrollLevel | 'endless', seed: number, helper: boolean) {
+    this.state = createRun(level, seed, helper);
+    this.lastHud = hudOf(this.state);
+  }
+  configure(o: { active: boolean; helper: boolean; onTone: ArcadeTone; onHud: (hud: Hud) => void; onEnd: (result: ArcadeResult) => void }) {
+    this.active = o.active; this.helper = o.helper; this.onTone = o.onTone; this.onHud = o.onHud; this.onEnd = o.onEnd;
+  }
+  send(input: RunInput) { if (this.active) this.inputs.push(input); }
+  step(dt: number) {
+    let s = this.state;
+    if (dt <= 0 || s.status !== 'playing') return;
+    const queued = this.inputs; this.inputs = [];
+    if (s.helper !== this.helper) s = runTransition(s, { type: 'helper', value: this.helper });
+    const before = s;
+    s = runFrame(s, queued, dt);
+    this.state = s;
+    if (s.event !== before.event) this.cue(s);
+    const next = hudOf(s);
+    if (!sameHud(next, this.lastHud)) { this.lastHud = next; this.onHud(next); }
+    const end = runResult(s);
+    if (end) this.onEnd(end);
+  }
+  private cue(s: RunState) {
+    const key = CUE_SOUND[s.cue], tone = this.onTone;
+    if (!key) return;
+    if (s.cue === 'shell' && tone.play) {
+      // Shell pickups climb in pitch through a quick streak.
+      const st = this.streak; st.count = s.time - st.at < .5 ? st.count + 1 : 0; st.at = s.time;
+      tone.play(key, { combo: Math.min(7, st.count) });
+    } else tone(key, s.cue === 'crash' || s.cue === 'jump' || s.cue === 'power' || s.cue === 'stumble');
+  }
+}
+
 export function Board3D(props: Board3DProps) {
   const { level, seed, helper, active, outfit, onTone, onResult } = props;
   const reduced = useReducedMotion();
   const world = useMemo(() => new LagoonWorld(level === 'endless' ? 'w3' : level.world, outfit), [level, outfit]);
   useEffect(() => () => world.dispose(), [world]);
-  const state = useRef<RunState>(createRun(level, seed, helper));
-  const inputs = useRef<RunInput[]>([]);
-  const live = useRef({ active, helper, onTone });
-  live.current = { active, helper, onTone };
-  const [hud, setHud] = useState(() => hudOf(state.current));
+  const [run] = useState(() => new RunController(level, seed, helper));
+  const [hud, setHud] = useState(() => hudOf(run.state));
   const [result, setResult] = useState<ArcadeResult | null>(null);
-  const lastHud = useRef(hud), streak = useRef({ count: 0, at: 0 });
   // A short ready beat so the first frame is drawn before time runs.
   const [ready, setReady] = useState(false);
   useEffect(() => { const t = setTimeout(() => setReady(true), 250); return () => clearTimeout(t); }, []);
   const running = active && ready && !result;
-
-  const send = useCallback((input: RunInput) => { if (live.current.active) inputs.current.push(input); }, []);
-
+  useLayoutEffect(() => { run.configure({ active, helper, onTone, onHud: setHud, onEnd: setResult }); }, [run, active, helper, onTone]);
+  const send = useCallback((input: RunInput) => run.send(input), [run]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
-    let s = state.current;
-    if (dt > 0 && s.status === 'playing') {
-      const queued = inputs.current; inputs.current = [];
-      if (s.helper !== live.current.helper) s = runTransition(s, { type: 'helper', value: live.current.helper });
-      const before = s;
-      s = runFrame(s, queued, dt);
-      state.current = s;
-      if (s.event !== before.event) {
-        const key = CUE_SOUND[s.cue], tone = live.current.onTone;
-        if (key && s.cue === 'shell' && tone.play) {
-          const st = streak.current; st.count = s.time - st.at < .5 ? st.count + 1 : 0; st.at = s.time;
-          tone.play(key, { combo: Math.min(7, st.count) });
-        } else if (key) tone(key, s.cue === 'crash' || s.cue === 'jump' || s.cue === 'power' || s.cue === 'stumble');
-      }
-      const next = hudOf(s);
-      if (!sameHud(next, lastHud.current)) { lastHud.current = next; setHud(next); }
-      const end = runResult(s);
-      if (end) setResult(end);
-    }
-    world.update(state.current, dt, w / h, reduced);
+    run.step(dt);
+    world.update(run.state, dt, w / h, reduced);
     world.render(renderer);
-  }, [world, reduced]);
+  }, [run, world, reduced]);
 
   useEffect(() => {
     if (!result || !active) return;
-    const t = setTimeout(() => onResult(result, state.current.helped), result.outcome === 'stopped' ? 0 : result.outcome === 'cleared' ? 500 : 900);
+    const t = setTimeout(() => onResult(result, run.state.helped), result.outcome === 'stopped' ? 0 : result.outcome === 'cleared' ? 500 : 900);
     return () => clearTimeout(t);
-  }, [result, active, onResult]);
+  }, [result, active, onResult, run]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !running) return;
@@ -96,21 +119,7 @@ export function Board3D(props: Board3DProps) {
     return () => window.removeEventListener('keydown', handler);
   }, [running, send]);
 
-  // Swipes fire as soon as the finger has moved far enough, not on release: same-frame response.
-  const swipe = useMemo(() => {
-    let ox = 0, oy = 0, fired = false;
-    return Gesture.Pan().runOnJS(true).minDistance(0).maxPointers(1)
-      .onBegin(() => { ox = 0; oy = 0; fired = false; })
-      .onUpdate(e => {
-        const dx = e.translationX - ox, dy = e.translationY - oy, ax = Math.abs(dx), ay = Math.abs(dy);
-        if (Math.max(ax, ay) < 18) return;
-        if (fired && Math.max(ax, ay) < 36) return;
-        const type: RunInput['type'] = ax > ay ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'jump' : 'duck';
-        send({ type } as RunInput);
-        ox = e.translationX; oy = e.translationY; fired = true;
-      })
-      .enabled(running);
-  }, [running, send]);
+  const swipe = useMemo(() => runSwipe(send).enabled(running), [running, send]);
 
   const learn = level !== 'endless' && level.world === 'learn';
   const top = (props.overlayTop ?? 0) + 6, inset = props.overlayInsets;
@@ -144,6 +153,21 @@ export function Board3D(props: Board3DProps) {
 }
 
 /** A 10-segment bar that drains as the power runs out, green to red. The shield has no clock. */
+/** Swipes fire as soon as the finger has moved far enough, not on release: same-frame response. */
+function runSwipe(send: (input: RunInput) => void) {
+  const o = { x: 0, y: 0, fired: false };
+  return Gesture.Pan().runOnJS(true).minDistance(0).maxPointers(1)
+    .onBegin(() => { o.x = 0; o.y = 0; o.fired = false; })
+    .onUpdate(e => {
+      const dx = e.translationX - o.x, dy = e.translationY - o.y, ax = Math.abs(dx), ay = Math.abs(dy);
+      if (Math.max(ax, ay) < 18) return;
+      if (o.fired && Math.max(ax, ay) < 36) return;
+      const type: RunInput['type'] = ax > ay ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'jump' : 'duck';
+      send({ type } as RunInput);
+      o.x = e.translationX; o.y = e.translationY; o.fired = true;
+    });
+}
+
 function PowerBar({ label, left, total }: { label: string; left?: number; total?: number }) {
   const lit = left && total ? Math.ceil(left / total * 10) : 10;
   const color = lit > 5 ? '#4CC46A' : lit > 2 ? '#F2B441' : '#E8553F';
@@ -153,7 +177,7 @@ function PowerBar({ label, left, total }: { label: string; left?: number; total?
   </View>;
 }
 
-const styles = StyleSheet.create({
+const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
   hud: { position: 'absolute', gap: 6 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
@@ -171,4 +195,4 @@ const styles = StyleSheet.create({
   segments: { flexDirection: 'row', gap: 2 },
   segment: { width: 13, height: 7, borderRadius: 2 },
   finish: { position: 'absolute', alignSelf: 'center' },
-});
+};

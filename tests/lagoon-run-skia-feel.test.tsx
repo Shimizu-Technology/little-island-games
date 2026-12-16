@@ -175,7 +175,8 @@ vi.mock('../src/gamekit/GameCanvas', () => ({
   },
 }));
 
-const { RunBoard } = await import('../src/arcade/games/scrolling/Board');
+// The 2D Skia board stays under test until the 3D run (docs/LAGOON_RUN_3D.md) is accepted and it retires.
+const { LegacyRunBoard: RunBoard } = await import('../src/arcade/games/scrolling/Board');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let tree: ReactTestRenderer | undefined;

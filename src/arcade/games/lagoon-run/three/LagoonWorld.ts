@@ -1,5 +1,4 @@
-import type { Material } from 'three';
-import { AmbientLight, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Scene, Quaternion, Vector3, Euler, type BufferGeometry, type WebGLRenderer } from 'three';
+import { AmbientLight, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Scene, Quaternion, Vector3, Euler, type BufferGeometry, type Material, type WebGLRenderer } from 'three';
 import type { OutfitId } from '../../../progress';
 import type { WorldId } from '../../../types';
 import { lagoonLook } from '../look';

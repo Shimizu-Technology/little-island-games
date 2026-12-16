@@ -172,6 +172,9 @@ let learnedRunMoves = 0;
 function rememberRunMoves(moves: number) { learnedRunMoves |= moves; }
 export function RunBoard(props: BoardProps) {
   return <Board3D level={props.level} seed={props.seed} active={props.active} helper={props.helper} outfit={props.outfit} onResult={props.onResult} onTone={props.onTone} atmosphere={props.atmosphere} overlayTop={props.overlayTop} overlayInsets={props.overlayInsets}/>;
+}
+/** The 2D Skia runner, kept for its dev measurement replays until the 3D run is accepted. */
+export function LegacyRunBoard(props: BoardProps) {
   const params = useLocalSearchParams<{replay?:string;witness?:string;quietHud?:string;level?:string}>(), replay = props.debug && params.replay === "1" && lagoonMeasurement(Constants.expoConfig,props.debug);
   const witness=replay && /^\d+$/.test(params.witness??'')?Math.min(10000,Number(params.witness)):0;
     // Look witnesses may replay another authored level (dev measurement build only); meter receipts use W1-8.
