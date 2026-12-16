@@ -1,4 +1,4 @@
-import { BAR_BOTTOM, BAR_TOP, BLOCK_TOP, CAR_LENGTH, HURDLE_TOP, RAMP_LENGTH, SHELL_SPACING, TROLLEY_TOP } from './tuning';
+import { BAR_BOTTOM, BAR_TOP, BLOCK_TOP, CAR_LENGTH, HURDLE_TOP, JUMP_APEX, JUMP_METRES, RAMP_LENGTH, SHELL_SPACING, TROLLEY_TOP } from './tuning';
 
 /**
  * Hurdle: bamboo fence, jump it. Bar: palm-frond awning, roll under it. Stack: crate stack,
@@ -94,8 +94,8 @@ export function buildSection(templateIndex: number, mirror: boolean, start: numb
         shells.push({ id: next(), lane: lane(it.lane), at: at + into, y, sky: false });
       }
     } else if (it.k === 'arc') {
-      // Shells trace the jump arc centred over the hurdle.
-      for (let i = -2; i <= 2; i++) shells.push({ id: next(), lane: lane(it.lane), at: at + i * 1.9, y: .5 + HURDLE_TOP * (1 - (i / 2.6) ** 2) + .35, sky: false });
+      // Shells trace Kai's jump arc centred over the hurdle (the jump covers a fixed distance).
+      for (let i = -2; i <= 2; i++) shells.push({ id: next(), lane: lane(it.lane), at: at + i * JUMP_METRES / 4.4, y: .7 + JUMP_APEX * (1 - (i / 2.2) ** 2), sky: false });
     } else pickups.push({ id: next(), lane: lane(it.lane), at, power: POWERS[powerPick % POWERS.length] });
   }
   return { id, template: tpl.id, start, length: tpl.length, obstacles, shells, pickups };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRun, placeSection, runFrame, runResult, runSpeed, runTransition, supportAt, type RunInput, type RunState } from '../src/arcade/games/lagoon-run/track/engine';
 import { TEMPLATES, buildSection } from '../src/arcade/games/lagoon-run/track/course';
-import { JUMP_APEX, JUMP_SECONDS, LANE_SECONDS, TROLLEY_TOP, laneX } from '../src/arcade/games/lagoon-run/track/tuning';
+import { JUMP_APEX, JUMP_METRES, LANE_SECONDS, TROLLEY_TOP, jumpSeconds, laneX } from '../src/arcade/games/lagoon-run/track/tuning';
 import { runLevel, runLevels } from '../src/arcade/games/scrolling/content';
 
 const DT = 1 / 60;
@@ -55,12 +55,15 @@ function botRun(s: RunState, seconds: number) {
 }
 
 describe('Lagoon Run track engine', () => {
-  it('jumps with the tuned airtime and apex', () => {
+  it('jumps a fixed distance: airtime shrinks as speed rises, apex stays', () => {
     let s = runTransition(createRun('endless', 9), { type: 'jump' });
+    const start = s.distance, expected = jumpSeconds(runSpeed(s));
     let apex = 0, t = 0;
     while (!s.grounded || t === 0) { s = runFrame(s, [], 1 / 240); t += 1 / 240; apex = Math.max(apex, s.y); if (t > 2) break; }
-    expect(t).toBeCloseTo(JUMP_SECONDS, 1);
+    expect(t).toBeCloseTo(expected, 1);
     expect(apex).toBeCloseTo(JUMP_APEX, 1);
+    expect(s.distance - start).toBeCloseTo(Math.min(JUMP_METRES, runSpeed(s) * .8), 0);
+    expect(jumpSeconds(29)).toBeCloseTo(.47, 2);
   });
   it('changes lanes inside the tuned lane time', () => {
     let s = runTransition(createRun('endless', 9), { type: 'right' });

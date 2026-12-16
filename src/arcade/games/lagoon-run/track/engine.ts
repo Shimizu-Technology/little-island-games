@@ -3,9 +3,9 @@ import { configureLives, createLives, hitLives, stepLives, validLives, type Live
 import { canonicalLevel, finite, mathGate, record, runLevels, uint, type MathGate, type ScrollLevel } from '../../scrolling/content';
 import { buildSection, eligibleTemplates, obstacleSpan, skySection, templateIndex, walkable, type Obstacle, type PowerKind, type Section } from './course';
 import {
-  COYOTE_SECONDS, CRASH_SECONDS, ENDLESS_MAX, ENDLESS_RAMP_METRES, ENDLESS_START, GRAVITY, HELPER_SPEED, INPUT_BUFFER, JUMP_VELOCITY, KEEP_BEHIND, KITE_HEIGHT,
+  COYOTE_SECONDS, CRASH_SECONDS, ENDLESS_MAX, ENDLESS_RAMP_METRES, ENDLESS_START, HELPER_SPEED, INPUT_BUFFER, JUMP_APEX, KEEP_BEHIND, KITE_HEIGHT, LANE_SECONDS_FAST, SUPER_APEX, jumpGravity, jumpSeconds,
   LANE_SECONDS, LANE_WIDTH, LEARN_SPEED, LEVEL_RAMP, MAGNET_REACH, MARKER_METRES, POWER_SECONDS, RECOVER_SECONDS, ROLL_HEIGHT, ROLL_SECONDS, RUNNER_HALF_DEPTH,
-  RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SLAM_VELOCITY, STEP_UP, SUPER_GRAVITY, SUPER_VELOCITY, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
+  RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SLAM_VELOCITY, STEP_UP, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
 } from './tuning';
 
 export type RunInput = { type: 'left' | 'right' | 'jump' | 'duck' | 'idle' | 'finish' } | { type: 'lane'; lane: number } | { type: 'helper'; value: boolean };
@@ -20,7 +20,7 @@ export type RunState = {
   status: 'playing' | 'cleared' | 'stumbled' | 'rest';
   time: number; distance: number; speed: number;
   lane: number; laneFrom: number; laneTime: number; x: number;
-  y: number; vy: number; grounded: boolean; support: number; superJump: boolean;
+  y: number; vy: number; gravity: number; grounded: boolean; support: number; superJump: boolean; laneSeconds: number;
   roll: number; rollQueued: boolean; slam: boolean;
   buffer: 'none' | 'jump' | 'duck'; bufferTime: number; coyote: number;
   crash: number; recover: number; wobble: number; bounce: number;
@@ -42,12 +42,12 @@ export const courseMetres = (s: Pick<RunState, 'level'>) => runTarget(s) * MARKE
 export function baseSpeed(level: ScrollLevel | 'endless') {
   if (level === 'endless') return ENDLESS_START;
   if (level.world === 'learn') return LEARN_SPEED;
-  return 11.5 + level.rank * 1.55 + (level.index - 1) * .16;
+  return 13 + level.rank * 2 + (level.index - 1) * .2;
 }
 export function runSpeed(s: Pick<RunState, 'level' | 'distance' | 'helper' | 'crash'>) {
   const base = baseSpeed(s.level);
   let v = s.level === 'endless'
-    ? base + (ENDLESS_MAX - base) * Math.min(1, s.distance / ENDLESS_RAMP_METRES) ** .8
+    ? base + (ENDLESS_MAX - base) * Math.min(1, s.distance / ENDLESS_RAMP_METRES)
     : s.level.world === 'learn' ? base : base * (1 + (LEVEL_RAMP - 1) * Math.min(1, s.distance / courseMetres(s)));
   if (s.helper) v *= HELPER_SPEED;
   if (s.crash > 0) v *= .25;
@@ -83,8 +83,8 @@ function addSection(s: RunState) {
   const section = placeSection(s, buildSection(pick, mirror, s.sectionStart, s.nextSection, Math.floor(n * 4)));
   s.seed = seed;
   s.sections = [...s.sections, section];
-  // Breathing room between sections grows with speed so reaction time stays fair.
-  s.sectionStart += section.length + 6 + runSpeed(s) * .35;
+  // Open stretches between sections: about 1.5 s early in the game, tightening to 0.6 s at the top tier.
+  s.sectionStart += section.length + 6 + runSpeed(s) * (1.5 - rank * .18);
   s.nextSection++; s.lastTemplate = pick;
 }
 
@@ -115,7 +115,7 @@ export function createRun(level: RunState['level'], seed: number, helper = false
   const s: RunState = {
     version: 3, level, seed: seed >>> 0, helper, helped: helper, lives: createLives(helper), status: 'playing',
     time: 0, distance: 0, speed: 0, lane: 1, laneFrom: 1, laneTime: 0, x: 0,
-    y: 0, vy: 0, grounded: true, support: 0, superJump: false, roll: 0, rollQueued: false, slam: false,
+    y: 0, vy: 0, gravity: jumpGravity(jumpSeconds(ENDLESS_START), JUMP_APEX), grounded: true, support: 0, superJump: false, laneSeconds: LANE_SECONDS, roll: 0, rollQueued: false, slam: false,
     buffer: 'none', bufferTime: 0, coyote: 0, crash: 0, recover: 0, wobble: 0, bounce: 0,
     magnet: 0, kite: 0, sandals: 0, shield: false,
     sections: [], nextSection: 0, sectionStart: 24, lastTemplate: -1, collected: [], taken: [], gates: [],
@@ -162,7 +162,10 @@ function collides(s: RunState, o: Obstacle, x: number, distance: number, y: numb
 function cue(s: RunState, c: Cue) { s.cue = c; s.event++; }
 
 function startLane(s: RunState, lane: number) {
-  s.laneFrom = laneOfX(s.x); s.lane = lane; s.laneTime = LANE_SECONDS;
+  // 0.14 s at the start of a run, 0.12 s at top speed.
+  const fast = Math.max(0, Math.min(1, (s.speed - ENDLESS_START) / (ENDLESS_MAX - ENDLESS_START)));
+  s.laneSeconds = LANE_SECONDS + (LANE_SECONDS_FAST - LANE_SECONDS) * fast;
+  s.laneFrom = laneOfX(s.x); s.lane = lane; s.laneTime = s.laneSeconds;
 }
 
 export function runTransition(before: RunState, input: RunInput): RunState {
@@ -189,7 +192,8 @@ export function runTransition(before: RunState, input: RunInput): RunState {
     if (s.kite > 0) return before;
     if (s.grounded || s.coyote > 0) {
       s.superJump = s.sandals > 0;
-      s.vy = s.superJump ? SUPER_VELOCITY : JUMP_VELOCITY;
+      const seconds = jumpSeconds(runSpeed(s), s.superJump);
+      s.gravity = jumpGravity(seconds, s.superJump ? SUPER_APEX : JUMP_APEX); s.vy = s.gravity * seconds / 2;
       s.grounded = false; s.coyote = 0; s.roll = 0; s.rollQueued = false; s.slam = false; s.buffer = 'none';
       s.learned |= 1; cue(s, s.superJump ? 'super' : 'jump');
     } else { s.buffer = 'jump'; s.bufferTime = INPUT_BUFFER; }
@@ -233,7 +237,7 @@ function substep(s: RunState, dt: number) {
   s.magnet = Math.max(0, s.magnet - dt); s.sandals = Math.max(0, s.sandals - dt);
   const kiteEnding = s.kite > 0 && s.kite <= dt;
   s.kite = Math.max(0, s.kite - dt);
-  if (kiteEnding) { s.recover = Math.max(s.recover, 1.2); s.vy = 0; s.grounded = false; }
+  if (kiteEnding) { s.recover = Math.max(s.recover, 1.2); s.vy = 0; s.grounded = false; s.gravity = jumpGravity(jumpSeconds(s.speed), JUMP_APEX); }
   s.lives = stepLives(s.lives, dt);
   s.speed = runSpeed(s);
   const learn = isLearning(s);
@@ -242,7 +246,7 @@ function substep(s: RunState, dt: number) {
   const fromX = s.x;
   if (s.laneTime > 0) {
     s.laneTime = Math.max(0, s.laneTime - dt);
-    const t = 1 - s.laneTime / LANE_SECONDS, e = 1 - (1 - t) ** 3;
+    const t = 1 - s.laneTime / s.laneSeconds, e = 1 - (1 - t) ** 3;
     s.x = laneX(s.laneFrom) + (laneX(s.lane) - laneX(s.laneFrom)) * e;
   } else s.x = laneX(s.lane);
 
@@ -259,10 +263,10 @@ function substep(s: RunState, dt: number) {
     const support = supportAt(s, s.x, s.distance, s.y);
     if (s.grounded) {
       if (support >= s.y - .05) { s.y = support; s.coyote = COYOTE_SECONDS; }
-      else { s.grounded = false; s.vy = 0; }
+      else { s.grounded = false; s.vy = 0; s.gravity = jumpGravity(jumpSeconds(s.speed), JUMP_APEX); }
     }
     if (!s.grounded) {
-      s.vy -= (s.superJump && s.vy > 0 ? SUPER_GRAVITY : GRAVITY) * dt;
+      s.vy -= s.gravity * dt;
       s.y += s.vy * dt;
       const floor = supportAt(s, s.x, s.distance, Math.max(s.y, s.y - s.vy * dt));
       if (s.y <= floor && s.vy <= 0) {
@@ -284,7 +288,7 @@ function substep(s: RunState, dt: number) {
         if (!collides(s, o, s.x, s.distance, s.y, height())) continue;
         // Side bump: the overlap came only from moving sideways. Bounce back to the old lane.
         if (s.laneTime > 0 && !collides(s, o, fromX, s.distance, s.y, height())) {
-          s.x = fromX; s.lane = Math.round(laneOfX(fromX)); s.laneFrom = laneOfX(fromX); s.laneTime = LANE_SECONDS * .8;
+          s.x = fromX; s.lane = Math.round(laneOfX(fromX)); s.laneFrom = laneOfX(fromX); s.laneTime = s.laneSeconds * .8;
           s.bounce = Math.sign(o.lane - s.lane) || 1;
           if (s.wobble > 0) { loseHeart(s); s.recover = RECOVER_SECONDS; cue(s, 'crash'); }
           else { s.wobble = WOBBLE_SECONDS; s.stumbles++; cue(s, 'stumble'); }

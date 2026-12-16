@@ -11,8 +11,12 @@ import { arch, bar, hurdle, number, pickup, ramp, shell, stack, trolley } from '
 import { backdrop, ground, markerPost, railbed, sideProp, sky, SIDE_KINDS, SLEEPER, type SceneLook } from './scenery';
 import { bend, glow, lit } from './paint';
 
-/** Camera rig, relative to Kai's feet. Tuned against the genre reference (see docs/LAGOON_RUN_3D.md). */
-export const CAMERA = { behind: 6.2, height: 3.5, lookAhead: 10, lookHeight: .9, follow: .72, rise: .62, vfov: 66, minHfov: 52 };
+/**
+ * Camera rig, relative to Kai's feet, matched to the genre reference composition on a portrait
+ * phone: horizon ≈21% from the top, feet ≈83%, Kai ≈17% of the screen, lanes ≈77% of the width
+ * apart. See little-island-games-artifacts/v4/run-real-feel/reference/REFERENCE.md.
+ */
+export const CAMERA = { height: 4.8, behind: 6.5, pitch: 17.8, vfov: 60, landscapeVfov: 46, follow: .73, followSmooth: .075, riseSmooth: .14 };
 
 const v = new Vector3(), q = new Quaternion(), e = new Euler(), m4 = new Matrix4(), one = new Vector3(1, 1, 1);
 
@@ -40,7 +44,7 @@ export class LagoonWorld {
   private markers: Mesh[] = [];
   private gateNumbers = new Map<string, BufferGeometry>();
   private phase = 0;
-  private cam = { x: 0, y: CAMERA.height, shake: 0 };
+  private cam = { x: 0, vx: 0, rise: 0, vr: 0, shake: 0 };
   private rollStart = -1;
   private look: SceneLook;
 
@@ -111,24 +115,24 @@ export class LagoonWorld {
     });
     this.kai.root.position.set(s.x, s.y, 0);
 
-    // Camera: trails Kai sideways and up onto roofs, with a little lag; never inside obstacles.
-    const k = Math.min(1, dt * 9), ky = Math.min(1, dt * 5);
-    this.cam.x += (s.x * CAMERA.follow - this.cam.x) * k;
-    const targetY = CAMERA.height + Math.min(s.kite > 0 ? 6 : 3.2, Math.max(s.support, s.kite > 0 ? s.y : 0)) * CAMERA.rise;
-    this.cam.y += (targetY - this.cam.y) * ky;
-    if (s.cue === 'crash' || s.cue === 'stumble') this.cam.shake = Math.max(this.cam.shake, reduced ? 0 : s.cue === 'crash' ? .35 : .18);
-    this.cam.shake = Math.max(0, this.cam.shake - dt);
-    const shake = this.cam.shake > 0 ? Math.sin(s.time * 60) * this.cam.shake * .5 : 0;
+    // Camera: translates (never yaws) toward 73% of Kai's lane offset on a critically damped
+    // spring, so Kai visibly overshoots then the view settles. It rises onto roofs and kites,
+    // but not for ordinary jumps.
+    const c = this.cam;
+    [c.x, c.vx] = smoothDamp(c.x, s.x * CAMERA.follow, c.vx, CAMERA.followSmooth, dt);
+    const lift = s.kite > 0 ? Math.min(6, s.y) * .7 : Math.min(3.2, s.support);
+    [c.rise, c.vr] = smoothDamp(c.rise, lift, c.vr, CAMERA.riseSmooth, dt);
+    if (s.cue === 'crash') c.shake = Math.max(c.shake, reduced ? 0 : .3);
+    c.shake = Math.max(0, c.shake - dt);
+    const shake = c.shake > 0 ? Math.sin(s.time * 55) * c.shake * .35 : 0;
     const cam = this.camera;
-    const vfov = aspect >= 1 ? Math.max(46, CAMERA.vfov * .78) : CAMERA.vfov;
-    const hfov = 2 * Math.atan(Math.tan(vfov * Math.PI / 360) * aspect) * 180 / Math.PI;
-    cam.fov = hfov < CAMERA.minHfov ? 2 * Math.atan(Math.tan(CAMERA.minHfov * Math.PI / 360) / aspect) * 180 / Math.PI : vfov;
+    cam.fov = aspect >= .9 ? CAMERA.landscapeVfov : CAMERA.vfov;
     cam.aspect = aspect;
-    cam.position.set(this.cam.x + shake, this.cam.y, CAMERA.behind);
-    cam.lookAt(this.cam.x * .85, CAMERA.lookHeight + (this.cam.y - CAMERA.height), -CAMERA.lookAhead);
+    cam.position.set(c.x + shake, CAMERA.height + c.rise, CAMERA.behind);
+    cam.rotation.set(-CAMERA.pitch * Math.PI / 180, 0, 0);
     cam.updateProjectionMatrix();
-    this.far.position.x = this.cam.x;
-    this.sky.position.set(this.cam.x, 0, 0);
+    this.far.position.x = c.x;
+    this.sky.position.set(c.x, 0, 0);
 
     // Railbed scrolls by whole sleepers; side props are hashed per 7 m slot so they never pop.
     this.rail.position.z = 14 - (d % SLEEPER);
@@ -200,3 +204,11 @@ export class LagoonWorld {
   dispose() { for (const p of this.pools.values()) p.geo.dispose(); }
 }
 export const TRAM_LENGTH = CAR_LENGTH;
+
+/** Critically damped spring toward a target (Unity-style SmoothDamp). Returns [value, velocity]. */
+function smoothDamp(value: number, target: number, velocity: number, smooth: number, dt: number): [number, number] {
+  if (dt <= 0) return [value, velocity];
+  const omega = 2 / smooth, x = omega * dt, exp = 1 / (1 + x + .48 * x * x + .235 * x * x * x);
+  const change = value - target, temp = (velocity + omega * change) * dt;
+  return [target + (change + temp) * exp, (velocity - omega * temp) * exp];
+}
