@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { View, type ViewStyle } from 'react-native';
-
-const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import './hermes';
 import { WebGLRenderer } from 'three';
+
+const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
 
 export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number) => void;
 

@@ -15,6 +15,8 @@ import { MARKER_METRES, POWER_SECONDS } from '../track/tuning';
 import { GLStage } from './GLStage';
 import { Shell } from '../World';
 import { LagoonWorld } from './LagoonWorld';
+import { swipeStep, swipeTrack } from './laneSwipe';
+import { useActiveIslanderLook } from '../../../../islander/active';
 
 export type Board3DProps = {
   atmosphere?: Atmosphere; level: ScrollLevel | 'endless'; seed: number; active: boolean; helper: boolean; outfit: OutfitId;
@@ -88,7 +90,10 @@ class RunController {
 export function Board3D(props: Board3DProps) {
   const { level, seed, helper, active, outfit, onTone, onResult } = props;
   const reduced = useReducedMotion();
-  const world = useMemo(() => new LagoonWorld(level === 'endless' ? 'w3' : level.world, outfit), [level, outfit]);
+  // The runner is the child's own Islander, as built in the wardrobe; a run keeps the look it started with.
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
+  const world = useMemo(() => new LagoonWorld(level === 'endless' ? 'w3' : level.world, outfit, look), [level, outfit, look]);
   useEffect(() => () => world.dispose(), [world]);
   const [run] = useState(() => new RunController(level, seed, helper));
   const [hud, setHud] = useState(() => hudOf(run.state));
@@ -152,22 +157,15 @@ export function Board3D(props: Board3DProps) {
   </View>;
 }
 
-/** A 10-segment bar that drains as the power runs out, green to red. The shield has no clock. */
 /** Swipes fire as soon as the finger has moved far enough, not on release: same-frame response. */
 function runSwipe(send: (input: RunInput) => void) {
-  const o = { x: 0, y: 0, fired: false };
+  let track = swipeTrack();
   return Gesture.Pan().runOnJS(true).minDistance(0).maxPointers(1)
-    .onBegin(() => { o.x = 0; o.y = 0; o.fired = false; })
-    .onUpdate(e => {
-      const dx = e.translationX - o.x, dy = e.translationY - o.y, ax = Math.abs(dx), ay = Math.abs(dy);
-      if (Math.max(ax, ay) < 18) return;
-      if (o.fired && Math.max(ax, ay) < 36) return;
-      const type: RunInput['type'] = ax > ay ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'jump' : 'duck';
-      send({ type } as RunInput);
-      o.x = e.translationX; o.y = e.translationY; o.fired = true;
-    });
+    .onBegin(() => { track = swipeTrack(); })
+    .onUpdate(e => { const type = swipeStep(track, e.translationX, e.translationY); if (type) send({ type } as RunInput); });
 }
 
+/** A 10-segment bar that drains as the power runs out, green to red. The shield has no clock. */
 function PowerBar({ label, left, total }: { label: string; left?: number; total?: number }) {
   const lit = left && total ? Math.ceil(left / total * 10) : 10;
   const color = lit > 5 ? '#4CC46A' : lit > 2 ? '#F2B441' : '#E8553F';

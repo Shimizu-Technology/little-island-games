@@ -1,18 +1,19 @@
 import { AmbientLight, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Scene, Quaternion, Vector3, Euler, type BufferGeometry, type Material, type WebGLRenderer } from 'three';
 import type { OutfitId } from '../../../progress';
+import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import { lagoonLook } from '../look';
 import { CAR_LENGTH, LANE_WIDTH, MARKER_METRES, ROLL_SECONDS, laneX } from '../track/tuning';
 import { obstacleAt, isLearning, type RunState } from '../track/engine';
 import type { Obstacle } from '../track/course';
-import { buildKai, poseKai, type KaiRig } from './kai';
+import { buildRunner, poseRunner, type RunnerRig } from './runner';
 import { arch, bar, crabBody, crabClaw, crabLeg, hurdle, number, pickup, ramp, shell, stack, trolley } from './props';
 import { backdrop, ground, markerPost, railbed, sideProp, sky, SIDE_KINDS, SLEEPER, type SceneLook } from './scenery';
 import { bend, glow, lit } from './paint';
 
 /**
- * Camera rig, relative to Kai's feet, matched to the genre reference composition on a portrait
- * phone: horizon ≈21% from the top, feet ≈83%, Kai ≈17% of the screen, lanes ≈77% of the width
+ * Camera rig, relative to the runner's feet, matched to the genre reference composition on a portrait
+ * phone: horizon ≈21% from the top, feet ≈83%, the runner ≈17% of the screen, lanes ≈77% of the width
  * apart. See little-island-games-artifacts/v4/run-real-feel/reference/REFERENCE.md.
  */
 export const CAMERA = { height: 4.8, behind: 6.5, pitch: 17.8, vfov: 60, landscapeVfov: 46, follow: .73, followSmooth: .075, riseSmooth: .14 };
@@ -29,7 +30,7 @@ type Pool = { geo: BufferGeometry; free: Mesh[]; used: Map<number, Mesh> };
 export class LagoonWorld {
   scene = new Scene();
   camera = new PerspectiveCamera(CAMERA.vfov, .5, .1, 460);
-  kai: KaiRig;
+  runner: RunnerRig;
   private track = new Group();
   private props = new Group();
   private rail: Mesh;
@@ -51,7 +52,7 @@ export class LagoonWorld {
   private crabClaws: Group[] = [];
   private crabZ = 14;
 
-  constructor(world: WorldId, outfit: OutfitId) {
+  constructor(world: WorldId, outfit: OutfitId, look: IslanderLook) {
     this.look = sceneLook(world);
     const L = this.look, scene = this.scene;
     scene.fog = new Fog(L.skyHorizon, 110, 215);
@@ -71,9 +72,9 @@ export class LagoonWorld {
     this.shells = new InstancedMesh(shell(), glow, 160);
     this.shells.frustumCulled = false;
     this.props.add(this.shells);
-    this.kai = buildKai(outfit);
-    scene.add(this.kai.root);
-    // The chasing coconut crab, facing Kai's back.
+    this.runner = buildRunner(look, outfit);
+    scene.add(this.runner.root);
+    // The chasing coconut crab, facing the runner's back.
     this.crab.add(new Mesh(crabBody(), lit));
     const leg = crabLeg(), claw = crabClaw();
     for (let i = 0; i < 6; i++) {
@@ -124,13 +125,13 @@ export class LagoonWorld {
     this.phase += dt * (8.5 + s.speed * .32);
     if (s.roll > 0 && this.rollStart < 0) this.rollStart = s.time;
     if (s.roll <= 0) this.rollStart = -1;
-    poseKai(this.kai, {
+    poseRunner(this.runner, {
       phase: this.phase, lean: s.laneTime > 0 ? Math.sign(s.lane - s.laneFrom) : 0, air: s.grounded ? 0 : 1, vy: s.vy,
       roll: s.roll > 0 ? 1 : 0, rollAge: this.rollStart < 0 ? 0 : Math.min(ROLL_SECONDS, s.time - this.rollStart), kite: s.kite > 0,
       crash: s.crash, stumble: s.wobble > 3 ? 1 : 0, land: 0, blink: (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 12) % 2 === 0,
       heightAboveSupport: s.y - s.support,
     });
-    this.kai.root.position.set(s.x, s.y, 0);
+    this.runner.root.position.set(s.x, s.y, 0);
     // The crab closes in at the start of a run and after a side bump, then drops back out of view.
     const chasing = s.status === 'playing' && !isLearning(s) && (s.time < 3.3 || s.wobble > 0);
     this.crabZ += ((chasing ? 2.3 : 16) - this.crabZ) * Math.min(1, dt * (chasing ? 6 : 1.5));
@@ -140,8 +141,8 @@ export class LagoonWorld {
     this.crabLegs.forEach((g, i) => { g.rotation.x = Math.sin(scuttle + i * 1.7) * .45; });
     this.crabClaws.forEach((g, i) => { g.rotation.x = -1.2 + Math.sin(scuttle * .5 + i * Math.PI) * .35; });
 
-    // Camera: translates (never yaws) toward 73% of Kai's lane offset on a critically damped
-    // spring, so Kai visibly overshoots then the view settles. It rises onto roofs and kites,
+    // Camera: translates (never yaws) toward 73% of the runner's lane offset on a critically damped
+    // spring, so the runner visibly overshoots then the view settles. It rises onto roofs and kites,
     // but not for ordinary jumps.
     const c = this.cam;
     [c.x, c.vx] = smoothDamp(c.x, s.x * CAMERA.follow, c.vx, CAMERA.followSmooth, dt);
@@ -153,7 +154,7 @@ export class LagoonWorld {
     const cam = this.camera;
     cam.fov = aspect >= .9 ? CAMERA.landscapeVfov : CAMERA.vfov;
     cam.aspect = aspect;
-    // A frontal crash pushes the camera in briefly toward Kai.
+    // A frontal crash pushes the camera in briefly toward the runner.
     const push = reduced ? 0 : Math.sin(Math.min(1, s.crash / .55) * Math.PI) * 1.6;
     cam.position.set(c.x + shake, CAMERA.height + c.rise - push * .45, CAMERA.behind - push);
     cam.rotation.set(-CAMERA.pitch * Math.PI / 180, 0, 0);
@@ -204,7 +205,7 @@ export class LagoonWorld {
       for (const sh of sec.shells) {
         if (shellCount >= 160 || sh.at > d + 150 || sh.at < d - 2 || s.collected.includes(sh.id)) continue;
         let x = laneX(sh.lane), y = sh.y, zz = z(sh.at);
-        // Shell Magnet pulls nearby shells into Kai.
+        // Shell Magnet pulls nearby shells into the runner.
         if (s.magnet > 0 && sh.at - d < 18) { const t = 1 - (sh.at - d) / 18; x += (s.x - x) * t * t; y += (s.y + .8 - y) * t * t; }
         e.set(0, s.time * 3 + sh.id, 0); q.setFromEuler(e); v.set(x, y + Math.sin(s.time * 4 + sh.id) * .06, zz);
         this.shells.setMatrixAt(shellCount++, m4.compose(v, q, one));

@@ -62,6 +62,7 @@ vi.mock('react-native-reanimated', () => ({
   withTiming: (mockTiming: number, config: unknown) => { probe.timing(config); return { mockTiming }; },
 }));
 vi.mock('react-native-gesture-handler', () => ({ GestureDetector: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ skinTone: 'honey', hairStyle: 'ponytail', hairColor: 'espresso', outfit: 'island', hat: 'none', accessory: 'none' }) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
