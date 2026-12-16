@@ -14,6 +14,7 @@ import { HarborPlanks, HarborEnvironment, RunCamera, SpeedLines } from '../lagoo
 import { DeckBase, DeckHaze, DeckLight } from '../lagoon-run/Backdrop';
 import { RunArena, type LagoonInsets } from '../lagoon-run/Arena';
 import { LagoonSkiaScene } from '../lagoon-run/LagoonSkiaScene';
+import { Board3D } from '../lagoon-run/three/Board3D';
 import { consumeLagoonHitstop, createLagoonFxState, emitLagoonFxEvents, setLagoonPrevState, stepLagoonTerminalFx, stepLagoonVisualFx, syncTrackMetrics, type LagoonFxState } from '../lagoon-run/skiaTrackDraw';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
@@ -170,6 +171,7 @@ export function RunControls({ arrows, onToggle, pad, finish, insets }: { arrows:
 let learnedRunMoves = 0;
 function rememberRunMoves(moves: number) { learnedRunMoves |= moves; }
 export function RunBoard(props: BoardProps) {
+  return <Board3D level={props.level} seed={props.seed} active={props.active} helper={props.helper} outfit={props.outfit} onResult={props.onResult} onTone={props.onTone} atmosphere={props.atmosphere} overlayTop={props.overlayTop} overlayInsets={props.overlayInsets}/>;
   const params = useLocalSearchParams<{replay?:string;witness?:string;quietHud?:string;level?:string}>(), replay = props.debug && params.replay === "1" && lagoonMeasurement(Constants.expoConfig,props.debug);
   const witness=replay && /^\d+$/.test(params.witness??'')?Math.min(10000,Number(params.witness)):0;
     // Look witnesses may replay another authored level (dev measurement build only); meter receipts use W1-8.
