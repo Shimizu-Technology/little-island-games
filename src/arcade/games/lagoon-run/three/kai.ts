@@ -102,13 +102,15 @@ export function poseKai(k: KaiRig, p: KaiPose) {
     tl = -.4 - tuck * 1.1; tr = .35 - tuck * .9; sl = .6 + tuck * 1.6; sr = 1.1 + tuck * 1.2;
     al = -2.3 + tuck * .4; ar = .4; fl = -.5; fr = -1; armOut = .5; lean = .1 + tuck * .25;
   }
+  let ball = 0;
   if (p.roll > 0) {
-    // Roll: curl into a ball and tumble forward.
-    const age = p.rollAge, curl = Math.min(1, age / .08);
-    hipsY = .78 - .42 * curl; lean = .2 + curl * 1.1;
-    tl = -1.9 * curl; tr = -1.9 * curl; sl = 2.3 * curl; sr = 2.3 * curl;
-    al = -1.2 * curl; ar = -1.2 * curl; fl = -1.6; fr = -1.6; armOut = .2;
-    bodyRoll = -age * 14 * curl;
+    // Roll: tuck into a tight ball (knees to chest, arms hugging shins) and tumble forward
+    // around the ball's own centre, so the silhouette stays low and round from behind.
+    const age = p.rollAge, curl = Math.min(1, age / .07);
+    ball = curl; hipsY = .78 - .38 * curl; lean = .2 + curl * 1.25;
+    tl = -2.4 * curl; tr = -2.4 * curl; sl = 2.6 * curl; sr = 2.6 * curl;
+    al = -.6 * curl; ar = -.6 * curl; fl = -1.9; fr = -1.9; armOut = .05;
+    bodyRoll = -Math.min(1, age / .5) * Math.PI * 2 * curl;
   }
   if (p.kite) {
     hipsY = .82; lean = -.05; tl = -.2 + S(p.phase * .3) * .1; tr = .3; sl = .5; sr = .9;
@@ -120,9 +122,12 @@ export function poseKai(k: KaiRig, p: KaiPose) {
     lean = -.35 * c; al = -1.8 * c; ar = -1.6 * c; armOut = .8 * c; tl = .3; tr = -.2;
   }
   const squash = p.land > 0 ? S(Math.min(1, p.land / .13) * Math.PI) * .08 : 0;
-  k.body.rotation.set(0, 0, 0);
+  // The whole body spins about the ball centre (0.42 m up) during a roll.
+  const pivot = .42 * ball;
+  k.body.rotation.set(bodyRoll, 0, 0);
+  k.body.position.set(0, pivot - (Math.cos(bodyRoll) * pivot), -Math.sin(bodyRoll) * pivot);
   k.hips.position.y = hipsY - squash;
-  k.hips.rotation.set(bodyRoll, 0, -p.lean * .18);
+  k.hips.rotation.set(0, 0, -p.lean * .18);
   k.hips.rotation.y = p.air > 0 || p.roll > 0 ? 0 : run * .12;
   k.spine.rotation.set(lean + p.stumble * .3, p.air > 0 || p.roll > 0 ? 0 : -run * .22, p.lean * .12);
   k.head.rotation.set(-lean * .55 + run2 * .03, 0, -p.lean * .1);

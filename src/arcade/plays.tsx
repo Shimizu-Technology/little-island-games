@@ -145,7 +145,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? "Run into the answer lane." : "Swipe to steer. Jump up. Duck down.",
     Scene: p => <Scenery game="lagoon-run" world={p.world}/>,
     Teach: p => <Rehearsal game="lagoon-run" learning={p.learning} onTone={p.onTone}/>,
-    teachingDetail: learning => learning ? "The run slows down for numbers. A wrong lane just comes around again." : "Swipe left or right. Jump coconuts and duck under palm fronds.",
+    teachingDetail: learning => learning ? "The run slows down for numbers. A wrong lane just comes around again." : "Swipe left or right to change lanes, up to jump bamboo hurdles, down to roll under palm awnings. Climb the ramps and run along the tram roofs.",
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     Board: p => <ScrollBoard game="lagoon-run" {...p} level={p.level === "endless" ? p.level : runLevel(p.level.id)}/>,
   },
