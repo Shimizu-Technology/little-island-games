@@ -28,8 +28,12 @@ export const restBeats: readonly EasingNote[] = [
   beat("shell-song", "w5-1", "units", 11.2, "paired echoes", "Each unit is now a pair of taps, so the longest phrase starts one unit shorter."),
   // Rail Parade (AR-03): step time never slows at a world entry.
   beat("rail-parade", "learn-5", "food", 40, "spelling words", "Learn levels 5–8 switch from counting to spelling three-sound words, so there are three stops instead of five."),
-  // Crab Crossing (AR-04): lane speed never slows at a world entry.
-  beat("crab-crossing", "w6-1", "lanes", 12.5, "island hopping", "Still islands replace one moving canoe lane, so there is one fewer moving lane while children learn to hop between islands."),
+  // Crab Crossing (p1.05): distance and rest share never ease, and neither does each world's longest
+  // hazard run. Rainy Coast's (World 5) average road speed is lower than World 4's (2.26 vs 2.58 sq/s)
+  // because its idea is a wide mix of road speeds (roadSpeed [0.7, 2.1]); its fastest lane is still faster.
+  // The table shows the fastest lane among a level's eight served seeds, so three levels dip a little
+  // while the speed scale and the recipe's top speed still rise at every level.
+  ...([["w2-5", 6.4], ["w4-1", 0.4], ["w6-2", 0.6]] as const).map(([level, upTo]) => owned("crab-crossing", level, "speed", upTo, "AR-04", "The fastest lane of eight served seeds happens to be slower than the level before's. The level's speed scale still rises.")),
   // Palm Patrol: march speed eases slightly while each world adds a new kind of beetle behaviour.
   beat("palm-patrol", "w2-1", "speed", 4.9, "diving beetles", "March speed eases by 1.7 px/s while beetles start diving out of formation."),
   beat("palm-patrol", "w3-1", "speed", 3.7, "armored beetles", "March speed eases by 1.7 px/s while armored beetles need two nets."),

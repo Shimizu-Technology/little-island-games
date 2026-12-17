@@ -151,6 +151,8 @@ export type CrossingIslanderFrame = {
   readonly turn?: number;
   /** Reactions: multiplies the rig's scale on each axis (a squash is y below 1). */
   readonly scale?: { readonly x: number; readonly y: number; readonly z: number };
+  /** Reactions: last say over the posed rig (a tumble, flung arms, an outline). */
+  readonly pose?: (rig: IslanderRig) => void;
 };
 
 export type CrossingSceneFrame = {
@@ -811,6 +813,7 @@ export class CrossingWorld {
     if (offset) root.position.set(root.position.x + offset.x, root.position.y + offset.y, root.position.z + offset.z);
     if (turn) root.rotation.y += turn;
     if (scale) root.scale.set(root.scale.x * scale.x, root.scale.y * scale.y, root.scale.z * scale.z);
+    frame.islander.pose?.(this.islander);
 
     this.scene.updateMatrixWorld(true);
   }
