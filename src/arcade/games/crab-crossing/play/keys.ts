@@ -2,11 +2,12 @@
  * Keys on the web. Arrows and WASD hop wherever focus is, unless it is in a text field: clicking an
  * on-screen arrow focuses it, and keys must keep working after that. On a focused button only Space
  * and Enter belong to the button (it hops once itself if it is an arrow); on the game surface, or
- * with nothing focused, Space hops forward too.
+ * with nothing focused, Space and Enter hop forward too. Every key the game takes is kept from the
+ * page, so nothing scrolls.
  */
 import type { Direction } from '../../grid/rules';
 
-export const KEYS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+export const KEYS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', KeyW: 'up', Space: 'up', Enter: 'up', NumpadEnter: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 /** Fields that take typing: every key is theirs. */
 export const TEXT_FIELDS = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
 /** Buttons and links other than the game surface: Space and Enter are theirs. */
@@ -19,7 +20,7 @@ export function keyHop(code: string, target: Focus): Direction | null {
   const d = KEYS[code];
   if (!d || typeof target?.closest !== 'function') return d ?? null;
   if (target.closest(TEXT_FIELDS)) return null;
-  if ((code === 'Space' || code === 'Enter') && target.closest(BUTTONS)) return null;
+  if ((code === 'Space' || code === 'Enter' || code === 'NumpadEnter') && target.closest(BUTTONS)) return null;
   return d;
 }
 
