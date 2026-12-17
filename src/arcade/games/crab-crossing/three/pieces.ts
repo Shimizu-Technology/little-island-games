@@ -290,8 +290,8 @@ export function lagoonLog(squares: 3 | 4 = 3): BufferGeometry {
     // Bark knot and tiny moss sprout tucked on the near edge.
     ball(0.085, [-half * 0.45, 0.08, 0.31], '#73482B', 5, [1.2, 0.7, 0.7]),
     ball(0.07, [half * 0.4, 0.13, -0.26], '#5DA858', 5, [1.1, 0.7, 0.9]),
-    // Crisp seafoam waterline collar (z span <= 0.78).
-    box(len + 0.02, 0.03, 0.76, [0, -0.05, 0], '#D8FAF2'),
+    // Crisp seafoam waterline collar (z span <= 0.78), above the waves drawn on the water.
+    box(len + 0.02, 0.03, 0.76, [0, -0.04, 0], '#D8FAF2'),
   ];
   return merge(parts);
 }
@@ -426,23 +426,27 @@ export function collectibleShell(): BufferGeometry {
 }
 
 /**
- * The ink line around a shell: its whole shape cut a little larger and stood just behind it. Gold on
- * sand or grass is hard to see with red-green colour blindness, and the shell's own rim is too thin to
- * push out along its normals like the other pieces. Wound for the ink material, which draws back faces.
+ * The ink line around a shell: its whole shape cut a little larger, standing inside the shell so only the
+ * edge shows, as wide on one side as the other however it rocks. Gold on sand or grass is hard to see with
+ * red-green colour blindness, and the shell's own rim is too thin to push out along its normals like the
+ * other pieces. Wound for the ink material, which draws back faces.
  */
-export function shellOutline(line = 0.026): BufferGeometry {
-  const steps = 12, reach = 1.05 + line * 2.4, r = 0.34 + line, z = -0.03,
-    // Seen from above, what stands behind shows higher: set it down by as much, so the line is even all round.
-    down = 0.056, pos: number[] = [],
-    rim: [number, number][] = [[0.14 + line, 0.08 - line]];
+export function shellOutline(line = 0.03): BufferGeometry {
+  const steps = 12, spread = 1.05, sin = Math.sin(spread), cos = Math.cos(spread), r = 0.34 + line, ear = 0.14 + line,
+    // Seen from above, the shell's front covers its own lower edge and bares its upper one: set the line down to even them.
+    down = 0.024,
+    // The fan's straight edge, moved out by the line, and where the ear below it meets that edge.
+    waist = 0.14 - line * sin + ((ear - line * cos) / sin) * cos, pos: number[] = [],
+    half: [number, number][] = [[ear, 0.075 - line], [ear, waist], [sin * r + line * cos, 0.14 + cos * r - line * sin]],
+    rim = [...half];
   for (let i = 0; i <= steps; i++) {
-    const t = reach - (i / steps) * 2 * reach;
+    const t = spread - (i / steps) * 2 * spread;
     rim.push([Math.sin(t) * r, 0.14 + Math.cos(t) * r]);
   }
-  rim.push([-0.14 - line, 0.08 - line]);
+  for (const [x, y] of half.reverse()) rim.push([-x, y]);
   rim.forEach((a, i) => {
     const b = rim[(i + 1) % rim.length];
-    pos.push(0, 0.2 - down, z, b[0], b[1] - down, z, a[0], a[1] - down, z);
+    pos.push(0, 0.2 - down, 0, b[0], b[1] - down, 0, a[0], a[1] - down, 0);
   });
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));

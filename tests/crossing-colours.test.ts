@@ -11,7 +11,7 @@ import { PORTRAIT_ROWS } from '../src/arcade/games/crab-crossing/three/camera';
 import type { InstancedBatch } from '../src/arcade/games/crab-crossing/three/batches';
 import type { GroundSet } from '../src/arcade/games/crab-crossing/three/dressing';
 import { crossingLook } from '../src/arcade/games/crab-crossing/three/look';
-import { CAR_PALETTES, collectibleShell, hafaAdaiBus, islandCar, islandTram, shellOutline } from '../src/arcade/games/crab-crossing/three/pieces';
+import { CAR_PALETTES, bambooRaft, collectibleShell, hafaAdaiBus, islandCar, islandTram, lagoonLog, islandCanoe, shellOutline } from '../src/arcade/games/crab-crossing/three/pieces';
 import { WAVE, waveAt } from '../src/arcade/games/crab-crossing/three/rows';
 import { ENDLESS_WORLDS, WORLD_ROWS, worldAtRow } from '../src/arcade/games/crab-crossing/three/scenery';
 import { puddle, PUDDLE_ALPHA, puddleAt, RING, type Puddle } from '../src/arcade/games/crab-crossing/three/worldPieces';
@@ -109,6 +109,34 @@ describe('safe ground, road, rails and water', () => {
     expect(close).toEqual([]);
     w.dispose();
   }, 60_000);
+
+  it('look apart across an Endless border too, where the last row of one world meets the first of the next', () => {
+    // Two rows with different hazards: the water’s waves, the rails and the road’s dashes help here as well.
+    const least: Record<Sight, number> = { normal: CLEAR, protanopia: 8, deuteranopia: 8, tritanopia: 8 };
+    const w = new CrossingWorld('endless', defaultLook), row: CrossingRowData[] = [{ row: 0, kind: 'lagoon' }], tint = new Color();
+    /** What may lie in row `at`, as the scene lights and tints it with the camera at `cam`. */
+    const shown = (at: number, cam: number) => {
+      row[0] = { row: at, kind: 'lagoon' };
+      w.setCameraState({ camRow: cam, camCol: 4, sideOffset: 0, retreating: false });
+      w.update({ rows: row, islander: { fromRow: cam, fromCol: 4, toRow: cam, toCol: 4, progress: 0, direction: 'forward' }, camera: { row: cam, col: 4, idleTime: 0, helper: true, reducedMotion: false, countingLevel: false, width: 768, height: 1024 }, clock: 0, reducedMotion: false }, 0);
+      const id = worldAtRow('endless', at) as World, dark = at % 2 === 1, strip: Strip = dark ? 'lagoonDark' : 'lagoonLight', pool = w.dressing.grounds.get(id)![strip],
+        light = lightOn(w.scene), own = colour(id, strip);
+      expect(pool.count, `row ${at} in view from ${cam}`).toBe(1);
+      const t = tint.fromBufferAttribute(pool.mesh.instanceColor!, 0).toArray(),
+        of = (s: Strip) => ({ name: `${id} ${s}`, c: lit(colour(id, s), light) });
+      return { safe: (dark ? ['sandDark', 'grassDark'] as const : ['sandLight', 'grassLight'] as const).map(of), water: { name: `${id} water`, c: lit([own[0] * t[0], own[1] * t[1], own[2] * t[2]], light) }, road: of('roadPlain') };
+    };
+    const close = new Set<string>();
+    for (let border = WORLD_ROWS; border <= ENDLESS_WORLDS.length * WORLD_ROWS; border += WORLD_ROWS)
+      for (let cam = border - 12; cam <= border + 3; cam++) {
+        const before = shown(border - 1, cam), after = shown(border, cam);
+        for (const [a, b] of [[before, after], [after, before]] as const)
+          for (const safe of a.safe) for (const bad of [b.water, b.road]) for (const sight of SIGHT_NAMES)
+            if (apart(safe.c, bad.c, sight) < least[sight]) close.add(`${safe.name} beside ${bad.name}, ${sight}`);
+      }
+    expect([...close]).toEqual([]);
+    w.dispose();
+  }, 60_000);
 });
 
 describe('the waves on the water', () => {
@@ -134,6 +162,16 @@ describe('the waves on the water', () => {
     expect(WAVE.width * PHONE).toBeGreaterThan(30);
     expect(WAVE.line * PHONE * 0.7).toBeGreaterThan(3);
     expect(ALL_VIEWPORTS.every(([, w, h]) => (h > w ? h / PORTRAIT_ROWS : h / 10) > 37)).toBe(true);
+  });
+
+  it('lie under the foam line of every log, raft and canoe', () => {
+    // A ride floats 0.04 above the water (CrossingWorld).
+    for (const make of [() => lagoonLog(3), () => lagoonLog(4), bambooRaft, islandCanoe])
+      shape(make, (g) => {
+        const foam = faces(g).filter((f) => f.normal[1] > 0.99 && rgb('#D8FAF2').every((v, k) => Math.abs(v - f.color[k]) < 1e-4));
+        expect(foam.length).toBeGreaterThan(0);
+        for (const f of foam) expect(f.at[1] + 0.04).toBeGreaterThan(WAVE.lift + 0.004);
+      });
   });
 
   it('are never on ground: no light mark lies in the middle of a sand, grass or road strip', () => {
@@ -211,8 +249,24 @@ describe('cars, shells and the Islander', () => {
     shell.computeBoundingBox();
     expect(line.boundingBox!.max.x).toBeGreaterThan(shell.boundingBox!.max.x + 0.02);
     expect(line.boundingBox!.min.x).toBeLessThan(shell.boundingBox!.min.x - 0.02);
-    // Behind the shell, and facing away from the child: ink draws back faces.
-    expect(line.boundingBox!.max.z).toBeLessThan(shell.boundingBox!.min.z + 0.05);
+    // Even on both sides and inside the shell, so no side is heavier as it rocks or from where the child looks.
+    expect(line.boundingBox!.max.x).toBeCloseTo(-line.boundingBox!.min.x, 6);
+    expect(line.boundingBox!.min.z).toBeGreaterThan(shell.boundingBox!.min.z);
+    expect(line.boundingBox!.max.z).toBeLessThan(shell.boundingBox!.max.z);
+    // It follows the shell's waist: nothing fills the corner between the fan and the hinge.
+    const p = line.getAttribute('position');
+    const inside = (x: number, y: number) => {
+      for (let i = 0; i < p.count; i += 3) {
+        const s = [0, 1, 2].map((k) => {
+          const a = i + k, b = i + ((k + 1) % 3);
+          return (p.getX(b) - p.getX(a)) * (y - p.getY(a)) - (p.getY(b) - p.getY(a)) * (x - p.getX(a));
+        });
+        if (s.every((v) => v <= 0) || s.every((v) => v >= 0)) return true;
+      }
+      return false;
+    };
+    expect([inside(0, 0.3), inside(0.15, 0.1), inside(0.22, 0.14), inside(-0.22, 0.14)]).toEqual([true, true, false, false]);
+    // Facing away from the child: ink draws back faces.
     expect(facesAway(line)).toBe(true);
     line.dispose();
     shell.dispose();

@@ -178,7 +178,7 @@ export function tramRowStrip(look: CrossingWorldLook): BufferGeometry {
  * tell water from road and ground without colour or motion. Rides leave at least a square of open
  * water between them, so at least half of one always shows.
  */
-export const WAVE = { every: 0.9, width: 0.56, line: 0.085, swell: 0.085, z: 0.2 } as const;
+export const WAVE = { every: 0.9, width: 0.56, line: 0.085, swell: 0.085, z: 0.2, lift: 0.006 } as const;
 const WAVES = Math.floor(ROW_TOTAL_WIDTH / WAVE.every);
 /** The middle of wave `i` on a row of this shade. */
 export const waveAt = (i: number, alt: boolean) => ({
@@ -226,7 +226,7 @@ export function lagoonRowStrip(alt: boolean, look: CrossingWorldLook): BufferGeo
 
   for (let i = 0; i < WAVES; i++) {
     const at = waveAt(i, alt);
-    parts.push(wave(at.x, topY + 0.008, at.z, i % 3 ? look.waterFoam : look.waterGlint));
+    parts.push(wave(at.x, topY + WAVE.lift, at.z, i % 3 ? look.waterFoam : look.waterGlint));
   }
   return merge(parts);
 }

@@ -97,10 +97,11 @@ const MOORING = 7.1;
 const SHELTER_AT = 7.15;
 
 /**
- * How much of the easing a world's own water takes on near a border, 0 to 1. Night sand and wet roads
- * lie close to a brighter world's water, so there the neighbour's rows do the changing.
+ * How fast a world's own water eases toward its neighbour's near a border: 0 keeps its own colour, 1 is
+ * half way at the border, 2 is all the way. Night sand and wet roads lie close to a brighter world's
+ * water, so those two nearly keep their own and their neighbours do the changing.
  */
-const WATER_LEAN: Record<WorldId, number> = { w1: 1, w2: 1, w3: 0.1, w4: 0.6, w5: 0.2, w6: 1, learn: 1 };
+const WATER_LEAN: Record<WorldId, number> = { w1: 1, w2: 1.8, w3: 0.1, w4: 2, w5: 0.2, w6: 1, learn: 1 };
 
 /** Vehicles that carry lamps at night: how far their nose is from their middle, and how high the beam lies. */
 type LampKind = 'car' | 'bus' | 'tram' | 'tramCar';
@@ -304,7 +305,7 @@ export class WorldDressing {
       // Half a row on, so the two rows that meet at the seam are the same distance from its middle.
       mix = blendAt(this.scenery, row + 0.5, this.blend),
       next = mix.from === world ? mix.to : mix.from,
-      c = this.tint.copy(own).lerp(this.lights.get(next)![key], (1 - shareOf(mix, world)) * WATER_LEAN[world]);
+      c = this.tint.copy(own).lerp(this.lights.get(next)![key], Math.min(1, (1 - shareOf(mix, world)) * WATER_LEAN[world]));
     b.mesh.instanceColor!.setXYZ(b.count, c.r / own.r, c.g / own.g, c.b / own.b);
     b.mesh.instanceColor!.needsUpdate = true;
   }
