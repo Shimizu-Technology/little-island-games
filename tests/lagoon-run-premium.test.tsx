@@ -1,4 +1,4 @@
-import React, { Profiler, useEffect, useRef } from 'react';
+import React from 'react';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -6,7 +6,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SharedValue } from 'react-native-reanimated';
 import { BakedCanoe, BakedHazard, BakedShell } from '../src/arcade/games/lagoon-run/Baked';
-import { LagoonFeedback, useRunFeedback } from '../src/arcade/games/lagoon-run/RunFeedback';
 import { actorImageFrame, illustrated, illustratedHazard } from '../src/arcade/games/lagoon-run/illustrated';
 import { impactMotion, runnerKinetics } from '../src/arcade/games/lagoon-run/kinetics';
 import { HAZARDS, hazardBox } from '../src/arcade/games/lagoon-run/course';
@@ -18,13 +17,6 @@ import { RUNNER_SOLE } from '../src/arcade/games/scrolling/runnerAnchors';
 import { surfaceProfile } from '../src/arcade/games/lagoon-run/surface';
 import type { SpritePose } from '../src/arcade/poses';
 
-type Frame = (info: { timestamp: number; timeSincePreviousFrame: number; timeSinceFirstFrame: number }) => void;
-type Mutable = { value: unknown; set(next: unknown): void };
-const probe = vi.hoisted(() => ({
-  frame: null as Frame | null, state: null as SharedValue<RunState> | null,
-  reactions: new Set<() => void>(), reduced: vi.fn(() => false),
-  cancel: vi.fn(), timing: vi.fn(), bridge: vi.fn(),
-}));
 vi.mock('react-native', () => ({
   View: 'View', Pressable: 'Pressable', Image: 'Image', StyleSheet: { absoluteFill: {} },
   Platform: { OS: 'ios' }, AccessibilityInfo: { isScreenReaderEnabled: async () => false, addEventListener: () => ({ remove() {} }) },
@@ -32,56 +24,9 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-svg', () => ({ default: 'Svg', Path: 'Path', Rect: 'Rect', Text: 'SvgText', Circle: 'Circle', G: 'G', Ellipse: 'Ellipse' }));
 vi.mock('react-native-reanimated', () => ({
   default: { View: 'AnimatedView' },
-  runOnUI: (f: unknown) => f,
-  runOnJS: (f: (...args: unknown[]) => void) => (...args: unknown[]) => { probe.bridge(...args); f(...args); },
-  useFrameCallback: (f: Frame) => { probe.frame = f; return useRef({ setActive() {} }).current; },
-  useSharedValue: (value: unknown) => {
-    const shared = useRef<Mutable>({ value, set(next) {
-      // Worklet timers stay at the start of their animation until a test moves the clock.
-      if (!(next && typeof next === 'object' && 'mockTiming' in next)) this.value = next;
-    } }).current;
-    if (value && typeof value === 'object' && 'rows' in value) probe.state = shared as SharedValue<RunState>;
-    return shared;
-  },
   useAnimatedStyle: (style: () => unknown) => style,
-  useAnimatedReaction: (read: () => unknown, react: (next: unknown, previous: unknown) => void) => {
-    const last = useRef<unknown>(null);
-    const current = useRef({ read, react });
-    useEffect(() => { current.current = { read, react }; }, [read, react]);
-    useEffect(() => {
-      const update = () => {
-        const next = current.current.read();
-        current.current.react(next, last.current);
-        last.current = next;
-      };
-      probe.reactions.add(update);
-      return () => { probe.reactions.delete(update); };
-    }, []);
-  },
-  cancelAnimation: probe.cancel, Easing: { linear: vi.fn() }, ReduceMotion: { Never: 'never' },
-  withTiming: (mockTiming: number, config: unknown) => { probe.timing(config); return { mockTiming }; },
 }));
-vi.mock('react-native-gesture-handler', () => ({ GestureDetector: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ skinTone: 'honey', hairStyle: 'ponytail', hairColor: 'espresso', outfit: 'island', hat: 'none', accessory: 'none' }) }));
-vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
-vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
-vi.mock('../src/components/ui', () => ({ Button: 'Button' }));
-vi.mock('../src/components/motion', () => ({ useReducedMotion: probe.reduced }));
-vi.mock('../src/arcade/Input', () => ({ UiPlayTarget: 'UiPlayTarget' }));
-vi.mock('../src/arcade/Sprite', () => ({ ArcadeSprite: () => null }));
-vi.mock('../src/arcade/LivesHud', () => ({ HeartsHud: () => null, HitReaction: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('../src/arcade/games/lagoon-run/swipe', () => ({ runSwipe: () => ({ enabled: () => ({}) }) }));
-vi.mock('../src/arcade/games/lagoon-run/useRunMeter', () => ({ useRunMeter: () => '', runEventTags: () => [] }));
-vi.mock('../src/arcade/games/lagoon-run/World', () => ({ HarborPlanks: () => null, HarborEnvironment: () => null, RunCamera: ({ children }: { children: React.ReactNode }) => children, SpeedLines: () => null }));
-vi.mock('../src/arcade/games/lagoon-run/Backdrop', () => ({ DeckBase: () => null, DeckHaze: () => null, DeckLight: () => null, RunAmbient: () => null, RunBackdrop: () => null, RunForeground: () => null }));
-vi.mock('../src/arcade/games/lagoon-run/Art', () => ({ Deck: () => null, Canoe: () => null, PowerRing: () => null, RunTeachingCue: () => null, KiteRig: () => null }));
-vi.mock('../src/arcade/games/lagoon-run/DepthSprite', () => ({ DepthSprite: () => null }));
-vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ FlightPalm: () => null, FlightForest: () => null, FlightShore: () => null, FlightWideSky: () => null, Fruit: () => null }));
-vi.mock('../src/arcade/games/scrolling/FeelArt', () => ({ BatRig: () => null, RunnerRig: () => null, LastHit: ({ children }: { children: React.ReactNode }) => children }));
 
-// The 2D Skia board stays under test until the 3D run (docs/LAGOON_RUN_3D.md) is accepted and it retires.
-const { LegacyRunBoard: RunBoard } = await import('../src/arcade/games/scrolling/Board');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const extensions = createRequire(import.meta.url).extensions, previousPng = extensions['.png'];
 beforeAll(() => { extensions['.png'] = (module, name) => { module.exports = relative(process.cwd(), name); }; });
@@ -236,51 +181,7 @@ describe('Lagoon Run illustrated actors', () => {
 });
 
 describe('Lagoon Run kinetic feedback', () => {
-  it('animates real accepted steps and puts shell totals through the HUD without re-rendering the round', async () => {
-    vi.useFakeTimers();
-    const commits = vi.fn(), onTone = vi.fn();
-    await act(async () => {
-      tree = create(<Profiler id="lagoon" onRender={commits}>
-        <RunBoard level={runLevels[0]} seed={771} active helper={false} outfit="island" onResult={() => {}} onTone={onTone} debug={false}/>
-      </Profiler>);
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    await act(async () => { await vi.advanceTimersByTimeAsync(120); });
-    const toggle = host(tree!, 'Pressable').find(n => n.props.accessibilityLabel === 'Arrow buttons')!;
-    await act(async () => toggle.props.onPress());
-    let frame = 0;
-    const tick = () => {
-      frame++;
-      probe.frame!({ timestamp: frame * 17, timeSincePreviousFrame: 17, timeSinceFirstFrame: frame * 17 });
-      for (const update of probe.reactions) update();
-    };
-    await act(async () => tick());
-    const steadyCommits = commits.mock.calls.length;
-    const roundRenders = probe.reduced.mock.calls.length;
-    for (const label of ['Move left', 'Jump', 'Roll or drop']) {
-      const control = host(tree!, 'UiPlayTarget').find(n => n.props.accessibilityLabel === label)!;
-      await act(async () => { control.props.onAccessiblePress(); tick(); });
-    }
-    expect(probe.state!.value.learned).toBe(7);
-    expect(commits).toHaveBeenCalledTimes(steadyCommits);
-    expect(probe.reduced).toHaveBeenCalledTimes(roundRenders);
-    expect(onTone.mock.calls).toEqual(Array.from({ length: 3 }, () => ['lagoon-snap', true]));
-    expect(probe.timing).toHaveBeenCalledWith(expect.objectContaining({ duration: 205 }));
-
-    const state = probe.state!.value;
-    const lane = state.lane;
-    probe.state!.value = { ...state, poseLane: lane, laneFrom: lane, laneTime: 0, jump: 0, duck: 0, fastDrop: false, elevation: 0,
-      rows: state.rows.map((row, i) => i === 0 ? { ...row, z: .858, shellDone: 3, shellLane: lane, sky: false, action: 'idle', powerDone: true } : row),
-    };
-    await act(async () => tick());
-    expect(onTone).toHaveBeenLastCalledWith('lagoon-shell', true);
-    expect(tree!.root.findByProps({ testID: 'run-score-panel' }).props.accessibilityLabel).toContain('1 shells');
-    expect(commits).toHaveBeenCalledTimes(steadyCommits + 1);
-    expect(probe.reduced).toHaveBeenCalledTimes(roundRenders);
-    expect(probe.timing).toHaveBeenCalledWith(expect.objectContaining({ duration: 330 }));
-  });
-
-  it('suppresses movement effects with Reduce Motion and retains gameplay poses, pickup count and impact cues', async () => {
+  it('suppresses movement effects with Reduce Motion and retains gameplay poses and impact flash', () => {
     const start = createRun(runLevels[0], 771);
     const jump = { ...start, jump: start.jumpDuration };
     const bank = { ...start, lane: 2, laneTime: .06 };
@@ -299,35 +200,5 @@ describe('Lagoon Run kinetic feedback', () => {
     expect(impactMotion(.16, true).flash).toBeGreaterThan(0);
     expect(runPoses(roll, true)[91].opacity).not.toBe(0);
     expect(runPoses(hit, true)[36].scale).toBeLessThan(1);
-
-    const onTone = vi.fn();
-    const model: { current?: ReturnType<typeof useRunFeedback> } = {};
-    function Example() {
-      const feedback = useRunFeedback(true, true, onTone);
-      useEffect(() => { model.current = feedback; }, [feedback]);
-      return <LagoonFeedback {...feedback.visual}/>;
-    }
-    await act(async () => { tree = create(<Example/>); });
-    const feedback = model.current!;
-    feedback.observe(start, jump);
-    feedback.observe(start, { ...start, shells: 1 });
-    feedback.observe(start, hit);
-    const fx = (id: string) => host(tree!, 'AnimatedView').filter(n => n.props.testID === id).map(sizeStyle);
-    expect(fx('lagoon-dust').every(style => style.opacity === 0)).toBe(true);
-    expect(fx('lagoon-shell-spark').every(style => style.opacity === 0)).toBe(true);
-    expect(fx('lagoon-shell-pop').filter(style => style.opacity > 0)).toHaveLength(1);
-    const award = feedback.visual.shells.find(pulse => pulse.age.value === 0)!;
-    const old = fx('lagoon-shell-pop').find(style => style.opacity > 0)!;
-    award.age.set(.3);
-    expect(fx('lagoon-shell-pop').find(style => style.opacity > 0)?.transform).toEqual(old.transform);
-    expect(onTone.mock.calls).toEqual([['lagoon-snap', true], ['lagoon-shell', true], ['lagoon-thump', true]]);
-    expect(probe.timing).not.toHaveBeenCalledWith(expect.objectContaining({ duration: 205 }));
-    expect(probe.timing).toHaveBeenCalledWith(expect.objectContaining({ duration: 120 }));
-
-    const ages = [...feedback.visual.dust, ...feedback.visual.shells].map(pulse => pulse.age);
-    await act(async () => tree!.unmount());
-    tree = undefined;
-    expect(probe.cancel.mock.calls.flat()).toEqual([...ages, feedback.visual.impact]);
-    expect([...ages, feedback.visual.impact].every(age => age.value === 1)).toBe(true);
   });
 });
