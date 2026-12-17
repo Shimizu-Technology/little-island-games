@@ -16,9 +16,9 @@ The 2D and 2.5D versions (Builds 14 and 15) modelled a 2.2-unit corridor with on
   - `engine.ts` runs fixed 1/120 s substeps, with:
     - lanes, jump, roll and slam; roofs and ramps;
     - moving trams anchored to the moment Kai enters their section;
-    - side bump (bounce back, wobble; a second bump inside 3.5 s costs a heart) versus frontal crash (heart, blink-through recovery);
+    - side bump (bounce back, wobble; a second bump inside 5 s costs a heart) versus frontal crash (heart, blink-through recovery);
     - Shell Magnet, Kite Glide, Spring Sandals and Turtle Shield;
-    - trail markers every 50 m, learning arches, results and stars.
+    - trail markers every 60 m, learning arches, results and stars.
 - `src/arcade/games/lagoon-run/three/`: the renderer, three.js on `expo-gl`.
   - One curved-world material bends the course away with distance.
   - Props are merged, vertex-coloured low-poly geometry, one draw call each.

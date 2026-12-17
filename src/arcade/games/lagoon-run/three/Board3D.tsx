@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
@@ -26,14 +26,18 @@ export type Board3DProps = {
 /** What the HUD shows. Published only when a field changes. */
 type Hud = { shells: number; markers: number; target: number; hearts: number; max: number; metres: number; answers: number; magnet: number; kite: number; sandals: number; shield: boolean; fact: string };
 const hudOf = (s: RunState): Hud => {
-  const gate = isLearning(s) ? s.gates.find(g => !g.done && g.at > s.distance - 1) : undefined;
+  // The question shown is the nearest arch ahead, whatever order the arches were created in.
+  const gate = isLearning(s) ? s.gates.reduce<RunState['gates'][number] | undefined>((best, g) => !g.done && g.at > s.distance - 1 && (!best || g.at < best.at) ? g : best, undefined) : undefined;
   return {
     shells: s.shells, markers: s.markers, target: s.level === 'endless' ? 0 : s.level.target, hearts: s.lives.hearts, max: s.lives.maxHearts,
     metres: Math.floor(s.distance), answers: s.answers, magnet: Math.ceil(s.magnet), kite: Math.ceil(s.kite), sandals: Math.ceil(s.sandals), shield: s.shield,
     fact: gate ? equation(gate.fact) : '',
   };
 };
-const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every(k => a[k] === b[k]);
+const sameHud = (a: Hud, b: Hud) => { for (const k in a) if (a[k as keyof Hud] !== b[k as keyof Hud]) return false; return true; };
+
+/** VoiceOver actions on the track; anything else is ignored rather than guessed. */
+const A11Y_ACTIONS: Record<string, RunInput['type']> = { increment: 'right', decrement: 'left', activate: 'jump', magicTap: 'duck' };
 
 /** Sound and haptic per engine cue. Shell pickups climb in pitch through a quick streak. */
 const CUE_SOUND: Partial<Record<RunState['cue'], string>> = {
@@ -102,7 +106,7 @@ export function Board3D(props: Board3DProps) {
   const [ready, setReady] = useState(false);
   useEffect(() => { const t = setTimeout(() => setReady(true), 250); return () => clearTimeout(t); }, []);
   const running = active && ready && !result;
-  useLayoutEffect(() => { run.configure({ active, helper, onTone, onHud: setHud, onEnd: setResult }); }, [run, active, helper, onTone]);
+  useLayoutEffect(() => { run.configure({ active: running, helper, onTone, onHud: setHud, onEnd: setResult }); }, [run, running, helper, onTone]);
   const send = useCallback((input: RunInput) => run.send(input), [run]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
@@ -125,15 +129,19 @@ export function Board3D(props: Board3DProps) {
   }, [running, send]);
 
   const swipe = useMemo(() => runSwipe(send).enabled(running), [running, send]);
+  // iOS has no live regions: announce each new arch question to VoiceOver.
+  useEffect(() => { if (hud.fact && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(hud.fact); }, [hud.fact]);
 
   const learn = level !== 'endless' && level.world === 'learn';
   const top = (props.overlayTop ?? 0) + 6, inset = props.overlayInsets;
   return <View style={styles.fill} testID="run-field">
-    <GLStage onFrame={frame} active={running} testID="lagoon-gl"/>
+    {/* Frames keep flowing after the run ends so the crash finishes; the engine stops itself once not playing. */}
+    <GLStage onFrame={frame} active={active && ready} testID="lagoon-gl"/>
     <GestureDetector gesture={swipe} touchAction="none">
-      <View collapsable={false} testID="run-touch" accessible accessibilityRole="adjustable" accessibilityLabel="Lagoon track. Swipe left or right to change lanes, up to jump, down to roll"
+      <View collapsable={false} testID="run-touch" accessible accessibilityRole="adjustable" accessibilityLabel="Lagoon track"
+        accessibilityHint="With VoiceOver, swipe up to move right and down to move left. Double-tap to jump. Two-finger double-tap to roll."
         accessibilityActions={[{ name: 'increment', label: 'Move right' }, { name: 'decrement', label: 'Move left' }, { name: 'activate', label: 'Jump' }, { name: 'magicTap', label: 'Roll' }]}
-        onAccessibilityAction={e => send({ type: e.nativeEvent.actionName === 'increment' ? 'right' : e.nativeEvent.actionName === 'decrement' ? 'left' : e.nativeEvent.actionName === 'activate' ? 'jump' : 'duck' } as RunInput)}
+        onAccessibilityAction={e => { const type = A11Y_ACTIONS[e.nativeEvent.actionName]; if (type) send({ type } as RunInput); }}
         style={[styles.fill, Platform.OS === 'web' ? { touchAction: 'none' } as object : null]}/>
     </GestureDetector>
     <View pointerEvents="none" testID="run-top" style={[styles.hud, { top, left: 12 + (inset?.left ?? 0), right: 12 + (inset?.right ?? 0) }]}>
@@ -142,10 +150,10 @@ export function Board3D(props: Board3DProps) {
         <View style={styles.pill} testID="run-progress">
           <Text maxFontSizeMultiplier={1.3} style={styles.big}>{learn ? `${hud.answers}/${hud.target}` : level === 'endless' ? `${hud.metres} m` : `${Math.min(hud.markers, hud.target)}/${hud.target}`}</Text>
         </View>
-        <View style={styles.pill} testID="run-hearts" accessibilityLabel={`${hud.hearts} hearts`}><Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text></View>
+        {learn ? <View/> : <View style={styles.pill} testID="run-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}><Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text></View>}
       </View>
-      {!learn && level !== 'endless' ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.metres % (hud.target * MARKER_METRES + 1)) / (hud.target * MARKER_METRES) * 100)}%` }]}/></View> : null}
-      {learn && hud.fact ? <View style={styles.fact}><Text testID="math-fact" maxFontSizeMultiplier={1.4} style={styles.factText}>{hud.fact}</Text></View> : null}
+      {!learn && level !== 'endless' ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, hud.metres / (hud.target * MARKER_METRES) * 100)}%` }]}/></View> : null}
+      {learn && hud.fact ? <View style={styles.fact}><Text testID="math-fact" accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.4} style={styles.factText}>{hud.fact}</Text></View> : null}
     </View>
     <View pointerEvents="none" style={[styles.powers, { bottom: (level === 'endless' ? 64 : 18) + (inset?.bottom ?? 0) }]} testID="run-powers">
       {hud.magnet > 0 ? <PowerBar label="Shell Magnet" left={hud.magnet} total={POWER_SECONDS.magnet}/> : null}
@@ -169,7 +177,7 @@ function runSwipe(send: (input: RunInput) => void) {
 function PowerBar({ label, left, total }: { label: string; left?: number; total?: number }) {
   const lit = left && total ? Math.ceil(left / total * 10) : 10;
   const color = lit > 5 ? '#4CC46A' : lit > 2 ? '#F2B441' : '#E8553F';
-  return <View style={styles.power} accessibilityLabel={left ? `${label}, ${left} seconds left` : label}>
+  return <View style={styles.power} accessible accessibilityLabel={left ? `${label}, ${left} seconds left` : label}>
     <Text maxFontSizeMultiplier={1.2} style={styles.powerText}>{label}</Text>
     <View style={styles.segments}>{Array.from({ length: 10 }, (_, i) => <View key={i} style={[styles.segment, { backgroundColor: i < lit ? color : 'rgba(255,255,255,.25)' }]}/>)}</View>
   </View>;

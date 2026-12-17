@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRun, placeSection, runFrame, runResult, runSpeed, runTransition, supportAt, type RunInput, type RunState } from '../src/arcade/games/lagoon-run/track/engine';
 import { TEMPLATES, buildSection } from '../src/arcade/games/lagoon-run/track/course';
-import { JUMP_APEX, JUMP_METRES, LANE_SECONDS, TROLLEY_TOP, jumpSeconds, laneX } from '../src/arcade/games/lagoon-run/track/tuning';
+import { JUMP_APEX, JUMP_METRES, LANE_SECONDS, MARKER_METRES, TROLLEY_TOP, jumpSeconds, laneX } from '../src/arcade/games/lagoon-run/track/tuning';
 import { runLevel, runLevels } from '../src/arcade/games/scrolling/content';
 
 const DT = 1 / 60;
@@ -133,8 +133,26 @@ describe('Lagoon Run track engine', () => {
     while (s.distance < gate.at + 1) s = runFrame(s, [], DT);
     expect(s.helped).toBe(true);
     expect(s.lives.hearts).toBe(s.lives.maxHearts);
-    expect(s.gates.find(g => g.id === gate.id)!.done).toBe(false);
+    // The question comes back on the next arch.
+    const next = s.gates.filter(g => !g.done).sort((a, b) => a.at - b.at)[0];
+    expect(next.at).toBeGreaterThan(gate.at);
+    expect(next.fact).toEqual(gate.fact);
+  });
+  // Review of PR #161: a twice-missed arch moved past the next one, so the HUD showed the wrong sum.
+  it('repeated misses keep arches in order, one question per arch', () => {
+    const level = runLevels.find(l => l.world === 'learn')!;
+    let s = createRun(level, 9);
+    for (let miss = 0; miss < 5; miss++) {
+      const ahead = s.gates.filter(g => !g.done && g.at > s.distance).sort((a, b) => a.at - b.at);
+      const gate = ahead[0], wrong = gate.fact.choices.findIndex(c => c !== gate.fact.answer);
+      s = runTransition(s, { type: 'lane', lane: wrong });
+      while (s.distance < gate.at + 1) s = runFrame(s, [], DT);
+      const open = s.gates.filter(g => !g.done).map(g => g.at);
+      expect(new Set(open).size).toBe(open.length);
+      expect(open.every((at, i) => i === 0 || at > open[i - 1])).toBe(true);
+    }
+    expect(s.lives.hearts).toBe(s.lives.maxHearts);
   });
 });
 
-const courseEnd = (s: RunState) => s.level === 'endless' ? 0 : s.level.target * 50 - 200;
+const courseEnd = (s: RunState) => s.level === 'endless' ? 0 : s.level.target * MARKER_METRES - 200;

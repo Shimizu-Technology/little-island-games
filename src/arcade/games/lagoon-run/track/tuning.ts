@@ -39,6 +39,8 @@ export const HELPER_SPEED = .84;
 /** Levels ramp from their base speed to this multiple over the course. */
 export const LEVEL_RAMP = 1.2;
 export const MARKER_METRES = 60;
+/** Three stars: no hits and this many shells per trail marker (the 3D course's shell density). */
+export const SHELLS_PER_MARKER = 6;
 
 /** After a crash Kai keeps running through obstacles while blinking. */
 export const CRASH_SECONDS = .55, RECOVER_SECONDS = 2.2;

@@ -69,7 +69,8 @@ function hairParts(c: RunnerStyle): BufferGeometry[] {
     case 'braids': return [cap(), capsule(.045, .3, [-.1, -.02, .19], h, [.12, 0, 0]), capsule(.045, .3, [.1, -.02, .19], h, [.12, 0, 0])];
     case 'bob': return [ball(.225, [0, .16, .03], h, 14, [1.05, .95, 1.05])];
     case 'long-straight': return [cap([1.04, .92, 1.04]), box(.36, .44, .08, [0, -.02, .15], h, [.12, 0, 0])];
-    case 'long-wavy': return [cap([1.05, .93, 1.05]), cyl(.17, .22, .46, [0, -.03, .14], h, 10, [.12, 0, 0]).scale(1, 1, .45)];
+    // Flatten the hanging hair front to back before moving it behind the head.
+    case 'long-wavy': return [cap([1.05, .93, 1.05]), cyl(.17, .22, .46, [0, -.03, 0], h, 10, [.12, 0, 0]).scale(1, 1, .45).translate(0, 0, .14)];
     default: return [cap()];
   }
 }

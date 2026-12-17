@@ -3,7 +3,7 @@ import type { OutfitId } from '../../../progress';
 import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import { lagoonLook } from '../look';
-import { CAR_LENGTH, LANE_WIDTH, MARKER_METRES, ROLL_SECONDS, laneX } from '../track/tuning';
+import { CAR_LENGTH, CRASH_SECONDS, LANE_WIDTH, MARKER_METRES, ROLL_SECONDS, laneX } from '../track/tuning';
 import { obstacleAt, isLearning, type RunState } from '../track/engine';
 import type { Obstacle } from '../track/course';
 import { buildRunner, poseRunner, type RunnerRig } from './runner';
@@ -42,10 +42,12 @@ export class LagoonWorld {
   private sideSlots: { mesh: Mesh; key: number }[] = [];
   private sideGeos: BufferGeometry[][] = [];
   private markers: Mesh[] = [];
-  private gateNumbers = new Map<string, BufferGeometry>();
   private phase = 0;
   private cam = { x: 0, vx: 0, rise: 0, vr: 0, shake: 0 };
   private rollStart = -1;
+  /** Visual crash clock: runs on frame time, so the stagger and push-in finish even after the run ends. */
+  private crashT = 0;
+  private lastEvent = -1;
   private look: SceneLook;
   private crab = new Group();
   private crabLegs: Group[] = [];
@@ -122,14 +124,22 @@ export class LagoonWorld {
   /** Lay out the frame for `s`, eased toward the camera's previous pose. */
   update(s: RunState, dt: number, aspect: number, reduced: boolean) {
     const d = s.distance, z = (at: number) => -(at - d);
+    // A crash cue starts the shake and push-in once, when it fires, not on every frame it stays current.
+    if (s.event !== this.lastEvent) {
+      if (this.lastEvent >= 0 && s.cue === 'crash') { this.crashT = CRASH_SECONDS; this.cam.shake = Math.max(this.cam.shake, reduced ? 0 : .3); }
+      this.lastEvent = s.event;
+    }
+    this.crashT = Math.max(0, this.crashT - dt);
     // Gait: about 2.6 strides per second at the base speed, a little faster as speed climbs.
-    this.phase += dt * (8.5 + s.speed * .32);
+    if (s.status === 'playing') this.phase += dt * (8.5 + s.speed * .32);
     if (s.roll > 0 && this.rollStart < 0) this.rollStart = s.time;
     if (s.roll <= 0) this.rollStart = -1;
     poseRunner(this.runner, {
       phase: this.phase, lean: s.laneTime > 0 ? Math.sign(s.lane - s.laneFrom) : 0, air: s.grounded ? 0 : 1, vy: s.vy,
       roll: s.roll > 0 ? 1 : 0, rollAge: this.rollStart < 0 ? 0 : Math.min(ROLL_SECONDS, s.time - this.rollStart), kite: s.kite > 0,
-      crash: s.crash, stumble: s.wobble > 3 ? 1 : 0, land: 0, blink: (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 12) % 2 === 0,
+      crash: this.crashT, stumble: s.wobble > 3 ? 1 : 0, land: 0,
+      // Two flashes a second, under the 3 Hz flash limit; Reduce Motion shows the runner steadily.
+      blink: !reduced && (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 4) % 2 === 0,
       heightAboveSupport: s.y - s.support,
     });
     // A lane change is a little sideways hop with a bank into the turn, not a slide.
@@ -152,14 +162,13 @@ export class LagoonWorld {
     [c.x, c.vx] = smoothDamp(c.x, s.x * CAMERA.follow, c.vx, CAMERA.followSmooth, dt);
     const lift = s.kite > 0 ? Math.min(6, s.y) * .7 : Math.min(3.2, s.support);
     [c.rise, c.vr] = smoothDamp(c.rise, lift, c.vr, CAMERA.riseSmooth, dt);
-    if (s.cue === 'crash') c.shake = Math.max(c.shake, reduced ? 0 : .3);
     c.shake = Math.max(0, c.shake - dt);
     const shake = c.shake > 0 ? Math.sin(s.time * 55) * c.shake * .35 : 0;
     const cam = this.camera;
     cam.fov = aspect >= .9 ? CAMERA.landscapeVfov : CAMERA.vfov;
     cam.aspect = aspect;
     // A frontal crash pushes the camera in briefly toward the runner.
-    const push = reduced ? 0 : Math.sin(Math.min(1, s.crash / .55) * Math.PI) * 1.6;
+    const push = reduced ? 0 : Math.sin(Math.min(1, this.crashT / CRASH_SECONDS) * Math.PI) * 1.6;
     cam.position.set(c.x + shake, CAMERA.height + c.rise - push * .45, CAMERA.behind - push);
     cam.rotation.set(-CAMERA.pitch * Math.PI / 180, 0, 0);
     cam.updateProjectionMatrix();
@@ -241,7 +250,23 @@ export class LagoonWorld {
   }
 
   render(renderer: WebGLRenderer) { renderer.render(this.scene, this.camera); }
-  dispose() { for (const p of this.pools.values()) p.geo.dispose(); }
+  /** Free every GPU buffer this world created: pooled props, track, sky, backdrop, runner, crab, shells and shadows. */
+  dispose() {
+    const geometries = new Set<BufferGeometry>(), materials = new Set<Material>();
+    for (const p of this.pools.values()) geometries.add(p.geo);
+    for (const side of this.sideGeos) for (const g of side) geometries.add(g);
+    this.scene.traverse(o => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      geometries.add(m.geometry);
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
+    });
+    this.shells.dispose();
+    for (const g of geometries) g.dispose();
+    // Shared materials recompile on next use; disposing them releases their programs with this world.
+    for (const mat of materials) mat.dispose();
+    this.pools.clear();
+  }
 }
 export const TRAM_LENGTH = CAR_LENGTH;
 

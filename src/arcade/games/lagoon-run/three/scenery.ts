@@ -65,7 +65,7 @@ export const RAIL_PERIOD = SLEEPER * 4;
 const GRAVEL = ['#8A715B', '#856C57', '#8F7661', '#826A55', '#8C735D', '#998169'];
 /** A ballast bed: small flat facets in scattered stone colours, so it reads as crisp gravel, not mud. */
 function ballast(width: number, length: number, x: number) {
-  const g = new PlaneGeometry(width, length, 10, Math.round(length / .4)).rotateX(-Math.PI / 2).translate(x, .03, -length / 2).toNonIndexed();
+  const g = new PlaneGeometry(width, length, 6, Math.round(length / .6)).rotateX(-Math.PI / 2).translate(x, .03, -length / 2).toNonIndexed();
   const pos = g.getAttribute('position'), colors = new Float32Array(pos.count * 3), c = new Color();
   for (let i = 0; i < pos.count; i += 3) {
     // Hash each facet's centre (z within one scroll period) so the strip tiles seamlessly as it scrolls.
@@ -73,7 +73,7 @@ function ballast(width: number, length: number, x: number) {
     const zz = Math.round((cz % RAIL_PERIOD + RAIL_PERIOD) % RAIL_PERIOD * 20);
     const h = Math.imul(Math.round(cx * 20) * 73856093 ^ zz * 19349663, 2654435761) >>> 0;
     c.set(GRAVEL[h % GRAVEL.length]);
-    for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (i + k) * 3);
+    for (let k = 0; k < 9; k += 3) { colors[i * 3 + k] = c.r; colors[i * 3 + k + 1] = c.g; colors[i * 3 + k + 2] = c.b; }
   }
   g.setAttribute('color', new Float32BufferAttribute(colors, 3));
   g.deleteAttribute('uv');
@@ -157,7 +157,7 @@ export function sideProp(kind: number, side: number, look: SceneLook): BufferGeo
   }
 }
 
-/** Trail marker every 50 m: a little tiki post with a numbered flag. */
+/** Trail marker every MARKER_METRES: a little tiki post with a numbered flag. */
 export function markerPost() {
   return merge([cyl(.16, .2, 2.2, [0, 1.1, 0], '#7A5236', 7), box(.9, .55, .05, [.45, 1.9, 0], '#F2B441'), ball(.22, [0, 2.35, 0], '#E8553F', 6)]);
 }

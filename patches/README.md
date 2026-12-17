@@ -27,3 +27,11 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 - `tests/expo-audio-status-queue.test.ts` (macOS with Xcode; skipped on Linux CI) compiles the installed Swift files unchanged against host stand-ins in `tests/fixtures/expo-audio-status/` with ThreadSanitizer. It drives them as AVFoundation and `AudioModule` do: held and concurrent periodic reads during media-services resets, playback ending while a read is in flight, replay, release, seek, playlist rebuilds, progress after playlist edits, and statuses that arrive after release. The first version of this patch (98137a96) and unpatched expo-audio each fail seven of its eight scenarios; the second (a11e1020) fails the three for playlist edits and release.
 
 **On an SDK upgrade.** The version check fails first. Read the new `AudioPlayer.swift` and `AudioPlaylist.swift`. If upstream no longer delivers status on the main queue, delete the patch, this section, both tests and the fixtures. Otherwise port the patch, regenerate it with `npx patch-package expo-audio`, change the target version in the tests, and repeat the iOS 18.5 replay measurement before shipping.
+
+## three+0.187.0.patch
+
+**Targets:** three 0.187.0. It changes `build/three.core.js` (what Metro bundles) and `src/math/Color.js`.
+
+**Problem.** three ships a table of about 150 CSS colour names (`_colorKeywords`, exposed as `Color.NAMES`) in every bundle. The word guard's partial-list check fails it: CI `Validate/export` on PR #161 (run 49970261271) reported `partial-list`. A locked local scan showed this table was the only finding in three, and `three.core.js` passes once the table is empty.
+
+**Patch.** The table becomes an empty object. Lagoon Run's three.js code (`src/arcade/games/lagoon-run/three/`) passes every colour as a hex string or number, so nothing looks up a name. With the patch, `Color.setStyle('red')` and `setColorName` warn "Unknown color" and leave the colour unchanged, so pass hex values only. `tests/three-colour-names.test.ts` checks both.

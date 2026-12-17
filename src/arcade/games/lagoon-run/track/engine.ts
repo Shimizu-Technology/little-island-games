@@ -1,11 +1,11 @@
 import { nextRandom, type ArcadeEngine, type ArcadeResult } from '../../../types';
 import { configureLives, createLives, hitLives, stepLives, validLives, type Lives } from '../../../lives';
-import { canonicalLevel, finite, mathGate, record, runLevels, uint, type MathGate, type ScrollLevel } from '../../scrolling/content';
+import { canonicalLevel, finite, mathGate, record, runLevels, uint, validFact, type MathGate, type ScrollLevel } from '../../scrolling/content';
 import { buildSection, eligibleTemplates, obstacleSpan, skySection, templateIndex, walkable, type Obstacle, type PowerKind, type Section } from './course';
 import {
   COYOTE_SECONDS, CRASH_SECONDS, ENDLESS_MAX, ENDLESS_RAMP_METRES, ENDLESS_START, HELPER_SPEED, INPUT_BUFFER, JUMP_APEX, KEEP_BEHIND, KITE_HEIGHT, LANE_SECONDS_FAST, SUPER_APEX, jumpGravity, jumpSeconds,
   LANE_SECONDS, LANE_WIDTH, LEARN_SPEED, LEVEL_RAMP, MAGNET_REACH, MARKER_METRES, POWER_SECONDS, RECOVER_SECONDS, ROLL_HEIGHT, ROLL_SECONDS, RUNNER_HALF_DEPTH,
-  RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SLAM_VELOCITY, STEP_UP, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
+  RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SHELLS_PER_MARKER, SLAM_VELOCITY, STEP_UP, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
 } from './tuning';
 
 export type RunInput = { type: 'left' | 'right' | 'jump' | 'duck' | 'idle' | 'finish' } | { type: 'lane'; lane: number } | { type: 'helper'; value: boolean };
@@ -84,7 +84,8 @@ function addSection(s: RunState) {
   s.seed = seed;
   s.sections = [...s.sections, section];
   // Open stretches between sections: about 1.5 s early in the game, tightening to 0.6 s at the top tier.
-  s.sectionStart += section.length + 6 + runSpeed(s) * (1.5 - rank * .18);
+  // Spacing and timing use cruising speed: a crash's brief slowdown must not stretch the course.
+  s.sectionStart += section.length + 6 + runSpeed({ ...s, crash: 0 }) * (1.5 - rank * .18);
   s.nextSection++; s.lastTemplate = pick;
 }
 
@@ -94,7 +95,7 @@ function addSection(s: RunState) {
  */
 export function placeSection(s: Pick<RunState, 'time' | 'distance' | 'level' | 'helper' | 'crash'>, section: Section): Section {
   if (!section.obstacles.some(o => o.speed > 0)) return section;
-  const enter = s.time + Math.max(0, section.start - s.distance) / runSpeed(s);
+  const enter = s.time + Math.max(0, section.start - s.distance) / runSpeed({ ...s, crash: 0 });
   return { ...section, obstacles: section.obstacles.map(o => o.speed > 0 ? { ...o, at: o.at + o.speed * enter } : o) };
 }
 
@@ -290,7 +291,8 @@ function substep(s: RunState, dt: number) {
         if (s.laneTime > 0 && !collides(s, o, fromX, s.distance, s.y, height())) {
           s.x = fromX; s.lane = Math.round(laneOfX(fromX)); s.laneFrom = laneOfX(fromX); s.laneTime = s.laneSeconds * .8;
           s.bounce = Math.sign(o.lane - s.lane) || 1;
-          if (s.wobble > 0) { loseHeart(s); s.recover = RECOVER_SECONDS; cue(s, 'crash'); }
+          // A second bump while wobbling counts as a hit: the Turtle Shield takes it first, and the wobble ends.
+          if (s.wobble > 0) { if (s.shield) { s.shield = false; s.recover = 1.4; cue(s, 'shield'); } else { loseHeart(s); s.recover = RECOVER_SECONDS; cue(s, 'crash'); } s.wobble = 0; }
           else { s.wobble = WOBBLE_SECONDS; s.stumbles++; cue(s, 'stumble'); }
         } else crash(s);
         if (s.status !== 'playing') return;
@@ -321,7 +323,8 @@ function substep(s: RunState, dt: number) {
       if (p.power === 'shield') s.shield = true;
       else s[p.power] = POWER_SECONDS[p.power];
       if (p.power === 'kite') {
-        s.roll = 0; s.grounded = false;
+        // A slam or queued roll from before the pickup must not fire when the glide ends.
+        s.roll = 0; s.grounded = false; s.slam = false; s.rollQueued = false;
         s.sections = [...s.sections, skySection(s.distance + 8, s.speed * POWER_SECONDS.kite - 14, 900000 + s.nextSection, KITE_HEIGHT)];
       }
       cue(s, 'power');
@@ -335,8 +338,10 @@ function substep(s: RunState, dt: number) {
         s.gates = s.gates.map(x => x.id === g.id ? { ...x, done: true } : x);
         s.answers++; s.shells += 3; s.score += 30; cue(s, 'answer');
       } else {
-        // A wrong lane is fine: the same question comes around again a little further on.
-        s.gates = s.gates.map(x => x.id === g.id ? { ...x, at: x.at + 42 } : x);
+        // A wrong lane is fine: the same question comes back on the next arch, so arches never
+        // pass or overlap each other. With no arch ahead yet, it moves on by one arch spacing.
+        const next = s.gates.filter(x => !x.done && x.id !== g.id && x.at > g.at).sort((a, b) => a.at - b.at)[0];
+        s.gates = s.gates.map(x => x.id === g.id ? (next ? { ...x, done: true } : { ...x, at: x.at + 70 }) : next && x.id === next.id ? { ...x, fact: g.fact } : x);
         s.helped = true; s.bumps++; cue(s, 'try');
       }
     }
@@ -367,7 +372,7 @@ export function runFrame(s: RunState, inputs: readonly RunInput[], dt: number) {
   return runStep(s, { type: 'idle' }, dt);
 }
 
-export function shellGoal(level: ScrollLevel) { return Math.ceil(level.target * 6); }
+export function shellGoal(level: ScrollLevel) { return Math.ceil(level.target * SHELLS_PER_MARKER); }
 
 export function runResult(s: RunState): ArcadeResult | null {
   if (s.status === 'playing') return null;
@@ -381,11 +386,26 @@ export function runResult(s: RunState): ArcadeResult | null {
 }
 
 /** Structural check for a state handed in from outside (tests, measurement replays). */
+const CUES: readonly Cue[] = ['ready', 'step', 'edge', 'jump', 'super', 'land', 'roll', 'slam', 'shell', 'power', 'stumble', 'crash', 'shield', 'marker', 'answer', 'try'];
+const KINDS = ['hurdle', 'bar', 'stack', 'trolley', 'ramp'], POWER_KINDS = ['magnet', 'kite', 'sandals', 'shield'];
+const validObstacle = (o: unknown) => record(o) && uint(o.id) && KINDS.includes(o.kind as string) && uint(o.lane, 2) && finite(o.at, -1e7, 1e8) && finite(o.length, .01, 1000) && finite(o.speed, 0, 100) && uint(o.cars, 8) && uint(o.look, 64);
+const validShell = (o: unknown) => record(o) && uint(o.id) && uint(o.lane, 2) && finite(o.at, 0, 1e8) && finite(o.y, 0, 20) && typeof o.sky === 'boolean';
+const validPickup = (o: unknown) => record(o) && uint(o.id) && uint(o.lane, 2) && finite(o.at, 0, 1e8) && POWER_KINDS.includes(o.power as string);
+const validSection = (o: unknown) => record(o) && uint(o.id) && typeof o.template === 'string' && finite(o.start, 0, 1e8) && finite(o.length, 1, 1000)
+  && Array.isArray(o.obstacles) && o.obstacles.every(validObstacle) && Array.isArray(o.shells) && o.shells.every(validShell) && Array.isArray(o.pickups) && o.pickups.every(validPickup);
+const validGate = (o: unknown) => record(o) && uint(o.id) && finite(o.at, 0, 1e8) && typeof o.done === 'boolean' && validFact(o.fact);
+/** Every field the engine divides by, indexes with or iterates, checked before a state is trusted. */
 export function validRun(v: unknown): v is RunState {
   if (!record(v) || v.version !== 3 || !canonicalLevel(v.level, runLevels) || !uint(v.seed, 0xffffffff) || typeof v.helper !== 'boolean' || typeof v.helped !== 'boolean' || !validLives(v.lives)) return false;
-  if (!['playing', 'cleared', 'stumbled', 'rest'].includes(v.status as string) || !uint(v.lane, 2) || !finite(v.x, -LANE_WIDTH, LANE_WIDTH) || !finite(v.distance, 0, 1e7) || !finite(v.time, 0, 1e7) || !finite(v.y, 0, 20)) return false;
-  if (!Array.isArray(v.sections) || !Array.isArray(v.collected) || !Array.isArray(v.gates) || ![v.shells, v.score, v.markers, v.answers, v.bumps, v.event, v.command].every(n => uint(n))) return false;
-  return (v.status === 'stumbled') === ((v.lives as Lives).hearts === 0) || isLearning(v as RunState);
+  if (!['playing', 'cleared', 'stumbled', 'rest'].includes(v.status as string) || !uint(v.lane, 2) || !finite(v.laneFrom, 0, 2) || !finite(v.x, -LANE_WIDTH, LANE_WIDTH) || !finite(v.distance, 0, 1e7) || !finite(v.time, 0, 1e7) || !finite(v.y, 0, 20)) return false;
+  if (!finite(v.laneSeconds, .01, 1) || !finite(v.laneTime, 0, 1) || !finite(v.vy, -100, 100) || !finite(v.gravity, 0, 1000) || !finite(v.support, 0, 20) || !finite(v.speed, 0, 100) || !finite(v.sectionStart, 0, 1e8)) return false;
+  if (![v.roll, v.bufferTime, v.coyote, v.crash, v.recover, v.wobble, v.magnet, v.kite, v.sandals].every(n => finite(n, 0, 60)) || !finite(v.bounce, -1, 1)) return false;
+  if (![v.grounded, v.superJump, v.rollQueued, v.slam, v.shield].every(b => typeof b === 'boolean') || !['none', 'jump', 'duck'].includes(v.buffer as string) || !CUES.includes(v.cue as Cue) || !['none', ...POWER_KINDS].includes(v.lastPower as string)) return false;
+  if (!Array.isArray(v.sections) || !v.sections.every(validSection) || !Array.isArray(v.gates) || !v.gates.every(validGate)) return false;
+  if (!Array.isArray(v.collected) || !v.collected.every(n => uint(n)) || !Array.isArray(v.taken) || !v.taken.every(n => uint(n))) return false;
+  if (![v.shells, v.score, v.markers, v.answers, v.bumps, v.stumbles, v.learned, v.event, v.command, v.nextSection, v.lastTemplate].every(n => uint(n))) return false;
+  // Learning runs never lose hearts, so they never stumble; otherwise stumbling and an empty heart row go together.
+  return isLearning(v as RunState) ? v.status !== 'stumbled' : (v.status === 'stumbled') === ((v.lives as Lives).hearts === 0);
 }
 
 export const runEngine: ArcadeEngine<RunState, RunInput, ScrollLevel> = { create: createRun, reduce: runTransition, step: runStep, result: runResult, validate: validRun };
