@@ -82,9 +82,10 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step', 'crossing-land'].includes(key);
-      // The tram bell rings again and again: the next strike never waits for the last one to rewind.
-      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : key === 'crossing-tram-bell' ? 2 : 1);
+        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
+      // Short clips that come again and again: the next never waits for the last to rewind.
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
+      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;
     return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
