@@ -10,14 +10,15 @@
 import { reefLevels } from "./games/reef-builder/engine";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
 import { createRail, railLevels, railTick } from "./games/rail-parade/engine";
-import { createCrab, crabLanes, crabLevels, crabPace } from "./games/crab-crossing/engine";
+import { createCrossing, crossingPace } from "./games/crab-crossing/crossing/engine";
+import { crossingLevel, crossingLevels, type CrossingLevel } from "./games/crab-crossing/crossing/levels";
 import { createPalm, palmDiveInterval, palmLevels, palmMarchSpeed, palmWorkload } from "./games/palm-patrol/engine";
 import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/beach-ball/engine";
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
 import { flightLevels, runLevels } from "./games/scrolling/content";
 import { cargoCadence, cargoGravity, cargoLevels, createCargo } from "./games/canoe-cargo/engine";
-import { arcadeIds, type ArcadeId, type LevelId } from "./types";
+import { allLevelIds, arcadeIds, type ArcadeId, type LevelId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
 export type Direction = "up" | "down";
@@ -101,21 +102,23 @@ function table(game: ArcadeId): GameTable {
       helper: railLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "tick", off: round(railTick(createRail(l, 42, false))), on: round(railTick(createRail(l, 42, true))), harder: "down" as const })),
     };
     case "crab-crossing": {
+      // Reads the new crossing table for all 48 ordinary levels (p1.05). Number Lagoon (learn-1..8)
+      // has no traffic or distance curve; trams are bell-warned crossings at tramSpeed × speedScale.
+      const fastest = (l: CrossingLevel, helper: boolean) =>
+        Math.max(l.recipe.roadSpeed[1], l.recipe.waterSpeed[1]) * l.recipe.speedScale * crossingPace(createCrossing(l, l.seeds[0], helper));
       return {
         game, metrics: [
-          ...runtime("speed", "Fastest lane speed", "up", "reaction", "tiles/s"),
-          { id: "burrows", label: "Burrows", harder: "up", kind: "workload" },
-          { id: "lanes", label: "Moving lanes", harder: "up", kind: "hazard" },
-          ...runtime("period", "Shortest lane period", "down", "spawn", "s"),
+          { id: "distance", label: "Distance", harder: "up", kind: "workload", unit: "rows" },
+          { id: "restShare", label: "Rest share", harder: "down", kind: "hazard" },
+          { id: "speed", label: "Fastest lane speed", harder: "up", kind: "reaction", unit: "squares/s" },
+          { id: "maxRun", label: "Longest hazard run", harder: "up", kind: "hazard", unit: "rows" },
         ],
-        rows: crabLevels.map(l => {
-          if (!ordinary(l.id)) return { level: l.id, values: { speed: null, speedPeak: null, burrows: null, lanes: null, period: null, periodPeak: null } };
-          // Lanes move by travel, which runs at crabPace; the pace peaks on the last burrow's final hop.
-          const s = createCrab(l, 42, false), last = { ...s, crossed: l.target - 1, furthest: 0 }, moving = crabLanes(s).filter(v => v.speed !== 0);
-          const fastest = Math.max(...moving.map(v => Math.abs(v.speed))), period = Math.min(...moving.map(v => v.spacing / Math.abs(v.speed)));
-          return { level: l.id, values: { speed: round(fastest * crabPace(s)), speedPeak: round(fastest * crabPace(last)), burrows: l.target, lanes: moving.length, period: round(period / crabPace(s)), periodPeak: round(period / crabPace(last)) } };
+        rows: allLevelIds.map(id => {
+          const l = crossingLevel(id);
+          if (!l) return { level: id, values: { distance: null, restShare: null, speed: null, maxRun: null } };
+          return { level: id, values: { distance: l.distance, restShare: round(l.recipe.restShare), speed: round(fastest(l, false)), maxRun: l.recipe.maxRun } };
         }),
-        helper: crabLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "pace", off: round(crabPace(createCrab(l, 42, false))), on: round(crabPace(createCrab(l, 42, true))), harder: "up" as const })),
+        helper: crossingLevels.map(l => ({ level: l.id, metric: "speed", off: round(fastest(l, false)), on: round(fastest(l, true)), harder: "up" as const })),
       };
     }
     case "palm-patrol": return {

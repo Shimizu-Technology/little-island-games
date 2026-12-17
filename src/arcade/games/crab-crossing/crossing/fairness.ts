@@ -18,6 +18,7 @@ import {
   TRAVEL_PER_SECOND,
   WAIT_EDGE_SECONDS,
   WAIT_UP_SECONDS,
+  type ThingKind,
 } from "./tuning";
 import { edgeTravel, hitAt, isSolid, onField, rideSlots, rideX, thingX, tramBell, type Lane, type Ride, type Row, type World } from "./world";
 
@@ -226,6 +227,61 @@ export function waitingRule(world: World, r: number, helper: boolean, scanOpenRe
       }
     }
   return null;
+}
+
+/** Number of separate open passages across a rest row's 9 columns. */
+export function openWays(row: Row): number {
+  let ways = 0,
+    inOpen = false;
+  for (let c = 0; c < COLS; c++) {
+    const open = !isSolid(row, c);
+    if (open && !inOpen) ways++;
+    inOpen = open;
+  }
+  return ways;
+}
+/** Whether a rest row has at least two adjacent blockers forming a clump. */
+export function hasClump(row: Row): boolean {
+  for (let i = 1; i < row.blockers.length; i++) if (row.blockers[i].col === row.blockers[i - 1].col + 1) return true;
+  return false;
+}
+/** Lengths of all contiguous lagoon bands in [from, to]. */
+export function waterBandLengths(world: World, from: number, to: number): number[] {
+  const out: number[] = [];
+  let run = 0;
+  for (let r = from; r <= to; r++) {
+    if (world.row(r).kind === "water") run++;
+    else if (run) { out.push(run); run = 0; }
+  }
+  if (run) out.push(run);
+  return out;
+}
+/** Distinct vehicle kinds present in each contiguous road band in [from, to]. */
+export function roadBandKinds(world: World, from: number, to: number): Set<ThingKind>[] {
+  const out: Set<ThingKind>[] = [];
+  let cur: Set<ThingKind> | null = null;
+  for (let r = from; r <= to; r++) {
+    const row = world.row(r);
+    if (row.kind === "road" && row.lane) {
+      cur ??= new Set();
+      for (const t of row.lane.things) cur.add(t.kind);
+    } else if (cur) { out.push(cur); cur = null; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+/** Fastest and slowest road lane speeds in [from, to], or null if there are no roads. */
+export function roadSpeedRange(world: World, from: number, to: number): { min: number; max: number } | null {
+  let min = Infinity,
+    max = -Infinity;
+  for (let r = from; r <= to; r++) {
+    const row = world.row(r);
+    if (row.kind === "road" && row.lane) {
+      min = Math.min(min, row.lane.speed);
+      max = Math.max(max, row.lane.speed);
+    }
+  }
+  return min <= max ? { min, max } : null;
 }
 
 /** Every fairness rule over rows [from, to] of a world, Helper off or on. Empty when it is fair. */

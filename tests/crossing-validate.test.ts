@@ -22,6 +22,7 @@ describe("validation", () => {
     let states = 0,
       hits = 0,
       overs = 0,
+      stopped = 0,
       switchedOut = 0;
     const rounds = [...crossingLevels.flatMap((l) => l.seeds.map((seed) => ({ level: l, seed }))), ...[3, 11, 29, 77, 1234, 99991].map((seed) => ({ level: "endless" as const, seed }))];
     for (const { level, seed } of rounds)
@@ -32,7 +33,7 @@ describe("validation", () => {
           const roll = r.next();
           if (roll < 0.25) s = crossingEngine.reduce(s, { type: "hop", direction: r.pick(["up", "up", "up", "left", "right", "down"] as const) });
           else if (roll < 0.265) s = crossingEngine.reduce(s, { type: "helper", value: !s.helper });
-          else if (roll < 0.256) s = crossingEngine.reduce(s, { type: "finish" });
+          else if (roll < 0.266) s = crossingEngine.reduce(s, { type: "finish" });
           s = crossingEngine.step!(s, { type: "tick" }, r.next() * 0.05);
           expect(validCrossing(s), `${typeof level === "string" ? level : level.id}:${seed} step ${i}`).toBe(true);
           expect(validCrossing(JSON.parse(JSON.stringify(s)))).toBe(true);
@@ -40,11 +41,13 @@ describe("validation", () => {
         }
         hits += s.lives.hit;
         overs += Number(s.phase === "over");
+        stopped += Number(s.phase === "stopped");
         switchedOut += Number(s.phase === "over" && s.lives.hit >= 3 && s.ending === 0 && s.impact!.tick + 240 !== s.tick);
       }
     expect(states).toBeGreaterThan(50000);
     expect(hits).toBeGreaterThan(200);
     expect(overs).toBeGreaterThan(20);
+    expect(stopped).toBeGreaterThan(0);
     expect(switchedOut).toBeGreaterThan(0);
   });
 
@@ -149,6 +152,47 @@ describe("validation", () => {
   for (const [name, hurt] of standingOnly) it(`refuses ${name}`, () => expect(validCrossing(hurt(clone(samples.standing)))).toBe(false));
   for (const [name, hurt] of ridingOnly) it(`refuses ${name}`, () => expect(validCrossing(hurt(clone(samples.riding)))).toBe(false));
   for (const [name, hurt] of hoppingOnly) it(`refuses ${name}`, () => expect(validCrossing(hurt(clone(samples.hopping)))).toBe(false));
+
+  it("accepts a real carry rounded slightly below -TICK_SLACK / 240", () => {
+    const dt = 60 / 240 - 1e-7 / 240;
+    const s = crossingEngine.step!(createCrossing(level, seed, false), { type: "tick" }, dt);
+    expect(s.tick).toBe(60);
+    expect(s.carry).toBeLessThan(-1e-7 / 240);
+    expect(validCrossing(s)).toBe(true);
+  });
+
+  it("refuses more hits than the hearts allow, and a hop older than the run when helped", () => {
+    // Build a real game-over state without Helper (3 hits), then inflate hit to 4.
+    const r = rng(101);
+    let overOff = createCrossing(level, seed, false);
+    for (let i = 0; i < 4000 && overOff.phase !== "over"; i++) {
+      if (r.next() < 0.35) overOff = crossingEngine.reduce(overOff, { type: "hop", direction: "up" });
+      overOff = crossingEngine.step!(overOff, { type: "tick" }, 0.05);
+    }
+    expect(overOff.phase).toBe("over");
+    expect(overOff.helped).toBe(false);
+    expect(overOff.lives.hit).toBe(3);
+    expect(validCrossing(overOff)).toBe(true);
+    expect(validCrossing({ ...clone(overOff), lives: { ...overOff.lives, hit: 4 } })).toBe(false);
+    // Helped allows up to 5 hits, never 6 or 99.
+    const overHelped = { ...clone(overOff), helper: true, helped: true, lives: { ...overOff.lives, maxHearts: 5, hit: 5 } };
+    expect(validCrossing(overHelped)).toBe(true);
+    expect(validCrossing({ ...clone(overHelped), lives: { ...overHelped.lives, hit: 6 } })).toBe(false);
+    expect(validCrossing({ ...clone(overHelped), lives: { ...overHelped.lives, hit: 99 } })).toBe(false);
+    // Hop older than the run (hop.t > tick) when helped.
+    let hopped = createCrossing(level, seed, true);
+    hopped = crossingEngine.reduce(hopped, { type: "hop", direction: "up" });
+    hopped = crossingEngine.step!(hopped, { type: "tick" }, 10 / 240);
+    expect(validCrossing(hopped)).toBe(true);
+    // Fabricate tick=10, travel=50 (10*5), hop.t=12 (> tick), hop.travel0=0 (moved=50 in [12*4, 12*5]).
+    const olderHop: CrossingState = {
+      ...clone(hopped),
+      tick: 10,
+      travel: 50,
+      hop: { ...hopped.hop!, t: 12, travel0: 0 },
+    };
+    expect(validCrossing(olderHop)).toBe(false);
+  });
 
   it("refuses a state standing in a car's path with no protection", () => {
     // From real play: an Islander standing on a road, moved onto a square a car covers right then.

@@ -28,8 +28,8 @@ export const restBeats: readonly EasingNote[] = [
   beat("shell-song", "w5-1", "units", 11.2, "paired echoes", "Each unit is now a pair of taps, so the longest phrase starts one unit shorter."),
   // Rail Parade (AR-03): step time never slows at a world entry.
   beat("rail-parade", "learn-5", "food", 40, "spelling words", "Learn levels 5–8 switch from counting to spelling three-sound words, so there are three stops instead of five."),
-  // Crab Crossing (AR-04): lane speed never slows at a world entry.
-  beat("crab-crossing", "w6-1", "lanes", 12.5, "island hopping", "Still islands replace one moving canoe lane, so there is one fewer moving lane while children learn to hop between islands."),
+  // Crab Crossing (p1.05): distance, rest share, fastest lane speed and longest hazard run never ease.
+  // The old W6-1 "still islands" note is retired with the new table.
   // Palm Patrol: march speed eases slightly while each world adds a new kind of beetle behaviour.
   beat("palm-patrol", "w2-1", "speed", 4.9, "diving beetles", "March speed eases by 1.7 px/s while beetles start diving out of formation."),
   beat("palm-patrol", "w3-1", "speed", 3.7, "armored beetles", "March speed eases by 1.7 px/s while armored beetles need two nets."),

@@ -93,6 +93,8 @@ function ctxOf(s: Pick<CrossingState, "level" | "seed">): Ctx {
 }
 
 export const tau = (s: Pick<CrossingState, "travel">) => travelSeconds(s.travel);
+/** Runtime lane speed multiplier: 1 normally, 0.8 with Helper. */
+export const crossingPace = (s: Pick<CrossingState, "helper">) => (s.helper ? HELPER_PACE : PACE) / PACE;
 export const crossingScore = (s: Pick<CrossingState, "furthest">) => Math.min(99999999, s.furthest * POINTS_PER_ROW);
 export const crossingBumps = (s: Pick<CrossingState, "lives">) => s.lives.hit;
 
@@ -400,7 +402,7 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
     cue = v.cue as CrossingCue,
     live = phase === "play" || phase === "ending";
   // Time: whole ticks, a signed remainder under one tick, and none once the round has ended.
-  if (!integer(v.tick, MAX_TICKS) || !num(v.carry, -TICK_SLACK / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
+  if (!integer(v.tick, MAX_TICKS) || !num(v.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
   if (!live && v.carry !== 0) return false;
   if (!integer(v.travel, MAX_TICKS * PACE) || v.travel > v.tick * PACE || v.travel < v.tick * HELPER_PACE || (!v.helped && v.travel !== v.tick * PACE)) return false;
   if (!integer(v.furthest, MAX_ROW) || !integer(v.row, MAX_ROW) || !integer(v.lastRest, MAX_ROW)) return false;
@@ -413,8 +415,8 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
   const lives = v.lives as Lives,
     // Protection left, in whole ticks.
     protection = Math.round(lives.invulnerable * TICKS_PER_SECOND);
-  // Hits taken always count, whichever way Helper was switched (src/arcade/lives.ts).
-  if (lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
+  // Hits taken always count, whichever way Helper was switched (src/arcade/lives.ts), capped at what the hearts allow.
+  if (lives.hit > heartsFor(v.helped) || lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
   if (!near(lives.invulnerable * TICKS_PER_SECOND, protection) || protection > PROTECT_TICKS) return false;
   // Each new row is a hop and a landing; each hit is one more event.
   if (v.event < lives.hit + 2 * furthest) return false;
@@ -491,13 +493,15 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
     if (phase === "play" && cue !== "hop") return false;
     const h = v.hop;
     if (!exact(h, ["dir", "fromRow", "fromX", "toRow", "toX", "t", "travel0"]) || !directions.includes(h.dir as Direction) || h.dir !== v.facing) return false;
-    if (!integer(h.t, HOP_TICKS - 1) || !integer(h.travel0, v.travel) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
+    if (!integer(h.t, Math.min(HOP_TICKS - 1, v.tick)) || !integer(h.travel0, v.travel) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
     if (!num(h.fromX, EDGE_LO, EDGE_HI) || !num(h.toX, EDGE_LO, EDGE_HI)) return false;
     const hop = h as unknown as CrossingHop,
       from = world.row(hop.fromRow),
-      moved = v.travel - hop.travel0;
+      moved = v.travel - hop.travel0,
+      before = v.tick - hop.t;
     if (hop.fromRow < low || hop.fromRow > furthest) return false;
     if (moved > hop.t * PACE || moved < hop.t * HELPER_PACE || (!v.helped && moved !== hop.t * PACE)) return false;
+    if (hop.travel0 > before * PACE || hop.travel0 < before * HELPER_PACE) return false;
     // The hop began from a square the Islander could stand on, and is the hop planHop makes from it.
     if (from.kind === "water") {
       const ride = rideAt(from, hop.fromX, travelSeconds(hop.travel0));

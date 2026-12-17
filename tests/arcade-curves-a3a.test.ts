@@ -102,7 +102,12 @@ describe("AR-03 Rail Parade: tick continuity and a certified scored seed pool", 
 describe("AR-04 Crab Crossing: speed continuity, certified hop budgets, reachable support", () => {
   it("never slows lanes at a world entry, and keeps the authored top speed", () => {
     const r = rows("crab-crossing");
-    for (let i = 1; i < r.length; i++) { expect(r[i].values.speed!).toBeGreaterThanOrEqual(r[i - 1].values.speed!); expect(r[i].values.period!).toBeLessThanOrEqual(r[i - 1].values.period!); }
+    for (let i = 1; i < r.length; i++) {
+      expect(r[i].values.distance!).toBeGreaterThanOrEqual(r[i - 1].values.distance!);
+      expect(r[i].values.restShare!).toBeLessThanOrEqual(r[i - 1].values.restShare!);
+      expect(r[i].values.speed!).toBeGreaterThanOrEqual(r[i - 1].values.speed!);
+      expect(r[i].values.maxRun!).toBeGreaterThanOrEqual(r[i - 1].values.maxRun!);
+    }
     expect(crabLevel("w6-8").speed).toBeCloseTo(2.815, 6);
     expect(crabLevel("w4-1").speed).toBeCloseTo(crabLevel("w3-8").speed, 6);
   });

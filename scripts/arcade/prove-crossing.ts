@@ -1,18 +1,19 @@
 /**
  * Finds and saves what the crossing engine may serve (spec: Fairness). Run in stages, because
  * Endless reads the stretch library the previous stage wrote:
- *   npm run crossing:prove -- levels      World 1 seeds: fair, crossed with no bump and three stars, Helper off and on
+ *   npm run crossing:prove -- levels      All 48 level seeds (W1–W6): fair, world rules, no bump, three stars, Helper off and on
  *   npm run crossing:prove -- stretches   Endless stretches: fair at their tier's speed, and crossed from
  *                                         3 entry columns at 8 entry times, Helper off and on (48 runs each)
  *   npm run crossing:prove -- endless     the first 200 Endless seeds crossed to row 160 with no bump, Helper off and on
  * Writes src/arcade/games/crab-crossing/crossing/proved.ts and tests/fixtures/crossing-proofs.json.
- * Every proof is made here. The fixture keeps the hops of every World 1 proof, one sampled entry of
+ * Every proof is made here. The fixture keeps the hops of every level proof, one sampled entry of
  * each stretch and the first ENDLESS_SAMPLE Endless seeds, and tests/crossing-proofs.test.ts
  * replays those through the real engine.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { encodeInputs } from "../../src/arcade/games/crab-crossing/crossing/bot";
-import { stretchWorld, TIERS } from "../../src/arcade/games/crab-crossing/crossing/course";
+import { levelWorld, stretchWorld, TIERS } from "../../src/arcade/games/crab-crossing/crossing/course";
 import { candidateLevel, crossingLevels } from "../../src/arcade/games/crab-crossing/crossing/levels";
 import { proved } from "../../src/arcade/games/crab-crossing/crossing/proved";
 import {
@@ -26,6 +27,7 @@ import {
   proveStretchRun,
   stretchCases,
   stretchProblems,
+  worldIdeaProblems,
 } from "../../src/arcade/games/crab-crossing/crossing/prove";
 import { TICKS_PER_SECOND } from "../../src/arcade/games/crab-crossing/crossing/tuning";
 
@@ -67,71 +69,80 @@ const save = () => {
   writeFileSync(PROOFS, `${JSON.stringify(proofs)}\n`);
 };
 
-const stage = process.argv[2];
-const started = Date.now();
-if (stage === "levels") {
-  SERVED.forEach((id, n) => {
-    const level = candidateLevel(id),
-      seeds: number[] = [],
-      runs: Record<string, Pair> = {};
-    let tried = 0;
-    for (const seed of candidates(0xc205 + n * 977)) {
-      if (seeds.length === POOL) break;
-      if (++tried > 600) throw new Error(`${id}: only ${seeds.length} proved seeds in ${tried} tries`);
-      if (levelProblems(level, seed).length) continue;
-      const [off, on] = HELPERS.map((h) => proveLevelRun(level, seed, h));
-      if (!off.ok || !on.ok) continue;
-      seeds.push(seed);
-      runs[seed] = { off: encodeInputs(off.inputs, 0), on: encodeInputs(on.inputs, 0) };
+export function proveCrossing(stage: string, filter: readonly string[] = []) {
+  const started = Date.now();
+  if (stage === "levels") {
+    SERVED.forEach((id, n) => {
+      if (filter.length && !filter.some((f) => id === f || id.startsWith(`${f}-`))) return;
+      const level = candidateLevel(id),
+        seeds: number[] = [],
+        runs: Record<string, Pair> = {};
+      let tried = 0;
+      for (const seed of candidates(0xc205 + n * 977)) {
+        if (seeds.length === POOL) break;
+        if (++tried > 1200) throw new Error(`${id}: only ${seeds.length} proved seeds in ${tried} tries`);
+        if (worldIdeaProblems(level, levelWorld(level, seed)).length) continue;
+        if (levelProblems(level, seed).length) continue;
+        const [off, on] = HELPERS.map((h) => proveLevelRun(level, seed, h));
+        if (!off.ok || !on.ok) continue;
+        seeds.push(seed);
+        runs[seed] = { off: encodeInputs(off.inputs, 0), on: encodeInputs(on.inputs, 0) };
+      }
+      table.levels[id] = seeds;
+      proofs.levels[id] = runs;
+      save();
+      console.log(`${id} distance ${level.distance} proved ${seeds.length} of ${tried}`);
+    });
+  } else if (stage === "stretches") {
+    proofs.stretches = {};
+    for (let tier = 0; tier < TIERS; tier++) {
+      const seeds: number[] = [];
+      let tried = 0;
+      for (const seed of candidates(0x57e0 + tier * 131)) {
+        if (seeds.length === LIBRARY) break;
+        if (++tried > 600) throw new Error(`tier ${tier}: only ${seeds.length} proved stretches in ${tried} tries`);
+        if (stretchProblems(tier, seed).length) continue;
+        const runs = stretchCases(tier, seed).map((c) => ({ ...c, run: proveStretchRun(tier, seed, c) }));
+        if (!runs.every((r) => r.run.ok)) continue;
+        // Keep one entry's hops for the tests, spread across columns and times over the library.
+        const j = seeds.length,
+          column = entryColumns(stretchWorld(tier, seed))[j % 3],
+          seconds = ENTRY_SECONDS[(j + tier) % ENTRY_SECONDS.length],
+          [off, on] = HELPERS.map((helper) => runs.find((r) => r.column === column && r.seconds === seconds && r.helper === helper)!.run);
+        seeds.push(seed);
+        proofs.stretches[`${tier}:${seed}`] = { column, seconds, off: encodeInputs(off.inputs, seconds * TICKS_PER_SECOND), on: encodeInputs(on.inputs, seconds * TICKS_PER_SECOND) };
+      }
+      table.endless[tier] = seeds;
+      console.log(`tier ${tier} proved ${seeds.length} of ${tried} (48 entries each)`);
     }
-    table.levels[id] = seeds;
-    proofs.levels[id] = runs;
-    console.log(`${id} distance ${level.distance} proved ${seeds.length} of ${tried}`);
-  });
-} else if (stage === "stretches") {
-  proofs.stretches = {};
-  for (let tier = 0; tier < TIERS; tier++) {
-    const seeds: number[] = [];
-    let tried = 0;
-    for (const seed of candidates(0x57e0 + tier * 131)) {
-      if (seeds.length === LIBRARY) break;
-      if (++tried > 600) throw new Error(`tier ${tier}: only ${seeds.length} proved stretches in ${tried} tries`);
-      if (stretchProblems(tier, seed).length) continue;
-      const runs = stretchCases(tier, seed).map((c) => ({ ...c, run: proveStretchRun(tier, seed, c) }));
-      if (!runs.every((r) => r.run.ok)) continue;
-      // Keep one entry's hops for the tests, spread across columns and times over the library.
-      const j = seeds.length,
-        column = entryColumns(stretchWorld(tier, seed))[j % 3],
-        seconds = ENTRY_SECONDS[(j + tier) % ENTRY_SECONDS.length],
-        [off, on] = HELPERS.map((helper) => runs.find((r) => r.column === column && r.seconds === seconds && r.helper === helper)!.run);
-      seeds.push(seed);
-      proofs.stretches[`${tier}:${seed}`] = { column, seconds, off: encodeInputs(off.inputs, seconds * TICKS_PER_SECOND), on: encodeInputs(on.inputs, seconds * TICKS_PER_SECOND) };
+    // A changed library changes Endless: its seed proofs must be made again.
+    proofs.endless = { rows: ENDLESS_PROOF_ROWS, proved: 0, seeds: {} };
+    save();
+  } else if (stage === "endless") {
+    const failed: string[] = [];
+    proofs.endless = { rows: ENDLESS_PROOF_ROWS, proved: 0, seeds: {} };
+    let i = 0;
+    for (const seed of candidates(0xe4d1)) {
+      if (i++ === ENDLESS_SEEDS) break;
+      const [off, on] = HELPERS.map((h) => proveEndlessRun(seed, h));
+      if (!off.ok || !on.ok) failed.push(`${seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`);
+      if (i <= ENDLESS_SAMPLE) proofs.endless.seeds[seed] = { off: encodeInputs(off.inputs, 0), on: encodeInputs(on.inputs, 0) };
+      if (i % 20 === 0) console.log(`endless ${i} seeds, ${failed.length} failed`);
     }
-    table.endless[tier] = seeds;
-    console.log(`tier ${tier} proved ${seeds.length} of ${tried} (48 entries each)`);
+    // Every one of the first 200 seeds must pass; none is skipped.
+    if (failed.length) {
+      console.error(failed.join("\n"));
+      process.exit(1);
+    }
+    proofs.endless.proved = ENDLESS_SEEDS;
+    save();
+  } else {
+    console.error("usage: prove-crossing.ts levels [world...] | stretches | endless");
+    process.exit(2);
   }
-  // A changed library changes Endless: its seed proofs must be made again.
-  proofs.endless = { rows: ENDLESS_PROOF_ROWS, proved: 0, seeds: {} };
-} else if (stage === "endless") {
-  const failed: string[] = [];
-  proofs.endless = { rows: ENDLESS_PROOF_ROWS, proved: 0, seeds: {} };
-  let i = 0;
-  for (const seed of candidates(0xe4d1)) {
-    if (i++ === ENDLESS_SEEDS) break;
-    const [off, on] = HELPERS.map((h) => proveEndlessRun(seed, h));
-    if (!off.ok || !on.ok) failed.push(`${seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`);
-    if (i <= ENDLESS_SAMPLE) proofs.endless.seeds[seed] = { off: encodeInputs(off.inputs, 0), on: encodeInputs(on.inputs, 0) };
-    if (i % 20 === 0) console.log(`endless ${i} seeds, ${failed.length} failed`);
-  }
-  // Every one of the first 200 seeds must pass; none is skipped.
-  if (failed.length) {
-    console.error(failed.join("\n"));
-    process.exit(1);
-  }
-  proofs.endless.proved = ENDLESS_SEEDS;
-} else {
-  console.error("usage: prove-crossing.ts levels | stretches | endless");
-  process.exit(2);
+  console.log(`${stage} done in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
-save();
-console.log(`${stage} done in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  proveCrossing(process.argv[2], process.argv.slice(3));
+}

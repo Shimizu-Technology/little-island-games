@@ -28,6 +28,14 @@ export type Recipe = {
   readonly tramSpeed: number;
   /** Most solid squares on one rest row. */
   readonly blockers: number;
+  /** Min and max rows in a lagoon band (defaults to [1, LANE_BAND_MAX]). */
+  readonly waterBand?: readonly [number, number];
+  /** Mangrove Channels: rest strips get contiguous clumps leaving exactly two ways through. */
+  readonly clumps?: boolean;
+  /** Rainy Coast: every road band includes at least two vehicle kinds. */
+  readonly mixedRoadBand?: boolean;
+  /** Sunrise Sandbar: runs are broken by single sandbar rows, and at least one run hits maxRun. */
+  readonly singleSandbars?: boolean;
 };
 
 /** mulberry32: a small seeded generator; rules never call Math.random. */
@@ -58,10 +66,19 @@ const TRAM_LOOP_SPREAD = 3;
 const START_OPEN = [MID - 1, MID, MID + 1];
 
 /** Unscaled lanes; `scaleLane` applies the recipe's speed scale. */
-function vehicleLane(r: Rng, recipe: Recipe): Lane {
-  const n = r.int(VEHICLES[0], VEHICLES[1]),
-    kinds = Array.from({ length: n }, () => r.pick(recipe.vehicles)),
-    gaps = kinds.map(() => r.int(recipe.roadGap[0], recipe.roadGap[1]));
+function vehicleLane(r: Rng, recipe: Recipe, require?: readonly VehicleKind[]): Lane {
+  const lo = Math.max(VEHICLES[0], require?.length ?? 0),
+    n = r.int(lo, VEHICLES[1]);
+  let kinds: VehicleKind[];
+  if (!require?.length) kinds = Array.from({ length: n }, () => r.pick(recipe.vehicles));
+  else {
+    kinds = [...require, ...Array.from({ length: n - require.length }, () => r.pick(recipe.vehicles))];
+    for (let i = kinds.length - 1; i > 0; i--) {
+      const j = r.int(0, i);
+      [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
+    }
+  }
+  const gaps = kinds.map(() => r.int(recipe.roadGap[0], recipe.roadGap[1]));
   let period = kinds.reduce((s, k) => s + LENGTHS[k], 0) + gaps.reduce((s, g) => s + g, 0);
   // The loop must reach past both edges so a vehicle wraps where nobody can see it.
   if (period < COLS + LENGTHS.bus + 1) {
@@ -126,15 +143,36 @@ function blockersFor(r: Rng, max: number, keep: readonly number[] = []): Blocker
   return out.sort((a, b) => a.col - b.col);
 }
 
+/**
+ * Mangrove clumps: pairs of two-square openings separated by a contiguous clump of at least two
+ * blockers, leaving exactly two open ways through across the 9 columns.
+ */
+const CLUMP_OPENINGS: readonly (readonly [number, number])[] = [
+  [0, 4], [0, 5], [0, 6], [0, 7],
+  [1, 5], [1, 6], [1, 7],
+  [2, 6], [2, 7],
+  [3, 7],
+];
+function clumpBlockers(r: Rng): Blocker[] {
+  const [a, b] = r.pick(CLUMP_OPENINGS),
+    out: Blocker[] = [];
+  for (let col = 0; col < COLS; col++) {
+    if (col === a || col === a + 1 || col === b || col === b + 1) continue;
+    out.push({ col, kind: r.pick(["palm", "palm", "hibiscus", "boulder"] as readonly BlockerKind[]) });
+  }
+  return out;
+}
+
 type Band = { kind: RowKind; rows: number };
 /** Split one run of hazard rows into bands: neighbours differ, a tram is one row, and water comes last. */
 function hazardBands(r: Rng, recipe: Recipe, length: number): Band[] {
-  const bands: Band[] = [];
+  const [wLo, wHi] = recipe.waterBand ?? [1, LANE_BAND_MAX],
+    bands: Band[] = [];
   let left = length;
   while (left > 0) {
     const prev = bands.at(-1)?.kind,
       // A lagoon band ends its run: a ride's way up is onto land or another ride, never into traffic.
-      options = (["road", "water", "tram"] as const).filter((k) => recipe.mix[k] > 0 && k !== prev && (k !== "water" || left <= LANE_BAND_MAX));
+      options = (["road", "water", "tram"] as const).filter((k) => recipe.mix[k] > 0 && k !== prev && (k !== "water" || (left >= wLo && left <= wHi)));
     const weights = options.map((k) => recipe.mix[k]),
       total = weights.reduce((s, w) => s + w, 0);
     let roll = r.next() * total,
@@ -152,14 +190,34 @@ function hazardBands(r: Rng, recipe: Recipe, length: number): Band[] {
 /** Rows of one hazard run, oldest first. Neighbouring water rows always drift opposite ways. */
 function hazardRows(r: Rng, recipe: Recipe, length: number): Row[] {
   const rows: Row[] = [];
-  for (const band of hazardBands(r, recipe, length))
+  for (const band of hazardBands(r, recipe, length)) {
+    let carRow = -1,
+      busRow = -1;
+    if (band.kind === "road" && recipe.mixedRoadBand && band.rows >= 2) {
+      carRow = r.int(0, band.rows - 1);
+      busRow = (carRow + r.int(1, band.rows - 1)) % band.rows;
+    }
     for (let i = 0; i < band.rows; i++) {
       const prev = rows.at(-1);
       if (band.kind === "water") {
         const dir = prev?.kind === "water" ? (-prev.lane!.dir as 1 | -1) : r.pick([1, -1] as const);
         rows.push(laneRow("water", scaleLane(waterLane(r, recipe, dir), recipe.speedScale)));
-      } else rows.push(laneRow(band.kind as "road" | "tram", scaleLane(band.kind === "tram" ? tramLane(r, recipe) : vehicleLane(r, recipe), recipe.speedScale)));
+      } else if (band.kind === "tram") {
+        rows.push(laneRow("tram", scaleLane(tramLane(r, recipe), recipe.speedScale)));
+      } else {
+        const require: readonly VehicleKind[] | undefined = recipe.mixedRoadBand
+          ? band.rows === 1
+            ? ["car", "bus"]
+            : i === carRow
+              ? ["car"]
+              : i === busRow
+                ? ["bus"]
+                : undefined
+          : undefined;
+        rows.push(laneRow("road", scaleLane(vehicleLane(r, recipe, require), recipe.speedScale)));
+      }
     }
+  }
   return rows;
 }
 /** A rest band. Its last row is always open, and so is a row straight after water. */
@@ -191,8 +249,63 @@ export const BEYOND = 24;
 export function generateCourse(recipe: Recipe, distance: number, shellCount: number, seed: number): Row[] {
   const r = rng(seed ^ 0x5eed),
     rests = Math.round(recipe.restShare * distance),
-    hazards = distance - rests,
-    kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / REST_BAND_MAX), 1),
+    hazards = distance - rests;
+  if (recipe.singleSandbars) {
+    // Sunrise Sandbar: every rest strip breaking hazard runs is a single sand row, and at least one run hits maxRun.
+    const k = rests;
+    if (k < 1 || hazards < k || hazards > k * recipe.maxRun) throw new Error(`no sandbar layout for ${distance} rows at rest share ${recipe.restShare}`);
+    const runs = Array.from({ length: k }, () => 1),
+      peak = r.int(0, k - 1);
+    let extra = hazards - k;
+    const boost = Math.min(extra, recipe.maxRun - 1);
+    runs[peak] += boost;
+    extra -= boost;
+    while (extra > 0) {
+      const i = r.int(0, k - 1);
+      if (runs[i] < recipe.maxRun) { runs[i]++; extra--; }
+    }
+    const rows: Row[] = [restRow("sand")];
+    for (let i = 0; i < k; i++) {
+      rows.push(...hazardRows(r, recipe, runs[i]));
+      rows.push(restRow("sand"));
+    }
+    for (let i = 0; i < BEYOND; i++) rows.push(restRow("sand", blockersFor(r, recipe.blockers)));
+    return placeShells(r, rows, 1, distance - 1, shellCount);
+  }
+  if (recipe.clumps) {
+    // Mangrove Channels: enough 2-row rest strips so every lagoon lands on open ground before the mangrove clumps.
+    const kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil(rests / REST_BAND_MAX), 1),
+      kHi = Math.min(hazards, rests, Math.max(kLo, Math.floor(rests * 0.72)));
+    if (kLo > kHi) throw new Error(`no clump layout for ${distance} rows at rest share ${recipe.restShare}`);
+    const k = r.int(kLo, kHi),
+      runs = compose(r, hazards, k, 1, recipe.maxRun),
+      bands = compose(r, rests, k, 1, REST_BAND_MAX),
+      hazardList = runs.map((len) => hazardRows(r, recipe, len));
+    // Pair interior water runs with 2-row rest bands so landing from water is always open before the clumps.
+    for (let i = 0; i < k - 1; i++) {
+      if (hazardList[i].at(-1)?.kind !== "water" || bands[i] === 2) continue;
+      const swap = bands.findIndex((b, j) => b === 2 && (j === k - 1 || hazardList[j].at(-1)?.kind !== "water"));
+      if (swap !== -1) [bands[i], bands[swap]] = [bands[swap], bands[i]];
+    }
+    const rows: Row[] = [restRow("sand")];
+    let ground: "sand" | "grass" = "grass";
+    for (let i = 0; i < k; i++) {
+      rows.push(...hazardList[i]);
+      ground = ground === "sand" ? "grass" : "sand";
+      const size = bands[i],
+        afterWater = hazardList[i].at(-1)?.kind === "water";
+      if (i === k - 1) {
+        for (let b = 0; b < size; b++) rows.push(restRow(ground));
+      } else if (size === 2) {
+        rows.push(restRow(ground), restRow(ground, clumpBlockers(r)));
+      } else {
+        rows.push(restRow(ground, afterWater ? [] : clumpBlockers(r)));
+      }
+    }
+    for (let i = 0; i < BEYOND; i++) rows.push(restRow(i % 3 === 2 ? "grass" : "sand", blockersFor(r, recipe.blockers)));
+    return placeShells(r, rows, 1, distance - 1, shellCount);
+  }
+  const kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / REST_BAND_MAX), 1),
     kHi = Math.min(hazards, rests);
   if (kLo > kHi) throw new Error(`no layout for ${distance} rows at rest share ${recipe.restShare}`);
   const k = r.int(kLo, kHi),
@@ -238,15 +351,16 @@ export function placeShells(r: Rng, rows: Row[], from: number, to: number, count
   const take = (list: [number, number][], n: number) => {
     for (const [y, c] of shuffle(list)) {
       if (n <= 0) break;
-      if ((perRow.get(y) ?? 0) >= SHELLS_PER_ROW) continue;
+      if ((perRow.get(y) ?? 0) >= SHELLS_PER_ROW || chosen.some(([cy, cc]) => cy === y && cc === c)) continue;
       perRow.set(y, (perRow.get(y) ?? 0) + 1);
       chosen.push([y, c]);
       n--;
     }
     return n;
   };
-  const short = take(rest, count - onRoad);
-  if (take(road, onRoad + short) > 0) throw new Error(`no room for ${count} shells`);
+  const short = take(rest, count - onRoad),
+    left = take(road, onRoad + short);
+  if (left > 0 && take(rest, left) > 0) throw new Error(`no room for ${count} shells`);
   return rows.map((row, y) => {
     const shells = chosen.filter(([sy]) => sy === y).map(([, c]) => c).sort((a, b) => a - b);
     return shells.length ? { ...row, shells } : row;
