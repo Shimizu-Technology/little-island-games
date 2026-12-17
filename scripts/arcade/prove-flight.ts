@@ -71,62 +71,48 @@ export const stretchStart = (step: number) => 0x57e0 + step * 131;
 export const ENDLESS_START = 0xe4d1;
 
 type Task =
-  | { kind: "level"; id: string }
-  | { kind: "step"; step: number }
+  | { kind: "level"; id: string; seed: number }
+  | { kind: "stretch"; step: number; seed: number }
   | { kind: "endless"; seeds: number[]; library: string[][]; sample: number }
   | { kind: "switch"; seed: number; library: string[][] };
+type LevelResult = { ok: boolean; reason: string; entry: string; proof: FlightProofs["levels"][string][string]; sample: FlightProofs["samples"][string] };
+type StretchDone = { ok: boolean; reason: string; entry: string; entries: { key: string; off: string; on: string }[]; hovers: { off: string[]; on: string[] } };
 
-function runTask(task: Task) {
+function runTask(task: Task): unknown {
   if (task.kind === "level") {
-    const n = flightLevels.findIndex((l) => l.id === task.id),
-      level = flightLevels[n],
-      seeds: string[] = [],
-      proofs: FlightProofs["levels"][string] = {};
-    let sample: FlightProofs["samples"][string] | null = null,
-      tried = 0;
-    for (const seed of candidates(levelStart(n))) {
-      if (seeds.length === POOL) break;
-      if (++tried > TRIES) throw new Error(`${level.id}: only ${seeds.length} proved seeds in ${tried} tries`);
-      const p = proveLevelSeed(level, seed);
-      if (!p.ok) continue;
-      seeds.push(`${seed}:${encodeTrails(p.trails)}`);
-      proofs[seed] = {
+    const level = flightLevels.find((l) => l.id === task.id)!,
+      p = proveLevelSeed(level, task.seed);
+    if (!p.ok) return { ok: false, reason: p.reason };
+    return {
+      ok: true,
+      reason: "",
+      entry: `${task.seed}:${encodeTrails(p.trails)}`,
+      proof: {
         clear: { off: p.clear[0].steps, on: p.clear[1].steps },
         roam: { off: p.roam[0].steps, on: p.roam[1].steps },
         shaky: { off: p.shaky[0].map((r) => r.hits), on: p.shaky[1].map((r) => r.hits) },
-      };
-      sample ??= {
-        seed,
+      },
+      sample: {
+        seed: task.seed,
         shaky: { off: p.shaky[0].map((r) => r.steps), on: p.shaky[1].map((r) => r.steps) },
         hovers: { off: p.hovers[0].map((r) => r.steps), on: p.hovers[1].map((r) => r.steps) },
         switches: Object.fromEntries(Object.entries(p.switches).map(([k, r]) => [k, r.steps])),
-      };
-    }
-    return { seeds, proofs, sample: sample!, tried };
+      },
+    } satisfies LevelResult;
   }
-  if (task.kind === "step") {
-    const library: string[] = [],
-      proofs: FlightProofs["stretches"] = {},
-      entries = stretchEntries(task.step).filter((e) => !e.helper);
-    let tried = 0;
-    for (const seed of candidates(stretchStart(task.step))) {
-      if (library.length === LIBRARY) break;
-      if (++tried > TRIES) throw new Error(`step ${task.step}: only ${library.length} proved stretches in ${tried} tries`);
-      const p = proveStretch(task.step, seed);
-      if (!p.ok) continue;
-      // Keep one entry and one hover for the tests, spread over the library.
-      const j = library.length,
-        pick = entries[(j * 5 + task.step) % entries.length],
-        runOf = (helper: boolean) => p.entries.find((r) => entryKey(r.entry) === entryKey({ ...pick, helper }))!.run.steps,
-        tree = (j * 3 + task.step) % stretchTrees(task.step);
-      library.push(`${seed}:${encodeTrails(p.trails)}`);
-      proofs[`${task.step}:${seed}`] = {
-        entries: p.entries.length,
-        entry: { prev: pick.prev, height: pick.height, how: pick.how, lead: pick.lead, off: runOf(false), on: runOf(true) },
-        hover: { tree, off: p.hovers[0][tree].steps, on: p.hovers[1][tree].steps },
-      };
-    }
-    return { library, proofs, tried };
+  if (task.kind === "stretch") {
+    const p = proveStretch(task.step, task.seed);
+    if (!p.ok) return { ok: false, reason: p.reason };
+    const byKey = new Map(p.entries.map((r) => [entryKey(r.entry), r.run.steps]));
+    return {
+      ok: true,
+      reason: "",
+      entry: `${task.seed}:${encodeTrails(p.trails)}`,
+      entries: stretchEntries(task.step)
+        .filter((e) => !e.helper)
+        .map((e) => ({ key: entryKey(e), off: byKey.get(entryKey(e))!, on: byKey.get(entryKey({ ...e, helper: true }))! })),
+      hovers: { off: p.hovers[0].map((r) => r.steps), on: p.hovers[1].map((r) => r.steps) },
+    } satisfies StretchDone;
   }
   // Endless reads the stretch library this run proved.
   (provedFlight as { endless: readonly (readonly string[])[] }).endless = task.library;
@@ -152,31 +138,47 @@ function runTask(task: Task) {
   return { switches, failed };
 }
 
-/** Runs tasks on every core; results come back in task order. */
-function pool<T>(tasks: Task[]): Promise<T[]> {
-  const out: T[] = new Array(tasks.length),
-    size = Math.max(1, Math.min(tasks.length, Number(process.env.FLIGHT_PROVE_THREADS) || availableParallelism()));
-  let next = 0;
-  return new Promise((resolve, reject) => {
-    let running = 0;
-    const start = () => {
-      if (next >= tasks.length) {
-        if (running === 0) resolve(out);
-        return;
-      }
-      const k = next++,
-        worker = new Worker(new URL(import.meta.url), { workerData: tasks[k] });
-      running++;
-      worker.once("message", (result: T) => {
-        out[k] = result;
-        running--;
-        void worker.terminate();
-        start();
-      });
-      worker.once("error", reject);
-    };
-    for (let i = 0; i < size; i++) start();
-  });
+/** Workers on every core, kept for the whole run; `run` gives back each task's result in task order. */
+function workers() {
+  const size = Math.max(1, Number(process.env.FLIGHT_PROVE_THREADS) || availableParallelism()),
+    idle: Worker[] = [],
+    waiting: (() => void)[] = [];
+  for (let i = 0; i < size; i++) idle.push(new Worker(new URL(import.meta.url), { workerData: "pool" }));
+  const one = (task: Task) =>
+    new Promise<unknown>((resolve, reject) => {
+      const go = () => {
+        const w = idle.pop()!;
+        w.once("message", (result) => {
+          idle.push(w);
+          waiting.shift()?.();
+          resolve(result);
+        });
+        w.once("error", reject);
+        w.postMessage(task);
+      };
+      if (idle.length) go();
+      else waiting.push(go);
+    });
+  return { size, run: <T>(tasks: Task[]) => Promise.all(tasks.map(one)) as Promise<T[]>, close: () => Promise.all(idle.map((w) => w.terminate())) };
+}
+type Pool = ReturnType<typeof workers>;
+
+/** The first `want` candidates that pass, in candidate order, proving a batch at a time on every core. */
+async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number, want: number, make: (seed: number) => Task, label: string) {
+  const order = candidates(start),
+    kept: T[] = [];
+  let tried = 0;
+  while (kept.length < want) {
+    if (tried >= TRIES) throw new Error(`${label}: only ${kept.length} proved in ${tried} tries`);
+    const batch = Array.from({ length: Math.min(TRIES - tried, Math.max(pool.size, 2 * (want - kept.length))) }, () => order.next().value as number),
+      results = await pool.run<T>(batch.map(make));
+    for (const r of results) {
+      tried++;
+      if (r.ok) kept.push(r);
+      if (kept.length === want) break;
+    }
+  }
+  return { kept, tried };
 }
 
 function save(table: { levels: Record<string, string[]>; endless: string[][] }, proofs: FlightProofs) {
@@ -195,28 +197,45 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
     proofs = read?.version === 1 ? read : blank(),
     table = { levels: Object.fromEntries(Object.entries(provedFlight.levels).map(([k, v]) => [k, [...v]])), endless: provedFlight.endless.map((t) => [...t]) };
   const stages = stage === "all" ? ["levels", "stretches", "endless"] : [stage];
+  if (!stages.every((st) => ["levels", "stretches", "endless"].includes(st))) {
+    console.error("usage: prove-flight.ts levels [w1-1 ...] | stretches [step ...] | endless | all");
+    process.exit(2);
+  }
+  const pool = workers();
   for (const st of stages) {
     if (st === "levels") {
-      const ids = flightLevels.map((l) => l.id).filter((id) => !filter.length || filter.includes(id) || stage === "all"),
-        results = await pool<ReturnType<typeof runTask> & { seeds: string[] }>(ids.map((id) => ({ kind: "level", id })));
-      ids.forEach((id, k) => {
-        const r = results[k] as Extract<ReturnType<typeof runTask>, { sample: unknown }>;
-        table.levels[id] = r.seeds;
-        proofs.levels[id] = r.proofs;
-        proofs.samples[id] = r.sample;
-        console.log(`${id}: proved ${r.seeds.length} of ${r.tried}`);
-      });
+      const ids = flightLevels.map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id));
+      for (const id of ids) {
+        const n = flightLevels.findIndex((l) => l.id === id),
+          { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id);
+        table.levels[id] = kept.map((r) => r.entry);
+        proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
+        proofs.samples[id] = kept[0].sample;
+        save(table, proofs);
+        console.log(`${id}: proved ${kept.length} of ${tried}`);
+      }
     } else if (st === "stretches") {
-      const steps = Array.from({ length: STRETCH_STEPS }, (_, s) => s).filter((s) => !filter.length || filter.includes(String(s)) || stage === "all"),
-        results = await pool<Extract<ReturnType<typeof runTask>, { library: unknown }>>(steps.map((step) => ({ kind: "step", step })));
-      steps.forEach((step, k) => {
-        table.endless[step] = results[k].library;
+      const steps = Array.from({ length: STRETCH_STEPS }, (_, s) => s).filter((s) => stage === "all" || !filter.length || filter.includes(String(s)));
+      for (const step of steps) {
+        const { kept, tried } = await firstPassing<StretchDone>(pool, stretchStart(step), LIBRARY, (seed) => ({ kind: "stretch", step, seed }), `step ${step}`);
+        table.endless[step] = kept.map((r) => r.entry);
         for (const key of Object.keys(proofs.stretches)) if (key.startsWith(`${step}:`)) delete proofs.stretches[key];
-        Object.assign(proofs.stretches, results[k].proofs);
-        console.log(`step ${step}: proved ${results[k].library.length} of ${results[k].tried} (${stretchEntries(step).length} entries and ${2 * stretchTrees(step)} hovers each)`);
-      });
-      // A changed library changes Endless: its seeds must be proved again.
-      proofs.endless = blank().endless;
+        // Keep one entry and one hover of each stretch for the tests, spread over the library.
+        kept.forEach((r, j) => {
+          const pick = r.entries[(j * 5 + step) % r.entries.length],
+            e = stretchEntries(step).find((x) => entryKey(x) === pick.key)!,
+            tree = (j * 3 + step) % stretchTrees(step);
+          proofs.stretches[`${step}:${r.entry.split(":")[0]}`] = {
+            entries: stretchEntries(step).length,
+            entry: { prev: e.prev, height: e.height, how: e.how, lead: e.lead, off: pick.off, on: pick.on },
+            hover: { tree, off: r.hovers.off[tree], on: r.hovers.on[tree] },
+          };
+        });
+        // A changed library changes Endless: its seeds must be proved again.
+        proofs.endless = blank().endless;
+        save(table, proofs);
+        console.log(`step ${step}: proved ${kept.length} of ${tried} (${stretchEntries(step).length} entries and ${2 * stretchTrees(step)} hovers each)`);
+      }
     } else if (st === "endless") {
       const seeds: number[] = [];
       for (const seed of candidates(ENDLESS_START)) {
@@ -227,25 +246,24 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
         tasks: Task[] = [];
       for (let i = 0; i < seeds.length; i += chunk) tasks.push({ kind: "endless", seeds: seeds.slice(i, i + chunk), library: table.endless, sample: Math.max(0, ENDLESS_SAMPLE - i) });
       for (const seed of seeds.slice(0, SWITCH_SEEDS)) tasks.push({ kind: "switch", seed, library: table.endless });
-      const results = await pool<{ failed: string[]; seeds?: Record<string, Pair>; switches?: Record<string, string> }>(tasks),
+      const results = await pool.run<{ failed: string[]; seeds?: Record<string, Pair>; switches?: Record<string, string> }>(tasks),
         failed = results.flatMap((r) => r.failed);
       // Every one of the first ENDLESS_SEEDS seeds must pass, and every switch; none is skipped.
       if (failed.length) {
         console.error(failed.join("\n"));
+        await pool.close();
         process.exit(1);
       }
       proofs.endless = { trees: ENDLESS_PROOF_TREES, proved: ENDLESS_SEEDS, seeds: Object.assign({}, ...results.map((r) => r.seeds ?? {})), switches: {} };
       seeds.slice(0, SWITCH_SEEDS).forEach((seed, k) => (proofs.endless.switches[seed] = results[results.length - SWITCH_SEEDS + k].switches!));
       console.log(`endless: ${ENDLESS_SEEDS} seeds proved past tree ${ENDLESS_PROOF_TREES}, and ${SWITCH_SEEDS} seeds' Helper switches`);
-    } else {
-      console.error("usage: prove-flight.ts levels [w1-1 ...] | stretches [step ...] | endless | all");
-      process.exit(2);
     }
     save(table, proofs);
     (provedFlight as { endless: readonly (readonly string[])[] }).endless = table.endless;
   }
+  await pool.close();
   console.log(`${stage} done in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
-if (!isMainThread) parentPort!.postMessage(runTask(workerData as Task));
+if (!isMainThread && workerData === "pool") parentPort!.on("message", (task: Task) => parentPort!.postMessage(runTask(task)));
 else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void proveFlight(process.argv[2], process.argv.slice(3));
