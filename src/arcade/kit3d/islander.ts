@@ -1,9 +1,8 @@
-import { BackSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, type BufferGeometry } from 'three';
+import { Group, Mesh, type BufferGeometry } from 'three';
 import { buildFor, hairColors, normalizeLook, outfitDefaults, outfitPalettes, shoeColors, skinTones, type IslanderLook } from '../../islander/look';
 import { garmentFor, toneOf } from '../../islander/rig/Clothes';
 import { mix } from '../../islander/rig/hairArt';
 import { ball, box, capsule, cone, contactShadow, contactShadowDisc, cyl, merge, outlined, rbox, type SceneMaterials } from './paint';
-import { disposeScene } from './scene';
 
 /**
  * The player's own Islander as a jointed low-poly rig. Every limb hangs from a real joint
@@ -16,7 +15,7 @@ export type IslanderRig = {
   thighL: Group; shinL: Group; thighR: Group; shinR: Group;
   armL: Group; foreL: Group; armR: Group; foreR: Group;
   shadow: Mesh;
-  /** Free every geometry this rig built, plus its materials when it created its own. */
+  /** Free every geometry this rig built, but not the scene's materials or props a game attached. */
   dispose(): void;
 };
 
@@ -25,8 +24,8 @@ export type IslanderMaterials = Pick<SceneMaterials, 'lit' | 'ink' | 'shadow'>;
 export type IslanderOptions = {
   /** Render the front face (eyes, brows, smile, lashes, cheeks, freckles, glasses). Off for rear-only cameras. */
   face?: boolean;
-  /** Shared scene materials so the rig shares shader state and horizon bend with its scene. */
-  materials?: IslanderMaterials;
+  /** The scene's materials, so the rig shares shader state and horizon bend with it. */
+  materials: IslanderMaterials;
 };
 
 /** What the 3D rig needs from a saved Islander look: resolved colours and silhouettes. */
@@ -337,8 +336,8 @@ function hatParts(c: IslanderStyle, face: boolean): BufferGeometry[] {
  */
 function faceParts(c: IslanderStyle): BufferGeometry[] {
   const parts: BufferGeometry[] = [];
-  const line = c.darkSkin ? '#1D110D' : '#3B2418';
-  const browColor = c.darkSkin ? '#1D110D' : '#4A2A1B';
+  const line = c.darkSkin ? '#231512' : '#3B2418';
+  const browColor = c.darkSkin ? '#231512' : '#4A2A1B';
   const iris = c.darkSkin ? '#1D110D' : '#2A1A14';
   const eyeX = .072, eyeY = .148;
 
@@ -485,14 +484,9 @@ function eyewearParts(kind: 'glasses' | 'reading-glasses' | 'safety-goggles', ey
   return parts;
 }
 
-export function buildIslander(look: IslanderLook, options: IslanderOptions = {}): IslanderRig {
+export function buildIslander(look: IslanderLook, options: IslanderOptions): IslanderRig {
   const face = options.face ?? false;
-  const ownsMaterials = !options.materials;
-  const mats: IslanderMaterials = options.materials ?? {
-    lit: new MeshLambertMaterial({ vertexColors: true }),
-    ink: new MeshBasicMaterial({ color: '#2E211B', side: BackSide }),
-    shadow: new MeshBasicMaterial({ color: '#1c2b33', transparent: true, opacity: .28, depthWrite: false }),
-  };
+  const mats = options.materials;
   const part = (parent: Group, geo: BufferGeometry) => outlined(parent, geo, mats);
 
   const c = islanderStyle(look);
@@ -567,11 +561,13 @@ export function buildIslander(look: IslanderLook, options: IslanderOptions = {})
   const L = leg(-1), R = leg(1), AL = arm(-1), AR = arm(1);
   const shadow = contactShadow(contactShadowDisc(.42, 18), mats.shadow);
   root.add(shadow);
+  const built = new Set<BufferGeometry>();
+  root.traverse(o => { const m = o as Mesh; if (m.isMesh) built.add(m.geometry); });
   return {
     root, body, hips, spine, head,
     thighL: L.thigh, shinL: L.shin, thighR: R.thigh, shinR: R.shin,
     armL: AL.upper, foreL: AL.fore, armR: AR.upper, foreR: AR.fore,
     shadow,
-    dispose() { disposeScene(root, undefined, ownsMaterials); },
+    dispose() { for (const g of built) g.dispose(); },
   };
 }

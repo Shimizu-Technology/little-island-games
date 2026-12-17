@@ -2,12 +2,10 @@ import { CircleGeometry, ConeGeometry, Group, type BufferGeometry } from 'three'
 import type { OutfitId } from '../../../progress';
 import { KITES, type Kite } from '../kites';
 import type { IslanderLook } from '../../../../islander/look';
-import { buildIslander, islanderStyle, type IslanderMaterials, type IslanderRig, type IslanderStyle } from '../../../kit3d/islander';
-import { box, createMaterials, merge, outlined, paint } from '../../../kit3d/paint';
+import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
+import { box, merge, outlined, paint } from '../../../kit3d/paint';
 
 export type RunnerRig = IslanderRig & { kite: Group };
-export type RunnerStyle = IslanderStyle;
-export const runnerStyle = islanderStyle;
 
 /** A diamond kite (sail tilted back toward the camera), its spars, pattern and a bowed tail. */
 export function kiteModel(k: Kite): BufferGeometry {
@@ -27,8 +25,7 @@ export function kiteModel(k: Kite): BufferGeometry {
 }
 
 /** Build the shared Islander rig (face off for the rear camera) and attach Lagoon Run's kite outside it. */
-export function buildRunner(look: IslanderLook, outfit: OutfitId, materials?: IslanderMaterials): RunnerRig {
-  const mats = materials ?? createMaterials({ curved: false });
+export function buildRunner(look: IslanderLook, outfit: OutfitId, mats: IslanderMaterials): RunnerRig {
   const rig = buildIslander(look, { face: false, materials: mats });
   // Kite Glide: the run's unlocked kite overhead, held by both hands.
   const kite = new Group();

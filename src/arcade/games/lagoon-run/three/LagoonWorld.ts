@@ -67,7 +67,7 @@ export class LagoonWorld {
     this.look = sceneLook(world);
     const L = this.look, scene = this.scene, mats = this.materials;
     scene.fog = new Fog(L.skyHorizon, 110, 215);
-    addLights(scene, 'islandDay');
+    addLights(scene);
     this.sky = sky(L, mats); scene.add(this.sky);
     const bd = backdrop(L, mats); this.far.add(bd.far, bd.sun); scene.add(this.far);
     scene.add(ground(L, mats));

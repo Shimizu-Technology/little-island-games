@@ -1,4 +1,4 @@
-import { BackSide, BufferGeometry, Color, Float32BufferAttribute, Mesh, PlaneGeometry, SphereGeometry, type Group } from 'three';
+import { BackSide, BufferGeometry, Color, Float32BufferAttribute, Mesh, PlaneGeometry, SphereGeometry } from 'three';
 import { LANE_WIDTH } from '../track/tuning';
 import { ball, box, cone, cyl, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 
@@ -160,10 +160,4 @@ export function sideProp(kind: number, side: number, look: SceneLook): BufferGeo
 /** Trail marker every MARKER_METRES: a little tiki post with a numbered flag. */
 export function markerPost() {
   return merge([cyl(.16, .2, 2.2, [0, 1.1, 0], '#7A5236', 7), box(.9, .55, .05, [.45, 1.9, 0], '#F2B441'), ball(.22, [0, 2.35, 0], '#E8553F', 6)]);
-}
-
-export function add(group: Group, geo: BufferGeometry, materials: Pick<SceneMaterials, 'lit'>) {
-  const m = new Mesh(geo, materials.lit);
-  group.add(m);
-  return m;
 }

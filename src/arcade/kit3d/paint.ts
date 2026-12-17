@@ -23,7 +23,6 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 export type BendUniform = { value: number };
 
 export type SceneMaterials = {
-  readonly curved: boolean;
   readonly bend: BendUniform;
   /** Lit, vertex-coloured material for nearly everything: one shader program, few state changes. */
   readonly lit: MeshLambertMaterial;
@@ -33,7 +32,6 @@ export type SceneMaterials = {
   readonly ink: MeshBasicMaterial;
   /** Self-lit parts: headlights, glowing pickups. */
   readonly glow: MeshBasicMaterial;
-  readonly glowNoFog: MeshBasicMaterial;
   /** Unbent materials for far backdrops and sky, which sit beyond any horizon curve. */
   readonly litFlat: MeshLambertMaterial;
   readonly glowFlat: MeshBasicMaterial;
@@ -78,13 +76,12 @@ export function createMaterials(options: MaterialOptions = {}): SceneMaterials {
   const gold = wrap(new MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: '#FFF1B8', emissive: '#5C3A00' }));
   const ink = wrap(new MeshBasicMaterial({ color: '#2E211B', side: BackSide }));
   const glow = wrap(new MeshBasicMaterial({ vertexColors: true }));
-  const glowNoFog = wrap(new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const litFlat = new MeshLambertMaterial({ vertexColors: true, fog: false });
   const glowFlat = new MeshBasicMaterial({ vertexColors: true, fog: false });
   const shadow = wrap(new MeshBasicMaterial({ color: '#1c2b33', transparent: true, opacity: .28, depthWrite: false }));
-  const all = [lit, gold, ink, glow, glowNoFog, litFlat, glowFlat, shadow];
+  const all = [lit, gold, ink, glow, litFlat, glowFlat, shadow];
   return {
-    curved, bend, lit, gold, ink, glow, glowNoFog, litFlat, glowFlat, shadow,
+    bend, lit, gold, ink, glow, litFlat, glowFlat, shadow,
     dispose() { for (const m of all) m.dispose(); },
   };
 }
@@ -107,12 +104,12 @@ export function outlined(parent: Group, geo: BufferGeometry, materials: Pick<Sce
 }
 
 /** Round contact shadow geometry lying flat on the XZ plane. */
-export function contactShadowDisc(radius = .42, segments = 18): BufferGeometry {
+export function contactShadowDisc(radius: number, segments: number): BufferGeometry {
   return new CircleGeometry(radius, segments).rotateX(-Math.PI / 2);
 }
 
 /** Rectangular contact shadow geometry lying flat on the XZ plane. */
-export function contactShadowRect(width: number, length: number, y = .41, offsetZ = -length / 2): BufferGeometry {
+export function contactShadowRect(width: number, length: number, y: number, offsetZ: number): BufferGeometry {
   return new PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(0, y, offsetZ);
 }
 
