@@ -15,46 +15,66 @@ export const REST_SCREEN_Y = 0.755;
 export const DRIFT_STOP_SCREEN_Y = 0.8;
 export const KEEP_IN_VIEW_TRIGGER_Y = 0.85;
 export const KEEP_IN_VIEW_TARGET_Y = 0.8;
-export const FORWARD_TAU = 0.48;
+/** Maximum screen-Y allowed for the Islander's feet on the first frame of a large jump back. */
+export const KEEP_IN_VIEW_MAX_FEET_Y = 0.94;
+export const FORWARD_TAU = 0.47;
 export const SIDEWAYS_TAU = 0.075;
 export const KEEP_IN_VIEW_TAU = 0.08;
 export const DRIFT_SPEED = 0.45;
 export const DRIFT_IDLE_DELAY = 1.2;
+
+/**
+ * Target horizontal lean within the screen's middle third [1/3, 2/3]:
+ * at columns 0 and 8 the Islander sits near 0.365 / 0.635 so the view leans toward
+ * the middle of the lane and reveals more oncoming traffic while staying inside the middle third.
+ */
+export const MIDDLE_THIRD_MIN_X = 1 / 3;
+export const MIDDLE_THIRD_MAX_X = 2 / 3;
+const SIDE_LEAN_OFFSET = 0.135;
+const MIDDLE_THIRD_MARGIN = 0.002;
 
 const DEG = Math.PI / 180;
 const EL = CAMERA_ELEVATION_DEG * DEG;
 const YAW = CAMERA_YAW_DEG * DEG;
 const SIN_EL = Math.sin(EL);
 const COS_EL = Math.cos(EL);
-const SIN_YAW = Math.sin(YAW);
-const COS_YAW = Math.cos(YAW);
+export const CAMERA_SIN_YAW = Math.sin(YAW);
+export const CAMERA_COS_YAW = Math.cos(YAW);
 const TAN_YAW = Math.tan(YAW);
 
 /** Vertical screen units per world row along a vertical screen scanline (sin(el) / cos(yaw)). */
-export const ROW_PITCH_VERT = SIN_EL / COS_YAW;
+export const ROW_PITCH_VERT = SIN_EL / CAMERA_COS_YAW;
 
-/** Blend sideways follow partway along the forward diagonal so fast hopping stays near center-X. */
-const LATERAL_DIAG_BLEND = 0.5;
-const ALIGNED_ROW_FACTOR = COS_YAW * COS_YAW + LATERAL_DIAG_BLEND * SIN_YAW * SIN_YAW;
 const CAMERA_DISTANCE = 40;
+
+const _projScratch = { screenX: 0, screenY: 0 };
+const _nextScratch: MutableCrossingCameraState = { camRow: 0, camCol: 0, retreating: false };
 
 /**
  * Shared contract coordinate transform:
  * column 0..8 -> world x = col - 4; rows count up forward -> world z = -row.
+ * Pass `out` in hot loops to reuse a scratch tuple without allocating.
  */
-export function gridToWorld(row: number, col: number, y = 0): [number, number, number] {
+export function gridToWorld(
+  row: number,
+  col: number,
+  y = 0,
+  out?: [number, number, number],
+): [number, number, number] {
+  if (out) {
+    out[0] = col - CENTER_COLUMN;
+    out[1] = y;
+    out[2] = -row;
+    return out;
+  }
   return [col - CENTER_COLUMN, y, -row];
 }
 
 export type CrossingCameraInput = {
-  /** Islander's current row (decimal during hops). */
+  /** Islander's eased row as drawn by the view (decimal during hops). */
   row: number;
-  /** Islander's current column (decimal, 0..8). */
+  /** Islander's eased column as drawn by the view (decimal, 0..8). */
   col: number;
-  /** Furthest row reached so far in this run. */
-  furthestRow: number;
-  /** Linear hop progress in [0, 1] owned by the rules engine (0 when standing still). */
-  hopProgress: number;
   /** Seconds elapsed since the last player input. */
   idleTime: number;
   /** Helper mode disables forward drift. */
@@ -78,6 +98,12 @@ export type CrossingCameraState = {
   readonly retreating: boolean;
 };
 
+export type MutableCrossingCameraState = {
+  camRow: number;
+  camCol: number;
+  retreating: boolean;
+};
+
 export type CrossingCameraPose = {
   readonly position: readonly [number, number, number];
   readonly target: readonly [number, number, number];
@@ -94,21 +120,129 @@ export type CrossingCameraPose = {
   readonly far: number;
 };
 
+export type MutableCrossingCameraPose = {
+  position: [number, number, number];
+  target: [number, number, number];
+  frustumWidth: number;
+  frustumHeight: number;
+  rowsVisible: number;
+  elevationDeg: number;
+  yawDeg: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  near: number;
+  far: number;
+};
+
+export type VisibleRowBounds = {
+  minRow: number;
+  maxRow: number;
+};
+
+export function createCameraPoseScratch(): MutableCrossingCameraPose {
+  return {
+    position: [0, 0, 0],
+    target: [0, 0, 0],
+    frustumWidth: 0,
+    frustumHeight: 0,
+    rowsVisible: PORTRAIT_ROWS,
+    elevationDeg: CAMERA_ELEVATION_DEG,
+    yawDeg: CAMERA_YAW_DEG,
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    near: 0.1,
+    far: 120,
+  };
+}
+
 export function rowsVisibleForViewport(width: number, height: number): number {
   return width > height ? LANDSCAPE_ROWS : PORTRAIT_ROWS;
 }
 
-function alignedCamCol(row: number, col: number, camRow: number): number {
-  return col + LATERAL_DIAG_BLEND * (row - camRow) * TAN_YAW;
+function frustumWidthForViewport(width: number, height: number, rowsVisible: number): number {
+  const frustumHeight = rowsVisible * ROW_PITCH_VERT;
+  const aspect = Math.max(0.1, width) / Math.max(0.1, height);
+  return frustumHeight * aspect;
 }
 
-function camRowForScreenY(row: number, targetY: number, rowsVisible: number): number {
-  return row + ((targetY - REST_SCREEN_Y) * rowsVisible) / ALIGNED_ROW_FACTOR;
+/** Target horizontal screen offset (world units from screen center) leaning toward column 4 near edges. */
+function desiredScreenOffsetX(col: number, frustumWidth: number): number {
+  const norm = Math.max(-1, Math.min(1, (col - CENTER_COLUMN) / CENTER_COLUMN));
+  return norm * SIDE_LEAN_OFFSET * frustumWidth;
+}
+
+/** Exact camCol that places (row, col) at horizontal screen offset `sx` from screen center. */
+function camColForScreenOffsetX(row: number, col: number, camRow: number, sx: number): number {
+  return col + (row - camRow) * TAN_YAW - sx / CAMERA_COS_YAW;
+}
+
+/** Clamp camCol so (row, col) never leaves the screen's middle third [1/3, 2/3]. */
+function clampCamColToMiddleThird(
+  row: number,
+  col: number,
+  camRow: number,
+  camCol: number,
+  frustumWidth: number,
+): number {
+  const maxSx = (0.5 - MIDDLE_THIRD_MIN_X - MIDDLE_THIRD_MARGIN) * frustumWidth;
+  const sx = (col - camCol) * CAMERA_COS_YAW + (row - camRow) * CAMERA_SIN_YAW;
+  if (sx > maxSx) return camColForScreenOffsetX(row, col, camRow, maxSx);
+  if (sx < -maxSx) return camColForScreenOffsetX(row, col, camRow, -maxSx);
+  return camCol;
+}
+
+/**
+ * Exact camRow that places (row, col, y = 0) at `targetY` down the screen
+ * when horizontal screen offset is `sx`.
+ */
+function camRowForScreenY(row: number, targetY: number, rowsVisible: number, sx: number): number {
+  return row + (targetY - REST_SCREEN_Y) * rowsVisible - sx * CAMERA_SIN_YAW;
+}
+
+function writeCameraState(
+  camRow: number,
+  camCol: number,
+  retreating: boolean,
+  out?: MutableCrossingCameraState,
+): CrossingCameraState {
+  if (out) {
+    out.camRow = camRow;
+    out.camCol = camCol;
+    out.retreating = retreating;
+    return out;
+  }
+  return { camRow, camCol, retreating };
 }
 
 /** Create the initial camera state framed cleanly on the Islander at the caught-up rest position. */
 export function createCrossingCamera(input: Pick<CrossingCameraInput, 'row' | 'col'>): CrossingCameraState {
   return { camRow: input.row, camCol: input.col, retreating: false };
+}
+
+/**
+ * Compute exact integer row bounds visible to the camera, accounting for elevation, yaw,
+ * viewport width, tallest foreground props (bottom margin -1.95) and sunken strips at top (+0.5).
+ */
+export function visibleRowBounds(
+  camRow: number,
+  rowsVisible: number,
+  frustumWidth: number,
+  out?: VisibleRowBounds,
+): VisibleRowBounds {
+  const yawReach = (frustumWidth * 0.5) * CAMERA_SIN_YAW;
+  const minRow = Math.ceil(camRow - (1 - REST_SCREEN_Y) * rowsVisible - yawReach - 1.95);
+  // +0.15 above the y=0 line keeps sunken lagoon strips (y=-0.14) from clipping at the top-right corner.
+  const maxRow = Math.floor(camRow + REST_SCREEN_Y * rowsVisible + yawReach + 0.5 + 0.15);
+  if (out) {
+    out.minRow = minRow;
+    out.maxRow = maxRow;
+    return out;
+  }
+  return { minRow, maxRow };
 }
 
 /**
@@ -123,6 +257,7 @@ export function projectGridPoint(
   width: number,
   height: number,
   y = 0,
+  out?: { screenX: number; screenY: number },
 ): { screenX: number; screenY: number } {
   const rowsVisible = rowsVisibleForViewport(width, height);
   const frustumHeight = rowsVisible * ROW_PITCH_VERT;
@@ -131,92 +266,136 @@ export function projectGridPoint(
   const dr = row - state.camRow;
   const dc = col - state.camCol;
   // Screen-right basis R = (cos(yaw), 0, -sin(yaw)) applied to (dc, y, -dr).
-  const sx = dc * COS_YAW + dr * SIN_YAW;
+  const sx = dc * CAMERA_COS_YAW + dr * CAMERA_SIN_YAW;
   // Screen-up basis U = (-sin(yaw)*sin(el), cos(el), -cos(yaw)*sin(el)) applied to (dc, y, -dr).
-  const syOffset = -dc * SIN_YAW * SIN_EL + y * COS_EL + dr * COS_YAW * SIN_EL;
-  return {
-    screenX: 0.5 + sx / frustumWidth,
-    screenY: REST_SCREEN_Y - syOffset / frustumHeight,
-  };
+  const syOffset = -dc * CAMERA_SIN_YAW * SIN_EL + y * COS_EL + dr * CAMERA_COS_YAW * SIN_EL;
+  const screenX = 0.5 + sx / frustumWidth;
+  const screenY = REST_SCREEN_Y - syOffset / frustumHeight;
+  if (out) {
+    out.screenX = screenX;
+    out.screenY = screenY;
+    return out;
+  }
+  return { screenX, screenY };
 }
 
 /**
  * Pure camera step function. Given previous camera state, plain frame input and elapsed time `dt`,
  * returns the next camera state obeying every rule in spec.md:
- * - Exponential forward catch-up (tau ~0.48 s), never moving backward except under keep-in-view.
+ * - Exponential forward catch-up (tau ~0.47 s), never moving backward except under keep-in-view.
  * - Gentle forward drift at 0.45 rows/s after idling until Islander reaches 80%, then stops.
  *   Drift is disabled with Helper, Reduce Motion, and Number Lagoon.
  * - Keep-in-view: if Islander would sit lower than 85% down the screen (hit, hop back, rotation),
- *   eases back within 0.4 s until they sit at 80% (or cuts immediately with Reduce Motion).
- * - Sideways follow within 0.3 s keeping the Islander in the middle third.
+ *   keeps the whole Islander on screen from the first frame and eases back within 0.4 s until they
+ *   sit at 80% (or cuts immediately with Reduce Motion).
+ * - Sideways follow within 0.3 s keeping the Islander in the middle third and leaning toward the
+ *   middle of the lane near columns 0 and 8 so more oncoming traffic is visible.
+ *
+ * Pass `out` to reuse a scratch state object without allocating; `prev` is never mutated unless
+ * the caller explicitly passes `out === prev`.
  */
 export function stepCrossingCamera(
   prev: CrossingCameraState,
   input: CrossingCameraInput,
   dt: number,
+  out?: MutableCrossingCameraState,
 ): CrossingCameraState {
+  const prevRow = prev.camRow;
+  const prevCol = prev.camCol;
+  const prevRetreating = prev.retreating;
+
   const step = Math.max(0, dt);
   const rowsVisible = rowsVisibleForViewport(input.width, input.height);
-  const current = projectGridPoint(prev, input.row, input.col, input.width, input.height, 0);
-  const targetRow80 = camRowForScreenY(input.row, KEEP_IN_VIEW_TARGET_Y, rowsVisible);
+  const frustumWidth = frustumWidthForViewport(input.width, input.height, rowsVisible);
+  const desiredSx = desiredScreenOffsetX(input.col, frustumWidth);
+
+  const current = projectGridPoint(prev, input.row, input.col, input.width, input.height, 0, _projScratch);
+  const targetRow80 = camRowForScreenY(input.row, KEEP_IN_VIEW_TARGET_Y, rowsVisible, desiredSx);
 
   // Trigger keep-in-view whenever Islander sits lower than 85% down the screen,
   // and continue until they sit at 80%.
-  let retreating = prev.retreating || current.screenY > KEEP_IN_VIEW_TRIGGER_Y;
-  if (retreating && prev.camRow <= targetRow80 + 1e-4) {
+  let retreating = prevRetreating || current.screenY > KEEP_IN_VIEW_TRIGGER_Y;
+  if (retreating && prevRow <= targetRow80 + 1e-4) {
     retreating = false;
   }
 
   if (retreating) {
     if (input.reducedMotion) {
       const camRow = targetRow80;
-      return { camRow, camCol: alignedCamCol(input.row, input.col, camRow), retreating: false };
+      const camCol = camColForScreenOffsetX(input.row, input.col, camRow, desiredSx);
+      return writeCameraState(camRow, camCol, false, out);
     }
     const alpha = 1 - Math.exp(-step / KEEP_IN_VIEW_TAU);
-    let camRow = prev.camRow + (targetRow80 - prev.camRow) * alpha;
+    let camRow = prevRow + (targetRow80 - prevRow) * alpha;
+    // Never let a sudden multi-row jump back drop the Islander's feet off the bottom on frame 1.
+    const maxFeetRow = camRowForScreenY(input.row, KEEP_IN_VIEW_MAX_FEET_Y, rowsVisible, desiredSx);
+    if (camRow > maxFeetRow) {
+      camRow = maxFeetRow;
+    }
     let stillRetreating = true;
     if (Math.abs(camRow - targetRow80) < 0.005) {
       camRow = targetRow80;
       stillRetreating = false;
     }
     const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
-    const desiredCol = alignedCamCol(input.row, input.col, camRow);
-    const camCol = prev.camCol + (desiredCol - prev.camCol) * sideAlpha;
-    return { camRow, camCol, retreating: stillRetreating };
+    const desiredCol = camColForScreenOffsetX(input.row, input.col, camRow, desiredSx);
+    let camCol = prevCol + (desiredCol - prevCol) * sideAlpha;
+    camCol = clampCamColToMiddleThird(input.row, input.col, camRow, camCol, frustumWidth);
+    // Final exact check with actual clamped horizontal offset so feet stay <= KEEP_IN_VIEW_MAX_FEET_Y.
+    const actualSx = (input.col - camCol) * CAMERA_COS_YAW + (input.row - camRow) * CAMERA_SIN_YAW;
+    const exactMaxFeetRow = camRowForScreenY(input.row, KEEP_IN_VIEW_MAX_FEET_Y, rowsVisible, actualSx);
+    if (camRow > exactMaxFeetRow) {
+      camRow = exactMaxFeetRow;
+      camCol = camColForScreenOffsetX(input.row, input.col, camRow, actualSx);
+    }
+    return writeCameraState(camRow, camCol, stillRetreating, out);
   }
 
   // Normal forward catch-up (monotonic forward only).
   const catchAlpha = 1 - Math.exp(-step / FORWARD_TAU);
-  const catchUpRow = input.row > prev.camRow
-    ? prev.camRow + (input.row - prev.camRow) * catchAlpha
-    : prev.camRow;
+  const restRow = input.row - desiredSx * CAMERA_SIN_YAW;
+  const catchUpRow = restRow > prevRow
+    ? prevRow + (restRow - prevRow) * catchAlpha
+    : prevRow;
 
   // Gentle forward drift while idle, stopping cleanly at 80% down the screen.
   const driftEnabled = !input.helper && !input.reducedMotion && !input.countingLevel;
-  const driftLimitRow = camRowForScreenY(input.row, DRIFT_STOP_SCREEN_Y, rowsVisible);
-  const driftRow = driftEnabled && input.idleTime >= DRIFT_IDLE_DELAY && prev.camRow < driftLimitRow
-    ? Math.min(driftLimitRow, prev.camRow + DRIFT_SPEED * step)
-    : prev.camRow;
+  const driftLimitRow = camRowForScreenY(input.row, DRIFT_STOP_SCREEN_Y, rowsVisible, desiredSx);
+  const driftRow = driftEnabled && input.idleTime >= DRIFT_IDLE_DELAY && prevRow < driftLimitRow
+    ? Math.min(driftLimitRow, prevRow + DRIFT_SPEED * step)
+    : prevRow;
 
-  const camRow = Math.max(prev.camRow, catchUpRow, driftRow);
+  const camRow = Math.max(prevRow, catchUpRow, driftRow);
   const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
-  const desiredCol = alignedCamCol(input.row, input.col, camRow);
-  const camCol = prev.camCol + (desiredCol - prev.camCol) * sideAlpha;
+  const desiredCol = camColForScreenOffsetX(input.row, input.col, camRow, desiredSx);
+  let camCol = prevCol + (desiredCol - prevCol) * sideAlpha;
+  camCol = clampCamColToMiddleThird(input.row, input.col, camRow, camCol, frustumWidth);
 
   // Guard against any edge case where lateral follow + rotation pushes below 85% with Reduce Motion.
-  const next: CrossingCameraState = { camRow, camCol, retreating: false };
   if (input.reducedMotion) {
-    const after = projectGridPoint(next, input.row, input.col, input.width, input.height, 0);
+    _nextScratch.camRow = camRow;
+    _nextScratch.camCol = camCol;
+    _nextScratch.retreating = false;
+    const after = projectGridPoint(_nextScratch, input.row, input.col, input.width, input.height, 0, _projScratch);
     if (after.screenY > KEEP_IN_VIEW_TRIGGER_Y) {
       const cutRow = targetRow80;
-      return { camRow: cutRow, camCol: alignedCamCol(input.row, input.col, cutRow), retreating: false };
+      const cutCol = camColForScreenOffsetX(input.row, input.col, cutRow, desiredSx);
+      return writeCameraState(cutRow, cutCol, false, out);
     }
   }
-  return next;
+  return writeCameraState(camRow, camCol, false, out);
 }
 
-/** Convert pure camera state + viewport dimensions into an orthographic Three.js camera pose. */
-export function cameraPose(state: CrossingCameraState, width: number, height: number): CrossingCameraPose {
+/**
+ * Convert pure camera state + viewport dimensions into an orthographic Three.js camera pose.
+ * Pass `out` (from `createCameraPoseScratch()`) to avoid per-frame allocations.
+ */
+export function cameraPose(
+  state: CrossingCameraState,
+  width: number,
+  height: number,
+  out?: MutableCrossingCameraPose,
+): CrossingCameraPose {
   const rowsVisible = rowsVisibleForViewport(width, height);
   const frustumHeight = rowsVisible * ROW_PITCH_VERT;
   const aspect = Math.max(0.1, width) / Math.max(0.1, height);
@@ -226,28 +405,26 @@ export function cameraPose(state: CrossingCameraState, width: number, height: nu
   const offsetRows = (REST_SCREEN_Y - 0.5) * rowsVisible;
   const centerRow = state.camRow + offsetRows;
   const centerCol = state.camCol - offsetRows * TAN_YAW;
-  const [tx, ty, tz] = gridToWorld(centerRow, centerCol, 0);
+
+  const pose = out ?? createCameraPoseScratch();
+  gridToWorld(centerRow, centerCol, 0, pose.target);
 
   // Camera sits at back-right (+x, +y, +z) so forward (-z) runs up-and-right on screen.
-  const px = tx + SIN_YAW * COS_EL * CAMERA_DISTANCE;
-  const py = ty + SIN_EL * CAMERA_DISTANCE;
-  const pz = tz + COS_YAW * COS_EL * CAMERA_DISTANCE;
-
-  return {
-    position: [px, py, pz],
-    target: [tx, ty, tz],
-    frustumWidth,
-    frustumHeight,
-    rowsVisible,
-    elevationDeg: CAMERA_ELEVATION_DEG,
-    yawDeg: CAMERA_YAW_DEG,
-    left: -frustumWidth / 2,
-    right: frustumWidth / 2,
-    top: frustumHeight / 2,
-    bottom: -frustumHeight / 2,
-    near: 0.1,
-    far: 120,
-  };
+  pose.position[0] = pose.target[0] + CAMERA_SIN_YAW * COS_EL * CAMERA_DISTANCE;
+  pose.position[1] = pose.target[1] + SIN_EL * CAMERA_DISTANCE;
+  pose.position[2] = pose.target[2] + CAMERA_COS_YAW * COS_EL * CAMERA_DISTANCE;
+  pose.frustumWidth = frustumWidth;
+  pose.frustumHeight = frustumHeight;
+  pose.rowsVisible = rowsVisible;
+  pose.elevationDeg = CAMERA_ELEVATION_DEG;
+  pose.yawDeg = CAMERA_YAW_DEG;
+  pose.left = -frustumWidth / 2;
+  pose.right = frustumWidth / 2;
+  pose.top = frustumHeight / 2;
+  pose.bottom = -frustumHeight / 2;
+  pose.near = 0.1;
+  pose.far = 120;
+  return pose;
 }
 
 /** Apply a computed pose to a Three.js OrthographicCamera. */
@@ -269,6 +446,15 @@ export function applyCrossingCamera(camera: OrthographicCamera, pose: CrossingCa
  * Unit vector pointing from the ground toward the game camera.
  * Used by eye-visibility checks and directional cues.
  */
-export function cameraViewDirection(): [number, number, number] {
-  return [SIN_YAW * COS_EL, SIN_EL, COS_YAW * COS_EL];
+export function cameraViewDirection(out?: [number, number, number]): [number, number, number] {
+  const vx = CAMERA_SIN_YAW * COS_EL;
+  const vy = SIN_EL;
+  const vz = CAMERA_COS_YAW * COS_EL;
+  if (out) {
+    out[0] = vx;
+    out[1] = vy;
+    out[2] = vz;
+    return out;
+  }
+  return [vx, vy, vz];
 }

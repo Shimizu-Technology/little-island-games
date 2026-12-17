@@ -92,8 +92,8 @@ export function tramRowStrip(look: CrossingWorldLook): BufferGeometry {
     box(BORDER_APRON_WIDTH, bodyH, 1, [APRON_CENTER, cy, 0], look.railBorder),
   ];
 
-  // Timber railway sleepers across the visible span (spaced every 0.65 units).
-  for (let x = -13; x <= 13; x += 0.65) {
+  // Timber railway sleepers across the visible span (spaced every 0.85 units).
+  for (let x = -13; x <= 13; x += 0.85) {
     parts.push(box(0.24, 0.045, 0.78, [x, topY + 0.022, 0], look.railSleeper));
   }
 

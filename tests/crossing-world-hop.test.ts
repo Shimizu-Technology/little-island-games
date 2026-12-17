@@ -4,10 +4,12 @@ import { defaultLook } from '../src/islander/look';
 import { buildIslander } from '../src/arcade/kit3d/islander';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import {
+  createHopSampleScratch,
   directionYaw,
   HOP_DURATION,
   hopArcHeight,
   hopEaseOut,
+  ISLANDER_SCALED_HEIGHT,
   poseCrossingIslander,
   sampleHop,
   type HopDirection,
@@ -18,6 +20,7 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 describe('Crab Crossing hop easing, arc and Islander facing', () => {
   it('takes 0.15 s and covers more than half the distance in the first 0.05 s', () => {
     expect(HOP_DURATION).toBe(0.15);
+    expect(ISLANDER_SCALED_HEIGHT).toBeCloseTo(1.35, 2);
 
     const at005 = hopEaseOut(0.05 / HOP_DURATION);
     expect(at005).toBeGreaterThan(0.5);
@@ -33,15 +36,20 @@ describe('Crab Crossing hop easing, arc and Islander facing', () => {
     expect(d1).toBeGreaterThan(d2);
     expect(d2).toBeGreaterThan(d3);
 
-    // World coordinates at 0.05 s of a 1-row forward hop (row 2 -> 3).
-    const s = sampleHop({
-      fromRow: 2,
-      fromCol: 4,
-      toRow: 3,
-      toCol: 4,
-      progress: 0.05 / HOP_DURATION,
-      direction: 'forward',
-    });
+    // World coordinates at 0.05 s of a 1-row forward hop (row 2 -> 3), with scratch reuse.
+    const scratch = createHopSampleScratch();
+    const s = sampleHop(
+      {
+        fromRow: 2,
+        fromCol: 4,
+        toRow: 3,
+        toCol: 4,
+        progress: 0.05 / HOP_DURATION,
+        direction: 'forward',
+      },
+      scratch,
+    );
+    expect(s).toBe(scratch);
     expect(s.row).toBeGreaterThan(2.5);
     expect(s.worldZ).toBeLessThan(-2.5);
     expect(s.worldY).toBeGreaterThan(0.1);

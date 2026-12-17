@@ -3,17 +3,22 @@ import { OrthographicCamera, Vector3 } from 'three';
 import {
   applyCrossingCamera,
   cameraPose,
+  createCameraPoseScratch,
   createCrossingCamera,
   DRIFT_IDLE_DELAY,
   DRIFT_SPEED,
   gridToWorld,
+  MIDDLE_THIRD_MAX_X,
+  MIDDLE_THIRD_MIN_X,
   projectGridPoint,
   stepCrossingCamera,
   type CrossingCameraInput,
 } from '../src/arcade/games/crab-crossing/three/camera';
+import { ISLANDER_SCALED_HEIGHT } from '../src/arcade/games/crab-crossing/three/hop';
 
+const PORTRAIT_SE = { width: 375, height: 667 };
 const PORTRAIT_PHONE = { width: 390, height: 844 };
-const PORTRAIT_IPAD = { width: 744, height: 1133 };
+const PORTRAIT_IPAD = { width: 768, height: 1024 };
 const LANDSCAPE_PHONE = { width: 844, height: 390 };
 const LANDSCAPE_IPAD = { width: 1133, height: 744 };
 
@@ -21,8 +26,6 @@ function makeInput(overrides: Partial<CrossingCameraInput> = {}): CrossingCamera
   return {
     row: 0,
     col: 4,
-    furthestRow: 0,
-    hopProgress: 0,
     idleTime: 0,
     helper: false,
     reducedMotion: false,
@@ -49,6 +52,7 @@ describe('Crab Crossing pure camera', () => {
     const state = createCrossingCamera({ row: 10, col: 4 });
 
     for (const [label, vp, expectedRows] of [
+      ['portrait SE', PORTRAIT_SE, 16],
       ['portrait phone', PORTRAIT_PHONE, 16],
       ['portrait iPad', PORTRAIT_IPAD, 16],
       ['landscape phone', LANDSCAPE_PHONE, 10],
@@ -89,7 +93,6 @@ describe('Crab Crossing pure camera', () => {
 
       // Measure actual visible row span along vertical centre scanline.
       const rowStepAlongScreenVert = (() => {
-        // Along screen x = 0.5, moving 1 row forward shifts col by -tan(yaw) to keep screenX constant.
         const tanYaw = Math.tan((pose.yawDeg * Math.PI) / 180);
         const a = projectWithThree(cam, 10, 4, 0);
         const b = projectWithThree(cam, 11, 4 - tanYaw, 0);
@@ -113,26 +116,18 @@ describe('Crab Crossing pure camera', () => {
       // Hop forward continuously at 5 hops/second for 4 seconds (20 rows) to reach steady state.
       for (let f = 0; f < 240; f++) {
         row += 5 * dt;
-        state = stepCrossingCamera(
-          state,
-          makeInput({ ...vp, row, furthestRow: Math.floor(row), idleTime: 0 }),
-          dt,
-        );
+        state = stepCrossingCamera(state, makeInput({ ...vp, row, idleTime: 0 }), dt);
       }
 
       const active = projectGridPoint(state, row, 4, vp.width, vp.height, 0);
       expect(active.screenY, `${label} active screenY`).toBeGreaterThanOrEqual(minActive);
       expect(active.screenY, `${label} active screenY`).toBeLessThanOrEqual(maxActive);
-      expect(active.screenX, `${label} active screenX middle third`).toBeGreaterThanOrEqual(1 / 3);
-      expect(active.screenX, `${label} active screenX middle third`).toBeLessThanOrEqual(2 / 3);
+      expect(active.screenX, `${label} active screenX middle third`).toBeGreaterThanOrEqual(MIDDLE_THIRD_MIN_X);
+      expect(active.screenX, `${label} active screenX middle third`).toBeLessThanOrEqual(MIDDLE_THIRD_MAX_X);
 
       // Stop hopping (with drift off via helper so we measure pure caught-up rest position).
       for (let f = 0; f < 240; f++) {
-        state = stepCrossingCamera(
-          state,
-          makeInput({ ...vp, row, furthestRow: Math.floor(row), idleTime: (f + 1) * dt, helper: true }),
-          dt,
-        );
+        state = stepCrossingCamera(state, makeInput({ ...vp, row, idleTime: (f + 1) * dt, helper: true }), dt);
       }
       const rest = projectGridPoint(state, row, 4, vp.width, vp.height, 0);
       expect(rest.screenY, `${label} caught-up screenY`).toBeGreaterThanOrEqual(0.72);
@@ -140,49 +135,55 @@ describe('Crab Crossing pure camera', () => {
     }
   });
 
-  it('matches the 0.45–0.55 s forward catch-up time constant, follows sideways within 0.3 s in the middle third, and never moves back normally', () => {
+  it('matches 0.45–0.55 s forward tau, leans toward lane center near columns 0 and 8 inside the middle third within 0.3 s, and never moves back normally', () => {
     // Measure forward exponential time constant directly from a step impulse.
     const start = createCrossingCamera({ row: 0, col: 4 });
-    const afterHalfSec = stepCrossingCamera(
-      start,
-      makeInput({ row: 4, furthestRow: 4, idleTime: 0, helper: true }),
-      0.5,
-    );
+    const afterHalfSec = stepCrossingCamera(start, makeInput({ row: 4, idleTime: 0, helper: true }), 0.5);
     const remainingFrac = (4 - afterHalfSec.camRow) / 4;
     const measuredTau = -0.5 / Math.log(remainingFrac);
     expect(measuredTau).toBeGreaterThanOrEqual(0.45);
     expect(measuredTau).toBeLessThanOrEqual(0.55);
 
-    // Sideways follow: hop 3 columns sideways rapidly; stays inside middle third and catches up within 0.3 s.
-    let side = createCrossingCamera({ row: 5, col: 4 });
     const dt = 1 / 60;
-    for (let step = 0; step < 3; step++) {
-      const fromCol = 4 + step;
-      const toCol = fromCol + 1;
-      for (let f = 0; f < 9; f++) {
-        const t = (f + 1) / 9;
-        const col = fromCol + (toCol - fromCol) * (1 - (1 - t) * (1 - t));
-        side = stepCrossingCamera(side, makeInput({ row: 5, col, furthestRow: 5 }), dt);
-        const pt = projectGridPoint(side, 5, col, PORTRAIT_PHONE.width, PORTRAIT_PHONE.height);
-        expect(pt.screenX).toBeGreaterThanOrEqual(1 / 3);
-        expect(pt.screenX).toBeLessThanOrEqual(2 / 3);
+    for (const [label, vp] of [['portrait', PORTRAIT_PHONE], ['landscape', LANDSCAPE_IPAD]] as const) {
+      // Hop sideways all the way from col 4 -> col 0, and from col 4 -> col 8.
+      for (const targetCol of [0, 8] as const) {
+        let side = createCrossingCamera({ row: 5, col: 4 });
+        const dir = targetCol < 4 ? -1 : 1;
+        for (let step = 0; step < 4; step++) {
+          const fromCol = 4 + step * dir;
+          const toCol = fromCol + dir;
+          for (let f = 0; f < 9; f++) {
+            const t = (f + 1) / 9;
+            const col = fromCol + (toCol - fromCol) * (1 - (1 - t) * (1 - t));
+            side = stepCrossingCamera(side, makeInput({ ...vp, row: 5, col, helper: true }), dt);
+            const pt = projectGridPoint(side, 5, col, vp.width, vp.height);
+            expect(pt.screenX, `${label} col=${targetCol} in middle third`).toBeGreaterThanOrEqual(MIDDLE_THIRD_MIN_X);
+            expect(pt.screenX, `${label} col=${targetCol} in middle third`).toBeLessThanOrEqual(MIDDLE_THIRD_MAX_X);
+          }
+        }
+        // After 0.3 s at the edge column, camera has settled toward the middle of the lane.
+        for (let f = 0; f < 18; f++) {
+          side = stepCrossingCamera(side, makeInput({ ...vp, row: 5, col: targetCol, helper: true }), dt);
+        }
+        const edgePt = projectGridPoint(side, 5, targetCol, vp.width, vp.height);
+        expect(edgePt.screenX, `${label} col=${targetCol} inside middle third`).toBeGreaterThanOrEqual(MIDDLE_THIRD_MIN_X);
+        expect(edgePt.screenX, `${label} col=${targetCol} inside middle third`).toBeLessThanOrEqual(MIDDLE_THIRD_MAX_X);
+        if (targetCol === 0) {
+          // Near col 0: Islander sits toward the left edge of the middle third, camera leans right toward col 4.
+          expect(edgePt.screenX, `${label} col=0 leans left in middle third`).toBeLessThan(0.41);
+          expect(side.camCol, `${label} col=0 camera leans toward middle`).toBeGreaterThan(0.5);
+        } else {
+          // Near col 8: Islander sits toward the right edge of the middle third, camera leans left toward col 4.
+          expect(edgePt.screenX, `${label} col=8 leans right in middle third`).toBeGreaterThan(0.59);
+          expect(side.camCol, `${label} col=8 camera leans toward middle`).toBeLessThan(7.5);
+        }
       }
     }
-    // After 0.3 s at column 7, sideways camera is caught up (>95% of step).
-    const beforeWait = side;
-    let settled = beforeWait;
-    for (let f = 0; f < 18; f++) {
-      settled = stepCrossingCamera(settled, makeInput({ row: 5, col: 7, furthestRow: 5, helper: true }), dt);
-    }
-    expect(Math.abs(settled.camCol - 7)).toBeLessThan(0.1);
 
     // Backward movement: hopping back 1 row (stays above 85% down screen) must NOT move camera backward.
     const resting = createCrossingCamera({ row: 10, col: 4 });
-    const afterSmallBack = stepCrossingCamera(
-      resting,
-      makeInput({ row: 9, col: 4, furthestRow: 10, helper: true }),
-      0.5,
-    );
+    const afterSmallBack = stepCrossingCamera(resting, makeInput({ row: 9, col: 4, helper: true }), 0.5);
     expect(afterSmallBack.camRow).toBe(resting.camRow);
   });
 
@@ -191,86 +192,91 @@ describe('Crab Crossing pure camera', () => {
     let state = createCrossingCamera({ row: 12, col: 4 });
     let idle = 0;
 
-    // Wait through the idle delay so drift begins.
     while (idle < DRIFT_IDLE_DELAY) {
       idle += dt;
-      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, furthestRow: 12, idleTime: idle }), dt);
+      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, idleTime: idle }), dt);
     }
     const rowAtDriftStart = state.camRow;
 
-    // Measure drift speed over 0.5 s while drifting toward 80%.
     for (let f = 0; f < 30; f++) {
       idle += dt;
-      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, furthestRow: 12, idleTime: idle }), dt);
+      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, idleTime: idle }), dt);
     }
     const measuredRate = (state.camRow - rowAtDriftStart) / 0.5;
     expect(measuredRate).toBeCloseTo(DRIFT_SPEED, 2);
 
-    // Let it idle for 30 more seconds: must stop cleanly at 80% and wait forever.
     for (let f = 0; f < 1800; f++) {
       idle += dt;
-      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, furthestRow: 12, idleTime: idle }), dt);
+      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, idleTime: idle }), dt);
     }
     const parked = projectGridPoint(state, 12, 4, PORTRAIT_PHONE.width, PORTRAIT_PHONE.height);
     expect(parked.screenY).toBeCloseTo(0.8, 3);
     const parkedRow = state.camRow;
 
-    // Another 10 seconds of idling changes nothing.
     for (let f = 0; f < 600; f++) {
       idle += dt;
-      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, furthestRow: 12, idleTime: idle }), dt);
+      state = stepCrossingCamera(state, makeInput({ row: 12, col: 4, idleTime: idle }), dt);
     }
     expect(state.camRow).toBe(parkedRow);
 
-    // Zero drift with Helper, Reduce Motion, or Number Lagoon.
     for (const flag of [{ helper: true }, { reducedMotion: true }, { countingLevel: true }] as const) {
       let noDrift = createCrossingCamera({ row: 12, col: 4 });
       for (let f = 0; f < 600; f++) {
-        noDrift = stepCrossingCamera(
-          noDrift,
-          makeInput({ row: 12, col: 4, furthestRow: 12, idleTime: 5 + f * dt, ...flag }),
-          dt,
-        );
+        noDrift = stepCrossingCamera(noDrift, makeInput({ row: 12, col: 4, idleTime: 5 + f * dt, ...flag }), dt);
       }
       expect(noDrift.camRow, JSON.stringify(flag)).toBe(12);
     }
   });
 
-  it('keeps the Islander on screen after a 6-row hit respawn, an 8-row hop back, and device rotation; cuts instead of sliding with Reduce Motion', () => {
+  it('keeps the whole Islander (feet and head) on screen from frame 1 after a 6–8 row jump back and finishes easing within 0.4 s; cuts with Reduce Motion', () => {
     const dt = 1 / 60;
 
-    // 1. Hit on the last row of the longest hazard run (6 rows back in one frame), portrait & landscape.
-    for (const [label, vp] of [['portrait', PORTRAIT_PHONE], ['landscape', LANDSCAPE_IPAD]] as const) {
-      const beforeHit = createCrossingCamera({ row: 26, col: 4 });
+    // 1. Sudden 6-row, 7-row and 8-row jump back in one frame across portrait & landscape.
+    for (const [label, vp] of [
+      ['portrait SE', PORTRAIT_SE],
+      ['portrait phone', PORTRAIT_PHONE],
+      ['landscape iPad', LANDSCAPE_IPAD],
+    ] as const) {
+      for (const jumpBack of [6, 7, 8] as const) {
+        const startRow = 26;
+        const landRow = startRow - jumpBack;
+        const beforeHit = createCrossingCamera({ row: startRow, col: 4 });
 
-      // Normal motion: slides smoothly (not done in 1 frame), finishes at ~80% within 0.4 s.
-      const after1Frame = stepCrossingCamera(
-        beforeHit,
-        makeInput({ ...vp, row: 20, col: 4, furthestRow: 26 }),
-        dt,
-      );
-      expect(after1Frame.retreating, `${label} slides`).toBe(true);
-      expect(after1Frame.camRow, `${label} did not snap`).toBeGreaterThan(21);
+        // Frame 1 (normal motion): whole Islander (feet y=0 and head y=1.35) MUST be on screen immediately,
+        // while still sliding smoothly (not snapped all the way to 80%).
+        const after1Frame = stepCrossingCamera(beforeHit, makeInput({ ...vp, row: landRow, col: 4 }), dt);
+        expect(after1Frame.retreating, `${label} -${jumpBack} slides`).toBe(true);
+        const feet1 = projectGridPoint(after1Frame, landRow, 4, vp.width, vp.height, 0);
+        const head1 = projectGridPoint(after1Frame, landRow, 4, vp.width, vp.height, ISLANDER_SCALED_HEIGHT);
+        expect(feet1.screenY, `${label} -${jumpBack} frame 1 feet on screen`).toBeLessThanOrEqual(0.95);
+        expect(feet1.screenY, `${label} -${jumpBack} frame 1 still above 80% ease`).toBeGreaterThan(0.82);
+        expect(head1.screenY, `${label} -${jumpBack} frame 1 head on screen`).toBeGreaterThan(0.02);
+        expect(feet1.screenX, `${label} -${jumpBack} frame 1 X in middle third`).toBeGreaterThanOrEqual(MIDDLE_THIRD_MIN_X);
+        expect(feet1.screenX, `${label} -${jumpBack} frame 1 X in middle third`).toBeLessThanOrEqual(MIDDLE_THIRD_MAX_X);
 
-      let eased = after1Frame;
-      for (let f = 1; f < 24; f++) {
-        eased = stepCrossingCamera(eased, makeInput({ ...vp, row: 20, col: 4, furthestRow: 26 }), dt);
+        // Ease completes to ~80% within 0.4 s (24 frames), keeping whole Islander on screen every single frame.
+        let eased = after1Frame;
+        for (let f = 1; f < 24; f++) {
+          eased = stepCrossingCamera(eased, makeInput({ ...vp, row: landRow, col: 4 }), dt);
+          const feet = projectGridPoint(eased, landRow, 4, vp.width, vp.height, 0);
+          const head = projectGridPoint(eased, landRow, 4, vp.width, vp.height, ISLANDER_SCALED_HEIGHT);
+          expect(feet.screenY, `${label} -${jumpBack} f=${f} feet`).toBeLessThanOrEqual(0.95);
+          expect(head.screenY, `${label} -${jumpBack} f=${f} head`).toBeGreaterThan(0.02);
+        }
+        const endPt = projectGridPoint(eased, landRow, 4, vp.width, vp.height);
+        expect(endPt.screenY, `${label} -${jumpBack} ends near 80%`).toBeGreaterThanOrEqual(0.79);
+        expect(endPt.screenY, `${label} -${jumpBack} ends near 80%`).toBeLessThanOrEqual(0.815);
+
+        // Reduce Motion: cuts immediately on frame 1 to exact 80%.
+        const cut = stepCrossingCamera(
+          beforeHit,
+          makeInput({ ...vp, row: landRow, col: 4, reducedMotion: true }),
+          dt,
+        );
+        expect(cut.retreating, `${label} -${jumpBack} RM cut`).toBe(false);
+        const cutPt = projectGridPoint(cut, landRow, 4, vp.width, vp.height);
+        expect(cutPt.screenY, `${label} -${jumpBack} RM cut at 80%`).toBeCloseTo(0.8, 3);
       }
-      const endPt = projectGridPoint(eased, 20, 4, vp.width, vp.height);
-      expect(endPt.screenY, `${label} hit ends near 80%`).toBeGreaterThanOrEqual(0.79);
-      expect(endPt.screenY, `${label} hit ends near 80%`).toBeLessThanOrEqual(0.815);
-      expect(endPt.screenX, `${label} hit on screen X`).toBeGreaterThan(0.1);
-      expect(endPt.screenX, `${label} hit on screen X`).toBeLessThan(0.9);
-
-      // Reduce Motion: cuts immediately on frame 1 to exact 80%.
-      const cut = stepCrossingCamera(
-        beforeHit,
-        makeInput({ ...vp, row: 20, col: 4, furthestRow: 26, reducedMotion: true }),
-        dt,
-      );
-      expect(cut.retreating, `${label} RM cut`).toBe(false);
-      const cutPt = projectGridPoint(cut, 20, 4, vp.width, vp.height);
-      expect(cutPt.screenY, `${label} RM cut at 80%`).toBeCloseTo(0.8, 3);
     }
 
     // 2. Longest hop back: 8 rows behind furthest row, one hop every 0.15 s.
@@ -281,15 +287,15 @@ describe('Crab Crossing pure camera', () => {
         for (let f = 0; f < 9; f++) {
           const t = (f + 1) / 9;
           const row = targetRow + 1 - (1 - (1 - t) * (1 - t));
-          state = stepCrossingCamera(state, makeInput({ ...vp, row, col: 4, furthestRow: 20 }), dt);
-          const pt = projectGridPoint(state, row, 4, vp.width, vp.height);
-          expect(pt.screenY, `${label} hop-back ${back} stays on screen`).toBeLessThan(0.98);
-          expect(pt.screenY, `${label} hop-back ${back} stays on screen`).toBeGreaterThan(0.05);
+          state = stepCrossingCamera(state, makeInput({ ...vp, row, col: 4 }), dt);
+          const feet = projectGridPoint(state, row, 4, vp.width, vp.height, 0);
+          const head = projectGridPoint(state, row, 4, vp.width, vp.height, ISLANDER_SCALED_HEIGHT);
+          expect(feet.screenY, `${label} hop-back ${back} feet on screen`).toBeLessThanOrEqual(0.95);
+          expect(head.screenY, `${label} hop-back ${back} head on screen`).toBeGreaterThan(0.02);
         }
       }
-      // Settle for 0.4 s after final back hop.
       for (let f = 0; f < 24; f++) {
-        state = stepCrossingCamera(state, makeInput({ ...vp, row: 12, col: 4, furthestRow: 20 }), dt);
+        state = stepCrossingCamera(state, makeInput({ ...vp, row: 12, col: 4 }), dt);
       }
       const endPt = projectGridPoint(state, 12, 4, vp.width, vp.height);
       expect(endPt.screenY, `${label} ends at 80%`).toBeGreaterThanOrEqual(0.79);
@@ -306,7 +312,7 @@ describe('Crab Crossing pure camera', () => {
 
     let rotated = nearBottomPortrait;
     for (let f = 0; f < 24; f++) {
-      rotated = stepCrossingCamera(rotated, makeInput({ ...LANDSCAPE_IPAD, row: 10, col: 4, furthestRow: 11 }), dt);
+      rotated = stepCrossingCamera(rotated, makeInput({ ...LANDSCAPE_IPAD, row: 10, col: 4 }), dt);
     }
     const afterRotateEase = projectGridPoint(rotated, 10, 4, LANDSCAPE_IPAD.width, LANDSCAPE_IPAD.height);
     expect(afterRotateEase.screenY).toBeGreaterThanOrEqual(0.79);
@@ -314,10 +320,39 @@ describe('Crab Crossing pure camera', () => {
 
     const rotatedCut = stepCrossingCamera(
       nearBottomPortrait,
-      makeInput({ ...LANDSCAPE_IPAD, row: 10, col: 4, furthestRow: 11, reducedMotion: true }),
+      makeInput({ ...LANDSCAPE_IPAD, row: 10, col: 4, reducedMotion: true }),
       dt,
     );
     const afterRotateCut = projectGridPoint(rotatedCut, 10, 4, LANDSCAPE_IPAD.width, LANDSCAPE_IPAD.height);
     expect(afterRotateCut.screenY).toBeCloseTo(0.8, 3);
+  });
+
+  it('stays pure to callers and supports zero-allocation scratch outputs', () => {
+    const prev = Object.freeze({ camRow: 5, camCol: 4, retreating: false });
+    const input = makeInput({ row: 9, col: 2 });
+
+    // Pure call without `out`: returns new state, never mutates `prev`.
+    const pureNext = stepCrossingCamera(prev, input, 0.1);
+    expect(pureNext).not.toBe(prev);
+    expect(prev.camRow).toBe(5);
+    expect(prev.camCol).toBe(4);
+
+    // Scratch output: returns the exact scratch object with identical math.
+    const stateScratch = { camRow: 0, camCol: 0, retreating: false };
+    const scratchNext = stepCrossingCamera(prev, input, 0.1, stateScratch);
+    expect(scratchNext).toBe(stateScratch);
+    expect(scratchNext.camRow).toBeCloseTo(pureNext.camRow, 10);
+    expect(scratchNext.camCol).toBeCloseTo(pureNext.camCol, 10);
+    expect(scratchNext.retreating).toBe(pureNext.retreating);
+
+    // Scratch pose & world point reuse.
+    const poseScratch = createCameraPoseScratch();
+    const pose = cameraPose(pureNext, PORTRAIT_PHONE.width, PORTRAIT_PHONE.height, poseScratch);
+    expect(pose).toBe(poseScratch);
+
+    const ptScratch: [number, number, number] = [0, 0, 0];
+    const pt = gridToWorld(10, 2, 0.5, ptScratch);
+    expect(pt).toBe(ptScratch);
+    expect(pt).toEqual([-2, 0.5, -10]);
   });
 });

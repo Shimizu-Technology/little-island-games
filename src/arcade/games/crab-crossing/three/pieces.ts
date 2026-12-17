@@ -232,8 +232,8 @@ export function crossingLight(): {
   lampRightOff: BufferGeometry;
 } {
   const post = merge([
-    // Concrete base plinth & striped post.
-    cyl(0.18, 0.22, 0.12, [0, 0.06, 0], '#B9B5AC', 8),
+    // Compact concrete base plinth & striped post (plinth radius 0.17 sits clear of tram path).
+    cyl(0.14, 0.17, 0.12, [0, 0.06, 0], '#B9B5AC', 8),
     cyl(0.06, 0.07, 1.32, [0, 0.72, 0], '#474C59', 7),
     // Classic cream crossbuck X boards facing the road/camera.
     box(0.62, 0.1, 0.05, [0, 1.18, 0.07], '#FFF6E2', [0, 0, 0.56]),
@@ -247,10 +247,27 @@ export function crossingLight(): {
     cyl(0.04, 0.04, 0.08, [0, 1.37, 0], '#C69032', 6),
   ]);
   const lampLeft = merge([ball(0.105, [-0.21, 0.88, 0.14], '#FF3B2F', 7)]);
-  const lampRight = merge([ball(0.105, [0.21, 0.88, 0.14], '#FF3B2F', 7)]);
+  const lampRight = merge([ball(0.105, [0.21, 0.88, 0.14], '#FFB319', 7)]);
   const lampLeftOff = merge([ball(0.088, [-0.21, 0.88, 0.13], '#5E2424', 6)]);
-  const lampRightOff = merge([ball(0.088, [0.21, 0.88, 0.13], '#5E2424', 6)]);
+  const lampRightOff = merge([ball(0.088, [0.21, 0.88, 0.13], '#5E4624', 6)]);
   return { post, lampLeft, lampRight, lampLeftOff, lampRightOff };
+}
+
+/**
+ * Low, flat kerb warning studs placed across columns 0..8 on both kerbs of every tram row.
+ * Flat enough never to look like an obstacle or cover the Islander; quiet studs when off,
+ * flashing vivid red & amber together with the edge post lamps during warning.
+ */
+export function tramKerbLights(): {
+  off: BufferGeometry;
+  red: BufferGeometry;
+  amber: BufferGeometry;
+} {
+  return {
+    off: box(0.22, 0.036, 0.085, [0, 0.018, 0], '#544846'),
+    red: box(0.24, 0.052, 0.095, [0, 0.026, 0], '#FF3B2F'),
+    amber: box(0.24, 0.052, 0.095, [0, 0.026, 0], '#FFB81C'),
+  };
 }
 
 /**
@@ -534,26 +551,105 @@ export function latteStone(): BufferGeometry {
 }
 
 /**
+ * Lean coconut palm for off-playfield border scenery (keeps triangle budget well under 105k
+ * while preserving the warm Guam coast silhouette).
+ */
+export function borderPalm(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++) {
+    const t = i / 2;
+    parts.push(
+      cyl(
+        0.095 - i * 0.014,
+        0.12 - i * 0.014,
+        0.5,
+        [t * t * 0.09, 0.24 + i * 0.46, 0],
+        i % 2 ? '#8B623E' : '#A4784E',
+        5,
+        [0, 0, -t * 0.14],
+      ),
+    );
+  }
+  const top: V3 = [0.09, 1.44, 0];
+  const frondCount = 5;
+  for (let f = 0; f < frondCount; f++) {
+    const a = (f / frondCount) * Math.PI * 2 + 0.25;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const baseCol = f % 2 === 0 ? '#329650' : '#45B362';
+    const tipCol = f % 2 === 0 ? '#4AB866' : '#62C872';
+    const x0 = top[0] * 0.55;
+    const len1 = 0.25;
+    const pitch1 = 0.36;
+    parts.push(
+      box(
+        0.19,
+        0.038,
+        len1,
+        [x0 + dx * Math.cos(pitch1) * (len1 / 2), top[1] + Math.sin(pitch1) * (len1 / 2), dz * Math.cos(pitch1) * (len1 / 2)],
+        baseCol,
+        [-pitch1, Math.PI / 2 - a, 0],
+      ),
+    );
+    const x1 = x0 + dx * Math.cos(pitch1) * len1;
+    const y1 = top[1] + Math.sin(pitch1) * len1;
+    const z1 = dz * Math.cos(pitch1) * len1;
+    const len2 = 0.22;
+    const pitch2 = -0.45;
+    parts.push(
+      cone(
+        0.1,
+        len2,
+        [x1 + dx * Math.cos(pitch2) * (len2 / 2), y1 + Math.sin(pitch2) * (len2 / 2), z1 + dz * Math.cos(pitch2) * (len2 / 2)],
+        tipCol,
+        4,
+        [Math.PI / 2 - pitch2, Math.PI / 2 - a, 0],
+      ),
+    );
+  }
+  return merge(parts);
+}
+
+/** Lean flowering hibiscus bush for off-playfield border scenery. */
+export function borderHibiscus(): BufferGeometry {
+  return merge([
+    ball(0.35, [0, 0.27, 0], '#2F8A4D', 4, [1.18, 0.88, 1.12]),
+    ball(0.22, [0.14, 0.36, -0.06], '#49B363', 4, [1.1, 0.85, 1.05]),
+    box(0.14, 0.06, 0.14, [-0.14, 0.46, 0.16], '#F55B6E'),
+    box(0.14, 0.06, 0.14, [0.16, 0.49, 0.1], '#FF8266'),
+    box(0.12, 0.06, 0.12, [-0.02, 0.54, -0.08], '#FFBA49'),
+  ]);
+}
+
+/** Lean coastal boulder for off-playfield border scenery. */
+export function borderBoulder(): BufferGeometry {
+  return merge([
+    ball(0.35, [-0.03, 0.26, 0], '#8A9399', 4, [1.14, 0.88, 1.04]),
+    ball(0.22, [0.2, 0.18, 0.12], '#717C85', 4, [0.95, 0.82, 0.92]),
+  ]);
+}
+
+/**
  * Green sea turtle (Guam haggan) swimming peacefully in the border lagoon waters.
  * Scenery only — nobody stands on sea turtles. Fits cleanly inside 1 square (<= 0.88 x 0.86).
  */
 export function seaTurtle(): BufferGeometry {
   return merge([
     // Domed olive-emerald carapace with warm golden rim & scute crest.
-    ball(0.27, [0, 0.11, 0], '#3D8C5C', 7, [1.18, 0.56, 1.0]),
-    ball(0.22, [0, 0.17, 0], '#58A86C', 6, [1.05, 0.44, 0.86]),
-    cyl(0.28, 0.3, 0.05, [0, 0.07, 0], '#C9A45A', 8).scale(1.16, 1, 0.98),
+    ball(0.27, [0, 0.11, 0], '#3D8C5C', 5, [1.18, 0.56, 1.0]),
+    ball(0.21, [0, 0.17, 0], '#58A86C', 4, [1.05, 0.44, 0.86]),
+    cyl(0.28, 0.3, 0.05, [0, 0.07, 0], '#C9A45A', 6).scale(1.16, 1, 0.98),
     // Friendly rounded turtle head peeking forward (+x) with tiny dark eyes.
-    ball(0.105, [0.34, 0.11, 0], '#6BB574', 6, [1.15, 0.85, 0.92]),
-    ball(0.025, [0.4, 0.14, -0.055], '#231D1A', 4),
-    ball(0.025, [0.4, 0.14, 0.055], '#231D1A', 4),
+    ball(0.105, [0.34, 0.11, 0], '#6BB574', 4, [1.15, 0.85, 0.92]),
+    box(0.036, 0.036, 0.036, [0.4, 0.14, -0.055], '#231D1A'),
+    box(0.036, 0.036, 0.036, [0.4, 0.14, 0.055], '#231D1A'),
     // Sweeping front flippers.
     box(0.14, 0.045, 0.28, [0.12, 0.07, -0.29], '#5BA364', [0, 0.35, 0]),
     box(0.14, 0.045, 0.28, [0.12, 0.07, 0.29], '#5BA364', [0, -0.35, 0]),
-    // Small rear flippers & tail tip.
+    // Small rear flippers.
     box(0.12, 0.04, 0.16, [-0.24, 0.06, -0.19], '#4E9458', [0, -0.3, 0]),
     box(0.12, 0.04, 0.16, [-0.24, 0.06, 0.19], '#4E9458', [0, 0.3, 0]),
     // Gentle white water ripple halo at the surface.
-    cyl(0.42, 0.42, 0.02, [0.02, 0.0, 0], '#D9FAF4', 10).scale(1.04, 1, 0.98),
+    cyl(0.42, 0.42, 0.02, [0.02, 0.0, 0], '#D9FAF4', 7).scale(1.04, 1, 0.98),
   ]);
 }

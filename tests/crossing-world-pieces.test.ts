@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { Box3, Vector3, type BufferGeometry } from 'three';
 import {
   bambooRaft,
+  borderBoulder,
+  borderHibiscus,
+  borderPalm,
   CAR_PALETTES,
   coconutPalm,
   collectibleShell,
@@ -17,6 +20,7 @@ import {
   PIECE_LENGTHS,
   seaTurtle,
   tramCar,
+  tramKerbLights,
 } from '../src/arcade/games/crab-crossing/three/pieces';
 
 function measure(geo: BufferGeometry): { x: number; y: number; z: number; verts: number } {
@@ -64,15 +68,19 @@ describe('Crab Crossing 3D world pieces', () => {
     warn.mockRestore();
   });
 
-  it('sizes every static prop, collectible and scenery piece cleanly inside a single square', () => {
+  it('sizes every static prop, collectible, kerb stud and border scenery piece cleanly inside a single square', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const cl = crossingLight();
+    const kerb = tramKerbLights();
 
     const staticCases: { name: string; geo: BufferGeometry }[] = [
       { name: 'shell', geo: collectibleShell() },
       { name: 'palm', geo: coconutPalm() },
       { name: 'hibiscus', geo: hibiscusBush() },
       { name: 'boulder', geo: islandBoulder() },
+      { name: 'border-palm', geo: borderPalm() },
+      { name: 'border-hibiscus', geo: borderHibiscus() },
+      { name: 'border-boulder', geo: borderBoulder() },
       { name: 'latte-stone', geo: latteStone() },
       { name: 'sea-turtle', geo: seaTurtle() },
       { name: 'crossing-light-post', geo: cl.post },
@@ -91,6 +99,14 @@ describe('Crab Crossing 3D world pieces', () => {
       const m = measure(lamp);
       expect(m.x).toBeLessThan(0.3);
       lamp.dispose();
+    }
+    // Kerb warning studs must be low & flat so they never look like obstacles or hide the Islander.
+    for (const [label, stud] of [['off', kerb.off], ['red', kerb.red], ['amber', kerb.amber]] as const) {
+      const m = measure(stud);
+      expect(m.x, `kerb ${label} width`).toBeLessThan(0.35);
+      expect(m.z, `kerb ${label} depth`).toBeLessThan(0.15);
+      expect(m.y, `kerb ${label} low flat height`).toBeLessThan(0.08);
+      stud.dispose();
     }
 
     // Every piece is a distinct original model.

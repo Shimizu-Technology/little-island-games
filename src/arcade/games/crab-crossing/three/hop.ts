@@ -1,5 +1,5 @@
 import type { IslanderRig } from '../../../kit3d/islander';
-import { gridToWorld } from './camera';
+import { CENTER_COLUMN } from './camera';
 
 /** Shared contract: hop duration is 0.15 s; engine owns linear progress 0..1, view applies ease-out. */
 export const HOP_DURATION = 0.15;
@@ -7,10 +7,11 @@ export const HOP_ARC_HEIGHT = 0.24;
 export const HOP_ARC_HEIGHT_REDUCED = 0.14;
 
 /**
- * Scale the kit3d Islander (~1.76 m tall) so it reads at ~1.05–1.1 row pitches tall and
- * ~0.5 column wide under the 46° orthographic camera, matching the genre reference proportions.
+ * Scale the kit3d Islander so the scaled rig is ~1.35 world units tall (~1.23 rows on screen)
+ * and ~0.5 column wide under the 46° orthographic camera, matching the genre reference proportions.
  */
 export const ISLANDER_SCALE = 0.74;
+export const ISLANDER_SCALED_HEIGHT = 1.35;
 
 export type HopDirection = 'forward' | 'back' | 'left' | 'right';
 
@@ -41,6 +42,36 @@ export type HopSample = {
   readonly eased: number;
   readonly arc: number;
 };
+
+export type MutableHopSample = {
+  row: number;
+  col: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  yaw: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  eased: number;
+  arc: number;
+};
+
+export function createHopSampleScratch(): MutableHopSample {
+  return {
+    row: 0,
+    col: CENTER_COLUMN,
+    worldX: 0,
+    worldY: 0,
+    worldZ: 0,
+    yaw: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    eased: 0,
+    arc: 0,
+  };
+}
 
 /**
  * Quadratic ease-out for horizontal hop progress:
@@ -74,14 +105,19 @@ export function directionYaw(direction: HopDirection): number {
   }
 }
 
-/** Sample world transform and squash/stretch for the Islander at a point in a hop or crouch. */
-export function sampleHop(input: HopSampleInput): HopSample {
+/**
+ * Sample world transform and squash/stretch for the Islander at a point in a hop or crouch.
+ * Pass `out` (from `createHopSampleScratch()`) to avoid per-frame allocations.
+ */
+export function sampleHop(input: HopSampleInput, out?: MutableHopSample): HopSample {
   const t = Math.max(0, Math.min(1, input.progress));
   const eased = hopEaseOut(t);
   const row = input.fromRow + (input.toRow - input.fromRow) * eased;
   const col = input.fromCol + (input.toCol - input.fromCol) * eased;
   const arc = hopArcHeight(t, input.reducedMotion);
-  const [worldX, worldY, worldZ] = gridToWorld(row, col, arc);
+  const worldX = col - CENTER_COLUMN;
+  const worldY = arc;
+  const worldZ = -row;
 
   const crouch = Math.max(0, Math.min(1, input.crouch ?? 0));
   let sx = 1;
@@ -102,19 +138,19 @@ export function sampleHop(input: HopSampleInput): HopSample {
     }
   }
 
-  return {
-    row,
-    col,
-    worldX,
-    worldY,
-    worldZ,
-    yaw: directionYaw(input.direction),
-    scaleX: sx,
-    scaleY: sy,
-    scaleZ: sz,
-    eased,
-    arc,
-  };
+  const target = out ?? createHopSampleScratch();
+  target.row = row;
+  target.col = col;
+  target.worldX = worldX;
+  target.worldY = worldY;
+  target.worldZ = worldZ;
+  target.yaw = directionYaw(input.direction);
+  target.scaleX = sx;
+  target.scaleY = sy;
+  target.scaleZ = sz;
+  target.eased = eased;
+  target.arc = arc;
+  return target;
 }
 
 export type CrossingIslanderPose = {
