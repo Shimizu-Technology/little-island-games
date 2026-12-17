@@ -50,4 +50,7 @@ A section that can trap a careful player fails the suite. Three such traps were 
 
 - Tune camera and timing against the measured reference (`little-island-games-artifacts/v4/run-real-feel/reference/REFERENCE.md`).
 - Native frame rate on iPhone 15 and iPad, then Leon's device verdict.
-- Retire the 2D Skia renderer and its tests once the 3D run is accepted.
+
+## Retired 2D path
+
+The 2D Skia renderer (`LagoonSkiaScene`, `skiaTrackDraw`, `LegacyRunBoard` and its board-only helpers and tests) has been removed. Shared assets and helpers still used by the 3D board, Fruit Bat Flight, teaching rehearsals or collection screens remain in place.

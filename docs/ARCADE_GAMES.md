@@ -99,6 +99,8 @@ Both scrolling games run fixed 60 Hz pure steps on **`useArcadeUiLoop`**, using 
 
 ## Lagoon Run
 
+Lagoon Run now runs on the 3D board (`src/arcade/games/lagoon-run/three/Board3D.tsx`); see `docs/LAGOON_RUN_3D.md`. The 2D pinhole/Skia board (`LegacyRunBoard`) described below has been retired, and this section is kept as the historical feel-v2 record.
+
 Same feel-v2 scope and source as Flight. **One pinhole camera** projects the road edges, lane lines, moving stripes, hero contact point, shadows, shell trails and every obstacle. Horizon y=.32H; contact y=.84H; road half-width=.46W; lanes are ±⅔ of that half-width. Perspective factor is `z / (2 − z)`; z=0 is the common horizon and z=1 the collision plane. Every sprite uses a compensated bottom-centre anchor. Objects are clipped before the horizon, appear within the road, and grow along its lane lines. The uniform 390×660 arena preserves these relationships on phone/tablet in either orientation.
 
 | Constant, Helper off | W1-1 | W3-8 | W6-8 |

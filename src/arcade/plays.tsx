@@ -1,4 +1,3 @@
-import type { LagoonInsets } from './games/lagoon-run/Arena';
 import React from "react";
 import { View } from "react-native";
 import type { PracticeSettings } from "../practice/types";
@@ -7,7 +6,7 @@ import type { ArcadeTeachProps } from "./PlayTeaching";
 import type { ArcadeFamily } from "./FamilySetup";
 import { Scenery } from "./games/scrolling/Art";
 import { Rehearsal } from "./games/scrolling/Teaching";
-import { ScrollBoard } from "./games/scrolling/Board";
+import { ScrollBoard, type LagoonInsets } from "./games/scrolling/Board";
 import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrolling/content";
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
