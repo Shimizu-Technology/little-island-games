@@ -440,8 +440,8 @@ describe('around the round', () => {
     expect(validTerminalResult({ ...base, rows: 30 })).toBe(false);
   });
 
-  it('plays World 1 and Endless in 3D; Worlds 2 to 6 and Number Lagoon keep the old game', () => {
-    expect([...CROSSING_3D].sort()).toEqual(['endless', 'w1']);
+  it('plays World 1, Number Lagoon and Endless in 3D; Worlds 2 to 6 keep the old game', () => {
+    expect([...CROSSING_3D].sort()).toEqual(['endless', 'learn', 'w1']);
     expect(playsCrossing3D('endless')).toBe(true);
     for (const id of allLevelIds) {
       const old = crabLevel(id as LevelId);
@@ -452,12 +452,20 @@ describe('around the round', () => {
         // World 1's card is the new game's: distance, bumps, shells; no burrow, no hop limit.
         expect(next!.goals.join(' ')).toMatch(/row \d+/);
         expect(next!.goals.join(' ')).not.toMatch(/burrow|hops?\b/i);
+      } else if (old.world === 'learn') {
+        expect(next?.id).toBe(id);
+        expect(next?.counting).toBe(true);
+        expect(next?.name).toBe(old.name);
+        expect(next?.numbers).toEqual(old.numbers);
+        // Number Lagoon's card is true: pattern and wrong-stone goals, no burrow, bumps or hop limit.
+        expect(next!.goals.join(' ')).toMatch(/wrong stone/i);
+        expect(next!.goals.join(' ')).not.toMatch(/burrow|hops?\b|bump/i);
       } else {
         expect(next).toBeNull();
         expect(playsCrossing3D(old)).toBe(false);
       }
     }
-    expect(crabLevels.filter((l) => l.world !== 'w1').every((l) => crossing3DLevel(l) === null)).toBe(true);
+    expect(crabLevels.filter((l) => l.world !== 'w1' && l.world !== 'learn').every((l) => crossing3DLevel(l) === null)).toBe(true);
   });
 
   it('maps each engine cue to a sound the game already has', () => {

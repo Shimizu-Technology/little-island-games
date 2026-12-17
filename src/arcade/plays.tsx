@@ -172,14 +172,14 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
   },
   "crab-crossing": {
-    // World 1 and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
+    // World 1, Number Lagoon and Endless play the 3D crossing with their own cards and goals; play/choose.ts says which.
     levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
-    goal: level => level !== "endless" && level.world === "learn" ? `${crabLevel(level.id).name}. Hop to the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
+    goal: level => level !== "endless" && level.world === "learn" ? `${level.name}. Hop onto the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
     Scene: p => <GridBackdrop crab {...p}/>,
     Teach: p => <GridTeaching crab learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The world waits for your next hop. Tap forward or swipe to move. Take all the time you need." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
+    teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
     PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,
     Board: p => {
