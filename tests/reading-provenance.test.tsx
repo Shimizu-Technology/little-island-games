@@ -26,7 +26,7 @@ import * as provenance from "../src/learn/reading/provenance";
 import { INHERITED_SOURCE_DIGESTS, chamoruRecord, inheritedSourceExports, isInheritedRecord, readingBank, readingLadder, readingPassage, readingPassages, readingSentence, readingSentences, readingWords, sourceBytes } from "../src/learn/reading/provenance";
 import { letterTaskById } from "../src/learn/reading/tasks";
 import { boatComplete, boatExpected, boatMove, boatWord, type BoatState } from "../src/learn/games/sound-boat/engine";
-import { whichItem, type WhichState } from "../src/learn/games/which-one/engine";
+import { whichClueItem, whichItem, type WhichState } from "../src/learn/games/which-one/engine";
 import type { TaleState } from "../src/learn/games/turtle-tales/engine";
 import type { IslandState } from "../src/learn/games/hafa-adai/engine";
 import type { State as BoardState } from "../src/learn/games/letter-lagoon/puzzle";
@@ -107,7 +107,14 @@ vi.mock("../src/arcade/Art", () => ({ stickerNames: new Proxy({}, { get: () => "
 vi.mock("../src/learn/games/which-one/engine", async (real) => {
   const r = (await real()) as typeof import("../src/learn/games/which-one/engine");
   // REVIEW-4's legacy-producer.patch, on today's producer: spread the real sentence and replace its text.
-  return { ...r, whichItem: (s: WhichState) => (swap.on ? { ...r.whichItem(s), text: JSON.parse('{"term":"A sunset is red."}').term as string } : r.whichItem(s)) };
+  return {
+    ...r,
+    whichItem: (s: WhichState) => (swap.on ? { ...r.whichItem(s), text: JSON.parse('{"term":"A sunset is red."}').term as string } : r.whichItem(s)),
+    whichClueItem: (s: Parameters<typeof r.whichClueItem>[0]) => {
+      const q = r.whichClueItem(s);
+      return swap.on && q ? { ...q, context: SUNSET, prompt: SUNSET } : q;
+    },
+  };
 });
 vi.mock("../src/learn/games/turtle-tales/engine", async (real) => {
   const r = (await real()) as typeof import("../src/learn/games/turtle-tales/engine");
@@ -478,6 +485,35 @@ describe("a producer that hands a board an edited copy is refused: no word, no s
     dev.__DEV__ = true;
     const state = savedRound("which-one", 1).state as WhichState;
     expect(() => admittedReading(whichItem(state), "Which One")).toThrow(/Which One was given reading content that did not come from an admitted or pinned inherited record/);
+  });
+  it.each([4, 5] as const)("which-one Level %i native WhichClueBoard refuses tampered clue records: no words, speech, or credit", async (level) => {
+    const options = optionsAtLevel({ mode: "solo", pace: "easy" }, level);
+    const session = { ...startSession("which-one", { options }, {}, 19), learner: "family", revision: 1 } as LearnSession;
+    expect((session.state as { kind?: string }).kind).toBe("which-clues");
+    const q = whichClueItem(session.state as Parameters<typeof whichClueItem>[0])!;
+    expect(q).toBeDefined();
+    await open("which-one", session);
+    expect(shownText()).toContain(q.prompt);
+    expect(shownText()).not.toContain(REFUSED_TASK_TEXT);
+    expect(shownText()).not.toMatch(/sunset/i);
+    await act(async () => root!.unmount());
+    root = undefined;
+    played.length = 0;
+
+    swap.on = true;
+    await open("which-one", session);
+    const before = savedNow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(words()).toContain(REFUSED_TASK_TEXT);
+    expect(root!.root.findAll((n) => n.props.testID === "reading-content-refused").length).toBe(1);
+    expect(shownText()).not.toContain(q.prompt);
+    expect(shownText()).not.toMatch(/sunset/i);
+    expect(played, played.join()).toEqual([]);
+    const after = savedNow();
+    expect(after.learn?.["which-one"]?.state).toEqual(before.learn?.["which-one"]?.state);
+    expect(after.learn?.["which-one"]?.revision).toBe(before.learn?.["which-one"]?.revision);
+    expect(after.skills).toEqual(before.skills);
+    expect(after.learning).toEqual(before.learning);
   });
   it.each([4, 5] as const)("turtle-tales Level %i native PassageBoard refuses tampered passage records: no words, speech, or credit", async (level) => {
     const options = optionsAtLevel({ mode: "solo", pace: "easy" }, level);
