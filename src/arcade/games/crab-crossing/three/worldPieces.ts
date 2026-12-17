@@ -230,10 +230,40 @@ export function rainStreaks(): BufferGeometry {
     }
   return fading(verts, '#F1F8FF');
 }
+/**
+ * Rainy Coast's puddles: one wet patch on each row of road, sand or grass, and one to each side of the
+ * playfield. They are quiet, with a soft uneven edge, and each row's lies at least three squares along
+ * from the row before, so they never line up like stepping stones.
+ */
+export const PUDDLE_ALPHA = 0.42;
+export const PUDDLES_PER_ROW = 3;
+export type Puddle = { x: number; z: number; size: number };
+/** Puddle `i` of a row, written into `out`: 0 is the one on the nine columns. */
+export function puddleAt(row: number, i: number, out: Puddle): Puddle {
+  const along = (((row * 0.618034) % 1) + 1) % 1;
+  out.x = i === 0 ? along * 8 - 4 : (i === 1 ? -1 : 1) * (5.6 + ((along * 7 + i * 0.4) % 1) * 4);
+  out.z = (((Math.abs(row) * 5 + i * 3) % 5) - 2) * 0.05;
+  out.size = 0.44 + ((Math.abs(row) * 3 + i) % 4) * 0.05;
+  return out;
+}
+/** A wet patch: its middle about a square wide at size 0.5, fading to nothing at the edge. */
+export function puddle(color: string, seg = 16): BufferGeometry {
+  const verts: { at: V3; alpha: number }[] = [],
+    p = (i: number, r: number, alpha: number) => {
+      const a = (i / seg) * Math.PI * 2, uneven = 1 + 0.16 * Math.sin(2 * a + 0.7) + 0.12 * Math.sin(3 * a + 2.1);
+      return { at: [Math.cos(a) * r * uneven, 0, -Math.sin(a) * r * uneven * 0.5] as V3, alpha };
+    };
+  for (let i = 0; i < seg; i++) {
+    const a = p(i, 0.76, PUDDLE_ALPHA), b = p(i + 1, 0.76, PUDDLE_ALPHA), c = p(i + 1, 1, 0), d = p(i, 1, 0);
+    verts.push({ at: [0, 0, 0], alpha: PUDDLE_ALPHA }, a, b, a, d, c, a, c, b);
+  }
+  return fading(verts, color);
+}
+export const RING = { color: '#DCE9F2', alpha: 0.15 } as const;
 /** A ring where a drop lands in a puddle, radius 1. */
 export function puddleRing(seg = 12): BufferGeometry {
   const verts: { at: V3; alpha: number }[] = [],
-    p = (i: number, r: number) => ({ at: [Math.cos((i / seg) * Math.PI * 2) * r, 0, -Math.sin((i / seg) * Math.PI * 2) * r] as V3, alpha: 0.75 });
+    p = (i: number, r: number) => ({ at: [Math.cos((i / seg) * Math.PI * 2) * r, 0, -Math.sin((i / seg) * Math.PI * 2) * r] as V3, alpha: RING.alpha });
   for (let i = 0; i < seg; i++) verts.push(p(i, 0.78), p(i, 1), p(i + 1, 1), p(i, 0.78), p(i + 1, 1), p(i + 1, 0.78));
-  return fading(verts, '#F4FBFF');
+  return fading(verts, RING.color);
 }

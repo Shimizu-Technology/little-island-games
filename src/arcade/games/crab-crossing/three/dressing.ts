@@ -28,7 +28,7 @@ import { hashInt, isBoxVisible, makeBatch, makeOutlinedBatch, pushMatrix, type C
 import { gridToWorld } from './camera';
 import { crossingLook, type CrossingWorldLook } from './look';
 import { borderBoulder, borderHibiscus, borderPalm, latteStone, seaTurtle } from './pieces';
-import { lagoonRowStrip, PUDDLES, restRowStrip, roadRowStrip, ROW_SURFACE_Y, tramRowStrip, type CrossingRowKind } from './rows';
+import { lagoonRowStrip, restRowStrip, roadRowStrip, ROW_SURFACE_Y, tramRowStrip, type CrossingRowKind } from './rows';
 import { blendAt, LIGHT_LEAD, sceneryWorlds, shareOf, worldAtRow, type Scenery, type SceneryBlend } from './scenery';
 import {
   busLamps,
@@ -42,12 +42,16 @@ import {
   mangroveTree,
   moonOnWater,
   mooredOutrigger,
+  puddle,
+  puddleAt,
   puddleRing,
+  PUDDLES_PER_ROW,
   RAIN_PERIOD,
   rainShelter,
   rainStreaks,
   seaBird,
   tramLamps,
+  type Puddle,
 } from './worldPieces';
 
 /** One world's ground: a pool for each row look. */
@@ -87,10 +91,16 @@ const LATTE: PieceCullBounds = { halfX: 0.52, halfZ: 0.52, minY: -0.02, maxY: 1.
 const TURTLE = EDGE_PIECES.turtle.bounds;
 const OUTRIGGER: PieceCullBounds = { halfX: 1.4, halfZ: 0.5, minY: -0.05, maxY: 1.72 };
 const SHELTER: PieceCullBounds = { halfX: 1.35, halfZ: 0.55, minY: -0.02, maxY: 1.35 };
-const RING: PieceCullBounds = { halfX: 0.3, halfZ: 0.3, minY: 0, maxY: 0.02 };
-/** Middle of an outrigger's mooring and of a shelter, in squares from the middle column. */
+const PUDDLE: PieceCullBounds = { halfX: 0.78, halfZ: 0.4, minY: 0, maxY: 0.02 };
+/** Middle of an outrigger's mooring and of a shelter with its umbrella, in squares from the middle column: clear of the next square in. */
 const MOORING = 7.1;
-const SHELTER_AT = 6.95;
+const SHELTER_AT = 7.15;
+
+/**
+ * How much of the easing a world's own water takes on near a border, 0 to 1. Night sand and wet roads
+ * lie close to a brighter world's water, so there the neighbour's rows do the changing.
+ */
+const WATER_LEAN: Record<WorldId, number> = { w1: 1, w2: 1, w3: 0.1, w4: 0.6, w5: 0.2, w6: 1, learn: 1 };
 
 /** Vehicles that carry lamps at night: how far their nose is from their middle, and how high the beam lies. */
 type LampKind = 'car' | 'bus' | 'tram' | 'tramCar';
@@ -121,6 +131,7 @@ export class WorldDressing {
   private readonly flames: InstancedBatch | null = null;
   private readonly trees: InstancedBatch | null = null;
   private readonly shelters: InstancedBatch | null = null;
+  private readonly puddles: InstancedBatch | null = null;
   private readonly rings: InstancedBatch | null = null;
   private readonly birds: InstancedBatch | null = null;
   private readonly gliders: InstancedBatch | null = null;
@@ -140,6 +151,7 @@ export class WorldDressing {
   private readonly blend: SceneryBlend = { from: 'w1', to: 'w1', t: 0 };
   private readonly tint = new Color();
   private readonly pt: [number, number, number] = [0, 0, 0];
+  private readonly wet: Puddle = { x: 0, z: 0, size: 0 };
 
   constructor(
     scene: Scene,
@@ -159,7 +171,8 @@ export class WorldDressing {
       };
     // Light that fades out at its edge. One material: the moon and the rain have their own, to fade in and out.
     const haze = () => new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
-      light = haze();
+      // Made only where something wears it: the scene frees the materials it finds on its meshes.
+      light = has('w3') || has('w5') ? haze() : undefined;
 
     for (const w of worlds) {
       const look = crossingLook(w),
@@ -227,7 +240,9 @@ export class WorldDressing {
     }
     if (has('w5')) {
       this.shelters = pool('shelters', rainShelter(), rows * 2);
-      this.rings = pool('rings', puddleRing(), rows * PUDDLES.length, light);
+      // Under the vehicles' shadows, and the rings over them.
+      this.puddles = pool('puddles', puddle(crossingLook('w5').puddle), rows * PUDDLES_PER_ROW, light, -2);
+      this.rings = pool('rings', puddleRing(), rows * PUDDLES_PER_ROW, light);
       const rain = haze();
       // In front of everything, so it is drawn last and never meets the scene's depth.
       rain.depthTest = false;
@@ -282,12 +297,15 @@ export class WorldDressing {
     }
   }
   private tintWater(b: InstancedBatch, row: number, world: WorldId, alt: boolean) {
+    // A full pool draws no more rows: leave the last one its own colour.
+    if (b.count >= b.capacity) return;
     const key = alt ? 'waterDeep' : 'water',
       own = this.lights.get(world)![key],
       // Half a row on, so the two rows that meet at the seam are the same distance from its middle.
       mix = blendAt(this.scenery, row + 0.5, this.blend),
-      c = this.tint.copy(this.lights.get(mix.from)![key]).lerp(this.lights.get(mix.to)![key], mix.t);
-    b.mesh.instanceColor!.setXYZ(Math.min(b.count, b.capacity - 1), c.r / own.r, c.g / own.g, c.b / own.b);
+      next = mix.from === world ? mix.to : mix.from,
+      c = this.tint.copy(own).lerp(this.lights.get(next)![key], (1 - shareOf(mix, world)) * WATER_LEAN[world]);
+    b.mesh.instanceColor!.setXYZ(b.count, c.r / own.r, c.g / own.g, c.b / own.b);
     b.mesh.instanceColor!.needsUpdate = true;
   }
 
@@ -302,12 +320,12 @@ export class WorldDressing {
     if (this.warmPools && this.worldAt(row) === 'w3') pushMatrix(this.warmPools, x, y, z, 0, size, 1, size);
   }
 
-  /** Everything beside one row's nine columns, and the rings in its puddles. */
-  border(r: DressedRow, dashed: boolean, beforeTram: boolean, clock: number, still: boolean, view: Readonly<CullView>) {
+  /** Everything beside one row's nine columns, and the puddles on it. */
+  border(r: DressedRow, beforeTram: boolean, clock: number, still: boolean, view: Readonly<CullView>) {
     const world = this.worldAt(r.row);
     if (r.kind === 'sand' || r.kind === 'grass') this.besideRest(r.row, world, beforeTram, clock, still, view);
     else if (r.kind === 'lagoon') this.besideLagoon(r.row, world, clock, still, view);
-    if (world === 'w5' && r.kind !== 'lagoon' && r.kind !== 'tram') this.puddles(r, r.kind === 'road' ? dashed : Math.abs(r.row) % 2 === 1, clock, still, view);
+    if (world === 'w5' && r.kind !== 'lagoon' && r.kind !== 'tram') this.rainOn(r, clock, still, view);
   }
 
   private besideRest(row: number, world: WorldId, beforeTram: boolean, clock: number, still: boolean, view: Readonly<CullView>) {
@@ -416,17 +434,19 @@ export class WorldDressing {
     }
   }
 
-  /** A drop's ring spreading in each puddle on the row; half spread and still with Reduce Motion. */
-  private puddles(r: DressedRow, alt: boolean, clock: number, still: boolean, view: Readonly<CullView>) {
-    const y = ROW_SURFACE_Y[r.kind] + (r.kind === 'road' ? 0.012 : 0.018);
-    for (let i = 0; i < PUDDLES.length; i++) {
-      const p = PUDDLES[i];
-      if (p.kind !== r.kind || p.alt !== alt) continue;
+  /** The puddles on a row and a drop's ring spreading in each; half spread and still with Reduce Motion. */
+  private rainOn(r: DressedRow, clock: number, still: boolean, view: Readonly<CullView>) {
+    const y = ROW_SURFACE_Y[r.kind] + (r.kind === 'road' ? 0.01 : 0.014), p = this.wet;
+    for (let i = 0; i < PUDDLES_PER_ROW; i++) {
+      puddleAt(r.row, i, p);
       const z = -r.row + p.z;
-      if (!isBoxVisible(p.x, y, z, RING, view)) continue;
+      // Beside the playfield the ground stands a little higher, and road and rails do not.
+      const up = i > 0 && r.kind !== 'road' ? 0.03 : 0;
+      if (!isBoxVisible(p.x, y + up, z, PUDDLE, view)) continue;
+      pushMatrix(this.puddles!, p.x, y + up, z, 0, p.size, 1, p.size);
       const u = still ? 0.5 : (clock / RING_SECONDS + (hashInt(r.row * 7 + i) % 16) / 16) % 1,
-        size = p.size * (0.15 + 0.6 * u);
-      pushMatrix(this.rings!, p.x, y, z, 0, size, 1, size * 0.8);
+        size = p.size * (0.15 + 0.45 * u);
+      pushMatrix(this.rings!, p.x, y + up + 0.003, z, 0, size, 1, size * 0.5);
     }
   }
 
@@ -448,7 +468,7 @@ export class WorldDressing {
    * world's share of the light. The rain hangs in front of the camera and falls by sliding one
    * repeat of its streaks; with Reduce Motion it hangs still.
    */
-  sky(camRow: number, view: Readonly<CullView>, camera: OrthographicCamera, islander: { x: number; y: number; z: number }, clock: number, still: boolean) {
+  sky(camRow: number, view: Readonly<CullView>, camera: OrthographicCamera, islander: { x: number; y: number; z: number; shown: boolean }, clock: number, still: boolean) {
     const mix = blendAt(this.scenery, camRow + LIGHT_LEAD, this.blend);
     if (this.moon) {
       const night = shareOf(mix, 'w3');
@@ -456,7 +476,8 @@ export class WorldDressing {
       (this.moon.material as MeshBasicMaterial).opacity = night;
       // Under the land and over the water, up and to the right of the Islander.
       this.moon.position.set(view.camX - 1.3, ROW_SURFACE_Y.lagoon + 0.02, view.camZ - 6.4);
-      if (night > 0) pushMatrix(this.coolPools!, islander.x, islander.y, islander.z, 0, 1.05 * night, 1, 1.05 * night);
+      // It goes out with them while a hit or a splash hides them.
+      if (night > 0 && islander.shown) pushMatrix(this.coolPools!, islander.x, islander.y, islander.z, 0, 1.05 * night, 1, 1.05 * night);
     }
     if (this.rain) {
       const wet = shareOf(mix, 'w5'),

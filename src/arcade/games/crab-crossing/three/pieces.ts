@@ -426,6 +426,32 @@ export function collectibleShell(): BufferGeometry {
 }
 
 /**
+ * The ink line around a shell: its whole shape cut a little larger and stood just behind it. Gold on
+ * sand or grass is hard to see with red-green colour blindness, and the shell's own rim is too thin to
+ * push out along its normals like the other pieces. Wound for the ink material, which draws back faces.
+ */
+export function shellOutline(line = 0.026): BufferGeometry {
+  const steps = 12, reach = 1.05 + line * 2.4, r = 0.34 + line, z = -0.03,
+    // Seen from above, what stands behind shows higher: set it down by as much, so the line is even all round.
+    down = 0.056, pos: number[] = [],
+    rim: [number, number][] = [[0.14 + line, 0.08 - line]];
+  for (let i = 0; i <= steps; i++) {
+    const t = reach - (i / steps) * 2 * reach;
+    rim.push([Math.sin(t) * r, 0.14 + Math.cos(t) * r]);
+  }
+  rim.push([-0.14 - line, 0.08 - line]);
+  rim.forEach((a, i) => {
+    const b = rim[(i + 1) % rim.length];
+    pos.push(0, 0.2 - down, z, b[0], b[1] - down, z, a[0], a[1] - down, z);
+  });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
  * Tropical Guam coconut palm (blocking obstacle on rest strips & border scenery).
  * Compact toy-diorama silhouette strictly within 1 square (<= 0.96 x 0.96) so neighbouring tiles never clip.
  */

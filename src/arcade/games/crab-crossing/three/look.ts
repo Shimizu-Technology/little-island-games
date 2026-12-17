@@ -3,6 +3,9 @@ import type { WorldId } from '../../../types';
 /**
  * World palettes for Crab Crossing's six Guam worlds plus Number Lagoon.
  * Every colour is a `#RRGGBB` hex string (three's CSS colour-name table is stripped).
+ *
+ * Safe ground, road, rails and water must look apart once each world's light is on them, with and
+ * without colour blindness: `tests/crossing-colours.test.ts` measures every pair.
  */
 export type CrossingWorldLook = {
   readonly id: WorldId;
@@ -33,13 +36,12 @@ export type CrossingWorldLook = {
   readonly waterDeep: string;
   readonly waterBorder: string;
   readonly waterFoam: string;
-  /** The small bright streaks on the water. */
+  /** The second colour of the waves drawn on the water, after `waterFoam`. */
   readonly waterGlint: string;
-  /** Colours only one world uses: reef under the water, leaf shade, puddles, and the sandbar's wet rim. */
+  /** Colours only one world uses: reef under the water, leaf shade, wet patches, and the sandbar's wet rim. */
   readonly reef: readonly string[];
   readonly shade: string;
   readonly puddle: string;
-  readonly puddleRim: string;
   readonly wetSand: string;
   /** Lighting: hemisphere sky, hemisphere ground, directional sun, intensities. */
   readonly hemiSky: string;
@@ -50,11 +52,10 @@ export type CrossingWorldLook = {
 };
 
 const PLAIN = {
-  waterGlint: '#93EBE8',
+  waterGlint: '#C2F6F2',
   reef: ['#F58A9C', '#FFB35C', '#B184E0', '#FF7F62'],
   shade: '#17402F',
-  puddle: '#9DB4C4',
-  puddleRim: '#6F8798',
+  puddle: '#837C74',
   wetSand: '#D9B582',
 } as const;
 
@@ -93,7 +94,7 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
   // W2 Canoe Lagoon: wide, bright reef water and pale coral sand.
   w2: {
     ...PLAIN,
-    waterGlint: '#B5F6FA',
+    waterGlint: '#D4FAFC',
     id: 'w2',
     background: '#4FCFE6',
     sandLight: '#FDF1D4',
@@ -130,22 +131,22 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
     sandLight: '#9FA3B2',
     sandDark: '#9196A6',
     sandBorder: '#72788A',
-    grassLight: '#497A6E',
-    grassDark: '#3E6B61',
-    grassBorder: '#2F554E',
-    road: '#3D4457',
-    roadAlt: '#373D4F',
-    roadBorder: '#2A3040',
+    grassLight: '#769F6B',
+    grassDark: '#6C9360',
+    grassBorder: '#4D7148',
+    road: '#343A4F',
+    roadAlt: '#2A3043',
+    roadBorder: '#232838',
     roadDash: '#FFE8A6',
     roadCurb: '#898FA2',
-    railBallast: '#696672',
-    railBorder: '#52505D',
+    railBallast: '#6E5F5C',
+    railBorder: '#564A49',
     railSleeper: '#4D3B38',
     railSteel: '#6A7485',
     railHead: '#D6E2F5',
-    water: '#2E6C8E',
-    waterDeep: '#225675',
-    waterBorder: '#1B4663',
+    water: '#0C6EAC',
+    waterDeep: '#1A639A',
+    waterBorder: '#0A4C7A',
     waterFoam: '#B9E2F5',
     hemiSky: '#90B5E8',
     hemiGround: '#3E4866',
@@ -162,22 +163,22 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
     sandLight: '#CDB684',
     sandDark: '#BFA774',
     sandBorder: '#857852',
-    grassLight: '#6F9C50',
-    grassDark: '#628D47',
-    grassBorder: '#3D6138',
-    road: '#4E574F',
-    roadAlt: '#475048',
-    roadBorder: '#353E38',
+    grassLight: '#8ABB55',
+    grassDark: '#7CAB4A',
+    grassBorder: '#537C37',
+    road: '#35363B',
+    roadAlt: '#2C2D33',
+    roadBorder: '#212226',
     roadDash: '#F8F0D2',
     roadCurb: '#CEBE9D',
-    railBallast: '#7C735A',
-    railBorder: '#5D5744',
+    railBallast: '#8E6A34',
+    railBorder: '#60401C',
     railSleeper: '#5F412C',
     railSteel: '#586068',
     railHead: '#DCE3E8',
-    water: '#1F7C5C',
-    waterDeep: '#186A4E',
-    waterBorder: '#12513D',
+    water: '#1A827A',
+    waterDeep: '#0C6F68',
+    waterBorder: '#065C5A',
     waterFoam: '#BFE3C4',
     hemiSky: '#CFE9D2',
     hemiGround: '#7E7E56',
@@ -188,20 +189,18 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
   // W5 Rainy Coast: soft, even grey light with hardly a sun, so wet ground and vehicles stay clear.
   w5: {
     ...PLAIN,
-    puddleRim: '#8499A7',
-    puddle: '#BCCDD8',
     waterGlint: '#A9CBD6',
     id: 'w5',
     background: '#75838E',
     sandLight: '#C3BCAD',
     sandDark: '#B6AF9F',
     sandBorder: '#9C9586',
-    grassLight: '#648F70',
-    grassDark: '#598365',
-    grassBorder: '#486F56',
-    road: '#535D69',
-    roadAlt: '#4B5561',
-    roadBorder: '#3B444F',
+    grassLight: '#7DA86C',
+    grassDark: '#729C5F',
+    grassBorder: '#567F4D',
+    road: '#49515D',
+    roadAlt: '#3D4855',
+    roadBorder: '#333B46',
     roadDash: '#EBF0F2',
     roadCurb: '#B5B8BE',
     railBallast: '#7D7670',
@@ -209,9 +208,9 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
     railSleeper: '#583F30',
     railSteel: '#5B6470',
     railHead: '#D6DFE6',
-    water: '#5F90A0',
-    waterDeep: '#517F90',
-    waterBorder: '#446E80',
+    water: '#4688A7',
+    waterDeep: '#397898',
+    waterBorder: '#2F6684',
     waterFoam: '#D7EEF4',
     hemiSky: '#DCE5EC',
     hemiGround: '#8C9298',
@@ -232,20 +231,20 @@ export const CROSSING_LOOKS: Record<WorldId, CrossingWorldLook> = {
     grassLight: '#A9C777',
     grassDark: '#9ABB6A',
     grassBorder: '#86A85B',
-    road: '#8A8290',
-    roadAlt: '#807886',
-    roadBorder: '#716A79',
+    road: '#6C6474',
+    roadAlt: '#625A6A',
+    roadBorder: '#524B5B',
     roadDash: '#FFF6E0',
     roadCurb: '#F0D3B0',
-    railBallast: '#B79C88',
-    railBorder: '#A08673',
+    railBallast: '#9F8478',
+    railBorder: '#8A7168',
     railSleeper: '#6B4330',
     railSteel: '#5F5F6D',
     railHead: '#EFE6DC',
-    water: '#8DEBDD',
-    waterDeep: '#78E0D5',
-    waterBorder: '#62D2CC',
-    waterFoam: '#FFFFFF',
+    water: '#5CE0E6',
+    waterDeep: '#47D0DA',
+    waterBorder: '#34B6C2',
+    waterFoam: '#FFFAF0',
     hemiSky: '#FFE4E6',
     hemiGround: '#D2A084',
     hemiIntensity: 1.3,

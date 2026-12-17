@@ -1,4 +1,4 @@
-import { CircleGeometry, Color, type BufferGeometry } from 'three';
+import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute } from 'three';
 import { box, merge, paint } from '../../../kit3d/paint';
 import { PLAYFIELD_COLUMNS } from './camera';
 import type { CrossingWorldLook } from './look';
@@ -27,7 +27,7 @@ export const ROW_SURFACE_Y = {
 export type CrossingRowKind = keyof typeof ROW_SURFACE_Y;
 
 /**
- * A flat patch of colour on the ground: a puddle, a reef under the water, a patch of shade. Nothing
+ * A flat patch of colour on the ground: a reef under the water, a patch of shade. Nothing
  * drawn on the nine columns by a world stands up, so a child never takes decoration for a palm.
  */
 function patch(x: number, y: number, z: number, rx: number, rz: number, color: string, seg = 8): BufferGeometry {
@@ -36,32 +36,6 @@ function patch(x: number, y: number, z: number, rx: number, rz: number, color: s
 
 /** Canoe Lagoon's beach beside the playfield, in squares; past it the lagoon is open. */
 export const SHORE_WIDTH = 1;
-
-/** Rainy Coast's puddles: which rows hold them, where, and how big. The scene puts a drop's ring in each. */
-export type Puddle = { readonly kind: CrossingRowKind; readonly alt: boolean; readonly x: number; readonly z: number; readonly size: number };
-export const PUDDLES: readonly Puddle[] = (
-  [
-    ['road', false, -2.6, 0.16, 0.46],
-    ['road', false, 2.1, -0.18, 0.36],
-    ['road', true, -0.5, -0.12, 0.42],
-    ['road', true, 3.4, 0.1, 0.34],
-    ['road', true, -6.4, 0.05, 0.6],
-    ['sand', false, -3.1, 0.1, 0.34],
-    ['sand', false, 1.6, 0.18, 0.3],
-    ['sand', false, 5.6, 0.1, 0.5],
-    ['sand', true, -0.9, -0.16, 0.36],
-    ['sand', true, -5.8, 0.1, 0.5],
-    ['grass', false, 2.7, 0.14, 0.32],
-    ['grass', true, -2.2, -0.12, 0.34],
-  ] as const
-).map(([kind, alt, x, z, size]) => ({ kind, alt, x, z, size }));
-function puddles(kind: CrossingRowKind, alt: boolean, topY: number, look: CrossingWorldLook): BufferGeometry[] {
-  if (look.id !== 'w5') return [];
-  return PUDDLES.filter((p) => p.kind === kind && p.alt === alt).flatMap((p) => [
-    patch(p.x, topY, p.z, p.size, p.size * 0.62, look.puddleRim, 9),
-    patch(p.x - 0.02, topY + 0.002, p.z - 0.01, p.size * 0.84, p.size * 0.48, look.puddle, 9),
-  ]);
-}
 
 /** Raised sand or grass rest strip: 9-column bright playfield framed by slightly deeper border aprons. */
 export function restRowStrip(
@@ -98,7 +72,6 @@ export function restRowStrip(
   }
   if (look.id === 'w4') parts.push(...shade(alt, kind === 'sand' ? look.sandBorder : look.grassBorder, look));
   if (look.id === 'w6') parts.push(...sandbarEdge(alt, look));
-  parts.push(...puddles(kind, alt, 0.013, look));
 
   // Subtle tile-grid stepping accents across the 9 columns so square columns read quietly.
   for (let c = 0; c < PLAYFIELD_COLUMNS; c++) {
@@ -166,7 +139,6 @@ export function roadRowStrip(
     box(0.08, 0.03, 0.96, [HALF_PLAY, topY + 0.015, 0], look.roadCurb),
   ];
 
-  parts.push(...puddles('road', alt, topY + 0.004, look));
   if (dashed) {
     // Crisp lane divider dashes spanning the road width.
     for (let x = -11; x <= 11; x += 1.5) {
@@ -200,7 +172,37 @@ export function tramRowStrip(look: CrossingWorldLook): BufferGeometry {
   return merge(parts);
 }
 
-/** Lagoon water strip: sunken turquoise channel, deeper border water, and bright seafoam ripples. */
+/**
+ * The waves on the water: one small "~" in every stretch this wide, front and back of the row in
+ * turn. Only water has them, they are drawn the same in every world, and they never move, so they
+ * tell water from road and ground without colour or motion. Rides leave at least a square of open
+ * water between them, so at least half of one always shows.
+ */
+export const WAVE = { every: 0.9, width: 0.56, line: 0.085, swell: 0.085, z: 0.2 } as const;
+const WAVES = Math.floor(ROW_TOTAL_WIDTH / WAVE.every);
+/** The middle of wave `i` on a row of this shade. */
+export const waveAt = (i: number, alt: boolean) => ({
+  x: (i - (WAVES - 1) / 2) * WAVE.every + (alt ? 0.31 : -0.16) + (((i * 19) % 5) - 2) * 0.03,
+  z: ((i + (alt ? 1 : 0)) % 2 ? WAVE.z : -WAVE.z) + (((i * 29) % 3) - 1) * 0.05,
+});
+function wave(x: number, y: number, z: number, color: string): BufferGeometry {
+  const steps = 8, pos: number[] = [],
+    // A whole swell, its line thinning to a point at both ends.
+    edge = (k: number, side: 1 | -1) => {
+      const u = k / steps;
+      return [x + (u - 0.5) * WAVE.width, y, z - Math.sin(u * Math.PI * 2) * WAVE.swell + side * WAVE.line * 0.5 * Math.sin(u * Math.PI) ** 0.4];
+    };
+  for (let k = 0; k < steps; k++) {
+    const a = edge(k, 1), b = edge(k + 1, 1), c = edge(k + 1, -1), d = edge(k, -1);
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: pos.length }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  return paint(g, color);
+}
+
+/** Lagoon water strip: sunken channel, deeper border water, and the waves that mark it as water. */
 export function lagoonRowStrip(alt: boolean, look: CrossingWorldLook): BufferGeometry {
   const topY = ROW_SURFACE_Y.lagoon;
   const bodyH = 0.24;
@@ -220,15 +222,11 @@ export function lagoonRowStrip(alt: boolean, look: CrossingWorldLook): BufferGeo
   if (look.id === 'w6')
     // Sand showing through water shallow enough to wade.
     for (let i = 0; i < 15; i++)
-      parts.push(patch(-15 + i * 2.15 + (alt ? 0.8 : 0), topY + 0.002, (((i * 17) % 5) - 2) * 0.12, 0.85, 0.16, mixHex(waterColor, look.sandLight, 0.42), 8));
+      parts.push(patch(-15 + i * 2.15 + (alt ? 0.8 : 0), topY + 0.002, (((i * 17) % 5) - 2) * 0.12, 0.85, 0.16, mixHex(waterColor, look.sandLight, 0.2), 8));
 
-  // Soft varied aqua wave shimmer streaks so lagoon water reads organically (distinct from road dashes).
-  for (let i = 0; i < 11; i++) {
-    const x = -10.2 + i * 2.0 + (alt ? 0.55 : -0.3) + ((i * 19) % 5 - 2) * 0.12;
-    const z = ((i * 53 + (alt ? 17 : 0)) % 7 - 3) * 0.11;
-    const w = 0.28 + (i % 3) * 0.18;
-    const tint = i % 2 === 0 ? look.waterGlint : look.waterFoam;
-    parts.push(box(w, 0.01, 0.036, [x, topY + 0.006, z], tint));
+  for (let i = 0; i < WAVES; i++) {
+    const at = waveAt(i, alt);
+    parts.push(wave(at.x, topY + 0.008, at.z, i % 3 ? look.waterFoam : look.waterGlint));
   }
   return merge(parts);
 }

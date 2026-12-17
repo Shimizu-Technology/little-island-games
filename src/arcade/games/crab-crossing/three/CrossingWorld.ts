@@ -69,6 +69,7 @@ import {
   islandCar,
   islandTram,
   lagoonLog,
+  shellOutline,
   tramCar,
   tramKerbLights,
 } from './pieces';
@@ -227,7 +228,7 @@ export class CrossingWorld {
   readonly dressing: WorldDressing;
   private readonly view: CullView = { camX: 0, camZ: 0, sideOffset: 0, halfWidth: 0, syBottom: 0, syTop: 0 };
   /** Where the Islander stands, for the moonlight at their feet. */
-  private readonly footing = { x: 0, y: 0, z: 0 };
+  private readonly footing = { x: 0, y: 0, z: 0, shown: true };
   private warmed = false;
 
   // Outlined playfield blocking props.
@@ -258,6 +259,7 @@ export class CrossingWorld {
 
   // Collectibles & contact shadows.
   private readonly shells: InstancedBatch;
+  private readonly shellInk: InstancedBatch;
   private readonly shadowDiscs: InstancedBatch;
   private readonly shadowRects: InstancedBatch;
 
@@ -335,8 +337,10 @@ export class CrossingWorld {
     const shellGeo = collectibleShell();
     const discGeo = contactShadowDisc(0.42, 12);
     const rectGeo = contactShadowRect(1, 0.82, 0, 0);
-    this.ownedGeometries.push(shellGeo, discGeo, rectGeo);
+    const shellInkGeo = shellOutline();
+    this.ownedGeometries.push(shellGeo, shellInkGeo, discGeo, rectGeo);
     this.shells = track(makeBatch('shells', this.scene, shellGeo, this.materials.gold, R * PLAYFIELD_COLUMNS));
+    this.shellInk = track(makeBatch('shells.ink', this.scene, shellInkGeo, this.materials.ink, R * PLAYFIELD_COLUMNS));
     this.shadowDiscs = track(
       makeBatch('shadowDiscs', this.scene, discGeo, this.materials.shadow, R * (PLAYFIELD_COLUMNS + REST_BORDER_COLS.length), -1),
     );
@@ -467,6 +471,7 @@ export class CrossingWorld {
           const bob = frame.reducedMotion ? 0.04 : 0.05 + Math.sin(phase) * 0.035;
           const rock = frame.reducedMotion ? 0.25 : 0.25 + Math.sin(phase * 0.8) * 0.35;
           pushMatrix(this.shells, sx, surfY + bob, sz, rock);
+          pushMatrix(this.shellInk, sx, surfY + bob, sz, rock);
           pushMatrix(this.shadowDiscs, sx, surfY + 0.014, sz, 0, 0.56, 1, 0.56);
           dressing.glow(r.row, sx, surfY + 0.02, sz, 0.55);
         }
@@ -571,7 +576,7 @@ export class CrossingWorld {
       }
 
       // 6. Side scenery closing both sides of the 9-column playfield (cols < 0 and cols > 8).
-      dressing.border(r, dashed, rowKindByIndex.get(r.row + 1) === 'tram', frame.clock, frame.reducedMotion, view);
+      dressing.border(r, rowKindByIndex.get(r.row + 1) === 'tram', frame.clock, frame.reducedMotion, view);
     }
 
     // 7. Pose the player's Islander using pre-allocated scratch records.
@@ -601,6 +606,7 @@ export class CrossingWorld {
     footing.x = root.position.x;
     footing.y = ip.supportY + (currentRowKind === 'tram' ? 0.11 : 0.025);
     footing.z = root.position.z;
+    footing.shown = frame.islander.visible !== false;
     dressing.sky(camRow, view, this.camera, footing, frame.clock, frame.reducedMotion);
     if (offset) root.position.set(root.position.x + offset.x, root.position.y + offset.y, root.position.z + offset.z);
     if (turn) root.rotation.y += turn;
