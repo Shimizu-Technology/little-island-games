@@ -163,6 +163,8 @@ export const flightHits = (s: Pick<FlightState, "lives">) => s.lives.hit;
 const trailMask = (points: readonly TrailPoint[]) => (1 << points.length) - 1;
 /** Body against a trunk: the body's oval scaled to a unit circle, the trunk above and below its opening. */
 export function touchesTree(x: number, y: number, tree: CourseTree, open: number, t: number): boolean {
+  // The same two edges the validator asks about, so rounding can't make a touch it calls out of reach.
+  if (!reachedTree(x, tree) || clearOf(x, tree)) return false;
   const dx = Math.max(tree.x - tree.width / 2 - x, 0, x - tree.x - tree.width / 2) / BODY_RX;
   if (dx >= 1) return false;
   const mid = midAt(tree, t),
@@ -765,6 +767,8 @@ function validPhase(s: FlightState, level: FlightLevel | null): boolean {
   if (under === "start" && (s.time !== 0 || s.x !== 0 || s.y !== START_Y || s.vy !== 0 || s.event !== 0)) return false;
   if ((s.event === 0) !== (under === "start") || (s.time === 0 && lives.hit > 0)) return false;
   if (!PHASE_CUES[under].includes(s.cue) || (s.cue === "land" && s.y !== BOTTOM)) return false;
+  // Nothing is heard before it has happened.
+  if ((s.cue === "brush" && lives.hit === 0) || (s.cue === "pass" && s.passed === 0) || (s.cue === "line" && s.trails === 0)) return false;
   return !terminal || s.back === null;
 }
 
@@ -852,6 +856,8 @@ function validMotion(ctx: Ctx, s: FlightState): boolean {
   if ((y === BOTTOM || y === TOP) && vy !== 0 && vy !== LIFT && (y === BOTTOM || vy > 0)) return false;
   if (y === BOTTOM && vy < 0) return false;
   const gust = s.wind ? GUST_MAX : 0;
+  // At the top, a fall has had one tick at most: the one in which the rise ended.
+  if (y === TOP && -vy > fallPull(false) * (1 + gust) * DT + 1e-9) return false;
   if (isFlying(s) && vy <= 0 && y !== BOTTOM) {
     // A fall began at the top of the lift, or sooner under the cloud.
     const least = Math.min(maxFall(s.helped), fallPull(s.helped) * (since - LIFT / RISE_PULL - DT)) * (1 - gust);

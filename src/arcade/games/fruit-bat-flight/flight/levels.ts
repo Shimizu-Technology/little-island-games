@@ -139,7 +139,10 @@ export function validRecipe(r: FlightRecipe): boolean {
   const drift = r.drift ? r.drift.amp[1] : 0,
     breathe = r.breathe ? r.breathe.amp : 0,
     fastest = r.speed * (1 + (r.tailwind?.amp ?? 0));
+  const range = ([least, most]: readonly [number, number]) => least > 0 && least <= most;
   return (
+    [r.speed, r.spacing, r.open, r.biggest].every(Number.isFinite) &&
+    r.speed > 0 &&
     r.open - breathe >= OPEN_MIN &&
     r.spacing / fastest >= MIN_TREE_SECONDS &&
     r.typical > 0 &&
@@ -148,7 +151,7 @@ export function validRecipe(r: FlightRecipe): boolean {
     (!r.drift || (r.drift.amp[0] > 0 && r.drift.amp[0] <= r.drift.amp[1] && r.drift.speed > 0)) &&
     (!r.breathe || (r.breathe.amp > 0 && r.breathe.speed > 0)) &&
     edgeSpeed(r) <= MOVE_MAX + 1e-12 &&
-    (!r.gust || (r.gust.strength > 0 && r.gust.strength <= GUST_MAX && r.gust.warn >= 1 && r.gust.calm[1] + r.gust.warn + r.gust.blow[1] <= 10)) &&
+    (!r.gust || (r.gust.strength > 0 && r.gust.strength <= GUST_MAX && r.gust.warn >= 1 && range(r.gust.calm) && range(r.gust.blow) && r.gust.calm[1] + r.gust.warn + r.gust.blow[1] <= 10)) &&
     (!r.tailwind || (r.tailwind.amp >= 0.02 && r.tailwind.amp <= 0.035 && r.tailwind.period > 0))
   );
 }

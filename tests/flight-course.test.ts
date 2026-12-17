@@ -115,6 +115,16 @@ describe("time between trees", () => {
   });
 });
 
+describe("a recipe that can't be flown", () => {
+  it("is refused: no speed, no end, or a wind range back to front", () => {
+    const r = sunsetForest(0),
+      gust = { strength: 0.1, warn: 1, calm: [3, 5], blow: [1, 2] } as const;
+    expect(validRecipe({ ...r, gust })).toBe(true);
+    for (const bad of [{ speed: 0 }, { speed: -1 }, { speed: NaN }, { spacing: Infinity }, { biggest: Infinity }, { gust: { ...gust, calm: [5, 3] } }, { gust: { ...gust, calm: [0, 3] } }, { gust: { ...gust, blow: [2, 1] } }, { gust: { ...gust, blow: [0, 1] } }] as Partial<typeof r>[])
+      expect(validRecipe({ ...r, ...bad }), JSON.stringify(bad)).toBe(false);
+  });
+});
+
 describe("a moving opening", () => {
   const r = sunsetForest(0),
     drift = (speed: number) => ({ amp: [0.02, 0.03] as const, speed }),
