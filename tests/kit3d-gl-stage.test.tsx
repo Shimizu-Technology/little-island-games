@@ -41,6 +41,16 @@ describe('GLStage', () => {
     expect(drawn.at(-1)).toEqual([2266, 1488, 1]);
     expect(runtime.sizes.at(-1)).toEqual([2266, 1488]);
   });
+  it('takes the size when the layout comes first, and waits while there is none', async () => {
+    await act(async () => { tree = create(stage(true)); });
+    await layout(0, 0);
+    await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    tick(5);
+    expect(drawn).toHaveLength(0);
+    await layout(1133, 744);
+    tick();
+    expect(drawn).toEqual([[2266, 1488, 1]]);
+  });
   it('redraws a paused picture after a turn, then rests', async () => {
     await mount(false, { drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} });
     await layout(744, 1133);
