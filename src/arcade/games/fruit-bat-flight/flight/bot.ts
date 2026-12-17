@@ -56,9 +56,25 @@ export type SeenTree = {
   golden: boolean;
   /** For an opening seen moving: how far from `mid` it may be at any moment. */
   wobble?: number;
+  /** For an opening seen moving: where it was last seen, and how many ticks before the plan starts. */
+  last?: { mid: number; ago: number };
 };
 /** How far a child expects a moving opening to swing each way: the most the forest does. */
 const EXPECTED_DRIFT = 0.03;
+/** How fast a child expects a moving opening may go, in H/s: a little more than the forest's fastest. */
+const EXPECTED_DRIFT_SPEED = 0.065;
+/**
+ * Where a moving opening may be `ticks` after the plan starts: inside its swing, and no further
+ * from where it was last seen than it can move since. Its middle and how far it may be from there.
+ */
+function openingAt(t: SeenTree, ticks: number) {
+  const wobble = t.wobble ?? 0;
+  if (!t.last) return { mid: t.mid, wobble };
+  const reach = EXPECTED_DRIFT_SPEED * (t.last.ago + ticks) * DT,
+    lo = Math.max(t.mid - wobble, t.last.mid - reach),
+    hi = Math.min(t.mid + wobble, t.last.mid + reach);
+  return lo <= hi ? { mid: (lo + hi) / 2, wobble: (hi - lo) / 2 } : { mid: t.mid, wobble };
+}
 /**
  * A moving opening as the bot plans for it: the middle of what it has seen it do, and how far it
  * may be from there at any moment. An opening seen only part of the way swings about a middle that
@@ -196,7 +212,7 @@ export class Pilot {
       }
     const model = this.predict(seen, at, due);
     if (!model) return false;
-    const tap = this.choose(model, seen);
+    const tap = this.choose(model, seen, at);
     if (tap) this.taps.push({ at: due, kind: "fly" });
     return tap;
   }
@@ -244,13 +260,13 @@ export class Pilot {
   }
 
   /** Tap now, or wait: the best of a few next-tap moments, each followed by a plain steady flight. */
-  private choose(m: Model, seen: Sight): boolean {
+  private choose(m: Model, seen: Sight, seenAt: number): boolean {
     // A moving opening: where it should be when the glider gets there, kept inside what has been seen of it.
     const all = seen.trees.map((t): SeenTree => {
         const mv = this.moves.get(t.index);
         if (!mv || mv.hi - mv.lo < 1e-6) return t;
         const { centre, wobble } = swingOf(mv.lo, mv.hi);
-        return { ...t, mid: centre, wobble };
+        return { ...t, mid: centre, wobble, last: { mid: t.mid, ago: this.due - seenAt } };
       }),
       trees = all.filter((t) => t.mark === "ahead"),
       crash = this.crash !== null ? all.find((t) => t.index === this.crash) : undefined;
@@ -364,11 +380,11 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
         crossing = x0 < tree.x && m.x >= tree.x,
         inside = Math.abs(m.x - tree.x) < zoneOf(tree);
       if (!crossing && !inside) continue;
-      // A moving opening may be anywhere in its swing when the glider gets there.
-      const wobble = tree.wobble ?? 0;
-      if (crossing && tree.golden && Math.abs(m.y - tree.mid) > GOLDEN_SHARE * tree.open * 0.7) cost += 300 * weight;
+      // A moving opening may be anywhere it can reach by the time the glider gets there.
+      const { mid, wobble } = openingAt(tree, t + DECIDE_TICKS);
+      if (crossing && tree.golden && Math.abs(m.y - mid) > GOLDEN_SHARE * tree.open * 0.7) cost += 300 * weight;
       if (!inside) continue;
-      const room = Math.min(m.y - (tree.mid - tree.open / 2), tree.mid + tree.open / 2 - m.y) - BODY_RY;
+      const room = Math.min(m.y - (mid - tree.open / 2), mid + tree.open / 2 - m.y) - BODY_RY;
       if (room < 0) cost += 1e7 * weight;
       // Into the swing of a moving opening: worse than anything but a sure hit, and worse the further in.
       else if (room < wobble) cost += (1e5 + 3e6 * (wobble - room)) * weight;
