@@ -200,10 +200,10 @@ function bodyGeometry(outfit: OutfitId): BufferGeometry {
     eyes.push(cyl(0.026, 0.032, 0.17, [side * 0.095, 0.43, -0.08], KIKO_COLOURS.shell, 6, [0, 0, side * -0.12]));
     eyes.push(inked(ball(0.088, [ex, ey, ez], KIKO_COLOURS.eye, 10)));
     const px = ex + side * 0.012,
-      py = ey + 0.088 * 0.62,
-      pz = ez - 0.088 * 0.68;
-    eyes.push(ball(0.05, [px, py, pz], KIKO_COLOURS.pupil, 8, [1, 0.8, 0.8]));
-    eyes.push(ball(0.016, [px - side * 0.015, py + 0.03, pz - 0.012], KIKO_COLOURS.eye, 5));
+      py = ey + 0.088 * 0.8,
+      pz = ez - 0.088 * 0.52;
+    eyes.push(ball(0.052, [px, py, pz], KIKO_COLOURS.pupil, 8, [1, 0.75, 1]));
+    eyes.push(ball(0.017, [px - side * 0.016, py + 0.035, pz + 0.004], KIKO_COLOURS.eye, 5));
   }
   const wear = outfitParts(outfit).map((g) => inked(g));
   return merge([inked(merge(parts)), shell, belly, ...spots, ...face, ...eyes, ...wear]);

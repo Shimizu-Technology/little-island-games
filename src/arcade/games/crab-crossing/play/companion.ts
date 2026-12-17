@@ -19,7 +19,7 @@ import { COLS } from '../crossing/tuning';
 import { isSolid, rideAt, thingX, tramBell, type Row, type World } from '../crossing/world';
 import { directionYaw, type HopDirection } from '../three/hop';
 import { ROW_SURFACE_Y } from '../three/rows';
-import { buildKiko, KIKO_HALF_WIDTH, KIKO_SCALE, type KikoMaterials, type KikoModel } from './kiko';
+import { buildKiko, CLAW_PIVOT, KIKO_HALF_WIDTH, KIKO_SCALE, type KikoMaterials, type KikoModel } from './kiko';
 
 /** Seconds Kiko waits before following a hop, so he feels alive rather than attached. */
 export const KIKO_DELAY = 0.07;
@@ -343,8 +343,14 @@ export class Companion {
     // Claws: resting forward, paddling on water, up for a cheer.
     const idle = reduced ? 0 : Math.sin(clock * 2.3) * 0.05,
       paddle = paddling && !reduced ? Math.sin(clock * 7) * 0.35 : 0;
-    k.clawL.rotation.set(0.15 + idle + paddle + up * 0.75, 0, up * -1.15);
-    k.clawR.rotation.set(0.15 - idle - paddle + up * 0.75, 0, up * 1.15);
+    // For a cheer the shoulders lift and widen so both claws clear the shell from the camera.
+    const lift = CLAW_PIVOT.y + up * 0.15,
+      out = CLAW_PIVOT.x + up * 0.06,
+      fore = CLAW_PIVOT.z + up * 0.05;
+    k.clawL.position.set(-out, lift, fore);
+    k.clawR.position.set(out, lift, fore);
+    k.clawL.rotation.set(0.15 + idle + paddle + up * 1.2, 0, up * 0.25);
+    k.clawR.rotation.set(0.15 - idle - paddle + up * 1.2, 0, up * -0.25);
 
     // A shadow on land, a ripple on water.
     k.shadow.visible = !paddling;

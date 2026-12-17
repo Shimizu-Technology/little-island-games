@@ -280,6 +280,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const cardMax = width > height ? 640 : 480;
   // In landscape at large text the hero would fill most of the short scroll window above the card.
   const cardHero = width > height && fontScale >= 2 ? 72 : 108;
+  // Where the child's Islander plays (Crab Crossing's 3D worlds), the pictures show them with the hero beside them.
+  const withIslander = !!level && !!play.heroWithIslander?.(level === "endless" ? "endless" : level.world);
   const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run") && playing, headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
@@ -428,6 +430,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           active={foreground && !sheet}
           Scene={play.Scene}
           worldNote={play.worldNote}
+          heroWithIslander={play.heroWithIslander}
           dareMark={comfort.youngChild ? undefined : id => { const own = daresFor(game.id, id); return !own.length ? null : own.some(d => marked(d.slot)) ? "earned" : "open"; }}
         />
         <View style={{ paddingHorizontal: 16, gap: 12, maxWidth: 740, width: "100%", alignSelf: "center" }}>
@@ -454,7 +457,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 16 }}>
             <Companion event={result.cleared ? "complete" : result.outcome === "stopped" ? "draw" : "loss"} size={120} active={foreground && !sheet} />
             {game.id !== "lagoon-run" && (
-              <Hero game={game.id} size={108} outfit={p.outfit} mood={result.cleared ? "happy" : result.outcome === "stopped" ? "idle" : "dizzy"} active={foreground && !sheet} />
+              <Hero game={game.id} size={108} outfit={p.outfit} mood={result.cleared ? "happy" : result.outcome === "stopped" ? "idle" : "dizzy"} active={foreground && !sheet} companion={withIslander ? "alone" : undefined} />
             )}
           </View>
 
@@ -619,7 +622,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       ) : !playing ? (
         /* Elevated Warm Storybook Start Card */
         <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }}>
-          <Hero game={game.id} size={cardHero} outfit={p.outfit} active={foreground && !sheet} />
+          <Hero game={game.id} size={cardHero} outfit={p.outfit} active={foreground && !sheet} companion={withIslander ? "pair" : undefined} />
           <View
             testID="arcade-start-card"
             style={{
@@ -744,7 +747,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     )}
 
     <Sheet visible={paused && !sheet} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
-      <View style={{ alignItems: "center" }}><Hero game={game.id} size={96} outfit={p.outfit} active={false} /></View>
+      <View style={{ alignItems: "center" }}><Hero game={game.id} size={96} outfit={p.outfit} active={false} companion={withIslander ? "pair" : undefined} /></View>
       {finishError ? (
         <>
           <Copy style={{ color: SHELL_INK }}>{finishError}</Copy>

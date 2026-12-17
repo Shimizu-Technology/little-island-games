@@ -397,19 +397,31 @@ describe('Kiko cheers', () => {
     for (const reduced of [false, true]) {
       const kiko = companion();
       for (let t = 0; t < 0.3; t += FRAME) kiko.update(view(24, 4), FRAME, t, reduced);
+      // How high the claw mitts sit above Kiko's feet, in his own (unscaled) units.
+      const mitts = () => {
+        kiko.kiko.root.updateMatrixWorld(true);
+        const root = kiko.kiko.root.position.y,
+          scale = kiko.kiko.root.scale.y;
+        return Math.min(
+          ...[kiko.kiko.clawL, kiko.kiko.clawR].map(
+            (c) => (c.localToWorld(new Vector3(0, 0.12, -0.14)).y - root) / scale,
+          ),
+        );
+      };
       const restY = kiko.kiko.root.position.y,
-        restClaw = kiko.kiko.clawL.rotation.z;
+        restMitts = mitts();
       let spun = 0,
         rose = 0,
         clawUp = 0;
       for (let t = 0; t < CHEER_SECONDS; t += FRAME) {
         kiko.update(view(24, 4, { furthestRow: 25 }), FRAME, 1 + t, reduced);
         spun = Math.max(spun, Math.abs(kiko.kiko.body.rotation.y));
-        clawUp = Math.max(clawUp, Math.abs(kiko.kiko.clawL.rotation.z - restClaw));
+        clawUp = Math.max(clawUp, mitts() - restMitts);
         rose = Math.max(rose, kiko.kiko.root.position.y - restY);
       }
       expect(kiko.cheers).toBe(1);
-      expect(clawUp).toBeGreaterThan(1);
+      // Both claws lift well clear of the shell, not just tilt.
+      expect(clawUp).toBeGreaterThan(0.15);
       if (reduced) {
         expect(spun).toBeCloseTo(0);
         expect(rose).toBeLessThan(1e-9);
