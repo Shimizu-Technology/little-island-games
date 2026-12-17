@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { encodeInputs } from "../../src/arcade/games/crab-crossing/crossing/bot";
-import { levelWorld, stretchWorld, TIERS } from "../../src/arcade/games/crab-crossing/crossing/course";
+import { stretchWorld, TIERS } from "../../src/arcade/games/crab-crossing/crossing/course";
 import { candidateLevel, crossingLevels } from "../../src/arcade/games/crab-crossing/crossing/levels";
 import { proved } from "../../src/arcade/games/crab-crossing/crossing/proved";
 import {
@@ -27,7 +27,6 @@ import {
   proveStretchRun,
   stretchCases,
   stretchProblems,
-  worldIdeaProblems,
 } from "../../src/arcade/games/crab-crossing/crossing/prove";
 import { TICKS_PER_SECOND } from "../../src/arcade/games/crab-crossing/crossing/tuning";
 
@@ -81,7 +80,6 @@ export function proveCrossing(stage: string, filter: readonly string[] = []) {
       for (const seed of candidates(0xc205 + n * 977)) {
         if (seeds.length === POOL) break;
         if (++tried > 1200) throw new Error(`${id}: only ${seeds.length} proved seeds in ${tried} tries`);
-        if (worldIdeaProblems(level, levelWorld(level, seed)).length) continue;
         if (levelProblems(level, seed).length) continue;
         const [off, on] = HELPERS.map((h) => proveLevelRun(level, seed, h));
         if (!off.ok || !on.ok) continue;

@@ -250,6 +250,7 @@ export function generateCourse(recipe: Recipe, distance: number, shellCount: num
   const r = rng(seed ^ 0x5eed),
     rests = Math.round(recipe.restShare * distance),
     hazards = distance - rests;
+  let rows: Row[];
   if (recipe.singleSandbars) {
     // Sunrise Sandbar: every rest strip breaking hazard runs is a single sand row, and at least one run hits maxRun.
     const k = rests;
@@ -264,63 +265,47 @@ export function generateCourse(recipe: Recipe, distance: number, shellCount: num
       const i = r.int(0, k - 1);
       if (runs[i] < recipe.maxRun) { runs[i]++; extra--; }
     }
-    const rows: Row[] = [restRow("sand")];
+    rows = [restRow("sand")];
     for (let i = 0; i < k; i++) {
       rows.push(...hazardRows(r, recipe, runs[i]));
       rows.push(restRow("sand"));
     }
-    for (let i = 0; i < BEYOND; i++) rows.push(restRow("sand", blockersFor(r, recipe.blockers)));
-    return placeShells(r, rows, 1, distance - 1, shellCount);
-  }
-  if (recipe.clumps) {
-    // Mangrove Channels: enough 2-row rest strips so every lagoon lands on open ground before the mangrove clumps.
-    const kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil(rests / REST_BAND_MAX), 1),
-      kHi = Math.min(hazards, rests, Math.max(kLo, Math.floor(rests * 0.72)));
-    if (kLo > kHi) throw new Error(`no clump layout for ${distance} rows at rest share ${recipe.restShare}`);
-    const k = r.int(kLo, kHi),
-      runs = compose(r, hazards, k, 1, recipe.maxRun),
-      bands = compose(r, rests, k, 1, REST_BAND_MAX),
-      hazardList = runs.map((len) => hazardRows(r, recipe, len));
-    // Pair interior water runs with 2-row rest bands so landing from water is always open before the clumps.
-    for (let i = 0; i < k - 1; i++) {
-      if (hazardList[i].at(-1)?.kind !== "water" || bands[i] === 2) continue;
-      const swap = bands.findIndex((b, j) => b === 2 && (j === k - 1 || hazardList[j].at(-1)?.kind !== "water"));
-      if (swap !== -1) [bands[i], bands[swap]] = [bands[swap], bands[i]];
-    }
-    const rows: Row[] = [restRow("sand")];
+  } else if (recipe.clumps) {
+    // Mangrove Channels: every interior rest strip is 2 rows (open landing row, then 2-way mangrove clumps)
+    // so children never bump a clump while standing in water, road or tram traffic.
+    const k = Math.ceil(rests / REST_BAND_MAX);
+    if (k < 1 || hazards < k || hazards > k * recipe.maxRun) throw new Error(`no clump layout for ${distance} rows at rest share ${recipe.restShare}`);
+    const runs = compose(r, hazards, k, 1, recipe.maxRun),
+      finishSize = rests - REST_BAND_MAX * (k - 1);
+    rows = [restRow("sand")];
     let ground: "sand" | "grass" = "grass";
     for (let i = 0; i < k; i++) {
-      rows.push(...hazardList[i]);
+      rows.push(...hazardRows(r, recipe, runs[i]));
       ground = ground === "sand" ? "grass" : "sand";
-      const size = bands[i],
-        afterWater = hazardList[i].at(-1)?.kind === "water";
       if (i === k - 1) {
-        for (let b = 0; b < size; b++) rows.push(restRow(ground));
-      } else if (size === 2) {
-        rows.push(restRow(ground), restRow(ground, clumpBlockers(r)));
+        for (let b = 0; b < finishSize; b++) rows.push(restRow(ground));
       } else {
-        rows.push(restRow(ground, afterWater ? [] : clumpBlockers(r)));
+        rows.push(restRow(ground), restRow(ground, clumpBlockers(r)));
       }
     }
-    for (let i = 0; i < BEYOND; i++) rows.push(restRow(i % 3 === 2 ? "grass" : "sand", blockersFor(r, recipe.blockers)));
-    return placeShells(r, rows, 1, distance - 1, shellCount);
+  } else {
+    const kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / REST_BAND_MAX), 1),
+      kHi = Math.min(hazards, rests);
+    if (kLo > kHi) throw new Error(`no layout for ${distance} rows at rest share ${recipe.restShare}`);
+    const k = r.int(kLo, kHi),
+      runs = compose(r, hazards, k, 1, recipe.maxRun),
+      lead = rests - k > k ? 1 : rests - k > 0 && r.next() < 0.3 ? 1 : 0,
+      bands = compose(r, rests - lead, k, 1, REST_BAND_MAX);
+    rows = [restRow("sand", blockersFor(r, recipe.blockers, START_OPEN))];
+    let ground: "sand" | "grass" = "grass";
+    if (lead) rows.push(...restBand(r, recipe, 1, rows.at(-1), ground));
+    for (let i = 0; i < k; i++) {
+      rows.push(...hazardRows(r, recipe, runs[i]));
+      ground = ground === "sand" ? "grass" : "sand";
+      rows.push(...restBand(r, recipe, bands[i], rows.at(-1), ground));
+    }
   }
-  const kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / REST_BAND_MAX), 1),
-    kHi = Math.min(hazards, rests);
-  if (kLo > kHi) throw new Error(`no layout for ${distance} rows at rest share ${recipe.restShare}`);
-  const k = r.int(kLo, kHi),
-    runs = compose(r, hazards, k, 1, recipe.maxRun),
-    lead = rests - k > k ? 1 : rests - k > 0 && r.next() < 0.3 ? 1 : 0,
-    bands = compose(r, rests - lead, k, 1, REST_BAND_MAX);
-  const rows: Row[] = [restRow("sand", blockersFor(r, recipe.blockers, START_OPEN))];
-  let ground: "sand" | "grass" = "grass";
-  if (lead) rows.push(...restBand(r, recipe, 1, rows.at(-1), ground));
-  for (let i = 0; i < k; i++) {
-    rows.push(...hazardRows(r, recipe, runs[i]));
-    ground = ground === "sand" ? "grass" : "sand";
-    rows.push(...restBand(r, recipe, bands[i], rows.at(-1), ground));
-  }
-  for (let i = 0; i < BEYOND; i++) rows.push(restRow(i % 3 === 2 ? "grass" : "sand", blockersFor(r, recipe.blockers)));
+  for (let i = 0; i < BEYOND; i++) rows.push(restRow(recipe.singleSandbars || i % 3 !== 2 ? "sand" : "grass", blockersFor(r, recipe.blockers)));
   // Not on the finish strip: reaching it ends the level.
   return placeShells(r, rows, 1, distance - 1, shellCount);
 }

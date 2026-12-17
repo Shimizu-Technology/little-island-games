@@ -46,6 +46,9 @@ describe("AR-00 Arcade boundary table", () => {
     expect(boundaryIssues([...restBeats, beside("dive", "speed")])).not.toContain("More than one rest beat at palm-patrol w2-1");
     const harder = boundaryTables().map(t => t.game !== "canoe-cargo" ? t : { ...t, helper: [{ level: "w1-1", metric: "fall", off: 0.8, on: 0.7, harder: "down" }] }) as GameTable[];
     expect(boundaryIssues(restBeats, harder)).toContain("Helper makes canoe-cargo w1-1 fall harder: 0.8 → 0.7");
+    // World-scoped metric: World 2's served longest hazard run capped at 2 eases below World 1's 3.
+    const shallowW2 = boundaryTables().map(t => t.game !== "crab-crossing" ? t : { ...t, rows: t.rows.map(r => r.level.startsWith("w2-") ? { ...r, values: { ...r.values, maxRun: 2 } } : r) }) as GameTable[];
+    expect(boundaryIssues(restBeats, shallowW2)).toContain("Unexplained easing: crab-crossing w1-8 → w2-1 maxRun 3 → 2");
   });
   it("binds each note to the largest easing that was reviewed", () => {
     // Review probe: Palm W2-1's march speed set to zero must not hide behind the 1.7 px/s rest beat.

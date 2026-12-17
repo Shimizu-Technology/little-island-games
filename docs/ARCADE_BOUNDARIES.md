@@ -209,54 +209,54 @@ Helper (runtime start value, off → on): tick ×1.2.
 
 | Level | Distance (rows) ▲ | Rest share ▼ | Fastest lane speed (squares/s) ▲ | Longest hazard run (rows) ▲ |
 |---|---:|---:|---:|---:|
-| w1-1 | 30 | 0.6 | 2.1 | 4 |
-| w1-2 | 31 | 0.5926 | 2.1356 | 4 |
-| w1-3 | 33 | 0.5851 | 2.1724 | 4 |
-| w1-4 | 34 | 0.5777 | 2.2067 | 4 |
-| w1-5 | 35 | 0.5702 | 2.242 | 4 |
-| w1-6 | 36 | 0.5628 | 2.2785 | 4 |
-| w1-7 | 38 | 0.5553 | 2.314 | 4 |
-| w1-8 | 39 | 0.5479 | 2.3507 | 4 |
-| w2-1 | 40 | 0.5404 | 2.3864 | 4 |
-| w2-2 | 41 | 0.533 | 2.4207 | 4 |
-| w2-3 | 43 | 0.5255 | 2.4585 | 4 |
-| w2-4 | 44 | 0.5181 | 2.4926 | 4 |
-| w2-5 | 45 | 0.5106 | 2.5301 | 4 |
-| w2-6 | 47 | 0.5032 | 2.5636 | 4 |
-| w2-7 | 48 | 0.4957 | 2.6006 | 4 |
-| w2-8 | 49 | 0.4883 | 2.636 | 4 |
-| w3-1 | 50 | 0.4809 | 2.6723 | 5 |
-| w3-2 | 52 | 0.4734 | 2.7068 | 5 |
-| w3-3 | 53 | 0.466 | 2.7421 | 5 |
-| w3-4 | 54 | 0.4585 | 2.7784 | 5 |
-| w3-5 | 56 | 0.4511 | 2.8156 | 5 |
-| w3-6 | 57 | 0.4436 | 2.8507 | 5 |
-| w3-7 | 58 | 0.4362 | 2.8866 | 5 |
-| w3-8 | 59 | 0.4287 | 2.9234 | 5 |
-| w4-1 | 61 | 0.4213 | 2.9577 | 5 |
-| w4-2 | 62 | 0.4138 | 2.9929 | 5 |
-| w4-3 | 63 | 0.4064 | 3.0288 | 5 |
-| w4-4 | 64 | 0.3989 | 3.0657 | 5 |
-| w4-5 | 66 | 0.3915 | 3.0996 | 5 |
-| w4-6 | 67 | 0.384 | 3.1382 | 5 |
-| w4-7 | 68 | 0.3766 | 3.1738 | 5 |
-| w4-8 | 70 | 0.3691 | 3.2061 | 5 |
-| w5-1 | 71 | 0.3617 | 3.2432 | 5 |
-| w5-2 | 72 | 0.3543 | 3.2813 | 5 |
-| w5-3 | 73 | 0.3468 | 3.3158 | 5 |
-| w5-4 | 75 | 0.3394 | 3.3511 | 5 |
-| w5-5 | 76 | 0.3319 | 3.3871 | 5 |
-| w5-6 | 77 | 0.3245 | 3.4239 | 5 |
-| w5-7 | 79 | 0.317 | 3.4568 | 5 |
-| w5-8 | 80 | 0.3096 | 3.4951 | 5 |
-| w6-1 | 81 | 0.3021 | 3.5294 | 6 |
-| w6-2 | 82 | 0.2947 | 3.5644 | 6 |
-| w6-3 | 84 | 0.2872 | 3.6 | 6 |
-| w6-4 | 85 | 0.2798 | 3.6364 | 6 |
-| w6-5 | 86 | 0.2723 | 3.6735 | 6 |
-| w6-6 | 87 | 0.2649 | 3.7059 | 6 |
-| w6-7 | 89 | 0.2574 | 3.7444 | 6 |
-| w6-8 | 90 | 0.25 | 3.7781 | 6 |
+| w1-1 | 30 | 0.6 | 2.1667 | 2 |
+| w1-2 | 31 | 0.5926 | 2.2034 | 3 |
+| w1-3 | 33 | 0.5851 | 2.2414 | 2 |
+| w1-4 | 34 | 0.5777 | 2.2767 | 3 |
+| w1-5 | 35 | 0.5702 | 2.3132 | 3 |
+| w1-6 | 36 | 0.5628 | 2.3508 | 3 |
+| w1-7 | 38 | 0.5553 | 2.3875 | 2 |
+| w1-8 | 39 | 0.5479 | 2.4254 | 3 |
+| w2-1 | 40 | 0.5404 | 2.4621 | 3 |
+| w2-2 | 41 | 0.533 | 2.4976 | 3 |
+| w2-3 | 43 | 0.5255 | 2.5087 | 4 |
+| w2-4 | 44 | 0.5181 | 2.5717 | 3 |
+| w2-5 | 45 | 0.5106 | 2.4096 | 4 |
+| w2-6 | 47 | 0.5032 | 2.645 | 4 |
+| w2-7 | 48 | 0.4957 | 2.6832 | 4 |
+| w2-8 | 49 | 0.4883 | 2.7197 | 4 |
+| w3-1 | 50 | 0.4809 | 2.7572 | 4 |
+| w3-2 | 52 | 0.4734 | 2.7927 | 4 |
+| w3-3 | 53 | 0.466 | 2.8292 | 4 |
+| w3-4 | 54 | 0.4585 | 2.8666 | 5 |
+| w3-5 | 56 | 0.4511 | 2.905 | 5 |
+| w3-6 | 57 | 0.4436 | 2.9412 | 5 |
+| w3-7 | 58 | 0.4362 | 2.9782 | 5 |
+| w3-8 | 59 | 0.4287 | 3.0626 | 4 |
+| w4-1 | 61 | 0.4213 | 3.0516 | 5 |
+| w4-2 | 62 | 0.4138 | 3.0879 | 5 |
+| w4-3 | 63 | 0.4064 | 3.125 | 5 |
+| w4-4 | 64 | 0.3989 | 3.163 | 5 |
+| w4-5 | 66 | 0.3915 | 3.198 | 5 |
+| w4-6 | 67 | 0.384 | 3.2379 | 5 |
+| w4-7 | 68 | 0.3766 | 3.2746 | 5 |
+| w4-8 | 70 | 0.3691 | 3.3079 | 5 |
+| w5-1 | 71 | 0.3617 | 3.3462 | 5 |
+| w5-2 | 72 | 0.3543 | 3.3854 | 5 |
+| w5-3 | 73 | 0.3468 | 3.4211 | 5 |
+| w5-4 | 75 | 0.3394 | 3.4574 | 5 |
+| w5-5 | 76 | 0.3319 | 3.4946 | 5 |
+| w5-6 | 77 | 0.3245 | 3.5326 | 5 |
+| w5-7 | 79 | 0.317 | 3.5665 | 5 |
+| w5-8 | 80 | 0.3096 | 3.6061 | 5 |
+| w6-1 | 81 | 0.3021 | 3.6975 | 6 |
+| w6-2 | 82 | 0.2947 | 3.6775 | 6 |
+| w6-3 | 84 | 0.2872 | 3.7143 | 6 |
+| w6-4 | 85 | 0.2798 | 3.7518 | 6 |
+| w6-5 | 86 | 0.2723 | 3.7901 | 6 |
+| w6-6 | 87 | 0.2649 | 3.8235 | 6 |
+| w6-7 | 89 | 0.2574 | 3.8633 | 6 |
+| w6-8 | 90 | 0.25 | 3.8981 | 6 |
 | learn-1 | — | — | — | — |
 | learn-2 | — | — | — | — |
 | learn-3 | — | — | — | — |
@@ -335,19 +335,19 @@ Helper (runtime start value, off → on): speed ×0.8.
 **Easings**
 
 - w1-8 → w2-1, March speed at start: 47.7 → 46. Rest beat, teaches diving beetles. March speed eases by 1.7 px/s while beetles start diving out of formation. Reviewed up to 4.9%.
-- w1-8 → w2-1, March speed at its hardest: 99.7611 → 94.944. Rest beat, teaches diving beetles. March speed eases by 1.7 px/s while beetles start diving out of formation. Reviewed up to 4.9%.
 - w2-8 → w3-1, March speed at start: 53.7 → 52. Rest beat, teaches armored beetles. March speed eases by 1.7 px/s while armored beetles need two nets. Reviewed up to 3.7%.
-- w2-8 → w3-1, March speed at its hardest: 110.8368 → 106.7733. Rest beat, teaches armored beetles. March speed eases by 1.7 px/s while armored beetles need two nets. Reviewed up to 3.7%.
 - w3-8 → w4-1, March speed at start: 59.7 → 58. Rest beat, teaches aimed tosses. March speed eases by 1.7 px/s while the toss starts aiming. Reviewed up to 2.9%.
-- w3-8 → w4-1, March speed at its hardest: 122.584 → 119.0933. Rest beat, teaches aimed tosses. March speed eases by 1.7 px/s while the toss starts aiming. Reviewed up to 2.9%.
-- w3-8 → w4-1, Beetles to net, crowns included: 28 → 27. Rest beat, teaches aimed tosses. The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while the toss starts aiming. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
-- w3-8 → w4-1, Nets needed, armor and crowns included: 38 → 33. Rest beat, teaches aimed tosses. The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while the toss starts aiming. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
 - w4-8 → w5-1, March speed at start: 65.7 → 64. Rest beat, teaches shield gaps. March speed eases by 1.7 px/s while shield gaps change the safe toss paths. Reviewed up to 2.6%.
-- w4-8 → w5-1, March speed at its hardest: 134.904 → 131.4133. Rest beat, teaches shield gaps. March speed eases by 1.7 px/s while shield gaps change the safe toss paths. Reviewed up to 2.6%.
-- w4-8 → w5-1, Beetles to net, crowns included: 28 → 27. Rest beat, teaches shield gaps. The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while shield gaps change the safe toss paths. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
-- w4-8 → w5-1, Nets needed, armor and crowns included: 38 → 33. Rest beat, teaches shield gaps. The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while shield gaps change the safe toss paths. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
 - w5-8 → w6-1, March speed at start: 71.7 → 70. Rest beat, teaches a fourth wave. March speed eases by 1.7 px/s while every level adds a fourth wave. Reviewed up to 2.4%.
+- w1-8 → w2-1, March speed at its hardest: 99.7611 → 94.944. Rest beat, teaches diving beetles. March speed eases by 1.7 px/s while beetles start diving out of formation. Reviewed up to 4.9%.
+- w2-8 → w3-1, March speed at its hardest: 110.8368 → 106.7733. Rest beat, teaches armored beetles. March speed eases by 1.7 px/s while armored beetles need two nets. Reviewed up to 3.7%.
+- w3-8 → w4-1, March speed at its hardest: 122.584 → 119.0933. Rest beat, teaches aimed tosses. March speed eases by 1.7 px/s while the toss starts aiming. Reviewed up to 2.9%.
+- w4-8 → w5-1, March speed at its hardest: 134.904 → 131.4133. Rest beat, teaches shield gaps. March speed eases by 1.7 px/s while shield gaps change the safe toss paths. Reviewed up to 2.6%.
 - w5-8 → w6-1, March speed at its hardest: 147.224 → 143.7333. Rest beat, teaches a fourth wave. March speed eases by 1.7 px/s while every level adds a fourth wave. Reviewed up to 2.4%.
+- w3-8 → w4-1, Beetles to net, crowns included: 28 → 27. Rest beat, teaches aimed tosses. The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while the toss starts aiming. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
+- w4-8 → w5-1, Beetles to net, crowns included: 28 → 27. Rest beat, teaches shield gaps. The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while shield gaps change the safe toss paths. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
+- w3-8 → w4-1, Nets needed, armor and crowns included: 38 → 33. Rest beat, teaches aimed tosses. The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while the toss starts aiming. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
+- w4-8 → w5-1, Nets needed, armor and crowns included: 38 → 33. Rest beat, teaches shield gaps. The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while shield gaps change the safe toss paths. Reviewed beside the speed rest beat. Reviewed up to 13.2%.
 
 Helper (runtime start value, off → on): march ×0.82.
 
@@ -415,20 +415,20 @@ Helper (runtime start value, off → on): march ×0.82.
 **Easings**
 
 - w1-8 → w2-1, Serve speed at start: 271 → 263. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 3%.
-- w1-8 → w2-1, Serve speed at its hardest: 298.1 → 293.245. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 3%.
 - w2-8 → w3-1, Serve speed at start: 284 → 276. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
-- w2-8 → w3-1, Serve speed at its hardest: 316.66 → 311.88. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
-- w2-8 → w3-1, Wind: 20 → 15. Rest beat, teaches a second ball. Wind restarts gentler while a second ball joins the rally. Reviewed up to 25%.
 - w3-8 → w4-1, Serve speed at start: 297 → 289. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
-- w3-8 → w4-1, Serve speed at its hardest: 335.61 → 330.905. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
-- w3-8 → w4-1, Wind: 22 → 17. Rest beat, teaches edge spin. Wind restarts gentler while edge returns start to spin. Reviewed up to 22.8%.
 - w4-8 → w5-1, Serve speed at start: 310 → 302. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
-- w4-8 → w5-1, Serve speed at its hardest: 354.95 → 350.32. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
-- w4-8 → w5-1, Wind: 24 → 19. Wind also restarts at World 5, alongside the spin rest beat. AR-06 decides wind continuity with serve speed. (owner AR-06) Reviewed up to 20.9%.
-- w4-8 → w5-1, Edge spin: 48 → 34. Rest beat, teaches changing gusts. Spin restarts gentler while gusts start changing direction. Reviewed up to 29.2%.
 - w5-8 → w6-1, Serve speed at start: 323 → 315. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.5%.
+- w1-8 → w2-1, Serve speed at its hardest: 298.1 → 293.245. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 3%.
+- w2-8 → w3-1, Serve speed at its hardest: 316.66 → 311.88. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
+- w3-8 → w4-1, Serve speed at its hardest: 335.61 → 330.905. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
+- w4-8 → w5-1, Serve speed at its hardest: 354.95 → 350.32. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
 - w5-8 → w6-1, Serve speed at its hardest: 374.68 → 370.125. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.5%.
+- w2-8 → w3-1, Wind: 20 → 15. Rest beat, teaches a second ball. Wind restarts gentler while a second ball joins the rally. Reviewed up to 25%.
+- w3-8 → w4-1, Wind: 22 → 17. Rest beat, teaches edge spin. Wind restarts gentler while edge returns start to spin. Reviewed up to 22.8%.
+- w4-8 → w5-1, Wind: 24 → 19. Wind also restarts at World 5, alongside the spin rest beat. AR-06 decides wind continuity with serve speed. (owner AR-06) Reviewed up to 20.9%.
 - w5-8 → w6-1, Wind: 26 → 21. Wind also restarts at World 6, alongside the spin rest beat. AR-06 decides wind continuity with serve speed. (owner AR-06) Reviewed up to 19.3%.
+- w4-8 → w5-1, Edge spin: 48 → 34. Rest beat, teaches changing gusts. Spin restarts gentler while gusts start changing direction. Reviewed up to 29.2%.
 - w5-8 → w6-1, Edge spin: 48 → 34. Rest beat, teaches the shifting tide. Spin restarts gentler while the turtle tide starts moving. Reviewed up to 29.2%.
 
 Helper (runtime start value, off → on): serve ×0.84, paddle ×1.35.
@@ -641,13 +641,13 @@ Helper (runtime start value, off → on): speed ×0.88.
 - w1-8 → w2-1, Canoes to send: 7 → 6. Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change. (owner AR-09) Reviewed up to 14.3%.
 - w2-8 → w3-1, Canoes to send: 9 → 8. Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change. (owner AR-09) Reviewed up to 11.2%.
 - w3-8 → w4-1, Canoes to send: 11 → 10. Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change. (owner AR-09) Reviewed up to 9.1%.
-- w3-8 → w4-1, Garbage every N loads at start: 8 → 9. Rest beat, teaches narrow tide gaps. Garbage arrives one load later while the narrow tide and a third junk row arrive. Reviewed up to 14.3%.
-- w3-8 → w4-1, Garbage every N loads at its hardest: 7 → 8. Rest beat, teaches narrow tide gaps. Garbage arrives one load later while the narrow tide and a third junk row arrive. Reviewed up to 14.3%.
 - w4-8 → w5-1, Canoes to send: 13 → 12. Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change. (owner AR-09) Reviewed up to 7.7%.
-- w4-8 → w5-1, Garbage every N loads at start: 7 → 8. Rest beat, teaches shifting tides. Garbage arrives one load later while the tide starts shifting and a fourth junk row arrives. Reviewed up to 16.7%.
-- w4-8 → w5-1, Garbage every N loads at its hardest: 6 → 7. Rest beat, teaches shifting tides. Garbage arrives one load later while the tide starts shifting and a fourth junk row arrives. Reviewed up to 16.7%.
 - w5-8 → w6-1, Canoes to send: 15 → 14. Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change. (owner AR-09) Reviewed up to 6.7%.
+- w3-8 → w4-1, Garbage every N loads at start: 8 → 9. Rest beat, teaches narrow tide gaps. Garbage arrives one load later while the narrow tide and a third junk row arrive. Reviewed up to 14.3%.
+- w4-8 → w5-1, Garbage every N loads at start: 7 → 8. Rest beat, teaches shifting tides. Garbage arrives one load later while the tide starts shifting and a fourth junk row arrives. Reviewed up to 16.7%.
 - w5-8 → w6-1, Garbage every N loads at start: 6 → 7. Rest beat, teaches the crowded hold. Garbage arrives one load later while the hold gets crowded and a fifth junk row arrives. Reviewed up to 20%.
+- w3-8 → w4-1, Garbage every N loads at its hardest: 7 → 8. Rest beat, teaches narrow tide gaps. Garbage arrives one load later while the narrow tide and a third junk row arrive. Reviewed up to 14.3%.
+- w4-8 → w5-1, Garbage every N loads at its hardest: 6 → 7. Rest beat, teaches shifting tides. Garbage arrives one load later while the tide starts shifting and a fourth junk row arrives. Reviewed up to 16.7%.
 - w5-8 → w6-1, Garbage every N loads at its hardest: 5 → 6. Rest beat, teaches the crowded hold. Garbage arrives one load later while the hold gets crowded and a fifth junk row arrives. Reviewed up to 20%.
 - learn-4 → learn-5, Learn target sum: 18 → 12. Learn sums rise 9, 12, 15, 18 and then drop to 12. AR-09 reorders them to 9, 9, 12, 12, 15, 15, 18, 21 with versioned descriptors. (owner AR-09) Reviewed up to 33.4%.
 

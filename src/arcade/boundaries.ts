@@ -10,7 +10,9 @@
 import { reefLevels } from "./games/reef-builder/engine";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
 import { createRail, railLevels, railTick } from "./games/rail-parade/engine";
+import { levelWorld } from "./games/crab-crossing/crossing/course";
 import { createCrossing, crossingPace } from "./games/crab-crossing/crossing/engine";
+import { longestRun } from "./games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, type CrossingLevel } from "./games/crab-crossing/crossing/levels";
 import { createPalm, palmDiveInterval, palmLevels, palmMarchSpeed, palmWorkload } from "./games/palm-patrol/engine";
 import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/beach-ball/engine";
@@ -22,8 +24,8 @@ import { allLevelIds, arcadeIds, type ArcadeId, type LevelId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
 export type Direction = "up" | "down";
-/** `param` groups a runtime parameter's start and peak columns: one note covers both. */
-export type MetricSpec = { id: string; label: string; harder: Direction; kind: "workload" | "reaction" | "spawn" | "memory" | "hazard"; unit?: string; param?: string };
+/** `param` groups a runtime parameter's start and peak columns: one note covers both. `scope: "world"` compares each world's hardest served value against the world before it. */
+export type MetricSpec = { id: string; label: string; harder: Direction; kind: "workload" | "reaction" | "spawn" | "memory" | "hazard"; unit?: string; param?: string; scope?: "world" };
 export type LevelRow = { level: LevelId; values: Record<string, number | null> };
 export type HelperRow = { level: LevelId; metric: string; off: number; on: number; harder: Direction };
 export type GameTable = { game: ArcadeId; metrics: readonly MetricSpec[]; rows: readonly LevelRow[]; helper: readonly HelperRow[] };
@@ -104,19 +106,35 @@ function table(game: ArcadeId): GameTable {
     case "crab-crossing": {
       // Reads the new crossing table for all 48 ordinary levels (p1.05). Number Lagoon (learn-1..8)
       // has no traffic or distance curve; trams are bell-warned crossings at tramSpeed × speedScale.
+      // Fastest lane speed and longest hazard run are measured over every level's served seeds and
+      // judged per world, because World 1 runs wobble (2, 3, 2, 3, 3, 3, 2, 3) and 8-seed road
+      // samples can wobble slightly from integer-loop quantization (e.g. 22/10 vs 13/6).
+      const served = (l: CrossingLevel) => {
+        let maxSpeed = 0, maxRun = 0;
+        for (const seed of l.seeds) {
+          const w = levelWorld(l, seed);
+          maxRun = Math.max(maxRun, longestRun(w, 1, l.distance));
+          for (let r = 1; r <= l.distance; r++) {
+            const row = w.row(r);
+            if (row.lane && row.kind !== "tram") maxSpeed = Math.max(maxSpeed, row.lane.speed);
+          }
+        }
+        return { maxSpeed, maxRun };
+      };
+      const measured = new Map(crossingLevels.map(l => [l.id, served(l)]));
       const fastest = (l: CrossingLevel, helper: boolean) =>
-        Math.max(l.recipe.roadSpeed[1], l.recipe.waterSpeed[1]) * l.recipe.speedScale * crossingPace(createCrossing(l, l.seeds[0], helper));
+        measured.get(l.id)!.maxSpeed * crossingPace(createCrossing(l, l.seeds[0], helper));
       return {
         game, metrics: [
           { id: "distance", label: "Distance", harder: "up", kind: "workload", unit: "rows" },
           { id: "restShare", label: "Rest share", harder: "down", kind: "hazard" },
-          { id: "speed", label: "Fastest lane speed", harder: "up", kind: "reaction", unit: "squares/s" },
-          { id: "maxRun", label: "Longest hazard run", harder: "up", kind: "hazard", unit: "rows" },
+          { id: "speed", label: "Fastest lane speed", harder: "up", kind: "reaction", unit: "squares/s", scope: "world" },
+          { id: "maxRun", label: "Longest hazard run", harder: "up", kind: "hazard", unit: "rows", scope: "world" },
         ],
         rows: allLevelIds.map(id => {
           const l = crossingLevel(id);
           if (!l) return { level: id, values: { distance: null, restShare: null, speed: null, maxRun: null } };
-          return { level: id, values: { distance: l.distance, restShare: round(l.recipe.restShare), speed: round(fastest(l, false)), maxRun: l.recipe.maxRun } };
+          return { level: id, values: { distance: l.distance, restShare: round(l.recipe.restShare), speed: round(fastest(l, false)), maxRun: measured.get(l.id)!.maxRun } };
         }),
         helper: crossingLevels.map(l => ({ level: l.id, metric: "speed", off: round(fastest(l, false)), on: round(fastest(l, true)), harder: "up" as const })),
       };
@@ -224,11 +242,33 @@ export function easings(tables = boundaryTables()): Easing[] {
   const out: Easing[] = [];
   for (const t of tables) for (const chain of ["worlds", "learn"] as const) {
     const rows = t.rows.filter(r => (chain === "learn") !== ordinary(r.level));
-    for (let i = 1; i < rows.length; i++) for (const m of t.metrics) {
-      const before = rows[i - 1].values[m.id], after = rows[i].values[m.id];
-      if (before == null || after == null) continue;
-      const eased = m.harder === "up" ? after < before - 1e-9 : after > before + 1e-9;
-      if (eased) out.push({ game: t.game, chain, from: rows[i - 1].level, level: rows[i].level, metric: m.id, param: m.param ?? m.id, before, after, boundary: rows[i - 1].level.split("-")[0] !== rows[i].level.split("-")[0] });
+    for (const m of t.metrics) {
+      if (m.scope === "world") {
+        const worlds: { world: string; first: LevelId; last: LevelId; value: number }[] = [];
+        for (const r of rows) {
+          const v = r.values[m.id];
+          if (v == null) continue;
+          const w = r.level.split("-")[0], cur = worlds.at(-1);
+          if (cur && cur.world === w) {
+            cur.last = r.level;
+            cur.value = m.harder === "up" ? Math.max(cur.value, v) : Math.min(cur.value, v);
+          } else {
+            worlds.push({ world: w, first: r.level, last: r.level, value: v });
+          }
+        }
+        for (let i = 1; i < worlds.length; i++) {
+          const before = worlds[i - 1].value, after = worlds[i].value;
+          const eased = m.harder === "up" ? after < before - 1e-9 : after > before + 1e-9;
+          if (eased) out.push({ game: t.game, chain, from: worlds[i - 1].last, level: worlds[i].first, metric: m.id, param: m.param ?? m.id, before, after, boundary: true });
+        }
+        continue;
+      }
+      for (let i = 1; i < rows.length; i++) {
+        const before = rows[i - 1].values[m.id], after = rows[i].values[m.id];
+        if (before == null || after == null) continue;
+        const eased = m.harder === "up" ? after < before - 1e-9 : after > before + 1e-9;
+        if (eased) out.push({ game: t.game, chain, from: rows[i - 1].level, level: rows[i].level, metric: m.id, param: m.param ?? m.id, before, after, boundary: rows[i - 1].level.split("-")[0] !== rows[i].level.split("-")[0] });
+      }
     }
   }
   return out;

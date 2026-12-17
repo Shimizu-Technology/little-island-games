@@ -105,8 +105,23 @@ describe("AR-04 Crab Crossing: speed continuity, certified hop budgets, reachabl
     for (let i = 1; i < r.length; i++) {
       expect(r[i].values.distance!).toBeGreaterThanOrEqual(r[i - 1].values.distance!);
       expect(r[i].values.restShare!).toBeLessThanOrEqual(r[i - 1].values.restShare!);
-      expect(r[i].values.speed!).toBeGreaterThanOrEqual(r[i - 1].values.speed!);
-      expect(r[i].values.maxRun!).toBeGreaterThanOrEqual(r[i - 1].values.maxRun!);
+    }
+    // Served fastest lane speed and longest hazard run never ease from world to world.
+    for (const metric of ["speed", "maxRun"] as const) {
+      const worldMax = ["w1", "w2", "w3", "w4", "w5", "w6"].map(w => Math.max(...r.filter(row => row.level.startsWith(`${w}-`)).map(row => row.values[metric]!)));
+      for (let i = 1; i < worldMax.length; i++) expect(worldMax[i], `${metric} w${i + 1} vs w${i}`).toBeGreaterThanOrEqual(worldMax[i - 1]);
+    }
+    // The old 2D board still plays Worlds 2 to 6 until p1.13: its lane speeds and periods must never ease.
+    const oldRows = crabLevels.filter(l => l.world !== "learn").map(l => {
+      const s = createCrab(l, 42, false), last = { ...s, crossed: l.target - 1, furthest: 0 }, moving = crabLanes(s).filter(v => v.speed !== 0);
+      const fastest = Math.max(...moving.map(v => Math.abs(v.speed))), period = Math.min(...moving.map(v => v.spacing / Math.abs(v.speed)));
+      return { id: l.id, speed: fastest * crabPace(s), speedPeak: fastest * crabPace(last), period: period / crabPace(s), periodPeak: period / crabPace(last) };
+    });
+    for (let i = 1; i < oldRows.length; i++) {
+      expect(oldRows[i].speed, `${oldRows[i].id} speed`).toBeGreaterThanOrEqual(oldRows[i - 1].speed - 1e-9);
+      expect(oldRows[i].speedPeak, `${oldRows[i].id} speedPeak`).toBeGreaterThanOrEqual(oldRows[i - 1].speedPeak - 1e-9);
+      expect(oldRows[i].period, `${oldRows[i].id} period`).toBeLessThanOrEqual(oldRows[i - 1].period + 1e-9);
+      expect(oldRows[i].periodPeak, `${oldRows[i].id} periodPeak`).toBeLessThanOrEqual(oldRows[i - 1].periodPeak + 1e-9);
     }
     expect(crabLevel("w6-8").speed).toBeCloseTo(2.815, 6);
     expect(crabLevel("w4-1").speed).toBeCloseTo(crabLevel("w3-8").speed, 6);

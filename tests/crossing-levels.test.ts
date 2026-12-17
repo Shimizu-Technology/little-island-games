@@ -4,13 +4,11 @@ import { ENDLESS_TOP, TIER_ROWS, TIER_RUN, TIERS, endlessScale, endlessWorld, le
 import { createCrossing } from "../src/arcade/games/crab-crossing/crossing/engine";
 import {
   closedRestBands,
-  hasClump,
-  longestRun,
-  misplacedShells,
-  openWays,
-  restShare,
   jointUnits,
-  roadBandKinds,
+  longestRun,
+  maxSidestep,
+  misplacedShells,
+  restShare,
   roadSpeedRange,
   sameWayWater,
   shellCount,
@@ -22,6 +20,7 @@ import {
 import { crossingLevel, crossingLevels, crossingSeed, speedScaleAt } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { proved } from "../src/arcade/games/crab-crossing/crossing/proved";
+import { worldIdeaProblems } from "../src/arcade/games/crab-crossing/crossing/prove";
 import { COLS, EDGE_HI, EDGE_LO, TRAM_LEAD, TRAM_QUIET, TRAVEL_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
 import { laneS, restRow, tramBell, tramReach, type Row, type World } from "../src/arcade/games/crab-crossing/crossing/world";
 import { proofs } from "./helpers/crossing";
@@ -50,7 +49,10 @@ describe("all 48 crossing levels (Worlds 1 to 6)", () => {
     expect(crossingLevels.map((l) => l.distance)).toEqual(crossingLevels.map((l) => Math.round(30 + (60 * l.step) / 47)));
     expect(crossingLevels[0].distance).toBe(30);
     expect(crossingLevels.at(-1)!.distance).toBe(90);
-    crossingLevels.slice(1).forEach((l, i) => expect(l.distance).toBeGreaterThanOrEqual(crossingLevels[i].distance));
+    crossingLevels.slice(1).forEach((l, i) => {
+      expect(l.distance).toBeGreaterThanOrEqual(crossingLevels[i].distance);
+      expect(l.recipe.speedScale).toBeGreaterThan(crossingLevels[i].recipe.speedScale);
+    });
   });
   it("follow the row mix: 60% rest strips at W1-1, falling to 25% at W6-8, on every served seed", () => {
     expect(crossingLevels[0].recipe.restShare).toBeCloseTo(0.6, 12);
@@ -103,38 +105,31 @@ describe("all 48 crossing levels (Worlds 1 to 6)", () => {
 });
 
 describe("each world's own idea, over every served seed", () => {
-  it("Sunny Coast (w1): roads and logs, trams only from the fifth level", () => {
+  it("passes the shared per-seed world-idea rules on every served seed of all six worlds", () => {
+    for (const l of crossingLevels)
+      for (const seed of l.seeds)
+        expect(worldIdeaProblems(l, levelWorld(l, seed)), `${l.id}:${seed}`).toEqual([]);
+  });
+
+  it("Sunny Coast (w1): trams appear from its fifth level", () => {
     const W1 = byWorld("w1");
-    for (const l of W1)
-      for (const seed of l.seeds) {
-        const w = levelWorld(l, seed);
-        for (let r = 0; r <= l.distance; r++) {
-          const row = w.row(r);
-          if (row.kind === "tram") expect(l.index, `${l.id}:${seed} row ${r}`).toBeGreaterThanOrEqual(5);
-          if (row.kind === "water") for (const t of row.lane!.things) expect(["log3", "log4"]).toContain(t.kind);
-        }
-      }
     expect(W1.filter((l) => l.index >= 5).some((l) => l.seeds.some((seed) => Array.from({ length: l.distance }, (_, r) => levelWorld(l, seed).row(r).kind).includes("tram")))).toBe(true);
   });
 
-  it("Canoe Lagoon (w2): most hazard rows are water, and canoes are the most common ride", () => {
-    for (const l of byWorld("w2"))
+  it("Canoe Lagoon (w2): at least 20% of lagoons have 2+ rows per level, and W2-3..8 reach a hazard run of 3+ in most seeds", () => {
+    for (const l of byWorld("w2")) {
+      const bands: number[] = [];
+      let run3 = 0;
       for (const seed of l.seeds) {
         const w = levelWorld(l, seed);
-        let hazards = 0,
-          water = 0;
-        const rides = { canoe: 0, log3: 0, log4: 0, raft: 0 };
-        for (let r = 1; r <= l.distance; r++) {
-          const row = w.row(r);
-          if (row.kind !== "rest") hazards++;
-          if (row.kind === "water") {
-            water++;
-            for (const t of row.lane!.things) rides[t.kind as keyof typeof rides]++;
-          }
-        }
-        expect(water, `${l.id}:${seed}`).toBeGreaterThan(hazards / 2);
-        expect(rides.canoe, `${l.id}:${seed}`).toBeGreaterThan(Math.max(rides.log3, rides.log4, rides.raft));
+        bands.push(...waterBandLengths(w, 1, l.distance));
+        if (longestRun(w, 1, l.distance) >= 3) run3++;
       }
+      const wide = bands.filter((b) => b >= 2).length;
+      expect(bands.length, l.id).toBeGreaterThan(0);
+      expect(wide / bands.length, `${l.id} 2+ row lagoons (${wide}/${bands.length})`).toBeGreaterThanOrEqual(0.2);
+      if (l.index >= 3) expect(run3, `${l.id} seeds with hazard run >= 3`).toBeGreaterThan(l.seeds.length / 2);
+    }
   });
 
   it("Moonlit Tide (w3): has the highest tram share of rows of any world", () => {
@@ -145,12 +140,10 @@ describe("each world's own idea, over every served seed", () => {
         for (const l of byWorld(wId))
           for (const seed of l.seeds) {
             const w = levelWorld(l, seed);
-            let seedTrams = 0;
             for (let r = 1; r <= l.distance; r++) {
               rows++;
-              if (w.row(r).kind === "tram") { trams++; seedTrams++; }
+              if (w.row(r).kind === "tram") trams++;
             }
-            if (wId === "w3") expect(seedTrams, `${l.id}:${seed}`).toBeGreaterThan(0);
           }
         return [wId, trams / rows];
       }),
@@ -158,39 +151,20 @@ describe("each world's own idea, over every served seed", () => {
     for (const other of WORLDS.filter((w) => w !== "w3")) expect(tramShareByWorld.w3, `w3 vs ${other}`).toBeGreaterThan(tramShareByWorld[other]);
   });
 
-  it("Mangrove Channels (w4): lagoon bands of 3 or 4 rows (widest of any world) and clumps leave exactly two ways through", () => {
+  it("Mangrove Channels (w4): widest lagoon bands of any world, and landings after traffic or water never force more than one sidestep", () => {
     const statsByWorld = Object.fromEntries(
       WORLDS.map((wId) => {
         const bands: number[] = [];
         for (const l of byWorld(wId))
           for (const seed of l.seeds) {
-            const w = levelWorld(l, seed),
-              seedBands = waterBandLengths(w, 1, l.distance);
-            bands.push(...seedBands);
-            if (wId === "w4") {
-              expect(seedBands.length, `${l.id}:${seed} has lagoon bands`).toBeGreaterThan(0);
-              expect(seedBands, `${l.id}:${seed} has a 4-row lagoon band`).toContain(4);
-              for (const b of seedBands) expect(b >= 3 && b <= 4, `${l.id}:${seed} lagoon band ${b}`).toBe(true);
-              let clumpedRows = 0;
-              for (let r = 0; r <= l.distance; r++) {
-                const row = w.row(r);
-                if (row.kind === "rest" && row.blockers.length > 0) {
-                  clumpedRows++;
-                  expect(hasClump(row), `${l.id}:${seed} row ${r} has adjacent blockers`).toBe(true);
-                  expect(openWays(row), `${l.id}:${seed} row ${r} leaves exactly 2 ways through`).toBe(2);
-                }
-              }
-              expect(clumpedRows, `${l.id}:${seed}`).toBeGreaterThan(0);
-              // Every interior rest band between hazard runs has a 2-way clumped strip.
-              for (let r = 1; r < l.distance; r++) {
-                if (w.row(r).kind !== "rest" || w.row(r - 1).kind === "rest") continue;
-                let top = r;
-                while (top + 1 < l.distance && w.row(top + 1).kind === "rest") top++;
-                if (top === l.distance - 1 && w.row(l.distance).kind === "rest") continue;
-                let hasTwoWay = false;
-                for (let y = r; y <= top; y++) if (w.row(y).blockers.length > 0 && openWays(w.row(y)) === 2) hasTwoWay = true;
-                expect(hasTwoWay, `${l.id}:${seed} rest band ${r}-${top}`).toBe(true);
-              }
+            const w = levelWorld(l, seed);
+            bands.push(...waterBandLengths(w, 1, l.distance));
+            for (let r = 1; r <= l.distance; r++) {
+              const row = w.row(r),
+                prev = w.row(r - 1).kind;
+              if (row.kind !== "rest") continue;
+              if (prev === "water") expect(row.solid, `${l.id}:${seed} row ${r} after water`).toBe(0);
+              if (prev === "road" || prev === "tram") expect(maxSidestep(row), `${l.id}:${seed} row ${r} after ${prev}`).toBeLessThanOrEqual(1);
             }
           }
         return [wId, { max: Math.max(...bands), avg: bands.reduce((a, b) => a + b, 0) / bands.length }];
@@ -202,21 +176,15 @@ describe("each world's own idea, over every served seed", () => {
     }
   });
 
-  it("Rainy Coast (w5): widest range of road speeds and at least two vehicle kinds in every road band", () => {
+  it("Rainy Coast (w5): widest range of road speeds of any world", () => {
     const spreadByWorld = Object.fromEntries(
       WORLDS.map((wId) => {
         let min = Infinity,
           max = -Infinity;
         for (const l of byWorld(wId))
           for (const seed of l.seeds) {
-            const w = levelWorld(l, seed),
-              rr = roadSpeedRange(w, 1, l.distance);
+            const rr = roadSpeedRange(levelWorld(l, seed), 1, l.distance);
             if (rr) { min = Math.min(min, rr.min); max = Math.max(max, rr.max); }
-            if (wId === "w5") {
-              const bands = roadBandKinds(w, 1, l.distance);
-              expect(bands.length, `${l.id}:${seed} has road bands`).toBeGreaterThan(0);
-              for (const kinds of bands) expect(kinds.size, `${l.id}:${seed} road band kinds`).toBeGreaterThanOrEqual(2);
-            }
           }
         return [wId, { span: max - min, ratio: max / min }];
       }),
@@ -227,23 +195,13 @@ describe("each world's own idea, over every served seed", () => {
     }
   });
 
-  it("Sunrise Sandbar (w6): the only world with a hazard run of 6, broken by single sandbar rows", () => {
+  it("Sunrise Sandbar (w6): the only world with a hazard run of 6", () => {
     for (const wId of WORLDS)
       for (const l of byWorld(wId))
         for (const seed of l.seeds) {
-          const w = levelWorld(l, seed),
-            run = longestRun(w, 1, l.distance);
-          if (wId === "w6") {
-            expect(run, `${l.id}:${seed}`).toBe(6);
-            for (let r = 0; r <= l.distance; r++) {
-              const row = w.row(r);
-              if (row.kind !== "rest") continue;
-              expect(row.ground, `${l.id}:${seed} row ${r}`).toBe("sand");
-              if (r > 0) expect(w.row(r - 1).kind, `${l.id}:${seed} single sandbar row ${r}`).not.toBe("rest");
-            }
-          } else {
-            expect(run, `${l.id}:${seed}`).toBeLessThan(6);
-          }
+          const run = longestRun(levelWorld(l, seed), 1, l.distance);
+          if (wId === "w6") expect(run, `${l.id}:${seed}`).toBe(6);
+          else expect(run, `${l.id}:${seed}`).toBeLessThan(6);
         }
   });
 });

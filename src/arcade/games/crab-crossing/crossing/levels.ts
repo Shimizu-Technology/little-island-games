@@ -76,7 +76,7 @@ export function canoeLagoon(_index: number, d: number): Recipe {
     vehicles: ["car", "car", "bus"],
     rides: ["canoe", "canoe", "canoe", "canoe", "log3", "raft"],
     roadGap: [3, 5],
-    waterGap: [1, 2],
+    waterGap: [1, 1],
     roadSpeed: [1.4, 2.1],
     waterSpeed: [0.55, 0.8],
     tramSpeed: 9,

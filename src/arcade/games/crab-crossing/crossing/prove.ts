@@ -9,6 +9,7 @@ import {
   fairnessProblems,
   hasClump,
   longestRun,
+  maxSidestep,
   misplacedShells,
   openWays,
   paceOf,
@@ -51,6 +52,10 @@ export function worldIdeaProblems(level: CrossingLevel, world: World): string[] 
     if (water <= hazards / 2) out.push(`w2 water rows ${water} not majority of ${hazards} hazards`);
     const other = Math.max(rides.log3, rides.log4, rides.raft);
     if (rides.canoe <= other) out.push(`w2 canoes (${rides.canoe}) not most common ride (other max ${other})`);
+    const bands = waterBandLengths(world, 1, to),
+      wide = bands.filter((b) => b >= 2).length;
+    if (!bands.length || wide / bands.length < 0.2) out.push(`w2 wide lagoons ${wide}/${bands.length} below 20%`);
+    if (level.index >= 3 && longestRun(world, 1, to) < 3) out.push(`w2-${level.index} longest hazard run ${longestRun(world, 1, to)} < 3`);
   } else if (level.world === "w3") {
     let trams = 0;
     for (let r = 1; r <= to; r++) if (world.row(r).kind === "tram") trams++;
@@ -66,6 +71,9 @@ export function worldIdeaProblems(level: CrossingLevel, world: World): string[] 
       if (row.kind === "rest" && row.blockers.length > 0) {
         clumped++;
         if (!hasClump(row) || openWays(row) !== 2) out.push(`w4 rest row ${r} clumps do not leave 2 ways through`);
+        const prev = r > 0 ? world.row(r - 1).kind : null;
+        if (prev === "water") out.push(`w4 rest row ${r} after water is not open`);
+        if ((prev === "road" || prev === "tram") && maxSidestep(row) > 1) out.push(`w4 rest row ${r} after ${prev} needs more than 1 sidestep (${maxSidestep(row)})`);
       }
     }
     if (clumped === 0) out.push("w4 has no clumped rest strips");
@@ -100,7 +108,9 @@ export function worldIdeaProblems(level: CrossingLevel, world: World): string[] 
 /** Rule problems of one level seed, Helper off and on. */
 export function levelProblems(level: CrossingLevel, seed: number): string[] {
   const world = levelWorld(level, seed),
-    out = [...worldIdeaProblems(level, world), ...HELPERS.flatMap((h) => fairnessProblems(world, 0, level.distance, h, level.recipe.maxRun))];
+    idea = worldIdeaProblems(level, world);
+  if (idea.length) return idea;
+  const out = HELPERS.flatMap((h) => fairnessProblems(world, 0, level.distance, h, level.recipe.maxRun));
   if (longestRun(world, 1, level.distance) > level.recipe.maxRun) out.push("hazard run too long");
   if (Math.abs(restShare(world, 1, level.distance) - level.recipe.restShare) > 0.5 / level.distance + 1e-9) out.push("rest share off");
   if (shellCount(world, 1, level.distance) < level.shellsPlaced) out.push("too few shells");
