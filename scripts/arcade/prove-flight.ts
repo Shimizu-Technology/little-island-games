@@ -147,13 +147,19 @@ function workers() {
   const one = (task: Task) =>
     new Promise<unknown>((resolve, reject) => {
       const go = () => {
-        const w = idle.pop()!;
-        w.once("message", (result) => {
-          idle.push(w);
-          waiting.shift()?.();
-          resolve(result);
-        });
-        w.once("error", reject);
+        const w = idle.pop()!,
+          done = (result: unknown) => {
+            w.off("error", fail);
+            idle.push(w);
+            waiting.shift()?.();
+            resolve(result);
+          },
+          fail = (e: Error) => {
+            w.off("message", done);
+            reject(e);
+          };
+        w.once("message", done);
+        w.once("error", fail);
         w.postMessage(task);
       };
       if (idle.length) go();
