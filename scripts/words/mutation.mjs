@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, mkdirSync, sy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 const files=['bake','bake-reading','registry','morphology','review','policy','shipping','guard','artifact-views','library-source','paths','core','scan','check','density','compiler','text-views','media-structure','generated-admission','identifier-provenance','puzzle-admission','preview','ci'];
 const mutations=[],sources=new Map(),patches=new Map();
 // The shared word-parts validator is app TypeScript under src/; the harness loads the copy named by WORD_TEST_MORPHOLOGY_FILE.
@@ -505,7 +506,8 @@ const appEdges=[
  ['src/learn/games/which-one/engine.ts','reviewer legacy-producer swap, on today\'s producer','readingSentence(s.ids[Math.min(s.index, 7)])!;','({ ...readingSentence(s.ids[Math.min(s.index, 7)])!, text: JSON.parse(\'{"term":"A sunset is red."}\').term as string });',[PROV],'which-one: the save keeps'],
  ['src/learn/games/turtle-tales/engine.ts','Turtle Tales producer copies','readingPassage(s.id)!;','({ ...readingPassage(s.id)! });',[PROV],'turtle-tales: the save keeps'],
  ['src/learn/games/letter-lagoon/engine.ts','shared-board producer copies','export const bank = readingBank("letter-lagoon");','export const bank = readingBank("letter-lagoon").map((l) => l.map((t) => ({ ...t })));',[PROV],'letter-lagoon: the save keeps'],
- ['src/learn/games/which-one/view.tsx','Which One board check','  if (!admittedReading(item, "Which One")) return <ReadingRefused />;\n','',[PROV],'which-one: the board shows the fallback'],
+ ['src/learn/games/which-one/view.tsx','Which One board check','  const item = whichItem(s);\n  if (!admittedReading(item, "Which One")) return <ReadingRefused />;\n','  const item = whichItem(s);\n',[PROV],'which-one: the board shows the fallback'],
+ ['src/learn/games/which-one/view.tsx','Which One clue board check','  const item = whichClueItem(s);\n  if (!admittedReading(item, "Which One")) return <ReadingRefused />;\n','  const item = whichClueItem(s);\n',[PROV],'which-one Level .* native WhichClueBoard'],
  ['src/learn/games/turtle-tales/view.tsx','Turtle Tales board check',"  if (!admittedReading(t, \"Turtle Tales\") || (s.page < t.pages.length && !admittedReading(t.pages[s.page], \"Turtle Tales' page\"))) return <ReadingRefused />;\n",'',[PROV],'turtle-tales: the board shows the fallback'],
  ['src/learn/games/hafa-adai/view.tsx','Håfa Adai board check','  if (!admitted) return <ReadingRefused />;\n','',[PROV],'hafa-adai: the board shows the fallback'],
  ['src/learn/games/hafa-adai/view.tsx','Håfa Adai words checked','const admitted = s.items.every((id) => admittedReading(chamoruWord(id), "Håfa Adai Island"));','const admitted = true;',[PROV],'hafa-adai: the board shows the fallback'],
@@ -609,13 +611,14 @@ try{
   for(const dir of ['node_modules','assets','modules'])if(existsSync(dir))symlinkSync(resolve(dir),join(app,dir));
   const vitest=(files,pattern)=>spawnSync(process.execPath,[resolve('node_modules/vitest/vitest.mjs'),'run','--reporter=dot',...files,...(pattern?['-t',pattern]:[])],{cwd:app,encoding:'utf8',env:{...process.env,CI:'1'},timeout:process.env.LITTLE_ISLAND_SLOW_HOST==='1'?600000:240000,maxBuffer:16*1024*1024});
   // Each mutant's own selection must run and pass unmutated, so a kill is never a pattern that matched nothing.
-  const passed=r=>r.status===0 && /Tests\s+\d+ passed/.test(r.stdout+r.stderr) && !/\d+ failed/.test(r.stdout+r.stderr);
+  const plain=r=>stripVTControlCharacters((r.stdout??'')+(r.stderr??''));
+  const passed=r=>r.status===0 && /Tests\s+\d+ passed/.test(plain(r)) && !/\d+ failed/.test(plain(r));
   for(const key of new Set(wanted.map(m=>JSON.stringify([m.tests,m.pattern])))){const [files,pattern]=JSON.parse(key),base=vitest(files,pattern);if(!passed(base)){console.error(base.stdout+base.stderr);throw new Error('Unmutated app baseline must pass: '+key);}}
   for(const m of wanted){count++;
    const edits=[m,...m.also].map(e=>({target:join(app,e.file),source:e.source}));
    for(const e of edits){e.original=readFileSync(e.target,'utf8');writeFileSync(e.target,e.source);}
    const r=vitest(m.tests,m.pattern);for(const e of edits)writeFileSync(e.target,e.original);
-   const killed=r.status!==0 && r.status!==null && /\d+ failed/.test(r.stdout+r.stderr);failed+=!killed;
+   const killed=r.status!==0 && r.status!==null && /\d+ failed/.test(plain(r));failed+=!killed;
    console.log(JSON.stringify({file:m.file,message:m.message,tests:m.tests,pattern:m.pattern,killed,status:r.status}));
   }
  }
