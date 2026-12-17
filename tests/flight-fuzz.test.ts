@@ -151,6 +151,19 @@ describe("protection is zero in every ended flight", () => {
   });
 });
 
+describe("rounding at a trunk's edges", () => {
+  it("never calls a touch before the body has reached the trunk, or once it is clear of it", () => {
+    const random = rng(7);
+    for (let n = 0; n < 20_000; n++) {
+      const tree = { ...courseFor(W11, 1).tree(0), x: 1 + random() * 60, width: 0.06 + random() * 0.03 };
+      // A height inside the lower trunk, so only the distance across decides.
+      expect(touchesTree(tree.x - tree.width / 2 - BODY_RX, 0.02, tree, 0.3, 0)).toBe(false);
+      expect(touchesTree(tree.x + tree.width / 2 + BODY_RX, 0.02, tree, 0.3, 0)).toBe(false);
+      expect(touchesTree(tree.x, 0.02, tree, 0.3, 0)).toBe(true);
+    }
+  });
+});
+
 describe("damaged states that used to pass", () => {
   const start = createFlight(W11, 2),
     flying = drive(real, start, through(real, new Set([1])), (s) => s.passed >= 4 && s.protect === 0).s,
@@ -179,6 +192,24 @@ describe("damaged states that used to pass", () => {
     // And with the counts made to agree.
     const last = s.trees[2];
     refuses(s, { passed: 2, golden: s.golden - (last.golden === "taken" ? 1 : 0), score: s.score - 1, trees: s.trees.map((p, j) => (j === 2 ? { ...p, mark: "brushed", golden: "fading" } : p)) });
+  });
+
+  it("a fast fall while still resting on the cloud", () => {
+    // The rise that only just reaches the cloud, so the last lift is longest ago.
+    let late = createFlight(W11, 1);
+    for (let at = 0; at <= 0.4; at += 0.01) {
+      let s = real.reduce(createFlight(W11, 1), tap);
+      while (s.edge !== "cloud" && !ended(s) && s.time < 480) s = real.step(s.vy <= at ? real.reduce(s, tap) : s, tick, TICK);
+      if (s.edge === "cloud" && s.sinceLift > late.sinceLift) late = s;
+    }
+    expect([late.edge, late.sinceLift > 40]).toEqual(["cloud", true]);
+    for (const vy of [-0.25, -0.05]) refuses(late, { vy });
+  });
+
+  it("a sound heard before what it is for", () => {
+    const early = drive(real, start, through(real), (s) => s.time > 60).s;
+    expect([early.lives.hit, early.passed, early.trails]).toEqual([0, 0, 0]);
+    for (const cue of ["brush", "pass", "line"] as const) refuses(early, { cue });
   });
 
   it("protection left over after the flight has ended", () => {
