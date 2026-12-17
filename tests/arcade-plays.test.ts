@@ -15,6 +15,8 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
@@ -60,5 +62,24 @@ describe("one play table for the arcade", () => {
         if (id === "shell-song") expect(credit!.config.subject).toBe("reading");
       }
     }
+  });
+
+  it("plays Crab Crossing's 3D crossing for World 1 and Endless only, with the chosen name's mark", async () => {
+    const { CrossingBoard } = await import("../src/arcade/games/crab-crossing/play/Board");
+    const { CrabBoard } = await import("../src/arcade/games/crab-crossing/View");
+    const play = arcadePlays["crab-crossing"];
+    const base = { seed: 7, helper: false, active: true, outfit: "island", onResult: () => {}, onTone: () => {}, onSay: () => false, debug: false, width: 390, height: 700, family: { mode: "solo", strength: "gentle", names: ["Kai", "Bibi"] }, scores: [{ game: "crab-crossing", name: "Kai", score: 210 }] } as unknown as Parameters<typeof play.Board>[0];
+    const board = (props: Parameters<typeof play.Board>[0]) => play.Board(props) as unknown as { type: unknown; props: { bestRow?: number | null } };
+    const w1 = board({ ...base, level: play.level("w1-3") });
+    expect(w1.type).toBe(CrossingBoard);
+    expect(w1.props.bestRow).toBeNull();
+    const endless = board({ ...base, level: "endless" });
+    expect(endless.type).toBe(CrossingBoard);
+    expect(endless.props.bestRow).toBe(21);
+    expect(board({ ...base, level: "endless", family: { ...base.family, names: ["Noa", "Bibi"] } }).props.bestRow).toBeNull();
+    for (const id of ["w2-2", "w6-8", "learn-3"] as const) expect(board({ ...base, level: play.level(id) }).type).toBe(CrabBoard);
+    expect(play.level("w2-2").goals.join(" ")).toMatch(/burrow/i);
+    expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
+    expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
   });
 });
