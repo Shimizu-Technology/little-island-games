@@ -1,0 +1,26 @@
+[
+  {
+    "id": "w1-default-portrait",
+    "meshCount": 99,
+    "bend": 0.00055,
+    "digest": "9aed096ef0d4871643f927d80b624a1ac869616ed7d023fec39d2ddc7655a582"
+  },
+  {
+    "id": "w3-sundress-landscape",
+    "meshCount": 87,
+    "bend": 0.00055,
+    "digest": "4e8402af2b6da3cd78ef7dfb47c009b1025da310ba94f8e8f87b6a465893934d"
+  },
+  {
+    "id": "w6-hoodie-reduced-kite",
+    "meshCount": 124,
+    "bend": 0.0003,
+    "digest": "4b29b926fe1eb737b2d279e83465b62c0e7382cdb749349d409fdc1975cba2ec"
+  },
+  {
+    "id": "learn-mix-glasses",
+    "meshCount": 93,
+    "bend": 0.00055,
+    "digest": "b864e0f91514615ec41cae4791c0c22632683c76fd6f13e00cd6ec3d3492b624"
+  }
+]
