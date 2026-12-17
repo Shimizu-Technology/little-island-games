@@ -11,7 +11,6 @@ import type { ArcadeTone } from '../../../audio';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult, WorldId } from '../../../types';
 import type { Direction } from '../../grid/rules';
-import { useCrabCues } from '../audioRuntime';
 import type { CrossingLevel } from '../crossing/levels';
 import { crossingSeed } from '../crossing/levels';
 import { Shell } from '../../lagoon-run/World';
@@ -20,7 +19,7 @@ import { ArrowPresses, keyHop } from './keys';
 import { LearningHud } from './LearningHud';
 import { FrameClock, showFrameMeter } from './meter';
 import { CrossingStage } from './scene';
-import { crossingCues } from './sounds';
+import { playCrossing } from './sounds';
 import { CrossingSurface } from './Surface';
 
 export type CrossingBoardProps = {
@@ -69,10 +68,9 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   const [result, setResult] = useState<{ result: ArcadeResult; helped: boolean } | null>(null);
   // Input counts from the start; what comes before the first drawn frame waits for it, and that frame applies it before time moves.
   const running = active && !result;
-  const cues = useCrabCues(onTone, running, reduced);
   useLayoutEffect(() => {
-    run.configure({ active: running, helper, onHud: setHud, onSound: sound => cues(crossingCues(sound)), onEnd: end => setResult({ result: end, helped: end.helped }) });
-  }, [run, running, helper, cues]);
+    run.configure({ active: running, helper, onHud: setHud, onSound: sound => playCrossing(onTone, sound), onEnd: end => setResult({ result: end, helped: end.helped }) });
+  }, [run, running, helper, onTone]);
 
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);

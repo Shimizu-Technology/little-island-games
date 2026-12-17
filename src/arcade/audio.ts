@@ -36,6 +36,16 @@ const crabTones: Record<string, () => AudioSource> = {
   "crab-hop": () => require("../../assets/arcade/kit/hop.wav"),
   "crab-splash": () => require("../../assets/arcade/kit/splash.wav"),
   "crab-goal": () => require("../../assets/arcade/crab-sfx/goal.wav"),
+  // The 3D crossing's own sounds (scripts/art/crossing-sounds.mjs).
+  "crossing-land": () => require("../../assets/arcade/crossing-sfx/land.wav"),
+  "crossing-blocked": () => require("../../assets/arcade/crossing-sfx/blocked.wav"),
+  "crossing-car-pass": () => require("../../assets/arcade/crossing-sfx/car-pass.wav"),
+  "crossing-car-bump": () => require("../../assets/arcade/crossing-sfx/car-bump.wav"),
+  "crossing-tram-bell": () => require("../../assets/arcade/crossing-sfx/tram-bell.wav"),
+  "crossing-tram-pass": () => require("../../assets/arcade/crossing-sfx/tram-pass.wav"),
+  "crossing-tram-bump": () => require("../../assets/arcade/crossing-sfx/tram-bump.wav"),
+  "crossing-splash": () => require("../../assets/arcade/crossing-sfx/splash.wav"),
+  "crossing-milestone": () => require("../../assets/arcade/crossing-sfx/milestone.wav"),
 };
 const railTones: Record<string, () => AudioSource> = {
   "rail-step": () => require("../../assets/arcade/rail-sfx/step.wav"),
@@ -72,8 +82,9 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
-      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : 1);
+        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step', 'crossing-land'].includes(key);
+      // The tram bell rings again and again: the next strike never waits for the last one to rewind.
+      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : key === 'crossing-tram-bell' ? 2 : 1);
     }
     effects.current = bank;
     return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };

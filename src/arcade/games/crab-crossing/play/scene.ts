@@ -26,12 +26,14 @@ import { Companion } from './companion';
 import { countingLevel, LearningRows } from './learning';
 import { RowMark } from './mark3d';
 import { IslanderReactions } from './reactions';
+import { CrossingAmbience, type AmbientCue } from './sounds';
 
 const FACING: Record<string, HopDirection> = { up: 'forward', down: 'back', left: 'left', right: 'right' };
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 /** What the scene reads from the round each frame. */
-export type CrossingRound = { readonly state: CrossingState; readonly held: boolean; readonly idle: number };
+export type CrossingRound = { readonly state: CrossingState; readonly held: boolean; readonly idle: number; readonly hear?: (cue: AmbientCue) => void };
+const unheard = () => {};
 
 export class CrossingStage {
   readonly world: CrossingWorld;
@@ -40,6 +42,7 @@ export class CrossingStage {
   private readonly actors: RowActors;
   private readonly mark: RowMark | null;
   private readonly reactions: IslanderReactions;
+  private readonly ambience: CrossingAmbience;
   private readonly companion: Companion;
   private readonly learning: LearningRows;
   private readonly camera: MutableCrossingCameraState;
@@ -56,13 +59,14 @@ export class CrossingStage {
     this.world.readCameraState(this.camera);
     this.actors = new RowActors(crossingWorld(s));
     this.mark = mark ? new RowMark(this.world.scene, mark.kind, mark.row) : null;
-    this.reactions = new IslanderReactions(this.world.scene);
+    this.reactions = new IslanderReactions(this.world.scene, crossingWorld(s), this.world.materials);
+    this.ambience = new CrossingAmbience(crossingWorld(s));
     this.companion = new Companion(this.world.scene, outfit);
     this.learning = new LearningRows(this.world.scene);
     const r = this.reactions.frame;
     this.frame = {
       rows: [],
-      islander: { fromRow: view.row, fromCol: view.column, toRow: view.row, toCol: view.column, progress: 0, direction: 'forward', crouch: 0, visible: true, offset: r.offset, turn: 0, scale: r.scale },
+      islander: { fromRow: view.row, fromCol: view.column, toRow: view.row, toCol: view.column, progress: 0, direction: 'forward', crouch: 0, visible: true, offset: r.offset, turn: 0, scale: r.scale, pose: this.reactions.pose },
       camera: { row: view.row, col: view.column, idleTime: 0, helper: view.helper, reducedMotion: false, countingLevel: view.counting, width: 1, height: 1 },
       clock: 0,
       reducedMotion: false,
@@ -90,7 +94,7 @@ export class CrossingStage {
       isl.progress = 0;
     }
     isl.direction = FACING[view.facing];
-    const r = this.reactions.update(s, round.held, dt, this.clock, reduced);
+    const r = this.reactions.update(s, view, round.held, round.idle, dt, this.clock, reduced);
     isl.crouch = r.crouch;
     isl.visible = r.visible;
     isl.turn = r.turn;
@@ -109,6 +113,7 @@ export class CrossingStage {
     this.rowsFor(isl, dt);
     // One row past each edge: the world reads a row's neighbours (lane dashes, tram posts, border palms).
     f.rows = this.actors.rows(this.rows.minRow - 1, this.rows.maxRow + 1, tau(s), s.taken);
+    this.ambience.update(s, tau(s), f.rows, dt, round.hear ?? unheard);
     this.companion.update(view, dt, this.clock, reduced);
     this.learning.update(view, this.rows);
     this.world.update(f, dt);
