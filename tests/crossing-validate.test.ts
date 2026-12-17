@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { advance } from "../src/arcade/games/crab-crossing/crossing/bot";
-import { createCrossing, crossingEngine, crossingWorld, tau, validCrossing, type CrossingState } from "../src/arcade/games/crab-crossing/crossing/engine";
+import { createCrossing, crossingEngine, crossingWorld, planHop, tau, validCrossing, type CrossingState } from "../src/arcade/games/crab-crossing/crossing/engine";
+import type { Direction } from "../src/arcade/games/grid/rules";
 import { hitAt } from "../src/arcade/games/crab-crossing/crossing/world";
 import { rng } from "../src/arcade/games/crab-crossing/crossing/generator";
 import { crossingLevel, crossingLevels } from "../src/arcade/games/crab-crossing/crossing/levels";
@@ -81,7 +82,7 @@ describe("validation", () => {
     ["a missing key", (s) => { const { cue: _cue, ...rest } = s; return rest; }],
     ["another version", (s) => ({ ...s, version: 2 })],
     ["an unknown level", (s) => ({ ...s, level: "w9-1" })],
-    ["a level this engine does not serve", (s) => ({ ...s, level: "w3-1" })],
+    ["a level this engine does not serve", (s) => ({ ...s, level: "learn-1" })],
     ["an unproved seed", (s) => ({ ...s, seed: s.seed + 1 })],
     ["Helper on but not helped", (s) => ({ ...s, helper: true, helped: false, lives: { ...s.lives, maxHearts: 5 } })],
     ["lane travel faster than time", (s) => ({ ...s, travel: s.travel + 5 })],
@@ -225,7 +226,7 @@ describe("validation", () => {
     ["time received but not yet a whole tick depends on how it was cut into steps", (c, s) => c.path === "carry" && (s.phase === "play" || s.phase === "ending")],
     ["a refused tap adds an event at any time", (c) => c.path === "event"],
     ["taps made during a hop wait in the queue", (c, s) => c.path === "queue" && s.hop !== null],
-    ["a refused tap turns the Islander without a hop", (c, s) => c.path === "facing" && s.hop === null && s.cue !== "ready" && s.cue !== "blocked"],
+    ["a refused tap turns the Islander without a hop", (c, s) => c.path === "facing" && s.hop === null && s.cue !== "ready" && (s.cue !== "blocked" || !planHop(crossingWorld(s), s, c.value as Direction))],
     ["Helper switched on and off again with no time between", (c) => c.path === "helped"],
     ["Helper on for part of the time slows the lanes for that part", (c, s) => ["tick", "travel", "hop.t", "hop.travel0"].includes(c.path) && s.helped],
     // Each cue's own conditions are checked (a refused hop is still refused, a shell is under the

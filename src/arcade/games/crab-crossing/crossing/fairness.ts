@@ -207,23 +207,27 @@ export function waitingRule(world: World, r: number, helper: boolean, scanOpenRe
   for (let item = 0; item < l.things.length; item++)
     for (const offset of rideSlots(l.things[item].length)) {
       const ride: Ride = { item, offset },
-        at = (u: number) => rideX(row, ride, u / TRAVEL_PER_SECOND),
-        // Per tick grid (travel units mod pace): the last unit looked at, and the first way up found.
-        looked = new Array<number>(pace).fill(-Infinity),
-        found = new Array<number>(pace).fill(-Infinity);
-      for (let u = 0; u < span; u++) {
-        const x = at(u);
-        if (!onField(x)) continue;
-        const edgeSeconds = edgeTravel(row, x) / speed;
-        if (edgeSeconds <= WAIT_EDGE_SECONDS) continue;
-        const grid = u % pace,
-          last = u + pace * Math.floor(Math.min(WAIT_UP_SECONDS, edgeSeconds) * TICKS_PER_SECOND + 1e-9);
-        // Starts on one grid come in order, so each unit of it is looked at once at most.
-        for (let v = Math.max(u, looked[grid] + pace); found[grid] < u && v <= last; v += pace) {
-          looked[grid] = v;
-          if (wayUp(world, r, at(v), v, pace)) found[grid] = v;
+        at = (u: number) => rideX(row, ride, u / TRAVEL_PER_SECOND);
+      // Check each tick grid (travel units mod pace). Scanning backward from `last` finds the
+      // latest way up in [u, last], which also serves every tick on this grid up to `hit`, so
+      // `u` jumps straight past `hit` while checking every unit at most once (exact).
+      for (let grid = 0; grid < pace; grid++) {
+        let knownFalseHi = -Infinity;
+        for (let u = grid; u < span; u += pace) {
+          const x = at(u);
+          if (!onField(x)) continue;
+          const edgeSeconds = edgeTravel(row, x) / speed;
+          if (edgeSeconds <= WAIT_EDGE_SECONDS) continue;
+          const last = u + pace * Math.floor(Math.min(WAIT_UP_SECONDS, edgeSeconds) * TICKS_PER_SECOND + 1e-9),
+            lo = Math.max(u, knownFalseHi + pace);
+          let hit = -Infinity;
+          for (let v = last; v >= lo; v -= pace) {
+            if (wayUp(world, r, at(v), v, pace)) { hit = v; break; }
+          }
+          if (hit < u) return { row: r, item, offset, tau: u / TRAVEL_PER_SECOND, edgeSeconds };
+          knownFalseHi = last;
+          u = hit;
         }
-        if (found[grid] < u || found[grid] > last) return { row: r, item, offset, tau: u / TRAVEL_PER_SECOND, edgeSeconds };
       }
     }
   return null;
