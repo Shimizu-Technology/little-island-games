@@ -50,16 +50,29 @@ export function play(w: World, level: CrossingLevel | null = null, helper = fals
       s = e.reduce(s, { type: "finish" });
       return api;
     },
+    /** The camera's view of the state, in this hand-built world. */
+    get view() {
+      return e.view(s);
+    },
+    /** Whether the state is valid in this hand-built world. */
+    get valid() {
+      return e.validate(s);
+    },
   };
   return api;
 }
 
 export type Pair = { off: string; on: string };
 export type Proofs = {
-  version: 1;
+  version: 2;
   levels: Record<string, Record<string, Pair>>;
-  stretches: Record<string, string[]>;
-  endless: { rows: number; seeds: Record<string, Pair> };
+  /** One sampled entry per proved stretch. */
+  stretches: Record<string, { column: number; seconds: number } & Pair>;
+  /** `proved` seeds were crossed by the proving script; the hops of the first few are kept here. */
+  endless: { rows: number; proved: number; seeds: Record<string, Pair> };
 };
 export const proofs: Proofs = JSON.parse(readFileSync(new URL("../fixtures/crossing-proofs.json", import.meta.url), "utf8"));
-export const inputsOf = (text: string): BotInput[] => decodeInputs(text);
+/** Saved hops of a run that started at `startTick` (0 unless it entered a stretch later). */
+export const inputsOf = (text: string, startTick = 0): BotInput[] => decodeInputs(text, startTick);
+/** A lane that hardly moves: its things stay where they start. */
+export const still = (dir: 1 | -1, things: Parameters<typeof lane>[3]) => lane(dir, 1e-9, 40, things);

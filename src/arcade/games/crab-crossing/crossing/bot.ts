@@ -1,13 +1,15 @@
 /**
  * The planning bot (spec: Fairness). It plays the real engine with a 0.35 s reaction delay: it
- * never hops sooner than 0.35 s after it lands, and it commits to each hop from what it saw before
- * then. Lanes are deterministic, so it plans with the same world questions the engine asks
- * (planHop, hopPoint, hitAt, rideAt), then feeds the hops to the engine and checks nothing was hit.
+ * waits 0.35 s before its first hop, never hops sooner than 0.35 s after it lands, and commits to
+ * each hop from what it saw before then. Lanes are deterministic, so it plans by moving through the
+ * engine's own hop (planHop, hopTick, standTick), then feeds the hops to the engine and checks
+ * nothing was hit.
  */
 import { directions, type Direction } from "../../grid/rules";
-import { hopPoint, planHop, type CrossingInput, type CrossingState } from "./engine";
-import { COLS, HELPER_PACE, HOP_TICKS, PACE, REACTION_TICKS, TICKS_PER_SECOND } from "./tuning";
-import { hitAt, isSolid, onField, rideAt, rideX, travelSeconds, type Ride, type World } from "./world";
+import type { CrossingInput, CrossingState } from "./engine";
+import { hopTick, planHop, standTick, type Moment } from "./hop";
+import { BACK_ROWS, COLS, HELPER_PACE, HOP_TICKS, PACE, REACTION_TICKS, TICKS_PER_SECOND } from "./tuning";
+import { isSolid, type Ride, type World } from "./world";
 
 /** One recorded input: the tick it was made on and the hop. */
 export type BotInput = readonly [tick: number, dir: Direction];
@@ -16,8 +18,9 @@ export type Engine = {
   reduce: (s: CrossingState, input: CrossingInput) => CrossingState;
 };
 
+/** The bot considers hopping every this many ticks while it waits. */
 const WAIT = 12;
-const HOP_AND_REACT = HOP_TICKS + REACTION_TICKS;
+export const HOP_AND_REACT = HOP_TICKS + REACTION_TICKS;
 type Node = { row: number; x: number; ride: Ride | null; tick: number; furthest: number; dir: Direction | null; hopTick: number; prev: Node | null; f: number };
 
 /** Small binary heap on f. */
@@ -59,19 +62,11 @@ class Heap {
   }
 }
 
-/** Whether standing still from tick a (exclusive) to b (inclusive) is safe; returns the x at b or null. */
-function stay(world: World, n: Pick<Node, "row" | "x" | "ride">, a: number, b: number, travelAt: (k: number) => number): number | null {
-  const row = world.row(n.row);
-  let x = n.x;
-  for (let k = a + 1; k <= b; k++) {
-    const tau = travelSeconds(travelAt(k));
-    if (n.ride) {
-      x = rideX(row, n.ride, tau);
-      if (!onField(x)) return null;
-    }
-    if (hitAt(row, x, tau)) return null;
-  }
-  return x;
+/** Whether standing still from tick a (exclusive) to b (inclusive) is safe; returns where the Islander is at b, or null. */
+function stay(world: World, n: Pick<Node, "row" | "x" | "ride">, a: number, b: number, travelAt: (k: number) => number): Moment | null {
+  let m: Moment = { row: n.row, x: n.x, ride: n.ride, landed: false, hit: null };
+  for (let k = a + 1; k <= b; k++) if ((m = standTick(world, m, travelAt(k))).hit) return null;
+  return m;
 }
 
 /**
@@ -100,38 +95,22 @@ export function planCrossing(world: World, s: CrossingState, goal: number, horiz
     if (seen.has(k) || n.tick > end) continue;
     seen.add(k);
     const waited = stay(world, n, n.tick, n.tick + WAIT, travelAt);
-    if (waited !== null) {
-      const w = { ...n, x: waited, tick: n.tick + WAIT, dir: n.dir, hopTick: n.hopTick, prev: n.prev, f: n.tick + WAIT + h(n.row) };
+    if (waited) {
+      const w = { ...n, x: waited.x, tick: n.tick + WAIT, f: n.tick + WAIT + h(n.row) };
       // A wait keeps the last hop as its link, so the plan is rebuilt from hops only.
       if (!seen.has(key(w))) open.push(w);
     }
     for (const dir of directions) {
-      const hop = planHop(world, { row: n.row, x: n.x, ride: n.ride, furthest: n.furthest, travel: travelAt(n.tick) }, dir);
+      const hop = planHop(world, { row: n.row, x: n.x, furthest: n.furthest, travel: travelAt(n.tick) }, dir);
       if (!hop) continue;
-      let ok = true,
-        x = n.x,
-        row = n.row,
-        ride: Ride | null = null;
-      for (let t = 1; t <= HOP_TICKS && ok; t++) {
-        const travel = travelAt(n.tick + t),
-          tau = travelSeconds(travel),
-          p = hopPoint(world, hop, t, travel);
-        row = p.row;
-        x = p.x;
-        if (!onField(x)) ok = false;
-        else if (t === HOP_TICKS && world.row(row).kind === "water") {
-          ride = rideAt(world.row(row), x, tau);
-          if (!ride) ok = false;
-          else x = rideX(world.row(row), ride, tau);
-        }
-        if (ok && hitAt(world.row(row), x, tau)) ok = false;
-      }
-      if (!ok) continue;
+      let m: Moment | null = null;
+      for (let t = 1; t <= HOP_TICKS; t++) if ((m = hopTick(world, hop, t, travelAt(n.tick + t))).hit) break;
+      if (!m || m.hit) continue;
       const landed = n.tick + HOP_TICKS,
-        after = stay(world, { row, x, ride }, landed, landed + REACTION_TICKS, travelAt);
-      if (after === null) continue;
-      const next: Node = { row, x: after, ride, tick: landed + REACTION_TICKS, furthest: Math.max(n.furthest, row), dir, hopTick: n.tick, prev: n, f: 0 };
-      next.f = next.tick + h(row);
+        after = stay(world, m, landed, landed + REACTION_TICKS, travelAt);
+      if (!after) continue;
+      const next: Node = { row: m.row, x: after.x, ride: m.ride, tick: landed + REACTION_TICKS, furthest: Math.max(n.furthest, m.row), dir, hopTick: n.tick, prev: n, f: 0 };
+      next.f = next.tick + h(m.row);
       if (!seen.has(key(next))) open.push(next);
     }
   }
@@ -151,7 +130,7 @@ export function shellWalk(world: World, s: CrossingState, finish: number): Direc
   if (world.row(s.row).kind !== "rest" || s.hop) return [];
   let lo = s.row,
     hi = s.row;
-  while (lo - 1 >= Math.max(0, s.furthest - 8) && world.row(lo - 1).kind === "rest") lo--;
+  while (lo - 1 >= Math.max(0, s.furthest - BACK_ROWS) && world.row(lo - 1).kind === "rest") lo--;
   while (hi + 1 < finish && world.row(hi + 1).kind === "rest") hi++;
   const want = new Set<string>();
   for (let y = lo; y <= hi; y++) for (const c of world.row(y).shells) if (!s.taken.includes(y * COLS + c)) want.add(`${y}:${c}`);
@@ -198,10 +177,11 @@ export function advance(engine: Engine, s: CrossingState, ticks: number): Crossi
 export type BotRun = { state: CrossingState; inputs: BotInput[]; ok: boolean; reason: string };
 /**
  * Plays the engine until the Islander reaches `target` (or the level is cleared), collecting rest
- * shells on the way. ok means it got there with no bump.
+ * shells on the way. It waits the reaction time before its first hop. ok means it got there with
+ * no bump.
  */
 export function botPlay(engine: Engine, world: World, start: CrossingState, target: number, options: { shells?: boolean; finish?: number } = {}): BotRun {
-  let s = start;
+  let s = advance(engine, start, REACTION_TICKS);
   const inputs: BotInput[] = [],
     finish = options.finish ?? world.finish;
   const hop = (dir: Direction) => {
@@ -227,34 +207,56 @@ export function botPlay(engine: Engine, world: World, start: CrossingState, targ
   return { state: s, inputs, ok: s.furthest >= target || s.phase === "cleared", reason: "" };
 }
 
-/** Plays recorded inputs back through the engine, then lets the last hop and reaction time run out. */
-export function replay(engine: Engine, start: CrossingState, inputs: readonly BotInput[]): CrossingState {
+/**
+ * Plays recorded inputs back through the engine, then lets the last hop and reaction time run out.
+ * `visit` sees every state on the way, at most a quarter second apart. A round that ends early
+ * stops the replay.
+ */
+const VISIT_TICKS = TICKS_PER_SECOND / 4;
+export function replay(engine: Engine, start: CrossingState, inputs: readonly BotInput[], visit?: (s: CrossingState) => void): CrossingState {
   let s = start;
+  const run = (ticks: number) => {
+    while (ticks > 0 && s.phase === "play") {
+      const n = Math.min(ticks, VISIT_TICKS);
+      s = advance(engine, s, n);
+      ticks -= n;
+      visit?.(s);
+    }
+  };
   for (const [tick, dir] of inputs) {
-    s = advance(engine, s, tick - s.tick);
+    run(tick - s.tick);
+    if (s.phase !== "play") break;
     s = engine.reduce(s, { type: "hop", direction: dir });
+    visit?.(s);
   }
-  return advance(engine, s, HOP_AND_REACT);
+  run(HOP_AND_REACT);
+  return s;
 }
 
-/** Compact text for saved proofs: ticks since the last hop in decimal, then u, r, d or l. */
-export const encodeInputs = (inputs: readonly BotInput[]) => {
-  let last = 0;
-  return inputs
-    .map(([t, d]) => {
-      const s = `${t - last}${d[0]}`;
-      last = t;
-      return s;
-    })
-    .join("");
-};
-export function decodeInputs(text: string): BotInput[] {
-  const out: BotInput[] = [],
-    names: Record<string, Direction> = { u: "up", r: "right", d: "down", l: "left" };
-  let last = 0;
-  for (const m of text.matchAll(/(\d+)([urdl])/g)) {
-    last += Number(m[1]);
-    out.push([last, names[m[2]]]);
+/**
+ * Compact text for saved proofs, one string per run. Each hop is its direction letter (u, r, d or
+ * l), preceded by how many ticks it came later than it could have, when that is not 0: the first
+ * hop can come after the reaction time, each later one after a hop and the reaction time.
+ */
+const LETTERS: Record<Direction, string> = { up: "u", right: "r", down: "d", left: "l" };
+const NAMES: Record<string, Direction> = { u: "up", r: "right", d: "down", l: "left" };
+export function encodeInputs(inputs: readonly BotInput[], startTick: number): string {
+  let soonest = startTick + REACTION_TICKS,
+    out = "";
+  for (const [tick, dir] of inputs) {
+    if (tick < soonest) throw new Error(`hop at tick ${tick} comes before the bot could react (${soonest})`);
+    out += `${tick > soonest ? tick - soonest : ""}${LETTERS[dir]}`;
+    soonest = tick + HOP_AND_REACT;
+  }
+  return out;
+}
+export function decodeInputs(text: string, startTick: number): BotInput[] {
+  const out: BotInput[] = [];
+  let soonest = startTick + REACTION_TICKS;
+  for (const m of text.matchAll(/(\d*)([urdl])/g)) {
+    const tick = soonest + Number(m[1] || 0);
+    out.push([tick, NAMES[m[2]]]);
+    soonest = tick + HOP_AND_REACT;
   }
   return out;
 }

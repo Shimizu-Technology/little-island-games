@@ -3,7 +3,7 @@
  * planning bot and the fairness checks all ask these same questions, so a rule cannot differ
  * between what a child meets and what was proved.
  */
-import { EDGE_HI, EDGE_LO, HELPER_TRAM_LEAD, HIT_PAD, LENGTHS, MID, TRAM_LEAD, TRAVEL_PER_SECOND, type ThingKind } from "./tuning";
+import { EDGE_HI, EDGE_LO, HIT_PAD, LENGTHS, MID, PACE, TRAM_LEAD, TRAVEL_PER_SECOND, type ThingKind } from "./tuning";
 
 /** One moving thing. `at` is its centre's lane coordinate at travel 0. */
 export type Thing = { readonly kind: ThingKind; readonly length: number; readonly at: number };
@@ -97,16 +97,22 @@ export const edgeTravel = (row: Row, x: number) => {
   return l.dir > 0 ? (EDGE_HI - x) / l.speed : (x - EDGE_LO) / l.speed;
 };
 
-/** The tram's bell rings from TRAM_LEAD lane-seconds before its front can reach the Islander until it has passed. */
-export const tramLead = (helper: boolean) => (helper ? HELPER_TRAM_LEAD : TRAM_LEAD);
-export function tramBell(row: Row, tau: number, helper: boolean): boolean {
+/** How far a tram's centre can be from the middle and still touch a square of the playfield. */
+export const tramReach = (t: Thing) => EDGE_HI - MID + t.length / 2 + HIT_PAD;
+/** The bell's lead, plus one tick of travel so a child who sees time only in ticks still gets all of it. */
+export const BELL_LEAD = TRAM_LEAD + PACE / TRAVEL_PER_SECOND;
+/**
+ * The tram's bell. It rings from TRAM_LEAD lane-seconds before a tram can touch any square until
+ * that tram has passed. It reads lane time only, so switching Helper never cuts a bell short.
+ */
+export function tramBell(row: Row, tau: number): boolean {
   if (row.kind !== "tram" || !row.lane) return false;
-  const l = row.lane,
-    reach = MID + 0.5 + l.things[0].length / 2 + HIT_PAD;
+  const l = row.lane;
   return l.things.some((t) => {
-    const s = laneS(l, t, tau);
+    const s = laneS(l, t, tau),
+      reach = tramReach(t);
     // Distance still to go before the tram can reach the playfield, measured around the loop.
-    return (s >= -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * tramLead(helper);
+    return (s > -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * BELL_LEAD;
   });
 }
 

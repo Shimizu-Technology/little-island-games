@@ -3,10 +3,12 @@
  * Pure; scripts/arcade/prove-crossing.ts searches and saves, and the tests replay what was saved.
  */
 import { botPlay, type BotRun } from "./bot";
-import { endlessWorld, levelWorld, stretchWorld, TIER_RUN, tierScales } from "./course";
-import { createCrossingIn, crossingBumps, crossingIn, crossingStars } from "./engine";
-import { fairnessProblems, longestRun, misplacedShells, restShare, shellCount } from "./fairness";
+import { endlessWorld, levelWorld, stretchWorld, TIER_RUN } from "./course";
+import { createCrossingIn, crossingBumps, crossingIn, crossingStars, type CrossingState } from "./engine";
+import { fairnessProblems, longestRun, misplacedShells, paceOf, restShare, shellCount } from "./fairness";
 import type { CrossingLevel } from "./levels";
+import { COLS, TICKS_PER_SECOND } from "./tuning";
+import type { World } from "./world";
 
 export const HELPERS = [false, true] as const;
 /** Endless seeds the bot plays from the start to here: past row 150, where Endless is hardest. */
@@ -33,24 +35,41 @@ export function proveLevelRun(level: CrossingLevel, seed: number, helper: boolea
   return { ...run, ok, stars, reason: ok ? "" : run.reason || `phase ${run.state.phase}, stars ${stars}` };
 }
 
-/** Structural and fairness problems of a stretch at one speed and Helper setting. */
-export function stretchProblems(tier: number, seed: number, scale: number, helper: boolean): string[] {
-  const world = stretchWorld(tier, seed, scale),
+/** Structural and fairness problems of a stretch at its tier's speed, Helper off and on. */
+export function stretchProblems(tier: number, seed: number): string[] {
+  const world = stretchWorld(tier, seed),
     last = world.finish,
-    out = fairnessProblems(world, 0, last + 1, helper, TIER_RUN[tier]);
+    out = HELPERS.flatMap((h) => fairnessProblems(world, 0, last + 1, h, TIER_RUN[tier]));
   if (world.row(1).kind === "rest") out.push("stretch does not start with a hazard row");
   // Its last row is open, so every join into the next stretch matches the open row it was proved from.
   if (world.row(last).kind !== "rest" || world.row(last).blockers.length) out.push("stretch does not end on an open rest row");
   return out;
 }
-export function proveStretchRun(tier: number, seed: number, scale: number, helper: boolean): BotRun {
-  const world = stretchWorld(tier, seed, scale),
-    engine = crossingIn(world);
-  const run = botPlay(engine, world, createCrossingIn(world, "endless", seed, helper), world.finish);
+
+/**
+ * Where a stretch is entered from: the lowest, middle and highest open squares of the open row
+ * before it, at eight entry times spread over 40 s.
+ */
+export const ENTRY_SECONDS = [0, 5, 10, 15, 20, 25, 30, 35] as const;
+export function entryColumns(world: World): number[] {
+  const open = Array.from({ length: COLS }, (_, c) => c).filter((c) => !(world.row(0).solid & (1 << c)));
+  return [...new Set([open[0], open[Math.floor((open.length - 1) / 2)], open[open.length - 1]])];
+}
+export type StretchCase = { column: number; seconds: number; helper: boolean };
+/** Every entry a stretch is proved from: 3 columns × 8 times × Helper off and on. */
+export const stretchCases = (tier: number, seed: number): StretchCase[] =>
+  entryColumns(stretchWorld(tier, seed)).flatMap((column) => ENTRY_SECONDS.flatMap((seconds) => HELPERS.map((helper) => ({ column, seconds, helper }))));
+/** The Islander having just hopped onto a stretch's entry row, at that column and time. */
+export function stretchEntry(tier: number, seed: number, c: StretchCase): CrossingState {
+  const world = stretchWorld(tier, seed),
+    ticks = c.seconds * TICKS_PER_SECOND;
+  return { ...createCrossingIn(world, "endless", seed, c.helper), x: c.column, tick: ticks, travel: ticks * paceOf(c.helper), cue: "land", event: 2 };
+}
+export function proveStretchRun(tier: number, seed: number, c: StretchCase): BotRun {
+  const world = stretchWorld(tier, seed),
+    run = botPlay(crossingIn(world), world, stretchEntry(tier, seed, c), world.finish);
   return { ...run, ok: run.ok && crossingBumps(run.state) === 0 };
 }
-/** Every speed a stretch is proved at: the slowest and fastest of its tier, Helper off and on. */
-export const stretchCases = (tier: number) => tierScales(tier).flatMap((scale, speed) => HELPERS.map((helper) => ({ scale, speed, helper })));
 
 export function proveEndlessRun(seed: number, helper: boolean): BotRun {
   const world = endlessWorld(seed),

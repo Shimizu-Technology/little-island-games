@@ -6,6 +6,7 @@
 import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
 import type { Recipe } from "./generator";
 import { proved } from "./proved";
+import { LANE_BAND_MAX, ROWS_PER_SHELL, TRAVEL_PER_SECOND } from "./tuning";
 
 export type CrossingLevel = ArcadeLevel & {
   /** 0 for W1-1 up to 47 for W6-8: where the level sits on the difficulty curve. */
@@ -23,26 +24,36 @@ export type CrossingLevel = ArcadeLevel & {
   readonly rulesVersion: 3;
 };
 
+export const LEVELS_PER_WORLD = 8;
+/** W6-8's step: the top of the difficulty curve. */
+export const LAST_STEP = 6 * LEVELS_PER_WORLD - 1;
 /** 0 at W1-1, 1 at W6-8. */
-export const curve = (step: number) => Math.max(0, Math.min(1, step / 47));
+export const curve = (step: number) => Math.max(0, Math.min(1, step / LAST_STEP));
 /** About 30 rows at W1-1 up to about 90 at W6-8. */
 export const distanceAt = (d: number) => Math.round(30 + 60 * d);
 /** About 60% rest strips at W1-1 down to about 25% at W6-8. */
 export const restShareAt = (d: number) => 0.6 - 0.35 * d;
-/** Lane speeds rise with difficulty and stop at W6-8's. */
-export const speedScaleAt = (d: number) => 1 + 0.8 * Math.max(0, Math.min(1, d));
+/**
+ * Lane speeds rise with difficulty and stop at W6-8's. The scale is 1200 / n for a whole n, so a
+ * lane that repeats in whole lane-seconds at unit speed repeats in a whole number of lane-travel
+ * units at this one: every moment of a row's loop is a moment a tick can reach, and can be checked.
+ */
+export const speedScaleAt = (d: number) => TRAVEL_PER_SECOND / Math.round(TRAVEL_PER_SECOND / (1 + 0.8 * Math.max(0, Math.min(1, d))));
 /** About one shell for every three rows. */
-export const shellGoalFor = (distance: number) => Math.round(distance / 3);
+export const shellGoalFor = (distance: number) => Math.round(distance / ROWS_PER_SHELL);
 /** At least a third more than asked, so one missed shell never costs the star. */
-export const shellsPlacedFor = (goal: number) => Math.ceil((goal * 4) / 3);
-export const maxRunFor = (world: WorldId) => (world === "w1" || world === "w2" ? 4 : world === "w6" ? 6 : 5);
+export const shellsPlacedFor = (goal: number) => Math.ceil(goal + goal / 3);
+/** At most 4 hazard rows together in Worlds 1 and 2, 5 in Worlds 3 to 5, 6 in World 6. */
+export const maxRunFor = (world: WorldId) => (world === "w1" || world === "w2" ? LANE_BAND_MAX : world === "w6" ? LANE_BAND_MAX + 2 : LANE_BAND_MAX + 1);
 
+/** Sunny Coast's trams start at this level. */
+export const SUNNY_TRAMS_FROM = 5;
 /** Sunny Coast: roads and wide, slow logs; trams from its fifth level. */
 export function sunnyCoast(index: number, d: number): Recipe {
   return {
     restShare: restShareAt(d),
     maxRun: maxRunFor("w1"),
-    mix: { road: 0.6, water: 0.4, tram: index >= 5 ? 0.18 : 0 },
+    mix: { road: 0.6, water: 0.4, tram: index >= SUNNY_TRAMS_FROM ? 0.18 : 0 },
     speedScale: speedScaleAt(d),
     vehicles: ["car", "car", "bus"],
     rides: ["log4", "log4", "log3"],
@@ -67,7 +78,7 @@ export const crossingGoals = (distance: number, shellGoal: number) =>
 function makeLevel(id: LevelId): CrossingLevel {
   const world = worldOf(id),
     index = levelNumber(id),
-    step = (Number(world.slice(1)) - 1) * 8 + index - 1,
+    step = (Number(world.slice(1)) - 1) * LEVELS_PER_WORLD + index - 1,
     d = curve(step),
     distance = distanceAt(d),
     shellGoal = shellGoalFor(distance);
@@ -90,7 +101,7 @@ function makeLevel(id: LevelId): CrossingLevel {
 
 /** Every level this engine serves. */
 export const crossingLevels: readonly CrossingLevel[] = (Object.keys(RECIPES) as WorldId[]).flatMap((w) =>
-  Array.from({ length: 8 }, (_, i) => makeLevel(`${w}-${i + 1}` as LevelId)),
+  Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}` as LevelId)),
 );
 export const crossingLevel = (id: LevelId): CrossingLevel | undefined => crossingLevels.find((l) => l.id === id);
 /** Every level's recipe, proved or not: the proving script searches these. */

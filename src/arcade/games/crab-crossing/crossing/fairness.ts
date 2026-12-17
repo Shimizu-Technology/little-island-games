@@ -3,10 +3,26 @@
  * questions of the world as the engine does (hitAt, rideAt, tramBell), so a check cannot pass on a
  * rule the game does not play by.
  */
-import { COLS, HELPER_SPEED, HOP_SWITCH_TICKS, HOP_TICKS, REACTION_TICKS, TICKS_PER_SECOND, WAIT_EDGE_SECONDS, WAIT_UP_SECONDS } from "./tuning";
-import { edgeTravel, hitAt, isSolid, onField, rideAt, rideSlots, rideX, tramBell, type Row, type World } from "./world";
+import { hopTick, planHop, standTick, type Moment } from "./hop";
+import {
+  COLS,
+  EDGE_HI,
+  EDGE_LO,
+  HELPER_PACE,
+  HOP_TICKS,
+  PACE,
+  REACTION_TICKS,
+  TICKS_PER_SECOND,
+  TRAM_LEAD,
+  TRAM_QUIET,
+  TRAVEL_PER_SECOND,
+  WAIT_EDGE_SECONDS,
+  WAIT_UP_SECONDS,
+} from "./tuning";
+import { edgeTravel, hitAt, isSolid, onField, rideSlots, rideX, thingX, tramBell, type Lane, type Ride, type Row, type World } from "./world";
 
-export const paceOf = (helper: boolean) => (helper ? HELPER_SPEED : 1);
+/** Lane travel per tick: 5 units, or 4 with Helper. */
+export const paceOf = (helper: boolean) => (helper ? HELPER_PACE : PACE);
 const hazard = (row: Row) => row.kind !== "rest";
 
 /** Longest run of hazard rows between two rows, inclusive. */
@@ -83,90 +99,132 @@ export function closedRestBands(world: World, from: number, to: number): number[
   return [...new Set(bad)];
 }
 
+/** Whether a tram could touch any square of the playfield, as the engine's own hit test sees it. */
+export function tramDanger(row: Row, tau: number): boolean {
+  const l = row.lane!;
+  return l.things.some((t) => hitAt(row, Math.max(EDGE_LO, Math.min(EDGE_HI, thingX(l, t, tau))), tau) !== null);
+}
+/** What a tram row's bell does, in lane-seconds. A bell that never rings has a lead of 0. */
+export type TramCheck = { lead: number; quiet: number; cutShort: boolean };
 /**
- * Tram warnings: across three full loops of each tram, the bell has been ringing for at least 1.5 s
- * (2.5 s with Helper) at the first tick the tram could hit any square of the playfield.
+ * Plays a tram row for three loops at every lane-travel unit and measures its bell: the shortest
+ * lead before a tram could touch a square, whether the bell was ever silent while a tram could
+ * touch one, and the shortest silence between two bells. Only bells that start inside the window
+ * are measured. The bell is a parameter so a test can show a broken bell fails.
  */
-export function tramWarningSeconds(row: Row, helper: boolean): number {
-  if (row.kind !== "tram") return Infinity;
-  const pace = paceOf(helper),
-    ticks = Math.ceil((3 * row.lane!.loop * TICKS_PER_SECOND) / pace);
-  let rang: number | null = null,
-    worst = Infinity,
-    wasHit = true,
-    wasBell = true;
-  for (let k = 0; k <= ticks; k++) {
-    const tau = (k * pace) / TICKS_PER_SECOND,
-      bell = tramBell(row, tau, helper),
-      danger = Array.from({ length: COLS }, (_, c) => c).some((c) => hitAt(row, c, tau) !== null) || hitAt(row, -0.5, tau) !== null || hitAt(row, 8.5, tau) !== null;
-    if (bell && !wasBell) rang = k;
-    // Edges before the first bell seen began outside the window and are measured on the next loop.
-    if (danger && !wasHit && rang !== null) worst = Math.min(worst, (k - rang) / TICKS_PER_SECOND);
-    wasBell = bell;
-    wasHit = danger;
+const TRAM_CHECK_LOOPS = 3;
+export function tramCheck(row: Row, bell: (row: Row, tau: number) => boolean = tramBell): TramCheck {
+  const span = TRAM_CHECK_LOOPS * Math.ceil(row.lane!.loop * TRAVEL_PER_SECOND);
+  let lead = Infinity,
+    quiet = Infinity,
+    cutShort = false,
+    rang: number | null = null,
+    stopped: number | null = null,
+    seenSilence = false,
+    wasBell = bell(row, 0),
+    wasDanger = tramDanger(row, 0);
+  for (let u = 1; u <= span; u++) {
+    const tau = u / TRAVEL_PER_SECOND,
+      ringing = bell(row, tau),
+      danger = tramDanger(row, tau);
+    if (!ringing) seenSilence = true;
+    if (ringing && !wasBell) {
+      rang = u;
+      if (stopped !== null) quiet = Math.min(quiet, (u - stopped) / TRAVEL_PER_SECOND);
+    }
+    if (!ringing && wasBell) stopped = u;
+    if (danger && !ringing) cutShort = true;
+    if (danger && !wasDanger && seenSilence) lead = Math.min(lead, rang === null ? 0 : (u - rang) / TRAVEL_PER_SECOND);
+    wasBell = ringing;
+    wasDanger = danger;
   }
-  return worst;
+  // A bell that never stops, or no tram seen to arrive, is no warning at all.
+  return { lead: lead === Infinity ? 0 : lead, quiet: seenSilence && quiet !== Infinity ? quiet : 0, cutShort };
+}
+export function tramProblems(row: Row, bell: (row: Row, tau: number) => boolean = tramBell): string[] {
+  const c = tramCheck(row, bell),
+    out: string[] = [];
+  if (c.lead < TRAM_LEAD) out.push(`bell rings only ${c.lead.toFixed(3)} lane-s ahead`);
+  if (c.cutShort) out.push("bell stops before the tram has passed");
+  if (c.quiet < TRAM_QUIET) out.push(`bell quiet only ${c.quiet.toFixed(3)} lane-s between trams`);
+  return out;
 }
 
-/** The lane-seconds after which a water row and the row ahead repeat together. */
-export function jointLoop(a: Row, b: Row): number {
-  const la = a.lane!.loop,
-    lb = b.lane?.loop;
-  if (!lb) return la;
+const loopUnits = (l: Lane) => l.loop * TRAVEL_PER_SECOND;
+/**
+ * The lane-travel units after which a water row and the row ahead repeat together. Lanes the
+ * generator makes repeat in whole units, so this is exact; it throws for rows that never line up.
+ */
+export function jointUnits(a: Row, b: Row): number {
+  const ua = loopUnits(a.lane!),
+    ub = b.lane ? loopUnits(b.lane) : ua;
   for (let n = 1; n <= 60; n++) {
-    const m = (n * la) / lb;
-    if (Math.abs(m - Math.round(m)) < 1e-6) return n * la;
+    const m = (n * ua) / ub;
+    if (Math.abs(m - Math.round(m)) < 1e-6) return Math.ceil(n * ua - 1e-6);
   }
-  return 120;
+  throw new Error("these rows do not repeat together within 60 loops");
 }
 
 /**
- * A forward hop taken at lane-time tau from x on row r is a way up when it lands safely and the
- * Islander can then stay put for the reaction time.
+ * A forward hop from row r, started at lane travel `travel` from column x at `pace` units a tick, is
+ * a way up when it lands safely and the Islander can then stay put for the reaction time. The hop
+ * is the engine's own (planHop, hopTick, standTick). Over water and rest rows nothing can hit an
+ * Islander in the air, and a ride carries its rider one way, so only the landing tick and the last
+ * tick of the reaction time can fail there; any other row is checked at every tick.
  */
-export function wayUp(world: World, r: number, x: number, tau: number, pace: number): boolean {
-  const next = world.row(r + 1),
-    at = (k: number) => tau + (k * pace) / TICKS_PER_SECOND;
-  if (next.kind === "rest") return !isSolid(next, Math.max(0, Math.min(COLS - 1, Math.round(x))));
-  if (next.kind === "water") {
-    const ride = onField(x) ? rideAt(next, x, at(HOP_TICKS)) : null;
-    if (!ride) return false;
-    return edgeTravel(next, rideX(next, ride, at(HOP_TICKS))) / pace > REACTION_TICKS / TICKS_PER_SECOND;
-  }
-  const col = Math.max(0, Math.min(COLS - 1, Math.round(x)));
-  for (let k = HOP_SWITCH_TICKS; k <= HOP_TICKS + REACTION_TICKS; k++) {
-    const hx = k >= HOP_TICKS ? col : x + ((col - x) * k) / HOP_TICKS;
-    if (hitAt(next, hx, at(k))) return false;
-  }
+export function wayUp(world: World, r: number, x: number, travel: number, pace: number): boolean {
+  if (!onField(x)) return false;
+  const hop = planHop(world, { row: r, x, furthest: r, travel }, "up");
+  if (!hop) return false;
+  const quiet = (row: Row) => row.kind === "water" || row.kind === "rest",
+    calm = quiet(world.row(r)) && quiet(world.row(r + 1));
+  let m: Moment | null = null;
+  for (let t = calm ? HOP_TICKS : 1; t <= HOP_TICKS; t++) if ((m = hopTick(world, hop, t, travel + t * pace)).hit) return false;
+  const landed = travel + HOP_TICKS * pace;
+  for (let k = calm ? REACTION_TICKS : 1; k <= REACTION_TICKS; k++) if (standTick(world, m!, landed + k * pace).hit) return false;
   return true;
 }
 
 export type WaitFailure = { row: number; item: number; offset: number; tau: number; edgeSeconds: number };
 /**
- * The waiting rule on one water row: wherever an Islander can land on any ride, at any moment of
- * the row's joint loop with the row ahead, if they are more than 1.25 s from the edge there is a
- * way up within 3 s, before the ride carries them off. Times are real seconds at this Helper pace.
+ * The waiting rule on one water row, checked exactly: at every lane-travel unit of the row's joint
+ * loop with the row ahead (every moment a tick can reach, at any Helper history), for every square
+ * of every ride that is on the field more than 1.25 s from the edge, some tick within 3 s (and
+ * before the ride carries the rider off) starts a way up. Times are real seconds at this setting.
  */
-export function waitingRule(world: World, r: number, helper: boolean, sampleSeconds = 0.05): WaitFailure | null {
-  const row = world.row(r);
+export function waitingRule(world: World, r: number, helper: boolean, scanOpenRest = false): WaitFailure | null {
+  const row = world.row(r),
+    next = world.row(r + 1);
   if (row.kind !== "water") return null;
+  // Exactly, by calculation: with an open rest row ahead, a rider on the field can hop straight up
+  // at any moment, and nothing on a rest row can hit them. (A test checks this against the scan.)
+  if (next.kind === "rest" && next.solid === 0 && !scanOpenRest) return null;
   const pace = paceOf(helper),
+    speed = pace / PACE,
     l = row.lane!,
-    span = jointLoop(row, world.row(r + 1)),
-    stepTau = sampleSeconds * pace,
-    probe = 1 / 40;
-  for (let tau = 0; tau < span; tau += stepTau)
-    for (let item = 0; item < l.things.length; item++)
-      for (const offset of rideSlots(l.things[item].length)) {
-        const x0 = rideX(row, { item, offset }, tau);
-        if (!onField(x0)) continue;
-        const edgeSeconds = edgeTravel(row, x0) / pace;
+    span = jointUnits(row, next);
+  for (let item = 0; item < l.things.length; item++)
+    for (const offset of rideSlots(l.things[item].length)) {
+      const ride: Ride = { item, offset },
+        at = (u: number) => rideX(row, ride, u / TRAVEL_PER_SECOND),
+        // Per tick grid (travel units mod pace): the last unit looked at, and the first way up found.
+        looked = new Array<number>(pace).fill(-Infinity),
+        found = new Array<number>(pace).fill(-Infinity);
+      for (let u = 0; u < span; u++) {
+        const x = at(u);
+        if (!onField(x)) continue;
+        const edgeSeconds = edgeTravel(row, x) / speed;
         if (edgeSeconds <= WAIT_EDGE_SECONDS) continue;
-        const limit = Math.min(WAIT_UP_SECONDS, edgeSeconds);
-        let ok = false;
-        for (let w = 0; w <= limit && !ok; w += probe) ok = wayUp(world, r, x0 + l.dir * l.speed * w * pace, tau + w * pace, pace);
-        if (!ok) return { row: r, item, offset, tau, edgeSeconds };
+        const grid = u % pace,
+          last = u + pace * Math.floor(Math.min(WAIT_UP_SECONDS, edgeSeconds) * TICKS_PER_SECOND + 1e-9);
+        // Starts on one grid come in order, so each unit of it is looked at once at most.
+        for (let v = Math.max(u, looked[grid] + pace); found[grid] < u && v <= last; v += pace) {
+          looked[grid] = v;
+          if (wayUp(world, r, at(v), v, pace)) found[grid] = v;
+        }
+        if (found[grid] < u || found[grid] > last) return { row: r, item, offset, tau: u / TRAVEL_PER_SECOND, edgeSeconds };
       }
+    }
   return null;
 }
 
@@ -179,10 +237,7 @@ export function fairnessProblems(world: World, from: number, to: number, helper:
   for (const r of closedRestBands(world, from, to)) out.push(`rest row ${r} has no open path forward`);
   for (let r = from; r <= to; r++) {
     const row = world.row(r);
-    if (row.kind === "tram") {
-      const lead = tramWarningSeconds(row, helper);
-      if (lead < (helper ? 2.5 : 1.5)) out.push(`tram row ${r} warns only ${lead.toFixed(2)} s ahead`);
-    }
+    if (row.kind === "tram") for (const p of tramProblems(row)) out.push(`tram row ${r}: ${p}`);
     if (row.kind === "water") {
       const fail = waitingRule(world, r, helper);
       if (fail) out.push(`water row ${r}: no way up from ride ${fail.item} square ${fail.offset} at ${fail.tau.toFixed(2)} s`);

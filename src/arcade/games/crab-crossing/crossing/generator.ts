@@ -4,8 +4,8 @@
  * lagoons of 1–4. Lanes repeat every whole number of lane-seconds before any speed scale, so two
  * neighbouring rows repeat together within a short, known time and every phase can be checked.
  */
-import { COLS, LENGTHS, TRAM_LENGTH, HELPER_TRAM_LEAD, HIT_PAD, MID, type RideKind, type VehicleKind } from "./tuning";
-import { lane, laneRow, restRow, scaleLane, thing, type Blocker, type BlockerKind, type Lane, type Row, type RowKind } from "./world";
+import { COLS, LANE_BAND_MAX, LENGTHS, MID, REST_BAND_MAX, ROWS_PER_SHELL, TRAM_QUIET, WATER_LOOPS, type RideKind, type ThingKind, type VehicleKind } from "./tuning";
+import { BELL_LEAD, lane, laneRow, restRow, scaleLane, thing, tramReach, type Blocker, type BlockerKind, type Lane, type Row, type RowKind } from "./world";
 
 export type Recipe = {
   /** Share of rest strips among the course rows. */
@@ -46,9 +46,20 @@ export function rng(seed: number) {
 }
 export type Rng = ReturnType<typeof rng>;
 
+/** How many vehicles a road lane carries, and rides a water lane, before filling to a full loop. */
+const VEHICLES: readonly [number, number] = [1, 3];
+const RIDES: readonly [number, number] = [2, 4];
+/** Most shells on one row, and one shell in this many goes on a road. */
+const SHELLS_PER_ROW = 2;
+const ROAD_SHELL_EVERY = 5;
+/** Tram loops are drawn from this many whole seconds above the shortest that keeps the bell fair. */
+const TRAM_LOOP_SPREAD = 3;
+/** The start strip keeps the middle three squares open. */
+const START_OPEN = [MID - 1, MID, MID + 1];
+
 /** Unscaled lanes; `scaleLane` applies the recipe's speed scale. */
 function vehicleLane(r: Rng, recipe: Recipe): Lane {
-  const n = r.int(1, 3),
+  const n = r.int(VEHICLES[0], VEHICLES[1]),
     kinds = Array.from({ length: n }, () => r.pick(recipe.vehicles)),
     gaps = kinds.map(() => r.int(recipe.roadGap[0], recipe.roadGap[1]));
   let period = kinds.reduce((s, k) => s + LENGTHS[k], 0) + gaps.reduce((s, g) => s + g, 0);
@@ -57,10 +68,11 @@ function vehicleLane(r: Rng, recipe: Recipe): Lane {
     gaps[gaps.length - 1] += COLS + LENGTHS.bus + 1 - period;
     period = COLS + LENGTHS.bus + 1;
   }
-  return wholeLoop(r, period, kinds, gaps, r.pick([1, -1] as const), recipe.roadSpeed);
+  const want = recipe.roadSpeed[0] + r.next() * (recipe.roadSpeed[1] - recipe.roadSpeed[0]);
+  return laneOf(r, period, Math.max(2, Math.round(period / want)), kinds, gaps, r.pick([1, -1] as const));
 }
 function waterLane(r: Rng, recipe: Recipe, dir: 1 | -1): Lane {
-  const n = r.int(2, 4),
+  const n = r.int(RIDES[0], RIDES[1]),
     kinds = Array.from({ length: n }, () => r.pick(recipe.rides)),
     gaps = kinds.map(() => r.int(recipe.waterGap[0], recipe.waterGap[1]));
   let period = kinds.reduce((s, k) => s + LENGTHS[k], 0) + gaps.reduce((s, g) => s + g, 0);
@@ -74,12 +86,14 @@ function waterLane(r: Rng, recipe: Recipe, dir: 1 | -1): Lane {
       period += LENGTHS[k] + g;
     }
   }
-  return wholeLoop(r, period, kinds, gaps, dir, recipe.waterSpeed);
+  // Water loops come from a short list, so neighbouring rows repeat together within a minute.
+  const want = recipe.waterSpeed[0] + r.next() * (recipe.waterSpeed[1] - recipe.waterSpeed[0]),
+    loop = WATER_LOOPS.reduce((best, l) => (Math.abs(period / l - want) < Math.abs(period / best - want) ? l : best));
+  return laneOf(r, period, loop, kinds, gaps, dir);
 }
-function wholeLoop(r: Rng, period: number, kinds: readonly (keyof typeof LENGTHS)[], gaps: readonly number[], dir: 1 | -1, speed: readonly [number, number]): Lane {
-  const want = speed[0] + r.next() * (speed[1] - speed[0]),
-    loop = Math.max(2, Math.round(period / want)),
-    start = r.next() * period,
+/** A lane of the given things and gaps that repeats every `loop` lane-seconds at unit speed. */
+function laneOf(r: Rng, period: number, loop: number, kinds: readonly ThingKind[], gaps: readonly number[], dir: 1 | -1): Lane {
+  const start = r.next() * period,
     things = [];
   let s = start;
   for (let i = 0; i < kinds.length; i++) {
@@ -88,11 +102,14 @@ function wholeLoop(r: Rng, period: number, kinds: readonly (keyof typeof LENGTHS
   }
   return lane(dir, period / loop, period, things);
 }
+/**
+ * A tram every whole number of seconds, far enough apart that at the recipe's speed the bell rings
+ * its full lead, rings until the tram has passed, then stays quiet for TRAM_QUIET lane-seconds.
+ */
 function tramLane(r: Rng, recipe: Recipe): Lane {
-  const reach = MID + 0.5 + TRAM_LENGTH / 2 + HIT_PAD,
-    // Whole seconds between trams, with room for the bell to stop between them.
-    minLoop = Math.ceil((2 * reach + recipe.tramSpeed * HELPER_TRAM_LEAD + recipe.tramSpeed) / recipe.tramSpeed),
-    loop = r.int(Math.max(5, minLoop), Math.max(5, minLoop) + 3),
+  const tram = thing("tram", 0),
+    minLoop = Math.ceil(recipe.speedScale * (BELL_LEAD + TRAM_QUIET) + (2 * tramReach(tram)) / recipe.tramSpeed),
+    loop = r.int(minLoop, minLoop + TRAM_LOOP_SPREAD),
     period = recipe.tramSpeed * loop;
   return lane(r.pick([1, -1] as const), recipe.tramSpeed, period, [thing("tram", r.next() * period)]);
 }
@@ -117,7 +134,7 @@ function hazardBands(r: Rng, recipe: Recipe, length: number): Band[] {
   while (left > 0) {
     const prev = bands.at(-1)?.kind,
       // A lagoon band ends its run: a ride's way up is onto land or another ride, never into traffic.
-      options = (["road", "water", "tram"] as const).filter((k) => recipe.mix[k] > 0 && k !== prev && (k !== "water" || left <= 4));
+      options = (["road", "water", "tram"] as const).filter((k) => recipe.mix[k] > 0 && k !== prev && (k !== "water" || left <= LANE_BAND_MAX));
     const weights = options.map((k) => recipe.mix[k]),
       total = weights.reduce((s, w) => s + w, 0);
     let roll = r.next() * total,
@@ -125,7 +142,7 @@ function hazardBands(r: Rng, recipe: Recipe, length: number): Band[] {
     for (let i = 0; i < options.length; i++) if ((roll -= weights[i]) < 0) { kind = options[i]; break; }
     if (!options.length) kind = prev === "road" ? "tram" : "road";
     // Water takes the rest of the run when it comes, so it is never followed by traffic.
-    const rows = kind === "tram" ? 1 : kind === "water" ? left : r.int(1, Math.min(4, left));
+    const rows = kind === "tram" ? 1 : kind === "water" ? left : r.int(1, Math.min(LANE_BAND_MAX, left));
     bands.push({ kind, rows });
     left -= rows;
   }
@@ -175,14 +192,14 @@ export function generateCourse(recipe: Recipe, distance: number, shellCount: num
   const r = rng(seed ^ 0x5eed),
     rests = Math.round(recipe.restShare * distance),
     hazards = distance - rests,
-    kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / 2), 1),
+    kLo = Math.max(Math.ceil(hazards / recipe.maxRun), Math.ceil((rests - 1) / REST_BAND_MAX), 1),
     kHi = Math.min(hazards, rests);
   if (kLo > kHi) throw new Error(`no layout for ${distance} rows at rest share ${recipe.restShare}`);
   const k = r.int(kLo, kHi),
     runs = compose(r, hazards, k, 1, recipe.maxRun),
     lead = rests - k > k ? 1 : rests - k > 0 && r.next() < 0.3 ? 1 : 0,
-    bands = compose(r, rests - lead, k, 1, 2);
-  const rows: Row[] = [restRow("sand", blockersFor(r, recipe.blockers, [3, 4, 5]))];
+    bands = compose(r, rests - lead, k, 1, REST_BAND_MAX);
+  const rows: Row[] = [restRow("sand", blockersFor(r, recipe.blockers, START_OPEN))];
   let ground: "sand" | "grass" = "grass";
   if (lead) rows.push(...restBand(r, recipe, 1, rows.at(-1), ground));
   for (let i = 0; i < k; i++) {
@@ -215,13 +232,13 @@ export function placeShells(r: Rng, rows: Row[], from: number, to: number, count
     }
     return list;
   };
-  const onRoad = Math.min(Math.floor(count / 5), road.length),
+  const onRoad = Math.min(Math.floor(count / ROAD_SHELL_EVERY), road.length),
     chosen: [number, number][] = [];
   const perRow = new Map<number, number>();
   const take = (list: [number, number][], n: number) => {
     for (const [y, c] of shuffle(list)) {
       if (n <= 0) break;
-      if ((perRow.get(y) ?? 0) >= 2) continue;
+      if ((perRow.get(y) ?? 0) >= SHELLS_PER_ROW) continue;
       perRow.set(y, (perRow.get(y) ?? 0) + 1);
       chosen.push([y, c]);
       n--;
@@ -243,7 +260,7 @@ export function placeShells(r: Rng, rows: Row[], from: number, to: number, count
 export function generateStretch(recipe: Recipe, run: number, seed: number): Row[] {
   const r = rng(seed ^ 0x57e7),
     rows = hazardRows(r, recipe, run);
-  rows.push(...restBand(r, recipe, r.int(1, 2), rows.at(-1), r.next() < 0.5 ? "sand" : "grass"));
+  rows.push(...restBand(r, recipe, r.int(1, REST_BAND_MAX), rows.at(-1), r.next() < 0.5 ? "sand" : "grass"));
   const withStart = [restRow("sand"), ...rows];
-  return placeShells(r, withStart, 1, rows.length, Math.max(1, Math.round(rows.length / 3))).slice(1);
+  return placeShells(r, withStart, 1, rows.length, Math.max(1, Math.round(rows.length / ROWS_PER_SHELL))).slice(1);
 }

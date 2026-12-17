@@ -1,29 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { ENDLESS_TOP, TIER_RUN, TIERS, endlessScale, endlessWorld, levelWorld, stretchRows, stretchWorld, tierOf, tierScales } from "../src/arcade/games/crab-crossing/crossing/course";
+import { readFileSync } from "node:fs";
+import { ENDLESS_TOP, TIER_ROWS, TIER_RUN, TIERS, endlessScale, endlessWorld, levelWorld, stretchRows, stretchWorld, tierOf, tierScale } from "../src/arcade/games/crab-crossing/crossing/course";
 import { createCrossing } from "../src/arcade/games/crab-crossing/crossing/engine";
 import {
   closedRestBands,
   longestRun,
   misplacedShells,
   restShare,
+  jointUnits,
   sameWayWater,
   shellCount,
-  tramWarningSeconds,
+  tramCheck,
+  tramProblems,
   waitingRule,
 } from "../src/arcade/games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, crossingSeed, speedScaleAt } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { proved } from "../src/arcade/games/crab-crossing/crossing/proved";
-import { COLS, EDGE_HI, EDGE_LO } from "../src/arcade/games/crab-crossing/crossing/tuning";
-import { type Row, type World } from "../src/arcade/games/crab-crossing/crossing/world";
+import { COLS, EDGE_HI, EDGE_LO, TRAM_LEAD, TRAM_QUIET, TRAVEL_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
+import { laneS, restRow, tramBell, tramReach, type Row, type World } from "../src/arcade/games/crab-crossing/crossing/world";
 import { proofs } from "./helpers/crossing";
 
 const W1 = crossingLevels.filter((l) => l.world === "w1");
-/** Every world a child can be served: each proved World 1 seed, and each proved stretch at its slowest and fastest speed. */
+/** Every world a child can be served: each proved World 1 seed, and each proved stretch at its tier's speed. */
 const served: { name: string; world: World; from: number; to: number }[] = [
   ...W1.flatMap((l) => l.seeds.map((seed) => ({ name: `${l.id}:${seed}`, world: levelWorld(l, seed), from: 0, to: l.distance }))),
-  ...proved.endless.flatMap((library, tier) =>
-    library.flatMap((seed) => tierScales(tier).map((scale) => ({ name: `tier ${tier}:${seed}@${scale.toFixed(3)}`, world: stretchWorld(tier, seed, scale), from: 0, to: stretchWorld(tier, seed, scale).finish + 1 }))),
-  ),
+  ...proved.endless.flatMap((library, tier) => library.map((seed) => ({ name: `tier ${tier}:${seed}`, world: stretchWorld(tier, seed), from: 0, to: stretchWorld(tier, seed).finish + 1 }))),
 ];
 const rowsOf = (w: { world: World; from: number; to: number }) => Array.from({ length: w.to - w.from + 1 }, (_, i) => w.world.row(w.from + i));
 
@@ -112,16 +113,47 @@ describe("every served world", () => {
   it("has an open path forward from every rest strip", () => {
     for (const w of served) expect(closedRestBands(w.world, w.from, w.to), w.name).toEqual([]);
   });
-  it("rings the tram bell at least 1.5 s ahead, 2.5 s with Helper", () => {
+  it("rings the tram bell at least 1.5 s ahead (2.5 s with Helper), until the tram has passed, with 3 s of quiet between", () => {
     let trams = 0;
     for (const w of served)
       for (const row of rowsOf(w))
         if (row.kind === "tram") {
           trams++;
-          expect(tramWarningSeconds(row, false), w.name).toBeGreaterThanOrEqual(1.5);
-          expect(tramWarningSeconds(row, true), w.name).toBeGreaterThanOrEqual(2.5);
+          const c = tramCheck(row);
+          expect(tramProblems(row), w.name).toEqual([]);
+          expect(c.lead, w.name).toBeGreaterThanOrEqual(TRAM_LEAD);
+          // Lane-seconds pass at full speed, or at 0.8 of it with Helper.
+          expect(c.lead / 1, w.name).toBeGreaterThanOrEqual(1.5);
+          expect(c.lead / 0.8, w.name).toBeGreaterThanOrEqual(2.5);
+          expect(c.cutShort, w.name).toBe(false);
+          expect(c.quiet, w.name).toBeGreaterThanOrEqual(TRAM_QUIET);
         }
     expect(trams).toBeGreaterThan(10);
+  });
+  it("fails a tram whose bell never rings, or stops before the tram has passed", () => {
+    const row = served.flatMap(rowsOf).find((r) => r.kind === "tram")!;
+    expect(tramProblems(row)).toEqual([]);
+    const silent = () => false;
+    expect(tramCheck(row, silent).lead).toBe(0);
+    expect(tramProblems(row, silent).length).toBeGreaterThan(0);
+    // Rings on time, but goes quiet once the tram's front is past the middle.
+    const early = (r: Row, tau: number) => tramBell(r, tau) && laneS(r.lane!, r.lane!.things[0], tau) < 0;
+    expect(tramCheck(row, early).cutShort).toBe(true);
+    expect(tramProblems(row, early).length).toBeGreaterThan(0);
+    // Rings only a second ahead.
+    const late = (r: Row, tau: number) => tramBell(r, tau) && laneS(r.lane!, r.lane!.things[0], tau) > -tramReach(r.lane!.things[0]) - r.lane!.speed;
+    expect(tramCheck(row, late).lead).toBeLessThan(TRAM_LEAD);
+    expect(tramProblems(row, late).length).toBeGreaterThan(0);
+  });
+  it("has water lanes that repeat in whole lane-travel units, so the waiting rule sees every moment", () => {
+    for (const w of served)
+      for (let r = w.from; r <= w.to; r++) {
+        const row = w.world.row(r);
+        if (row.kind !== "water") continue;
+        const units = row.lane!.loop * TRAVEL_PER_SECOND;
+        expect(Math.abs(units - Math.round(units)), `${w.name} row ${r}`).toBeLessThan(1e-6);
+        if (w.world.row(r + 1).kind === "water") expect(jointUnits(row, w.world.row(r + 1)), `${w.name} row ${r}`).toBeLessThanOrEqual(60 * TRAVEL_PER_SECOND);
+      }
   });
   it("gives every reachable log, raft and canoe a way up within 3 s to a rider more than 1.25 s from the edge, Helper off and on", () => {
     let rows = 0;
@@ -133,44 +165,57 @@ describe("every served world", () => {
         }
     expect(rows).toBeGreaterThan(100);
   });
+  it("needs no scan below an open rest row: the full scan agrees that a rider can always hop straight up", () => {
+    let rows = 0;
+    for (const w of served.filter((_, i) => i % 9 === 0))
+      for (let r = w.from; r <= w.to; r++)
+        if (w.world.row(r).kind === "water" && w.world.row(r + 1).kind === "rest") {
+          rows++;
+          for (const helper of [false, true]) expect(waitingRule(w.world, r, helper, true), `${w.name} row ${r}`).toBeNull();
+        }
+    expect(rows).toBeGreaterThan(5);
+  });
+  it("checks the waiting rule at every moment: it finds the gaps that sampling every 0.05 s missed", () => {
+    // Rows saved from the first version of this engine, where an independent review found a rider
+    // with no way up: W1-8 seed 626895867 row 34 with Helper on, and an Endless tier 4 stretch row 3
+    // at the speeds of rows 100 and 101.
+    const misses: Record<string, Row[]> = JSON.parse(readFileSync(new URL("./fixtures/crossing-wait-misses.json", import.meta.url), "utf8"));
+    const pair = (rows: Row[]): World => ({ key: "miss", finish: Infinity, row: (r) => rows[r] ?? restRow("sand") });
+    expect(waitingRule(pair(misses.w18), 0, true)).toMatchObject({ row: 0 });
+    expect(waitingRule(pair(misses.e100), 0, true)).not.toBeNull();
+    expect(waitingRule(pair(misses.e101), 0, true)).not.toBeNull();
+  });
 });
 
 describe("Endless", () => {
   const same = (a: Row, b: Row) => JSON.stringify(a) === JSON.stringify(b);
-  it("is assembled only from proved stretches, each at the speed of the row it starts on", () => {
+  it("is assembled only from proved stretches, each at its tier's one speed in every row", () => {
     expect(proved.endless.length).toBe(TIERS);
     for (let seed = 1; seed <= 40; seed++) {
       const w = endlessWorld(seed);
       for (let r = 1; r < 220; ) {
         const tier = tierOf(r),
-          match = proved.endless[tier].find((s) => {
-            const rows = stretchRows(tier, s);
-            return rows.every((row, i) => same(row.lane ? { ...row, lane: { ...row.lane, speed: row.lane.speed * endlessScale(r), loop: row.lane.loop / endlessScale(r) } } : row, w.row(r + i)));
-          });
+          // The served rows are the rows that were proved, lane for lane: same speed in every row.
+          match = proved.endless[tier].find((s) => stretchRows(tier, s).every((row, i) => same(row, w.row(r + i))));
         expect(match, `endless ${seed} row ${r}`).toBeDefined();
+        stretchRows(tier, match!).forEach((row, i) => row.lane && expect(row.lane.speed / w.row(r + i).lane!.speed).toBe(1));
         r += stretchRows(tier, match!).length;
       }
     }
   });
-  it("is proved only at the slowest and fastest speed each stretch can appear at", () => {
-    for (let tier = 0; tier < TIERS; tier++) {
-      const [slow, fast] = tierScales(tier),
-        first = tier * 25,
-        last = tier === TIERS - 1 ? ENDLESS_TOP : tier * 25 + 24;
-      expect(slow).toBe(endlessScale(first));
-      expect(fast).toBe(endlessScale(Math.min(last, ENDLESS_TOP)));
-      for (let r = first; r <= Math.min(last, 400); r++) {
-        expect(endlessScale(r)).toBeGreaterThanOrEqual(slow - 1e-12);
-        expect(endlessScale(r)).toBeLessThanOrEqual(fast + 1e-12);
-      }
-      for (const seed of proved.endless[tier]) expect(proofs.stretches[`${tier}:${seed}`]?.length, `tier ${tier}:${seed}`).toBe(4);
+  it("has one lane speed per tier, rising from W1-1's to W6-8's at row 150 and never past it", () => {
+    expect(tierScale(0)).toBe(crossingLevel("w1-1")!.recipe.speedScale);
+    expect(tierScale(TIERS - 1)).toBe(speedScaleAt(1));
+    for (let tier = 1; tier < TIERS; tier++) expect(tierScale(tier)).toBeGreaterThan(tierScale(tier - 1));
+    for (let r = 0; r < 400; r++) {
+      expect(endlessScale(r)).toBe(tierScale(tierOf(r)));
+      expect(endlessScale(r)).toBeLessThanOrEqual(speedScaleAt(1));
     }
+    expect(endlessScale(ENDLESS_TOP)).toBe(speedScaleAt(1));
+    expect(tierOf(ENDLESS_TOP - 1)).toBe(ENDLESS_TOP / TIER_ROWS - 1);
+    for (let tier = 0; tier < TIERS; tier++) for (const seed of proved.endless[tier]) expect(proofs.stretches[`${tier}:${seed}`], `tier ${tier}:${seed}`).toBeDefined();
   });
-  it("starts as gentle as W1-1 and is hardest at row 150, never past W6-8's lane speed", () => {
-    expect(endlessScale(0)).toBe(crossingLevel("w1-1")!.recipe.speedScale);
-    expect(endlessScale(150)).toBe(speedScaleAt(1));
-    expect(endlessScale(1000)).toBe(speedScaleAt(1));
-    for (let r = 1; r < 300; r++) expect(endlessScale(r)).toBeGreaterThanOrEqual(endlessScale(r - 1));
+  it("starts as gentle as W1-1 and is hardest at row 150", () => {
     let early = 0,
       earlyRest = 0,
       late = 0,
