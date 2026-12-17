@@ -302,7 +302,9 @@ function reduceIn(ctx: Ctx, s: CrossingState, input: CrossingInput): CrossingSta
   if (s.phase !== "play") return s;
   if (input.type === "helper") {
     if (typeof input.value !== "boolean" || input.value === s.helper) return s;
-    return { ...s, helper: input.value, helped: s.helped || input.value, lives: configureLives(s.lives, input.value) };
+    // Damage taken carries over, but switching Helper off never takes the last heart.
+    const lives = configureLives(s.lives, input.value);
+    return { ...s, helper: input.value, helped: s.helped || input.value, lives: { ...lives, hearts: Math.max(1, lives.hearts) } };
   }
   if (input.type === "finish") return ctx.level ? s : { ...s, phase: "stopped", queue: [], cue: "finish", event: s.event + 1 };
   if (input.type !== "hop" || !directions.includes(input.direction)) return s;
@@ -322,6 +324,8 @@ function stepIn(ctx: Ctx, s: CrossingState, input: CrossingInput, dt: number): C
     next = { ...s, carry: Math.max(0, total - ticks / TICKS_PER_SECOND) };
   if (next.carry >= 1 / TICKS_PER_SECOND) next.carry = 0;
   for (let i = 0; i < ticks && (next.phase === "play" || next.phase === "ending") && next.tick < MAX_TICKS; i++) tick(ctx, next);
+  // Time after the round ended is not kept.
+  if (next.phase !== "play" && next.phase !== "ending") next.carry = 0;
   return next;
 }
 
@@ -445,7 +449,8 @@ function validState(v: unknown): v is CrossingState {
   if (!num(v.x, EDGE_LO, EDGE_HI)) return false;
   const here = world.row(v.row);
   if (v.hop !== null) {
-    if (v.phase !== "play") return false;
+    // Finish can come mid-hop; Endless then stops with the Islander in the air.
+    if (v.phase !== "play" && v.phase !== "stopped") return false;
     const h = v.hop;
     if (!exact(h, ["dir", "fromRow", "fromX", "toRow", "toX", "t", "travel0"]) || !directions.includes(h.dir as Direction)) return false;
     if (!integer(h.t, HOP_TICKS - 1) || !integer(h.travel0, v.travel) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
