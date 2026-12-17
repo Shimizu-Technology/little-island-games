@@ -60,6 +60,7 @@ export function LevelMap({
   Scene,
   worldNote,
   heroWithIslander,
+  islanderAlone,
   learnerChip,
   dareMark,
 }: {
@@ -77,6 +78,8 @@ export function LevelMap({
   worldNote?: (world: ArcadeLevel["world"]) => string | undefined;
   /** True when the world's picture shows the child's Islander with the hero beside them. */
   heroWithIslander?: (world: ArcadeLevel["world"]) => boolean;
+  /** True when the world's picture shows the child's Islander alone, with no hero beside them. */
+  islanderAlone?: (world: ArcadeLevel["world"]) => boolean;
 }) {
   const nunitoLoaded = useNunitoLoaded();
   const p = gameProgress(person, game.id);
@@ -114,7 +117,7 @@ export function LevelMap({
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-          <Hero game={game.id} size={heroSize} outfit={p.outfit} active={active} companion={heroWithIslander?.(selectedWorld) ? "pair" : undefined} />
+          <Hero game={game.id} size={heroSize} outfit={p.outfit} active={active} companion={heroWithIslander?.(selectedWorld) ? "pair" : islanderAlone?.(selectedWorld) ? "islander" : undefined} />
           <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
             <Heading
               maxFontSizeMultiplier={wordFitMultiplier(game.name, 26, titleWidth)}

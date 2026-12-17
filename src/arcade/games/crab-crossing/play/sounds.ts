@@ -1,7 +1,8 @@
 /**
  * What the crossing sounds like (spec: Sound). Two halves: `crossingCues` names the sound for
  * everything the round reports, and `CrossingAmbience` listens to the rows on the screen for the
- * tram's bell, a tram or a car going by, and every 25th new row. Nothing here plays audio: the
+ * tram's bell, a tram or a car going by, and every 25th new row. Number Lagoon's right and wrong
+ * stones are named here too. Nothing here plays audio: the
  * board hands the names to the arcade's own player, which follows the sound setting and goes quiet
  * on pause.
  */
@@ -40,6 +41,12 @@ export function crossingCues({ cue, streak }: CrossingSound): CrossingPlay[] {
       return [{ key: 'shell', combo: Math.min(7, streak) }];
     case 'stretch':
       return [{ key: 'crab-goal' }];
+    case 'correct':
+      // Number Lagoon: each right stone climbs in pitch, a step nearer the end of the pattern.
+      return [{ key: 'shell', combo: Math.min(7, streak) }];
+    case 'wrong':
+      // A wrong stone is a gentle note, never a bump.
+      return [{ key: 'shell-0' }];
     case 'car':
       return [{ key: 'crossing-car-bump' }];
     case 'tram':

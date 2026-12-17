@@ -438,7 +438,7 @@ describe('Kiko over every World 1 seed and twelve Endless seeds, with chained, s
 const worldOf = (rows: Record<number, ReturnType<typeof laneRow>>): World => ({ key: 'test', finish: Infinity, row: (r) => rows[r] ?? restRow('sand') });
 
 const view = (row: number, column: number, hop: CrossingView['hop'], t: number, furthestRow = 0): CrossingView => ({
-  row, column, hop, facing: hop?.dir ?? 'up', furthestRow, lastRestRow: 0, backLimitRow: 0, counting: false, helper: false, laneSeconds: t,
+  row, column, hop, facing: hop?.dir ?? 'up', furthestRow, lastRestRow: 0, backLimitRow: 0, counting: false, lagoon: null, helper: false, laneSeconds: t,
 });
 
 describe('Kiko beside made-up lanes', () => {

@@ -79,8 +79,14 @@ export type ArcadePlay = {
    * with the game's hero beside them, because the Islander plays it (Crab Crossing's 3D worlds).
    */
   heroWithIslander?: (world: ArcadeLevel["world"] | "endless") => boolean;
+  /**
+   * True when the child's Islander plays this world with no hero beside them (Crab Crossing's
+   * counting levels): the level card, map and pause show the Islander alone, and the result adds
+   * no picture beside the Islander already there.
+   */
+  islanderAlone?: (world: ArcadeLevel["world"] | "endless") => boolean;
   /** What Helper does in this game, shown on the level-start card and in pause. */
-  helperDetail?: string;
+  helperDetail?: string | ((learning: boolean) => string);
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
@@ -177,16 +183,19 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
   },
   "crab-crossing": {
-    // The six worlds and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
+    // The six worlds, Number Lagoon and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
+    helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
     levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
-    // The Islander hops the 3D worlds with Kiko beside them; the old board's worlds keep the crab picture.
-    heroWithIslander: world => CROSSING_3D.has(world),
-    goal: level => level !== "endless" && level.world === "learn" ? `${crabLevel(level.id).name}. Hop to the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
+    // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
+    // levels (play/companion.ts), so Number Lagoon's pictures show the Islander alone, as the child then plays.
+    heroWithIslander: world => world !== "learn" && CROSSING_3D.has(world),
+    islanderAlone: world => world === "learn" && CROSSING_3D.has(world),
+    goal: level => level !== "endless" && level.world === "learn" ? `${level.name}. Hop onto the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
     Scene: p => <GridBackdrop crab {...p}/>,
     Teach: p => <GridTeaching crab learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The world waits for your next hop. Tap forward or swipe to move. Take all the time you need." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
+    teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
     PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,
     Board: p => {

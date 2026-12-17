@@ -194,6 +194,14 @@ function IslanderWithKiko({ size, outfit, happy }: { size: number; outfit: Outfi
   </View>;
 }
 
+/** The child's Islander by themselves, where they play with no hero beside them (Crab Crossing's counting levels). */
+function IslanderAlone({ size, happy }: { size: number; happy: boolean }) {
+  const look = useIslanderLook(), tall = size * 0.92;
+  return <View testID="crossing-hero-islander" style={{ width: size, height: size, alignItems: "center" }}>
+    <View style={{ marginTop: size * 0.02 }}><Islander view="front" pose={happy ? "cheer" : "idle"} look={look} size={tall}/></View>
+  </View>;
+}
+
 /** Lagoon Run's runner is the child's own Islander, so its medallion shows them mid-stride from behind. */
 function LagoonRunnerArt({ size }: { size: number }) {
   const look = useIslanderLook();
@@ -210,8 +218,9 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
    * For a game whose hero comes along beside the child's Islander (Crab Crossing's 3D worlds):
    * "pair" draws the Islander with the hero beside them; "alone" draws the hero by itself, where
    * the Islander already stands next to the picture. Either way the hero wears the outfit.
+   * "islander" draws the Islander alone, where they play with no hero beside them.
    */
-  companion?: "pair" | "alone";
+  companion?: "pair" | "alone" | "islander";
 }) {
   if (!game || !hasArcadeArt(game)) {
     return <ReefFish size={size} outfit={outfit} />;
@@ -240,6 +249,7 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
       <View style={{ opacity: dizzy ? 0.88 : 1, transform: dizzy ? [{ rotate: "-6deg" }] : undefined }}>
         {companion === "pair" ? <IslanderWithKiko size={artSize} outfit={outfit} happy={happy} />
           : companion === "alone" ? <KikoArt size={artSize * 0.9} outfit={outfit} cheer={happy} />
+          : companion === "islander" ? <IslanderAlone size={artSize} happy={happy} />
           : game === "lagoon-run" ? <LagoonRunnerArt size={artSize} /> : <IllustratedArcadeArt id={game} size={artSize} />}
       </View>
       {happy && (

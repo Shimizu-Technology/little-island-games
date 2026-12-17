@@ -135,7 +135,7 @@ function squareOnScreen(stage: CrossingStage, row: number, col: number, y: numbe
 }
 const surfaceY = (world: World, r: number) => {
   const row = r < 0 ? null : world.row(r);
-  return !row || row.kind === 'rest' ? 0 : ROW_SURFACE_Y[row.kind === 'water' ? 'lagoon' : row.kind];
+  return !row || row.kind === 'rest' ? 0 : ROW_SURFACE_Y[row.kind === 'water' || row.kind === 'stones' ? 'lagoon' : row.kind];
 };
 /** The smallest screen gap between Kiko and the square being hopped to and the next square forward; Infinity with no hop. */
 function hopGap(stage: CrossingStage, s: CrossingState, w: number, h: number): number {
@@ -283,6 +283,7 @@ const view = (row: number, column: number, extra: Partial<CrossingView> = {}): C
   lastRestRow: row,
   backLimitRow: Math.max(0, row - 8),
   counting: false,
+  lagoon: null,
   helper: false,
   laneSeconds: 0,
   ...extra,

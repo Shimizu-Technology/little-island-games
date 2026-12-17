@@ -116,9 +116,10 @@ export class CrossingStage {
     isl.turn = r.turn;
     // One row past each edge: the world reads a row's neighbours (lane dashes, tram posts, border palms).
     f.rows = this.actors.rows(this.rows.minRow - 1, this.rows.maxRow + 1, tau(s), s.taken);
-    this.ambience.update(s, tau(s), f.rows, dt, round.hear ?? unheard);
+    // A counting level hears nothing from the world: no traffic, tram, bell or milestone.
+    if (!view.counting) this.ambience.update(s, tau(s), f.rows, dt, round.hear ?? unheard);
     this.companion.update(view, dt, this.clock, reduced, cam.width > cam.height);
-    this.learning.update(view, this.rows);
+    this.learning.update(view, this.rows, this.clock, reduced);
     this.world.update(f, dt);
   }
 
@@ -131,7 +132,7 @@ export class CrossingStage {
       before = this.rows,
       after = this.after;
     this.world.readCameraState(this.camera);
-    const pose = cameraPose(this.camera, cam.width, cam.height, this.pose);
+    const pose = cameraPose(this.camera, cam.width, cam.height, this.pose, cam.countingLevel);
     visibleRowBounds(this.camera.camRow, pose.rowsVisible, pose.frustumWidth, before, this.camera.sideOffset);
     stepCrossingCamera(this.camera, cam, dt, this.stepped);
     visibleRowBounds(this.stepped.camRow, pose.rowsVisible, pose.frustumWidth, after, this.stepped.sideOffset);

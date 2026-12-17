@@ -57,7 +57,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper));
   const stage = useMemo(
     () => new CrossingStage(run.state, level === 'endless' ? 'endless' : level.world, look,
-      level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : { kind: 'finish', row: level.distance }, outfit),
+      level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : level.counting ? null : { kind: 'finish', row: level.distance }, outfit),
     // One stage per round: the board is keyed by round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -107,28 +107,39 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   }, [running, run]);
 
   const endless = level === 'endless';
+  const counting = !endless && level.counting;
   const top = overlayTop + 8;
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  // On its side a phone is short: the pattern sits beside the count, clear of the signs and Helper's arrow.
+  const patternBeside = counting && width > height;
   // Constant for the round, so a new row never re-renders the gesture; the HUD announces the row.
-  const label = endless ? 'Crab Crossing, Endless. Tap to hop forward; swipe to hop left, right or back.' : `Crab Crossing. Reach row ${run.currentHud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
+  const label = endless
+    ? 'Crab Crossing, Endless. Tap to hop forward; swipe to hop left, right or back.'
+    : counting
+      ? `${level.name}. Hop onto the next number. Tap to hop forward; swipe to hop left or right.`
+      : `Crab Crossing. Reach row ${run.currentHud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
+  const progressPct = counting && hud.lagoon
+    ? Math.min(100, (hud.lagoon.solved / Math.max(1, hud.lagoon.total)) * 100)
+    : Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100);
   return <View style={styles.fill} testID="crossing-board">
     <GLStage onFrame={frame} active={active} testID="crossing-gl"/>
     <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
     <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
-      <View style={styles.row}>
-        <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : `Row ${hud.row} of ${hud.distance}`}>
-          <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
-          {endless || showsRowsWord(width, fontScale) ? <Text maxFontSizeMultiplier={1.3} style={styles.small}>ROWS</Text> : null}
+      <View style={patternBeside ? [styles.row, styles.rowLeft] : styles.row}>
+        <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved} of ${hud.lagoon.total} numbers` : `Row ${hud.row} of ${hud.distance}`}>
+          <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved}/${hud.lagoon.total}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
+          {counting || endless || showsRowsWord(width, fontScale) ? <Text maxFontSizeMultiplier={1.3} style={styles.small}>{counting ? 'STONES' : 'ROWS'}</Text> : null}
         </View>
+        {patternBeside ? <LearningHud level={level} hud={hud}/> : null}
         {endless
           ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
-          : <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View>}
-        <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
+          : !counting ? <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View> : null}
+        {!counting ? <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
           <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
-        </View>
+        </View> : null}
       </View>
-      <LearningHud level={level} hud={hud}/>
-      {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100)}%` }]}/></View> : null}
+      {patternBeside ? null : <LearningHud level={level} hud={hud}/>}
+      {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${progressPct}%` }]}/></View> : null}
     </View>
     <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
       <Arrow {...ARROWS[0]} active={running} onHop={hop}/>
@@ -158,6 +169,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   hud: { position: 'absolute', left: 10, right: 10, gap: 6 },
   // Wraps rather than running off the edge: at the largest text with Helper's five hearts, the hearts take a second line.
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
+  rowLeft: { justifyContent: 'flex-start' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
   big: { color: '#FFF8E8', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
   small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },

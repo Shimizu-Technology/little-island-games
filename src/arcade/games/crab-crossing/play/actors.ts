@@ -24,7 +24,7 @@ type Entry = {
 const SHORE: Row = { kind: 'rest', ground: 'sand', lane: null, blockers: [], solid: 0, shells: [] };
 
 export const rowKind = (row: Row): CrossingRowKind =>
-  row.kind === 'rest' ? (row.ground ?? 'sand') : row.kind === 'water' ? 'lagoon' : row.kind;
+  row.kind === 'rest' ? (row.ground ?? 'sand') : row.kind === 'water' || row.kind === 'stones' ? 'lagoon' : row.kind;
 
 /** The tram light: ringing before the tram reaches the playfield, then passing while it is on it. */
 export function tramWarning(row: Row, tau: number): TramWarningState {

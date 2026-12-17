@@ -77,7 +77,8 @@ const FACING: Record<CrossingView['facing'], HopDirection> = { up: 'forward', do
 /** Below the start the shore is plain sand. */
 const SHORE: Row = { kind: 'rest', ground: 'sand', lane: null, blockers: [], solid: 0, shells: [] };
 const rowAt = (world: World, r: number): Row => (r < 0 ? SHORE : world.row(r));
-const surfaceOf = (row: Row) => (row.kind === 'rest' ? 0 : ROW_SURFACE_Y[row.kind === 'water' ? 'lagoon' : row.kind]);
+// Number Lagoon's stone rows are drawn as lagoon water (play/actors.ts).
+const surfaceOf = (row: Row) => (row.kind === 'rest' ? 0 : ROW_SURFACE_Y[row.kind === 'water' || row.kind === 'stones' ? 'lagoon' : row.kind]);
 /** Columns a lane-second that the water carries whoever stands at `row`; 0 on land and between two rows. */
 function current(world: World, row: number): number {
   const at = Number.isInteger(row) ? rowAt(world, row) : null;

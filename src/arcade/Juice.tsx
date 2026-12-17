@@ -12,7 +12,7 @@ const revealStarPath =
   "M32 6.5 C35.6 6.5 38.4 18.8 41.8 22.1 C45.2 25.4 58.6 25.1 60 28.4 C61.4 31.7 50.3 39.2 49.4 43.7 C48.5 48.2 53.4 60.4 50.3 62.7 C47.2 65 36.4 57.2 32 57.2 C27.6 57.2 16.8 65 13.7 62.7 C10.6 60.4 15.5 48.2 14.6 43.7 C13.7 39.2 2.6 31.7 4 28.4 C5.4 25.1 18.8 25.4 22.2 22.1 C25.6 18.8 28.4 6.5 32 6.5 Z";
 
 /** Small isolated transforms; no animated React state or layout. `active` stops decoration behind sheets. */
-export function Hero({ game, size = 100, outfit, mood = "idle", cue = 0, active = true, companion }: { game?: ArcadeId; size?: number; outfit?: OutfitId; mood?: "idle" | "happy" | "dizzy"; cue?: number | string; active?: boolean; companion?: "pair" | "alone" }) {
+export function Hero({ game, size = 100, outfit, mood = "idle", cue = 0, active = true, companion }: { game?: ArcadeId; size?: number; outfit?: OutfitId; mood?: "idle" | "happy" | "dizzy"; cue?: number | string; active?: boolean; companion?: "pair" | "alone" | "islander" }) {
   const reduced = useReducedMotion(), move = useSharedValue(0), reaction = useSharedValue(0);
   useEffect(() => {
     move.value = 0;

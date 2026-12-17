@@ -22,7 +22,7 @@ import { crossingWorld, type CrossingResult } from '../src/arcade/games/crab-cro
 import { laneS, tramBell, tramReach } from '../src/arcade/games/crab-crossing/crossing/world';
 import { COLS, HOP_TICKS } from '../src/arcade/games/crab-crossing/crossing/tuning';
 import { projectGridPoint } from '../src/arcade/games/crab-crossing/three/camera';
-import { crabLevel } from '../src/arcade/games/crab-crossing/engine';
+import { crabLevel, crabLevels } from '../src/arcade/games/crab-crossing/engine';
 import { validTerminalResult } from '../src/arcade/terminal';
 import { arcadeTransition, boardName, emptyArcade, validArcade } from '../src/arcade/progress';
 import { allLevelIds, type LevelId } from '../src/arcade/types';
@@ -438,16 +438,24 @@ describe('around the round', () => {
     expect(validTerminalResult({ ...base, rows: 30 })).toBe(false);
   });
 
-  it('plays all six worlds and Endless in 3D; only Number Lagoon keeps the old game', () => {
-    expect([...CROSSING_3D].sort()).toEqual(['endless', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+  it('plays all six worlds, Number Lagoon and Endless in 3D; nothing keeps the old game', () => {
+    expect([...CROSSING_3D].sort()).toEqual(['endless', 'learn', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     expect(playsCrossing3D('endless')).toBe(true);
-    let drawn = 0;
+    let drawn = 0,
+      counted = 0;
     for (const id of allLevelIds) {
       const old = crabLevel(id as LevelId);
       const next = crossing3DLevel(old);
+      expect(playsCrossing3D(old), id).toBe(true);
       if (old.world === 'learn') {
-        expect(next, id).toBeNull();
-        expect(playsCrossing3D(old), id).toBe(false);
+        counted++;
+        expect(next?.id).toBe(id);
+        expect(next?.counting).toBe(true);
+        expect(next?.name).toBe(old.name);
+        expect(next?.numbers).toEqual(old.numbers);
+        // Number Lagoon's card is true: pattern and wrong-stone goals, no burrow, bumps or hop limit.
+        expect(next!.goals.join(' '), id).toMatch(/wrong stone/i);
+        expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b|bump/i);
         continue;
       }
       drawn++;
@@ -458,6 +466,8 @@ describe('around the round', () => {
       expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b/i);
     }
     expect(drawn).toBe(48);
+    expect(counted).toBe(8);
+    expect(crabLevels.every((l) => crossing3DLevel(l) !== null)).toBe(true);
   });
 
   it('maps each engine cue to its sound', () => {

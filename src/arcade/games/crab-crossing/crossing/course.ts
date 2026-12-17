@@ -3,9 +3,9 @@
  * stretches (spec: Endless, Fairness). Worlds are pure functions of their key, cached for speed.
  */
 import { generateCourse, generateStretch, rng, type Recipe } from "./generator";
-import { restShareAt, speedScaleAt, type CrossingLevel } from "./levels";
+import { restShareAt, speedScaleAt, STONE_COLS, type CrossingLevel } from "./levels";
 import { proved } from "./proved";
-import { restRow, type Row, type World } from "./world";
+import { restRow, stoneRow, type Row, type Stone, type World } from "./world";
 
 /** Endless gets harder by distance until row 150, then holds. */
 export const ENDLESS_TOP = 150;
@@ -111,6 +111,64 @@ export function stretchWorld(tier: number, seed: number): World {
   return { key: `stretch:${tier}:${seed >>> 0}`, finish: rows.length - 1, row: (r) => rows[r] ?? plain(r) };
 }
 
+/**
+ * Two distinct plausible decoy numbers in [1, 999] for a Number Lagoon stone row, never equal to `answer`.
+ * Deterministic for the round's rng so wrong-stone bounces keep the exact same three stones.
+ */
+function pickDecoys(answer: number, step: number, r: ReturnType<typeof rng>): [number, number] {
+  const offsets = step === 1 ? [-2, -1, 1, 2, 3] : step === 2 ? [-4, -2, -1, 1, 2, 4] : [-step, -2, -1, 1, 2, step, 2 * step];
+  const pool: number[] = [];
+  for (const d of offsets) {
+    const v = answer + d;
+    if (v >= 1 && v <= 999 && v !== answer && !pool.includes(v)) pool.push(v);
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = r.int(0, i);
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  for (let delta = 1; pool.length < 2; delta++) {
+    for (const v of [answer + delta, answer - delta]) {
+      if (v >= 1 && v <= 999 && v !== answer && !pool.includes(v)) pool.push(v);
+    }
+  }
+  return [pool[0], pool[1]];
+}
+
+/**
+ * Number Lagoon world (spec: Number Lagoon): alternating sandbar walkways (even rows) and calm
+ * stone rows (odd rows, three stones each), no traffic, no drift, no blockers, no shells.
+ */
+export function countingWorld(numbers: readonly number[], seed: number, key = `count:${numbers.join(",")}:${seed >>> 0}`): World {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const r = rng((seed >>> 0) ^ 0x4c414700),
+    step = numbers.length >= 2 ? Math.abs(numbers[1] - numbers[0]) || 1 : 1,
+    rows: Row[] = [START];
+  let lastSlot = -1,
+    streak = 0;
+  for (let i = 0; i < numbers.length; i++) {
+    const answer = numbers[i];
+    let correctSlot = r.int(0, 2);
+    if (correctSlot === lastSlot && streak >= 1) {
+      correctSlot = (correctSlot + 1 + r.int(0, 1)) % 3;
+    }
+    streak = correctSlot === lastSlot ? streak + 1 : 0;
+    lastSlot = correctSlot;
+    const [d0, d1] = pickDecoys(answer, step, r),
+      decoys = [d0, d1];
+    let di = 0;
+    const stones: Stone[] = STONE_COLS.map((col, idx) =>
+      idx === correctSlot ? { col, value: answer, correct: true } : { col, value: decoys[di++], correct: false },
+    );
+    rows.push(stoneRow(stones));
+    rows.push(restRow("sand"));
+  }
+  const finish = Math.max(1, numbers.length * 2 - 1);
+  return remember({ key, finish, row: (idx) => rows[idx] ?? plain(idx) });
+}
+
 export function worldFor(level: CrossingLevel | "endless", seed: number): World {
-  return level === "endless" ? endlessWorld(seed) : levelWorld(level, seed);
+  if (level === "endless") return endlessWorld(seed);
+  if (level.counting) return countingWorld(level.numbers!, seed, `${level.id}:${seed >>> 0}`);
+  return levelWorld(level, seed);
 }
