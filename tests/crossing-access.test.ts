@@ -199,7 +199,11 @@ describe('Check ahead', () => {
         if (stone) {
           expect(said, `${level.id} col ${col}`).toBe(`Straight ahead: ${stone.value}.`);
           words.set(said, stone.correct);
-        } else expect(said).toBe('Water straight ahead. Hop left or right to a stone.');
+        } else {
+          const nearest = [...stones].sort((p, q) => Math.abs(p.col - col) - Math.abs(q.col - col))[0];
+          const tie = stones.some((z) => z !== nearest && Math.abs(z.col - col) === Math.abs(nearest.col - col));
+          expect(said).toBe(`Water straight ahead. ${tie ? 'Stones to your left and right.' : `The nearest stone is to your ${nearest.col < col ? 'left' : 'right'}.`}`);
+        }
       }
       expect([...words.values()].sort()).toEqual([false, false, true]);
       // Helper shows the next stone on screen, so VoiceOver hears it too.

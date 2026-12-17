@@ -137,7 +137,15 @@ function numberAhead(s: CrossingState): string {
   if (!lagoon) return '';
   const next = crossingWorld(s).row(standRow(s) + 1);
   if (next.kind !== 'stones') return 'Hop forward.';
-  if (lagoon.ahead === null) return 'Water straight ahead. Hop left or right to a stone.';
+  if (lagoon.ahead === null) {
+    // Which way the nearest stone is, so a child who cannot see the row knows where to walk.
+    const col = standCol(s),
+      gaps = (next.stones ?? []).map((st) => st.col - col),
+      left = Math.max(-Infinity, ...gaps.filter((g) => g < 0)),
+      right = Math.min(Infinity, ...gaps.filter((g) => g > 0));
+    const way = -left === right ? 'Stones to your left and right.' : -left < right ? 'The nearest stone is to your left.' : 'The nearest stone is to your right.';
+    return `Water straight ahead. ${way}`;
+  }
   // Helper highlights the next stone on screen; VoiceOver hears the same help, and only with Helper.
   const helped = s.helper && stoneAt(next, standCol(s))?.correct;
   return `Straight ahead: ${lagoon.ahead}.${helped ? ' That is the next number.' : ''}`;
