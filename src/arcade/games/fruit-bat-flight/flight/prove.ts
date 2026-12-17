@@ -31,6 +31,8 @@ export const ENDLESS_PROOF_TREES = 72;
 export const TRAIL_SHARE_RANGE = [0.35, 0.65] as const;
 /** A stretch keeps at least this share of its gaps with trails (its join gap has none). */
 export const STRETCH_TRAILS = 0.3;
+/** How many times trails may move to other gaps before a seed is rejected. */
+export const TRAIL_ROUNDS = 8;
 
 /** The real engine over a course, with the view the bot sees. */
 export function engineOn(course: Course, level: FlightLevel | null) {
@@ -68,20 +70,33 @@ export function pathAt(path: readonly [number, number][], x: number): number | n
  * Trails along a path the bot flew: half the gaps, picked by a seeded shuffle, 3 to 5 fruit each,
  * evenly across the gap clear of both trunks, at the path's height there.
  */
-export function placeTrails(trees: (i: number) => CourseTree, gaps: number, seed: number, path: readonly [number, number][]): (number[] | null)[] {
+export function placeTrails(
+  trees: (i: number) => CourseTree,
+  gaps: number,
+  seed: number,
+  path: readonly [number, number][],
+  banned: ReadonlySet<number> = new Set(),
+): (number[] | null)[] {
   const next = rng((seed >>> 0) ^ 0x7a12),
     order = Array.from({ length: gaps }, (_, g) => g);
   for (let g = gaps - 1; g > 0; g--) {
     const k = Math.floor(next() * (g + 1));
     [order[g], order[k]] = [order[k], order[g]];
   }
-  const chosen = new Set(order.slice(0, Math.round(gaps * TRAIL_SHARE)));
-  return Array.from({ length: gaps }, (_, g) => {
-    const count = 3 + Math.floor(next() * 3),
-      xs = chosen.has(g) ? trailXs(trees(g), trees(g + 1), count) : null,
-      ys = xs && xs.map((x) => pathAt(path, x));
-    return ys && ys.every((y) => y !== null) ? ys.map((y) => trailHeight(trailCode(y!))) : null;
-  });
+  const counts = order.map(() => 3 + Math.floor(next() * 3)),
+    want = Math.round(gaps * TRAIL_SHARE),
+    trails: (number[] | null)[] = Array.from({ length: gaps }, () => null);
+  // Gaps in shuffled order, skipping the banned ones and any the path does not cross, until half have a trail.
+  let placed = 0;
+  for (const g of order) {
+    if (placed === want) break;
+    if (banned.has(g)) continue;
+    const ys = trailXs(trees(g), trees(g + 1), counts[g])?.map((x) => pathAt(path, x));
+    if (!ys || !ys.every((y) => y !== null)) continue;
+    trails[g] = ys.map((y) => trailHeight(trailCode(y!)));
+    placed++;
+  }
+  return trails;
 }
 /** The gaps whose trail was collected whole at some moment of a flight (trees leave the state as they fall behind). */
 function trailWatch() {
@@ -219,9 +234,10 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
     path: [number, number][] = [],
     first = proveRoam(level, bare, seed, false, path);
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
+  const banned = new Set<number>();
   let trails = placeTrails(bare.tree, total - 1, seed, path);
-  // Trails the bot cannot collect whole, Helper off or on, or after a hit tree, are taken away; then everything is proved again.
-  for (let round = 0; round < 4; round++) {
+  // Trails the bot cannot collect whole, Helper off or on, or after a hit tree, move to other gaps; then everything is proved again.
+  for (let round = 0; round < TRAIL_ROUNDS; round++) {
     const course = levelCourse(level, seed, trails),
       roam = HELPERS.map((h) => proveRoam(level, course, seed, h)),
       missed = new Set<number>();
@@ -234,7 +250,8 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
       }),
     );
     if (missed.size) {
-      trails = trails.map((t, g) => (missed.has(g) ? null : t));
+      missed.forEach((g) => banned.add(g));
+      trails = placeTrails(bare.tree, total - 1, seed, path, banned);
       continue;
     }
     const share = trailCount(trails) / (total - 1);
@@ -405,8 +422,9 @@ export function proveStretch(step: number, seed: number): StretchProof {
     first = proveStretchEntry(step, seed, [], entries[plain], plain, { path });
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
   const { course: bare, join } = stretchWorld(step, seed, [], entries[plain]);
+  const banned = new Set<number>();
   let trails = placeTrails((i) => bare.tree(join + i), n - 1, seed, path);
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < TRAIL_ROUNDS; round++) {
     const missed = new Set<number>(),
       whole = HELPERS.map((helper) => {
         const k = entries.findIndex((e) => e.helper === helper && e.height === 0 && e.how === "fly" && e.lead === 0);
@@ -417,7 +435,8 @@ export function proveStretch(step: number, seed: number): StretchProof {
     const hovers = HELPERS.map((helper) => Array.from({ length: n }, (_, t) => proveStretchHover(step, seed, trails, t, helper)));
     hovers.forEach((byTree) => byTree.forEach((r, t) => !r.ok && r.state.lives.hit === 1 && trails[t] && missed.add(t)));
     if (missed.size) {
-      trails = trails.map((t, g) => (missed.has(g) ? null : t));
+      missed.forEach((g) => banned.add(g));
+      trails = placeTrails((i) => bare.tree(join + i), n - 1, seed, path, banned);
       continue;
     }
     const badHover = hovers.flat().find((r) => !r.ok);
