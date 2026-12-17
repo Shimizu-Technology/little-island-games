@@ -240,11 +240,13 @@ function solvedBadgeGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-/** A bold arrow drawn flat like a sign, its point at the origin: it hangs over Helper's sign and points down at it (non-colour Helper cue). */
+/** A bold arrow drawn flat like a sign, its point near the origin: it hangs over Helper's sign and points down at it (non-colour Helper cue). */
 function helperArrowGeometry(): BufferGeometry {
   return merge([
-    cone(0.27, 0.05, [0, 0.025, -0.27], EDGE_HELPER, 3),
-    box(0.17, 0.05, 0.2, [0, 0, -0.5], EDGE_HELPER),
+    cone(0.36, 0.03, [0, 0, -0.27], HELPER_LINE, 3),
+    box(0.26, 0.03, 0.28, [0, 0, -0.5], HELPER_LINE),
+    cone(0.24, 0.05, [0, 0.04, -0.27], EDGE_HELPER, 3),
+    box(0.16, 0.04, 0.2, [0, 0.03, -0.49], EDGE_HELPER),
   ]);
 }
 
@@ -264,6 +266,8 @@ function waterHaloGeometry(color: string): BufferGeometry {
 /** One edge colour for the row to answer: a stone's rim, its post and its sign read as one thing. */
 const EDGE_ANSWER = '#A5652B';
 const EDGE_HELPER = '#F09A1A';
+/** A dark line round Helper's sign and arrow, so they stand out from the sand without colour. */
+const HELPER_LINE = '#3A2012';
 const SIGN_WIDTH = 1.04;
 const SIGN_HEIGHT = 0.76;
 /** Just long enough that the tallest hat on the square in front stays under the board. */
@@ -288,7 +292,7 @@ const SIGN_DIGIT_GAP = 0.03;
 /** The size of the answered stone's number, against a full-size one. */
 const SOLVED_DIGIT = 0.82;
 
-/** A sign drawn flat, its middle at the origin and its foot toward +z. Helper's has a thicker frame with a pale second border. */
+/** A sign drawn flat, its middle at the origin and its foot toward +z. Helper's has a thicker frame with a dark line round it. */
 function signGeometry(face: string, edge: string, helper = false): BufferGeometry {
   const w = SIGN_WIDTH,
     h = SIGN_HEIGHT,
@@ -299,7 +303,7 @@ function signGeometry(face: string, edge: string, helper = false): BufferGeometr
     box(w, 0.06, h, [0, 0, 0], edge),
     box(w - t * 2, 0.03, h - t * 2, [0, 0.025, 0], face),
   ];
-  if (helper) parts.push(box(w + 0.08, 0.05, h + 0.08, [0, -0.01, 0], '#FFFDF4'));
+  if (helper) parts.push(box(w + 0.08, 0.05, h + 0.08, [0, -0.01, 0], HELPER_LINE));
   return merge(parts);
 }
 
