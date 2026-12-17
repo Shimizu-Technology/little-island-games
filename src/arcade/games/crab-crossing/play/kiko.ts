@@ -17,9 +17,11 @@ import {
   RingGeometry,
   Shape,
   TorusGeometry,
+  Vector3,
   type Material,
 } from 'three';
 import type { OutfitId } from '../../../progress';
+import { CAMERA_COS_EL, CAMERA_SIN_EL } from '../three/camera';
 import { ball, cyl, inflate, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 
 /** Kiko's colours: the coral shell and cream belly of the painted Kiko. */
@@ -42,10 +44,10 @@ export const KIKO_COLOURS = {
 const WEAR = {
   straw: '#FFD977',
   brim: '#E5AE44',
-  band: '#FF7A5C',
+  band: '#2E6E73',
   glass: '#8FE4DA',
   frame: '#2E6E73',
-  snorkel: '#FF7A5C',
+  snorkel: '#FFB52E',
   star: '#FFCE45',
   sash: '#936CC4',
 } as const;
@@ -54,8 +56,8 @@ const WEAR = {
 export const KIKO_SCALE = 0.86;
 /** Top of his eyes as drawn: a crab about half the Islander's 1.35. */
 export const KIKO_HEIGHT = 0.62 * KIKO_SCALE;
-/** Half his width across the claws as drawn, for the lanes he keeps out of. */
-export const KIKO_HALF_WIDTH = 0.42 * KIKO_SCALE;
+/** Half the room his body and claws take on the ground as drawn, whichever way he faces or turns. */
+export const KIKO_HALF = 0.48;
 const INK = 0.012;
 /** Where each claw hangs from the shell, left (-x) and right (+x). */
 export const CLAW_PIVOT = { x: 0.27, y: 0.22, z: -0.13 } as const;
@@ -70,8 +72,66 @@ export type KikoModel = {
   shadow: Mesh;
   /** The ripple ring while he paddles on water. */
   ripple: Mesh;
+  /** How far he reaches on screen from his feet, resting or walking, and with his claws up. */
+  reach: { readonly walk: KikoReach; readonly cheer: KikoReach };
   dispose(): void;
 };
+
+/** Sides of the outline the game camera sees of him; direction i points at angle 2πi / REACH_SIDES. */
+export const REACH_SIDES = 32;
+/** For each of those directions, how far he reaches on screen from his feet, in squares, turned any way. */
+export type KikoReach = Float64Array;
+/** How far he rolls to each side in a hop, and how far his claws swing while paddling. */
+export const KIKO_ROLL = 0.12;
+export const CLAW_SWING = 0.4;
+
+/** Set both claws: `up` 0 at rest to 1 raised for a cheer, when the shoulders lift and widen so both clear the shell. */
+export function poseClaws(k: Pick<KikoModel, 'clawL' | 'clawR'>, up: number, swing: number) {
+  const out = CLAW_PIVOT.x + up * 0.06,
+    lift = CLAW_PIVOT.y + up * 0.15,
+    fore = CLAW_PIVOT.z + up * 0.05;
+  k.clawL.position.set(-out, lift, fore);
+  k.clawR.position.set(out, lift, fore);
+  k.clawL.rotation.set(0.15 + swing + up * 1.2, 0, up * 0.25);
+  k.clawR.rotation.set(0.15 - swing + up * 1.2, 0, up * -0.25);
+}
+
+/**
+ * Measure his outline from the real geometry, outfit and all. Each corner sweeps a circle as he
+ * turns, so what is kept is how wide he gets at each height; the camera then sees each circle as an
+ * ellipse. So the reach holds whichever way he faces, and through a spin.
+ */
+function measureReach(k: Pick<KikoModel, 'root' | 'body' | 'clawL' | 'clawR'>, poses: readonly (readonly [up: number, swing: number, roll: number])[]): KikoReach {
+  const BANDS = 64,
+    TOP = 1.2,
+    wide = new Float64Array(BANDS),
+    v = new Vector3();
+  for (const [up, swing, roll] of poses) {
+    poseClaws(k, up, swing);
+    k.body.rotation.set(0, 0, roll);
+    k.body.updateMatrixWorld(true);
+    k.body.traverse((o) => {
+      const pos = (o as Mesh).isMesh ? (o as Mesh).geometry.getAttribute('position') : null;
+      for (let i = 0; pos && i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const band = Math.max(0, Math.min(BANDS - 1, Math.floor((v.y / TOP) * BANDS)));
+        wide[band] = Math.max(wide[band], Math.hypot(v.x, v.z));
+      }
+    });
+  }
+  poseClaws(k, 0, 0);
+  k.body.rotation.set(0, 0, 0);
+  const reach = new Float64Array(REACH_SIDES);
+  for (let i = 0; i < REACH_SIDES; i++) {
+    const a = (i / REACH_SIDES) * Math.PI * 2,
+      x = Math.cos(a),
+      y = Math.sin(a),
+      circle = Math.hypot(x, y * CAMERA_SIN_EL);
+    for (let b = 0; b < BANDS; b++)
+      if (wide[b]) reach[i] = Math.max(reach[i], KIKO_SCALE * (wide[b] * circle + ((y > 0 ? b + 1 : b) / BANDS) * TOP * y * CAMERA_COS_EL));
+  }
+  return reach;
+}
 
 /** A painted part with its ink line: the inflated copy, wound inside out, drawn in ink by the same material. */
 function inked(geo: BufferGeometry, thickness = INK): BufferGeometry {
@@ -112,25 +172,32 @@ function star(size: number, at: [number, number, number], color: string, tilt = 
 export function outfitParts(outfit: OutfitId): BufferGeometry[] {
   switch (outfit) {
     case 'sunhat': {
-      // A straw sun hat behind the eye stalks, tipped back a little so the eyes stay clear.
-      const tilt: [number, number, number] = [0.22, 0, 0];
-      return [
-        cyl(0.2, 0.2, 0.022, [0, 0.435, 0.08], WEAR.brim, 14, tilt),
-        cyl(0.1, 0.12, 0.11, [0, 0.49, 0.095], WEAR.straw, 12, tilt),
-        cyl(0.123, 0.123, 0.03, [0, 0.462, 0.088], WEAR.band, 12, tilt),
-      ];
+      // A straw sun hat as wide as his shell, behind the eye stalks so his eyes stay clear, tipped
+      // to one side so the camera sees the brim, the band and the side of the crown.
+      const hat = merge([
+        cyl(0.3, 0.31, 0.025, [0, 0, 0], WEAR.brim, 18),
+        cyl(0.29, 0.29, 0.012, [0, 0.018, 0], WEAR.straw, 18),
+        cyl(0.135, 0.155, 0.07, [0, 0.055, 0], WEAR.band, 16),
+        cyl(0.1, 0.135, 0.1, [0, 0.14, 0], WEAR.straw, 16),
+        ball(1, [0, 0.185, 0], WEAR.straw, 12, [0.1, 0.035, 0.1]),
+      ]);
+      hat.rotateZ(0.3);
+      hat.translate(0.02, 0.45, 0.14);
+      return [hat];
     }
     case 'explorer': {
-      // A diving mask over both eyes, its strap round the stalks, and an orange snorkel by his eye.
-      const strap = new TorusGeometry(0.155, 0.014, 4, 12);
+      // A diving mask over both eyes, a wide strap round the back of the stalks, which is what the game
+      // camera sees, and a mango snorkel standing up beside it.
+      const strap = new TorusGeometry(0.16, 0.03, 5, 14);
       strap.rotateX(Math.PI / 2);
       strap.translate(0, 0.53, -0.07);
       return [
         ball(1, [0, 0.53, -0.185], WEAR.frame, 10, [0.21, 0.08, 0.035]),
         ball(1, [0, 0.53, -0.2], WEAR.glass, 10, [0.175, 0.058, 0.03]),
         paint(strap, WEAR.frame),
-        cyl(0.024, 0.024, 0.2, [0.215, 0.5, -0.05], WEAR.snorkel, 6, [0, 0, -0.12]),
-        cyl(0.02, 0.02, 0.09, [0.2, 0.42, -0.1], WEAR.snorkel, 6, [Math.PI / 2, 0, 0]),
+        cyl(0.036, 0.036, 0.27, [0.225, 0.52, 0], WEAR.snorkel, 8, [0, 0, -0.16]),
+        cyl(0.044, 0.044, 0.05, [0.247, 0.655, 0], WEAR.frame, 8, [0, 0, -0.16]),
+        cyl(0.03, 0.03, 0.1, [0.205, 0.41, -0.05], WEAR.snorkel, 6, [Math.PI / 2, 0, 0]),
       ];
     }
     case 'starlight': {
@@ -225,9 +292,13 @@ export function buildKiko(outfit: OutfitId, materials: KikoMaterials): KikoModel
   body.add(mesh(bodyGeometry(outfit), materials.lit));
   clawL.add(mesh(clawGeometry(-1), materials.lit));
   clawR.add(mesh(clawGeometry(1), materials.lit));
-  clawL.position.set(-CLAW_PIVOT.x, CLAW_PIVOT.y, CLAW_PIVOT.z);
-  clawR.position.set(CLAW_PIVOT.x, CLAW_PIVOT.y, CLAW_PIVOT.z);
   body.add(clawL, clawR);
+  const parts = { root, body, clawL, clawR },
+    swings = [-CLAW_SWING, 0, CLAW_SWING],
+    reach = {
+      walk: measureReach(parts, [...swings.map((s) => [0, s, 0] as const), [0, 0, KIKO_ROLL], [0, 0, -KIKO_ROLL]]),
+      cheer: measureReach(parts, [0, 0.3, 0.6, 1].map((up) => [up, 0, 0] as const)),
+    };
 
   const shadow = mesh(new CircleGeometry(0.36, 14).rotateX(-Math.PI / 2), materials.shadow);
   shadow.position.y = 0.012;
@@ -244,6 +315,7 @@ export function buildKiko(outfit: OutfitId, materials: KikoMaterials): KikoModel
     clawR,
     shadow,
     ripple,
+    reach,
     dispose() {
       root.removeFromParent();
       for (const g of geometries) g.dispose();

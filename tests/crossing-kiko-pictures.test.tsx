@@ -207,6 +207,14 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     await act(async () => { root!.root.findByProps({ testID: "teach-play" }).props.onTouchEnd(); });
     const board = root!.root.findAll(n => String(n.type) === "mock-board")[0];
     expect(board.props.outfit).toBe("island");
+
+    const pauseSheet = () => root!.root.findAll(n => String(n.type) === "Modal" && n.props.visible !== false && textOf(n).includes("Your game is paused"));
+    expect(pauseSheet()).toHaveLength(0);
+    await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
+    const [sheet] = pauseSheet();
+    expect(sheet.findByProps({ testID: "crossing-hero-pair" })).toBeDefined();
+    expect(count(sheet, "Islander")).toBe(1);
+    expect(kikos(sheet)).toHaveLength(1);
     await act(async () => { board.props.onResult({ cleared: true, stars: 3, score: 400, detail: "Row 40" }); });
 
     const result = root!.root.findByProps({ testID: "arcade-result-screen" });

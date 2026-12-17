@@ -11,7 +11,7 @@ import { outfitIds, outfitNames, outfitStars, type OutfitId } from '../src/arcad
 import { closetTitle } from '../src/arcade/presentation';
 import { arcadeGames } from '../src/arcade/registry';
 import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
-import { CHEER_EVERY, CHEER_SECONDS, Companion, kikoCanStand, kikoSpot } from '../src/arcade/games/crab-crossing/play/companion';
+import { CHEER_EVERY, CHEER_SECONDS, Companion, kikoClear, kikoSpot } from '../src/arcade/games/crab-crossing/play/companion';
 import { buildKiko, kikoFrameStats, KIKO_COLOURS, KIKO_HEIGHT, KIKO_SCALE, outfitParts } from '../src/arcade/games/crab-crossing/play/kiko';
 import { crossingLevel, crossingSeed } from '../src/arcade/games/crab-crossing/crossing/levels';
 import { proved } from '../src/arcade/games/crab-crossing/crossing/proved';
@@ -271,73 +271,123 @@ const companion = (world: World = worldOf({}), mark: ConstructorParameters<typeo
 };
 
 describe('where Kiko stands', () => {
+  const reach = buildKiko('island', new CrossingWorld('w1', defaultLook).materials).reach.walk;
+  const spot = (world: World, row: number, col: number, side: 1 | -1, tau = 0) => kikoSpot(world, reach, { row, col }, side, tau);
+  /** Room for him standing at (row, col) for `hold` seconds, with the Islander well out of the way. */
+  const room = (world: World, row: number, col: number, hold = 0.45, tau = 0) =>
+    kikoClear(world, reach, { fromRow: row, fromCol: col, toRow: row, toCol: col, seconds: 0 }, { row: row + 4, col }, tau, 1, hold);
+  const move = (world: World, from: [number, number], to: [number, number], tau = 0) =>
+    kikoClear(world, reach, { fromRow: from[0], fromCol: from[1], toRow: to[0], toCol: to[1], seconds: 0.15 }, { row: to[0] + 4, col: to[1] }, tau, 1, 0);
+
   it('is one row behind and one column to the side, and takes the other side at the field edge', () => {
     const world = worldOf({});
-    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 9, col: 5, side: 1 });
-    expect(kikoSpot(world, 10, 4, -1, 0)).toEqual({ row: 9, col: 3, side: -1 });
-    expect(kikoSpot(world, 10, 8, 1, 0)).toEqual({ row: 9, col: 7, side: -1 });
-    expect(kikoSpot(world, 10, 0, -1, 0)).toEqual({ row: 9, col: 1, side: 1 });
+    expect(spot(world, 10, 4, 1)).toEqual({ row: 8.44, col: 5.25, side: 1, place: 0 });
+    expect(spot(world, 10, 4, -1)).toEqual({ row: 8.44, col: 3, side: -1, place: 0 });
+    expect(spot(world, 10, 8, 1)).toEqual({ row: 8.44, col: 7, side: -1, place: 0 });
+    expect(spot(world, 10, 0, -1)).toEqual({ row: 8.44, col: 1.25, side: 1, place: 0 });
+    // One column in from the edge there is no whole square beyond for him on the right.
+    expect(spot(world, 10, 7, 1)).toEqual({ row: 8.44, col: 6, side: -1, place: 0 });
   });
 
-  it('never stands in a palm or boulder', () => {
-    const world = worldOf({ 9: restRow('grass', [{ col: 5, kind: 'palm' }]) });
-    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
-    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 9, col: 3, side: -1 });
+  it('never touches a palm or boulder: not between two columns, not in the row his body leans back into', () => {
+    const palm = (row: number, col: number) => worldOf({ [row]: restRow('grass', [{ col, kind: 'palm' }]) });
+    // Half-way between columns 4 and 5 he touches both, and between rows 8 and 9 he touches both.
+    for (const col of [4, 5]) for (const row of [8, 9]) expect(room(palm(row, col), 8.5, 4.5), `${row},${col}`).toBe(false);
+    for (const col of [3, 6]) expect(room(palm(9, col), 8.5, 4.5)).toBe(true);
+    // Whole in one square, only that square counts.
+    expect(room(palm(9, 5), 9, 4)).toBe(true);
+    for (const row of [8, 9]) expect(spot(palm(row, 5), 10, 4, 1)).toMatchObject({ col: 3, side: -1 });
+    // And he never hops across one.
+    expect(move(palm(9, 5), [9, 4], [9, 6])).toBe(false);
+    expect(move(palm(9, 5), [8, 4], [8, 6])).toBe(true);
   });
 
-  it('scuttles to the other side when a car is about to cross his square, and a row back when both sides are in its path', () => {
-    // A car heading right, its nose one square short of column 5.
-    const road = laneRow('road', lane(1, 3, 30, [thing('car', -0.5)]));
-    const world = worldOf({ 9: road });
-    expect(thingX(road.lane!, road.lane!.things[0], 0)).toBe(3.5);
-    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
-    expect(kikoCanStand(world, 9, 3, 0)).toBe(false);
-    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 8, col: 5, side: 1 });
+  it('stays inside the nine columns', () => {
+    const world = worldOf({});
+    expect(room(world, 9, 0.03)).toBe(true);
+    expect(room(world, 9, 7.97)).toBe(true);
+    expect(room(world, 9, -0.18)).toBe(false);
+    expect(room(world, 9, 8.18)).toBe(false);
+  });
+
+  it('leaves a lane to the cars: on his row, on the row behind him, and through the whole of a hop', () => {
+    // A car heading right, its nose one square short of column 5, at 3 squares a second.
+    const car = laneRow('road', lane(1, 3, 30, [thing('car', -0.5)]));
+    expect(thingX(car.lane!, car.lane!.things[0], 0)).toBe(3.5);
+    const world = worldOf({ 9: car });
+    expect(room(world, 9, 5)).toBe(false);
+    expect(room(world, 8.44, 5)).toBe(false);
+    expect(room(world, 8, 5)).toBe(true);
+    expect(room(world, 10, 5)).toBe(true);
     // Once it has gone by, the road is his again.
-    expect(kikoCanStand(world, 9, 5, 3)).toBe(true);
-    // A car coming only from the right side leaves him the left.
-    const fromRight = worldOf({ 9: laneRow('road', lane(-1, 3, 30, [thing('car', -4.5)])) });
-    expect(kikoSpot(fromRight, 10, 4, 1, 0)).toEqual({ row: 9, col: 3, side: -1 });
+    expect(room(world, 9, 5, 0.45, 3)).toBe(true);
+    // A hop over the road, straight or one row up and to the side, is seen to its end.
+    expect(move(world, [8, 4], [10, 4])).toBe(false);
+    expect(move(world, [8.44, 4], [9.44, 3])).toBe(false);
+    expect(move(world, [8, 4], [10, 4], 3)).toBe(true);
+    // The car is two squares off now but gets to column 6 before he does.
+    expect(move(worldOf({ 9: laneRow('road', lane(1, 9, 30, [thing('car', -0.5)])) }), [9, 7.4], [9, 6.2])).toBe(false);
     // A tram ringing its bell clears the whole row.
-    const tram = laneRow('tram', lane(1, 4, 40, [thing('tram', -14)]));
-    expect(kikoCanStand(worldOf({ 9: tram }), 9, 5, 0)).toBe(false);
+    expect(room(worldOf({ 9: laneRow('tram', lane(1, 4, 40, [thing('tram', -14)])) }), 9, 5)).toBe(false);
   });
 
-  it('stays off a square when a car passes just behind it, which his shell would touch', () => {
-    const road = laneRow('road', lane(-1, 2, 30, [thing('car', -1)]));
-    const world = worldOf({ 8: road });
-    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
-    expect(kikoCanStand(world, 9, 0, 0)).toBe(true);
-  });
-
-  it('paddles on open water with a ripple, and stands on a log when one is under him', () => {
-    const kiko = companion(worldOf({ 9: laneRow('water', lane(1, 1, 30, [thing('log3', 20)])) }));
+  it('is tucked away at once when every place is taken, and pops in when there is room again', () => {
+    // Cars nose to tail on every row he could stand on, until they have all gone by.
+    const jam = laneRow('road', lane(1, 3, 60, Array.from({ length: 8 }, (_, i) => thing('car', 8 - i * 2.2))));
+    const world = worldOf(Object.fromEntries([7, 8, 9, 10].map((r) => [r, jam])));
+    const kiko = companion(world);
     kiko.update(view(10, 4), FRAME, 0, false);
-    expect(kiko.spot).toEqual({ row: 9, col: 5, side: 1 });
+    expect(kiko.spot).toBeNull();
+    expect(kiko.kiko.root.visible).toBe(false);
+    for (let t = 0; t < 1; t += FRAME) kiko.update(view(10, 4, { laneSeconds: 12 + t }), FRAME, t, false);
+    expect(kiko.spot).not.toBeNull();
+    expect(kiko.kiko.root.visible).toBe(true);
+  });
+
+  it('paddles in open water with a ripple clear of both banks, and goes with a log when one is under him', () => {
+    const water = (at: number) => worldOf({ 8: laneRow('water', lane(1, 1, 30, [thing('log3', at)])), 9: laneRow('water', lane(1, 1, 30, [thing('log3', 12)])) });
+    const kiko = companion(water(12));
+    kiko.update(view(10, 4), FRAME, 0, false);
+    expect(kiko.spot).toMatchObject({ row: 8 });
     expect(kiko.kiko.ripple.visible).toBe(true);
     expect(kiko.kiko.shadow.visible).toBe(false);
     expect(kiko.kiko.root.position.y).toBeLessThan(ROW_SURFACE_Y.lagoon);
-    const rider = companion(worldOf({ 9: laneRow('water', lane(1, 1, 30, [thing('log3', 1)])) }));
+    const rider = companion(water(1.5));
     rider.update(view(10, 4), FRAME, 0, false);
     expect(rider.kiko.ripple.visible).toBe(false);
     expect(rider.kiko.root.position.y).toBeGreaterThan(0);
+    // The log carries him: a quarter second on, he is a quarter square along.
+    const before = rider.at.col;
+    for (let t = FRAME; t < 0.25; t += FRAME) rider.update(view(10, 4, { laneSeconds: t }), FRAME, t, false);
+    expect(rider.at.col - before).toBeCloseTo(0.25, 1);
+    expect(rider.kiko.ripple.visible).toBe(false);
   });
 
   it('follows a hop after a short delay, and pops in beside the Islander after a hit sends them back', () => {
     const kiko = companion();
     kiko.update(view(10, 4), FRAME, 0, false);
-    expect(kiko.at).toEqual({ row: 9, col: 5.18 });
+    expect(kiko.at).toEqual({ row: 8.44, col: 5.25 });
     // The Islander hops forward: Kiko waits a moment, then hops after them.
     kiko.update(view(10, 4, { hop: { fromRow: 10, fromColumn: 4, toRow: 11, toColumn: 4, progress: 0.1, dir: 'up' } }), FRAME, FRAME, false);
-    expect(kiko.at.row).toBe(9);
-    for (let t = 0; t < 0.4; t += FRAME) kiko.update(view(11, 4), FRAME, t, false);
-    expect(kiko.at.row).toBeCloseTo(10, 5);
+    expect(kiko.at.row).toBe(8.44);
+    for (let t = 0; t < 0.4; t += FRAME) kiko.update(view(11, 4, { hop: t < 0.13 ? { fromRow: 10, fromColumn: 4, toRow: 11, toColumn: 4, progress: 0.1 + t / 0.15, dir: 'up' } : null }), FRAME, t, false);
+    expect(kiko.at.row).toBeCloseTo(9.44, 5);
     // A hit puts them back on the last rest strip, several rows down: he pops in beside them at once.
     kiko.update(view(5, 4), FRAME, 1, false);
-    expect(kiko.at).toEqual({ row: 4, col: 5.18 });
+    expect(kiko.at).toEqual({ row: 3.44, col: 5.25 });
     expect(kiko.kiko.root.scale.x).toBeLessThan(KIKO_SCALE / 2);
     for (let t = 0; t < 0.4; t += FRAME) kiko.update(view(5, 4), FRAME, t, false);
     expect(kiko.kiko.root.scale.x).toBeCloseTo(KIKO_SCALE, 5);
+  });
+
+  it('starts with the Islander, with no delay, when he would be in the way', () => {
+    const kiko = companion();
+    kiko.update(view(10, 4), FRAME, 0, false);
+    const { row, col } = kiko.at;
+    // Back toward his row: he is off at once.
+    kiko.update(view(10, 4, { hop: { fromRow: 10, fromColumn: 4, toRow: 9, toColumn: 4, progress: 0.1, dir: 'down' } }), FRAME, FRAME, false);
+    kiko.update(view(10, 4, { hop: { fromRow: 10, fromColumn: 4, toRow: 9, toColumn: 4, progress: 0.2, dir: 'down' } }), FRAME, 2 * FRAME, false);
+    expect(Math.hypot(kiko.at.row - row, kiko.at.col - col)).toBeGreaterThan(0.1);
   });
 
   it('looks where the Islander looks', () => {
@@ -471,7 +521,7 @@ describe('Kiko wears the outfits', () => {
     });
     return out;
   };
-  const wear: Record<OutfitId, string[]> = { island: [], sunhat: ['ffd977', 'e5ae44'], explorer: ['8fe4da', '2e6e73'], starlight: ['ffce45', '936cc4'] };
+  const wear: Record<OutfitId, string[]> = { island: [], sunhat: ['ffd977', 'e5ae44', '2e6e73'], explorer: ['8fe4da', '2e6e73', 'ffb52e'], starlight: ['ffce45', '936cc4'] };
 
   it("keeps today's names and star counts, and the closet is still Dress Kiko", () => {
     expect(outfitIds).toEqual(['island', 'sunhat', 'explorer', 'starlight']);

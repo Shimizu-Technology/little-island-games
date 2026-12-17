@@ -162,7 +162,7 @@ export function KikoArt({ size = 100, outfit = "island", cheer = false }: { size
       {outfit === "sunhat" && <G>
         <Ellipse cx={50} cy={51} rx={21} ry={5} fill="#E5AE44" stroke={KIKO_INK} strokeWidth={2.2}/>
         <Path d="M39 50Q39 36 50 36Q61 36 61 50Z" fill="#FFD977" stroke={KIKO_INK} strokeWidth={2.2} strokeLinejoin="round"/>
-        <Path d="M39.6 46.5H60.4" stroke="#FF7A5C" strokeWidth={3.4}/>
+        <Path d="M39.6 46.5H60.4" stroke="#2E6E73" strokeWidth={3.4}/>
       </G>}
       {[-1, 1].map(side => <G key={side}>
         <Circle cx={50 + side * 11} cy={30} r={9.5} fill="#FFFDF6" stroke={KIKO_INK} strokeWidth={2.4}/>
@@ -177,7 +177,7 @@ export function KikoArt({ size = 100, outfit = "island", cheer = false }: { size
         <Path d="M50 22V39" stroke="#2E6E73" strokeWidth={2.2}/>
         <Path d="M31 26L36 24.5" stroke="#FFFDF6" strokeWidth={2} strokeLinecap="round"/>
         <Path d="M78 34V16Q78 11 83 11" fill="none" stroke={KIKO_INK} strokeWidth={6.5} strokeLinecap="round"/>
-        <Path d="M78 34V16Q78 11 83 11" fill="none" stroke="#FF7A5C" strokeWidth={3.6} strokeLinecap="round"/>
+        <Path d="M78 34V16Q78 11 83 11" fill="none" stroke="#FFB52E" strokeWidth={3.6} strokeLinecap="round"/>
       </G>}
     </Svg>
   </View>;
