@@ -2,7 +2,6 @@ import { Text } from "./Text";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
-  AccessibilityInfo,
   Animated,
   BackHandler,
   Keyboard,
@@ -26,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as fonts from "../ui/fonts";
 import { Icon, IconName } from "./Icon";
 import { easeOut, nativeDriver, useReducedMotion } from "./motion";
+import { sendReaderTo } from "./readerFocus";
 import { useSheetPresence } from "./sheetPresence";
 import { LARGE_TEXT } from "./wordFit";
 export const C = {
@@ -142,10 +142,10 @@ export function Copy({ children, style, ...props }: TextProps) {
   const nunito = useNunitoStyle("600", style);
   return <Text {...props} style={[styles.copy, style, nunito]}>{children}</Text>;
 }
-export function Heading({ children, style, maxFontSizeMultiplier }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number }) {
+export function Heading({ children, style, maxFontSizeMultiplier, ref }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number; ref?: React.Ref<React.ComponentRef<typeof Text>> }) {
   const nunito = useNunitoStyle("800", style);
   return (
-    <Text accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
+    <Text ref={ref} accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
       {children}
     </Text>
   );
@@ -469,7 +469,7 @@ export function Sheet({
         useNativeDriver: nativeDriver,
       }).start(({ finished }) => {
         // A native modal sends a screen reader to itself. This waits until it can be seen, or the reader passes it over.
-        if (finished && inScreen && heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
+        if (finished && inScreen) sendReaderTo(heading.current);
       });
     } else if (atOnce) {
       progress.setValue(0);

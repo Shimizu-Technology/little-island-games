@@ -3,6 +3,7 @@ import { DareChoice, DareResult } from './DareCard';
 import { arcadeDare, daresFor, dareMet } from './dares';
 import { dareMarked } from './saveAction';
 import { learningComfort } from '../state/validation';
+import { sendReaderTo } from "../components/readerFocus";
 import { BadgeResultCard } from '../badges/ResultCard';
 import { theme } from '../ui/theme';
 import { useNunitoLoaded } from '../ui/fonts';
@@ -15,7 +16,7 @@ import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
+import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
@@ -25,7 +26,7 @@ import { router, useNavigation } from "expo-router";
 import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
 import { Settings } from "../components/Settings";
 import { LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
-import { TextFit, entryRegion } from "../components/Text";
+import { Text, TextFit, entryRegion } from "../components/Text";
 import { SaveStatus } from "../components/SaveStatus";
 import { Icon } from "../components/Icon";
 import Svg, { Rect } from "react-native-svg";
@@ -296,16 +297,17 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // where a swipe is also how the child plays.
   const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
   useEffect(() => { navigation.setOptions({ gestureEnabled: mayLeave }); }, [navigation, mayLeave]);
-  // A closing sheet leaves a screen reader with nothing to read: send it back to this screen.
-  const under = useRef<React.ComponentRef<typeof View>>(null), wasCovered = useRef(false);
+  useEffect(() => () => { navigation.setOptions({ gestureEnabled: true }); }, [navigation]);
+  // A closing sheet leaves a screen reader with nothing to read: send it to the game's name, not to the Map button beside it.
+  const gameName = useRef<React.ComponentRef<typeof Text>>(null), wasCovered = useRef(false);
   useEffect(() => {
-    if (wasCovered.current && !covered && under.current) AccessibilityInfo.sendAccessibilityEvent(under.current, "focus");
+    if (wasCovered.current && !covered) sendReaderTo(gameName.current);
     wasCovered.current = covered;
   }, [covered]);
 
   // Never collapsed: hiding it from screen readers would otherwise make it a real native view each time a sheet opens,
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
-  return <><View ref={under} testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
+  return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}
@@ -355,7 +357,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         </PressableScale>
 
         <View style={{ flex: 1, alignItems: "center" }}>
-          <Heading maxFontSizeMultiplier={headerTextMax} style={{ ...headingFace, fontSize: playing ? 17 : 19, color: headerInk, textAlign: "center" }}>
+          <Heading ref={gameName} maxFontSizeMultiplier={headerTextMax} style={{ ...headingFace, fontSize: playing ? 17 : 19, color: headerInk, textAlign: "center" }}>
             {game.name}
           </Heading>
           {playing && (

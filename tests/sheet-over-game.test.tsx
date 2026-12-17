@@ -35,6 +35,7 @@ vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Ellipse: 
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 const { Sheet } = await import('../src/components/ui');
+const { sendReaderTo } = await import('../src/components/readerFocus');
 
 let tree: ReactTestRenderer | undefined, closed: string[] = [];
 type Props = { visible: boolean; overGame?: boolean };
@@ -110,6 +111,10 @@ it('on the web it stays a modal, for its keyboard focus, and goes at once', asyn
   await draw(sheet('Show me', { visible: false, overGame: true }));
   expect(all('Modal')[0].props.visible).toBe(false);
 });
+it('sends a screen reader only where there is one to send, and never in a browser, which has no such call', () => {
+  const sent = ['ios', 'android', 'web'].map(os => { runtime.os = os; runtime.focused = 0; sendReaderTo({} as never); sendReaderTo(null); return runtime.focused; });
+  expect(sent).toEqual([1, 1, 0]);
+});
 it('every other sheet is a modal and plays its exit', async () => {
   await draw(sheet('Sticker book', { visible: true }));
   await draw(sheet('Sticker book', { visible: false }));
@@ -121,5 +126,7 @@ it('is how the round\'s own sheets work, beside the screen they cover, and leavi
   const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
   for (const own of ['paused && !sheet', 'sheet === "leave"', 'sheet === "teach"']) expect(screen).toContain(`\n    <Sheet overGame visible={${own}} `);
   expect(screen).toContain('\n    </View>\n    <Sheet overGame visible={paused && !sheet}');
+  // Back to the game's name when they close, never to the Map button, which ends the round.
+  expect(screen).toMatch(/<Heading ref=\{gameName\}[^>]*>\s*\{game\.name\}/);
   expect(screen).toMatch(/onPress=\{\(\) => \{ setSheet\(null\); setPaused\(false\); setPlaying\(false\);[^\n]*Leave round/);
 });

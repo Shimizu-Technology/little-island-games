@@ -96,7 +96,7 @@ beforeEach(() => {
   h.personalize.mockImplementation((patch, expected) => { const next = applyPersonalization(h.save, patch, expected, h.epoch); publish(parseSave(encodeSave(next))); return true; });
 });
 afterEach(async () => { if (tree) await act(() => tree!.unmount()); tree = undefined; h.listeners.clear(); vi.clearAllMocks(); });
-const render = async (node: React.ReactElement) => { await act(async () => { tree = create(node); }); return tree!; };
+const render = async (node: React.ReactElement) => { await act(async () => { tree = create(node, { createNodeMock: element => element.type === 'Heading' ? {} : null }); }); return tree!; };
 const nodes = (testID: string) => tree!.root.findAll(n => typeof n.type === 'string' && n.props.testID === testID);
 const nightSnow: Atmosphere = { timeOfDay: 'night', weather: 'snow' };
 const sunsetLeaves: Atmosphere = { timeOfDay: 'sunset', weather: 'leaves' };
