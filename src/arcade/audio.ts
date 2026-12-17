@@ -114,6 +114,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     // eslint-disable-next-line react-hooks/immutability -- Initialize a capability on this newly constructed callback; no existing callback/ref is mutated.
     cue.play = play;
+    // eslint-disable-next-line react-hooks/immutability -- As above: a capability on this newly constructed callback.
     cue.hush = (keys: readonly string[]) => { for (const key of keys) effects.current[key]?.stop(); };
     return cue;
   }, [play]);
