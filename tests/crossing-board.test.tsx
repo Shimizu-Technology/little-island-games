@@ -18,8 +18,9 @@ const runtime = vi.hoisted(() => ({
   surface: [] as CrossingSurfaceProps[],
   keys: [] as ((e: unknown) => void)[],
   clock: 0,
+  window: { width: 390, height: 844, fontScale: 1 },
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native', () => ({ View: 'View', useWindowDimensions: () => runtime.window, Platform: { get OS() { return runtime.os; } } }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
@@ -67,6 +68,7 @@ beforeEach(() => {
   runtime.surface = [];
   runtime.keys = [];
   runtime.clock = 0;
+  runtime.window = { width: 390, height: 844, fontScale: 1 };
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetCrossingTally();
 });
@@ -217,6 +219,24 @@ describe('arrows, Finish and the touch surface', () => {
     expect(run.currentHud.row).toBeGreaterThan(0);
     expect(runtime.surface.length).toBeGreaterThan(1);
     for (const p of runtime.surface) for (const k of Object.keys(first) as (keyof CrossingSurfaceProps)[]) expect(p[k], k).toBe(first[k]);
+  });
+
+  it('keeps the top bar on screen: no "ROWS" on a phone or with larger text in a level, and the pills wrap', async () => {
+    const word = () => byId('crossing-distance').findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text' && n.props.children === 'ROWS').length > 0;
+    for (const [window, level, shown] of [
+      [{ width: 390, height: 844, fontScale: 1 }, undefined, false],
+      [{ width: 402, height: 874, fontScale: 1.12 }, undefined, false],
+      [{ width: 744, height: 1133, fontScale: 1 }, undefined, true],
+      [{ width: 390, height: 844, fontScale: 1 }, 'endless', true],
+    ] as const) {
+      runtime.window = window;
+      await mount(level ? { level } : {});
+      expect(word(), JSON.stringify(window)).toBe(shown);
+      const bar = byId('crossing-distance').parent!;
+      expect(bar.props.style.flexWrap).toBe('wrap');
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
   });
 
   it('shows the shell as the Lagoon Run picture, not an emoji', async () => {
