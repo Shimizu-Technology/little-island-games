@@ -4,7 +4,7 @@ import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 
 import { ArcadeArt as IllustratedArcadeArt, hasArcadeArt } from "../art/illustrated";
 import type { ArcadeId } from "./types";
 import { Islander } from "../islander/rig/Islander";
-import { useActiveIslanderLook } from "../islander/active";
+import { useIslanderLook } from "../islander/lookContext";
 import type { OutfitId, StickerId } from "./progress";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
@@ -119,7 +119,7 @@ export function Shell({ size = 120, index = 0, glowing = false, outfit = "island
 
 /** Lagoon Run's runner is the child's own Islander, so its medallion shows them mid-stride from behind. */
 function LagoonRunnerArt({ size }: { size: number }) {
-  const look = useActiveIslanderLook();
+  const look = useIslanderLook();
   return <View testID="lagoon-medallion-islander"><Islander view="back" pose={3} look={look} size={size * .82} /></View>;
 }
 

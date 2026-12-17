@@ -27,7 +27,6 @@ vi.mock("../src/state/storage", () => ({
   },
 }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => fonts.loaded }));
-vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => ({ skinTone: "honey", hairStyle: "ponytail", hairColor: "espresso", outfit: "island", hat: "none", accessory: "none" }) }));
 vi.mock("react-native", () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } }
   return {
