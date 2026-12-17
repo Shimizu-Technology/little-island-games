@@ -152,16 +152,19 @@ export function KikoArt({ size = 100, outfit = "island", cheer = false }: { size
       <Ellipse cx={50} cy={73} rx={20} ry={9.5} fill="#FFD9B0"/>
       <Ellipse cx={38} cy={54} rx={4} ry={1.8} fill="#C8492F"/><Ellipse cx={61} cy={53} rx={3.2} ry={1.5} fill="#C8492F"/><Ellipse cx={68} cy={58} rx={2.6} ry={1.3} fill="#C8492F"/>
       {outfit === "starlight" && <Path d="M22 63Q50 79 78 63" fill="none" stroke="#936CC4" strokeWidth={5} strokeLinecap="round"/>}
-      {outfit === "sunhat" && <G>
-        <Ellipse cx={50} cy={48} rx={16} ry={3.8} fill="#E5AE44" stroke={KIKO_INK} strokeWidth={2}/>
-        <Path d="M41 47Q41 35 50 35Q59 35 59 47Z" fill="#FFD977" stroke={KIKO_INK} strokeWidth={2} strokeLinejoin="round"/>
-        <Path d="M41.5 44H58.5" stroke="#FF7A5C" strokeWidth={3}/>
-      </G>}
       {outfit === "starlight" && [[31, 49, .42], [50, 43, .52], [69, 49, .42]].map(([x, y, k]) =>
         <Path key={x} d={plumpStar} transform={`translate(${x} ${y}) scale(${k})`} fill="#FFCE45" stroke={KIKO_INK} strokeWidth={3.4} strokeLinejoin="round"/>)}
       {[-1, 1].map(side => <G key={side}>
         <Path d={`M${50 + side * 8} 51L${50 + side * 11} 37`} stroke={KIKO_INK} strokeWidth={6.5} strokeLinecap="round"/>
         <Path d={`M${50 + side * 8} 51L${50 + side * 11} 37`} stroke="#F0764F" strokeWidth={3.6} strokeLinecap="round"/>
+      </G>)}
+      {/* The sun hat sits on the shell in front of the eye stalks, under the eyes. */}
+      {outfit === "sunhat" && <G>
+        <Ellipse cx={50} cy={51} rx={21} ry={5} fill="#E5AE44" stroke={KIKO_INK} strokeWidth={2.2}/>
+        <Path d="M39 50Q39 36 50 36Q61 36 61 50Z" fill="#FFD977" stroke={KIKO_INK} strokeWidth={2.2} strokeLinejoin="round"/>
+        <Path d="M39.6 46.5H60.4" stroke="#FF7A5C" strokeWidth={3.4}/>
+      </G>}
+      {[-1, 1].map(side => <G key={side}>
         <Circle cx={50 + side * 11} cy={30} r={9.5} fill="#FFFDF6" stroke={KIKO_INK} strokeWidth={2.4}/>
         <Circle cx={50 + side * 11 + 1} cy={30.5} r={5} fill="#2B1E19"/>
         <Circle cx={50 + side * 11 - 0.8} cy={28.4} r={1.8} fill="#FFFDF6"/>
