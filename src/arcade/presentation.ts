@@ -13,3 +13,11 @@ export const currentLevel = (person: ArcadeLearner, game: ArcadeId, levels: read
 export function nextStarGoal(goals: readonly [string, string, string], earned: number): string {
   return earned >= 3 ? "All three stars earned! You can enjoy this level again." : `Next star goal · ${goals[Math.max(0, Math.min(2, earned))]}`;
 }
+
+/**
+ * The closet button and heading. Lagoon Run's runner is the child's own Islander, so its unlocks
+ * colour the kite instead of dressing a stock hero.
+ */
+export function closetTitle(game: { id: string; hero: string }) {
+  return game.id === "lagoon-run" ? "Kite colours" : `Dress ${game.hero.split(" the ")[0]}`;
+}

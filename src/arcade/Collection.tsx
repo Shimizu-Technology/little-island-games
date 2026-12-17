@@ -1,4 +1,4 @@
-import { stickerSections } from "./presentation";
+import { closetTitle, stickerSections } from "./presentation";
 import React from "react";
 import { View } from "react-native";
 import { Button, Copy, Heading } from "../components/ui";
@@ -97,8 +97,8 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
   return (
     <View style={{ gap: 16 }}>
       <View style={{ gap: 4 }}>
-        <Heading style={{ ...headingFace, fontSize: 26, color: INK }}>Dress {game.hero.split(" the ")[0]}</Heading>
-        <Copy style={{ color: SUBTLE_INK }}>Outfits open with your stars. They are just for fun. Helper earns the same stars.</Copy>
+        <Heading style={{ ...headingFace, fontSize: 26, color: INK }}>{closetTitle(game)}</Heading>
+        <Copy style={{ color: SUBTLE_INK }}>{game.id === "lagoon-run" ? "Kite colours open with your stars. Your runner is your own Islander." : "Outfits open with your stars."} They are just for fun. Helper earns the same stars.</Copy>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
         {outfitIds.map(id => {

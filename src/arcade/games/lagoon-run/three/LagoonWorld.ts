@@ -1,4 +1,4 @@
-import { AmbientLight, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Scene, Quaternion, Vector3, Euler, type BufferGeometry, type Material, type WebGLRenderer } from 'three';
+import { AmbientLight, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Scene, Quaternion, Vector3, Euler, type BufferGeometry, type Material, type WebGLRenderer } from 'three';
 import type { OutfitId } from '../../../progress';
 import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
@@ -8,8 +8,8 @@ import { obstacleAt, isLearning, type RunState } from '../track/engine';
 import type { Obstacle } from '../track/course';
 import { buildRunner, poseRunner, type RunnerRig } from './runner';
 import { arch, bar, crabBody, crabClaw, crabLeg, hurdle, number, pickup, ramp, shell, stack, trolley } from './props';
-import { backdrop, ground, markerPost, railbed, sideProp, sky, SIDE_KINDS, SLEEPER, type SceneLook } from './scenery';
-import { bend, glow, lit } from './paint';
+import { backdrop, ground, markerPost, railbed, sideProp, sky, SIDE_KINDS, RAIL_PERIOD, SLEEPER, type SceneLook } from './scenery';
+import { bend, glow, gold, lit, shadowMat } from './paint';
 
 /**
  * Camera rig, relative to the runner's feet, matched to the genre reference composition on a portrait
@@ -22,7 +22,7 @@ const v = new Vector3(), q = new Quaternion(), e = new Euler(), m4 = new Matrix4
 
 function sceneLook(world: WorldId): SceneLook {
   const l = lagoonLook(world);
-  return { skyTop: l.sky[0], skyHorizon: l.sky[1], sea: l.water[0], seaFar: l.water[0], sand: '#F1D7A6', sandShade: '#DFBC82', ridge: l.hills[1], sun: l.sun[2] };
+  return { skyTop: l.sky[0], skyHorizon: l.sky[1], sea: l.water[0], seaFar: l.water[0], sand: '#F1D7A6', sandShade: '#DFBC82', ridge: l.hills[1], ridgeNear: l.hills[2], sun: l.sun[2] };
 }
 
 type Pool = { geo: BufferGeometry; free: Mesh[]; used: Map<number, Mesh> };
@@ -56,9 +56,10 @@ export class LagoonWorld {
     this.look = sceneLook(world);
     const L = this.look, scene = this.scene;
     scene.fog = new Fog(L.skyHorizon, 110, 215);
-    scene.add(new HemisphereLight('#FFF8EC', '#C9A77A', 1.55));
-    scene.add(new AmbientLight('#FFFFFF', .25));
-    const sun = new DirectionalLight('#FFF1D6', 1.9); sun.position.set(-4, 10, 6); scene.add(sun);
+    // A low warm sun from the front left and a cooler sky fill: every prop gets a lit side and a shaded side.
+    scene.add(new HemisphereLight('#E8F4FF', '#B8946A', 1.15));
+    scene.add(new AmbientLight('#FFFFFF', .12));
+    const sun = new DirectionalLight('#FFE9C7', 2.6); sun.position.set(-7, 9, 3); scene.add(sun);
     this.sky = sky(L); scene.add(this.sky);
     const bd = backdrop(L); this.far.add(bd.far, bd.sun); scene.add(this.far);
     scene.add(ground(L));
@@ -69,7 +70,7 @@ export class LagoonWorld {
     for (let i = 0; i < 64; i++) { const mesh = new Mesh(this.sideGeos[0][0], lit); mesh.visible = false; this.props.add(mesh); this.sideSlots.push({ mesh, key: -1 }); }
     const post = markerPost();
     for (let i = 0; i < 6; i++) { const mesh = new Mesh(post, lit); mesh.visible = false; this.props.add(mesh); this.markers.push(mesh); }
-    this.shells = new InstancedMesh(shell(), glow, 160);
+    this.shells = new InstancedMesh(shell(), gold, 160);
     this.shells.frustumCulled = false;
     this.props.add(this.shells);
     this.runner = buildRunner(look, outfit);
@@ -131,7 +132,10 @@ export class LagoonWorld {
       crash: s.crash, stumble: s.wobble > 3 ? 1 : 0, land: 0, blink: (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 12) % 2 === 0,
       heightAboveSupport: s.y - s.support,
     });
-    this.runner.root.position.set(s.x, s.y, 0);
+    // A lane change is a little sideways hop with a bank into the turn, not a slide.
+    const swing = s.laneTime > 0 && s.grounded && s.roll <= 0 ? Math.sin(Math.PI * (1 - s.laneTime / s.laneSeconds)) : 0;
+    this.runner.root.position.set(s.x, s.y + swing * .14, 0);
+    this.runner.root.rotation.z = -Math.sign(s.lane - s.laneFrom) * swing * .16;
     // The crab closes in at the start of a run and after a side bump, then drops back out of view.
     const chasing = s.status === 'playing' && !isLearning(s) && (s.time < 3.3 || s.wobble > 0);
     this.crabZ += ((chasing ? 2.3 : 16) - this.crabZ) * Math.min(1, dt * (chasing ? 6 : 1.5));
@@ -163,7 +167,7 @@ export class LagoonWorld {
     this.sky.position.set(c.x, 0, 0);
 
     // Railbed scrolls by whole sleepers; side props are hashed per 7 m slot so they never pop.
-    this.rail.position.z = 14 - (d % SLEEPER);
+    this.rail.position.z = 14 - (d % RAIL_PERIOD);
     const slot = 7, first = Math.floor((d - 14) / slot), seen = new Set<string>();
     let n = 0;
     for (let i = first; i < first + 30 && n < this.sideSlots.length - 1; i++) for (const side of [0, 1]) {
@@ -194,6 +198,13 @@ export class LagoonWorld {
         const { key, make } = this.obstacleKey(o), p = this.pool(key, make), mesh = this.take(p, o.id);
         seen.add(key + ':' + o.id);
         mesh.position.set(laneX(o.lane), 0, z(near));
+        if (o.kind === 'trolley' || o.kind === 'stack') {
+          // A soft contact shadow just above the rail heads grounds the big props on the track.
+          const sk = 'shade' + Math.round(o.length * 2), sp = this.pool(sk, () => contactShadow(o.length)), shade = this.take(sp, o.id, shadowMat);
+          seen.add(sk + ':' + o.id);
+          shade.renderOrder = -1;
+          shade.position.set(laneX(o.lane), 0, z(near));
+        }
       }
       for (const pk of sec.pickups) {
         if (s.taken.includes(pk.id) || pk.at > d + 160 || pk.at < d - 4) continue;
@@ -207,7 +218,8 @@ export class LagoonWorld {
         let x = laneX(sh.lane), y = sh.y, zz = z(sh.at);
         // Shell Magnet pulls nearby shells into the runner.
         if (s.magnet > 0 && sh.at - d < 18) { const t = 1 - (sh.at - d) / 18; x += (s.x - x) * t * t; y += (s.y + .8 - y) * t * t; }
-        e.set(0, s.time * 3 + sh.id, 0); q.setFromEuler(e); v.set(x, y + Math.sin(s.time * 4 + sh.id) * .06, zz);
+        // Shells rock to face the runner rather than spinning edge-on, so the fan always reads and glints.
+        e.set(0, Math.sin(s.time * 3.2 + sh.id * .7) * .75, 0); q.setFromEuler(e); v.set(x, y + Math.sin(s.time * 4 + sh.id) * .06, zz);
         this.shells.setMatrixAt(shellCount++, m4.compose(v, q, one));
       }
     }
@@ -232,6 +244,12 @@ export class LagoonWorld {
   dispose() { for (const p of this.pools.values()) p.geo.dispose(); }
 }
 export const TRAM_LENGTH = CAR_LENGTH;
+
+/** A dark, soft-edged footprint under a prop `length` long (near edge at z = 0). */
+function contactShadow(length: number) {
+  const w = LANE_WIDTH * .86 + .5;
+  return new PlaneGeometry(w, length + .8).rotateX(-Math.PI / 2).translate(0, .41, -length / 2);
+}
 
 /** Critically damped spring toward a target (Unity-style SmoothDamp). Returns [value, velocity]. */
 function smoothDamp(value: number, target: number, velocity: number, smooth: number, dt: number): [number, number] {

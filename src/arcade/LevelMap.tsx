@@ -1,4 +1,4 @@
-import { bestLabel, currentLevel } from "./presentation";
+import { bestLabel, closetTitle, currentLevel } from "./presentation";
 import React, { useEffect, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from "react-native-reanimated";
@@ -89,7 +89,6 @@ export function LevelMap({
     ? ({ fontFamily: theme.fontFamily["800"], fontWeight: "normal" } as const)
     : ({ fontWeight: "800" } as const);
   const [selectedWorld, setSelectedWorld] = useState(next?.world ?? game.worlds[0].id);
-  const heroFirstName = game.hero.split(" the ")[0];
   const earnedStars = starCount(p.stars);
   const nextCode = next ? `${next.world === "learn" ? "Discover" : next.world.toUpperCase()}-${next.index}` : null;
 
@@ -139,7 +138,7 @@ export function LevelMap({
               }}
               textStyle={{ color: INK, fontSize: 14, fontWeight: "700" }}
             >
-              Dress {heroFirstName}
+              {closetTitle(game)}
             </Button>
           </View>
         </View>

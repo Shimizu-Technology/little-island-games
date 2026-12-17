@@ -3,6 +3,8 @@ import { View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { ArcadeArt as IllustratedArcadeArt, hasArcadeArt } from "../art/illustrated";
 import type { ArcadeId } from "./types";
+import { Islander } from "../islander/rig/Islander";
+import { useActiveIslanderLook } from "../islander/active";
 import type { OutfitId, StickerId } from "./progress";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
@@ -115,6 +117,12 @@ export function Shell({ size = 120, index = 0, glowing = false, outfit = "island
   </Svg>;
 }
 
+/** Lagoon Run's runner is the child's own Islander, so its medallion shows them mid-stride from behind. */
+function LagoonRunnerArt({ size }: { size: number }) {
+  const look = useActiveIslanderLook();
+  return <View testID="lagoon-medallion-islander"><Islander view="back" pose={3} look={look} size={size * .82} /></View>;
+}
+
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
  * Replaces legacy flat SVG hero mascots across LevelMap, StartCard, ResultScreen, Pause, and OutfitCloset.
@@ -145,7 +153,7 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
       }}
     >
       <View style={{ opacity: dizzy ? 0.88 : 1, transform: dizzy ? [{ rotate: "-6deg" }] : undefined }}>
-        <IllustratedArcadeArt id={game} size={artSize} />
+        {game === "lagoon-run" ? <LagoonRunnerArt size={artSize} /> : <IllustratedArcadeArt id={game} size={artSize} />}
       </View>
       {happy && (
         <View pointerEvents="none" style={{ position: "absolute", left: -4, top: 2 }}>

@@ -27,6 +27,7 @@ vi.mock("../src/state/storage", () => ({
   },
 }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => fonts.loaded }));
+vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => ({ skinTone: "honey", hairStyle: "ponytail", hairColor: "espresso", outfit: "island", hat: "none", accessory: "none" }) }));
 vi.mock("react-native", () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } }
   return {
@@ -139,11 +140,12 @@ afterEach(async () => {
 });
 
 describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
-  it("renders illustrated WebP medallions for all 9 games and preserves outfit badges", async () => {
+  it("renders illustrated WebP medallions (Lagoon Run: the child's Islander) and preserves outfit badges", async () => {
     for (const game of arcadeGames) {
       await act(async () => { root = TestRenderer.create(<ArcadeArt game={game.id} size={96} outfit="sunhat" />); });
-      const img = root!.root.findByType(Image);
-      expect(img.props.source).toBe(`assets/art/arcade/${game.id}.webp`);
+      // Lagoon Run's runner is the child's own Islander, so its medallion draws them instead of stock art.
+      if (game.id === "lagoon-run") expect(root!.root.findByProps({ testID: "lagoon-medallion-islander" })).toBeDefined();
+      else expect(root!.root.findByType(Image).props.source).toBe(`assets/art/arcade/${game.id}.webp`);
       expect(root!.root.findByProps({ testID: "outfit-badge-sunhat" })).toBeDefined();
       await act(async () => { root!.unmount(); });
       root = undefined;

@@ -7,7 +7,8 @@ import { Fruit, Hazard, ScrollHero } from "./Art";
 import { createFlight, flightStep, flightTransition } from "../fruit-bat-flight/engine";
 import { createRun, runStep, runTransition } from "../lagoon-run/engine";
 import { PowerIcon } from "../lagoon-run/Art";
-import { POWER_LABELS, POWER_SECONDS } from "../lagoon-run/course";
+import { POWER_LABELS } from "../lagoon-run/course";
+import { POWER_SECONDS } from "../lagoon-run/track/tuning";
 import { mathGate, equation, flightLevels, runLevels, type ScrollGame } from "./content";
 const ink = "#3D2B24";
 /** A safe rehearsal driven by the same pure movement rules as the full game. */

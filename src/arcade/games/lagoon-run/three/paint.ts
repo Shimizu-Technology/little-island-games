@@ -1,5 +1,6 @@
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, ConeGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshLambertMaterial, SphereGeometry, CapsuleGeometry, type Material } from 'three';
+import { BackSide, BoxGeometry, BufferGeometry, Color, CylinderGeometry, ConeGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, SphereGeometry, CapsuleGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 /** World bend: the course drops away with distance, so the horizon curves and speed reads. */
 export const bend = { value: .00055 };
@@ -21,11 +22,24 @@ function curved<M extends Material>(m: M): M {
 }
 /** One lit, vertex-coloured material for nearly everything: one shader program, few state changes. */
 export const lit = curved(new MeshLambertMaterial({ vertexColors: true }));
-/** Self-lit parts: headlights, glowing shells, sky. */
+/** Polished gold: shells glint as they spin. Emissive keeps them bright on the shaded side. */
+export const gold = curved(new MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: '#FFF1B8', emissive: '#5C3A00' }));
+/** Cartoon ink line: the back faces of a slightly inflated copy, drawn in one dark colour. */
+export const ink = curved(new MeshBasicMaterial({ color: '#2E211B', side: BackSide }));
+/** Copy a geometry pushed out along its normals by `d` metres, for an ink outline. */
+export function inflate(g: BufferGeometry, d: number): BufferGeometry {
+  const out = new BufferGeometry(), pos = g.getAttribute('position'), nor = g.getAttribute('normal'), p = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) for (let k = 0; k < 3; k++) p[i * 3 + k] = pos.array[i * 3 + k] + nor.array[i * 3 + k] * d;
+  out.setAttribute('position', new Float32BufferAttribute(p, 3));
+  out.setAttribute('normal', nor.clone());
+  out.computeBoundingSphere();
+  return out;
+}
+/** Self-lit parts: headlights, glowing pickups, sky. */
 export const glow = curved(new MeshBasicMaterial({ vertexColors: true }));
 export const glowNoFog = curved(new MeshBasicMaterial({ vertexColors: true, fog: false }));
 /** Unbent versions for the far backdrop and sky, which sit beyond the curve. */
-export const litFlat = new MeshLambertMaterial({ vertexColors: true });
+export const litFlat = new MeshLambertMaterial({ vertexColors: true, fog: false });
 export const glowFlat = new MeshBasicMaterial({ vertexColors: true, fog: false });
 export const shadowMat = curved(new MeshBasicMaterial({ color: '#1c2b33', transparent: true, opacity: .28, depthWrite: false }));
 
@@ -62,4 +76,6 @@ export const ball = (r: number, at: V3, color: string, seg = 10, scale?: V3) => 
   if (scale) g.scale(scale[0], scale[1], scale[2]);
   return paint(place(g, at), color);
 };
-export const capsule = (r: number, len: number, at: V3, color: string, rot?: V3) => paint(place(new CapsuleGeometry(r, len, 3, 8), at, rot), color);
+export const capsule = (r: number, len: number, at: V3, color: string, rot?: V3, seg = 8) => paint(place(new CapsuleGeometry(r, len, Math.max(3, seg / 3 | 0), seg), at, rot), color);
+/** A box with softened edges, for characters. */
+export const rbox = (w: number, h: number, d: number, at: V3, color: string, radius = .06, rot?: V3) => paint(place(new RoundedBoxGeometry(w, h, d, 3, Math.min(radius, w / 2, h / 2, d / 2)), at, rot), color);

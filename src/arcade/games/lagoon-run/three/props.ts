@@ -1,4 +1,4 @@
-import type { BufferGeometry } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
 import { BAR_BOTTOM, BAR_TOP, BLOCK_TOP, CAR_LENGTH, HURDLE_TOP, LANE_WIDTH, RAMP_LENGTH, TROLLEY_TOP } from '../track/tuning';
 import { ball, box, cone, cyl, merge } from './paint';
 
@@ -88,17 +88,45 @@ export function ramp(): BufferGeometry {
   return merge(parts);
 }
 
-/** A gold scallop shell standing upright: a ribbed fan on a little hinge, readable at any distance. */
+/**
+ * A chunky gold scallop shell standing upright, facing the runner: a domed, ribbed fan with a
+ * scalloped rim, a flatter back and two hinge ears. Ridges are lighter than grooves, so the ribs
+ * read even when the shell is small.
+ */
 export function shell(): BufferGeometry {
-  const ribs = 7, r = .34, parts: BufferGeometry[] = [];
-  for (let i = 0; i < ribs; i++) {
-    const a = -1.05 + i * 2.1 / (ribs - 1);
-    parts.push(box(.11, r, .07, [Math.sin(a) * r / 2, .05 + Math.cos(a) * r / 2, 0], i % 2 ? '#FFD54F' : '#FFB72E', [0, 0, -a]));
-  }
-  parts.push(ball(.3, [0, .2, -.03], '#FFC93E', 10, [1, .9, .25]));
-  parts.push(box(.2, .07, .08, [0, .03, .01], '#E89A22'), box(.08, .07, .09, [-.1, .0, .01], '#E89A22'), box(.08, .07, .09, [.1, .0, .01], '#E89A22'));
-  parts.push(ball(.06, [-.08, .3, .05], '#FFF6C9', 5));
-  return merge(parts);
+  const R = .56, ribs = 9, t0 = -1.05, t1 = 1.05, nt = 36, nr = 3;
+  const pos: number[] = [], col: number[] = [], index: number[] = [], c = new Color(), lo = new Color('#E59A1A'), hi = new Color('#FFE27A'), back = new Color('#C98516');
+  const ridge = (t: number) => Math.cos(((t - t0) / (t1 - t0)) * ribs * Math.PI) ** 2;
+  const vert = (t: number, f: number, front: boolean) => {
+    const rg = ridge(t), r = f * R * (.9 + .1 * rg);
+    const z = front ? .17 * (1 - f ** 1.6) + .06 * f * rg + .02 : -.05 * (1 - f) - .02;
+    pos.push(Math.sin(t) * r, .02 + Math.cos(t) * r, z);
+    if (front) c.copy(lo).lerp(hi, Math.min(1, rg * .75 + (1 - f) * .3)); else c.copy(back);
+    col.push(c.r, c.g, c.b);
+    return pos.length / 3 - 1;
+  };
+  const grid = (front: boolean) => {
+    const ids: number[][] = [];
+    for (let i = 0; i <= nt; i++) { ids.push([]); for (let j = 0; j <= nr; j++) ids[i].push(vert(t0 + (t1 - t0) * i / nt, j / nr, front)); }
+    for (let i = 0; i < nt; i++) for (let j = 0; j < nr; j++) {
+      const a = ids[i][j], b = ids[i + 1][j], cc = ids[i + 1][j + 1], d = ids[i][j + 1];
+      if (front) index.push(a, b, cc, a, cc, d); else index.push(a, cc, b, a, d, cc);
+    }
+    return ids;
+  };
+  const F = grid(true), B = grid(false);
+  // Rim: join the front and back edges around the scalloped outline.
+  for (let i = 0; i < nt; i++) index.push(F[i][nr], B[i + 1][nr], F[i + 1][nr], F[i][nr], B[i][nr], B[i + 1][nr]);
+  for (let j = 0; j < nr; j++) index.push(F[0][j], B[0][j + 1], F[0][j + 1], F[0][j], B[0][j], B[0][j + 1], F[nt][j], F[nt][j + 1], B[nt][j + 1], F[nt][j], B[nt][j + 1], B[nt][j]);
+  const fan = new BufferGeometry();
+  fan.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  fan.setAttribute('color', new Float32BufferAttribute(col, 3));
+  fan.setIndex(index);
+  fan.computeVertexNormals();
+  return merge([
+    fan.toNonIndexed(),
+    box(.2, .08, .12, [0, .0, .04], '#D48A16'), box(.1, .1, .12, [-.12, -.01, .04], '#D48A16'), box(.1, .1, .12, [.12, -.01, .04], '#D48A16'),
+  ]);
 }
 
 export function pickup(kind: 'magnet' | 'kite' | 'sandals' | 'shield'): BufferGeometry {

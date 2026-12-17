@@ -4,7 +4,7 @@ import { resolveRunnerOutfit } from '../skiaTrackDraw';
 import { buildFor, hairColors, normalizeLook, outfitDefaults, outfitPalettes, shoeColors, skinTones, type IslanderLook } from '../../../../islander/look';
 import { garmentFor, toneOf } from '../../../../islander/rig/Clothes';
 import { mix } from '../../../../islander/rig/hairArt';
-import { ball, box, capsule, cone, cyl, lit, merge, paint, shadowMat } from './paint';
+import { ball, box, capsule, cone, cyl, inflate, ink, lit, merge, paint, rbox, shadowMat } from './paint';
 
 /**
  * The player's own Islander as a jointed low-poly rig seen from behind. Every limb hangs from a
@@ -51,7 +51,8 @@ export function runnerStyle(input: IslanderLook): RunnerStyle {
 }
 
 const joint = (parent: Group, x: number, y: number, z: number) => { const g = new Group(); g.position.set(x, y, z); parent.add(g); return g; };
-const part = (parent: Group, geo: BufferGeometry) => { const m = new Mesh(geo, lit); parent.add(m); return m; };
+/** A lit part with its ink outline, so the runner reads as a cartoon against a busy track. */
+const part = (parent: Group, geo: BufferGeometry) => { const m = new Mesh(geo, lit); parent.add(m, new Mesh(inflate(geo, .014), ink)); return m; };
 
 /** Hair seen from behind: the cap every style shares, plus what hangs, puffs or spikes from it. */
 function hairParts(c: RunnerStyle): BufferGeometry[] {
@@ -93,36 +94,38 @@ export function buildRunner(look: IslanderLook, outfit: OutfitId): RunnerRig {
   const root = new Group(), body = joint(root, 0, 0, 0);
   const hips = joint(body, 0, .78, 0);
   part(hips, merge([
-    box(.34, .2, .22, [0, -.02, 0], c.legs === 'bare' ? c.shirt : c.legColor),
+    rbox(.34, .22, .24, [0, -.02, 0], c.legs === 'bare' ? c.shirt : c.legColor, .08),
     ...(c.skirt ? [cyl(.18, c.skirt.flare, c.skirt.length, [0, .02 - c.skirt.length / 2, 0], c.skirt.color, 14)] : []),
   ]));
   const spine = joint(hips, 0, .06, 0);
   const w = c.shoulders, pack = c.accessory === 'backpack';
   part(spine, merge([
     // Torso and hem: the back is what the player sees all run.
-    box(w, .4, .22, [0, .22, 0], c.shirt), box(w + .02, .06, .24, [0, .03, 0], c.shirtShade),
-    ...(pack ? [box(.28, .3, .12, [0, .24, .16], c.shirtShade), box(.24, .07, .13, [0, .38, .16], c.trim),
+    rbox(w, .44, .25, [0, .22, 0], c.shirt, .1), rbox(w + .02, .07, .26, [0, .03, 0], c.shirtShade, .03),
+    ...(pack ? [rbox(.28, .3, .14, [0, .24, .17], c.shirtShade, .05), rbox(.24, .08, .15, [0, .38, .17], c.trim, .03),
       box(.05, .3, .04, [-.11, .24, .1], c.trim), box(.05, .3, .04, [.11, .24, .1], c.trim)] : []),
     ...(c.accessory === 'flower-lei' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => { const a = i / 10 * Math.PI * 2; return ball(.04, [Math.sin(a) * .13, .43, Math.cos(a) * .1], i % 2 ? '#F49AB5' : '#FFF0A8', 6); }) : []),
     ...(c.accessory === 'checker-scarf' ? [cyl(.12, .13, .07, [0, .43, 0], '#D85F5F', 12), box(.08, .2, .03, [.06, .32, .13], '#D85F5F', [.2, 0, 0])] : []),
   ]));
   const head = joint(spine, 0, .5, 0);
+  // A slightly oversized head: cartoon proportions read better small and from behind.
+  head.scale.setScalar(1.16);
   const strap = ['glasses', 'reading-glasses', 'safety-goggles'].includes(c.accessory);
   part(head, merge([
     cyl(.06, .07, .08, [0, .0, 0], c.skinShade, 8),
-    ball(.2, [0, .16, 0], c.skin, 14, [1, 1.02, .98]),
+    ball(.2, [0, .16, 0], c.skin, 20, [1, 1.02, .98]),
     ...(c.ears ? [ball(.045, [-.2, .15, 0], c.skin, 6), ball(.045, [.2, .15, 0], c.skin, 6)] : []),
     ...hairParts(c), ...hatParts(c),
     ...(strap ? [cyl(.212, .212, .025, [0, .16, .01], c.accessory === 'safety-goggles' ? '#4F5365' : '#2B2B35', 14)] : []),
     ...(c.accessory === 'coder-headset' ? [cyl(.215, .215, .03, [0, .2, 0], '#3A3F4F', 14, [0, 0, Math.PI / 2]), ball(.06, [-.21, .15, 0], '#3A3F4F', 8), ball(.06, [.21, .15, 0], '#3A3F4F', 8)] : []),
   ]));
   const limb = (parent: Group, len: number, r: number, color: string, end?: BufferGeometry) =>
-    part(parent, merge([capsule(r, len - r * 2, [0, -len / 2, 0], color), ...(end ? [end] : [])]));
+    part(parent, merge([capsule(r, len - r * 2, [0, -len / 2, 0], color, undefined, 12), ...(end ? [end] : [])]));
   const foot = () => {
     const s = c.shoeStyle;
-    if (s === 'sandals' || s === 'flip-flops') return merge([box(.11, .07, .22, [0, -.38, -.04], c.skin), box(.135, .03, .26, [0, -.425, -.04], c.shoe), box(.115, .02, .04, [0, -.36, -.08], c.shoe)]);
-    if (s === 'boots' || s === 'rain-boots') return merge([cyl(.075, .08, .2, [0, -.3, 0], c.shoe, 8), box(.13, .09, .25, [0, -.38, -.04], c.shoe), box(.135, .03, .26, [0, -.425, -.04], mix(c.shoe, '#1E2A3A', .4))]);
-    return merge([box(.13, .09, .25, [0, -.38, -.04], c.shoe), box(.135, .03, .26, [0, -.425, -.04], c.trim)]);
+    if (s === 'sandals' || s === 'flip-flops') return merge([rbox(.11, .07, .22, [0, -.38, -.04], c.skin, .03), rbox(.14, .035, .27, [0, -.425, -.04], c.shoe, .015), box(.115, .02, .04, [0, -.36, -.08], c.shoe)]);
+    if (s === 'boots' || s === 'rain-boots') return merge([cyl(.075, .08, .2, [0, -.3, 0], c.shoe, 12), rbox(.14, .1, .27, [0, -.38, -.04], c.shoe, .045), rbox(.145, .035, .28, [0, -.425, -.04], mix(c.shoe, '#1E2A3A', .4), .015)]);
+    return merge([rbox(.14, .1, .27, [0, -.38, -.045], c.shoe, .045), rbox(.145, .035, .28, [0, -.425, -.045], c.trim, .015)]);
   };
   const leg = (side: number) => {
     const thigh = joint(hips, side * .1, -.05, 0);
@@ -134,10 +137,10 @@ export function buildRunner(look: IslanderLook, outfit: OutfitId): RunnerRig {
   const arm = (side: number) => {
     const upper = joint(spine, side * (w / 2 + .04), .4, 0);
     limb(upper, .26, .055, c.sleeve === 'bare' ? c.skin : c.sleeve === 'long' ? c.sleeveColor : c.skin,
-      c.sleeve === 'short' ? cyl(.072, .068, .12, [0, -.05, 0], c.sleeveColor, 8) : undefined);
+      c.sleeve === 'short' ? merge([cyl(.074, .066, .13, [0, -.06, 0], c.sleeveColor, 14), ball(.074, [0, .0, 0], c.sleeveColor, 14)]) : undefined);
     const fore = joint(upper, 0, -.25, 0);
     const watch = side > 0 && c.accessory === 'calculator-watch' ? [box(.07, .04, .07, [0, -.2, 0], '#4F5365')] : [];
-    part(fore, merge([capsule(.048, .26 - .096, [0, -.13, 0], c.sleeve === 'long' ? c.sleeveColor : c.skin), ball(.06, [0, -.27, 0], c.hand, 8), ...watch]));
+    part(fore, merge([capsule(.05, .26 - .1, [0, -.13, 0], c.sleeve === 'long' ? c.sleeveColor : c.skin, undefined, 12), ball(.062, [0, -.28, 0], c.hand, 12), ...watch]));
     return { upper, fore };
   };
   const L = leg(-1), R = leg(1), AL = arm(-1), AR = arm(1);
