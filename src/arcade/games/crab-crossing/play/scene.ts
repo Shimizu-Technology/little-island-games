@@ -57,7 +57,7 @@ export class CrossingStage {
     this.actors = new RowActors(crossingWorld(s));
     this.mark = mark ? new RowMark(this.world.scene, mark.kind, mark.row) : null;
     this.reactions = new IslanderReactions(this.world.scene);
-    this.companion = new Companion(this.world.scene, outfit);
+    this.companion = new Companion(this.world.scene, outfit, crossingWorld(s), this.world.materials, mark);
     this.learning = new LearningRows(this.world.scene);
     const r = this.reactions.frame;
     this.frame = {

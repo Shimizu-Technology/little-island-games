@@ -1,0 +1,528 @@
+/**
+ * Kiko comes along (p1.09, issue #174). Kiko is drawn from the view and the world's own lanes;
+ * these tests drive the real engine, scene and camera the way a player does and look at where he
+ * is drawn: never over the square the Islander is hopping to or the next one forward, never in a
+ * vehicle's path, wearing the round's outfit within budget, cheering at the right rows.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { Box3, Color, Vector3, type Mesh, type Object3D } from 'three';
+import { defaultLook } from '../src/islander/look';
+import { outfitIds, outfitNames, outfitStars, type OutfitId } from '../src/arcade/progress';
+import { closetTitle } from '../src/arcade/presentation';
+import { arcadeGames } from '../src/arcade/registry';
+import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
+import { CHEER_EVERY, CHEER_SECONDS, Companion, kikoCanStand, kikoSpot } from '../src/arcade/games/crab-crossing/play/companion';
+import { buildKiko, kikoFrameStats, KIKO_COLOURS, KIKO_HEIGHT, KIKO_SCALE, outfitParts } from '../src/arcade/games/crab-crossing/play/kiko';
+import { crossingLevel, crossingSeed } from '../src/arcade/games/crab-crossing/crossing/levels';
+import { proved } from '../src/arcade/games/crab-crossing/crossing/proved';
+import { botPlay, type BotInput } from '../src/arcade/games/crab-crossing/crossing/bot';
+import {
+  createCrossing,
+  crossingReduce,
+  crossingStep,
+  crossingView,
+  crossingWorld,
+  type CrossingState,
+  type CrossingView,
+} from '../src/arcade/games/crab-crossing/crossing/engine';
+import { TICKS_PER_SECOND } from '../src/arcade/games/crab-crossing/crossing/tuning';
+import { lane, laneRow, restRow, thing, thingX, type Row, type World } from '../src/arcade/games/crab-crossing/crossing/world';
+import { ISLANDER_SCALED_HEIGHT } from '../src/arcade/games/crab-crossing/three/hop';
+import { ROW_SURFACE_Y } from '../src/arcade/games/crab-crossing/three/rows';
+import { CrossingWorld } from '../src/arcade/games/crab-crossing/three/CrossingWorld';
+
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+
+const FRAME = 1 / 60;
+const SIX_SIZES = [
+  [375, 667],
+  [390, 844],
+  [768, 1024],
+  [1024, 768],
+  [1133, 744],
+  [844, 390],
+] as const;
+const engine = { step: crossingStep, reduce: crossingReduce };
+
+type P = [number, number];
+/** Monotone-chain convex hull. */
+function hull(points: P[]): P[] {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: P, a: P, b: P) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: P[] = [],
+    upper: P[] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+/** The widest gap between two convex polygons along any edge normal; 0 or less when they overlap. */
+function gap(a: P[], b: P[]): number {
+  let best = -Infinity;
+  for (const poly of [a, b])
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % poly.length],
+        nx = q[1] - p[1],
+        ny = p[0] - q[0],
+        len = Math.hypot(nx, ny) || 1;
+      let aMin = Infinity,
+        aMax = -Infinity,
+        bMin = Infinity,
+        bMax = -Infinity;
+      for (const v of a) {
+        const d = (v[0] * nx + v[1] * ny) / len;
+        aMin = Math.min(aMin, d);
+        aMax = Math.max(aMax, d);
+      }
+      for (const v of b) {
+        const d = (v[0] * nx + v[1] * ny) / len;
+        bMin = Math.min(bMin, d);
+        bMax = Math.max(bMax, d);
+      }
+      best = Math.max(best, bMin - aMax, aMin - bMax);
+    }
+  return best;
+}
+
+const companionOf = (stage: CrossingStage) => (stage as unknown as { companion: Companion }).companion;
+
+/**
+ * Kiko's silhouette on screen, in pixels, from the real camera: one convex hull per mesh he draws
+ * (body, each claw, the ripple), each at least as big as what it covers. His shadow lies on the
+ * ground and covers nothing.
+ */
+function kikoOnScreen(stage: CrossingStage, w: number, h: number): P[][] {
+  const cam = stage.world.camera,
+    kiko = companionOf(stage).kiko,
+    v = new Vector3(),
+    out: P[][] = [];
+  if (!kiko.root.visible) return out;
+  kiko.root.updateMatrixWorld(true);
+  kiko.root.traverseVisible((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || m === kiko.shadow) return;
+    const pos = m.geometry.getAttribute('position'),
+      pts: P[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).project(cam);
+      pts.push([((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]);
+    }
+    out.push(hull(pts));
+  });
+  return out;
+}
+/** A square's ground on screen, in pixels. */
+function squareOnScreen(stage: CrossingStage, row: number, col: number, y: number, w: number, h: number): P[] {
+  const cam = stage.world.camera,
+    v = new Vector3();
+  return [
+    [-0.5, -0.5],
+    [0.5, -0.5],
+    [0.5, 0.5],
+    [-0.5, 0.5],
+  ].map(([dr, dc]) => {
+    v.set(col + dc - 4, y, -(row + dr)).project(cam);
+    return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h] as P;
+  });
+}
+const surfaceY = (world: World, r: number) => {
+  const row = r < 0 ? null : world.row(r);
+  return !row || row.kind === 'rest' ? 0 : ROW_SURFACE_Y[row.kind === 'water' ? 'lagoon' : row.kind];
+};
+/** The smallest screen gap between Kiko and the square being hopped to and the next square forward; Infinity with no hop. */
+function hopGap(stage: CrossingStage, s: CrossingState, w: number, h: number): number {
+  const view = crossingView(s);
+  if (!view.hop) return Infinity;
+  const world = crossingWorld(s),
+    kiko = kikoOnScreen(stage, w, h);
+  let worst = Infinity;
+  for (const r of [view.hop.toRow, view.hop.toRow + 1]) {
+    const square = squareOnScreen(stage, r, view.hop.toColumn, surfaceY(world, r), w, h);
+    for (const part of kiko) worst = Math.min(worst, gap(part, square));
+  }
+  return worst;
+}
+
+/** What Kiko's body touches among the cars, buses and trams on his row and the rows beside it, if anything. */
+function inTraffic(stage: CrossingStage, s: CrossingState): string | null {
+  const kiko = companionOf(stage).kiko;
+  if (!kiko.root.visible) return null;
+  const box = new Box3().setFromObject(kiko.body),
+    world = crossingWorld(s),
+    tau = crossingView(s).laneSeconds,
+    row = Math.round(-box.getCenter(new Vector3()).z);
+  for (let r = row - 1; r <= row + 1; r++) {
+    const near = r < 0 ? null : world.row(r);
+    if (!near?.lane || near.kind === 'water') continue;
+    for (const t of near.lane.things) {
+      const x = thingX(near.lane, t, tau) - 4,
+        car = new Box3(new Vector3(x - t.length / 2 + 0.04, 0, -r - 0.45), new Vector3(x + t.length / 2 - 0.04, 1, -r + 0.45));
+      if (car.intersectsBox(box)) return `${t.kind} on row ${r} at ${x.toFixed(2)}`;
+    }
+  }
+  return null;
+}
+
+/** Plays `inputs` through the engine frame by frame, each hop on its own tick, calling `frame` after every drawn frame. */
+function playFrames(start: CrossingState, inputs: readonly BotInput[], frame: (s: CrossingState) => void, tail = 30) {
+  let s = start,
+    i = 0;
+  const step = (ticks: number) => {
+    if (ticks > 0) s = crossingStep(s, { type: 'tick' }, ticks / TICKS_PER_SECOND);
+  };
+  const per = TICKS_PER_SECOND * FRAME;
+  for (let n = 0; s.phase === 'play' && (i < inputs.length || n < tail); ) {
+    const end = s.tick + per;
+    while (i < inputs.length && inputs[i][0] < end && s.phase === 'play') {
+      step(inputs[i][0] - s.tick);
+      s = crossingReduce(s, { type: 'hop', direction: inputs[i][1] });
+      i++;
+    }
+    step(end - s.tick);
+    frame(s);
+    if (i >= inputs.length) n++;
+  }
+  return s;
+}
+
+describe('Kiko never covers where the Islander is going', () => {
+  it.each(SIX_SIZES)('at %ix%i, for every hop direction from every column, from the real camera', (w, h) => {
+    let worst = Infinity;
+    for (const col of [0, 1, 4, 7, 8])
+      for (const dir of ['up', 'down', 'left', 'right'] as const) {
+        let s = createCrossing('endless', 7);
+        const stage = new CrossingStage(s, 'w1', defaultLook, null, 'starlight');
+        const frame = (input?: CrossingState) => {
+          if (input) s = input;
+          s = crossingStep(s, { type: 'tick' }, FRAME);
+          stage.update({ state: s, held: false, idle: 0 }, FRAME, w, h, false);
+        };
+        for (let c = 4; c !== col; c += Math.sign(col - c)) {
+          frame(crossingReduce(s, { type: 'hop', direction: col > c ? 'right' : 'left' }));
+          for (let k = 0; k < 20; k++) frame();
+        }
+        for (let k = 0; k < 40; k++) frame();
+        frame(crossingReduce(s, { type: 'hop', direction: dir }));
+        for (let k = 0; k < 40; k++) {
+          worst = Math.min(worst, hopGap(stage, s, w, h));
+          frame();
+        }
+        stage.dispose();
+      }
+    expect(worst).toBeGreaterThan(1);
+  });
+
+  it.each(SIX_SIZES)('at %ix%i, across roads, trams and lagoon in a real run, and never in traffic', (w, h) => {
+    const seed = proved.endless[0][0],
+      start = createCrossing('endless', seed),
+      run = botPlay(engine, crossingWorld(start), start, 56);
+    expect(run.ok, run.reason).toBe(true);
+    const stage = new CrossingStage(start, 'w1', defaultLook, null, 'explorer');
+    const seen = new Set<string>(),
+      crossed = new Set<string>();
+    let worst = Infinity,
+      hops = 0;
+    playFrames(start, run.inputs, (s) => {
+      stage.update({ state: s, held: false, idle: 0 }, FRAME, w, h, false);
+      const g = hopGap(stage, s, w, h);
+      if (g < Infinity) hops++;
+      worst = Math.min(worst, g);
+      expect(inTraffic(stage, s), `row ${s.row} tick ${s.tick}`).toBeNull();
+      const k = companionOf(stage);
+      if (k.kiko.root.visible) seen.add(crossingWorld(s).row(Math.max(0, Math.round(k.at.row))).kind);
+      crossed.add(crossingWorld(s).row(s.row).kind);
+    });
+    stage.dispose();
+    expect(hops).toBeGreaterThan(40);
+    expect(worst).toBeGreaterThan(1);
+    // The Islander crossed sand, roads, a tram line and lagoon; Kiko came along on sand, road and water.
+    expect([...crossed].sort()).toEqual(['rest', 'road', 'tram', 'water']);
+    for (const kind of ['rest', 'road', 'water']) expect(seen.has(kind), kind).toBe(true);
+  });
+});
+
+/** A small world: rows given by `rows`, plain sand everywhere else. */
+function worldOf(rows: Record<number, Row>): World {
+  return { key: 'test', finish: Infinity, row: (r) => rows[r] ?? restRow('sand') };
+}
+const view = (row: number, column: number, extra: Partial<CrossingView> = {}): CrossingView => ({
+  row,
+  column,
+  hop: null,
+  facing: 'up',
+  furthestRow: row,
+  lastRestRow: row,
+  backLimitRow: Math.max(0, row - 8),
+  counting: false,
+  helper: false,
+  laneSeconds: 0,
+  ...extra,
+});
+const companion = (world: World = worldOf({}), mark: ConstructorParameters<typeof Companion>[4] = null, outfit: OutfitId = 'island') => {
+  const scene = new CrossingWorld('w1', defaultLook);
+  return new Companion(scene.scene, outfit, world, scene.materials, mark);
+};
+
+describe('where Kiko stands', () => {
+  it('is one row behind and one column to the side, and takes the other side at the field edge', () => {
+    const world = worldOf({});
+    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 9, col: 5, side: 1 });
+    expect(kikoSpot(world, 10, 4, -1, 0)).toEqual({ row: 9, col: 3, side: -1 });
+    expect(kikoSpot(world, 10, 8, 1, 0)).toEqual({ row: 9, col: 7, side: -1 });
+    expect(kikoSpot(world, 10, 0, -1, 0)).toEqual({ row: 9, col: 1, side: 1 });
+  });
+
+  it('never stands in a palm or boulder', () => {
+    const world = worldOf({ 9: restRow('grass', [{ col: 5, kind: 'palm' }]) });
+    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
+    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 9, col: 3, side: -1 });
+  });
+
+  it('scuttles to the other side when a car is about to cross his square, and a row back when both sides are in its path', () => {
+    // A car heading right, its nose one square short of column 5.
+    const road = laneRow('road', lane(1, 3, 30, [thing('car', -0.5)]));
+    const world = worldOf({ 9: road });
+    expect(thingX(road.lane!, road.lane!.things[0], 0)).toBe(3.5);
+    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
+    expect(kikoCanStand(world, 9, 3, 0)).toBe(false);
+    expect(kikoSpot(world, 10, 4, 1, 0)).toEqual({ row: 8, col: 5, side: 1 });
+    // Once it has gone by, the road is his again.
+    expect(kikoCanStand(world, 9, 5, 3)).toBe(true);
+    // A car coming only from the right side leaves him the left.
+    const fromRight = worldOf({ 9: laneRow('road', lane(-1, 3, 30, [thing('car', -4.5)])) });
+    expect(kikoSpot(fromRight, 10, 4, 1, 0)).toEqual({ row: 9, col: 3, side: -1 });
+    // A tram ringing its bell clears the whole row.
+    const tram = laneRow('tram', lane(1, 4, 40, [thing('tram', -14)]));
+    expect(kikoCanStand(worldOf({ 9: tram }), 9, 5, 0)).toBe(false);
+  });
+
+  it('stays off a square when a car passes just behind it, which his shell would touch', () => {
+    const road = laneRow('road', lane(-1, 2, 30, [thing('car', -1)]));
+    const world = worldOf({ 8: road });
+    expect(kikoCanStand(world, 9, 5, 0)).toBe(false);
+    expect(kikoCanStand(world, 9, 0, 0)).toBe(true);
+  });
+
+  it('paddles on open water with a ripple, and stands on a log when one is under him', () => {
+    const kiko = companion(worldOf({ 9: laneRow('water', lane(1, 1, 30, [thing('log3', 20)])) }));
+    kiko.update(view(10, 4), FRAME, 0, false);
+    expect(kiko.spot).toEqual({ row: 9, col: 5, side: 1 });
+    expect(kiko.kiko.ripple.visible).toBe(true);
+    expect(kiko.kiko.shadow.visible).toBe(false);
+    expect(kiko.kiko.root.position.y).toBeLessThan(ROW_SURFACE_Y.lagoon);
+    const rider = companion(worldOf({ 9: laneRow('water', lane(1, 1, 30, [thing('log3', 1)])) }));
+    rider.update(view(10, 4), FRAME, 0, false);
+    expect(rider.kiko.ripple.visible).toBe(false);
+    expect(rider.kiko.root.position.y).toBeGreaterThan(0);
+  });
+
+  it('follows a hop after a short delay, and pops in beside the Islander after a hit sends them back', () => {
+    const kiko = companion();
+    kiko.update(view(10, 4), FRAME, 0, false);
+    expect(kiko.at).toEqual({ row: 9, col: 5.18 });
+    // The Islander hops forward: Kiko waits a moment, then hops after them.
+    kiko.update(view(10, 4, { hop: { fromRow: 10, fromColumn: 4, toRow: 11, toColumn: 4, progress: 0.1, dir: 'up' } }), FRAME, FRAME, false);
+    expect(kiko.at.row).toBe(9);
+    for (let t = 0; t < 0.4; t += FRAME) kiko.update(view(11, 4), FRAME, t, false);
+    expect(kiko.at.row).toBeCloseTo(10, 5);
+    // A hit puts them back on the last rest strip, several rows down: he pops in beside them at once.
+    kiko.update(view(5, 4), FRAME, 1, false);
+    expect(kiko.at).toEqual({ row: 4, col: 5.18 });
+    expect(kiko.kiko.root.scale.x).toBeLessThan(KIKO_SCALE / 2);
+    for (let t = 0; t < 0.4; t += FRAME) kiko.update(view(5, 4), FRAME, t, false);
+    expect(kiko.kiko.root.scale.x).toBeCloseTo(KIKO_SCALE, 5);
+  });
+
+  it('looks where the Islander looks', () => {
+    const kiko = companion();
+    kiko.update(view(10, 4), FRAME, 0, false);
+    expect(kiko.kiko.body.rotation.y).toBeCloseTo(0);
+    for (let t = 0; t < 0.5; t += FRAME) kiko.update(view(10, 4, { facing: 'left' }), FRAME, t, false);
+    expect(kiko.kiko.body.rotation.y).toBeCloseTo(Math.PI / 2);
+    for (let t = 0; t < 0.5; t += FRAME) kiko.update(view(10, 4, { facing: 'down' }), FRAME, t, false);
+    expect(Math.abs(kiko.kiko.body.rotation.y)).toBeCloseTo(Math.PI);
+  });
+
+  it('stays away from counting levels', () => {
+    const kiko = companion();
+    kiko.update(view(3, 4, { counting: true }), FRAME, 0, false);
+    expect(kiko.kiko.root.visible).toBe(false);
+  });
+
+  it('holds still while the round is paused', () => {
+    const kiko = companion();
+    kiko.update(view(10, 4), FRAME, 0, false);
+    const before = kiko.kiko.root.position.toArray();
+    for (let i = 0; i < 30; i++) kiko.update(view(11, 4), 0, 1, false);
+    expect(kiko.kiko.root.position.toArray()).toEqual(before);
+  });
+});
+
+describe('Kiko cheers', () => {
+  const drive = (mark: { kind: 'best' | 'finish'; row: number } | null, rows: number[]) => {
+    const kiko = companion(worldOf({}), mark),
+      starts: number[] = [];
+    let furthest = 0;
+    for (const r of rows) {
+      const before = kiko.cheers;
+      furthest = Math.max(furthest, r);
+      kiko.update(view(r, 4, { furthestRow: furthest }), FRAME, r, false);
+      if (kiko.cheers > before) starts.push(r);
+    }
+    return starts;
+  };
+  const upTo = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
+
+  it('every 25 new rows, and never for rows already reached', () => {
+    expect(drive(null, upTo(80))).toEqual([CHEER_EVERY, 50, 75]);
+    expect(drive(null, [20, 25, 24, 25, 26])).toEqual([25]);
+  });
+
+  it("at the level's distance", () => {
+    expect(drive({ kind: 'finish', row: 40 }, upTo(40))).toEqual([25, 40]);
+  });
+
+  it('when the child passes their own best', () => {
+    expect(drive({ kind: 'best', row: 12 }, upTo(30))).toEqual([13, 25]);
+  });
+
+  it('with claws up, a spin and a bounce; Reduce Motion keeps the claws up with no spin and no bounce', () => {
+    for (const reduced of [false, true]) {
+      const kiko = companion();
+      for (let t = 0; t < 0.3; t += FRAME) kiko.update(view(24, 4), FRAME, t, reduced);
+      const restY = kiko.kiko.root.position.y,
+        restClaw = kiko.kiko.clawL.rotation.z;
+      let spun = 0,
+        rose = 0,
+        clawUp = 0;
+      for (let t = 0; t < CHEER_SECONDS; t += FRAME) {
+        kiko.update(view(24, 4, { furthestRow: 25 }), FRAME, 1 + t, reduced);
+        spun = Math.max(spun, Math.abs(kiko.kiko.body.rotation.y));
+        clawUp = Math.max(clawUp, Math.abs(kiko.kiko.clawL.rotation.z - restClaw));
+        rose = Math.max(rose, kiko.kiko.root.position.y - restY);
+      }
+      expect(kiko.cheers).toBe(1);
+      expect(clawUp).toBeGreaterThan(1);
+      if (reduced) {
+        expect(spun).toBeCloseTo(0);
+        expect(rose).toBeLessThan(1e-9);
+      } else {
+        expect(spun).toBeGreaterThan(Math.PI);
+        expect(rose).toBeGreaterThan(0.04);
+      }
+    }
+  });
+
+  it('in a real endless run, passing the best and row 25', () => {
+    const start = createCrossing('endless', proved.endless[0][0]),
+      run = botPlay(engine, crossingWorld(start), start, 28);
+    expect(run.ok, run.reason).toBe(true);
+    const stage = new CrossingStage(start, 'w1', defaultLook, { kind: 'best', row: 10 }, 'island');
+    playFrames(start, run.inputs, (s) => stage.update({ state: s, held: false, idle: 0 }, FRAME, 390, 844, false));
+    expect(companionOf(stage).cheers).toBe(2);
+    stage.dispose();
+  });
+
+  it("in a real level, at row 25 and at the level's distance", () => {
+    const level = crossingLevel('w1-1')!,
+      start = createCrossing(level, crossingSeed(level, 0)),
+      run = botPlay(engine, crossingWorld(start), start, level.distance);
+    expect(run.ok, run.reason).toBe(true);
+    const stage = new CrossingStage(start, 'w1', defaultLook, { kind: 'finish', row: level.distance }, 'island');
+    let finished = false;
+    playFrames(start, run.inputs, (s) => {
+      stage.update({ state: s, held: false, idle: 0 }, FRAME, 390, 844, false);
+      finished ||= s.furthest >= level.distance;
+    });
+    expect(finished).toBe(true);
+    const milestones = new Set([...Array.from({ length: Math.floor(level.distance / CHEER_EVERY) }, (_, i) => (i + 1) * CHEER_EVERY), level.distance]);
+    expect(companionOf(stage).cheers).toBe(milestones.size);
+    stage.dispose();
+  });
+});
+
+describe('Kiko wears the outfits', () => {
+  const colours = (root: Object3D) => {
+    const out = new Set<string>(),
+      c = new Color();
+    root.traverse((o) => {
+      const col = (o as Mesh).isMesh ? (o as Mesh).geometry.getAttribute('color') : null;
+      if (!col) return;
+      for (let i = 0; i < col.count; i += 3) out.add(c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).getHexString());
+    });
+    return out;
+  };
+  const wear: Record<OutfitId, string[]> = { island: [], sunhat: ['ffd977', 'e5ae44'], explorer: ['8fe4da', '2e6e73'], starlight: ['ffce45', '936cc4'] };
+
+  it("keeps today's names and star counts, and the closet is still Dress Kiko", () => {
+    expect(outfitIds).toEqual(['island', 'sunhat', 'explorer', 'starlight']);
+    expect(outfitNames).toEqual({ island: 'Island friend', sunhat: 'Sun hat', explorer: 'Ocean explorer', starlight: 'Starlight' });
+    expect(outfitStars).toEqual({ island: 0, sunhat: 12, explorer: 30, starlight: 60 });
+    expect(closetTitle(arcadeGames.find((g) => g.id === 'crab-crossing')!)).toBe('Dress Kiko');
+  });
+
+  it.each(outfitIds)('%s shows on Kiko in 3D within 6,000 triangles and 6 draw calls, on land and on water', (outfit) => {
+    const kiko = buildKiko(outfit, new CrossingWorld('w1', defaultLook).materials),
+      seen = colours(kiko.root);
+    for (const hex of wear[outfit]) expect(seen.has(hex), `${outfit} ${hex}`).toBe(true);
+    for (const other of outfitIds)
+      if (other !== outfit) for (const hex of wear[other]) if (!wear[outfit].includes(hex)) expect(seen.has(hex), `${outfit} wears ${other}`).toBe(false);
+    expect(seen.has(new Color(KIKO_COLOURS.shell).getHexString())).toBe(true);
+    expect(outfitParts(outfit).length > 0).toBe(outfit !== 'island');
+    for (const water of [false, true]) {
+      kiko.shadow.visible = !water;
+      kiko.ripple.visible = water;
+      const stats = kikoFrameStats(kiko.root);
+      expect(stats.drawCalls).toBeLessThanOrEqual(6);
+      expect(stats.triangles).toBeLessThanOrEqual(6000);
+    }
+    kiko.dispose();
+  });
+
+  it('is about half the Islander’s height, so he never hides them', () => {
+    expect(KIKO_HEIGHT / ISLANDER_SCALED_HEIGHT).toBeGreaterThan(0.35);
+    expect(KIKO_HEIGHT / ISLANDER_SCALED_HEIGHT).toBeLessThan(0.55);
+    for (const outfit of outfitIds) {
+      const kiko = buildKiko(outfit, new CrossingWorld('w1', defaultLook).materials);
+      kiko.root.scale.setScalar(KIKO_SCALE);
+      expect(new Box3().setFromObject(kiko.body).getSize(new Vector3()).y).toBeLessThan(ISLANDER_SCALED_HEIGHT * 0.55);
+    }
+  });
+
+  it('never changes the Islander, whatever Kiko wears', () => {
+    const islander = (outfit: OutfitId) => {
+      const s = createCrossing('endless', 7),
+        stage = new CrossingStage(s, 'w1', defaultLook, null, outfit);
+      stage.update({ state: s, held: false, idle: 0 }, FRAME, 390, 844, false);
+      const sig = [...colours(stage.world.islander.root)].sort().join();
+      stage.dispose();
+      return sig;
+    };
+    const plain = islander('island');
+    for (const o of outfitIds) expect(islander(o)).toBe(plain);
+  });
+
+  it('frees his own geometry with the round and leaves the scene’s materials', () => {
+    const s = createCrossing('endless', 7),
+      stage = new CrossingStage(s, 'w1', defaultLook, null, 'starlight');
+    stage.update({ state: s, held: false, idle: 0 }, FRAME, 390, 844, false);
+    const kiko = companionOf(stage).kiko,
+      spies: ReturnType<typeof vi.spyOn>[] = [];
+    kiko.root.traverse((o) => {
+      if ((o as Mesh).isMesh) spies.push(vi.spyOn((o as Mesh).geometry, 'dispose'));
+    });
+    const lit = vi.spyOn(stage.world.materials.lit, 'dispose');
+    companionOf(stage).dispose();
+    for (const spy of spies) expect(spy).toHaveBeenCalled();
+    expect(lit).not.toHaveBeenCalled();
+    expect(kiko.root.parent).toBeNull();
+    stage.dispose();
+  });
+});
