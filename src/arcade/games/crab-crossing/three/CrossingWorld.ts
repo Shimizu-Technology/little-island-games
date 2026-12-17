@@ -567,7 +567,7 @@ export class CrossingWorld {
   /** Step the pure camera and lay out every row, piece, border prop and the Islander for one frame. */
   update(frame: CrossingSceneFrame, dt: number): void {
     stepCrossingCamera(this.cameraStateScratch, frame.camera, dt, this.cameraStateScratch);
-    const pose = cameraPose(this.cameraStateScratch, frame.camera.width, frame.camera.height, this.poseScratch, frame.camera.countingLevel);
+    const pose = cameraPose(this.cameraStateScratch, frame.camera.width, frame.camera.height, this.poseScratch);
     applyCrossingCamera(this.camera, pose);
 
     for (let i = 0; i < this.allBatches.length; i++) {

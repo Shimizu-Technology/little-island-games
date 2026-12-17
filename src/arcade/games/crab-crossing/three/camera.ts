@@ -164,36 +164,8 @@ export function createCameraPoseScratch(): MutableCrossingCameraPose {
   };
 }
 
-/**
- * The counting camera, for Number Lagoon only: set this to false and the counting levels use the
- * crossing camera again. Crossing levels and Endless never read anything below it.
- */
-export const COUNTING_CAMERA: boolean = true;
-/** World units across that hold all three signs, and the Islander on any walkway square. */
-const COUNTING_WIDTH = 7.05;
-/** Where the middle sign stands, in screen units right of column 4 on the Islander's row: 1.4 rows on, along the yaw. */
-const SIGNS_CENTRE = 1.4 * CAMERA_SIN_YAW;
-/** Half the span of the three signs, and of the Islander, as drawn. */
-const SIGNS_HALF = 2.52;
-const ISLANDER_HALF = 0.34;
-/** The Islander rests at 72% down the screen rather than 75.5%, so the stone just answered stays clear of the arrows. */
-const COUNTING_REST_Y = 0.72;
-
-export function rowsVisibleForViewport(width: number, height: number, countingLevel = false): number {
-  const rows = width > height ? LANDSCAPE_ROWS : PORTRAIT_ROWS;
-  // A tall phone shows more rows, so that it is wide enough for every sign.
-  return COUNTING_CAMERA && countingLevel ? Math.max(rows, (COUNTING_WIDTH * height) / (width * ROW_PITCH_VERT)) : rows;
-}
-
-/**
- * The counting camera's centre, in screen units right of column 4 on the Islander's row. It stays on
- * the signs, and moves only when the Islander would leave the screen at the ends of the walkway.
- */
-function countingCentre(col: number, frustumWidth: number): number {
-  const half = frustumWidth / 2,
-    at = (col - CENTER_COLUMN) * CAMERA_COS_YAW,
-    onIslander = Math.max(at + ISLANDER_HALF - half, Math.min(at - ISLANDER_HALF + half, SIGNS_CENTRE));
-  return Math.max(SIGNS_CENTRE + SIGNS_HALF - half, Math.min(SIGNS_CENTRE - SIGNS_HALF + half, onIslander));
+export function rowsVisibleForViewport(width: number, height: number): number {
+  return width > height ? LANDSCAPE_ROWS : PORTRAIT_ROWS;
 }
 
 function frustumWidthForViewport(width: number, height: number, rowsVisible: number): number {
@@ -294,9 +266,8 @@ export function projectGridPoint(
   height: number,
   y = 0,
   out?: { screenX: number; screenY: number },
-  countingLevel = false,
 ): { screenX: number; screenY: number } {
-  const rowsVisible = rowsVisibleForViewport(width, height, countingLevel);
+  const rowsVisible = rowsVisibleForViewport(width, height);
   const frustumHeight = rowsVisible * ROW_PITCH_VERT;
   const aspect = Math.max(0.1, width) / Math.max(0.1, height);
   const frustumWidth = frustumHeight * aspect;
@@ -330,8 +301,6 @@ export function projectGridPoint(
  *   middle of the lane near columns 0 and 8 via a pure screen-right offset so sideways hops never
  *   shift the Islander vertically on screen or move the camera backward.
  *
- * Number Lagoon's own framing (`COUNTING_CAMERA`) swaps the sideways follow for `countingCentre`.
- *
  * Pass `out` to reuse a scratch state object without allocating; `prev` is never mutated unless
  * the caller explicitly passes `out === prev`.
  */
@@ -347,11 +316,9 @@ export function stepCrossingCamera(
   const prevRetreating = prev.retreating;
 
   const step = Math.max(0, dt);
-  const counting = COUNTING_CAMERA && input.countingLevel;
-  const rowsVisible = rowsVisibleForViewport(input.width, input.height, counting);
+  const rowsVisible = rowsVisibleForViewport(input.width, input.height);
   const frustumWidth = frustumWidthForViewport(input.width, input.height, rowsVisible);
-  // Counting: the camera anchors on column 4 and holds still while the Islander walks the sand.
-  const desiredSx = counting ? -countingCentre(input.col, frustumWidth) : desiredScreenOffsetX(input.col, frustumWidth);
+  const desiredSx = desiredScreenOffsetX(input.col, frustumWidth);
 
   const targetRow80 = camRowForScreenY(input.row, KEEP_IN_VIEW_TARGET_Y, rowsVisible);
 
@@ -369,7 +336,7 @@ export function stepCrossingCamera(
   }
 
   // Carry the horizontal screen position continuously when updating camCol -> input.col.
-  const camCol = counting ? CENTER_COLUMN : input.col;
+  const camCol = input.col;
   const carriedSideOffset = prevSideOffset - (camCol - prevCol) * CAMERA_COS_YAW;
 
   if (retreating) {
@@ -393,13 +360,13 @@ export function stepCrossingCamera(
     const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
     const targetSideOffset = (input.row - camRow) * CAMERA_SIN_YAW - desiredSx;
     let sideOffset = carriedSideOffset + (targetSideOffset - carriedSideOffset) * sideAlpha;
-    if (!counting) sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
+    sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
     return writeCameraState(camRow, camCol, sideOffset, stillRetreating, out);
   }
 
   // Normal forward catch-up (monotonic forward only, independent of column/lean).
   const catchAlpha = 1 - Math.exp(-step / FORWARD_TAU);
-  const restRow = counting ? camRowForScreenY(input.row, COUNTING_REST_Y, rowsVisible) : input.row;
+  const restRow = input.row;
   const catchUpRow = restRow > prevRow
     ? prevRow + (restRow - prevRow) * catchAlpha
     : prevRow;
@@ -415,7 +382,7 @@ export function stepCrossingCamera(
   const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
   const targetSideOffset = (input.row - camRow) * CAMERA_SIN_YAW - desiredSx;
   let sideOffset = carriedSideOffset + (targetSideOffset - carriedSideOffset) * sideAlpha;
-  if (!counting) sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
+  sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
 
   // Guard against any edge case where rotation pushes below 85% with Reduce Motion.
   if (input.reducedMotion) {
@@ -423,7 +390,7 @@ export function stepCrossingCamera(
     _nextScratch.camCol = camCol;
     _nextScratch.sideOffset = sideOffset;
     _nextScratch.retreating = false;
-    const after = projectGridPoint(_nextScratch, input.row, input.col, input.width, input.height, 0, _projScratch, counting);
+    const after = projectGridPoint(_nextScratch, input.row, input.col, input.width, input.height, 0, _projScratch);
     if (after.screenY > KEEP_IN_VIEW_TRIGGER_Y) {
       const cutRow = targetRow80;
       const cutSideOffset = (input.row - cutRow) * CAMERA_SIN_YAW - desiredSx;
@@ -442,9 +409,8 @@ export function cameraPose(
   width: number,
   height: number,
   out?: MutableCrossingCameraPose,
-  countingLevel = false,
 ): CrossingCameraPose {
-  const rowsVisible = rowsVisibleForViewport(width, height, countingLevel);
+  const rowsVisible = rowsVisibleForViewport(width, height);
   const frustumHeight = rowsVisible * ROW_PITCH_VERT;
   const aspect = Math.max(0.1, width) / Math.max(0.1, height);
   const frustumWidth = frustumHeight * aspect;

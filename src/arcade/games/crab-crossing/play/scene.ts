@@ -123,7 +123,7 @@ export class CrossingStage {
       before = this.rows,
       after = this.after;
     this.world.readCameraState(this.camera);
-    const pose = cameraPose(this.camera, cam.width, cam.height, this.pose, cam.countingLevel);
+    const pose = cameraPose(this.camera, cam.width, cam.height, this.pose);
     visibleRowBounds(this.camera.camRow, pose.rowsVisible, pose.frustumWidth, before, this.camera.sideOffset);
     stepCrossingCamera(this.camera, cam, dt, this.stepped);
     visibleRowBounds(this.stepped.camRow, pose.rowsVisible, pose.frustumWidth, after, this.stepped.sideOffset);
