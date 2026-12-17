@@ -291,17 +291,15 @@ describe('the scene', () => {
   it('crouches on a held finger, lets go when the hop starts, and blinks only without Reduce Motion', () => {
     const { run } = round();
     const out = { crouch: 0, visible: true };
-    react(out, run.state, true, 0.1, 0, false);
+    react(out, run.state, true, 0.1, false);
     expect(out.crouch).toBe(1);
     run.hop('left');
     run.step(FRAME);
-    react(out, run.state, true, FRAME, 0, false);
+    react(out, run.state, true, FRAME, false);
     expect(out.crouch).toBe(0);
-    const hit = { ...run.state, lives: { ...run.state.lives, invulnerable: 1 } };
-    const seen = new Set<boolean>();
-    for (let c = 0; c < 1; c += 0.01) seen.add(react(out, hit, false, 0.01, c, false).visible);
-    expect([...seen].sort()).toEqual([false, true]);
-    for (let c = 0; c < 1; c += 0.01) expect(react(out, hit, false, 0.01, c, true).visible).toBe(true);
+    const left = Array.from({ length: 100 }, (_, i) => ({ ...run.state, lives: { ...run.state.lives, invulnerable: 1 - i / 100 } }));
+    expect([...new Set(left.map((hit) => react(out, hit, false, 0.01, false).visible))].sort()).toEqual([false, true]);
+    expect(left.every((hit) => react(out, hit, false, 0.01, true).visible)).toBe(true);
   });
 
   it('keeps the Islander on screen through hops, a hit and a turn of the device, at every size', () => {
@@ -460,13 +458,13 @@ describe('around the round', () => {
     expect(crabLevels.filter((l) => l.world !== 'w1').every((l) => crossing3DLevel(l) === null)).toBe(true);
   });
 
-  it('maps each engine cue to a sound the game already has', () => {
+  it('maps each engine cue to its sound', () => {
     expect(crossingCues({ cue: 'hop', streak: 0 })).toEqual([{ key: 'crab-hop' }]);
-    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crab-splash' }]);
+    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'crossing-car-bump' }]);
+    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'crossing-tram-bump' }]);
+    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crossing-splash' }]);
     expect(crossingCues({ cue: 'shell', streak: 12 })).toEqual([{ key: 'shell', combo: 7 }]);
-    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([]);
+    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([{ key: 'crossing-land', haptic: false }]);
   });
 });
 

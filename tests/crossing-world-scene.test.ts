@@ -25,6 +25,8 @@ import {
   type CrossingSceneFrame,
 } from '../src/arcade/games/crab-crossing/three/CrossingWorld';
 import { CAR_PALETTES, PIECE_LENGTHS } from '../src/arcade/games/crab-crossing/three/pieces';
+import { HitFx } from '../src/arcade/games/crab-crossing/play/hitFx';
+import { BIRD_AFTER, IdleBird } from '../src/arcade/games/crab-crossing/play/bird';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -496,6 +498,40 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
     world.dispose();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('stays within 110 draw calls and 110,000 triangles with a splash, its drops and the bird on top of the busiest views', () => {
+    const world = new CrossingWorld('w1', defaultLook, { row: 4, col: 4 });
+    const fx = new HitFx(world.scene);
+    const bird = new IdleBird(world.scene, world.materials);
+    // More than a round can show at once: a splash at its fullest and the bird in mid-visit.
+    fx.show({ kind: 'splash', row: 5, x: 4, tick: 0 }, 0.4, false);
+    for (let t = 0; t < BIRD_AFTER + 2; t += 0.1) bird.update(true, t, 4, 4, 0.1, false);
+    expect([fx.root.visible, bird.root.visible]).toEqual([true, true]);
+    const bare = new CrossingWorld('w1', defaultLook, { row: 4, col: 4 });
+    for (const [vpLabel, w, h] of ALL_VIEWPORTS) {
+      const frames: [string, CrossingSceneFrame][] = [['busy', buildBusiestFrame(w, h)]];
+      for (const [label, rows] of buildHeaviestLegalStreams(-16, 40))
+        for (const col of [0, 4, 8])
+          frames.push([`${label} c${col}`, { rows, islander: { fromRow: 4, fromCol: col, toRow: 4, toCol: col, progress: 0, direction: 'forward' }, camera: makeCameraInput(w, h, { row: 4, col, helper: true }), clock: 0.1, reducedMotion: false }]);
+      for (const [label, frame] of frames) {
+        const cam = settledCameraFor(w, h, frame.camera.row, frame.camera.col);
+        for (const each of [world, bare]) {
+          each.setCameraState(cam);
+          each.update(frame, 0);
+        }
+        const stats = world.measureFrameStats();
+        expect(stats.drawCalls, `${label} ${vpLabel} calls`).toBeLessThanOrEqual(110);
+        expect(stats.triangles, `${label} ${vpLabel} triangles`).toBeLessThanOrEqual(110_000);
+        const plain = bare.measureFrameStats();
+        expect(stats.drawCalls - plain.drawCalls).toBeLessThanOrEqual(14);
+        expect(stats.triangles - plain.triangles).toBeLessThanOrEqual(6_000);
+      }
+    }
+    fx.dispose();
+    bird.dispose();
+    world.dispose();
+    bare.dispose();
   });
 
   it('culls every instanced piece sideways without popping or dropping any visible piece (including post shadows) across all 6 sizes, cols 0/4/8, and while moving', () => {
