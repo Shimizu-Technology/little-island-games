@@ -207,6 +207,15 @@ describe("hits", () => {
     expect(p.s).toMatchObject({ row: 1, x: 4, cue: "car", lastRest: 1 });
   });
 
+  it("splash during protection returns the Islander to the rest strip at no cost", () => {
+    const p = play(world([sand(), parkedCar(4), laneRow("water", lane(1, 0.5, 40, [thing("log4", 15)]))])).walk("up");
+    expect(p.s).toMatchObject({ row: 0, cue: "car", lives: { hearts: 2, hit: 1 } });
+    // Protected, the car is passed through; the open water beyond still sends them back.
+    p.walk("up", "up");
+    expect(p.s).toMatchObject({ row: 0, cue: "safe", impact: { kind: "splash", row: 2 }, lives: { hearts: 2, hit: 1 } });
+    expect(p.s.lives.invulnerable).toBeGreaterThan(0);
+  });
+
   it("splash in open water", () => {
     const p = play(world([sand(), laneRow("water", lane(1, 0.5, 40, [thing("log4", 15)]))])).walk("up");
     expect(p.s).toMatchObject({ row: 0, cue: "splash", impact: { kind: "splash", row: 1 } });
