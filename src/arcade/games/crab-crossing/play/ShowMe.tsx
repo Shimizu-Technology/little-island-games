@@ -32,19 +32,23 @@ function show(lesson: Lesson, look: ReturnType<typeof useActiveIslanderLook>, ou
  * (Number Lagoon: hops onto the right number stones), played by the real rules (lesson.ts) and
  * drawn by the game's own 3D stage. It loops with a soft fade. With Reduce Motion it is one still,
  * drawn once. Nothing is built until the sheet draws it, and everything goes when the sheet closes.
+ * While not active (the app in the background, or the sheet closing) there is no GL surface at all,
+ * only the plain background, and becoming active again starts the lesson from the beginning.
  */
-export function CrossingLesson({ learning, outfit = 'island' }: { learning: boolean; outfit?: OutfitId }) {
+export function CrossingLesson({ learning, outfit = 'island', active = true }: { learning: boolean; outfit?: OutfitId; active?: boolean }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   const lesson = lessonFor(learning);
   const [cover] = useState(() => new Animated.Value(0));
   const showing = useRef<Showing | null>(null);
-  // A new lesson, look, outfit or motion setting starts a new showing on the next drawn frame.
+  // A new lesson, look, outfit or motion setting, or coming back from inactive, starts a new showing
+  // on the next drawn frame. The veil is lifted too: a fade cut short must not hide what comes next.
   useEffect(() => () => {
     showing.current?.stage.dispose();
     showing.current = null;
-  }, [lesson, look, outfit, reduced]);
-  useEffect(() => () => cover.stopAnimation(), [cover]);
+    cover.stopAnimation();
+    cover.setValue(0);
+  }, [lesson, look, outfit, reduced, active, cover]);
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
   }, [cover]);
@@ -56,7 +60,7 @@ export function CrossingLesson({ learning, outfit = 'island' }: { learning: bool
       if (reduced) {
         // One still: the rules and the camera are run up to it, and it is drawn once.
         for (let i = 0; i < 2000 && s.round.tick < lesson.still; i++) {
-          s.round.seek(s.round.tick + STILL_STEP * TICKS_PER_SECOND);
+          s.round.seek(Math.min(lesson.still, s.round.tick + STILL_STEP * TICKS_PER_SECOND));
           s.stage.update(s.round, STILL_STEP, w, h, true);
         }
       }
@@ -81,7 +85,7 @@ export function CrossingLesson({ learning, outfit = 'island' }: { learning: bool
       ? 'Your Islander walks along the sand and hops onto the stone with 1, then onto the stone with 2.'
       : 'Your Islander waits for a car to pass, hops over the road, rides a log across the water, and hops onto the sand. Kiko follows.'}
     style={{ width: '100%', aspectRatio: 4 / 3, maxHeight: 360, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6DF' }}>
-    <GLStage onFrame={frame} active={!reduced} testID="crossing-lesson-gl"/>
+    {active && <GLStage onFrame={frame} active={!reduced} testID="crossing-lesson-gl"/>}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }

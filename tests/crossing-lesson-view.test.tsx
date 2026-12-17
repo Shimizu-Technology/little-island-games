@@ -17,15 +17,22 @@ const runtime = vi.hoisted(() => ({
   stages: [] as Stage[],
   reduced: false,
   fades: [] as number[],
+  // The veil over the stage: a fade lands at once here, so its value is where the fade was going.
+  cover: null as null | { value: number; stops: number },
 }));
 vi.mock('react-native', () => {
-  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} }
+  class Value {
+    stops = 0;
+    constructor(public value: number) { runtime.cover = this; }
+    setValue(v: number) { this.value = v; }
+    stopAnimation() { this.stops++; }
+  }
   return {
     View: 'View',
     Animated: {
       View: 'AnimatedView',
       Value,
-      timing: (_: unknown, o: { toValue: number }) => ({ start: () => { runtime.fades.push(o.toValue); } }),
+      timing: (v: { value: number }, o: { toValue: number }) => ({ start: () => { runtime.fades.push(o.toValue); v.value = o.toValue; } }),
     },
   };
 });
@@ -69,14 +76,26 @@ beforeEach(() => {
   runtime.stages = [];
   runtime.reduced = false;
   runtime.fades = [];
+  runtime.cover = null;
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
   vi.unstubAllGlobals();
 });
-const mount = async (learning = false) => {
-  await act(async () => { tree = create(<CrossingLesson learning={learning} outfit="sunhat"/>); });
+const mount = async (learning = false, active?: boolean) => {
+  await act(async () => { tree = create(<CrossingLesson learning={learning} outfit="sunhat" active={active}/>); });
+};
+const setActive = async (active: boolean) => {
+  await act(async () => tree!.update(<CrossingLesson learning={false} outfit="sunhat" active={active}/>));
+};
+/** Whether the lesson has a GL surface at all. */
+const surfaced = () => tree!.root.findAll(n => n.props.testID === 'crossing-lesson-gl').length > 0;
+/** Frames until the finished round has rested and the veil is fully over it. */
+const toCovered = () => {
+  const toEnd = Math.ceil(CROSSING_LESSON.end / 240 / FRAME);
+  for (let i = 0; i < toEnd; i++) frame();
+  for (let t = 0; t < LESSON_REST + FRAME; t += FRAME) frame();
 };
 const round = (s: Stage) => s.updates.at(-1)!.round as LessonRound;
 
@@ -138,8 +157,8 @@ describe('the Show me lesson on screen', () => {
     frame(0);
     const [stage] = runtime.stages;
     const r = round(stage);
-    expect(r.tick).toBeGreaterThanOrEqual(CROSSING_LESSON.still);
-    expect(r.tick).toBeLessThan(CROSSING_LESSON.still + 4);
+    // Exactly the still's tick: the last step never runs past it.
+    expect(r.tick).toBe(CROSSING_LESSON.still);
     expect(r.state.row).toBe(4);
     expect(r.state.ride).not.toBeNull();
     // Laid out with the camera following (reduced), then drawn with no time passing.
@@ -161,6 +180,65 @@ describe('the Show me lesson on screen', () => {
     frame(0);
     expect(runtime.stages).toHaveLength(2);
     expect(round(runtime.stages[1]).state.ride).not.toBeNull();
+  });
+
+  it('has no GL surface while not active, frees the stage, and starts from the beginning when active again', async () => {
+    await mount(false, true);
+    expect(surfaced()).toBe(true);
+    frame();
+    for (let i = 0; i < 120; i++) frame();
+    const first = runtime.stages[0];
+    expect(round(first).tick).toBeGreaterThan(100);
+    // The app goes to the background, or the sheet starts to close: the surface goes, and so does the stage.
+    await setActive(false);
+    expect(surfaced()).toBe(false);
+    expect(first.disposed).toBe(true);
+    expect(runtime.stages).toHaveLength(1);
+    // Back again: a new surface, and the first frame builds a fresh showing from the start.
+    await setActive(true);
+    expect(surfaced()).toBe(true);
+    expect(runtime.stages).toHaveLength(1);
+    frame();
+    expect(runtime.stages).toHaveLength(2);
+    const second = runtime.stages[1];
+    expect(round(second)).not.toBe(round(first));
+    expect(round(second).tick).toBeLessThanOrEqual(4);
+    expect(second.disposed).toBe(false);
+  });
+
+  it('starts inactive with no surface and builds nothing', async () => {
+    await mount(false, false);
+    expect(surfaced()).toBe(false);
+    expect(runtime.stages).toHaveLength(0);
+  });
+
+  it('going inactive in the middle of a fade lifts the veil, so the next showing is seen', async () => {
+    await mount();
+    frame();
+    toCovered();
+    expect(runtime.fades).toEqual([1]);
+    expect(runtime.cover!.value).toBe(1);
+    await setActive(false);
+    expect(runtime.cover!.value).toBe(0);
+    await setActive(true);
+    frame();
+    expect(runtime.cover!.value).toBe(0);
+  });
+
+  it('turning Reduce Motion on in the middle of a fade lifts the veil off the still', async () => {
+    await mount();
+    frame();
+    toCovered();
+    expect(runtime.cover!.value).toBe(1);
+    const stops = runtime.cover!.stops;
+    runtime.reduced = true;
+    await act(async () => tree!.update(<CrossingLesson learning={false} outfit="sunhat"/>));
+    // The running fade is stopped and the veil put back to clear.
+    expect(runtime.cover!.stops).toBeGreaterThan(stops);
+    expect(runtime.cover!.value).toBe(0);
+    frame(0);
+    expect(runtime.stages.at(-1)!.renders).toBe(1);
+    expect(runtime.cover!.value).toBe(0);
   });
 
   it('Number Lagoon shows its own lesson, in its own world', async () => {

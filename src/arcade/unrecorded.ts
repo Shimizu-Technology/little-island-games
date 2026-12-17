@@ -5,7 +5,7 @@
  *
  * The lead records both voices once the words are final (`scripts/export-arcade-audio.py`, then
  * `scripts/generate-neural-audio.py`) and then empties this list in the same commit.
- * tests/arcade-unrecorded.test.ts holds it to the truth: a line listed here must differ from its
+ * tests/arcade-unrecorded.test.tsx holds it to the truth: a line listed here must differ from its
  * recording, and every line not listed must match its recording word for word.
  */
 export const UNRECORDED: ReadonlySet<string> = new Set(["arcade-crab-intro", "arcade-crab-learn"]);

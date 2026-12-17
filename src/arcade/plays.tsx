@@ -196,7 +196,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? `${level.name}. Hop onto the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
     Scene: p => <GridBackdrop crab {...p}/>,
     // "Show me" is a short round of the real game: the child's Islander, with Kiko, over a road and along a log (play/lesson.ts).
-    Teach: p => <CrossingLesson learning={p.learning} outfit={p.outfit}/>,
+    Teach: p => <CrossingLesson learning={p.learning} outfit={p.outfit} active={p.active}/>,
     teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
     PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,

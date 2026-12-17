@@ -5,7 +5,7 @@
  * lesson, the board and the round are the app's own; only the GL surfaces, the 3D stage and the
  * native touch surface are stand-ins that record what they are given.
  */
-import React, { createContext } from "react";
+import React, { createContext, useEffect } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -17,6 +17,7 @@ import type { CrossingRound } from "../src/arcade/games/crab-crossing/play/scene
 import type { CrossingSurfaceProps } from "../src/arcade/games/crab-crossing/play/touchSurface";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 
+const motion = vi.hoisted(() => ({ hold: false, held: [] as (() => void)[] }));
 const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[], rounds: new Map<string, unknown>(), surface: null as null | { active: boolean; down: (id: number, x: number, y: number, t: number) => void; up: (id: number) => void } }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
@@ -56,7 +57,11 @@ vi.mock("react-native", () => {
       createAnimatedComponent: (c: unknown) => c,
       View: "AnimatedView",
       Value,
-      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      // Animations land at once, unless the test holds them to look at a sheet while it is still closing.
+      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => {
+        if (motion.hold) motion.held.push(() => cb?.({ finished: true }));
+        else cb?.({ finished: true });
+      } }),
       spring: () => ({ start: () => {} }),
     },
     useWindowDimensions: () => viewport,
@@ -126,6 +131,8 @@ vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
     gl.stages = [...gl.stages.filter(s => s.testID !== p.testID), p];
+    // An unmounted surface draws nothing more, so it leaves the list.
+    useEffect(() => () => { gl.stages = gl.stages.filter(s => s.testID !== p.testID); }, [p.testID]);
     return null;
   },
 }));
@@ -155,6 +162,8 @@ beforeEach(() => {
   gl.stages = [];
   gl.rounds.clear();
   gl.surface = null;
+  motion.hold = false;
+  motion.held = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
   // A profile that has never played Crab Crossing.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
@@ -186,7 +195,15 @@ describe("Journey 1: from opening Crab Crossing to the first hop", () => {
     const sheet = root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto")[0];
     expect(sheet.findByProps({ testID: "crossing-lesson" })).toBeDefined();
     expect(gl.stages.map(s => s.testID)).toEqual(["crossing-lesson-gl"]);
+    // The sheet takes a moment to close over the game: hold that moment.
+    motion.hold = true;
     await press(button(/I.m ready/));
+    expect(root!.root.findAll(n => n.props.testID === "sheet-over-game").length).toBeGreaterThan(0);
+    // Only the game's own crossing draws: the lesson let go of its surface as the sheet began to close.
+    expect(gl.stages.map(s => s.testID)).toEqual(["crossing-gl"]);
+    motion.hold = false;
+    await act(async () => { motion.held.splice(0).forEach(done => done()); });
+    expect(gl.stages.map(s => s.testID)).toEqual(["crossing-gl"]);
 
     // Playing W1-1: the next tap on the crossing is the first hop.
     expect(gl.surface?.active).toBe(true);
