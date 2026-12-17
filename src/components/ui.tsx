@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as fonts from "../ui/fonts";
 import { Icon, IconName } from "./Icon";
 import { easeOut, nativeDriver, useReducedMotion } from "./motion";
-import { useSheetPresence } from "./sheetPresence";
+import { useSheetPresence, useSheetsClear } from "./sheetPresence";
 import { LARGE_TEXT } from "./wordFit";
 export const C = {
   ink: "#3D2B24",
@@ -424,6 +424,7 @@ export function Sheet({
   presence = true,
   fill = false,
   snap = false,
+  queue = false,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -437,18 +438,26 @@ export function Sheet({
   fill?: boolean;
   /** Close at once instead of animating out. A closing sheet still takes every touch, so a sheet that closes onto a running game snaps. */
   snap?: boolean;
+  /** Wait for the sheet before it to go: iOS drops a modal presented while another is closing. For sheets that follow one another. */
+  queue?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const nunito = useNunitoStyle("800");
   const wide = width >= 600;
-  const [shown, setShown] = useState(visible);
+  const clear = useSheetsClear();
+  const [shown, setShown] = useState(visible && (!queue || clear));
+  // Once shown, its own presence makes `clear` false, so only the opening waits.
+  const open = visible && (shown || !queue || clear);
   useSheetPresence(shown, presence);
-  const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
+  // Read when it closes, not a reason to run the animation again.
+  const closing = useRef(snap);
+  useLayoutEffect(() => { closing.current = snap; }, [snap]);
+  const [progress] = useState(() => new Animated.Value(open ? 1 : 0));
   const [drag] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (visible) {
+    if (open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Keeps the modal mounted while its exit animation plays.
       setShown(true);
       drag.setValue(0);
@@ -458,7 +467,7 @@ export function Sheet({
         easing: easeOut,
         useNativeDriver: nativeDriver,
       }).start();
-    } else if (snap) {
+    } else if (closing.current) {
       progress.setValue(0);
       setShown(false);
     } else {
@@ -471,7 +480,7 @@ export function Sheet({
         if (finished) setShown(false);
       });
     }
-  }, [visible, snap, reduced, progress, drag]);
+  }, [open, reduced, progress, drag]);
   // Swipe the grabber/title down to dismiss (phone sheets only).
   const pan = useMemo(
     () =>

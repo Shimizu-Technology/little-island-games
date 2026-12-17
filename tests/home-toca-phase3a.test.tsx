@@ -174,7 +174,7 @@ vi.mock("../src/components/motion", () => ({
   easeOut: (v: number) => v,
   nativeDriver: false,
 }));
-vi.mock("../src/components/sheetPresence", () => ({ useSheetPresence: () => {} }));
+vi.mock("../src/components/sheetPresence", () => ({ useSheetPresence: () => {}, useSheetsClear: () => true }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
 vi.mock("../src/ui/icons", () => {
   const glyph = (name: string) => {
