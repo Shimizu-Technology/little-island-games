@@ -256,6 +256,27 @@ describe('Crab Crossing pure camera', () => {
     }
   });
 
+  it('never moves the camera backward on a sideways hop after a hop back, at all six sizes, in every mode and frame rate', () => {
+    const modes = [['normal', {}], ['helper', { helper: true }], ['reduced motion', { reducedMotion: true }]] as const;
+    for (const [label, vp] of ALL_SIX_VIEWPORTS) for (const [mode, flags] of modes) for (const fps of [30, 60, 120]) for (const dir of [-1, 1]) {
+      for (let pause = 0; pause <= 8; pause += 0.25) {
+        const dt = 1 / fps, hopFrames = Math.round(0.15 * fps), ease = (t: number) => 1 - (1 - t) * (1 - t);
+        let state = createCrossingCamera({ row: 10, col: 4 }), idle = 0;
+        const step = (row: number, col: number, hopping: boolean) => {
+          idle = hopping ? 0 : idle + dt;
+          state = stepCrossingCamera(state, makeInput({ ...vp, ...flags, row, col, idleTime: idle }), dt);
+        };
+        for (let f = 1; f <= hopFrames; f++) step(10 - ease(f / hopFrames), 4, true);
+        for (let f = 0; f < pause * fps; f++) step(9, 4, false);
+        const before = state.camRow, yBefore = projectGridPoint(state, 9, 4, vp.width, vp.height).screenY;
+        for (let f = 1; f <= hopFrames; f++) step(9, 4 + dir * ease(f / hopFrames), true);
+        const where = `${label}, ${mode}, ${fps} fps, pause ${pause}, dir ${dir}`;
+        expect(state.camRow, where).toBeGreaterThanOrEqual(before - 1e-9);
+        expect(Math.abs(projectGridPoint(state, 9, 4 + dir, vp.width, vp.height).screenY - yBefore), where).toBeLessThanOrEqual(0.01);
+      }
+    }
+  });
+
   it('drifts forward gently at 0.45 rows/s until the Islander sits at 80%, then stops and waits; never drifts with Helper, Reduce Motion, or Number Lagoon', () => {
     const dt = 1 / 60;
     let state = createCrossingCamera({ row: 12, col: 4 });

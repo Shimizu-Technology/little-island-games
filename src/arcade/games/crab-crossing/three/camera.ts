@@ -320,12 +320,12 @@ export function stepCrossingCamera(
   const frustumWidth = frustumWidthForViewport(input.width, input.height, rowsVisible);
   const desiredSx = desiredScreenOffsetX(input.col, frustumWidth);
 
-  const current = projectGridPoint(prev, input.row, input.col, input.width, input.height, 0, _projScratch);
   const targetRow80 = camRowForScreenY(input.row, KEEP_IN_VIEW_TARGET_Y, rowsVisible);
 
   // Trigger keep-in-view whenever Islander sits lower than 85% down the screen,
-  // and continue until they sit at 80%.
-  let retreating = prevRetreating || current.screenY > KEEP_IN_VIEW_TRIGGER_Y;
+  // and continue until they sit at 80%. Judged by row alone: measuring the new column against
+  // the old camera column would read a sideways hop as a drop.
+  let retreating = prevRetreating || prevRow > camRowForScreenY(input.row, KEEP_IN_VIEW_TRIGGER_Y, rowsVisible);
   if (retreating && prevRow <= targetRow80 + 1e-4) {
     retreating = false;
   }
