@@ -17,6 +17,7 @@ vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }
 vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseExtra", () => ({ CrossingPauseExtra: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
@@ -97,9 +98,9 @@ describe("one play table for the arcade", () => {
     expect(helper(false)).toMatch(/slower.*five hearts/i);
     // The frame meter adds up over restarts and starts again only on the level map.
     const { resetCrossingTally } = await import("../src/arcade/games/crab-crossing/play/meter");
-    const { CrossingPauseMeter } = await import("../src/arcade/games/crab-crossing/play/PauseMeter");
+    const { CrossingPauseExtra } = await import("../src/arcade/games/crab-crossing/play/PauseExtra");
     expect(play.onMap).toBe(resetCrossingTally);
-    expect(play.PauseExtra).toBe(CrossingPauseMeter);
+    expect(play.PauseExtra).toBe(CrossingPauseExtra);
     expect((board({ ...base, level: "endless" }).props as { outfit?: string }).outfit).toBe("island");
   });
 });
