@@ -38,6 +38,7 @@ vi.mock("react-native", () => {
     Switch: "Switch",
     Pressable: "Pressable",
     Modal: "Modal",
+    BackHandler: { addEventListener: () => ({ remove: () => {} }) }, Keyboard: { dismiss: () => {} },
     KeyboardAvoidingView: "KeyboardAvoidingView",
     StyleSheet: {
       create: (s: object) => s,
