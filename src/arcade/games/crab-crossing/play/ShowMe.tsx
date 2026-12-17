@@ -37,7 +37,10 @@ function show(lesson: Lesson, look: ReturnType<typeof useActiveIslanderLook>, ou
  */
 export function CrossingLesson({ learning, outfit = 'island', active = true }: { learning: boolean; outfit?: OutfitId; active?: boolean }) {
   const reduced = useReducedMotion();
-  const look = useActiveIslanderLook();
+  // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every
+  // render, and the look can't change while the sheet is open (as in the board).
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
   const lesson = lessonFor(learning);
   const [cover] = useState(() => new Animated.Value(0));
   const showing = useRef<Showing | null>(null);

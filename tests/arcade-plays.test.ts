@@ -112,12 +112,12 @@ describe("one play table for the arcade", () => {
     const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
-      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> })({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat" });
+      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> })({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
       const { onTone: _onTone, ...props } = el.props;
       return { type: el.type, props };
     };
     for (const learning of [false, true]) {
-      expect(teach("crab-crossing", learning)).toEqual({ type: CrossingLesson, props: { learning, outfit: "sunhat" } });
+      expect(teach("crab-crossing", learning)).toEqual({ type: CrossingLesson, props: { learning, outfit: "sunhat", active: true } });
       // Rail Parade's lesson keeps its own picture.
       expect(teach("rail-parade", learning)).toEqual({ type: GridTeaching, props: { crab: false, learning } });
       expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });

@@ -37,7 +37,8 @@ vi.mock('react-native', () => {
   };
 });
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
-vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+// Like a fresh profile's look: equal each time, but a new object on every render.
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
     runtime.gl = p;
@@ -108,7 +109,7 @@ describe('the Show me lesson on screen', () => {
     expect(runtime.stages).toHaveLength(1);
     const [stage] = runtime.stages;
     // W1-1's world, the child's own look, no finish or best mark, and Kiko in the chosen outfit.
-    expect(stage.args.slice(1)).toEqual(['w1', 'look', null, 'sunhat']);
+    expect(stage.args.slice(1)).toEqual(['w1', { look: 'look' }, null, 'sunhat']);
     for (let i = 0; i < 60; i++) frame();
     expect(stage.renders).toBe(61);
     expect(stage.updates.every(u => u.dt === FRAME && !u.reduced)).toBe(true);
@@ -206,6 +207,19 @@ describe('the Show me lesson on screen', () => {
     expect(second.disposed).toBe(false);
   });
 
+  it("keeps the showing when the screen behind it redraws, though a fresh profile's look is a new object each time", async () => {
+    await mount();
+    frame();
+    for (let i = 0; i < 60; i++) frame();
+    const first = runtime.stages[0];
+    const tick = round(first).tick;
+    await act(async () => tree!.update(<CrossingLesson learning={false} outfit="sunhat"/>));
+    frame();
+    expect(runtime.stages).toHaveLength(1);
+    expect(first.disposed).toBe(false);
+    expect(round(first).tick).toBeGreaterThan(tick);
+  });
+
   it('starts inactive with no surface and builds nothing', async () => {
     await mount(false, false);
     expect(surfaced()).toBe(false);
@@ -245,7 +259,7 @@ describe('the Show me lesson on screen', () => {
     await mount(true);
     frame();
     const [stage] = runtime.stages;
-    expect(stage.args.slice(1)).toEqual(['learn', 'look', null, 'sunhat']);
+    expect(stage.args.slice(1)).toEqual(['learn', { look: 'look' }, null, 'sunhat']);
     expect(round(stage).lesson).toBe(COUNTING_LESSON);
   });
 });
