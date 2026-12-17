@@ -256,7 +256,8 @@ registry entries receive the same token check before artifact scanning.
 Unknown tokens fail even when diluted across thousands of entries.
 The receipts establish derivation, not family or distribution approval.
 
-Binary classification validates media structure: PNG chunks/IHDR/CRC, complete
+Binary classification validates media structure: PNG chunks/IHDR/CRC (one leading
+4-byte `CgBI` chunk is allowed, because Xcode adds it to packed app icons), complete
 RIFF sizes/chunks, MP4/M4A boxes and `ftyp`, full ID3 headers, sfnt table ranges,
 font container headers and Hermes tables. Other supported image/audio formats
 also validate their container structure. A tag alone cannot skip text checks.

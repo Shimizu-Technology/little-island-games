@@ -11,6 +11,8 @@ export function validPNG(b) {
   while(at+12<=b.length) {
     const size=b.readUInt32BE(at),kind=tag(b,at+4,4),end=at+12+size;
     if(end>b.length || !/^[A-Za-z]{4}$/.test(kind) || crc32(b.subarray(at+4,end-4))!==b.readUInt32BE(end-4))return false;
+    // Xcode packs app icons as PNGs with one CgBI chunk ahead of IHDR. Everything after it is checked as usual.
+    if(at===8 && kind==='CgBI' && size===4){at=end;continue;}
     if(!header){if(kind!=='IHDR' || size!==13 || !b.readUInt32BE(at+8) || !b.readUInt32BE(at+12) || ![1,2,4,8,16].includes(b[at+16]) || ![0,2,3,4,6].includes(b[at+17]) || b[at+18] || b[at+19] || b[at+20]>1)return false;header=true;}
     else if(kind==='IHDR')return false;
     if(kind==='IDAT')data=true;
