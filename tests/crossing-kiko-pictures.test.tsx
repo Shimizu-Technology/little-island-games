@@ -172,7 +172,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     }
   });
 
-  it("on the map: World 1 shows the Islander with Kiko, a world on the old board keeps the crab", async () => {
+  it("on the map: the six worlds show the Islander with Kiko, Number Lagoon on the old board keeps the crab", async () => {
     const person = emptyArcadeLearner();
     person.games["crab-crossing"] = { ...emptyGameProgress(), outfit: "island" };
     await act(async () => {
@@ -186,7 +186,9 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     expect(count(banner, "Islander")).toBe(1);
     expect(kikos(banner)).toHaveLength(1);
     const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
-    await act(async () => { tabs.findAll(n => textOf(n) === "World 2" && typeof n.props.onPress === "function")[0].props.onPress(); });
+    await act(async () => { tabs.findAll(n => textOf(n) === "World 6" && typeof n.props.onPress === "function")[0].props.onPress(); });
+    expect(kikos(root!.root.findByProps({ testID: "arcade-hero-banner" }))).toHaveLength(1);
+    await act(async () => { tabs.findAll(n => textOf(n) === "Discover" && typeof n.props.onPress === "function")[0].props.onPress(); });
     banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
     expect(count(banner, "Islander")).toBe(0);
     expect(kikos(banner)).toHaveLength(0);
@@ -227,12 +229,12 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
   });
 
   it("keeps the crab picture on the card of a world that still plays the old board", async () => {
-    expect(CROSSING_3D.has("w2")).toBe(false);
+    expect(CROSSING_3D.has("learn")).toBe(false);
     db.raw = JSON.stringify({ ...JSON.parse(db.raw!), arcade: { ...emptyArcade(), unlockAll: true } });
     await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab} /></StoreProvider>); });
     const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
-    await act(async () => { tabs.findAll(n => textOf(n) === "World 2" && typeof n.props.onPress === "function")[0].props.onPress(); });
-    await act(async () => { root!.root.findByProps({ testID: "level-w2-1" }).props.onPress(); });
+    await act(async () => { tabs.findAll(n => textOf(n) === "Discover" && typeof n.props.onPress === "function")[0].props.onPress(); });
+    await act(async () => { root!.root.findByProps({ testID: "level-learn-1" }).props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
     expect(count(card, "Islander")).toBe(0);
     expect(kikos(card)).toHaveLength(0);

@@ -269,10 +269,10 @@ describe('the frame meter on the Pause sheet', () => {
     return json ? JSON.stringify(json) : null;
   };
 
-  it('shows only for World 1 and Endless', () => {
-    expect(meterText(crabLevel('w1-3'))).not.toBeNull();
+  it('shows for the six worlds and Endless, not for Number Lagoon', () => {
+    for (const id of ['w1-3', 'w2-1', 'w3-4', 'w4-2', 'w5-7', 'w6-8'] as const) expect(meterText(crabLevel(id)), id).not.toBeNull();
     expect(meterText('endless')).not.toBeNull();
-    for (const id of ['w2-1', 'w6-8', 'learn-2'] as const) expect(meterText(crabLevel(id)), id).toBeNull();
+    expect(meterText(crabLevel('learn-2'))).toBeNull();
   });
 
   it('adds up over a restart and starts again on return to the map', async () => {

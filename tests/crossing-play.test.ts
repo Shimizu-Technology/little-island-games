@@ -22,7 +22,7 @@ import { crossingWorld, type CrossingResult } from '../src/arcade/games/crab-cro
 import { laneS, tramBell, tramReach } from '../src/arcade/games/crab-crossing/crossing/world';
 import { COLS, HOP_TICKS } from '../src/arcade/games/crab-crossing/crossing/tuning';
 import { projectGridPoint } from '../src/arcade/games/crab-crossing/three/camera';
-import { crabLevel, crabLevels } from '../src/arcade/games/crab-crossing/engine';
+import { crabLevel } from '../src/arcade/games/crab-crossing/engine';
 import { validTerminalResult } from '../src/arcade/terminal';
 import { arcadeTransition, boardName, emptyArcade, validArcade } from '../src/arcade/progress';
 import { allLevelIds, type LevelId } from '../src/arcade/types';
@@ -438,24 +438,26 @@ describe('around the round', () => {
     expect(validTerminalResult({ ...base, rows: 30 })).toBe(false);
   });
 
-  it('plays World 1 and Endless in 3D; Worlds 2 to 6 and Number Lagoon keep the old game', () => {
-    expect([...CROSSING_3D].sort()).toEqual(['endless', 'w1']);
+  it('plays all six worlds and Endless in 3D; only Number Lagoon keeps the old game', () => {
+    expect([...CROSSING_3D].sort()).toEqual(['endless', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     expect(playsCrossing3D('endless')).toBe(true);
+    let drawn = 0;
     for (const id of allLevelIds) {
       const old = crabLevel(id as LevelId);
       const next = crossing3DLevel(old);
-      if (old.world === 'w1') {
-        expect(next?.id).toBe(id);
-        expect(next?.seeds.length).toBeGreaterThan(0);
-        // World 1's card is the new game's: distance, bumps, shells; no burrow, no hop limit.
-        expect(next!.goals.join(' ')).toMatch(/row \d+/);
-        expect(next!.goals.join(' ')).not.toMatch(/burrow|hops?\b/i);
-      } else {
-        expect(next).toBeNull();
-        expect(playsCrossing3D(old)).toBe(false);
+      if (old.world === 'learn') {
+        expect(next, id).toBeNull();
+        expect(playsCrossing3D(old), id).toBe(false);
+        continue;
       }
+      drawn++;
+      expect(next?.id).toBe(id);
+      expect(next?.seeds.length).toBeGreaterThan(0);
+      // The card is the new game's: distance, bumps, shells; no burrow, no hop limit.
+      expect(next!.goals.join(' '), id).toMatch(/row \d+/);
+      expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b/i);
     }
-    expect(crabLevels.filter((l) => l.world !== 'w1').every((l) => crossing3DLevel(l) === null)).toBe(true);
+    expect(drawn).toBe(48);
   });
 
   it('maps each engine cue to its sound', () => {

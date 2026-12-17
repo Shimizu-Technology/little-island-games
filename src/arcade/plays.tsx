@@ -177,7 +177,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
   },
   "crab-crossing": {
-    // World 1 and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
+    // The six worlds and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
     levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,

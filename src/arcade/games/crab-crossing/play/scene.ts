@@ -8,7 +8,6 @@
 import type { WebGLRenderer } from 'three';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
-import type { WorldId } from '../../../types';
 import { crossingView, crossingWorld, tau, type CrossingState } from '../crossing/engine';
 import { CrossingWorld, type CrossingSceneFrame } from '../three/CrossingWorld';
 import {
@@ -20,6 +19,7 @@ import {
   type MutableCrossingCameraState,
   type VisibleRowBounds,
 } from '../three/camera';
+import type { Scenery } from '../three/scenery';
 import { hopEaseOut, type HopDirection } from '../three/hop';
 import { RowActors } from './actors';
 import { Companion } from './companion';
@@ -55,7 +55,7 @@ export class CrossingStage {
   private readonly frame: Omit<Mutable<CrossingSceneFrame>, 'islander' | 'camera'> & { islander: Mutable<CrossingSceneFrame['islander']>; camera: Mutable<CrossingSceneFrame['camera']> };
   private clock = 0;
 
-  constructor(s: CrossingState, scenery: WorldId, look: IslanderLook, mark: { kind: 'best' | 'finish'; row: number } | null, outfit: OutfitId) {
+  constructor(s: CrossingState, scenery: Scenery, look: IslanderLook, mark: { kind: 'best' | 'finish'; row: number } | null, outfit: OutfitId) {
     const view = crossingView(s);
     this.world = new CrossingWorld(scenery, look, { row: view.row, col: view.column });
     this.camera = { ...createCrossingCamera({ row: view.row, col: view.column }), sideOffset: 0 };
