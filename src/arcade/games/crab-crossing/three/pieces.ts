@@ -71,7 +71,7 @@ export function islandCar(variant = 0): BufferGeometry {
     box(1.62, 0.06, 0.74, [0, 0.33, 0], c.stripe),
     // Rounded cabin with bright cream island roof.
     softBox(0.98, 0.32, 0.64, [-0.1, 0.58, 0], c.body, 0.08, 1),
-    softBox(0.92, 0.08, 0.62, [-0.1, 0.74, 0], c.roof, 0.03, 1),
+    box(0.92, 0.08, 0.62, [-0.1, 0.74, 0], c.roof),
     // Wraparound pale-sky windows (front windshield, rear glass, side panes).
     box(0.06, 0.22, 0.54, [0.38, 0.59, 0], '#BEE7F2'),
     box(0.06, 0.2, 0.52, [-0.58, 0.59, 0], '#A8D8E6'),
@@ -83,8 +83,8 @@ export function islandCar(variant = 0): BufferGeometry {
     box(0.1, 0.1, 0.72, [-0.86, 0.19, 0], '#E6DDD0'),
     // Front grille and headlights (+x).
     box(0.04, 0.1, 0.32, [0.87, 0.29, 0], '#3B4252'),
-    ball(0.065, [0.86, 0.32, -0.23], '#FFF6B8', 5),
-    ball(0.065, [0.86, 0.32, 0.23], '#FFF6B8', 5),
+    box(0.08, 0.09, 0.12, [0.87, 0.32, -0.23], '#FFF6B8'),
+    box(0.08, 0.09, 0.12, [0.87, 0.32, 0.23], '#FFF6B8'),
     // Rear taillights (-x).
     box(0.04, 0.09, 0.14, [-0.87, 0.32, -0.24], '#FF6B5E'),
     box(0.04, 0.09, 0.14, [-0.87, 0.32, 0.24], '#FF6B5E'),
@@ -92,8 +92,8 @@ export function islandCar(variant = 0): BufferGeometry {
   // Four wheels with warm cream hubcaps (z span <= 0.78).
   for (const x of [-0.52, 0.52]) {
     for (const z of [-0.34, 0.34]) {
-      parts.push(cyl(0.16, 0.16, 0.1, [x, 0.16, z], '#2E2E38', 7, [Math.PI / 2, 0, 0]));
-      parts.push(cyl(0.08, 0.08, 0.115, [x, 0.16, z], '#F5E7C8', 6, [Math.PI / 2, 0, 0]));
+      parts.push(cyl(0.16, 0.16, 0.1, [x, 0.16, z], '#2E2E38', 6, [Math.PI / 2, 0, 0]));
+      parts.push(box(0.11, 0.11, 0.115, [x, 0.16, z], '#F5E7C8'));
     }
   }
   return merge(parts);
@@ -106,7 +106,7 @@ export function islandCar(variant = 0): BufferGeometry {
 export function hafaAdaiBus(): BufferGeometry {
   const parts: BufferGeometry[] = [
     // Main lower turquoise body (x span: -1.39..+1.39 = 2.78, bumpers to 2.86 <= 3.0).
-    softBox(2.78, 0.44, 0.8, [0, 0.38, 0], '#269DA6', 0.08, 1),
+    box(2.78, 0.44, 0.8, [0, 0.38, 0], '#269DA6'),
     // Warm mango-gold mid band and hibiscus-coral accent stripe.
     box(2.8, 0.16, 0.81, [0, 0.56, 0], '#F4B63F'),
     box(2.8, 0.06, 0.815, [0, 0.47, 0], '#F06A5A'),
@@ -129,19 +129,19 @@ export function hafaAdaiBus(): BufferGeometry {
     box(0.1, 0.12, 0.8, [-1.38, 0.2, 0], '#D9D2C5'),
     // Front grille, big friendly headlamps (+x) and rear taillights (-x).
     box(0.04, 0.14, 0.38, [1.39, 0.33, 0], '#2E3A4A'),
-    ball(0.075, [1.38, 0.36, -0.26], '#FFF6B4', 5),
-    ball(0.075, [1.38, 0.36, 0.26], '#FFF6B4', 5),
+    box(0.09, 0.11, 0.13, [1.39, 0.36, -0.26], '#FFF6B4'),
+    box(0.09, 0.11, 0.13, [1.39, 0.36, 0.26], '#FFF6B4'),
     box(0.05, 0.12, 0.12, [-1.39, 0.36, -0.28], '#F05D52'),
     box(0.05, 0.12, 0.12, [-1.39, 0.36, 0.28], '#F05D52'),
     // Little hibiscus flower emblem on the side flanks.
-    ball(0.065, [0.0, 0.34, 0.41], '#F56D78', 5, [1, 1, 0.35]),
-    ball(0.065, [0.0, 0.34, -0.41], '#F56D78', 5, [1, 1, 0.35]),
+    box(0.12, 0.12, 0.04, [0.0, 0.34, 0.41], '#F56D78'),
+    box(0.12, 0.12, 0.04, [0.0, 0.34, -0.41], '#F56D78'),
   ];
   // Wheels (z span <= 0.84).
   for (const x of [-0.88, 0.88]) {
     for (const z of [-0.37, 0.37]) {
-      parts.push(cyl(0.19, 0.19, 0.1, [x, 0.19, z], '#2B2C36', 7, [Math.PI / 2, 0, 0]));
-      parts.push(cyl(0.095, 0.095, 0.115, [x, 0.19, z], '#F5E7C8', 6, [Math.PI / 2, 0, 0]));
+      parts.push(cyl(0.19, 0.19, 0.1, [x, 0.19, z], '#2B2C36', 6, [Math.PI / 2, 0, 0]));
+      parts.push(box(0.13, 0.13, 0.115, [x, 0.19, z], '#F5E7C8'));
     }
   }
   return merge(parts);
@@ -172,24 +172,24 @@ function tramCarParts(offsetX: number, isFront: boolean, isBack: boolean): Buffe
     ),
     box(2.82, 0.05, 0.84, [offsetX, 0.99, 0], '#F2B84B'),
   ];
-  // Steel bogie wheels riding the rails.
+  // Steel bogie blocks tucked under the skirt riding the rails (lean underside detail).
   for (const dx of [-0.88, 0.88]) {
     for (const z of [-0.31, 0.31]) {
-      parts.push(cyl(0.14, 0.14, 0.08, [offsetX + dx, 0.14, z], '#333540', 8, [Math.PI / 2, 0, 0]));
+      parts.push(box(0.26, 0.22, 0.08, [offsetX + dx, 0.11, z], '#333540'));
     }
   }
   // Leading nose (+x) gets a friendly brass headlamp, destination board and bumper.
   if (isFront) {
     parts.push(
-      softBox(0.12, 0.14, 0.76, [offsetX + 1.37, 0.2, 0], '#3A3E4A', 0.03, 1),
+      box(0.12, 0.14, 0.76, [offsetX + 1.37, 0.2, 0], '#3A3E4A'),
       box(0.08, 0.42, 0.72, [offsetX + 1.36, 0.72, 0], '#279B96'),
       box(0.09, 0.24, 0.56, [offsetX + 1.37, 0.79, 0], '#BCE8F5'),
-      ball(0.1, [offsetX + 1.39, 0.42, 0], '#FFF7BA', 7),
+      cyl(0.095, 0.095, 0.08, [offsetX + 1.39, 0.42, 0], '#FFF7BA', 6, [0, 0, Math.PI / 2]),
     );
   }
   if (isBack) {
     parts.push(
-      softBox(0.12, 0.14, 0.76, [offsetX - 1.37, 0.2, 0], '#3A3E4A', 0.03, 1),
+      box(0.12, 0.14, 0.76, [offsetX - 1.37, 0.2, 0], '#3A3E4A'),
       box(0.08, 0.42, 0.72, [offsetX - 1.36, 0.72, 0], '#279B96'),
       box(0.05, 0.1, 0.14, [offsetX - 1.4, 0.4, -0.22], '#F05D52'),
       box(0.05, 0.1, 0.14, [offsetX - 1.4, 0.4, 0.22], '#F05D52'),
@@ -443,17 +443,17 @@ export function coconutPalm(): BufferGeometry {
         0.38,
         [lean, 0.18 + i * 0.34, 0],
         i % 2 ? '#8B623E' : '#A4784E',
-        6,
+        5,
         [0, 0, -t * 0.15],
       ),
     );
   }
   const top: V3 = [0.1, 1.48, 0];
-  // Three round coconuts tucked under the frond crown.
+  // Three coconuts tucked under the frond crown.
   parts.push(
-    ball(0.08, [top[0] - 0.055, top[1] - 0.09, 0.065], '#6D4B28', 5),
-    ball(0.08, [top[0] + 0.065, top[1] - 0.1, 0.035], '#7D5830', 5),
-    ball(0.075, [top[0] + 0.01, top[1] - 0.085, -0.065], '#634323', 5),
+    box(0.13, 0.13, 0.13, [top[0] - 0.055, top[1] - 0.09, 0.065], '#6D4B28'),
+    box(0.13, 0.13, 0.13, [top[0] + 0.065, top[1] - 0.1, 0.035], '#7D5830'),
+    box(0.12, 0.12, 0.12, [top[0] + 0.01, top[1] - 0.085, -0.065], '#634323'),
   );
   // Seven arching, pointed tropical palm fronds kept strictly inside 1 square (<= 0.96 x 0.96).
   const frondCount = 7;
@@ -495,10 +495,10 @@ export function coconutPalm(): BufferGeometry {
 export function hibiscusBush(): BufferGeometry {
   const parts: BufferGeometry[] = [
     // Layered plush foliage mounds.
-    ball(0.34, [0, 0.26, 0], '#2F8A4D', 5, [1.18, 0.88, 1.12]),
-    ball(0.24, [-0.18, 0.22, 0.14], '#3DA15A', 5, [1.05, 0.9, 1.0]),
-    ball(0.23, [0.19, 0.24, -0.1], '#44AB5E', 5, [1.05, 0.95, 1.0]),
-    ball(0.2, [0.04, 0.42, 0.05], '#52BA68', 5, [1.1, 0.85, 1.05]),
+    ball(0.34, [0, 0.26, 0], '#2F8A4D', 4, [1.18, 0.88, 1.12]),
+    ball(0.24, [-0.18, 0.22, 0.14], '#3DA15A', 4, [1.05, 0.9, 1.0]),
+    ball(0.23, [0.19, 0.24, -0.1], '#44AB5E', 4, [1.05, 0.95, 1.0]),
+    ball(0.2, [0.04, 0.42, 0.05], '#52BA68', 4, [1.1, 0.85, 1.05]),
   ];
   // Four bright coral-pink & sunny-gold Guam hibiscus blossoms perched on top.
   const blooms: [V3, string][] = [
@@ -508,7 +508,7 @@ export function hibiscusBush(): BufferGeometry {
     [[-0.22, 0.34, -0.14], '#FFBA49'],
   ];
   for (const [at, petal] of blooms) {
-    parts.push(cyl(0.11, 0.08, 0.06, at, petal, 5));
+    parts.push(box(0.17, 0.06, 0.17, at, petal));
     parts.push(box(0.05, 0.04, 0.05, [at[0], at[1] + 0.04, at[2]], '#FFE26A'));
   }
   return merge(parts);
@@ -521,11 +521,11 @@ export function hibiscusBush(): BufferGeometry {
 export function islandBoulder(): BufferGeometry {
   return merge([
     // Main warm coastal limestone mass.
-    ball(0.35, [-0.04, 0.26, 0], '#8A9399', 5, [1.14, 0.88, 1.04]),
+    ball(0.35, [-0.04, 0.26, 0], '#8A9399', 4, [1.14, 0.88, 1.04]),
     // Sunlit shoulder cap.
-    ball(0.24, [-0.08, 0.38, -0.04], '#A6B0B3', 5, [1.08, 0.72, 0.96]),
+    ball(0.24, [-0.08, 0.38, -0.04], '#A6B0B3', 4, [1.08, 0.72, 0.96]),
     // Companion side rock.
-    ball(0.23, [0.21, 0.18, 0.13], '#717C85', 5, [0.95, 0.82, 0.92]),
+    ball(0.23, [0.21, 0.18, 0.13], '#717C85', 4, [0.95, 0.82, 0.92]),
     // Little coastal grass tuft tucked beside the base.
     cone(0.09, 0.18, [-0.28, 0.09, 0.22], '#52A85D', 4, [0.15, 0, 0.2]),
     cone(0.075, 0.15, [-0.22, 0.08, 0.26], '#6DC06A', 4, [0.1, 0, -0.15]),
@@ -539,14 +539,14 @@ export function islandBoulder(): BufferGeometry {
 export function latteStone(): BufferGeometry {
   return merge([
     // Grassy/limestone plinth pad.
-    cyl(0.34, 0.38, 0.08, [0, 0.04, 0], '#A8A08E', 7),
+    cyl(0.34, 0.38, 0.08, [0, 0.04, 0], '#A8A08E', 6),
     // Tapered rectangular haligi pillar (wider at base, narrower at top).
     cyl(0.18, 0.27, 0.82, [0, 0.49, 0], '#CFC6B4', 4, [0, Math.PI / 4, 0]).scale(1.05, 1, 0.82),
     // Subtle weathered neck collar right under the capstone.
-    cyl(0.2, 0.19, 0.07, [0, 0.89, 0], '#B9B09E', 6),
+    cyl(0.2, 0.19, 0.07, [0, 0.89, 0], '#B9B09E', 5),
     // Hemispherical tasa capstone (flat top, rounded bowl underside).
-    ball(0.36, [0, 1.04, 0], '#DDD5C4', 8, [1.08, 0.56, 0.96]),
-    cyl(0.36, 0.38, 0.11, [0, 1.15, 0], '#E6DFCE', 8).scale(1.06, 1, 0.95),
+    ball(0.36, [0, 1.04, 0], '#DDD5C4', 6, [1.08, 0.56, 0.96]),
+    cyl(0.36, 0.38, 0.11, [0, 1.15, 0], '#E6DFCE', 6).scale(1.06, 1, 0.95),
   ]);
 }
 
@@ -565,7 +565,7 @@ export function borderPalm(): BufferGeometry {
         0.5,
         [t * t * 0.09, 0.24 + i * 0.46, 0],
         i % 2 ? '#8B623E' : '#A4784E',
-        5,
+        4,
         [0, 0, -t * 0.14],
       ),
     );
@@ -636,7 +636,7 @@ export function borderBoulder(): BufferGeometry {
 export function seaTurtle(): BufferGeometry {
   return merge([
     // Domed olive-emerald carapace with warm golden rim & scute crest.
-    ball(0.27, [0, 0.11, 0], '#3D8C5C', 5, [1.18, 0.56, 1.0]),
+    ball(0.27, [0, 0.11, 0], '#3D8C5C', 4, [1.18, 0.56, 1.0]),
     ball(0.21, [0, 0.17, 0], '#58A86C', 4, [1.05, 0.44, 0.86]),
     cyl(0.28, 0.3, 0.05, [0, 0.07, 0], '#C9A45A', 6).scale(1.16, 1, 0.98),
     // Friendly rounded turtle head peeking forward (+x) with tiny dark eyes.
@@ -650,6 +650,6 @@ export function seaTurtle(): BufferGeometry {
     box(0.12, 0.04, 0.16, [-0.24, 0.06, -0.19], '#4E9458', [0, -0.3, 0]),
     box(0.12, 0.04, 0.16, [-0.24, 0.06, 0.19], '#4E9458', [0, 0.3, 0]),
     // Gentle white water ripple halo at the surface.
-    cyl(0.42, 0.42, 0.02, [0.02, 0.0, 0], '#D9FAF4', 7).scale(1.04, 1, 0.98),
+    cyl(0.42, 0.42, 0.02, [0.02, 0.0, 0], '#D9FAF4', 6).scale(1.04, 1, 0.98),
   ]);
 }

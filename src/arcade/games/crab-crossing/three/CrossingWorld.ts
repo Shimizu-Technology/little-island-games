@@ -28,13 +28,16 @@ import {
 import { disposeScene } from '../../../kit3d/scene';
 import {
   applyCrossingCamera,
+  CAMERA_COS_EL,
   CAMERA_COS_YAW,
+  CAMERA_SIN_EL,
   CAMERA_SIN_YAW,
   cameraPose,
   createCameraPoseScratch,
   createCrossingCamera,
   gridToWorld,
   PLAYFIELD_COLUMNS,
+  REST_SCREEN_Y,
   stepCrossingCamera,
   visibleRowBounds,
   type CrossingCameraInput,
@@ -70,7 +73,6 @@ import {
   islandTram,
   lagoonLog,
   latteStone,
-  PIECE_LENGTHS,
   seaTurtle,
   tramCar,
   tramKerbLights,
@@ -191,6 +193,43 @@ const POST_Z_OFFSET = 0.62;
 const KERB_Z_OFFSETS: readonly number[] = [-0.45, 0.45];
 const REST_BORDER_COLS: readonly number[] = [-3, -2, -1, 9, 10, 11];
 const LAGOON_SIDES: readonly (-1 | 1)[] = [-1, 1];
+const CULL_PAD = 0.04;
+const SIN_YAW_SIN_EL = CAMERA_SIN_YAW * CAMERA_SIN_EL;
+const COS_YAW_SIN_EL = CAMERA_COS_YAW * CAMERA_SIN_EL;
+
+type PieceCullBounds = {
+  readonly halfX: number;
+  readonly halfZ: number;
+  readonly minY: number;
+  readonly maxY: number;
+};
+
+/** Real 3D reach (including ink outline and contact shadow) for exact 2D frustum culling. */
+const MOVER_CULL_BOUNDS: Record<CrossingMoverKind, PieceCullBounds> = {
+  car: { halfX: 0.98, halfZ: 0.5, minY: -0.02, maxY: 0.84 },
+  bus: { halfX: 1.5, halfZ: 0.54, minY: -0.02, maxY: 1.25 },
+  tram: { halfX: 4.52, halfZ: 0.54, minY: -0.02, maxY: 1.28 },
+  tramCar: { halfX: 1.52, halfZ: 0.54, minY: -0.02, maxY: 1.28 },
+  log3: { halfX: 1.48, halfZ: 0.42, minY: -0.18, maxY: 0.28 },
+  log4: { halfX: 1.98, halfZ: 0.42, minY: -0.18, maxY: 0.28 },
+  raft: { halfX: 0.98, halfZ: 0.46, minY: -0.06, maxY: 0.25 },
+  canoe: { halfX: 1.48, halfZ: 0.46, minY: -0.08, maxY: 0.32 },
+};
+
+const OBSTACLE_CULL_BOUNDS: Record<CrossingObstacleKind, PieceCullBounds> = {
+  palm: { halfX: 0.68, halfZ: 0.68, minY: -0.03, maxY: 1.72 },
+  hibiscus: { halfX: 0.62, halfZ: 0.62, minY: -0.06, maxY: 0.7 },
+  boulder: { halfX: 0.62, halfZ: 0.62, minY: -0.07, maxY: 0.63 },
+};
+
+const SHELL_CULL_BOUNDS: PieceCullBounds = { halfX: 0.36, halfZ: 0.36, minY: -0.02, maxY: 0.6 };
+const POST_CULL_BOUNDS: PieceCullBounds = { halfX: 0.36, halfZ: 0.28, minY: -0.02, maxY: 1.56 };
+const KERB_CULL_BOUNDS: PieceCullBounds = { halfX: 0.15, halfZ: 0.08, minY: -0.01, maxY: 0.08 };
+const BORDER_PALM_CULL_BOUNDS: PieceCullBounds = { halfX: 0.66, halfZ: 0.66, minY: -0.03, maxY: 1.66 };
+const BORDER_HIBISCUS_CULL_BOUNDS: PieceCullBounds = { halfX: 0.6, halfZ: 0.6, minY: -0.06, maxY: 0.62 };
+const BORDER_BOULDER_CULL_BOUNDS: PieceCullBounds = { halfX: 0.6, halfZ: 0.6, minY: -0.07, maxY: 0.61 };
+const LATTE_CULL_BOUNDS: PieceCullBounds = { halfX: 0.52, halfZ: 0.52, minY: -0.02, maxY: 1.28 };
+const TURTLE_CULL_BOUNDS: PieceCullBounds = { halfX: 0.62, halfZ: 0.62, minY: -0.08, maxY: 0.32 };
 
 const IS_DEV =
   (typeof __DEV__ !== 'undefined' && __DEV__) ||
@@ -261,14 +300,34 @@ function makeOutlinedBatch(
   };
 }
 
-function moverOverlapsColumn(movers: readonly CrossingMoverData[] | undefined, col: number, pad: number): boolean {
-  if (!movers) return false;
-  for (let i = 0; i < movers.length; i++) {
-    const mv = movers[i];
-    const halfLen = PIECE_LENGTHS[mv.kind] * 0.5;
-    if (Math.abs(mv.col - col) < halfLen + pad) return true;
+function isBoxVisible(
+  wx: number,
+  wy: number,
+  wz: number,
+  bounds: PieceCullBounds,
+  camX: number,
+  camZ: number,
+  sideOffset: number,
+  halfFrustumWidth: number,
+  syBottom: number,
+  syTop: number,
+): boolean {
+  const dx = wx - camX;
+  const dz = wz - camZ;
+  const sx = dx * CAMERA_COS_YAW - dz * CAMERA_SIN_YAW - sideOffset;
+  const reachSx = bounds.halfX * CAMERA_COS_YAW + bounds.halfZ * CAMERA_SIN_YAW;
+  if (sx + reachSx < -halfFrustumWidth - CULL_PAD || sx - reachSx > halfFrustumWidth + CULL_PAD) {
+    return false;
   }
-  return false;
+  const sy = -dx * SIN_YAW_SIN_EL - dz * COS_YAW_SIN_EL + wy * CAMERA_COS_EL;
+  const reachSyXZ = bounds.halfX * SIN_YAW_SIN_EL + bounds.halfZ * COS_YAW_SIN_EL;
+  if (sy + reachSyXZ + bounds.maxY * CAMERA_COS_EL < syBottom - CULL_PAD) {
+    return false;
+  }
+  if (sy - reachSyXZ + bounds.minY * CAMERA_COS_EL > syTop + CULL_PAD) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -282,7 +341,6 @@ export class CrossingWorld {
   readonly materials: SceneMaterials = createMaterials({ curved: false });
   readonly look: CrossingWorldLook;
   readonly islander: IslanderRig;
-  cameraState: CrossingCameraState;
 
   private readonly ownedGeometries: BufferGeometry[] = [];
   private readonly allBatches: InstancedBatch[] = [];
@@ -358,8 +416,12 @@ export class CrossingWorld {
   constructor(world: WorldId, islanderLook: IslanderLook, initialCamera?: Pick<CrossingCameraInput, 'row' | 'col'>) {
     this.look = crossingLook(world);
     const init = createCrossingCamera(initialCamera ?? { row: 0, col: 4 });
-    this.cameraStateScratch = { camRow: init.camRow, camCol: init.camCol, retreating: init.retreating };
-    this.cameraState = this.cameraStateScratch;
+    this.cameraStateScratch = {
+      camRow: init.camRow,
+      camCol: init.camCol,
+      sideOffset: init.sideOffset ?? 0,
+      retreating: init.retreating,
+    };
     this.islanderPoseScratch = {
       sample: this.hopSampleScratch,
       supportY: 0,
@@ -469,34 +531,55 @@ export class CrossingWorld {
     this.scene.add(this.islander.root);
   }
 
+  /** Return an immutable snapshot copy of the current camera state (never mutated by later frames). */
+  get cameraState(): CrossingCameraState {
+    return {
+      camRow: this.cameraStateScratch.camRow,
+      camCol: this.cameraStateScratch.camCol,
+      sideOffset: this.cameraStateScratch.sideOffset,
+      retreating: this.cameraStateScratch.retreating,
+    };
+  }
+
+  /** Copy the current camera state into a caller-owned scratch object without allocating. */
+  readCameraState(out: MutableCrossingCameraState): CrossingCameraState {
+    out.camRow = this.cameraStateScratch.camRow;
+    out.camCol = this.cameraStateScratch.camCol;
+    out.sideOffset = this.cameraStateScratch.sideOffset;
+    out.retreating = this.cameraStateScratch.retreating;
+    return out;
+  }
+
   /** Reset camera state directly (used on run restart or deterministic still framing). */
   setCameraState(state: CrossingCameraState): void {
     this.cameraStateScratch.camRow = state.camRow;
     this.cameraStateScratch.camCol = state.camCol;
+    this.cameraStateScratch.sideOffset = state.sideOffset ?? 0;
     this.cameraStateScratch.retreating = state.retreating;
-    this.cameraState = this.cameraStateScratch;
   }
 
   /** Step the pure camera and lay out every row, piece, border prop and the Islander for one frame. */
   update(frame: CrossingSceneFrame, dt: number): void {
     stepCrossingCamera(this.cameraStateScratch, frame.camera, dt, this.cameraStateScratch);
-    this.cameraState = this.cameraStateScratch;
-    const pose = cameraPose(this.cameraState, frame.camera.width, frame.camera.height, this.poseScratch);
+    const pose = cameraPose(this.cameraStateScratch, frame.camera.width, frame.camera.height, this.poseScratch);
     applyCrossingCamera(this.camera, pose);
 
     for (let i = 0; i < this.allBatches.length; i++) {
-      const batch = this.allBatches[i];
-      batch.count = 0;
-      batch.overflowWarned = false;
+      this.allBatches[i].count = 0;
     }
 
-    // Cull strictly to what the camera sees across every viewport and camera motion state.
-    const bounds = visibleRowBounds(this.cameraState.camRow, pose.rowsVisible, pose.frustumWidth, this.rowBoundsScratch);
+    // Cull rows and every instanced piece strictly to what the camera sees across all viewports.
+    const camRow = this.cameraStateScratch.camRow;
+    const camCol = this.cameraStateScratch.camCol;
+    const sideOffset = this.cameraStateScratch.sideOffset;
+    const bounds = visibleRowBounds(camRow, pose.rowsVisible, pose.frustumWidth, this.rowBoundsScratch, sideOffset);
     const minVisibleRow = bounds.minRow;
     const maxVisibleRow = bounds.maxRow;
     const halfFrustumWidth = pose.frustumWidth * 0.5;
-    const camRow = this.cameraState.camRow;
-    const camCol = this.cameraState.camCol;
+    const syTop = REST_SCREEN_Y * pose.frustumHeight;
+    const syBottom = -(1 - REST_SCREEN_Y) * pose.frustumHeight;
+    const camX = camCol - 4;
+    const camZ = -camRow;
 
     // Index rows so adjacent road dashes, tram post clearance and Islander support read cleanly.
     const rowKindByIndex = this.rowKindByIndex;
@@ -536,13 +619,16 @@ export class CrossingWorld {
           break;
       }
 
-      // 2. Playfield blocking props on rest strips.
+      // 2. Playfield blocking props on rest strips (culled by real 3D reach).
       if (r.obstacles) {
         for (let j = 0; j < r.obstacles.length; j++) {
           const ob = r.obstacles[j];
           gridToWorld(r.row, ob.col, surfY, pt);
           const ox = pt[0];
           const oz = pt[2];
+          if (!isBoxVisible(ox, surfY, oz, OBSTACLE_CULL_BOUNDS[ob.kind], camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
+            continue;
+          }
           const rot = ((hashInt(r.row * 31 + ob.col * 17) % 8) / 8) * Math.PI * 2;
           if (ob.kind === 'palm') {
             pushOutlined(this.palms, ox, surfY, oz, rot);
@@ -557,13 +643,16 @@ export class CrossingWorld {
         }
       }
 
-      // 3. Collectible shells (sand, grass, road).
+      // 3. Collectible shells (sand, grass, road; culled by real 3D reach).
       if (r.shells) {
         for (let j = 0; j < r.shells.length; j++) {
           const sh = r.shells[j];
           gridToWorld(r.row, sh.col, surfY, pt);
           const sx = pt[0];
           const sz = pt[2];
+          if (!isBoxVisible(sx, surfY, sz, SHELL_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
+            continue;
+          }
           const phase = frame.clock * 3.1 + (sh.id ?? r.row * 13 + sh.col) * 0.9;
           const bob = frame.reducedMotion ? 0.04 : 0.05 + Math.sin(phase) * 0.035;
           const rock = frame.reducedMotion ? 0.25 : 0.25 + Math.sin(phase * 0.8) * 0.35;
@@ -579,6 +668,9 @@ export class CrossingWorld {
           gridToWorld(r.row, mv.col, surfY, pt);
           const mx = pt[0];
           const mz = pt[2];
+          if (!isBoxVisible(mx, surfY, mz, MOVER_CULL_BOUNDS[mv.kind], camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
+            continue;
+          }
           const ry = mv.direction > 0 ? 0 : Math.PI;
           switch (mv.kind) {
             case 'car': {
@@ -616,7 +708,8 @@ export class CrossingWorld {
         }
       }
 
-      // 5. Tram crossing lights: edge posts (clear of the tram path) + kerb studs across columns 0..8.
+      // 5. Tram crossing lights: edge posts ONLY when the previous row is a rest strip (so posts never
+      // stand in an adjacent traffic or water lane) + low kerb studs across columns 0..8.
       if (r.kind === 'tram') {
         const warn = r.tramWarning ?? 'off';
         const active = warn === 'warn' || warn === 'passing';
@@ -624,17 +717,21 @@ export class CrossingWorld {
         const leftLit = active && (frame.reducedMotion || blinkPhase);
         const rightLit = active && (frame.reducedMotion || !blinkPhase);
 
-        // Edge posts sit strictly outside cols 0..8 and clear of the tram's ±0.42 canopy path.
         const prevKind = rowKindByIndex.get(r.row - 1);
-        const postY = prevKind === 'sand' || prevKind === 'grass' ? 0.03 : surfY;
-        for (let p = 0; p < POST_COLS.length; p++) {
-          gridToWorld(r.row, POST_COLS[p], postY, pt);
-          const lx = pt[0];
-          const posZ = pt[2] + POST_Z_OFFSET;
-          pushOutlined(this.crossingPosts, lx, postY, posZ, 0);
-          pushMatrix(leftLit ? this.lampLeftOn : this.lampLeftOff, lx, postY, posZ, 0);
-          pushMatrix(rightLit ? this.lampRightOn : this.lampRightOff, lx, postY, posZ, 0);
-          pushMatrix(this.shadowDiscs, lx, postY + 0.014, posZ, 0, 0.52, 1, 0.52);
+        if (prevKind === 'sand' || prevKind === 'grass') {
+          const postY = 0.03;
+          for (let p = 0; p < POST_COLS.length; p++) {
+            gridToWorld(r.row, POST_COLS[p], postY, pt);
+            const lx = pt[0];
+            const posZ = pt[2] + POST_Z_OFFSET;
+            if (!isBoxVisible(lx, postY, posZ, POST_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
+              continue;
+            }
+            pushOutlined(this.crossingPosts, lx, postY, posZ, 0);
+            pushMatrix(leftLit ? this.lampLeftOn : this.lampLeftOff, lx, postY, posZ, 0);
+            pushMatrix(rightLit ? this.lampRightOn : this.lampRightOff, lx, postY, posZ, 0);
+            pushMatrix(this.shadowDiscs, lx, postY + 0.014, posZ, 0, 0.52, 1, 0.52);
+          }
         }
 
         // Low, flat warning studs along both kerbs across columns 0..8 so warnings stay in view on phones.
@@ -644,6 +741,9 @@ export class CrossingWorld {
           const kz = z + KERB_Z_OFFSETS[k];
           for (let col = 0; col < PLAYFIELD_COLUMNS; col++) {
             const kx = col - 4;
+            if (!isBoxVisible(kx, kerbY, kz, KERB_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
+              continue;
+            }
             if (!active) {
               pushMatrix(this.kerbStudOff, kx, kerbY, kz, 0);
             } else {
@@ -660,17 +760,22 @@ export class CrossingWorld {
         surfY,
         frame.clock,
         frame.reducedMotion,
-        camRow,
-        camCol,
+        camX,
+        camZ,
+        sideOffset,
         halfFrustumWidth,
+        syBottom,
+        syTop,
       );
     }
 
-    // Flush updated instance counts and toggle visibility so empty pools cost 0 draw calls.
+    // Flush updated instance counts and invalidate cached raycast bounds so empty pools cost 0 draw calls.
     for (let i = 0; i < this.allBatches.length; i++) {
       const batch = this.allBatches[i];
       batch.mesh.count = batch.count;
       batch.mesh.visible = batch.count > 0;
+      batch.mesh.boundingSphere = null;
+      batch.mesh.boundingBox = null;
       if (batch.count > 0) batch.mesh.instanceMatrix.needsUpdate = true;
     }
 
@@ -702,23 +807,25 @@ export class CrossingWorld {
   /**
    * Populate deterministic Guam scenery outside columns 0..8 so both sides of the playfield
    * feel closed and alive. Latte stones and sea turtles appear strictly outside playable columns,
-   * border scenery uses lean un-inked geometry culled to the horizontal view, edge columns (-1, 9)
-   * stay clear of tall props right before tram rows, and sea turtles sit outside the logs' path.
+   * border scenery uses lean un-inked geometry culled to the exact 2D frustum, edge columns (-1, 9)
+   * stay clear of tall props right before tram rows, and sea turtles & reef boulders sit strictly
+   * beyond the maximum reach of any log so they never overlap or disappear while a log passes.
    */
   private placeBorderScenery(
     r: CrossingRowData,
     surfY: number,
     clock: number,
     reducedMotion: boolean,
-    camRow: number,
-    camCol: number,
+    camX: number,
+    camZ: number,
+    sideOffset: number,
     halfFrustumWidth: number,
+    syBottom: number,
+    syTop: number,
   ): void {
     const row = r.row;
     const kind = r.kind;
     const z = -row;
-    const drSin = (row - camRow) * CAMERA_SIN_YAW;
-    const maxVisibleSx = halfFrustumWidth + 1.15;
     const pt = this.worldPtScratch;
 
     if (kind === 'sand' || kind === 'grass') {
@@ -731,9 +838,6 @@ export class CrossingWorld {
         // so nothing hides the crossing post lamps or clips the post base.
         if (beforeTram && edge) continue;
 
-        const sx = (col - camCol) * CAMERA_COS_YAW + drSin;
-        if (Math.abs(sx) > maxVisibleSx) continue;
-
         const h = hashInt(row * 97 + col * 31 + 7);
         if (!edge && h % 3 !== 0) continue;
         gridToWorld(row, col, apronY, pt);
@@ -744,15 +848,19 @@ export class CrossingWorld {
           (col === -1 && Math.abs(row) % 4 === 0) ||
           (col === 9 && Math.abs(row) % 4 === 2);
         if (isLatte) {
+          if (!isBoxVisible(bx, apronY, z, LATTE_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) continue;
           pushMatrix(this.latteStones, bx, apronY, z, col < 0 ? 0.22 : -0.22);
           pushMatrix(this.shadowDiscs, bx, apronY + 0.015, z, 0, 0.92, 1, 0.92);
         } else if (pick <= 4) {
+          if (!isBoxVisible(bx, apronY, z, BORDER_PALM_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) continue;
           pushMatrix(this.borderPalms, bx, apronY, z, rot);
           pushMatrix(this.shadowDiscs, bx + 0.06, apronY + 0.015, z + 0.05, 0, 1.0, 1, 1.0);
         } else if (pick <= 7) {
+          if (!isBoxVisible(bx, apronY, z, BORDER_HIBISCUS_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) continue;
           pushMatrix(this.borderHibiscus, bx, apronY, z, rot);
           pushMatrix(this.shadowDiscs, bx, apronY + 0.015, z, 0, 0.9, 1, 0.9);
         } else {
+          if (!isBoxVisible(bx, apronY, z, BORDER_BOULDER_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) continue;
           pushMatrix(this.borderBoulders, bx, apronY, z, rot);
           pushMatrix(this.shadowDiscs, bx, apronY + 0.015, z, 0, 0.92, 1, 0.92);
         }
@@ -761,27 +869,25 @@ export class CrossingWorld {
     }
 
     if (kind === 'lagoon') {
-      // Friendly green sea turtles swim outside the path of logs carried past the playfield edge
-      // (|x| >= 8.5, i.e. col <= -4.5 or col >= 12.5, plus explicit mover clearance).
+      // Friendly green sea turtles and outer reef boulders sit permanently beyond the farthest
+      // reach of any log (engine visibleThings max log4 edge is col -5.5 / +13.5, |x| = 9.5),
+      // so no log can ever touch them and they never disappear while a log passes.
       for (let i = 0; i < LAGOON_SIDES.length; i++) {
         const side = LAGOON_SIDES[i];
         const h = hashInt(row * 131 + side * 53 + 19);
         if (h % 3 !== 0) {
           const jitter = ((h >>> 4) % 2) * 0.45;
-          const col = side < 0 ? -4.55 - jitter : 12.55 + jitter;
-          const sx = (col - camCol) * CAMERA_COS_YAW + drSin;
-          if (Math.abs(sx) <= maxVisibleSx && !moverOverlapsColumn(r.movers, col, 0.55)) {
-            gridToWorld(row, col, surfY, pt);
+          const col = side < 0 ? -6.1 - jitter : 14.1 + jitter;
+          gridToWorld(row, col, surfY, pt);
+          if (isBoxVisible(pt[0], surfY, z, TURTLE_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
             const bob = reducedMotion ? 0 : Math.sin(clock * 2.1 + row * 1.3 + side) * 0.02;
             const swimYaw = side < 0 ? 0.25 : Math.PI - 0.25;
             pushMatrix(this.seaTurtles, pt[0], surfY + 0.02 + bob, z, swimYaw);
           }
         }
-        // Outer reef boulders sit farther out still so they never touch logs or turtles.
-        const farCol = side < 0 ? -6.2 - ((h >>> 5) % 2) * 0.8 : 14.2 + ((h >>> 5) % 2) * 0.8;
-        const farSx = (farCol - camCol) * CAMERA_COS_YAW + drSin;
-        if (Math.abs(farSx) <= maxVisibleSx && !moverOverlapsColumn(r.movers, farCol, 0.6)) {
-          gridToWorld(row, farCol, surfY, pt);
+        const farCol = side < 0 ? -7.4 - ((h >>> 5) % 2) * 0.8 : 15.4 + ((h >>> 5) % 2) * 0.8;
+        gridToWorld(row, farCol, surfY, pt);
+        if (isBoxVisible(pt[0], surfY, z, BORDER_BOULDER_CULL_BOUNDS, camX, camZ, sideOffset, halfFrustumWidth, syBottom, syTop)) {
           pushMatrix(this.borderBoulders, pt[0], surfY + 0.02, z, ((h >>> 5) % 8) * 0.7);
         }
       }
