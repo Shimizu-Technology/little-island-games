@@ -14,7 +14,7 @@ export function validPNG(b) {
     // Xcode packs app icons as PNGs with one CgBI chunk ahead of IHDR. Everything after it is checked as usual.
     if(at===8 && kind==='CgBI' && size===4){at=end;continue;}
     if(!header){if(kind!=='IHDR' || size!==13 || !b.readUInt32BE(at+8) || !b.readUInt32BE(at+12) || ![1,2,4,8,16].includes(b[at+16]) || ![0,2,3,4,6].includes(b[at+17]) || b[at+18] || b[at+19] || b[at+20]>1)return false;header=true;}
-    else if(kind==='IHDR')return false;
+    else if(kind==='IHDR' || kind==='CgBI')return false;
     if(kind==='IDAT')data=true;
     if(kind==='IEND')return size===0 && data && end===b.length;
     at=end;
@@ -95,32 +95,42 @@ export function validMachO(b) {
     if(b.readUInt32LE(at)===0x19) {
       if(size<72)return false;
       const offset=Number(b.readBigUInt64LE(at+40)),length=Number(b.readBigUInt64LE(at+48));
-      if(length){if(offset!==covered || (!covered && tag(b,at+8,7)!=='__TEXT\0'))return false;covered=offset+length;}
+      if(length){if(offset!==covered || (!covered && (tag(b,at+8,7)!=='__TEXT\0' || length<commandsEnd)))return false;covered=offset+length;}
     }
     at+=size;
   }
   return at===commandsEnd && covered===b.length;
 }
-/** A Metal shader library: its declared size and its last section both end at the last byte. */
+/**
+ * A Metal shader library in the plain four-section layout: sections in order, at most one short tag list between
+ * them, the last one ending at the last byte. Newer layouts with extra sections are refused until we ship one.
+ */
 export function validMetalLibrary(b) {
   if(b.length<88 || tag(b,0,4)!=='MTLB' || Number(b.readBigUInt64LE(16))!==b.length)return false;
   let end=88;
-  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(offset<88 || offset+size>b.length)return false;end=offset+size;}
+  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(!size || offset<end || offset>end+64 || offset+size>b.length)return false;end=offset+size;}
   return end===b.length;
 }
-/** An Xcode asset catalogue (Assets.car): a BOM store whose block index ends the file and names the catalogue tables. */
+/** An Xcode asset catalogue (Assets.car): a BOM store that names the catalogue tables and whose unused bytes are all zero. */
 export function validAssetCatalog(b) {
   if(b.length<512 || tag(b,0,8)!=='BOMStore' || b.readUInt32BE(8)!==1)return false;
   const [index,indexSize,names,namesSize]=[16,20,24,28].map(at=>b.readUInt32BE(at));
-  if(index+indexSize!==b.length || indexSize<4 || names+namesSize>b.length || namesSize<4)return false;
-  const blocks=b.readUInt32BE(index);if(index+4+blocks*8>b.length)return false;
-  for(let i=0;i<blocks;i++){const at=index+4+i*8;if(b.readUInt32BE(at)+b.readUInt32BE(at+4)>b.length)return false;}
-  const tables=new Map();let at=names+4;
-  for(let i=0,count=b.readUInt32BE(names);i<count;i++) {
+  if(index<512 || index+indexSize!==b.length || indexSize<4 || names<512 || names+namesSize>b.length || namesSize<4)return false;
+  const blocks=b.readUInt32BE(index),blocksEnd=index+4+blocks*8;if(blocks>65536 || blocksEnd>b.length)return false;
+  const used=[[0,32],[names,names+namesSize],[index,blocksEnd]];
+  for(let at=index+4;at<blocksEnd;at+=8) {
+    const start=b.readUInt32BE(at),size=b.readUInt32BE(at+4);
+    if(size){if(start<512 || start+size>b.length)return false;used.push([start,start+size]);}
+  }
+  const tables=new Map(),count=b.readUInt32BE(names);let at=names+4;if(count>256)return false;
+  for(let i=0;i<count;i++) {
     if(at+5>names+namesSize)return false;
     const block=b.readUInt32BE(at),size=b[at+4];if(at+5+size>names+namesSize || block>=blocks)return false;
-    tables.set(tag(b,at+5,size),block);at+=5+size;
+    tables.set(tag(b,at+5,size),index+4+block*8);at+=5+size;
   }
   const header=tables.get('CARHEADER');
-  return at===names+namesSize && header!==undefined && tables.has('RENDITIONS') && tables.has('KEYFORMAT') && tag(b,b.readUInt32BE(index+4+header*8),4)==='RATC';
+  if(at!==names+namesSize || header===undefined || !tables.has('RENDITIONS') || !tables.has('KEYFORMAT') || b.readUInt32BE(header+4)<4 || tag(b,b.readUInt32BE(header),4)!=='RATC')return false;
+  let end=0;
+  for(const [start,stop] of used.sort((x,y)=>x[0]-y[0])){if(start>end && b.subarray(end,start).some(Boolean))return false;end=Math.max(end,stop);}
+  return !b.subarray(end).some(Boolean);
 }

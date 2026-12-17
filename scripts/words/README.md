@@ -266,13 +266,18 @@ stripping and control cleanup. ZIP/gzip assets fail closed. Structural validatio
 does not establish media decoding quality or the safety of arbitrary metadata.
 
 A packed iOS app also holds compiled files: arm64 Mach-O binaries, Metal shader
-libraries and the `Assets.car` icon catalogue. Read as text they give random
-words, so a file whose declared structure accounts for every byte is classified
-as `native`. It still gets the raw canary, private-hash and policy-blob checks.
-The word checks cover the app's own content where it lives: the JavaScript
-export, the embedded Hermes bundle, data files and the web build. The release
-gate allows `native` files only in the iOS app; anywhere else they fail as
-`unexpected-native-code`.
+libraries and the `Assets.car` asset catalogue. Read as text they give random
+words, so they are classified as `native` when their structure holds: Mach-O
+segments cover the file without a gap, Metal sections follow each other to the
+last byte, and unused catalogue bytes are all zero. Text added after the end is
+therefore still found. `native` files keep the raw canary, private-hash and
+policy-blob checks. The release gate allows them only in the iOS app; anywhere
+else they fail as `unexpected-native-code`.
+
+Words inside compiled code are not word-checked: a string in our own Swift, or a
+data set in an asset catalogue, has to be reviewed at its source. The word checks
+cover the app's content where it normally lives: the JavaScript export, the
+embedded Hermes bundle, data files and the web build.
 
 For preview IPA delivery, first run `npm run ios:preview-bundle-prep`, keep
 `EXPO_PUBLIC_LIBRARY_PREVIEW=1` set for `npm run deliver:ios -- <command>`, then
