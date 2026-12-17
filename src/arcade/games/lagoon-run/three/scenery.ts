@@ -1,11 +1,11 @@
 import { BackSide, BufferGeometry, Color, Float32BufferAttribute, Mesh, PlaneGeometry, SphereGeometry, type Group } from 'three';
 import { LANE_WIDTH } from '../track/tuning';
-import { ball, box, cone, cyl, glowFlat, lit, litFlat, merge, paint } from './paint';
+import { ball, box, cone, cyl, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 
 export type SceneLook = { skyTop: string; skyHorizon: string; sea: string; seaFar: string; sand: string; sandShade: string; ridge: string; ridgeNear: string; sun: string };
 
 /** Gradient sky dome: unlit and unfogged, so the horizon colour matches the fog. */
-export function sky(look: SceneLook) {
+export function sky(look: SceneLook, materials: Pick<SceneMaterials, 'glowFlat'>) {
   const g = new SphereGeometry(400, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2 + .2);
   const pos = g.getAttribute('position'), colors = new Float32Array(pos.count * 3);
   const top = paint(new BufferGeometry().setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3)), look.skyTop).getAttribute('color').array;
@@ -15,7 +15,7 @@ export function sky(look: SceneLook) {
     for (let k = 0; k < 3; k++) colors[i * 3 + k] = hor[k] + (top[k] - hor[k]) * t;
   }
   g.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  const mat = glowFlat.clone();
+  const mat = materials.glowFlat.clone();
   mat.side = BackSide; mat.depthWrite = false;
   const mesh = new Mesh(g, mat);
   mesh.renderOrder = -10;
@@ -28,7 +28,7 @@ export function sky(look: SceneLook) {
  */
 const HORIZON_Y = -31;
 /** Far, static backdrop: the open sea, green island hills, the sun and clouds. Moves with the camera. */
-export function backdrop(look: SceneLook) {
+export function backdrop(look: SceneLook, materials: Pick<SceneMaterials, 'litFlat' | 'glowFlat'>) {
   const y0 = HORIZON_Y;
   const parts: BufferGeometry[] = [
     paint(new PlaneGeometry(1600, 700).rotateX(-Math.PI / 2).translate(0, y0 - .5, -560), look.seaFar),
@@ -39,24 +39,24 @@ export function backdrop(look: SceneLook) {
     parts.push(ball(r, [x, y0, -330 - (i % 2) * 20], look.ridge, 12, [1.25, h / r, .7]));
     if (i < 4) parts.push(ball(r * .7, [x - side * 22, y0, -300], look.ridgeNear, 10, [1.3, h * .55 / (r * .7), .6]));
   }
-  const far = new Mesh(merge(parts), litFlat);
+  const far = new Mesh(merge(parts), materials.litFlat);
   // Puffy clouds: clusters of flattened balls, unlit like the sky, spread wide so the vanishing point stays clear.
   const clouds: BufferGeometry[] = [];
   const spots: [number, number, number, number][] = [[-130, -6, -340, 1.1], [-60, 6, -360, .8], [110, -3, -330, 1], [180, 10, -370, .8], [-220, 2, -350, 1.1], [40, 16, -380, .7]];
   for (const [x, y, z, k] of spots) for (const [dx, dy, r] of [[0, 0, 11], [12, 2, 9], [-12, 1, 8.5], [5, 7, 8], [-5, 6, 7]] as const) {
     clouds.push(ball(r * k * 1.4, [x + dx * k * 1.5, y + dy * k, z], '#FFFFFF', 10, [1.3, .62, .6]));
   }
-  const sun = new Mesh(merge([ball(13, [95, 6, -400], look.sun, 16), ...clouds]), glowFlat);
+  const sun = new Mesh(merge([ball(13, [95, 6, -400], look.sun, 16), ...clouds]), materials.glowFlat);
   return { far, sun };
 }
 
 /** Near ground: wide sand under the track, lagoon water beyond the beach on both sides. */
-export function ground(look: SceneLook) {
+export function ground(look: SceneLook, materials: Pick<SceneMaterials, 'lit'>) {
   return new Mesh(merge([
     paint(new PlaneGeometry(40, 520, 4, 104).rotateX(-Math.PI / 2).translate(0, -.02, -200), look.sand),
     paint(new PlaneGeometry(220, 520, 4, 104).rotateX(-Math.PI / 2).translate(-130, -.25, -200), look.sea),
     paint(new PlaneGeometry(220, 520, 4, 104).rotateX(-Math.PI / 2).translate(130, -.25, -200), look.sea),
-  ]), lit);
+  ]), materials.lit);
 }
 
 export const SLEEPER = 1.6;
@@ -162,4 +162,8 @@ export function markerPost() {
   return merge([cyl(.16, .2, 2.2, [0, 1.1, 0], '#7A5236', 7), box(.9, .55, .05, [.45, 1.9, 0], '#F2B441'), ball(.22, [0, 2.35, 0], '#E8553F', 6)]);
 }
 
-export function add(group: Group, geo: BufferGeometry) { const m = new Mesh(geo, lit); group.add(m); return m; }
+export function add(group: Group, geo: BufferGeometry, materials: Pick<SceneMaterials, 'lit'>) {
+  const m = new Mesh(geo, materials.lit);
+  group.add(m);
+  return m;
+}

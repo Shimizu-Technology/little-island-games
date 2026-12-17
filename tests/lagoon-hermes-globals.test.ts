@@ -13,7 +13,7 @@ describe('Lagoon Run on Hermes', () => {
     delete scope.FinalizationRegistry;
     delete scope.WeakRef;
     vi.resetModules();
-    await import('../src/arcade/games/lagoon-run/three/hermes');
+    await import('../src/arcade/kit3d/hermes');
     const Registry = scope.FinalizationRegistry as typeof FinalizationRegistry;
     const Ref = scope.WeakRef as typeof WeakRef;
     const target = {};
@@ -22,12 +22,12 @@ describe('Lagoon Run on Hermes', () => {
   });
   it('leaves native globals alone', async () => {
     vi.resetModules();
-    await import('../src/arcade/games/lagoon-run/three/hermes');
+    await import('../src/arcade/kit3d/hermes');
     expect(scope.FinalizationRegistry).toBe(saved.FinalizationRegistry);
     expect(scope.WeakRef).toBe(saved.WeakRef);
   });
   it('loads before the renderer is built', () => {
-    const stage = readFileSync('src/arcade/games/lagoon-run/three/GLStage.tsx', 'utf8');
+    const stage = readFileSync('src/arcade/kit3d/GLStage.tsx', 'utf8');
     expect(stage.indexOf("import './hermes'")).toBeGreaterThan(-1);
     expect(stage.indexOf("import './hermes'")).toBeLessThan(stage.indexOf("from 'three'"));
   });

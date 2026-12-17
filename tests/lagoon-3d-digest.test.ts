@@ -13,7 +13,6 @@ import {
 import { createRun, runFrame, type RunInput } from '../src/arcade/games/lagoon-run/track/engine';
 import { runLevel, runLevels } from '../src/arcade/games/scrolling/content';
 import { LagoonWorld } from '../src/arcade/games/lagoon-run/three/LagoonWorld';
-import { bend } from '../src/arcade/games/lagoon-run/three/paint';
 import { defaultLook, type IslanderLook } from '../src/islander/look';
 import type { OutfitId } from '../src/arcade/progress';
 import type { WorldId } from '../src/arcade/types';
@@ -188,8 +187,7 @@ function hashMesh(mesh: Mesh): string {
 }
 
 function readBend(world: LagoonWorld): number {
-  const maybe = world as unknown as { bend?: { value: number } };
-  return maybe.bend ? maybe.bend.value : bend.value;
+  return world.bend.value;
 }
 
 function digestScenario(sc: Scenario) {
