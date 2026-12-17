@@ -137,8 +137,8 @@ export class Pilot {
     this.pauses.push(wall);
   }
   /** A tap made for the bot before it took over (the run-up into an Endless stretch). */
-  tapped(wall: number) {
-    this.taps.push({ at: wall, kind: "fly" });
+  tapped(wall: number, kind: OwnTap["kind"]) {
+    this.taps.push({ at: wall, kind });
   }
 
   private sight(w: number, due: number): Sight | null {
@@ -256,11 +256,9 @@ export class Pilot {
       crash = this.crash !== null ? all.find((t) => t.index === this.crash) : undefined;
     if (crash && crash.mark === "ahead") {
       const before = all.find((t) => t.index === this.crash! - 1);
-      if (!before || m.x >= before.x + zoneOf(before)) {
-        // Fly into it: fall into the trunk below a high opening, climb into the trunk above a low one.
-        if (m.x > crash.x + zoneOf(crash)) return false;
-        return crash.mid < 0.5;
-      }
+      // Fly into it: once past the tree before, stop tapping and sink to the leaves. Every trunk
+      // reaches down past the leaves below its opening, so the glider meets it there.
+      if (!before || m.x >= before.x + zoneOf(before)) return false;
     }
     const aim = targetFor(all, seen.trail),
       horizon = Math.max(0.9, Math.min(1.8, (Math.max(m.x, ...trees.map((t) => t.x + zoneOf(t))) - m.x) / m.speed + 0.3));
@@ -402,6 +400,8 @@ export type FlyOptions = {
   maxSeconds?: number;
   /** Sees each weighed decision: for working on the bot. */
   trace?: (note: { due: number; model: Model; trees: SeenTree[]; costs: number[] }) => void;
+  /** Sees every state as the flight goes. */
+  watch?: (s: FlightState) => void;
   /** Every flying moment's place, for fruit trails. */
   path?: [number, number][];
 };
@@ -447,8 +447,8 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     }
     if (driving && opts.driver!.until(s)) driving = false;
     if (driving && w - lastLanded >= TAP_GAP && (s.phase === "start" || (s.phase === "fly" && opts.driver!.wants(s)))) {
-      pilot.tapped(w);
-      due.set(w, w);
+      pilot.tapped(w, s.phase === "start" ? "go" : "fly");
+      due.set(w, s.phase === "start" ? -1 : 1);
     }
     // A tap lands now. One made for flying that lands while the world is stopped is lost: the bot reacts only to what it has seen.
     const tap = due.get(w);
@@ -464,6 +464,7 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     }
     if (s.phase === "fly" || s.phase === "count" || s.phase === "landing") s = engine.step(s, { type: "tick" }, DT);
     if (opts.path && s.phase === "fly") opts.path.push([s.x, s.y]);
+    opts.watch?.(s);
     pilot.see(w, s);
     // Decide the tap due SHAKE_TICKS from now; a shaky hand lands it up to that much early or late, never sooner than four a second.
     const at = w + 1 + SHAKE_TICKS;
