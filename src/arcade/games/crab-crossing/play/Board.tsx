@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import { useReducedMotion } from '../../../../components/motion';
@@ -18,6 +18,7 @@ import { CrossingRun } from './controller';
 import { ArrowPresses, keyHop } from './keys';
 import { LearningHud } from './LearningHud';
 import { FrameClock, showFrameMeter } from './meter';
+import { showsRowsWord } from './hud';
 import { CrossingStage } from './scene';
 import { playCrossing } from './sounds';
 import { CrossingSurface } from './Surface';
@@ -109,6 +110,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
 
   const endless = level === 'endless';
   const top = overlayTop + 8;
+  const { width, fontScale } = useWindowDimensions();
   // Constant for the round, so a new row never re-renders the gesture; the HUD announces the row.
   const label = endless ? 'Crab Crossing, Endless. Tap to hop forward; swipe to hop left, right or back.' : `Crab Crossing. Reach row ${run.currentHud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
   return <View style={styles.fill} testID="crossing-board">
@@ -118,7 +120,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
       <View style={styles.row}>
         <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : `Row ${hud.row} of ${hud.distance}`}>
           <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
-          <Text maxFontSizeMultiplier={1.3} style={styles.small}>ROWS</Text>
+          {endless || showsRowsWord(width, fontScale) ? <Text maxFontSizeMultiplier={1.3} style={styles.small}>ROWS</Text> : null}
         </View>
         {endless
           ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
@@ -156,7 +158,8 @@ function Arrow({ dir, glyph, label, active, onHop }: { dir: Direction; glyph: st
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   hud: { position: 'absolute', left: 10, right: 10, gap: 6 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  // Wraps rather than running off the edge: at the largest text with Helper's five hearts, the hearts take a second line.
+  row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
   big: { color: '#FFF8E8', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
   small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },
