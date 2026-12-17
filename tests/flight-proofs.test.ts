@@ -45,7 +45,7 @@ import type { FlightProofs } from "../scripts/arcade/prove-flight";
 const proofs: FlightProofs = JSON.parse(readFileSync(new URL("./fixtures/flight-proofs.json", import.meta.url), "utf8"));
 const HELPERS = [false, true] as const;
 const pick = (pair: { off: string; on: string }, helper: boolean) => decodeSteps(helper ? pair.on : pair.off);
-/** Four taps a second at most, on the flying clock (these runs have no pause or hover). */
+/** Four taps a second at most, on the flying clock: for runs with no pause and no hover (a hover stops that clock, not the child's). */
 function fourASecond(steps: readonly Step[]) {
   const taps = steps.filter((s) => s.input === "tap").map((s) => s.time);
   taps.slice(1).forEach((t, k) => expect(t - taps[k]).toBeGreaterThanOrEqual(TICKS_PER_SECOND / 4));
@@ -109,9 +109,9 @@ describe("World 1, replayed", () => {
         shaky = helper ? sample.shaky.on : sample.shaky.off;
       expect(new Set(shaky).size, "ten different patterns").toBe(10);
       shaky.forEach((text, p) => {
-        const steps = decodeSteps(text);
-        fourASecond(steps);
-        const s = replay(e.engine, e.create(seed, helper), steps);
+        const steps = decodeSteps(text),
+          s = replay(e.engine, e.create(seed, helper), steps);
+        if (s.lives.hit === 0) fourASecond(steps);
         expect(s.phase).toBe("cleared");
         expect(s.lives.hit, `pattern ${p}`).toBe((helper ? proofs.levels[level.id][seed].shaky.on : proofs.levels[level.id][seed].shaky.off)[p]);
       });
@@ -310,11 +310,11 @@ describe("Endless, replayed", () => {
 });
 
 describe("pausing changes nothing in a saved flight", () => {
-  /** The saved steps with a pause and a resume at flying tick `at`. */
+  /** The saved steps with a pause, a resume and the tap that starts the count-in, at flying tick `at`. */
   const pausedAt = (steps: readonly Step[], at: number): Step[] => {
     const k = steps.findIndex((s) => s.time > at),
       cut = k < 0 ? steps.length : k;
-    return [...steps.slice(0, cut), { time: at, input: "pause" }, { time: at, input: "resume" }, ...steps.slice(cut)];
+    return [...steps.slice(0, cut), { time: at, input: "pause" }, { time: at, input: "resume" }, { time: at, input: "tap" }, ...steps.slice(cut)];
   };
   const canonical = (s: FlightState) => JSON.stringify({ ...s, carry: Math.round(s.carry * 1e6) });
 
