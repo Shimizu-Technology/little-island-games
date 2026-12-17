@@ -72,7 +72,7 @@ describe('a save from an earlier version', () => {
     const sha = (text: string) => createHash('sha256').update(text).digest('hex');
     expect(sha(testBuild)).toBe('37090c186d3f712a9d0ae4b6387c35f391341ee865294da33acca5ac860ff2c6');
     expect(sha(familyBuild)).toBe('1145f88910d8a1371b585fb77f4310d62a206df64eb5c05c6b3361ad5435f1a3');
-    expect(sha(fixture('previous-rules.mjs'))).toBe('33a1ba349b446a7e9cc385b6f3f863439a600223f600d27ccc9346399e5e6639');
+    expect(sha(fixture('previous-rules.mjs'))).toBe('43f6a44798364ef9083c71b0d04a2312bc01f471d833f244eeaa5811e0419895');
   });
 
   it('opens the last test build\'s save with every star, best, outfit, sticker and dare mark, and writes nothing', async () => {

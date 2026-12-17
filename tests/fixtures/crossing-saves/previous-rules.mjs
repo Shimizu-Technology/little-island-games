@@ -1,3 +1,4 @@
+/* eslint-disable -- bundled from the source of d6385dc2, kept as built; see README.md */
 //#region src/arcade/types.ts
 /** Stable IDs shared with the later arcade slices. No UI or native imports in this API. */
 const arcadeIds = [
