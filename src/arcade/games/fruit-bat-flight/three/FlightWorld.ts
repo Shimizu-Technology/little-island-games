@@ -83,7 +83,7 @@ export type FlightWorldOptions = {
   readonly atmosphere?: Atmosphere;
   readonly gliderDesign?: GliderDesign;
   readonly companion?: (materials: SceneMaterials) => FlightCompanionSlot;
-  readonly effects?: (materials: SceneMaterials) => FlightEffectsSlot;
+  readonly effects?: (materials: SceneMaterials, rider: FlightRiderRig) => FlightEffectsSlot;
   readonly rings?: (materials: SceneMaterials) => FlightRingsSlot;
 };
 
@@ -397,7 +397,7 @@ export class FlightWorld {
     this.scene.add(this.rider.root);
 
     this.companion = (options.companion ?? createEmptyCompanionSlot)(mats);
-    this.effects = (options.effects ?? createEmptyEffectsSlot)(mats);
+    this.effects = (options.effects ?? createEmptyEffectsSlot)(mats, this.rider);
     this.rings = (options.rings ?? createEmptyRingsSlot)(mats);
     this.scene.add(this.companion.root, this.effects.root, this.rings.root);
 
@@ -435,6 +435,7 @@ export class FlightWorld {
 
   /** Change world during a flight: scenery shapes and colours come from the new look; the old are freed. */
   setWorld(worldId: WorldId): void {
+    if (worldId === this.worldId) return;
     this.worldId = worldId;
     this.look = resolveFlightLook(worldId, this.atmosphere);
     this.buildWorldGeometry();
@@ -467,10 +468,11 @@ export class FlightWorld {
       this.worldGeometries.push(g);
       return g;
     };
+    const sharedInk = L.scenery.trunkInk ? own(L.scenery.trunkInk()) : null;
     for (let v = 0; v < this.trunks.length; v++) {
       const geo = own(L.scenery.trunk(L, v));
       this.trunks[v].lit.mesh.geometry = geo;
-      this.trunks[v].ink.mesh.geometry = own(L.scenery.trunkInk ? L.scenery.trunkInk() : inflate(geo, FLIGHT_INK_THICKNESS));
+      this.trunks[v].ink.mesh.geometry = sharedInk ?? own(inflate(geo, FLIGHT_INK_THICKNESS));
     }
     this.crowns.mesh.geometry = own(L.scenery.crown ? L.scenery.crown(L) : new BufferGeometry());
     this.floorA.mesh.geometry = own(L.scenery.floor(L, 0));
@@ -696,7 +698,8 @@ export class FlightWorld {
       pushOutlined(batch, wx, upperEdgeY, 0, 0, yawHigh, Math.PI, w, 1, w);
       if (this.look.scenery.crown) {
         const s = (t.width / 0.075) * (0.9 + ((h >>> 24) & 0x3f) / 63 * 0.2);
-        pushMatrix(this.crowns, wx, WORLD_H, CROWN_Z, 0, (h >>> 30) & 1 ? Math.PI : 0, 0, s, s, s);
+        // Never shorter than built: on a tall phone the canopy has to reach the top of the screen.
+        pushMatrix(this.crowns, wx, WORLD_H, CROWN_Z, 0, ((h >>> 30) - 1.5) * 0.16, 0, s, Math.max(1, s), s);
       }
     }
   }
@@ -711,11 +714,23 @@ export class FlightWorld {
     return clock;
   }
 
+  /** Whole again (a new try on the same flight): the next fade starts from the beginning. */
+  private forgetFade(key: number): void {
+    for (let i = 0; i < this.fadeCount; i++) {
+      if (this.fadeKeys[i] !== key) continue;
+      this.fadeCount--;
+      this.fadeKeys[i] = this.fadeKeys[this.fadeCount];
+      this.fadeStarts[i] = this.fadeStarts[this.fadeCount];
+      return;
+    }
+  }
+
   private placeFruit(frame: FlightSceneFrame, bounds: VisibleFlightXBounds): void {
     const clock = frame.clock;
     for (let i = 0; i < frame.fruit.length; i++) {
       const f: FlightFruitData = frame.fruit[i];
       if (f.taken) continue;
+      if (!f.fading) this.forgetFade(f.x);
       if (f.x < bounds.minX || f.x > bounds.maxX) continue;
       let scale = 1;
       let sink = 0;

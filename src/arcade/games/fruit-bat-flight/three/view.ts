@@ -43,6 +43,9 @@ export function lookaheadTrunkShowing(view: { aheadH: number }): number {
   return Math.max(0, Math.min(1, (view.aheadH - nearEdge) / WIDEST_TRUNK_H));
 }
 
+/** Visible distance ahead (H) of an Islander drawn at screen fraction `x`. */
+const aheadFor = (aspect: number, x: number, fill: number) => (1 - x) * (aspect / fill);
+
 /** Framing ranges from spec-fruit-bat.md, issue #187 and the p2.03 review. */
 export const PORTRAIT_FILL = 0.7;
 export const PORTRAIT_FILL_MIN = 0.7;
@@ -195,8 +198,7 @@ export function flightView(width: number, height: number, out?: MutableFlightVie
   }
 
   let lookaheadOverride = false;
-  const aheadFor = (x: number, fill: number) => (1 - x) * (aspect / fill);
-  if (aheadFor(islanderScreenX, playfieldFillY) < REQUIRED_AHEAD_H) {
+  if (aheadFor(aspect, islanderScreenX, playfieldFillY) < REQUIRED_AHEAD_H) {
     lookaheadOverride = true;
     const neededX = 1 - (REQUIRED_AHEAD_H * playfieldFillY) / aspect;
     if (neededX >= ISLANDER_X_FLOOR) {
@@ -206,7 +208,7 @@ export function flightView(width: number, height: number, out?: MutableFlightVie
       playfieldFillY = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
     }
   }
-  const aheadH = aheadFor(islanderScreenX, playfieldFillY);
+  const aheadH = aheadFor(aspect, islanderScreenX, playfieldFillY);
 
   const playfieldTopScreenY = landscape ? LANDSCAPE_PLAYFIELD_TOP : PORTRAIT_PLAYFIELD_TOP;
   const playfieldBottomScreenY = playfieldTopScreenY + playfieldFillY;
@@ -381,10 +383,3 @@ export function flightNoseAngleRad(
 
 /** How long the nose takes to settle level when a hover starts (a few frames, never a snap). */
 export const HOVER_SETTLE_SECONDS = 0.16;
-
-/** Nose angle while settling into a hover from `fromAngleDeg`, `seconds` after the hover started. */
-export function hoverSettleAngleDeg(fromAngleDeg: number, seconds: number): number {
-  const u = Math.max(0, Math.min(1, seconds / HOVER_SETTLE_SECONDS));
-  const smooth = u * u * (3 - 2 * u);
-  return fromAngleDeg * (1 - smooth);
-}

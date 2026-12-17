@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, Color, Matrix4, Vector3, type InstancedMesh, type Mesh } from 'three';
+import { BufferGeometry, Color, Matrix4, Raycaster, Vector2, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
@@ -162,6 +162,37 @@ describe('FlightWorld forest', () => {
     // Recorded for the PR: the worst drawn-versus-counted difference anywhere on screen.
     console.log('trunk edge error, worst over every size and position (H):', worst);
     world.dispose();
+  });
+
+  it('ends every tree in its leaves: no trunk shows above the crown on any portrait screen, or at any tree width', () => {
+    const ray = new Raycaster();
+    const ndc = new Vector3();
+    for (const { label, width, height } of [...ALL_VIEWPORTS.filter(v => v.height > v.width), { label: '360x800', width: 360, height: 800 }]) {
+      for (const treeWidth of [0.066, 0.075, 0.09]) {
+        const world = new FlightWorld('w1', defaultLook);
+        const trees = Array.from({ length: 12 }, (_, i) => ({ x: 1.2 + i * 0.37, width: treeWidth, openingY: 0.6, openingHeight: 0.34 }));
+        const seen = new Set<number>();
+        for (const tree of trees) {
+          world.update({ islander: { x: tree.x - 0.2, y: 0.5, secondsSinceLift: 0.3, hovering: false }, trees, fruit: [], width, height, clock: 1, reducedMotion: true }, 0);
+          world.scene.updateMatrixWorld(true);
+          const w = internals(world);
+          const trunkMeshes = new Set<Object3D>(w.trunks.flatMap(t => [t.lit.mesh, t.ink.mesh]));
+          for (const mesh of [...trunkMeshes, w.crowns.mesh]) (mesh as InstancedMesh).computeBoundingSphere();
+          for (const side of [-0.48, 0, 0.48]) {
+            for (let y = WORLD_H + 1.6; ; y += 0.1) {
+              ndc.set((tree.x + side * treeWidth) * WORLD_H, y, 0).project(world.camera);
+              if (ndc.y > 1) break;
+              ray.setFromCamera(new Vector2(ndc.x, ndc.y), world.camera);
+              const hit = ray.intersectObjects([...trunkMeshes, w.crowns.mesh], false)[0];
+              expect(hit && trunkMeshes.has(hit.object), `${label} width ${treeWidth} side ${side} y ${y.toFixed(1)}`).toBeFalsy();
+              seen.add(y);
+            }
+          }
+        }
+        expect(seen.size, label).toBeGreaterThan(5);
+        world.dispose();
+      }
+    }
   });
 
   it('keeps each tree crown above the cloud line and every trunk unstretched (trees vary by shape and turn, not draw calls)', () => {

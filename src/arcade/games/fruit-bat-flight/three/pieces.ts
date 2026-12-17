@@ -312,7 +312,8 @@ export function nunuTrunkInkGeometry(): BufferGeometry {
 
 /**
  * Leafy crown the upper roots hang from. Lives wholly above the play ceiling (y >= 0.2 here, placed at
- * y = 1 H), behind the trunk, so nothing leafy ever reaches into an opening.
+ * y = 1 H), so nothing leafy ever reaches into an opening. The front leaves close over the trunk up to the
+ * top of the tallest phone, so a tree ends in its leaves and never pokes out above them.
  */
 export function nunuCrownGeometry(look: FlightWorldLook): BufferGeometry {
   return merge([
@@ -320,6 +321,9 @@ export function nunuCrownGeometry(look: FlightWorldLook): BufferGeometry {
     ball(0.8, [-1.15, 0.85, 0.1], look.crown[2], 7, [1.2, 0.7, 0.8]),
     ball(0.85, [1.1, 0.9, 0], look.crown[0], 7, [1.2, 0.72, 0.8]),
     ball(0.6, [0.1, 0.62, 0.55], look.crown[3], 7, [1.3, 0.62, 0.6]),
+    ball(0.8, [-0.2, 1.1, 1.5], look.crown[3], 7, [1.35, 0.75, 0.5]),
+    ball(0.85, [0.3, 1.85, 1.45], look.crown[2], 7, [1.5, 0.85, 0.5]),
+    ball(0.95, [-0.2, 2.75, 1.35], look.crown[1], 7, [1.6, 0.9, 0.5]),
     // Thin aerial roots hanging from the crown, stopping above the play ceiling.
     cyl(0.03, 0.03, 0.4, [-1.25, 0.5, 0.25], look.barkRoot, 4),
     cyl(0.028, 0.028, 0.34, [1.3, 0.55, 0.2], look.barkRoot, 4),

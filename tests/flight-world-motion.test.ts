@@ -14,6 +14,7 @@ import {
   nunuTrunkGeometry,
   type FlightCompanionExtra,
   type FlightEffectsExtra,
+  type FlightRiderRig,
   type FlightFruitData,
   type FlightRingsExtra,
   type FlightSceneFrame,
@@ -99,6 +100,21 @@ describe('FlightWorld motion', () => {
     const mid = scales[Math.round(TRAIL_FADE_SECONDS / 2 / DT)];
     expect(mid).toBeGreaterThan(0.25);
     expect(mid).toBeLessThan(0.75);
+    world.dispose();
+  });
+
+  it('fades the same fruit again on a new try, with the clock still running', () => {
+    const world = new FlightWorld('w1', defaultLook);
+    const whole: FlightFruitData = { x: ISLANDER_X + 0.2, y: 0.5, kind: 'trail' };
+    const drawn = () => instances(internals(world).trailFruit.lit.mesh);
+    for (const start of [1, 4]) {
+      world.update(frame({ clock: start, fruit: [whole] }), DT);
+      expect(drawn()[0].sx, `whole at ${start}`).toBeCloseTo(1, 6);
+      world.update(frame({ clock: start + DT, fruit: [{ ...whole, fading: true }] }), DT);
+      expect(drawn()[0]?.sx ?? 0, `fade begins at ${start}`).toBeGreaterThan(0.9);
+      world.update(frame({ clock: start + DT + TRAIL_FADE_SECONDS + 0.05, fruit: [{ ...whole, fading: true }] }), DT);
+      expect(drawn(), `gone after ${start}`).toHaveLength(0);
+    }
     world.dispose();
   });
 
@@ -273,7 +289,10 @@ describe('FlightWorld slots and scenery', () => {
     const companion: FlightCompanionExtra = { cheer: { clock: 2, reason: 'ten-trees' } };
     const effects: FlightEffectsExtra = {
       hit: { clock: 2, x: ISLANDER_X, y: 0.5, treeX: ISLANDER_X + 0.05 },
-      collected: { clock: 2, x: ISLANDER_X, y: 0.5, kind: 'golden', inLine: 3 },
+      collected: [
+        { clock: 2, x: ISLANDER_X, y: 0.5, kind: 'golden', inLine: 3 },
+        { clock: 2, x: ISLANDER_X, y: 0.5, kind: 'trail', inLine: 4 },
+      ],
     };
     const rings: FlightRingsExtra = { x: ISLANDER_X + 0.6, numbers: [3, 5, 8], heights: [0.3, 0.5, 0.7], chosen: 1 };
     const f = frame({
@@ -300,6 +319,44 @@ describe('FlightWorld slots and scenery', () => {
     expect(seen.rings[0].extra).toBe(rings);
     world.update(frame({ clock: 2 + DT }), DT);
     expect(seen.effects[1].extra).toBeUndefined();
+    world.dispose();
+  });
+
+  it('lets the effects slot wobble and hide the rider for a frame, and poses it afresh the next', () => {
+    let rig: FlightRiderRig | undefined;
+    let act = true;
+    const world = new FlightWorld('w1', defaultLook, {
+      effects: (_materials, rider) => {
+        rig = rider;
+        return {
+          root: new Group(),
+          update() {
+            if (!act) return;
+            rider.root.visible = false;
+            rider.gliderMount.rotation.x += 0.4;
+          },
+          dispose() {},
+        };
+      },
+    });
+    expect(rig).toBe(world.rider);
+    world.update(frame({ clock: 1 }), DT);
+    expect(world.rider.root.visible).toBe(false);
+    const wobbled = world.rider.gliderMount.rotation.x;
+    act = false;
+    world.update(frame({ clock: 1 }), DT);
+    expect(world.rider.root.visible).toBe(true);
+    expect(world.rider.gliderMount.rotation.x).toBeCloseTo(wobbled - 0.4, 6);
+    world.dispose();
+  });
+
+  it('rebuilds nothing when told the world it already shows, and shares one trunk outline', () => {
+    const world = new FlightWorld('w1', defaultLook);
+    const w = internals(world);
+    const before = w.trunks[0].lit.mesh.geometry;
+    world.setWorld('w1');
+    expect(w.trunks[0].lit.mesh.geometry).toBe(before);
+    expect(w.trunks[0].ink.mesh.geometry).toBe(w.trunks[1].ink.mesh.geometry);
     world.dispose();
   });
 

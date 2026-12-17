@@ -98,7 +98,9 @@ describe('Islander on the woven leaf glider', () => {
         let belly = Infinity;
         let cx = 0;
         let n = 0;
-        for (const m of rig.islander.spine.children) {
+        // A skirt or dress hangs off the hips and may swing below the oval; every other outfit's hips count as belly.
+        const skirt = /dress|skirt|tutu|gown|skater|mix/.test(outfit);
+        for (const m of [...rig.islander.spine.children, ...(skirt ? [] : rig.islander.hips.children)]) {
           if (!(m as Mesh).isMesh) continue;
           const pos = (m as Mesh).geometry.getAttribute('position');
           for (let i = 0; i < pos.count; i++) {

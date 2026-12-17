@@ -6,8 +6,6 @@ import {
   DIVE_EASE_SECONDS,
   flightNoseAngleDeg,
   flightView,
-  hoverSettleAngleDeg,
-  HOVER_SETTLE_SECONDS,
   ISLANDER_OVAL_W,
   LIFT_PITCH_RISE_SECONDS,
   LIFT_PITCH_UP_DEG,
@@ -120,12 +118,5 @@ describe('Nose angle', () => {
     expect(mid).toBeLessThan(LIFT_PITCH_UP_DEG);
     expect(mid).toBeGreaterThan(MAX_PITCH_DOWN_DEG);
     expect(flightNoseAngleDeg(2.5, false)).toBeCloseTo(MAX_PITCH_DOWN_DEG, 5);
-  });
-
-  it('settles level over a few frames when a hover starts', () => {
-    expect(hoverSettleAngleDeg(-30, 0)).toBe(-30);
-    expect(hoverSettleAngleDeg(-30, 1 / 60)).toBeGreaterThan(-30);
-    expect(hoverSettleAngleDeg(-30, 1 / 60)).toBeLessThan(-25);
-    expect(hoverSettleAngleDeg(-30, HOVER_SETTLE_SECONDS)).toBeCloseTo(0, 6);
   });
 });
