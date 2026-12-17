@@ -17,7 +17,6 @@ import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, outfitIds, outfitNames, outfitStars } from "../src/arcade/progress";
 import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
-import { sheetsHeldForTest } from "../src/components/sheetPresence";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -46,6 +45,9 @@ vi.mock("react-native", () => {
     Pressable: "Pressable",
     Modal: "Modal",
     KeyboardAvoidingView: "KeyboardAvoidingView",
+    Keyboard: { dismiss: () => {} },
+    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {} },
     StyleSheet: {
       create: (s: object) => s,
       absoluteFill: {},
@@ -90,7 +92,7 @@ vi.mock("react-native-reanimated", () => ({
   withSpring: () => 0,
   withTiming: () => 0,
 }));
-vi.mock("expo-router", () => ({ router: { replace: vi.fn(), push: vi.fn() } }));
+vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
 vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
 vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => true }));
 vi.mock("../src/components/Settings", () => ({ Settings: () => null }));
@@ -208,11 +210,9 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     const board = root!.root.findAll(n => String(n.type) === "mock-board")[0];
     expect(board.props.outfit).toBe("island");
 
-    const pauseSheet = () => root!.root.findAll(n => String(n.type) === "Modal" && n.props.visible !== false && textOf(n).includes("Your game is paused"));
+    const pauseSheet = () => root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto" && textOf(n).includes("Your game is paused"));
     expect(pauseSheet()).toHaveLength(0);
     await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
-    // The pause sheet waits for "Show me" to finish going away (iOS drops a modal presented over a closing one).
-    await act(async () => { await vi.waitFor(() => expect(sheetsHeldForTest()).toBe(0), { timeout: 5000 }); });
     const [sheet] = pauseSheet();
     expect(sheet.findByProps({ testID: "crossing-hero-pair" })).toBeDefined();
     expect(count(sheet, "Islander")).toBe(1);
