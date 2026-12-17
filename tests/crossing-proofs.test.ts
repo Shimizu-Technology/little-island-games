@@ -20,7 +20,9 @@ function replay(engine: Engine, start: CrossingState, inputs: readonly BotInput[
   for (const [tick, dir] of inputs) {
     expect(tick - last).toBeGreaterThanOrEqual(HOP_TICKS + REACTION_TICKS);
     last = tick;
-    while (s.tick < tick) {
+    // A round that ended early stops the replay; the caller's checks then fail.
+    if (s.phase !== "play") break;
+    while (s.tick < tick && s.phase === "play") {
       s = advance(engine, s, Math.min(60, tick - s.tick));
       if (check) expect(validCrossing(s)).toBe(true);
     }
