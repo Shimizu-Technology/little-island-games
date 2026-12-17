@@ -15,7 +15,7 @@ import { MARKER_METRES, POWER_SECONDS } from '../track/tuning';
 import { GLStage } from './GLStage';
 import { Shell } from '../World';
 import { LagoonWorld } from './LagoonWorld';
-import { swipeStep, swipeTrack } from './laneSwipe';
+import { swipeReset, swipeStep, swipeTrack } from './laneSwipe';
 import { useActiveIslanderLook } from '../../../../islander/active';
 
 export type Board3DProps = {
@@ -159,9 +159,9 @@ export function Board3D(props: Board3DProps) {
 
 /** Swipes fire as soon as the finger has moved far enough, not on release: same-frame response. */
 function runSwipe(send: (input: RunInput) => void) {
-  let track = swipeTrack();
+  const track = swipeTrack();
   return Gesture.Pan().runOnJS(true).minDistance(0).maxPointers(1)
-    .onBegin(() => { track = swipeTrack(); })
+    .onBegin(() => swipeReset(track))
     .onUpdate(e => { const type = swipeStep(track, e.translationX, e.translationY); if (type) send({ type } as RunInput); });
 }
 

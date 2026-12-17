@@ -9,6 +9,11 @@ export const SWIPE_START = 18;
 export const SWIPE_TURN = 36;
 
 export const swipeTrack = (): SwipeTrack => ({ x: 0, y: 0, last: null });
+/**
+ * Start a new stroke. Resets the same object in place: gesture callbacks are compiled as worklets,
+ * which copy their closures, so reassigning the tracker in onBegin never reaches onUpdate.
+ */
+export function swipeReset(t: SwipeTrack) { t.x = 0; t.y = 0; t.last = null; }
 
 /**
  * One move per stroke direction. A quick flick keeps travelling well past the start distance,

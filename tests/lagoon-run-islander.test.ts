@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { accessories, defaultLook, hairColors, hairStyles, hats, outfits, shoes, skinTones, type IslanderLook } from '../src/islander/look';
 import { buildRunner, runnerStyle } from '../src/arcade/games/lagoon-run/three/runner';
-import { swipeStep, swipeTrack, SWIPE_START, SWIPE_TURN } from '../src/arcade/games/lagoon-run/three/laneSwipe';
+import { swipeReset, swipeStep, swipeTrack, SWIPE_START, SWIPE_TURN } from '../src/arcade/games/lagoon-run/three/laneSwipe';
 
 // The rig reads garment rules from the SVG wardrobe module; no SVG is drawn here.
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -66,6 +67,17 @@ describe('Lagoon Run 3D swipe', () => {
   });
   it('still fires a clear turn in the same stroke', () => {
     expect(stroke([[30, 0], [80, 0], [82, -SWIPE_TURN - 4]])).toEqual(['right', 'jump']);
+  });
+  // Build 19: the reset reassigned the tracker inside a worklet, so a second right never fired.
+  it('fires the same direction again on the next stroke', () => {
+    const t = swipeTrack(), moves: unknown[] = [];
+    for (const dir of [-1, 1, 1, -1, -1]) { swipeReset(t); for (const x of [25, 80, 160]) { const m = swipeStep(t, x * dir, 2); if (m) moves.push(m); } }
+    expect(moves).toEqual(['left', 'right', 'right', 'left', 'left']);
+  });
+  it('resets one tracker in place rather than replacing it', () => {
+    const board = readFileSync('src/arcade/games/lagoon-run/three/Board3D.tsx', 'utf8');
+    expect(board).toMatch(/const track = swipeTrack\(\)/);
+    expect(board).toMatch(/onBegin\(\(\) => swipeReset\(track\)\)/);
   });
   it('does not treat diagonal drift as a turn', () => {
     expect(stroke([[30, 0], [70, -30], [110, -60]])).toEqual(['right']);
