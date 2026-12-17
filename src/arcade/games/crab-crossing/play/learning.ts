@@ -231,9 +231,9 @@ function solvedBadgeGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [
     box(0.24, 0.036, 0.24, [0, 0.018, 0], '#1F8A65'),
     box(0.19, 0.04, 0.19, [0, 0.02, 0], '#FFFDF4'),
-    // Crisp checkmark strokes.
-    box(0.045, 0.046, 0.09, [-0.03, 0.025, 0.02], '#146E4E', [0, -0.7, 0]),
-    box(0.045, 0.046, 0.14, [0.03, 0.025, -0.005], '#146E4E', [0, 0.72, 0]),
+    // Crisp checkmark (✓): short down-right stroke to bottom vertex (+z), long up-right stroke to top-right (-z).
+    box(0.042, 0.046, 0.082, [-0.036, 0.025, 0.022], '#146E4E', [0, 0.72, 0]),
+    box(0.042, 0.046, 0.135, [0.024, 0.025, -0.004], '#146E4E', [0, -0.72, 0]),
   ];
   return merge(parts);
 }
@@ -246,11 +246,11 @@ function helperBeaconGeometry(): BufferGeometry {
   ]);
 }
 
-/** Water-surface halo ring used for Helper highlight and gentle wrong-stone ripple. */
+/** Water-surface halo ring used for Helper highlight and gentle wrong-stone ripple (fits inside the 1-row water channel). */
 function waterHaloGeometry(color: string): BufferGeometry {
-  const w = STONE_WIDTH + 0.28,
-    d = STONE_DEPTH + 0.28,
-    t = 0.065;
+  const w = STONE_WIDTH + 0.24,
+    d = 0.94,
+    t = 0.06;
   return merge([
     box(w, 0.016, t, [0, -0.125, -d / 2 + t / 2], color),
     box(w, 0.016, t, [0, -0.125, d / 2 - t / 2], color),

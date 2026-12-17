@@ -75,7 +75,7 @@ export type ArcadePlay = {
   familyMatch?: boolean;
   worldNote?: (world: ArcadeLevel["world"]) => string | undefined;
   /** What Helper does in this game, shown on the level-start card and in pause. */
-  helperDetail?: string;
+  helperDetail?: string | ((learning: boolean) => string);
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
@@ -173,6 +173,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   },
   "crab-crossing": {
     // World 1, Number Lagoon and Endless play the 3D crossing with their own cards and goals; play/choose.ts says which.
+    helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
     levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
