@@ -460,13 +460,13 @@ describe('around the round', () => {
     expect(crabLevels.filter((l) => l.world !== 'w1').every((l) => crossing3DLevel(l) === null)).toBe(true);
   });
 
-  it('maps each engine cue to a sound the game already has', () => {
+  it('maps each engine cue to its sound', () => {
     expect(crossingCues({ cue: 'hop', streak: 0 })).toEqual([{ key: 'crab-hop' }]);
-    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crab-splash' }]);
+    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'crossing-car-bump' }]);
+    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'crossing-tram-bump' }]);
+    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crossing-splash' }]);
     expect(crossingCues({ cue: 'shell', streak: 12 })).toEqual([{ key: 'shell', combo: 7 }]);
-    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([]);
+    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([{ key: 'crossing-land', haptic: false }]);
   });
 });
 
