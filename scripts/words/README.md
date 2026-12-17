@@ -256,13 +256,28 @@ registry entries receive the same token check before artifact scanning.
 Unknown tokens fail even when diluted across thousands of entries.
 The receipts establish derivation, not family or distribution approval.
 
-Binary classification validates media structure: PNG chunks/IHDR/CRC, complete
+Binary classification validates media structure: PNG chunks/IHDR/CRC (one leading
+4-byte `CgBI` chunk is allowed, because Xcode adds it to packed app icons), complete
 RIFF sizes/chunks, MP4/M4A boxes and `ftyp`, full ID3 headers, sfnt table ranges,
 font container headers and Hermes tables. Other supported image/audio formats
 also validate their container structure. A tag alone cannot skip text checks.
 Text receives UTF-8 and Windows-1252/Latin-1 fallback, UTF-16 handling, ANSI
 stripping and control cleanup. ZIP/gzip assets fail closed. Structural validation
 does not establish media decoding quality or the safety of arbitrary metadata.
+
+A packed iOS app also holds compiled files: arm64 Mach-O binaries, Metal shader
+libraries and the `Assets.car` asset catalogue. Read as text they give random
+words, so they are classified as `native` when their structure holds: Mach-O
+segments cover the file without a gap, Metal sections follow each other to the
+last byte, and unused catalogue bytes are all zero. Text added after the end is
+therefore still found. `native` files keep the raw canary, private-hash and
+policy-blob checks. The release gate allows them only in the iOS app; anywhere
+else they fail as `unexpected-native-code`.
+
+Words inside compiled code are not word-checked: a string in our own Swift, or a
+data set in an asset catalogue, has to be reviewed at its source. The word checks
+cover the app's content where it normally lives: the JavaScript export, the
+embedded Hermes bundle, data files and the web build.
 
 For preview IPA delivery, first run `npm run ios:preview-bundle-prep`, keep
 `EXPO_PUBLIC_LIBRARY_PREVIEW=1` set for `npm run deliver:ios -- <command>`, then

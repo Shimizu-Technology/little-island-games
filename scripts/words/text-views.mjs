@@ -1,7 +1,9 @@
 import { Buffer, isUtf8 } from 'node:buffer';
 import { requireThat } from './core.mjs';
 import { hermesStrings } from './artifact-views.mjs';
-import { validPNG, validRIFF, validMP4, validID3, validFont, validGIF, validJPEG, validOgg, validMPEG } from './media-structure.mjs';
+import { validPNG, validRIFF, validMP4, validID3, validFont, validGIF, validJPEG, validOgg, validMPEG, validMachO, validMetalLibrary, validAssetCatalog } from './media-structure.mjs';
+
+export const nativeCode = bytes => validMachO(bytes) || validMetalLibrary(bytes) || validAssetCatalog(bytes);
 
 // Extensions and decoding errors never determine whether content is binary.
 export function binaryKind(bytes) {
@@ -12,6 +14,7 @@ export function binaryKind(bytes) {
   if(validRIFF(bytes))return 'media';
   if(validMP4(bytes) || validID3(bytes) || validOgg(bytes) || validMPEG(bytes))return 'audio';
   if(validFont(bytes))return 'font';
+  if(nativeCode(bytes))return 'native';
   return undefined;
 }
 export function cleanText(text) {

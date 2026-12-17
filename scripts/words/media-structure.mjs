@@ -11,8 +11,10 @@ export function validPNG(b) {
   while(at+12<=b.length) {
     const size=b.readUInt32BE(at),kind=tag(b,at+4,4),end=at+12+size;
     if(end>b.length || !/^[A-Za-z]{4}$/.test(kind) || crc32(b.subarray(at+4,end-4))!==b.readUInt32BE(end-4))return false;
+    // Xcode packs app icons as PNGs with one CgBI chunk ahead of IHDR. Everything after it is checked as usual.
+    if(at===8 && kind==='CgBI' && size===4){at=end;continue;}
     if(!header){if(kind!=='IHDR' || size!==13 || !b.readUInt32BE(at+8) || !b.readUInt32BE(at+12) || ![1,2,4,8,16].includes(b[at+16]) || ![0,2,3,4,6].includes(b[at+17]) || b[at+18] || b[at+19] || b[at+20]>1)return false;header=true;}
-    else if(kind==='IHDR')return false;
+    else if(kind==='IHDR' || kind==='CgBI')return false;
     if(kind==='IDAT')data=true;
     if(kind==='IEND')return size===0 && data && end===b.length;
     at=end;
@@ -79,4 +81,58 @@ export function validMPEG(b) {
   const rates=[44100,48000,32000],bitrates=version===3?[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320]:[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
   const length=Math.floor((version===3?144:72)*bitrates[index]*1000/(rates[rate]/(version===3?1:version===2?2:4)))+((b[2]>>1)&1);
   return b.length>=length;
+}
+// Compiled parts of a packed iOS app. Each format declares its own sizes, so text added to the end fails.
+/** An arm64 app or framework binary whose file segments run without a gap from byte 0 to the last byte. */
+export function validMachO(b) {
+  if(b.length<32 || b.readUInt32LE(0)!==0xfeedfacf || b.readUInt32LE(4)!==0x100000c || ![2,6].includes(b.readUInt32LE(12)))return false;
+  const count=b.readUInt32LE(16),commandsEnd=32+b.readUInt32LE(20);
+  if(!count || commandsEnd>b.length)return false;
+  let at=32,covered=0;
+  for(let i=0;i<count;i++) {
+    if(at+8>commandsEnd)return false;
+    const size=b.readUInt32LE(at+4);if(size<8 || size%8 || at+size>commandsEnd)return false;
+    if(b.readUInt32LE(at)===0x19) {
+      if(size<72)return false;
+      const offset=Number(b.readBigUInt64LE(at+40)),length=Number(b.readBigUInt64LE(at+48));
+      if(length){if(offset!==covered || (!covered && (tag(b,at+8,7)!=='__TEXT\0' || length<commandsEnd)))return false;covered=offset+length;}
+    }
+    at+=size;
+  }
+  return at===commandsEnd && covered===b.length;
+}
+/**
+ * A Metal shader library in the plain four-section layout: sections in order, at most one short tag list after the
+ * first, the last one ending at the last byte. Newer layouts with extra sections are refused until we ship one.
+ */
+export function validMetalLibrary(b) {
+  if(b.length<88 || tag(b,0,4)!=='MTLB' || Number(b.readBigUInt64LE(16))!==b.length)return false;
+  let end=88;
+  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(!size || offset<end || offset>end+(at===40?64:0) || offset+size>b.length)return false;end=offset+size;}
+  return end===b.length;
+}
+/** An Xcode asset catalogue (Assets.car): a BOM store that names the catalogue tables and whose blocks never overlap and whose unused bytes are all zero. */
+export function validAssetCatalog(b) {
+  if(b.length<512 || tag(b,0,8)!=='BOMStore' || b.readUInt32BE(8)!==1)return false;
+  const [index,indexSize,names,namesSize]=[16,20,24,28].map(at=>b.readUInt32BE(at));
+  if(index<512 || index+indexSize!==b.length || indexSize<4 || names<512 || names+namesSize>b.length || namesSize<4)return false;
+  const blocks=b.readUInt32BE(index),blocksEnd=index+4+blocks*8;if(blocks>65536 || blocksEnd>b.length)return false;
+  const used=[[0,32],[names,names+namesSize],[index,blocksEnd]];
+  for(let at=index+4;at<blocksEnd;at+=8) {
+    const start=b.readUInt32BE(at),size=b.readUInt32BE(at+4);
+    if(size){if(start<512 || start+size>index)return false;used.push([start,start+size]);}
+    else if(start)return false;
+  }
+  const tables=new Map(),count=b.readUInt32BE(names);let at=names+4;if(count>256)return false;
+  for(let i=0;i<count;i++) {
+    if(at+5>names+namesSize)return false;
+    const block=b.readUInt32BE(at),size=b[at+4];if(at+5+size>names+namesSize || block>=blocks)return false;
+    const name=tag(b,at+5,size);if(tables.has(name))return false;
+    tables.set(name,index+4+block*8);at+=5+size;
+  }
+  const header=tables.get('CARHEADER');
+  if(at!==names+namesSize || header===undefined || !tables.has('RENDITIONS') || !tables.has('KEYFORMAT') || b.readUInt32BE(header+4)<4 || tag(b,b.readUInt32BE(header),4)!=='RATC')return false;
+  let end=0;
+  for(const [start,stop] of used.sort((x,y)=>x[0]-y[0])){if(start<end || b.subarray(end,start).some(Boolean))return false;end=stop;}
+  return !b.subarray(end).some(Boolean);
 }

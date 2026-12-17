@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import ts from 'typescript';
 import { admissionSources, admissionSourceFiles, speechInputs, generatedReceipts, tracedGameRegistries, gameRegistryPaths } from './generated-admission.mjs';
 import { admitPuzzlePack } from './puzzle-admission.mjs';
-import { exportTextViews } from './text-views.mjs';
+import { exportTextViews, nativeCode } from './text-views.mjs';
 import { tmpdir } from 'node:os';
 import { privatePath } from './paths.mjs';
 import { resolve, join, relative } from 'node:path';
@@ -366,6 +366,8 @@ export function guardTree(directory, policy = {scan:[],core:[],exact:[],lemmas:[
       const fileHash=sha256(bytes),raw=byteViews(bytes);
       if(bannedNames.test(name) || hashes.has(fileHash) || raw.uppers.some(upper=>[...hashes].some(h=>upper.includes(h.toUpperCase())) || blobs.some(b=>upper.includes(b.toUpperCase())))) {findings.push(name);continue;}
       if((policy.canaries??[]).some(word=>raw.uppers.some(upper=>upper.includes(word.toUpperCase())))) {findings.push(`${name}:canary`);continue;}
+      // Compiled code belongs only in a packed native app. Its raw bytes were checked above, like any other media.
+      if(!options.nativeApp && nativeCode(bytes)) {findings.push(`${name}:unexpected-native-code`);continue;}
       // Bytecode string storage is not guaranteed to begin at an even offset.
       let scanned;try {scanned=scan(bytes,name,decoded,raw);}catch(e){throw new Error(name+': '+e.message);}
       const {uppers,broadHits,literalHits,grids,sensitiveStrings,sensitiveGrids,semantic,stringHits,unitHits,wordMaps}=scanned;
