@@ -9,12 +9,13 @@ import { crossingReduce, crossingResult, crossingStep, createCrossing, type Cros
 import type { CrossingLevel } from '../crossing/levels';
 import { HopGesture } from './gesture';
 import { hudChanged, hudGoals, hudOf, type CrossingHud, type HudGoals } from './hud';
+import type { AmbientCue } from './sounds';
 
 const TICK: CrossingInput = { type: 'tick' };
 /** Shells picked up within this many seconds of each other climb in pitch. */
 const STREAK_SECONDS = 1.2;
 
-export type CrossingSound = { cue: CrossingCue; streak: number };
+export type CrossingSound = { cue: CrossingCue | AmbientCue; streak: number };
 
 export class CrossingRun {
   state: CrossingState;
@@ -127,6 +128,10 @@ export class CrossingRun {
       this.onEnd(end);
     }
   }
+  /** What the scene hears on the rows it draws: the tram's bell, traffic going by, a milestone. */
+  readonly hear = (cue: AmbientCue) => {
+    if (this.active) this.onSound({ cue, streak: 0 });
+  };
   private sound(cue: CrossingCue) {
     if (cue === 'stretch') this.playedStretch = true;
     if (cue === 'shell') {

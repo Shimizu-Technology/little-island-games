@@ -207,6 +207,17 @@ describe('arrows, Finish and the touch surface', () => {
     expect(down).not.toHaveBeenCalled();
   });
 
+  it('cuts the bell and the traffic off the moment the round ends', async () => {
+    const hush = vi.fn(), onTone = Object.assign(vi.fn(), { hush });
+    await mount({ level: 'endless', onTone });
+    await frame();
+    expect(hush).not.toHaveBeenCalled();
+    const finish = tree!.root.find((n: ReactTestInstance) => (n.type as unknown) === 'Button' && n.props.children === 'Finish');
+    await act(async () => finish.props.onPress());
+    await frame();
+    expect(hush.mock.calls).toEqual([[['crossing-tram-bell', 'crossing-tram-pass', 'crossing-car-pass']]]);
+  });
+
   it('gives the surface the same props on every render, so a new row never touches the gesture', async () => {
     await mount();
     const first = surface();
