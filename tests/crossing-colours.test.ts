@@ -63,7 +63,7 @@ describe('how colours are measured', () => {
   });
   it('reads the palette through the world’s own light', () => {
     for (const id of ENDLESS_WORLDS) {
-      const w = worlds.get(id)!, look = crossingLook(id);
+      const look = crossingLook(id);
       expect(new Color(...colour(id, 'sandLight')).getHexString()).toBe(look.sandLight.slice(1).toLowerCase());
       expect(new Color(...colour(id, 'lagoonDark')).getHexString()).toBe(look.waterDeep.slice(1).toLowerCase());
       expect(new Color(...colour(id, 'tramRail')).getHexString()).toBe(look.railBallast.slice(1).toLowerCase());
@@ -155,8 +155,8 @@ describe('the waves on the water', () => {
 /** The share of what a child sees of a thing that is clearly not the colour it stands on. */
 const standsOut = (g: ReturnType<typeof facing>, ground: Rgb, sight: Sight) =>
   g.filter((f) => apart(f.color, ground, sight) >= CLEAR).reduce((a, f) => a + f.area, 0) / g.reduce((a, f) => a + f.area, 0);
-const shape = <T>(make: () => BufferGeometry, use: (g: BufferGeometry) => T) => {
-  const g = make(), out = use(g);
+const shape = <T>(make: () => BufferGeometry, read: (g: BufferGeometry) => T) => {
+  const g = make(), out = read(g);
   g.dispose();
   return out;
 };

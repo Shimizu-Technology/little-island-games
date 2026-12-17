@@ -445,8 +445,8 @@ describe('each world is its own place', () => {
         draw(world, mixed, { row, col, ...WIDE });
         for (const { x } of places(extras(world).shelters)) {
           sides.add(Math.sign(x));
-          // The squares beside the playfield have their middle at 5.
-          expect(x < 0 ? -(x + shelter.max.x) : x + shelter.min.x).toBeGreaterThan(5 + Math.min(near, 0.68) + 0.05);
+          // The squares beside the playfield have their middle at 5. Leaning views close the gap, so it is a wide one.
+          expect(x < 0 ? -(x + shelter.max.x) : x + shelter.min.x).toBeGreaterThan(5 + near + 0.4);
         }
       }
     expect(sides.size).toBe(2);
