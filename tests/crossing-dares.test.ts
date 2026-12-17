@@ -86,6 +86,15 @@ describe('the words follow the board that plays the level', () => {
   });
 });
 
+describe('the word list a saved Word Hunt or Anagrams round is checked against', () => {
+  it('still has every word it had in 4.0.0 (21): a found word that left it would refuse the whole save', async () => {
+    const { getWordLexicon } = await import('../src/wordgames/lexicon'), now = getWordLexicon();
+    const before = readFileSync('tests/fixtures/word-lexicon-4.0.0-21.txt', 'utf8').trim().split(/\s+/);
+    expect(before).toHaveLength(1894);
+    expect(before.filter((word) => !now.has(word))).toEqual([]);
+  });
+});
+
 describe('what the Challenge catalogue freezes', () => {
   it('is what the last test build registered, byte for byte', () => {
     expect(JSON.stringify(catalogManifest(arcadeDareCatalog()))).toBe(JSON.stringify(catalogManifest(previous.arcadeDareCatalog())));
