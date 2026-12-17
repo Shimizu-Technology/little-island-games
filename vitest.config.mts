@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "expo-speech": fileURLToPath(new URL("./tests/helpers/expo-speech.ts", import.meta.url)),
+      "expo-gl": fileURLToPath(new URL("./tests/helpers/expo-gl.ts", import.meta.url)),
     },
   },
   test: {

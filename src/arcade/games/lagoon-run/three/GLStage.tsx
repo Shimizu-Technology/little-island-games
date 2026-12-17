@@ -1,0 +1,55 @@
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import { View, type ViewStyle } from 'react-native';
+import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
+import './hermes';
+import { WebGLRenderer } from 'three';
+
+const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
+
+export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number) => void;
+
+/**
+ * One expo-gl surface driven by three.js. The frame callback runs on the JS thread once per
+ * display frame; it owns simulation and drawing so input, state and pixels stay in lockstep.
+ */
+export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active: boolean; testID?: string }) {
+  const frame = useRef(onFrame), live = useRef(active);
+  useLayoutEffect(() => { frame.current = onFrame; live.current = active; }, [onFrame, active]);
+  const stop = useRef<() => void>(() => {});
+  useEffect(() => () => stop.current(), []);
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  const create = (gl: ExpoWebGLRenderingContext) => {
+    // The context can arrive after the stage has already unmounted: start nothing then.
+    if (gone.current) return;
+    // A second context (StrictMode or a GL view remount) replaces the first loop and renderer.
+    stop.current();
+    let width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+    // three only needs a canvas-shaped object: the context does all drawing.
+    const canvas = { width, height, style: {}, clientWidth: width, clientHeight: height, addEventListener() {}, removeEventListener() {}, getContext: () => gl } as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number };
+    const renderer = new WebGLRenderer({ canvas, context: gl as unknown as WebGL2RenderingContext, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    let raf = 0, last = 0, running = true, idle = false;
+    const tick = (now: number) => {
+      if (!running) return;
+      raf = requestAnimationFrame(tick);
+      // Clamp both ends: a stalled frame never jumps the run, and an out-of-order timestamp never runs it backwards.
+      const dt = last && now > last ? Math.min(.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      // Follow a rotation or resize, and skip frames while the surface has no size.
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      if (w <= 0 || h <= 0) return;
+      if (w !== width || h !== height) { width = w; height = h; canvas.width = w; canvas.height = h; canvas.clientWidth = w; canvas.clientHeight = h; renderer.setSize(w, h, false); idle = false; }
+      // Paused or in the background: draw one still frame, then stop drawing until play resumes.
+      if (!live.current) { if (idle) return; idle = true; } else idle = false;
+      frame.current(renderer, width, height, live.current ? dt : 0);
+      gl.endFrameEXP();
+    };
+    raf = requestAnimationFrame(tick);
+    stop.current = () => { running = false; cancelAnimationFrame(raf); renderer.dispose(); };
+  };
+  return <View style={FILL} pointerEvents="none" testID={testID}>
+    <GLView style={FILL} onContextCreate={create} msaaSamples={4}/>
+  </View>;
+}

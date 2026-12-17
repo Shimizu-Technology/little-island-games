@@ -32,6 +32,7 @@ vi.mock('react-native-reanimated', () => ({
   Easing: { linear: vi.fn() }, ReduceMotion: { Never: 'never' },
 }));
 vi.mock('react-native-gesture-handler', () => ({ GestureDetector: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ skinTone: 'honey', hairStyle: 'ponytail', hairColor: 'espresso', outfit: 'island', hat: 'none', accessory: 'none' }) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
@@ -65,7 +66,8 @@ vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ FlightPalm: () => n
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ palette: () => ['#000', '#000', '#000'] }));
 vi.mock('../src/arcade/games/scrolling/FeelArt', () => ({ BatRig: () => null, RunnerRig: () => null, LastHit: ({ children }: { children: React.ReactNode }) => children }));
 
-const { FlightBoard, RunBoard, OPTION_GAP, PAD_GAP } = await import('../src/arcade/games/scrolling/Board');
+// The 2D Skia board stays under test until the 3D run (docs/LAGOON_RUN_3D.md) is accepted and it retires.
+const { FlightBoard, LegacyRunBoard: RunBoard, OPTION_GAP, PAD_GAP } = await import('../src/arcade/games/scrolling/Board');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 type Style = Record<string, unknown>;
 const flat = (style: unknown): Style => Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style ?? {}) as Style;

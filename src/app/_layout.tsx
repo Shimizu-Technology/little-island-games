@@ -7,6 +7,7 @@ import { TextLayoutProvider } from "../components/Text";
 import { useReducedMotion } from "../components/motion";
 import { ensureWebPopStateInterceptor } from "../home/webPopState";
 import { StoreProvider } from "../state/Store";
+import { ActiveLookProvider } from "../islander/ActiveLookProvider";
 import { ScreenBoundary, UIBoundary } from "../components/LaunchError";
 import { NunitoProvider } from "../ui/fonts";
 type LibraryParams = { place?: string; id?: string } | undefined;
@@ -39,6 +40,7 @@ export default function Layout() {
         <StoreProvider>
           {/* Try again here remounts only the navigator and screens. The Store and its writes stay mounted. */}
           <UIBoundary>
+          <ActiveLookProvider>
           <StatusBar style="dark" />
           <Stack
             // A navigator mounted again after an error starts on the map, not the first declared screen.
@@ -59,6 +61,7 @@ export default function Layout() {
                 their explicit Back button / hold-to-exit lock still work. */}
             <Stack.Screen name="library" options={({ route }) => ({ gestureEnabled: libraryGestureEnabled(route.params) })} />
           </Stack>
+          </ActiveLookProvider>
           </UIBoundary>
         </StoreProvider>
         </NunitoProvider>

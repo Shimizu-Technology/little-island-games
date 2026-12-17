@@ -10,6 +10,7 @@ vi.mock("../src/components/Text", () => ({ TextLayoutProvider: "TextLayoutProvid
 vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
 vi.mock("../src/ui/fonts", () => ({ NunitoProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("../src/state/Store", () => ({ StoreProvider: "StoreProvider" }));
+vi.mock("../src/islander/ActiveLookProvider", () => ({ ActiveLookProvider: "ActiveLookProvider" }));
 vi.mock("../src/components/LaunchError", () => ({ StoreFailure: () => null, ScreenBoundary: "ScreenBoundary", UIBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 describe("native Library drawing navigation", () => {

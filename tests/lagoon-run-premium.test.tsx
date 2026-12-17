@@ -62,6 +62,7 @@ vi.mock('react-native-reanimated', () => ({
   withTiming: (mockTiming: number, config: unknown) => { probe.timing(config); return { mockTiming }; },
 }));
 vi.mock('react-native-gesture-handler', () => ({ GestureDetector: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ skinTone: 'honey', hairStyle: 'ponytail', hairColor: 'espresso', outfit: 'island', hat: 'none', accessory: 'none' }) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
@@ -79,7 +80,8 @@ vi.mock('../src/arcade/games/lagoon-run/DepthSprite', () => ({ DepthSprite: () =
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ FlightPalm: () => null, FlightForest: () => null, FlightShore: () => null, FlightWideSky: () => null, Fruit: () => null }));
 vi.mock('../src/arcade/games/scrolling/FeelArt', () => ({ BatRig: () => null, RunnerRig: () => null, LastHit: ({ children }: { children: React.ReactNode }) => children }));
 
-const { RunBoard } = await import('../src/arcade/games/scrolling/Board');
+// The 2D Skia board stays under test until the 3D run (docs/LAGOON_RUN_3D.md) is accepted and it retires.
+const { LegacyRunBoard: RunBoard } = await import('../src/arcade/games/scrolling/Board');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const extensions = createRequire(import.meta.url).extensions, previousPng = extensions['.png'];
 beforeAll(() => { extensions['.png'] = (module, name) => { module.exports = relative(process.cwd(), name); }; });

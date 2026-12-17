@@ -1,4 +1,5 @@
 import { allLevelIds, levelNumber, nextRandom, worldOf, type ArcadeLevel, type LevelId } from "../../types";
+import { SHELLS_PER_MARKER } from "../lagoon-run/track/tuning";
 export type ScrollGame = "fruit-bat-flight" | "lagoon-run";
 export type ScrollLevel = ArcadeLevel & { target: number; speed: number; spacing: number; gap: number; storm: boolean; rank: number };
 export type MathGate = { a: number; b: number; subtract: boolean; answer: number; choices: [number, number, number] };
@@ -26,7 +27,7 @@ export function levelsFor(game: ScrollGame): readonly ScrollLevel[] {
       gap: learn ? .46 : .36 - rank * .023 - (index - 1) * .0015,
       storm: !learn && rank >= 3,
       name: learn ? ["Little sums", "Number trail", "Add together", "Bright answers", "Sums to twenty", "Take some away", "Number explorer", "Math adventurer"][index - 1] : game === "fruit-bat-flight" ? ["First flutter", "Fruit in the trees", "Follow the glow", "Palm pathways", "A little breeze", "Forest explorer", "Golden wings", "Home before sunrise"][index - 1] : ["To the water", "Crab dance", "Under the palms", "Fishing village", "Shell trail", "Around the bend", "Sea breeze", "Lagoon adventurer"][index - 1],
-      goals: [learn ? `Find ${target} answers` : `Pass ${target} ${game === "fruit-bat-flight" ? "palms" : "trail markers"}`, "Clear with at most one hit", `No hits · collect ${Math.ceil(target * (flight ? .85 : 2.55))} ${flight ? "fruit" : "shells"}`] };
+      goals: [learn ? `Find ${target} answers` : `Pass ${target} ${game === "fruit-bat-flight" ? "palms" : "trail markers"}`, "Clear with at most one hit", `No hits · collect ${Math.ceil(target * (flight ? .85 : SHELLS_PER_MARKER))} ${flight ? "fruit" : "shells"}`] };
   });
 }
 export const flightLevels = levelsFor("fruit-bat-flight"), runLevels = levelsFor("lagoon-run");

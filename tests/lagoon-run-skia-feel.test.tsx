@@ -115,6 +115,7 @@ vi.mock('react-native-reanimated', () => ({
 vi.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
 }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ skinTone: 'honey', hairStyle: 'ponytail', hairColor: 'espresso', outfit: 'island', hat: 'none', accessory: 'none' }) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
@@ -175,7 +176,8 @@ vi.mock('../src/gamekit/GameCanvas', () => ({
   },
 }));
 
-const { RunBoard } = await import('../src/arcade/games/scrolling/Board');
+// The 2D Skia board stays under test until the 3D run (docs/LAGOON_RUN_3D.md) is accepted and it retires.
+const { LegacyRunBoard: RunBoard } = await import('../src/arcade/games/scrolling/Board');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let tree: ReactTestRenderer | undefined;
