@@ -56,10 +56,10 @@ export const railWorlds: readonly ArcadeWorld[] = [
 export const crabWorlds: readonly ArcadeWorld[] = [
   { id: "w1", name: "Sunny Coast", detail: "Look, hop, ride. Home by the sea.", stars: 0 },
   { id: "w2", name: "Canoe Lagoon", detail: "Catch a ride across the blue.", stars: 12 },
-  { id: "w3", name: "Moonlit Tide", detail: "Follow the moon to your burrow.", stars: 30 },
+  { id: "w3", name: "Moonlit Tide", detail: "Cross the tram tracks by moonlight.", stars: 30 },
   { id: "w4", name: "Mangrove Channels", detail: "Ride logs that drift in opposite currents.", stars: 50, palette: ["#264E65", "#6DADB0", "#F2D99B"] },
   { id: "w5", name: "Rainy Coast", detail: "Choose gaps between mixed traffic lanes.", stars: 75, palette: ["#4B426E", "#AA8FB6", "#F4C7A4"] },
-  { id: "w6", name: "Sunrise Sandbar", detail: "Hop between small islands and moving logs.", stars: 100, palette: ["#704C45", "#D89D7C", "#FFE5A0"] },
+  { id: "w6", name: "Sunrise Sandbar", detail: "Long crossings. One sandbar at a time.", stars: 100, palette: ["#704C45", "#D89D7C", "#FFE5A0"] },
   { id: "learn", name: "Number Lagoon", detail: "A number path that waits for you.", stars: 0, learning: true },
 ];
 export const palmWorlds: readonly ArcadeWorld[] = [

@@ -9,7 +9,7 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { ArcadeTone } from '../../../audio';
 import type { OutfitId } from '../../../progress';
-import type { ArcadeResult, WorldId } from '../../../types';
+import type { ArcadeResult } from '../../../types';
 import type { Direction } from '../../grid/rules';
 import { useCrabCues } from '../audioRuntime';
 import type { CrossingLevel } from '../crossing/levels';
@@ -45,13 +45,11 @@ const ARROWS: readonly { dir: Direction; glyph: string; label: string }[] = [
   { dir: 'down', glyph: '↓', label: 'Hop back' },
   { dir: 'right', glyph: '→', label: 'Hop right' },
 ];
-/** Scenery for Endless in the checkpoint build (spec: Endless). */
-const ENDLESS_SCENERY: WorldId = 'w1';
 /** Hints fade once the child has hopped this far. */
 const HINT_ROWS = 2;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-/** World 1 and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
+/** The six worlds and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
 export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onTone, overlayTop = 0 }: CrossingBoardProps) {
   const reduced = useReducedMotion();
   // The hopper is the child's own Islander; a round keeps the look it started with.
@@ -59,7 +57,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   const [look] = useState(islander);
   const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper));
   const stage = useMemo(
-    () => new CrossingStage(run.state, level === 'endless' ? ENDLESS_SCENERY : level.world, look,
+    () => new CrossingStage(run.state, level === 'endless' ? 'endless' : level.world, look,
       level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : { kind: 'finish', row: level.distance }, outfit),
     // One stage per round: the board is keyed by round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
