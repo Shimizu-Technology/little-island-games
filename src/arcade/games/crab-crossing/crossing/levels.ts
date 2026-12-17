@@ -1,7 +1,7 @@
 /**
  * The crossing level table (spec: Goals, World, "What makes each world different"). The card, the
- * goals and the engine read these same numbers. World 1 is served now; Worlds 2 to 6 join the table
- * later (p1.05) as more entries with their own recipe, with no engine change.
+ * goals and the engine read these same numbers. All six crossing worlds (48 levels) are served;
+ * Number Lagoon joins in p1.06.
  */
 import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
 import type { Recipe } from "./generator";
@@ -66,11 +66,122 @@ export function sunnyCoast(index: number, d: number): Recipe {
   };
 }
 
+/** Canoe Lagoon: most hazard rows are water, and canoes are the most common ride. */
+export function canoeLagoon(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w2"),
+    mix: { road: 0.18, water: 0.74, tram: 0.08 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["canoe", "canoe", "canoe", "canoe", "log3", "raft"],
+    roadGap: [3, 5],
+    waterGap: [1, 1],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 3],
+  };
+}
+
+/** Moonlit Tide: night light; the highest share of tram rows of any world. */
+export function moonlitTide(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w3"),
+    mix: { road: 0.26, water: 0.16, tram: 0.58 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+  };
+}
+
+/** Mangrove Channels: lagoon bands of 3 or 4 rows (widest of any world); clumps leave two ways through. */
+export function mangroveChannels(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w4"),
+    mix: { road: 0.34, water: 0.56, tram: 0.1 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log4", "log4", "log3", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 1],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [3, 4],
+    clumps: true,
+  };
+}
+
+/** Rainy Coast: widest range of road speeds; every road band has at least two vehicle kinds. */
+export function rainyCoast(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w5"),
+    mix: { road: 0.62, water: 0.26, tram: 0.12 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "bus"],
+    rides: ["log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [0.7, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+    mixedRoadBand: true,
+  };
+}
+
+/** Sunrise Sandbar: the only world with a hazard run of 6, broken by single sandbar rows. */
+export function sunriseSandbar(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w6"),
+    mix: { road: 0.45, water: 0.43, tram: 0.12 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log4", "log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+    singleSandbars: true,
+  };
+}
+
 /** Today's names; p1.07 rewrites any that promise burrows. */
+const BASE_NAMES = ["To the sea!", "Look, then hop", "Lagoon friends", "Two cozy burrows", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"] as const;
 const NAMES: Partial<Record<WorldId, readonly string[]>> = {
-  w1: ["To the sea!", "Look, then hop", "Lagoon friends", "Two cozy burrows", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"],
+  w1: BASE_NAMES,
+  w2: BASE_NAMES,
+  w3: BASE_NAMES,
+  w4: BASE_NAMES,
+  w5: BASE_NAMES,
+  w6: BASE_NAMES,
 };
-const RECIPES: Partial<Record<WorldId, (index: number, d: number) => Recipe>> = { w1: sunnyCoast };
+const RECIPES: Partial<Record<WorldId, (index: number, d: number) => Recipe>> = {
+  w1: sunnyCoast,
+  w2: canoeLagoon,
+  w3: moonlitTide,
+  w4: mangroveChannels,
+  w5: rainyCoast,
+  w6: sunriseSandbar,
+};
 
 export const crossingGoals = (distance: number, shellGoal: number) =>
   [`Reach row ${distance}`, `Reach row ${distance} with at most 1 bump`, `No bumps and ${shellGoal} shells`] as const;

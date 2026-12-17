@@ -17,12 +17,14 @@ function reacts(inputs: readonly BotInput[], startTick: number) {
     soonest = tick + HOP_AND_REACT;
   }
 }
-const W1 = crossingLevels.filter((l) => l.world === "w1");
+const WORLDS = ["w1", "w2", "w3", "w4", "w5", "w6"] as const;
 
 describe("saved proofs replayed through the real engine", () => {
-  it("crosses every seed World 1 serves with no bump and three stars, Helper off and on (every proof)", () => {
+  it.each(WORLDS)("%s: crosses every served seed with no bump and three stars, Helper off and on (every proof)", (world) => {
+    const levels = crossingLevels.filter((l) => l.world === world);
+    expect(levels).toHaveLength(LEVELS_PER_WORLD);
     let runs = 0;
-    for (const level of W1)
+    for (const level of levels)
       for (const seed of level.seeds)
         for (const helper of [false, true]) {
           const saved = proofs.levels[level.id]?.[seed];
@@ -36,7 +38,7 @@ describe("saved proofs replayed through the real engine", () => {
           expect(crossingResult(s)).toMatchObject({ cleared: true, stars: 3, score: level.distance * 10, helped: helper });
           runs++;
         }
-    expect(runs).toBe(W1.length * LEVELS_PER_WORLD * 2);
+    expect(runs).toBe(LEVELS_PER_WORLD * 8 * 2);
   });
 
   it("crosses every Endless stretch from one sampled entry, Helper off and on (the script proves all 48 entries)", () => {

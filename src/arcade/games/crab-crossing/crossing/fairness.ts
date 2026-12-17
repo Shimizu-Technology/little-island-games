@@ -10,6 +10,7 @@ import {
   EDGE_LO,
   HELPER_PACE,
   HOP_TICKS,
+  MID,
   PACE,
   REACTION_TICKS,
   TICKS_PER_SECOND,
@@ -18,8 +19,9 @@ import {
   TRAVEL_PER_SECOND,
   WAIT_EDGE_SECONDS,
   WAIT_UP_SECONDS,
+  type ThingKind,
 } from "./tuning";
-import { edgeTravel, hitAt, isSolid, onField, rideSlots, rideX, thingX, tramBell, type Lane, type Ride, type Row, type World } from "./world";
+import { BELL_LEAD, edgeTravel, hitAt, isSolid, laneS, onField, rideAt, rideSlots, rideX, thingX, tramBell, tramReach, type Lane, type Ride, type Row, type World } from "./world";
 
 /** Lane travel per tick: 5 units, or 4 with Helper. */
 export const paceOf = (helper: boolean) => (helper ? HELPER_PACE : PACE);
@@ -113,8 +115,25 @@ export type TramCheck = { lead: number; quiet: number; cutShort: boolean };
  * are measured. The bell is a parameter so a test can show a broken bell fails.
  */
 const TRAM_CHECK_LOOPS = 3;
+/** Keyed on the row object: rows are read-only once generated. Change a lane by making a new row, never in place. */
+const tramCheckCache = new WeakMap<Row, TramCheck>();
+const wrapMod = (v: number, p: number) => ((v % p) + p) % p;
 export function tramCheck(row: Row, bell: (row: Row, tau: number) => boolean = tramBell): TramCheck {
-  const span = TRAM_CHECK_LOOPS * Math.ceil(row.lane!.loop * TRAVEL_PER_SECOND);
+  if (bell === tramBell) {
+    const cached = tramCheckCache.get(row);
+    if (cached) return cached;
+  }
+  const l = row.lane!,
+    span = TRAM_CHECK_LOOPS * Math.ceil(l.loop * TRAVEL_PER_SECOND);
+  // When using the default bell on a single-tram row, (ringing, danger) only flips when laneS
+  // crosses the bell-on, danger-on, or pass-off thresholds. Jumping to two units before the next
+  // threshold visits every boundary unit identically while skipping constant interiors.
+  const canJump = bell === tramBell && row.kind === "tram" && l.things.length === 1,
+    t0 = l.things[0],
+    p = l.period,
+    step = l.speed / TRAVEL_PER_SECOND,
+    reach = canJump ? tramReach(t0) : 0,
+    bBell = canJump ? wrapMod(-reach - l.speed * BELL_LEAD + p / 2, p) - p / 2 : 0;
   let lead = Infinity,
     quiet = Infinity,
     cutShort = false,
@@ -137,9 +156,17 @@ export function tramCheck(row: Row, bell: (row: Row, tau: number) => boolean = t
     if (danger && !wasDanger && seenSilence) lead = Math.min(lead, rang === null ? 0 : (u - rang) / TRAVEL_PER_SECOND);
     wasBell = ringing;
     wasDanger = danger;
+    if (canJump && u < span) {
+      const s = laneS(l, t0, tau),
+        dist = Math.min(wrapMod(bBell - s, p), wrapMod(-reach - s, p), wrapMod(reach - s, p)),
+        jump = Math.min(span - u - 1, Math.floor(dist / step) - 2);
+      if (jump > 0) u += jump;
+    }
   }
   // A bell that never stops, or no tram seen to arrive, is no warning at all.
-  return { lead: lead === Infinity ? 0 : lead, quiet: seenSilence && quiet !== Infinity ? quiet : 0, cutShort };
+  const result = { lead: lead === Infinity ? 0 : lead, quiet: seenSilence && quiet !== Infinity ? quiet : 0, cutShort };
+  if (bell === tramBell) tramCheckCache.set(row, result);
+  return result;
 }
 export function tramProblems(row: Row, bell: (row: Row, tau: number) => boolean = tramBell): string[] {
   const c = tramCheck(row, bell),
@@ -185,6 +212,15 @@ export function wayUp(world: World, r: number, x: number, travel: number, pace: 
   return true;
 }
 
+/** Fast exact `wayUp` for water-to-water hops, asking the same rideAt/rideX/onField questions without hop object allocations. */
+function waterWayUp(next: Row, x: number, travel: number, pace: number): boolean {
+  if (!onField(x)) return false;
+  const tauLand = (travel + HOP_TICKS * pace) / TRAVEL_PER_SECOND,
+    ride = rideAt(next, x, tauLand);
+  if (!ride || !onField(rideX(next, ride, tauLand))) return false;
+  return onField(rideX(next, ride, (travel + (HOP_TICKS + REACTION_TICKS) * pace) / TRAVEL_PER_SECOND));
+}
+
 export type WaitFailure = { row: number; item: number; offset: number; tau: number; edgeSeconds: number };
 /**
  * The waiting rule on one water row, checked exactly: at every lane-travel unit of the row's joint
@@ -202,30 +238,115 @@ export function waitingRule(world: World, r: number, helper: boolean, scanOpenRe
   const pace = paceOf(helper),
     speed = pace / PACE,
     l = row.lane!,
-    span = jointUnits(row, next);
+    span = jointUnits(row, next),
+    nextIsWater = next.kind === "water",
+    stepPerTick = (l.speed * pace) / TRAVEL_PER_SECOND;
   for (let item = 0; item < l.things.length; item++)
     for (const offset of rideSlots(l.things[item].length)) {
       const ride: Ride = { item, offset },
-        at = (u: number) => rideX(row, ride, u / TRAVEL_PER_SECOND),
-        // Per tick grid (travel units mod pace): the last unit looked at, and the first way up found.
-        looked = new Array<number>(pace).fill(-Infinity),
-        found = new Array<number>(pace).fill(-Infinity);
-      for (let u = 0; u < span; u++) {
-        const x = at(u);
-        if (!onField(x)) continue;
-        const edgeSeconds = edgeTravel(row, x) / speed;
-        if (edgeSeconds <= WAIT_EDGE_SECONDS) continue;
-        const grid = u % pace,
-          last = u + pace * Math.floor(Math.min(WAIT_UP_SECONDS, edgeSeconds) * TICKS_PER_SECOND + 1e-9);
-        // Starts on one grid come in order, so each unit of it is looked at once at most.
-        for (let v = Math.max(u, looked[grid] + pace); found[grid] < u && v <= last; v += pace) {
-          looked[grid] = v;
-          if (wayUp(world, r, at(v), v, pace)) found[grid] = v;
+        thing = l.things[item],
+        // Exact laneS where this ride square enters the field: safe to skip off-field / near-edge
+        // stretches in whole ticks, stopping 2 ticks before entry so every boundary unit is checked.
+        sEnter = l.dir > 0 ? EDGE_LO - MID - offset : MID + offset - EDGE_HI,
+        canSkip = l.speed > 0 && Math.abs(sEnter) < l.period / 2;
+      // Check each tick grid (travel units mod pace). Scanning backward from `last` finds the
+      // latest way up in [u, last], which also serves every tick on this grid up to `hit`, so
+      // `u` jumps straight past `hit` while checking every unit at most once (pass/fail is exact;
+      // a failure reports the first bad moment on one tick grid, not necessarily the earliest
+      // across grids).
+      for (let grid = 0; grid < pace; grid++) {
+        let knownFalseHi = -Infinity;
+        for (let u = grid; u < span; u += pace) {
+          const tau = u / TRAVEL_PER_SECOND,
+            x = rideX(row, ride, tau),
+            edgeSeconds = onField(x) ? edgeTravel(row, x) / speed : 0;
+          if (!onField(x) || edgeSeconds <= WAIT_EDGE_SECONDS) {
+            if (canSkip) {
+              const dist = wrapMod(sEnter - laneS(l, thing, tau), l.period),
+                skipTicks = Math.floor(dist / stepPerTick) - 2;
+              if (skipTicks > 0) u += skipTicks * pace;
+            }
+            continue;
+          }
+          const last = u + pace * Math.floor(Math.min(WAIT_UP_SECONDS, edgeSeconds) * TICKS_PER_SECOND + 1e-9),
+            lo = Math.max(u, knownFalseHi + pace);
+          let hit = -Infinity;
+          for (let v = last; v >= lo; v -= pace) {
+            const vx = rideX(row, ride, v / TRAVEL_PER_SECOND);
+            if (nextIsWater ? waterWayUp(next, vx, v, pace) : wayUp(world, r, vx, v, pace)) { hit = v; break; }
+          }
+          if (hit < u) return { row: r, item, offset, tau: u / TRAVEL_PER_SECOND, edgeSeconds };
+          knownFalseHi = last;
+          u = hit;
         }
-        if (found[grid] < u || found[grid] > last) return { row: r, item, offset, tau: u / TRAVEL_PER_SECOND, edgeSeconds };
       }
     }
   return null;
+}
+
+/** Number of separate open passages across a rest row's 9 columns. */
+export function openWays(row: Row): number {
+  let ways = 0,
+    inOpen = false;
+  for (let c = 0; c < COLS; c++) {
+    const open = !isSolid(row, c);
+    if (open && !inOpen) ways++;
+    inOpen = open;
+  }
+  return ways;
+}
+/** Whether a rest row has at least two adjacent blockers forming a clump. */
+export function hasClump(row: Row): boolean {
+  for (let i = 1; i < row.blockers.length; i++) if (row.blockers[i].col === row.blockers[i - 1].col + 1) return true;
+  return false;
+}
+/** Maximum sideways steps from any column to an open square on a rest row (Infinity if all solid). */
+export function maxSidestep(row: Row): number {
+  let worst = 0;
+  for (let c = 0; c < COLS; c++) {
+    let best = Infinity;
+    for (let k = 0; k < COLS; k++) if (!isSolid(row, k)) best = Math.min(best, Math.abs(c - k));
+    worst = Math.max(worst, best);
+  }
+  return worst;
+}
+/** Lengths of all contiguous lagoon bands in [from, to]. */
+export function waterBandLengths(world: World, from: number, to: number): number[] {
+  const out: number[] = [];
+  let run = 0;
+  for (let r = from; r <= to; r++) {
+    if (world.row(r).kind === "water") run++;
+    else if (run) { out.push(run); run = 0; }
+  }
+  if (run) out.push(run);
+  return out;
+}
+/** Distinct vehicle kinds present in each contiguous road band in [from, to]. */
+export function roadBandKinds(world: World, from: number, to: number): Set<ThingKind>[] {
+  const out: Set<ThingKind>[] = [];
+  let cur: Set<ThingKind> | null = null;
+  for (let r = from; r <= to; r++) {
+    const row = world.row(r);
+    if (row.kind === "road" && row.lane) {
+      cur ??= new Set();
+      for (const t of row.lane.things) cur.add(t.kind);
+    } else if (cur) { out.push(cur); cur = null; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+/** Fastest and slowest road lane speeds in [from, to], or null if there are no roads. */
+export function roadSpeedRange(world: World, from: number, to: number): { min: number; max: number } | null {
+  let min = Infinity,
+    max = -Infinity;
+  for (let r = from; r <= to; r++) {
+    const row = world.row(r);
+    if (row.kind === "road" && row.lane) {
+      min = Math.min(min, row.lane.speed);
+      max = Math.max(max, row.lane.speed);
+    }
+  }
+  return min <= max ? { min, max } : null;
 }
 
 /** Every fairness rule over rows [from, to] of a world, Helper off or on. Empty when it is fair. */
