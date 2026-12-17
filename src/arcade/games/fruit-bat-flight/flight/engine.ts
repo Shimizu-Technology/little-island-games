@@ -497,7 +497,7 @@ function reduceIn(ctx: Ctx, s: FlightState, input: FlightInput): FlightState {
     }
     case "pause":
       if (s.phase === "paused") return s;
-      return { ...s, phase: "paused", back: s.phase === "ready" || s.phase === "count" ? "fly" : (s.phase as PauseBack), count: 0 };
+      return { ...s, phase: "paused", back: s.phase === "ready" || s.phase === "count" ? "fly" : (s.phase as PauseBack), count: 0, carry: 0 };
     case "resume":
       // A hover or a landing comes back as it was; a flight comes back to "Tap to fly".
       if (s.phase !== "paused") return s;
@@ -536,8 +536,8 @@ function stepIn(ctx: Ctx, s: FlightState, input: FlightInput, dt: number): Fligh
     ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next: FlightState = { ...s, carry: total - ticks / TICKS_PER_SECOND };
   for (let i = 0; i < ticks && (next.phase === "fly" || next.phase === "count" || next.phase === "landing"); i++) tick(ctx, next);
-  // Time after the flight ended is not kept.
-  if (TERMINAL.includes(next.phase)) next.carry = 0;
+  // Time after the world stopped (a hit's hover, or the end) is not kept.
+  if (next.phase !== "fly" && next.phase !== "count" && next.phase !== "landing") next.carry = 0;
   return next;
 }
 
@@ -691,7 +691,8 @@ function validState(v: unknown, given?: Ctx): v is FlightState {
   if (landing && end !== "hearts") return false;
   if (phase === "cleared" ? end !== "cleared" : phase === "stopped" ? end !== "finish" : phase === "over" ? end !== "hearts" && end !== "helper" : false) return false;
   if (phase === "stopped" && level) return false;
-  if (!num(v.carry, -TICK_SLACK / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND || (terminal && v.carry !== 0)) return false;
+  const running = phase === "fly" || phase === "count" || phase === "landing";
+  if (!num(v.carry, -TICK_SLACK / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND || (!running && v.carry !== 0)) return false;
   if (!integer(v.time, MAX_TICKS) || !integer(v.sinceLift, MAX_TICKS) || v.sinceLift > v.time) return false;
   if (!integer(v.protect, PROTECT_TICKS) || !integer(v.count, COUNT_TICKS) || !integer(v.landed, LANDED_TICKS)) return false;
   if ((v.count > 0) !== (phase === "count")) return false;
