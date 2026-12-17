@@ -125,11 +125,11 @@ function reef(from: number, to: number, topY: number, alt: boolean, look: Crossi
   }
   return out;
 }
-/** Dark leaf shade over Mangrove Channels' banks: deep beside the playfield, a light dapple on it. */
+/** Dark leaf shade over Mangrove Channels' banks, beside the playfield. */
 function shade(alt: boolean, border: string, look: CrossingWorldLook): BufferGeometry[] {
   const out: BufferGeometry[] = [];
   for (let i = 0; i < 7; i++)
-    for (const side of [-1, 1]) out.push(patch(side * (4.95 + i * 1.5 + (alt ? 0.5 : 0)), 0.034, ((i * 29) % 5 - 2) * 0.1, 0.72, 0.42, mixHex(border, look.shade, 0.6), 7));
+    for (const side of [-1, 1]) out.push(patch(side * (5.24 + i * 1.5 + (alt ? 0.5 : 0)), 0.034, ((i * 29) % 5 - 2) * 0.1, 0.72, 0.42, mixHex(border, look.shade, 0.6), 7));
   return out;
 }
 /** Sunrise Sandbar: the bar's wet rim and the foam that washes along it, the whole way across. */

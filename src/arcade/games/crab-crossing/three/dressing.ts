@@ -24,7 +24,7 @@ import {
 } from 'three';
 import type { WorldId } from '../../../types';
 import type { SceneMaterials } from '../../../kit3d/paint';
-import { hashInt, isBoxVisible, makeBatch, makeOutlinedBatch, pushMatrix, pushOutlined, type CullView, type InstancedBatch, type OutlinedBatch, type PieceCullBounds } from './batches';
+import { hashInt, isBoxVisible, makeBatch, makeOutlinedBatch, pushMatrix, type CullView, type InstancedBatch, type OutlinedBatch, type PieceCullBounds } from './batches';
 import { gridToWorld } from './camera';
 import { crossingLook, type CrossingWorldLook } from './look';
 import { borderBoulder, borderHibiscus, borderPalm, latteStone, seaTurtle } from './pieces';
@@ -57,22 +57,22 @@ export const REST_BORDER_COLS: readonly number[] = [-3, -2, -1, 9, 10, 11];
 const SIDES: readonly (-1 | 1)[] = [-1, 1];
 
 /** Beside a rest strip. A world's list is its mix: a square's hash picks one of the ten. */
-type Edge = 'palm' | 'hibiscus' | 'boulder' | 'lantern' | 'tree' | 'bird' | 'glider' | 'none';
+type Edge = 'palm' | 'hibiscus' | 'boulder' | 'lantern' | 'tree' | 'bird' | 'glider' | 'turtle';
 const COAST: readonly Edge[] = ['palm', 'palm', 'palm', 'palm', 'palm', 'hibiscus', 'hibiscus', 'hibiscus', 'boulder', 'boulder'];
 const EDGES: Record<WorldId, readonly Edge[]> = {
   w1: COAST,
   w2: ['palm', 'palm', 'palm', 'palm', 'palm', 'hibiscus', 'hibiscus', 'hibiscus', 'hibiscus', 'boulder'],
-  w3: ['lantern', 'lantern', 'lantern', 'lantern', 'lantern', 'palm', 'palm', 'palm', 'hibiscus', 'boulder'],
-  w4: ['tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'boulder'],
-  w5: ['palm', 'palm', 'palm', 'palm', 'hibiscus', 'hibiscus', 'hibiscus', 'hibiscus', 'boulder', 'boulder'],
-  w6: ['bird', 'bird', 'bird', 'bird', 'bird', 'glider', 'glider', 'glider', 'boulder', 'none'],
+  w3: ['lantern', 'lantern', 'lantern', 'lantern', 'lantern', 'palm', 'palm', 'turtle', 'hibiscus', 'boulder'],
+  w4: ['tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'tree', 'turtle', 'boulder'],
+  w5: ['palm', 'palm', 'palm', 'palm', 'hibiscus', 'hibiscus', 'hibiscus', 'hibiscus', 'turtle', 'boulder'],
+  w6: ['bird', 'bird', 'bird', 'bird', 'bird', 'glider', 'glider', 'glider', 'boulder', 'turtle'],
   learn: COAST,
 };
 /** The far columns fill one square in this many; the mangroves' shade and the birds fill more. */
 const FAR_EVERY: Record<WorldId, number> = { w1: 3, w2: 3, w3: 2, w4: 1, w5: 3, w6: 2, learn: 3 };
 
 type EdgePiece = { readonly bounds: PieceCullBounds; readonly shadow: number };
-const EDGE_PIECES: Record<Exclude<Edge, 'none'>, EdgePiece> = {
+const EDGE_PIECES: Record<Edge, EdgePiece> = {
   palm: { bounds: { halfX: 0.66, halfZ: 0.66, minY: -0.03, maxY: 1.66 }, shadow: 1 },
   hibiscus: { bounds: { halfX: 0.6, halfZ: 0.6, minY: -0.06, maxY: 0.62 }, shadow: 0.9 },
   boulder: { bounds: { halfX: 0.6, halfZ: 0.6, minY: -0.07, maxY: 0.61 }, shadow: 0.92 },
@@ -80,10 +80,11 @@ const EDGE_PIECES: Record<Exclude<Edge, 'none'>, EdgePiece> = {
   tree: { bounds: { halfX: 0.62, halfZ: 0.62, minY: -0.05, maxY: 1.6 }, shadow: 1.25 },
   bird: { bounds: { halfX: 0.46, halfZ: 0.46, minY: -0.02, maxY: 0.54 }, shadow: 0.5 },
   glider: { bounds: { halfX: 0.8, halfZ: 0.8, minY: -0.02, maxY: 1.7 }, shadow: 0.6 },
+  turtle: { bounds: { halfX: 0.62, halfZ: 0.62, minY: -0.08, maxY: 0.32 }, shadow: 0.9 },
 };
 const BOULDER = EDGE_PIECES.boulder.bounds;
 const LATTE: PieceCullBounds = { halfX: 0.52, halfZ: 0.52, minY: -0.02, maxY: 1.28 };
-const TURTLE: PieceCullBounds = { halfX: 0.62, halfZ: 0.62, minY: -0.08, maxY: 0.32 };
+const TURTLE = EDGE_PIECES.turtle.bounds;
 const OUTRIGGER: PieceCullBounds = { halfX: 1.4, halfZ: 0.5, minY: -0.05, maxY: 1.72 };
 const SHELTER: PieceCullBounds = { halfX: 1.35, halfZ: 0.55, minY: -0.02, maxY: 1.35 };
 const RING: PieceCullBounds = { halfX: 0.3, halfZ: 0.3, minY: 0, maxY: 0.02 };
@@ -198,7 +199,7 @@ export class WorldDressing {
     this.borderHibiscus = pool('borderHibiscus', borderHibiscus(), perRow);
     this.borderBoulders = pool('borderBoulders', borderBoulder(), perRow);
     this.latteStones = pool('latteStones', latteStone(), rows * 2);
-    this.seaTurtles = pool('seaTurtles', seaTurtle(), rows * 2);
+    this.seaTurtles = pool('seaTurtles', seaTurtle(), perRow);
     if (has('w2')) {
       this.outriggers = pool('outriggers', mooredOutrigger(), rows * 2);
       this.corals = pool('corals', coralHead(), rows * 4);
@@ -340,11 +341,11 @@ export class WorldDressing {
         continue;
       }
       const edge = EDGES[world][(h >>> 8) % 10];
-      if (edge === 'none' || !isBoxVisible(x, y, z, EDGE_PIECES[edge].bounds, view)) continue;
+      if (!isBoxVisible(x, y, z, EDGE_PIECES[edge].bounds, view)) continue;
       this.edge(edge, x, y, z, h, clock, still);
     }
   }
-  private edge(edge: Exclude<Edge, 'none'>, x: number, y: number, z: number, h: number, clock: number, still: boolean) {
+  private edge(edge: Edge, x: number, y: number, z: number, h: number, clock: number, still: boolean) {
     const rot = ((h >>> 4) % 8) * (Math.PI / 4),
       shade = EDGE_PIECES[edge].shadow;
     let sx = 0, sz = 0;
@@ -377,7 +378,12 @@ export class WorldDressing {
       case 'glider': {
         const bob = still ? 0 : Math.sin(clock * 1.7 + h % 7) * 0.09;
         pushMatrix(this.gliders!, x, y + 0.95 + bob, z, rot);
+        break;
       }
+      case 'turtle':
+        // Up on the sand for a rest, low enough that the sand covers the ripple it swims in.
+        pushMatrix(this.seaTurtles, x, y - 0.015, z, rot);
+        break;
     }
     pushMatrix(this.shadowDiscs, x + sx, y + 0.015, z + sz, 0, shade, 1, shade);
   }

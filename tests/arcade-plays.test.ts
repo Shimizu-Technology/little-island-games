@@ -64,7 +64,7 @@ describe("one play table for the arcade", () => {
     }
   });
 
-  it("plays Crab Crossing's 3D crossing for World 1 and Endless only, with the chosen name's mark", async () => {
+  it("plays Crab Crossing's 3D crossing in all six worlds and Endless, with the chosen name's mark", async () => {
     const { CrossingBoard } = await import("../src/arcade/games/crab-crossing/play/Board");
     const { CrabBoard } = await import("../src/arcade/games/crab-crossing/View");
     const play = arcadePlays["crab-crossing"];
@@ -77,10 +77,14 @@ describe("one play table for the arcade", () => {
     expect(endless.type).toBe(CrossingBoard);
     expect(endless.props.bestRow).toBe(21);
     expect(board({ ...base, level: "endless", family: { ...base.family, names: ["Noa", "Bibi"] } }).props.bestRow).toBeNull();
-    for (const id of ["w2-2", "w6-8", "learn-3"] as const) expect(board({ ...base, level: play.level(id) }).type).toBe(CrabBoard);
-    expect(play.level("w2-2").goals.join(" ")).toMatch(/burrow/i);
-    expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
+    for (const id of ["w2-2", "w3-1", "w4-5", "w5-3", "w6-8"] as const) {
+      const level = play.level(id);
+      expect(board({ ...base, level }).type, id).toBe(CrossingBoard);
+      expect([...level.goals, play.goal?.(level, false)].join(" "), id).not.toMatch(/burrow/i);
+    }
+    expect(board({ ...base, level: play.level("learn-3") }).type).toBe(CrabBoard);
     expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
+    expect(play.clearedTitle).toBe("Home by the sea!");
     // The frame meter adds up over restarts and starts again only on the level map.
     const { resetCrossingTally } = await import("../src/arcade/games/crab-crossing/play/meter");
     const { CrossingPauseMeter } = await import("../src/arcade/games/crab-crossing/play/PauseMeter");
