@@ -19,6 +19,7 @@ import {
   type Course,
   type CourseTree,
   type TrailPoint,
+  type Wave,
 } from "./course";
 import { flightIn, flightStars, type FlightState } from "./engine";
 import { type FlightLevel, type FlightRecipe } from "./levels";
@@ -281,8 +282,13 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
 /** Lowest, middle and highest: where the opening before a stretch may sit, and where in it the glider comes through. */
 export const ENTRY_HEIGHTS = [-1, 0, 1] as const;
 export type EntryHeight = (typeof ENTRY_HEIGHTS)[number];
-/** Seconds added before the stretch, so moving openings and gusts meet the glider at other moments. */
-export const ENTRY_LEADS = [0, 0.7, 1.4, 2.1] as const;
+/**
+ * Seconds added before the stretch, so moving openings and gusts meet the glider at other moments.
+ * They run 0.35 s apart over the longest swing an opening has (2π · 0.03 / 0.06 ≈ 3.14 s), so any
+ * moment of arrival is within 0.175 s of a proved one, when no opening has moved more than about 0.01 H.
+ */
+export const LEAD_GAP = 0.35;
+export const ENTRY_LEADS = Array.from({ length: 9 }, (_, k) => Math.round(k * LEAD_GAP * 100) / 100);
 /**
  * How a stretch is entered. `prev` is the step of the stretch before it (null for the first, which
  * starts from the hover before the first tap); the join tree is that stretch's last tree.
@@ -290,7 +296,7 @@ export const ENTRY_LEADS = [0, 0.7, 1.4, 2.1] as const;
 export type StretchEntry = { prev: number | null; height: EntryHeight; how: "fly" | "hover"; lead: number; helper: boolean };
 /** The steps that can come before a stretch at `step`: the step before, and the last step after itself. */
 export const prevSteps = (step: number) => (step === 0 ? [null] : step === 6 ? [5, 6] : [step - 1]);
-/** Every entry a stretch is proved from. Moving openings and wind are met at four moments. */
+/** Every entry a stretch is proved from. Where openings move or wind blows, it is met at every lead. */
 export function stretchEntries(step: number): StretchEntry[] {
   const leads = stretchRecipe(step).drift || stretchRecipe(step).gust ? ENTRY_LEADS : [0];
   return HELPERS.flatMap((helper) =>
@@ -320,8 +326,9 @@ function listCourse(trees: readonly CourseTree[], recipes: readonly FlightRecipe
 }
 /**
  * The world a stretch is proved in: the open sky of a start, the last tree of the stretch before
- * (the join tree, still, at the lowest, middle or highest height a stretch may end at), then the
- * stretch at its step, with its own drift and the step's wind.
+ * (the join tree, at the lowest, middle or highest height a stretch may end at, and swinging as far
+ * as any opening does when that step's openings move), then the stretch at its step, with its own
+ * drift and the step's wind.
  */
 export function stretchWorld(step: number, seed: number, trails: readonly (readonly number[] | null)[], entry: Pick<StretchEntry, "prev" | "height" | "lead">): { course: Course; join: number } {
   const r = stretchRecipe(step),
@@ -330,7 +337,7 @@ export function stretchWorld(step: number, seed: number, trails: readonly (reado
     recipes: FlightRecipe[] = [];
   if (entry.prev !== null) {
     const p = stretchRecipe(entry.prev);
-    trees.push({ x: (FIRST_TREE_SECONDS + entry.lead) * p.speed, width: TRUNK_MAX, mid: 0.5 + entry.height * joinReach(entry.prev), open: p.open, drift: null, breathe: null });
+    trees.push({ x: (FIRST_TREE_SECONDS + entry.lead) * p.speed, width: TRUNK_MAX, mid: 0.5 + entry.height * joinReach(entry.prev), open: p.open, drift: joinDrift(entry), breathe: null });
     recipes.push(p);
   }
   const x0 = trees.length ? trees[0].x + r.spacing : FIRST_TREE_SECONDS * r.speed,
@@ -346,12 +353,19 @@ export function stretchWorld(step: number, seed: number, trails: readonly (reado
   });
   return { course: listCourse(trees, recipes, placed), join };
 }
+/** The join tree's swing when the step before has moving openings: the widest, a third of a turn apart for each height. */
+function joinDrift(entry: Pick<StretchEntry, "prev" | "height">): Wave | null {
+  const d = entry.prev === null ? null : stretchRecipe(entry.prev).drift;
+  if (!d) return null;
+  const amp = d.amp[1];
+  return { amp, period: (2 * Math.PI * amp) / d.speed, phase: ((entry.height + 1) * 2 * Math.PI) / 3 };
+}
 /** The flight seed of one entry case: it sets the wind's schedule, so each case meets the gusts differently. */
 const caseSeed = (seed: number, k: number) => (Math.imul((seed >>> 0) ^ 0x51e7, 0x9e3779b1) + Math.imul(k + 1, 0x85ebca6b)) >>> 0;
 const HALF_LIFT = (LIFT * LIFT) / (4 * RISE_PULL);
 /** The run-up of a flying entry: holds the glider at the lowest, middle or highest band through the join tree's opening. */
 function runUp(join: CourseTree, height: EntryHeight) {
-  const edge = join.open / 2 - BODY_RY - 0.02,
+  const edge = join.open / 2 - BODY_RY - 0.02 - (join.drift?.amp ?? 0),
     floor = height < 0 ? join.mid - edge : height > 0 ? join.mid + edge - 2 * HALF_LIFT : join.mid - HALF_LIFT;
   return { wants: (s: FlightState) => s.vy <= 0 && s.y <= floor, until: (s: FlightState) => s.x >= clearX(join) };
 }
