@@ -1,0 +1,170 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import type { WebGLRenderer } from 'three';
+import Constants from 'expo-constants';
+import { useReducedMotion } from '../../../../components/motion';
+import { Text } from '../../../../components/Text';
+import { Button, PressableScale } from '../../../../components/ui';
+import { useActiveIslanderLook } from '../../../../islander/active';
+import { GLStage } from '../../../kit3d/GLStage';
+import type { ArcadeTone } from '../../../audio';
+import type { ArcadeResult, WorldId } from '../../../types';
+import type { Direction } from '../../grid/rules';
+import { useCrabCues } from '../audioRuntime';
+import type { CrossingLevel } from '../crossing/levels';
+import { crossingSeed } from '../crossing/levels';
+import { CrossingRun } from './controller';
+import { FrameClock, showFrameMeter } from './meter';
+import { CrossingStage } from './scene';
+import { crossingCues } from './sounds';
+import { CrossingSurface } from './Surface';
+
+export type CrossingBoardProps = {
+  level: CrossingLevel | 'endless';
+  /** Round entropy; a level plays one of its proved seeds. */
+  seed: number;
+  helper: boolean;
+  active: boolean;
+  /** The best saved for the name on the card, as a row; null draws no mark. */
+  bestRow: number | null;
+  onResult: (result: ArcadeResult, helped: boolean) => void;
+  onTone: ArcadeTone;
+  overlayTop?: number;
+};
+
+const ARROWS: readonly { dir: Direction; glyph: string; label: string }[] = [
+  { dir: 'up', glyph: '↑', label: 'Hop forward' },
+  { dir: 'left', glyph: '←', label: 'Hop left' },
+  { dir: 'down', glyph: '↓', label: 'Hop back' },
+  { dir: 'right', glyph: '→', label: 'Hop right' },
+];
+const KEYS: Record<string, Direction> = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+/** Scenery for Endless in the checkpoint build (spec: Endless). */
+const ENDLESS_SCENERY: WorldId = 'w1';
+/** Hints fade once the child has hopped this far. */
+const HINT_ROWS = 2;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** World 1 and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
+export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, onTone, overlayTop = 0 }: CrossingBoardProps) {
+  const reduced = useReducedMotion();
+  // The hopper is the child's own Islander; a round keeps the look it started with.
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
+  const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper));
+  const stage = useMemo(
+    () => new CrossingStage(run.state, level === 'endless' ? ENDLESS_SCENERY : level.world, look,
+      level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : { kind: 'finish', row: level.distance }),
+    // One stage per round: the board is keyed by round.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, look]);
+  useEffect(() => () => stage.dispose(), [stage]);
+  const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
+  const [hud, setHud] = useState(() => run.currentHud);
+  const [result, setResult] = useState<{ result: ArcadeResult; helped: boolean } | null>(null);
+  // A short ready beat so the first frame is drawn before time runs.
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setReady(true), 150); return () => clearTimeout(t); }, []);
+  const running = active && ready && !result;
+  const cues = useCrabCues(onTone, running, reduced);
+  useLayoutEffect(() => {
+    run.configure({ active: running, helper, onHud: setHud, onSound: sound => cues(crossingCues(sound)), onEnd: end => setResult({ result: end, helped: end.helped }) });
+  }, [run, running, helper, cues]);
+
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+    run.step(dt);
+    stage.update(run.state, { dt, width: w, height: h, reduced, held: run.held, idle: run.idle });
+    stage.render(renderer);
+    meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
+  }, [run, stage, reduced, meter]);
+
+  useEffect(() => {
+    if (!result || !active) return;
+    const { outcome } = result.result;
+    const t = setTimeout(() => onResult(result.result, result.helped), outcome === 'stopped' ? 0 : outcome === 'cleared' ? 450 : 200);
+    return () => clearTimeout(t);
+  }, [result, active, onResult]);
+
+  const hop = useCallback((d: Direction) => run.hop(d), [run]);
+  const touch = useMemo(() => ({
+    down: (id: number, x: number, y: number, t: number) => run.touchDown(id, x, y, t),
+    move: (id: number, x: number, y: number, t: number) => run.touchMove(id, x, y, t),
+    up: (id: number) => run.touchUp(id),
+    cancel: (id: number | null) => run.touchCancel(id),
+  }), [run]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !running) return;
+    const handler = (e: KeyboardEvent) => {
+      const d = KEYS[e.code];
+      if (!d) return;
+      // A key meant for a button or a field is not a hop; the game surface itself is.
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, button, a, [contenteditable="true"], [role="button"]:not([data-crossing-surface])')) return;
+      e.preventDefault();
+      if (!e.repeat) run.hop(d);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [running, run]);
+
+  const endless = level === 'endless';
+  const top = overlayTop + 8;
+  const label = endless ? `Crab Crossing. Row ${hud.row}. Tap to hop forward; swipe to hop left, right or back.` : `Crab Crossing. Row ${hud.row} of ${hud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
+  return <View style={styles.fill} testID="crossing-board">
+    <GLStage onFrame={frame} active={active && ready} testID="crossing-gl"/>
+    <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
+    <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
+      <View style={styles.row}>
+        <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : `Row ${hud.row} of ${hud.distance}`}>
+          <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.small}>ROWS</Text>
+        </View>
+        {endless
+          ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
+          : <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Text maxFontSizeMultiplier={1.3} style={styles.shell}>🐚</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View>}
+        <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
+          <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
+        </View>
+      </View>
+      {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100)}%` }]}/></View> : null}
+    </View>
+    {hud.row < HINT_ROWS && !result ? <View pointerEvents="none" testID="crossing-hint" style={styles.hint} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>Tap to hop · swipe to steer</Text>
+    </View> : null}
+    <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
+      <Arrow {...ARROWS[0]} active={running} onHop={hop}/>
+      <View style={styles.arrowRow}>{ARROWS.slice(1).map(a => <Arrow key={a.dir} {...a} active={running} onHop={hop}/>)}</View>
+    </View>
+    {endless && !result ? <View style={styles.finish} pointerEvents="box-none">
+      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button>
+    </View> : null}
+  </View>;
+}
+
+function Arrow({ dir, glyph, label, active, onHop }: { dir: Direction; glyph: string; label: string; active: boolean; onHop: (d: Direction) => void }) {
+  return <PressableScale testID={`crossing-arrow-${dir}`} accessibilityRole="button" accessibilityLabel={label} disabled={!active} onPressIn={() => onHop(dir)} style={styles.arrow}>
+    <Text maxFontSizeMultiplier={1} style={styles.glyph}>{glyph}</Text>
+  </PressableScale>;
+}
+
+const styles: Record<string, ViewStyle & TextStyle> = {
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  hud: { position: 'absolute', left: 10, right: 10, gap: 6 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
+  big: { color: '#FFF8E8', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },
+  shell: { fontSize: 18 },
+  hearts: { color: '#FF6F61', fontSize: 20, letterSpacing: 1 },
+  lost: { color: 'rgba(255,255,255,.35)' },
+  bar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(16,47,57,.4)', overflow: 'hidden', marginHorizontal: 4 },
+  barFill: { height: 6, backgroundColor: '#FFD15C' },
+  hint: { position: 'absolute', left: 10, bottom: 14, right: 170, alignItems: 'flex-start' },
+  hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
+  arrows: { position: 'absolute', right: 10, bottom: 12, gap: 4, alignItems: 'center' },
+  arrowRow: { flexDirection: 'row', gap: 4 },
+  arrow: { width: 48, height: 48, borderRadius: 14, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(16,47,57,.72)', borderWidth: 1, borderColor: 'rgba(221,243,210,.66)' },
+  glyph: { color: '#FFF7D9', fontSize: 27, fontWeight: '900' },
+  finish: { position: 'absolute', left: 10, bottom: 56 },
+};

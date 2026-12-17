@@ -1,0 +1,121 @@
+/**
+ * One crossing round outside React: engine state, waiting input, the crouch, idle time, sound cues
+ * and what the HUD shows. The frame loop and the input handlers call it; React only draws what it
+ * publishes (as Lagoon Run's Board3D). Inputs wait for the next drawn frame, which applies them
+ * before it moves time, so a hop starts on that frame.
+ */
+import type { Direction } from '../../grid/rules';
+import { crossingReduce, crossingResult, crossingStep, createCrossing, type CrossingCue, type CrossingInput, type CrossingResult, type CrossingState } from '../crossing/engine';
+import type { CrossingLevel } from '../crossing/levels';
+import { HopGesture } from './gesture';
+import { hudOf, sameHud, type CrossingHud } from './hud';
+
+const TICK: CrossingInput = { type: 'tick' };
+/** Shells picked up within this many seconds of each other climb in pitch. */
+const STREAK_SECONDS = 1.2;
+
+export type CrossingSound = { cue: CrossingCue; streak: number };
+
+export class CrossingRun {
+  state: CrossingState;
+  /** Seconds since the child last asked for anything; the camera's drift waits on it. */
+  idle = 0;
+  active = false;
+  helper: boolean;
+  onHud: (hud: CrossingHud) => void = () => {};
+  onSound: (sound: CrossingSound) => void = () => {};
+  onEnd: (result: CrossingResult) => void = () => {};
+  private readonly gesture = new HopGesture();
+  private waiting: CrossingInput[] = [];
+  private hud: CrossingHud;
+  private ended = false;
+  private time = 0;
+  private streak = { count: 0, at: -Infinity };
+
+  constructor(level: CrossingLevel | 'endless', seed: number, helper: boolean) {
+    this.state = createCrossing(level, seed, helper);
+    this.helper = helper;
+    this.hud = hudOf(this.state);
+  }
+  get currentHud() {
+    return this.hud;
+  }
+  /** A finger is down and has not swiped: the Islander crouches. */
+  get held() {
+    return this.gesture.held;
+  }
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: CrossingHud) => void; onSound: (sound: CrossingSound) => void; onEnd: (result: CrossingResult) => void }) {
+    this.active = o.active;
+    this.helper = o.helper;
+    this.onHud = o.onHud;
+    this.onSound = o.onSound;
+    this.onEnd = o.onEnd;
+    if (!o.active) this.release();
+  }
+  /** Touch: down crouches, a clear swipe hops that way at once, a lift without a swipe hops forward. */
+  touchDown(id: number, x: number, y: number, time: number) {
+    if (this.active && this.gesture.down(id, x, y, time)) this.idle = 0;
+  }
+  touchMove(id: number, x: number, y: number, time: number) {
+    const dir = this.gesture.move(id, x, y, time);
+    if (dir) this.hop(dir);
+  }
+  touchUp(id: number) {
+    const dir = this.gesture.up(id);
+    if (dir) this.hop(dir);
+  }
+  touchCancel(id: number | null) {
+    this.gesture.cancel(id);
+  }
+  hop(direction: Direction) {
+    if (!this.active) return;
+    this.waiting.push({ type: 'hop', direction });
+    this.idle = 0;
+  }
+  finish() {
+    if (!this.active) return;
+    this.waiting.push({ type: 'finish' });
+  }
+  /** Drops what waits and lets go of the crouch: on pause, and when the board goes away. */
+  release() {
+    this.waiting = [];
+    this.gesture.cancel();
+  }
+  /** One drawn frame: waiting input first, then `dt` seconds of play. Paused frames pass 0. */
+  step(dt: number) {
+    if (!(dt > 0)) return;
+    let s = this.state;
+    if (s.helper !== this.helper) s = crossingReduce(s, { type: 'helper', value: this.helper });
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const input of waiting) {
+      const next = crossingReduce(s, input);
+      if (next.event !== s.event) this.sound(next.cue);
+      s = next;
+    }
+    const event = s.event;
+    s = crossingStep(s, TICK, dt);
+    this.state = s;
+    this.time += dt;
+    if (s.phase === 'play' && !this.held) this.idle += dt;
+    if (s.event !== event) this.sound(s.cue);
+    const hud = hudOf(s);
+    if (!sameHud(hud, this.hud)) {
+      this.hud = hud;
+      this.onHud(hud);
+    }
+    const end = crossingResult(s);
+    if (end && !this.ended) {
+      this.ended = true;
+      this.onEnd(end);
+    }
+  }
+  private sound(cue: CrossingCue) {
+    if (cue === 'shell') {
+      const st = this.streak;
+      st.count = this.time - st.at < STREAK_SECONDS ? st.count + 1 : 0;
+      st.at = this.time;
+    }
+    this.onSound({ cue, streak: this.streak.count });
+  }
+}

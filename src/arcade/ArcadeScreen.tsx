@@ -203,6 +203,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, person.helper]);
   useEffect(() => { arcade({ type: "visit", game: game.id }, expected); }, [arcade, expected, game.id]);
+  // A game's own per-visit state (Crab Crossing's frame meter) starts again on the level map and when the screen goes.
+  const onMap = play.onMap;
+  useEffect(() => { if (!level) onMap?.(); }, [level, onMap]);
+  useEffect(() => () => onMap?.(), [onMap]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Latch a visible pause after external focus/background loss; returning never silently resumes a round.
   useEffect(() => { if (playing && !foreground) setPaused(true); }, [playing, foreground]);
   function toTop() { scroll.current?.scrollTo({ y: 0, animated: false }); }
@@ -283,7 +287,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const headerBg = lagoonChrome ? "#204946CE" : overlaid ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
   const headerInk = darkOverlayHeader ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
   const headerSubInk = darkOverlayHeader ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={person.helper} active={active} outfit={p.outfit} onResult={onResult} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={person.helper} active={active} outfit={p.outfit} onResult={onResult} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
   return <View style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
@@ -755,6 +759,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           Resume play
         </Button>
       )}
+      {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
       <ToggleRow label="Helper" detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : play.helperDetail ?? "Slower play. Five hearts. Same stars."} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
       <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
