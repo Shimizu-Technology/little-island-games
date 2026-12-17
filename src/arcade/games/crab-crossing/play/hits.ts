@@ -9,7 +9,15 @@
  */
 import type { CrossingImpact, CrossingState } from '../crossing/engine';
 import { TICKS_PER_SECOND } from '../crossing/tuning';
-import { CENTER_COLUMN } from '../three/camera';
+import {
+  CAMERA_COS_EL,
+  CAMERA_COS_YAW,
+  CAMERA_SIN_EL,
+  CAMERA_SIN_YAW,
+  CENTER_COLUMN,
+  REST_SCREEN_Y,
+  type CrossingCameraState,
+} from '../three/camera';
 import { ROW_SURFACE_Y } from '../three/rows';
 
 /** Seconds a hit plays, and the still pose with Reduce Motion. */
@@ -43,8 +51,25 @@ export function hitAge(s: CrossingState, reduced: boolean): number | null {
   return age < (reduced ? HIT_SECONDS_REDUCED : HIT_SECONDS) ? Math.max(0, age) : null;
 }
 
-/** Where it happened, where the Islander was drawn just before, and how the lane was moving (squares a second, signed). */
-export type HitScene = { impact: CrossingImpact; home: { row: number; x: number }; from: Vec | null; drift: number };
+/**
+ * What the camera shows, in world units along the screen: the middle and half the width to the
+ * right, and the bottom edge going up.
+ */
+export type ShownArea = { middle: number; half: number; bottom: number };
+const alongRight = (x: number, z: number) => x * CAMERA_COS_YAW - z * CAMERA_SIN_YAW;
+const alongUp = (x: number, y: number, z: number) => y * CAMERA_COS_EL - (x * CAMERA_SIN_YAW + z * CAMERA_COS_YAW) * CAMERA_SIN_EL;
+/** The area a camera shows, written into `out`. */
+export function shownArea(out: ShownArea, cam: CrossingCameraState, frustumWidth: number, frustumHeight: number): ShownArea {
+  const x = cam.camCol - CENTER_COLUMN;
+  out.middle = alongRight(x, -cam.camRow) + (cam.sideOffset ?? 0);
+  out.half = frustumWidth / 2;
+  out.bottom = alongUp(x, 0, -cam.camRow) - (1 - REST_SCREEN_Y) * frustumHeight;
+  return out;
+}
+
+export type HitPlace = { row: number; x: number };
+/** Where it happened, where the Islander was drawn just before, how the lane was moving (squares a second, signed), and what the camera shows (null: no limit). */
+export type HitScene = { impact: CrossingImpact; home: HitPlace; from: Vec | null; drift: number; shown: ShownArea | null };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** 0 to 1 between two ages. */
@@ -67,8 +92,10 @@ const TRAM_CARRY = 2.2;
 const CARRIED = 0.28;
 const LANDED = 0.84;
 const ROOM = 4.2;
+/** How far the Islander reaches from their middle, arms flung, with a little to spare: kept this far inside the screen. */
+const REACH = 0.95;
 
-export function poseHit(p: HitPose, age: number, { impact, home, from, drift }: HitScene, reduced: boolean) {
+export function poseHit(p: HitPose, age: number, { impact, home, from, drift, shown }: HitScene, reduced: boolean) {
   clearPose(p);
   const way = drift < 0 ? -1 : 1,
     homeX = home.x - CENTER_COLUMN,
@@ -138,6 +165,14 @@ export function poseHit(p: HitPose, age: number, { impact, home, from, drift }: 
       p.scale.y = 1 - 0.16 * give;
       p.scale.x = p.scale.z = 1 + 0.09 * give;
     }
+  }
+  // The camera is already on its way back to the strip, so a hit many rows away can be leaving the
+  // screen: they stay inside its sides, and above its bottom edge.
+  if (shown && impact.kind !== 'splash') {
+    const room = shown.half - REACH,
+      right = alongRight(x, z);
+    x += (clamp(right, shown.middle - room, shown.middle + room) - right) / CAMERA_COS_YAW;
+    y += Math.max(0, shown.bottom + REACH - alongUp(x, y + MIDDLE, z)) / CAMERA_COS_EL;
   }
   p.offset.x = x - homeX + (p.roll ? MIDDLE * Math.sin(p.roll) : 0);
   p.offset.y = y + (p.roll ? MIDDLE * (1 - Math.cos(p.roll)) : 0);

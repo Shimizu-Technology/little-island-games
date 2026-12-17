@@ -11,20 +11,22 @@ import type { Scene } from 'three';
 import type { IslanderRig } from '../../../kit3d/islander';
 import type { SceneMaterials } from '../../../kit3d/paint';
 import type { CrossingState, CrossingView } from '../crossing/engine';
-import { HELPER_PACE, PACE } from '../crossing/tuning';
+import { HELPER_PACE, PACE, PROTECT_TICKS, TICKS_PER_SECOND } from '../crossing/tuning';
 import type { World } from '../crossing/world';
 import { CENTER_COLUMN } from '../three/camera';
 import { hopArcHeight, hopEaseOut, ISLANDER_SCALE } from '../three/hop';
 import { IdleBird } from './bird';
 import { HitFx } from './hitFx';
-import { BLINK_FROM, clearPose, copyPose, fadePose, hitAge, poseHit, restingPose, type HitScene } from './hits';
+import { BLINK_FROM, clearPose, copyPose, fadePose, hitAge, poseHit, restingPose, type HitPlace, type HitScene, type ShownArea } from './hits';
 import { SteadyOutline } from './outline';
 
 /** Seconds for the crouch to reach full depth, and to let go. */
 export const CROUCH_IN = 0.06;
 export const CROUCH_OUT = 0.05;
-/** Blinks a second while protected after a hit. */
-export const BLINK_HZ = 9;
+/** Blinks a second while protected after a hit. Never more than 3 of anything flash in a second (WCAG 2.3.1). */
+export const BLINK_HZ = 2.5;
+/** The part of each blink the Islander is hidden for: each starts and ends with them in sight. */
+export const BLINK_HIDDEN = [0.35, 0.65] as const;
 /** Seconds for an animation the child cut short to let go of the Islander. */
 export const LET_GO = 0.07;
 
@@ -42,16 +44,25 @@ export type IslanderReaction = {
 };
 export const restingReaction = (): IslanderReaction => ({ crouch: 0, visible: true, offset: { x: 0, y: 0, z: 0 }, turn: 0, scale: { x: 1, y: 1, z: 1 } });
 
-/** Protected after a hit, or out of hearts while the last hit plays. */
-const isProtected = (s: CrossingState) => s.lives.invulnerable > 0 || s.phase === 'ending';
+/** Protected after a hit, with the round still going: nothing is shown once it is ending or over. */
+const isProtected = (s: CrossingState) => s.phase === 'play' && s.lives.invulnerable > 0;
+
+/** True while a blink hides the Islander. It runs on the protection's own time, so no hop, splash or pause adds a flash. */
+function blinkedOut(s: CrossingState): boolean {
+  if (!isProtected(s)) return false;
+  if (s.impact && (s.tick - s.impact.tick) / TICKS_PER_SECOND + s.carry < BLINK_FROM) return false;
+  const t = (PROTECT_TICKS / TICKS_PER_SECOND - s.lives.invulnerable + s.carry - BLINK_FROM) * BLINK_HZ,
+    part = t - Math.floor(t);
+  return part >= BLINK_HIDDEN[0] && part < BLINK_HIDDEN[1];
+}
 
 /** The crouch and the blink, written into `out`. */
-export function react<T extends Pick<IslanderReaction, 'crouch' | 'visible'>>(out: T, s: CrossingState, held: boolean, dt: number, clock: number, reduced: boolean): T {
+export function react<T extends Pick<IslanderReaction, 'crouch' | 'visible'>>(out: T, s: CrossingState, held: boolean, dt: number, reduced: boolean): T {
   const want = held && !s.hop && s.phase === 'play' ? 1 : 0;
   if (s.hop) out.crouch = 0;
   else if (want > out.crouch) out.crouch = Math.min(1, out.crouch + dt / CROUCH_IN);
   else out.crouch = Math.max(0, out.crouch - dt / CROUCH_OUT);
-  out.visible = !isProtected(s) || reduced || Math.floor(clock * BLINK_HZ * 2) % 2 === 0;
+  out.visible = reduced || !blinkedOut(s);
   return out;
 }
 
@@ -68,6 +79,9 @@ export class IslanderReactions {
   /** Where the Islander was last drawn with no hit playing: a hit starts from there. */
   private readonly drawn = { x: 0, y: 0, z: 0 };
   private seen = false;
+  /** The hit being drawn, filled in place each frame. */
+  private readonly place: HitPlace = { row: 0, x: 0 };
+  private readonly hitScene: HitScene = { impact: { kind: 'car', row: 0, x: 0, tick: 0 }, home: this.place, from: null, drift: 1, shown: null };
   private outlined = false;
 
   constructor(
@@ -80,17 +94,16 @@ export class IslanderReactions {
     this.outline = new SteadyOutline(materials.ink);
   }
 
-  /** One drawn frame of `s`. `dt` is 0 while paused; `clock` is the scene's clock and `idle` the time since the last input, in seconds. */
-  update(s: CrossingState, view: CrossingView, held: boolean, idle: number, dt: number, clock: number, reduced: boolean): IslanderReaction {
-    const f = react(this.frame, s, held, dt, clock, reduced),
+  /** One drawn frame of `s`. `dt` is 0 while paused, `idle` is the seconds since the last input, and `shown` is what the camera shows this frame. */
+  update(s: CrossingState, view: CrossingView, held: boolean, idle: number, dt: number, shown: ShownArea, reduced: boolean): IslanderReaction {
+    const f = react(this.frame, s, held, dt, reduced),
       p = this.hit,
       age = hitAge(s, reduced);
     if (age !== null && s.impact) {
-      poseHit(p, age, this.sceneOf(s), reduced);
+      poseHit(p, age, this.sceneOf(s, shown), reduced);
       copyPose(this.last, p);
       this.letGo = LET_GO;
       this.fx.show(s.impact, age, reduced);
-      if (age < BLINK_FROM) f.visible = true;
     } else {
       this.fx.hide();
       // Cut short by input, the pose eases off; played out, it has already come to rest.
@@ -131,15 +144,17 @@ export class IslanderReactions {
     this.outline.show(rig.root, this.outlined);
   };
 
-  private sceneOf(s: CrossingState): HitScene {
-    const impact = s.impact!,
+  private sceneOf(s: CrossingState, shown: ShownArea): HitScene {
+    const at = this.hitScene,
+      impact = s.impact!,
       lane = this.world.row(impact.row).lane;
-    return {
-      impact,
-      home: { row: s.row, x: s.x },
-      from: this.seen ? this.drawn : null,
-      drift: lane ? lane.dir * lane.speed * (s.helper ? HELPER_PACE / PACE : 1) : 1,
-    };
+    this.place.row = s.row;
+    this.place.x = s.x;
+    at.impact = impact;
+    at.from = this.seen ? this.drawn : null;
+    at.drift = lane ? lane.dir * lane.speed * (s.helper ? HELPER_PACE / PACE : 1) : 1;
+    at.shown = shown;
+    return at;
   }
 
   private remember({ hop, row, column }: CrossingView) {

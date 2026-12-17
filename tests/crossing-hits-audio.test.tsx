@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import { useArcadeAudio } from '../src/arcade/audio';
-import { playCrossing } from '../src/arcade/games/crab-crossing/play/sounds';
+import { hushTraffic, playCrossing } from '../src/arcade/games/crab-crossing/play/sounds';
 import type { CrossingSound } from '../src/arcade/games/crab-crossing/play/controller';
 
 await vi.hoisted(async () => {
@@ -82,6 +82,21 @@ describe('crossing sounds in the arcade player', () => {
     await show(on, true);
     expect(played('tram-bell')).toBe(before);
     expect(played('tram-pass')).toBe(1);
+  });
+
+  it('cuts the traffic off as the round ends, leaves the last hit sounding, and can play it all again', async () => {
+    await show();
+    for (const name of ['tram-pass', 'car-pass', 'bell', 'bell', 'bell', 'bell', 'tram'] as const) cue(name);
+    const traffic = ['tram-pass', 'car-pass', 'tram-bell'].flatMap(of);
+    for (const p of [...traffic, ...of('tram-bump')]) p.pause.mockClear();
+    await act(async () => hushTraffic(audio.tone));
+    for (const p of traffic) expect(p.pause).toHaveBeenCalledTimes(1);
+    expect(of('tram-bump')[0].pause).not.toHaveBeenCalled();
+    // The two strikes that waited for a voice are dropped, not rung over the card.
+    expect(played('tram-bell')).toBe(2);
+    cue('bell');
+    cue('tram-pass');
+    expect([played('tram-bell'), played('tram-pass')]).toEqual([3, 2]);
   });
 
   it('rings the next strike from a second voice, so the bell keeps its beat', async () => {

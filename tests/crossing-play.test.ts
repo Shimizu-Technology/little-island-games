@@ -291,17 +291,15 @@ describe('the scene', () => {
   it('crouches on a held finger, lets go when the hop starts, and blinks only without Reduce Motion', () => {
     const { run } = round();
     const out = { crouch: 0, visible: true };
-    react(out, run.state, true, 0.1, 0, false);
+    react(out, run.state, true, 0.1, false);
     expect(out.crouch).toBe(1);
     run.hop('left');
     run.step(FRAME);
-    react(out, run.state, true, FRAME, 0, false);
+    react(out, run.state, true, FRAME, false);
     expect(out.crouch).toBe(0);
-    const hit = { ...run.state, lives: { ...run.state.lives, invulnerable: 1 } };
-    const seen = new Set<boolean>();
-    for (let c = 0; c < 1; c += 0.01) seen.add(react(out, hit, false, 0.01, c, false).visible);
-    expect([...seen].sort()).toEqual([false, true]);
-    for (let c = 0; c < 1; c += 0.01) expect(react(out, hit, false, 0.01, c, true).visible).toBe(true);
+    const left = Array.from({ length: 100 }, (_, i) => ({ ...run.state, lives: { ...run.state.lives, invulnerable: 1 - i / 100 } }));
+    expect([...new Set(left.map((hit) => react(out, hit, false, 0.01, false).visible))].sort()).toEqual([false, true]);
+    expect(left.every((hit) => react(out, hit, false, 0.01, true).visible)).toBe(true);
   });
 
   it('keeps the Islander on screen through hops, a hit and a turn of the device, at every size', () => {

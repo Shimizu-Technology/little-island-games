@@ -69,6 +69,11 @@ export function playCrossing(onTone: ArcadeTone, sound: CrossingSound) {
   }
 }
 
+/** The world's sounds that can still be going when a round ends. */
+const WORLD_SOUNDS = (['bell', 'tram-pass', 'car-pass'] as const).flatMap((cue) => crossingCues({ cue, streak: 0 }).map((p) => p.key));
+/** Cut the traffic off as the round ends, so nothing rumbles on over the result card. */
+export const hushTraffic = (onTone: ArcadeTone) => onTone.hush?.(WORLD_SOUNDS);
+
 /** The world's own sounds, from the rows drawn this frame. One per round. */
 export class CrossingAmbience {
   private bellIn = 0;
@@ -88,10 +93,12 @@ export class CrossingAmbience {
     this.lastTau = tau;
     if (milestone > (this.milestone ?? milestone)) hear('milestone');
     this.milestone = milestone;
-    if (!(dt > 0) || (s.phase !== 'play' && s.phase !== 'ending')) return;
+    if (!(dt > 0) || s.phase !== 'play') return;
     this.bellIn = Math.max(0, this.bellIn - dt);
     this.tramQuiet = Math.max(0, this.tramQuiet - dt);
     this.carQuiet = Math.max(0, this.carQuiet - dt);
+    // A row that has left the screen is forgotten.
+    for (const row of this.passing) if (!rows.length || row < rows[0].row || row > rows[rows.length - 1].row) this.passing.delete(row);
     let ringing = false;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];

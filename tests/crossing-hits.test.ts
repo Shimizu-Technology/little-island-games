@@ -13,7 +13,7 @@ import { CrossingStage, type CrossingRound } from '../src/arcade/games/crab-cros
 import { RowActors } from '../src/arcade/games/crab-crossing/play/actors';
 import { BIRD_AFTER, BIRD_EVERY, BIRD_SECONDS, IdleBirdClock } from '../src/arcade/games/crab-crossing/play/bird';
 import { BLINK_FROM, HIT_SECONDS, HIT_SECONDS_REDUCED, hitAge, poseHit, restingPose, type HitPose } from '../src/arcade/games/crab-crossing/play/hits';
-import { IslanderReactions, LET_GO } from '../src/arcade/games/crab-crossing/play/reactions';
+import { BLINK_HIDDEN, BLINK_HZ, IslanderReactions, LET_GO } from '../src/arcade/games/crab-crossing/play/reactions';
 import { BELL_EVERY, CAR_EVERY, CrossingAmbience, crossingCues, TRAM_PASS_SECONDS, type AmbientCue } from '../src/arcade/games/crab-crossing/play/sounds';
 import { crossingLevel, crossingLevels, crossingSeed, type CrossingLevel } from '../src/arcade/games/crab-crossing/crossing/levels';
 import { crossingView, crossingWorld, tau, type CrossingResult, type CrossingState } from '../src/arcade/games/crab-crossing/crossing/engine';
@@ -82,7 +82,7 @@ const poses = (kind: Kind, reduced = false, way = 1) => {
   const out: HitPose[] = [];
   for (let age = 0; age < (reduced ? HIT_SECONDS_REDUCED : HIT_SECONDS); age += 0.01) {
     const p = restingPose();
-    poseHit(p, age, { impact: { kind, row: 6, x: 4, tick: 0 }, home: { row: 4, x: 4 }, from: { x: 0, y: 0.1, z: -5.5 }, drift: way * (kind === 'tram' ? 9 : 2) }, reduced);
+    poseHit(p, age, { impact: { kind, row: 6, x: 4, tick: 0 }, home: { row: 4, x: 4 }, from: { x: 0, y: 0.1, z: -5.5 }, drift: way * (kind === 'tram' ? 9 : 2), shown: null }, reduced);
     out.push(p);
   }
   return out;
@@ -145,7 +145,7 @@ describe('three hits a child can tell apart by looking', () => {
           for (let age = 0; age < HIT_SECONDS; age += 0.02) {
             const p = restingPose(),
               home = { row: 3, x: Math.max(0, Math.min(8, Math.round(x))) };
-            poseHit(p, age, { impact: { kind, row: 5, x, tick: 0 }, home, from: null, drift }, false);
+            poseHit(p, age, { impact: { kind, row: 5, x, tick: 0 }, home, from: null, drift, shown: null }, false);
             // The middle of the body, which is what a tumble turns around.
             const middle = home.x - 4 + p.offset.x - (p.roll ? 0.6 * Math.sin(p.roll) : 0);
             expect(Math.abs(middle)).toBeLessThanOrEqual(4.5);
@@ -278,6 +278,86 @@ describe('control, protection and the end of a round', () => {
       expect([...after].sort()).toEqual([false, true]);
       expect([...safe]).toEqual([true]);
       stage.dispose();
+    }
+  });
+
+  it('never flashes more than three times in any second, whatever the child does', () => {
+    expect(BLINK_HZ).toBeLessThanOrEqual(3);
+    expect(BLINK_HIDDEN[1] - BLINK_HIDDEN[0]).toBeLessThan(0.5);
+    let hits = 0,
+      blinks = 0,
+      splashes = 0;
+    for (let seed = 0; seed < 12; seed++)
+      for (const every of [10, 23]) {
+        const { run } = round('endless', seed, true),
+          stage = stageOf(run),
+          vanished: number[] = [];
+        let was = true,
+          shownFrom = 0,
+          impact = run.state.impact;
+        // Hopping straight on through everything, protected or not: hits and splashes come as fast as they can.
+        for (let f = 0; f < 60 * 30 && run.state.phase === 'play'; f++) {
+          if (f % every === 0) run.hop('up');
+          run.step(FRAME);
+          draw(stage, run);
+          const now = stage.world.islander.root.visible,
+            t = f * FRAME;
+          if (run.state.impact !== impact) {
+            impact = run.state.impact;
+            hits++;
+            if (run.state.cue === 'safe') splashes++;
+            // It always starts in sight.
+            expect(now).toBe(true);
+          }
+          if (was && !now) {
+            expect(t - shownFrom).toBeGreaterThan(0.12);
+            vanished.push(t);
+          }
+          if (!was && now) shownFrom = t;
+          was = now;
+        }
+        blinks += vanished.length;
+        for (const t of vanished) expect(vanished.filter((v) => v >= t && v < t + 1).length).toBeLessThanOrEqual(3);
+        stage.dispose();
+      }
+    expect(hits).toBeGreaterThan(40);
+    expect(splashes).toBeGreaterThan(0);
+    expect(blinks).toBeGreaterThan(20);
+  });
+
+  it('shows no protection once the round is ending or over, and the last hit plays to its end in sight', () => {
+    for (const reduced of [false, true]) {
+      const { run, ends } = round('endless', 3),
+        stage = stageOf(run);
+      let ending = 0,
+        playing = 0;
+      for (let f = 0; f < 60 * 120 && ends.length === 0; f++) {
+        if (f % 13 === 0) run.hop('up');
+        run.step(FRAME);
+        draw(stage, run, FRAME, reduced);
+        if (run.state.phase !== 'ending') continue;
+        ending++;
+        if (hitAge(run.state, reduced) !== null) playing++;
+        expect([stage.world.islander.root.visible, outlineOn(stage)], `ending frame ${ending}`).toEqual([true, false]);
+      }
+      expect(ending * FRAME).toBeGreaterThan(0.9);
+      expect(playing * FRAME).toBeGreaterThan((reduced ? HIT_SECONDS_REDUCED : HIT_SECONDS) - 0.05);
+      for (let f = 0; f < 30; f++) {
+        draw(stage, run, FRAME, reduced);
+        expect([stage.world.islander.root.visible, outlineOn(stage)]).toEqual([true, false]);
+      }
+      stage.dispose();
+      // Finished or stopped in the middle of the protection.
+      for (const phase of ['cleared', 'stopped'] as const) {
+        const hit = until('car').run,
+          after = stageOf(hit);
+        for (let f = 0; f < 70; f++) {
+          hit.step(FRAME);
+          draw(after, { ...hit, state: { ...hit.state, phase, cue: 'finish' }, held: false, idle: 0 }, FRAME, reduced);
+          expect([after.world.islander.root.visible, outlineOn(after)], `${phase} frame ${f}`).toEqual([true, false]);
+        }
+        after.dispose();
+      }
     }
   });
 
@@ -441,7 +521,7 @@ describe('the bird', () => {
     const seen = (s: CrossingState, counting = false) => {
       let n = 0;
       for (let f = 0; f < 60 * 30; f++) {
-        reactions.update(s, { ...crossingView(run.state), counting }, false, 100 + f * FRAME, FRAME, f * FRAME, false);
+        reactions.update(s, { ...crossingView(run.state), counting }, false, 100 + f * FRAME, FRAME, { middle: 0, half: 10, bottom: -10 }, false);
         if (birdOf(stage).root.visible) n++;
       }
       return n;
@@ -556,6 +636,18 @@ describe('what the crossing hears on the rows it draws', () => {
     expect(heard.filter((h) => h.cue === 'tram-pass')).toHaveLength(1);
   });
 
+  it('forgets a tram row that has left the screen', () => {
+    const { run } = round('endless'),
+      ambience = new CrossingAmbience(crossingWorld(run.state)),
+      { passing } = ambience as unknown as { passing: Set<number> };
+    ambience.update(run.state, 0, tramRows(3, 'passing'), FRAME, () => {});
+    expect([...passing]).toEqual([1, 2, 3]);
+    ambience.update(run.state, 0, tramRows(5, 'passing').slice(2), FRAME, () => {});
+    expect([...passing]).toEqual([3, 4, 5]);
+    ambience.update(run.state, 0, [], FRAME, () => {});
+    expect(passing.size).toBe(0);
+  });
+
   it('hears nothing from rows that are not drawn, and nothing while paused or once the round is over', () => {
     const { run } = round(crossingLevels.find((l) => l.world === 'w1' && Array.from({ length: l.distance }, (_, r) => crossingWorld(round(l).run.state).row(r).kind).includes('tram'))!),
       world = crossingWorld(run.state),
@@ -563,7 +655,12 @@ describe('what the crossing hears on the rows it draws', () => {
       hear = vi.fn();
     for (let t = 0; t < 20; t += FRAME) ambience.update(run.state, t, [], FRAME, hear);
     for (let t = 20; t < 25; t += FRAME) ambience.update(run.state, 20, tramRows(3, 'warn'), 0, hear);
-    for (const phase of ['over', 'cleared', 'stopped'] as const) ambience.update({ ...run.state, phase }, 26, tramRows(3, 'passing'), FRAME, hear);
+    for (const phase of ['ending', 'over', 'cleared', 'stopped'] as const) {
+      for (let t = 26; t < 28; t += FRAME) ambience.update({ ...run.state, phase }, t, tramRows(3, 'warn'), FRAME, hear);
+      ambience.update({ ...run.state, phase }, 28, tramRows(3, 'passing'), FRAME, hear);
+      const traffic = new RowActors(world);
+      for (let t = 28; t < 40; t += FRAME) ambience.update({ ...run.state, phase }, t, traffic.rows(0, 24, t, []), FRAME, hear);
+    }
     expect(hear).not.toHaveBeenCalled();
   });
 

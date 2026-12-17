@@ -63,7 +63,7 @@ const comboSources: AudioSource[] = [
 export function comboIndex(step: number) { return Number.isFinite(step) ? Math.max(0, Math.min(7, Math.floor(step))) : 0; }
 export type ArcadeAudioOptions = { combo?: number; haptic?: boolean };
 /** Optional capability lets existing game callback consumers keep their string API. */
-export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void };
+export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void; /** Cut these sounds off now. */ hush?: (keys: readonly string[]) => void };
 export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false) {
   const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
   const reduced = useReducedMotion();
@@ -114,6 +114,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     // eslint-disable-next-line react-hooks/immutability -- Initialize a capability on this newly constructed callback; no existing callback/ref is mutated.
     cue.play = play;
+    cue.hush = (keys: readonly string[]) => { for (const key of keys) effects.current[key]?.stop(); };
     return cue;
   }, [play]);
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);

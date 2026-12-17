@@ -25,6 +25,7 @@ import { RowActors } from './actors';
 import { Companion } from './companion';
 import { countingLevel, LearningRows } from './learning';
 import { RowMark } from './mark3d';
+import { shownArea, type ShownArea } from './hits';
 import { IslanderReactions } from './reactions';
 import { CrossingAmbience, type AmbientCue } from './sounds';
 
@@ -49,6 +50,8 @@ export class CrossingStage {
   private readonly stepped: MutableCrossingCameraState = { camRow: 0, camCol: 0, sideOffset: 0, retreating: false };
   private readonly pose = createCameraPoseScratch();
   private readonly after: VisibleRowBounds = { minRow: 0, maxRow: 0 };
+  /** What the camera will show once this frame's step is taken; a hit stays inside it. */
+  private readonly shown: ShownArea = { middle: 0, half: 0, bottom: 0 };
   private readonly frame: Omit<Mutable<CrossingSceneFrame>, 'islander' | 'camera'> & { islander: Mutable<CrossingSceneFrame['islander']>; camera: Mutable<CrossingSceneFrame['camera']> };
   private clock = 0;
 
@@ -94,10 +97,6 @@ export class CrossingStage {
       isl.progress = 0;
     }
     isl.direction = FACING[view.facing];
-    const r = this.reactions.update(s, view, round.held, round.idle, dt, this.clock, reduced);
-    isl.crouch = r.crouch;
-    isl.visible = r.visible;
-    isl.turn = r.turn;
     // The camera follows the eased position the Islander is drawn at.
     const e = hop ? hopEaseOut(hop.progress) : 0;
     cam.row = isl.fromRow + (isl.toRow - isl.fromRow) * e;
@@ -111,6 +110,10 @@ export class CrossingStage {
     f.clock = this.clock;
     f.reducedMotion = reduced;
     this.rowsFor(isl, dt);
+    const r = this.reactions.update(s, view, round.held, round.idle, dt, this.shown, reduced);
+    isl.crouch = r.crouch;
+    isl.visible = r.visible;
+    isl.turn = r.turn;
     // One row past each edge: the world reads a row's neighbours (lane dashes, tram posts, border palms).
     f.rows = this.actors.rows(this.rows.minRow - 1, this.rows.maxRow + 1, tau(s), s.taken);
     this.ambience.update(s, tau(s), f.rows, dt, round.hear ?? unheard);
@@ -121,7 +124,7 @@ export class CrossingStage {
 
   /**
    * The rows the world culls to (`visibleRowBounds`), for the camera as it stands and as this
-   * frame's step will leave it, plus the Islander's own rows, into `rows`.
+   * frame's step will leave it, plus the Islander's own rows, into `rows`; and what that camera shows, into `shown`.
    */
   private rowsFor(isl: CrossingSceneFrame['islander'], dt: number) {
     const cam = this.frame.camera,
@@ -132,6 +135,7 @@ export class CrossingStage {
     visibleRowBounds(this.camera.camRow, pose.rowsVisible, pose.frustumWidth, before, this.camera.sideOffset);
     stepCrossingCamera(this.camera, cam, dt, this.stepped);
     visibleRowBounds(this.stepped.camRow, pose.rowsVisible, pose.frustumWidth, after, this.stepped.sideOffset);
+    shownArea(this.shown, this.stepped, pose.frustumWidth, pose.frustumHeight);
     before.minRow = Math.min(before.minRow, after.minRow, Math.floor(Math.min(isl.fromRow, isl.toRow)));
     before.maxRow = Math.max(before.maxRow, after.maxRow, Math.ceil(Math.max(isl.fromRow, isl.toRow)));
   }
