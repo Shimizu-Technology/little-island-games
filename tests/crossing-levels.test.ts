@@ -113,7 +113,7 @@ describe("every served world", () => {
   it("has an open path forward from every rest strip", () => {
     for (const w of served) expect(closedRestBands(w.world, w.from, w.to), w.name).toEqual([]);
   });
-  it("rings the tram bell at least 1.5 s ahead (2.5 s with Helper), until the tram has passed, with 3 s of quiet between", () => {
+  it("rings the tram bell at least 2.05 s ahead (2.56 s with Helper), until the tram has passed, with 3 s of quiet between", () => {
     let trams = 0;
     for (const w of served)
       for (const row of rowsOf(w))
@@ -123,8 +123,8 @@ describe("every served world", () => {
           expect(tramProblems(row), w.name).toEqual([]);
           expect(c.lead, w.name).toBeGreaterThanOrEqual(TRAM_LEAD);
           // Lane-seconds pass at full speed, or at 0.8 of it with Helper.
-          expect(c.lead / 1, w.name).toBeGreaterThanOrEqual(1.5);
-          expect(c.lead / 0.8, w.name).toBeGreaterThanOrEqual(2.5);
+          expect(c.lead / 1, w.name).toBeGreaterThanOrEqual(2.05);
+          expect(c.lead / 0.8, w.name).toBeGreaterThanOrEqual(2.56);
           expect(c.cutShort, w.name).toBe(false);
           expect(c.quiet, w.name).toBeGreaterThanOrEqual(TRAM_QUIET);
         }
