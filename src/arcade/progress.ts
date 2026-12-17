@@ -38,6 +38,8 @@ export type ArcadeAction =
   | { type: "preferences"; music?: boolean; breakMinutes?: ArcadeSave["breakMinutes"] };
 export const emptyGameProgress = (): GameProgress => ({ stars: {}, openWorlds: ["w1", "learn"], best: 0, outfit: "island", unlockedOutfits: ["island"], coached: false });
 export const emptyArcadeLearner = (): ArcadeLearner => ({ helper: false, helperDefaultV2: true, games: {}, stickers: [], rounds: [], chest: null });
+/** The name a free-play score is saved under: control characters and extra spaces removed, 24 letters at most. */
+export const boardName = (name: string) => [...name.replace(/[\u0000-\u001f]/g, " ").trim().replace(/\s+/g, " ")].slice(0, 24).join("") || "Family";
 export const emptyArcade = (): ArcadeSave => ({ version: 1, music: false, breakMinutes: 0, unlockAll: false, people: {}, recent: null, scores: [] });
 export const arcadeLearner = (arcade: ArcadeSave | undefined, owner = "family") => arcade && Object.hasOwn(arcade.people, owner) ? arcade.people[owner] : emptyArcadeLearner();
 export const gameProgress = (person: ArcadeLearner, game: ArcadeId) => person.games[game] ?? emptyGameProgress();
@@ -109,7 +111,7 @@ export function arcadeTransition(before: ArcadeSave | undefined, owner: string, 
       p = { ...p, rounds, chest };
       if (p.session?.round === action.round) { const { session: _session, ...rest } = p; p = rest; }
       if (action.level === "endless" && action.score > 0) {
-        const name = [...action.name.replace(/[\u0000-\u001f]/g, " ").trim().replace(/\s+/g, " ")].slice(0, 24).join("") || "Family";
+        const name = boardName(action.name);
         const scores = [...a.scores.filter(s => s.game !== action.game || s.name !== name), { game: action.game, name, score: Math.max(action.score, ...a.scores.filter(s => s.game === action.game && s.name === name).map(s => s.score)) }].sort((x, y) => y.score - x.score);
         // Five local names per game, bounded independently so one game's scores cannot evict another's.
         next = { ...a, scores: arcadeIds.flatMap(id => scores.filter(s => s.game === id).slice(0, 5)) };
