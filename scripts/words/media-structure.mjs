@@ -102,16 +102,16 @@ export function validMachO(b) {
   return at===commandsEnd && covered===b.length;
 }
 /**
- * A Metal shader library in the plain four-section layout: sections in order, at most one short tag list between
- * them, the last one ending at the last byte. Newer layouts with extra sections are refused until we ship one.
+ * A Metal shader library in the plain four-section layout: sections in order, at most one short tag list after the
+ * first, the last one ending at the last byte. Newer layouts with extra sections are refused until we ship one.
  */
 export function validMetalLibrary(b) {
   if(b.length<88 || tag(b,0,4)!=='MTLB' || Number(b.readBigUInt64LE(16))!==b.length)return false;
   let end=88;
-  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(!size || offset<end || offset>end+64 || offset+size>b.length)return false;end=offset+size;}
+  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(!size || offset<end || offset>end+(at===40?64:0) || offset+size>b.length)return false;end=offset+size;}
   return end===b.length;
 }
-/** An Xcode asset catalogue (Assets.car): a BOM store that names the catalogue tables and whose unused bytes are all zero. */
+/** An Xcode asset catalogue (Assets.car): a BOM store that names the catalogue tables and whose blocks never overlap and whose unused bytes are all zero. */
 export function validAssetCatalog(b) {
   if(b.length<512 || tag(b,0,8)!=='BOMStore' || b.readUInt32BE(8)!==1)return false;
   const [index,indexSize,names,namesSize]=[16,20,24,28].map(at=>b.readUInt32BE(at));
@@ -120,17 +120,19 @@ export function validAssetCatalog(b) {
   const used=[[0,32],[names,names+namesSize],[index,blocksEnd]];
   for(let at=index+4;at<blocksEnd;at+=8) {
     const start=b.readUInt32BE(at),size=b.readUInt32BE(at+4);
-    if(size){if(start<512 || start+size>b.length)return false;used.push([start,start+size]);}
+    if(size){if(start<512 || start+size>index)return false;used.push([start,start+size]);}
+    else if(start)return false;
   }
   const tables=new Map(),count=b.readUInt32BE(names);let at=names+4;if(count>256)return false;
   for(let i=0;i<count;i++) {
     if(at+5>names+namesSize)return false;
     const block=b.readUInt32BE(at),size=b[at+4];if(at+5+size>names+namesSize || block>=blocks)return false;
-    tables.set(tag(b,at+5,size),index+4+block*8);at+=5+size;
+    const name=tag(b,at+5,size);if(tables.has(name))return false;
+    tables.set(name,index+4+block*8);at+=5+size;
   }
   const header=tables.get('CARHEADER');
   if(at!==names+namesSize || header===undefined || !tables.has('RENDITIONS') || !tables.has('KEYFORMAT') || b.readUInt32BE(header+4)<4 || tag(b,b.readUInt32BE(header),4)!=='RATC')return false;
   let end=0;
-  for(const [start,stop] of used.sort((x,y)=>x[0]-y[0])){if(start>end && b.subarray(end,start).some(Boolean))return false;end=Math.max(end,stop);}
+  for(const [start,stop] of used.sort((x,y)=>x[0]-y[0])){if(start<end || b.subarray(end,start).some(Boolean))return false;end=stop;}
   return !b.subarray(end).some(Boolean);
 }
