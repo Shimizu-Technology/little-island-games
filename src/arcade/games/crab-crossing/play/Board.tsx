@@ -114,7 +114,9 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   const endless = level === 'endless';
   const counting = !endless && level.counting;
   const top = overlayTop + 8;
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  // On its side a phone is short: the pattern sits beside the count, clear of the signs and Helper's arrow.
+  const patternBeside = counting && width > height;
   // Constant for the round, so a new row never re-renders the gesture; the HUD announces the row.
   const label = endless
     ? 'Crab Crossing, Endless. Tap to hop forward; swipe to hop left, right or back.'
@@ -128,11 +130,12 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     <GLStage onFrame={frame} active={active} testID="crossing-gl"/>
     <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
     <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
-      <View style={styles.row}>
+      <View style={[styles.row, patternBeside && styles.rowLeft]}>
         <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved} of ${hud.lagoon.total} numbers` : `Row ${hud.row} of ${hud.distance}`}>
           <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved}/${hud.lagoon.total}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
           {counting || endless || showsRowsWord(width, fontScale) ? <Text maxFontSizeMultiplier={1.3} style={styles.small}>{counting ? 'STONES' : 'ROWS'}</Text> : null}
         </View>
+        {patternBeside ? <LearningHud level={level} hud={hud}/> : null}
         {endless
           ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
           : !counting ? <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View> : null}
@@ -140,7 +143,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
           <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
         </View> : null}
       </View>
-      <LearningHud level={level} hud={hud}/>
+      {patternBeside ? null : <LearningHud level={level} hud={hud}/>}
       {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${progressPct}%` }]}/></View> : null}
     </View>
     <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
@@ -171,6 +174,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   hud: { position: 'absolute', left: 10, right: 10, gap: 6 },
   // Wraps rather than running off the edge: at the largest text with Helper's five hearts, the hearts take a second line.
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
+  rowLeft: { justifyContent: 'flex-start' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
   big: { color: '#FFF8E8', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
   small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },

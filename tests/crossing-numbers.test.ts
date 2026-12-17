@@ -367,10 +367,14 @@ describe('Number Lagoon invariants and fuzzing', () => {
         let s = createCrossing(level, seed, r.next() < 0.3);
         const samplesForPath: CrossingState[] = [s];
 
-        for (let i = 0; i < 240 && s.phase === 'play'; i++) {
+        for (let i = 0; i < 480 && s.phase === 'play'; i++) {
           const roll = r.next();
           if (roll < 0.65) {
-            const dir = r.pick(['up', 'up', 'left', 'right', 'down'] as const);
+            // Half the taps head for the right stone, so some rounds are finished; the rest go anywhere.
+            const right = crossingWorld(s).row(s.row + 1).stones?.find((st) => st.correct);
+            const dir = r.next() < 0.5 && right && !s.hop && right.col !== s.x
+              ? right.col > s.x ? 'right' : 'left'
+              : r.pick(['up', 'up', 'left', 'right', 'down'] as const);
             s = crossingReduce(s, { type: 'hop', direction: dir });
           } else if (roll < 0.72) {
             s = crossingReduce(s, { type: 'helper', value: !s.helper });
@@ -398,14 +402,17 @@ describe('Number Lagoon invariants and fuzzing', () => {
           expect(solved.state.lives.hit).toBe(0);
           reachabilityChecks++;
         }
-        if (s.phase === 'cleared') cleared++;
+        if (s.phase === 'cleared') {
+          cleared++;
+          expect(crossingResult(s)).toMatchObject({ cleared: true, score: 100, stars: s.wrong === 0 ? 3 : s.wrong === 1 ? 2 : 1, helped: s.helped });
+        }
       }
     }
 
     expect(statesChecked).toBeGreaterThan(5000);
     expect(wrongBounces).toBeGreaterThan(100);
     expect(reachabilityChecks).toBeGreaterThan(100);
-    expect(cleared).toBeGreaterThanOrEqual(0);
+    expect(cleared).toBeGreaterThanOrEqual(8);
   });
 
   it('refuses corrupted counting states via single-field mutation fuzzing', () => {

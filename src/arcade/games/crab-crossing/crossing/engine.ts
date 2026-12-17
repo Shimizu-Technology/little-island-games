@@ -294,6 +294,8 @@ function reduceIn(ctx: Ctx, s: CrossingState, input: CrossingInput): CrossingSta
   }
   if (input.type === "finish") return ctx.level ? s : { ...s, phase: "stopped", queue: [], cue: "finish", event: s.event + 1, carry: 0 };
   if (input.type !== "hop" || !directions.includes(input.direction)) return s;
+  // A forward tap during the bounce was meant for the stone just left: it never answers again.
+  if (s.hop?.bounce && input.direction === "up") return s;
   // A hop made during a hop waits its turn; a third waiting hop is the only one ever dropped.
   if (s.hop) return s.queue.length < QUEUE_MAX ? { ...s, queue: [...s.queue, input.direction] } : s;
   const next = { ...s };
@@ -562,6 +564,7 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
   if (!integer(v.ending, ENDING_TICKS)) return false;
   // Number Lagoon: calm world with no hits, hearts lost, shells, stretches or ending/over/stopped phases.
   if (counting) {
+    if (bouncing && v.queue.includes("up")) return false;
     if (v.stretch !== 0 || v.clean !== 0 || v.shells !== 0 || v.taken.length !== 0) return false;
     if (lives.hit !== 0 || protection !== 0 || v.impact !== null || v.ending !== 0) return false;
     if (phase === "ending" || phase === "over" || phase === "stopped") return false;

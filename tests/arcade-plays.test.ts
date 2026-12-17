@@ -86,6 +86,11 @@ describe("one play table for the arcade", () => {
     expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
     expect(play.goal?.(play.level("learn-3"), false)).toMatch(/Count on by 2/);
     expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
+    // Helper's words on the card and the pause sheet: nothing is slow in Number Lagoon, and it has no hearts.
+    const helper = play.helperDetail as (learning: boolean) => string;
+    expect(helper(true)).toMatch(/next stone/i);
+    expect(helper(true)).not.toMatch(/slow|heart/i);
+    expect(helper(false)).toMatch(/slower.*five hearts/i);
     // The frame meter adds up over restarts and starts again only on the level map.
     const { resetCrossingTally } = await import("../src/arcade/games/crab-crossing/play/meter");
     const { CrossingPauseMeter } = await import("../src/arcade/games/crab-crossing/play/PauseMeter");

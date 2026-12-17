@@ -1,24 +1,26 @@
 import React from 'react';
-import { View, type TextStyle, type ViewStyle } from 'react-native';
+import { useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import type { CrossingLevel } from '../crossing/levels';
-import type { CrossingHud } from './hud';
+import { showsRowsWord, type CrossingHud } from './hud';
 import { describeCountingStep } from './learning';
 
 /** Number Lagoon's own piece of the HUD, under the progress pill (spec: Number Lagoon). */
 export function LearningHud({ level, hud }: { level: CrossingLevel | 'endless'; hud: CrossingHud }) {
+  const { width, fontScale } = useWindowDimensions();
   if (level === 'endless' || !level.counting || !hud.lagoon) return null;
   const { lagoon } = hud;
   const done = lagoon.solved >= lagoon.total;
-  // Show up to the last 5 solved numbers so the strip stays compact on 375px phones; VoiceOver reads the full pattern.
-  const shown = lagoon.patternSoFar.length > 5 ? lagoon.patternSoFar.slice(-5) : lagoon.patternSoFar;
-  const prefix = lagoon.patternSoFar.length > 5 ? '… ' : '';
+  // The last few numbers only, so the "?" is never cut off on a small phone; VoiceOver reads the full pattern.
+  const room = showsRowsWord(width, fontScale) ? 5 : 3;
+  const shown = lagoon.patternSoFar.slice(-room);
+  const prefix = lagoon.patternSoFar.length > room ? '… ' : '';
   const patternLine = done
     ? `${prefix}${shown.join(' → ')} ✓`
     : shown.length > 0
       ? `${prefix}${shown.join(' → ')} → ?`
       : lagoon.numbers.length > 0
-        ? `Start at ${lagoon.numbers[0]} → ?`
+        ? `Start at ${lagoon.numbers[0]}`
         : '?';
 
   const voiceOverLabel = `${level.name}. ${describeCountingStep(lagoon)}`;
@@ -46,8 +48,11 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   strip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    // Hugs its words, so on an iPad the pattern stays beside its name; with large text it takes a second line.
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexWrap: 'wrap',
+    columnGap: 14,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
@@ -67,6 +72,5 @@ const styles: Record<string, ViewStyle & TextStyle> = {
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
     flexShrink: 1,
-    textAlign: 'right',
   },
 };

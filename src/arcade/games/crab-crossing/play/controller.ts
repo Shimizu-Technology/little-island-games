@@ -14,6 +14,9 @@ const TICK: CrossingInput = { type: 'tick' };
 /** Shells picked up within this many seconds of each other climb in pitch. */
 const STREAK_SECONDS = 1.2;
 
+/** Number Lagoon's stones are the odd rows: each one reached is a right answer. */
+const solvedStones = (s: CrossingState) => Math.ceil(s.furthest / 2);
+
 export type CrossingSound = { cue: CrossingCue; streak: number };
 
 export class CrossingRun {
@@ -36,6 +39,7 @@ export class CrossingRun {
   /** Cues already played in the step being taken. */
   private playedShell = false;
   private playedStretch = false;
+  private playedCorrect = false;
 
   constructor(level: CrossingLevel | 'endless', seed: number, helper: boolean) {
     this.state = createCrossing(level, seed, helper);
@@ -90,15 +94,16 @@ export class CrossingRun {
   /**
    * One drawn frame: waiting input first, then `dt` seconds of play. Paused frames pass 0.
    * The engine keeps one cue, so a queued hop that starts on the tick a hop lands overwrites the
-   * landing's shell or clean-stretch cue: the step compares shells and stretches across it and
-   * plays what the cue lost, once.
+   * landing's shell, clean-stretch or right-answer cue: the step compares shells, stretches and
+   * solved stones across it and plays what the cue lost, once.
    */
   step(dt: number) {
     if (!(dt > 0)) return;
     let s = this.state;
     const shells = s.shells,
-      clean = s.clean;
-    this.playedShell = this.playedStretch = false;
+      clean = s.clean,
+      solved = solvedStones(s);
+    this.playedShell = this.playedStretch = this.playedCorrect = false;
     if (s.helper !== this.helper) s = crossingReduce(s, { type: 'helper', value: this.helper });
     const waiting = this.waiting;
     if (waiting.length) {
@@ -117,6 +122,8 @@ export class CrossingRun {
     if (s.event !== event) this.sound(s.cue);
     if (s.shells > shells && !this.playedShell) this.sound('shell');
     if (s.clean > clean && !this.playedStretch) this.sound('stretch');
+    // The last stone too: its own cue is the silent finish.
+    if (this.goals.counting && solvedStones(s) > solved && !this.playedCorrect) this.sound('correct');
     if (hudChanged(this.hud, s)) {
       this.hud = hudOf(s, this.goals);
       this.onHud(this.hud);
@@ -129,6 +136,7 @@ export class CrossingRun {
   }
   private sound(cue: CrossingCue) {
     if (cue === 'stretch') this.playedStretch = true;
+    if (cue === 'correct') this.playedCorrect = true;
     if (cue === 'shell') {
       this.playedShell = true;
       const st = this.streak;
