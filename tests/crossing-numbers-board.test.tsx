@@ -15,7 +15,7 @@ const runtime = vi.hoisted(() => ({
   round: null as null | CrossingRun,
   surface: [] as CrossingSurfaceProps[],
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }) }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));

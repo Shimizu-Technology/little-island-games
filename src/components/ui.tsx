@@ -423,6 +423,7 @@ export function Sheet({
   scrollKey,
   presence = true,
   fill = false,
+  snap = false,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -434,6 +435,8 @@ export function Sheet({
   presence?: boolean;
   /** Use the whole sheet and let the content manage its own scrolling, so pinned content stays pinned. */
   fill?: boolean;
+  /** Close at once instead of animating out. A closing sheet still takes every touch, so a sheet that closes onto a running game snaps. */
+  snap?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -455,6 +458,9 @@ export function Sheet({
         easing: easeOut,
         useNativeDriver: nativeDriver,
       }).start();
+    } else if (snap) {
+      progress.setValue(0);
+      setShown(false);
     } else {
       Animated.timing(progress, {
         toValue: 0,
@@ -465,7 +471,7 @@ export function Sheet({
         if (finished) setShown(false);
       });
     }
-  }, [visible, reduced, progress, drag]);
+  }, [visible, snap, reduced, progress, drag]);
   // Swipe the grabber/title down to dismiss (phone sheets only).
   const pan = useMemo(
     () =>

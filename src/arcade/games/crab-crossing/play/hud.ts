@@ -80,3 +80,10 @@ export function hudChanged(hud: CrossingHud, s: CrossingState): boolean {
   const nextAhead = crossingView(s).lagoon?.ahead ?? null;
   return hud.lagoon.ahead !== nextAhead;
 }
+
+/**
+ * Whether a level's row count has room for the word "ROWS" beside it. Five hearts, the longest
+ * count ("88/90") and the shells leave none on a phone, or with larger text; the bar under the
+ * count shows the way to go there, and the count's spoken label always says "row".
+ */
+export const showsRowsWord = (width: number, fontScale: number) => width / Math.min(1.3, Math.max(1, fontScale)) >= 430;
