@@ -84,7 +84,7 @@ vi.mock("react-native-reanimated", () => ({
   withSpring: () => 0,
   withTiming: () => 0,
 }));
-vi.mock("expo-router", () => ({ router: { replace: vi.fn(), push: vi.fn() } }));
+vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
 vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
 vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => true }));
 vi.mock("../src/components/Settings", () => ({ Settings: () => null }));

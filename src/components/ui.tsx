@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   AccessibilityInfo,
@@ -467,7 +467,10 @@ export function Sheet({
         duration: reduced ? 150 : 260,
         easing: easeOut,
         useNativeDriver: nativeDriver,
-      }).start();
+      }).start(({ finished }) => {
+        // A native modal sends a screen reader to itself. This waits until it can be seen, or the reader passes it over.
+        if (finished && inScreen && heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
+      });
     } else if (atOnce) {
       progress.setValue(0);
       setShown(false);
@@ -481,19 +484,16 @@ export function Sheet({
         if (finished) setShown(false);
       });
     }
-  }, [visible, atOnce, reduced, progress, drag]);
-  // What a native modal does by itself: the keyboard goes, and a screen reader starts at the title.
-  useEffect(() => {
-    if (!inScreen || !visible || !shown) return;
-    Keyboard.dismiss();
-    if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
-  }, [inScreen, visible, shown]);
-  // ... and Android's Back closes it.
+  }, [visible, inScreen, atOnce, reduced, progress, drag]);
+  // A native modal also puts the keyboard away and closes with Android's Back.
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!inScreen || !visible) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => { onClose(); return true; });
+    Keyboard.dismiss();
+    const back = BackHandler.addEventListener("hardwareBackPress", () => { close.current(); return true; });
     return () => back.remove();
-  }, [inScreen, visible, onClose]);
+  }, [inScreen, visible]);
   // Swipe the grabber/title down to dismiss (phone sheets only).
   const pan = useMemo(
     () =>

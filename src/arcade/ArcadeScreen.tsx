@@ -15,13 +15,13 @@ import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
-import { router } from "expo-router";
+import { router, useNavigation } from "expo-router";
 import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
 import { Settings } from "../components/Settings";
 import { LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
@@ -292,8 +292,20 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const covered = (paused && !sheet) || sheet === "leave" || sheet === "teach";
+  // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
+  // where a swipe is also how the child plays.
+  const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
+  useEffect(() => { navigation.setOptions({ gestureEnabled: mayLeave }); }, [navigation, mayLeave]);
+  // A closing sheet leaves a screen reader with nothing to read: send it back to this screen.
+  const under = useRef<React.ComponentRef<typeof View>>(null), wasCovered = useRef(false);
+  useEffect(() => {
+    if (wasCovered.current && !covered && under.current) AccessibilityInfo.sendAccessibilityEvent(under.current, "focus");
+    wasCovered.current = covered;
+  }, [covered]);
 
-  return <><View accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
+  // Never collapsed: hiding it from screen readers would otherwise make it a real native view each time a sheet opens,
+  // which moves the running board to a new parent, and Android then throws its 3D surface away.
+  return <><View ref={under} testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}

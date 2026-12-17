@@ -68,7 +68,14 @@ it('does what a modal did by itself: the keyboard goes, a screen reader starts a
   await draw(sheet('Show me', { visible: false, overGame: true }));
   expect([runtime.keyboard, runtime.focused, runtime.back.length]).toEqual([0, 0, 0]);
   await draw(sheet('Show me', { visible: true, overGame: true }));
-  expect([runtime.keyboard, runtime.focused, runtime.back.length]).toEqual([1, 1, 1]);
+  // Not before it can be seen.
+  expect([runtime.keyboard, runtime.focused, runtime.back.length]).toEqual([1, 0, 1]);
+  await wait(300);
+  expect(runtime.focused).toBe(1);
+  // Drawn again with a new onClose, as the arcade screen does, it keeps its place in line for Back.
+  const back = runtime.back[0];
+  await draw(sheet('Show me', { visible: true, overGame: true }));
+  expect(runtime.back[0]).toBe(back);
   expect(runtime.back[0]()).toBe(true);
   over()[0].props.onAccessibilityEscape();
   expect(closed).toEqual(['Show me', 'Show me']);

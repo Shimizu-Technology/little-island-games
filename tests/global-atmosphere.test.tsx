@@ -25,7 +25,7 @@ import type { ArcadeGame } from '../src/arcade/types';
 import SchoolScreen from '../src/hub/SchoolScreen';
 import Shelf from '../src/app/shelf';
 
-const h = vi.hoisted(() => ({ save: {} as Save, epoch: 1, reduced: false, foreground: true, listeners: new Set<() => void>(), repeat: vi.fn(), cancel: vi.fn(), personalize: vi.fn(), focused: true, arcade: vi.fn(() => true) }));
+const h = vi.hoisted(() => ({ save: {} as Save, epoch: 1, reduced: false, foreground: true, listeners: new Set<() => void>(), repeat: vi.fn(), cancel: vi.fn(), personalize: vi.fn(), focused: true, arcade: vi.fn(() => true), navigation: { setOptions: vi.fn() } }));
 vi.mock('../src/state/Store', () => ({ useStore: () => {
   const save = useSyncExternalStore(fn => { h.listeners.add(fn); return () => h.listeners.delete(fn); }, () => h.save);
   return { save, ready: true, recovery: null, epoch: h.epoch, personalize: h.personalize, arcade: h.arcade };
@@ -34,7 +34,7 @@ vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInp
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   StyleSheet: { absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, create: (v: unknown) => v },
 }));
-vi.mock('expo-router', () => ({ useIsFocused: () => h.focused, useLocalSearchParams: () => ({ island: 'classic' }), router: { push: vi.fn(), canGoBack: () => false } }));
+vi.mock('expo-router', () => ({ useNavigation: () => h.navigation, useIsFocused: () => h.focused, useLocalSearchParams: () => ({ island: 'classic' }), router: { push: vi.fn(), canGoBack: () => false } }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }) }));
 vi.mock('react-native-svg', () => Object.fromEntries(['Svg', 'Circle', 'G', 'Path', 'Defs', 'Ellipse', 'LinearGradient', 'RadialGradient', 'Rect', 'Stop', 'Mask', 'Image'].map(k => [k, k]).concat([['default', 'Svg']])));
 vi.mock('react-native-reanimated', () => ({ default: { View: 'AnimatedView', createAnimatedComponent: (v: unknown) => v },
@@ -189,8 +189,14 @@ describe('R1 atmosphere regression coverage', () => {
     const game: ArcadeGame = { id, name: 'Atmosphere test', color: '#123', hero: 'Pip', tagline: 'Test', surface: '#fff', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Test world', detail: '', stars: 0 }] };
     await render(<ArcadeGameScreen game={game}/>);
     await act(() => tree!.root.findByType('button').props.onClick());
+    // The round's sheets are drawn in this screen. What they cover is hidden from screen readers but never changes its
+    // native parent (collapsable), and the swipe in from the edge cannot leave past a sheet or out of a round.
+    const under = () => { const { collapsable, accessibilityElementsHidden, importantForAccessibility } = nodes('arcade-under-sheets')[0].props; return [collapsable, accessibilityElementsHidden, importantForAccessibility, h.navigation.setOptions.mock.lastCall![0].gestureEnabled]; };
+    expect(under()).toEqual([false, false, 'auto', true]);
     await act(() => tree!.root.findAll(n => String(n.type) === 'Button' && n.props.children === 'Show me & play')[0].props.onPress());
+    expect(under()).toEqual([false, true, 'no-hide-descendants', false]);
     await act(() => tree!.root.findAllByType('button').find(n => n.children.includes('Teach play'))!.props.onClick());
+    expect(under()).toEqual([false, false, 'auto', false]);
     const arena = nodes('arcade-arena')[0];
     await act(() => arena.props.onLayout({ nativeEvent: { layout: { x: 0, y: 80, width: 327, height: 501 } } }));
     const weather = arena.findByType(GlobalWeatherLayer);

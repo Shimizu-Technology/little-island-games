@@ -62,7 +62,8 @@ const ALLOWED: Record<string, string> = {
   "src/components/stillPress.ts#timeout#37fd4906b347": "touch: forgets a finished gesture after the press handler ran, so a cancelled drag cannot linger",
   // Same Sheet closing-slide unmount callback; the Clean 4.0 Warm Storybook palette and font styling edits in src/components/ui.tsx changed its local-declaration hash, with no new clocks.
   // Changed again when Sheet gained `overGame` (drawn in the screen, so it never blocks a running game); still the same callback.
-  "src/components/ui.tsx#animation-callback#e69f6acb1613": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#0e14c6596bd9": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#4de93af81d43": "motion: a sheet drawn over a game sends a screen reader to its title once it can be seen",
   // Ids, seeds and calendar days: read once, never shown, never time on a task
   "src/games/types.ts#clock#b42bb04d953d": "identity: a new session id",
   "src/learn/session.ts#clock#f9db8a2716c5": "identity: the default seed for a new School round",
