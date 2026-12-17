@@ -81,5 +81,11 @@ describe("one play table for the arcade", () => {
     expect(play.level("w2-2").goals.join(" ")).toMatch(/burrow/i);
     expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
     expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
+    // The frame meter adds up over restarts and starts again only on the level map.
+    const { resetCrossingTally } = await import("../src/arcade/games/crab-crossing/play/meter");
+    const { CrossingPauseMeter } = await import("../src/arcade/games/crab-crossing/play/PauseMeter");
+    expect(play.onMap).toBe(resetCrossingTally);
+    expect(play.PauseExtra).toBe(CrossingPauseMeter);
+    expect((board({ ...base, level: "endless" }).props as { outfit?: string }).outfit).toBe("island");
   });
 });

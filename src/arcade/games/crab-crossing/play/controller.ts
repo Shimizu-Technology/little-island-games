@@ -8,7 +8,7 @@ import type { Direction } from '../../grid/rules';
 import { crossingReduce, crossingResult, crossingStep, createCrossing, type CrossingCue, type CrossingInput, type CrossingResult, type CrossingState } from '../crossing/engine';
 import type { CrossingLevel } from '../crossing/levels';
 import { HopGesture } from './gesture';
-import { hudOf, sameHud, type CrossingHud } from './hud';
+import { hudChanged, hudGoals, hudOf, type CrossingHud, type HudGoals } from './hud';
 
 const TICK: CrossingInput = { type: 'tick' };
 /** Shells picked up within this many seconds of each other climb in pitch. */
@@ -26,16 +26,22 @@ export class CrossingRun {
   onSound: (sound: CrossingSound) => void = () => {};
   onEnd: (result: CrossingResult) => void = () => {};
   private readonly gesture = new HopGesture();
-  private waiting: CrossingInput[] = [];
+  /** Input waiting for the next drawn frame; emptied in place, never replaced. */
+  private readonly waiting: CrossingInput[] = [];
+  private readonly goals: HudGoals;
   private hud: CrossingHud;
   private ended = false;
   private time = 0;
   private streak = { count: 0, at: -Infinity };
+  /** Cues already played in the step being taken. */
+  private playedShell = false;
+  private playedStretch = false;
 
   constructor(level: CrossingLevel | 'endless', seed: number, helper: boolean) {
     this.state = createCrossing(level, seed, helper);
     this.helper = helper;
-    this.hud = hudOf(this.state);
+    this.goals = hudGoals(level);
+    this.hud = hudOf(this.state, this.goals);
   }
   get currentHud() {
     return this.hud;
@@ -78,20 +84,30 @@ export class CrossingRun {
   }
   /** Drops what waits and lets go of the crouch: on pause, and when the board goes away. */
   release() {
-    this.waiting = [];
+    this.waiting.length = 0;
     this.gesture.cancel();
   }
-  /** One drawn frame: waiting input first, then `dt` seconds of play. Paused frames pass 0. */
+  /**
+   * One drawn frame: waiting input first, then `dt` seconds of play. Paused frames pass 0.
+   * The engine keeps one cue, so a queued hop that starts on the tick a hop lands overwrites the
+   * landing's shell or clean-stretch cue: the step compares shells and stretches across it and
+   * plays what the cue lost, once.
+   */
   step(dt: number) {
     if (!(dt > 0)) return;
     let s = this.state;
+    const shells = s.shells,
+      clean = s.clean;
+    this.playedShell = this.playedStretch = false;
     if (s.helper !== this.helper) s = crossingReduce(s, { type: 'helper', value: this.helper });
     const waiting = this.waiting;
-    this.waiting = [];
-    for (const input of waiting) {
-      const next = crossingReduce(s, input);
-      if (next.event !== s.event) this.sound(next.cue);
-      s = next;
+    if (waiting.length) {
+      for (let i = 0; i < waiting.length; i++) {
+        const next = crossingReduce(s, waiting[i]);
+        if (next.event !== s.event) this.sound(next.cue);
+        s = next;
+      }
+      waiting.length = 0;
     }
     const event = s.event;
     s = crossingStep(s, TICK, dt);
@@ -99,10 +115,11 @@ export class CrossingRun {
     this.time += dt;
     if (s.phase === 'play' && !this.held) this.idle += dt;
     if (s.event !== event) this.sound(s.cue);
-    const hud = hudOf(s);
-    if (!sameHud(hud, this.hud)) {
-      this.hud = hud;
-      this.onHud(hud);
+    if (s.shells > shells && !this.playedShell) this.sound('shell');
+    if (s.clean > clean && !this.playedStretch) this.sound('stretch');
+    if (hudChanged(this.hud, s)) {
+      this.hud = hudOf(s, this.goals);
+      this.onHud(this.hud);
     }
     const end = crossingResult(s);
     if (end && !this.ended) {
@@ -111,7 +128,9 @@ export class CrossingRun {
     }
   }
   private sound(cue: CrossingCue) {
+    if (cue === 'stretch') this.playedStretch = true;
     if (cue === 'shell') {
+      this.playedShell = true;
       const st = this.streak;
       st.count = this.time - st.at < STREAK_SECONDS ? st.count + 1 : 0;
       st.at = this.time;

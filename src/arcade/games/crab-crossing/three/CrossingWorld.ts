@@ -145,6 +145,12 @@ export type CrossingIslanderFrame = {
   readonly visible?: boolean;
   /** Optional explicit ground/ride support height override. */
   readonly supportY?: number;
+  /** Reactions (hits, landings): world units added to the hopped position. */
+  readonly offset?: { readonly x: number; readonly y: number; readonly z: number };
+  /** Reactions: radians added to the facing. */
+  readonly turn?: number;
+  /** Reactions: multiplies the rig's scale on each axis (a squash is y below 1). */
+  readonly scale?: { readonly x: number; readonly y: number; readonly z: number };
 };
 
 export type CrossingSceneFrame = {
@@ -800,6 +806,11 @@ export class CrossingWorld {
     ip.clock = frame.clock;
     ip.visible = frame.islander.visible;
     poseCrossingIslander(this.islander, ip);
+    const { offset, turn, scale } = frame.islander,
+      root = this.islander.root;
+    if (offset) root.position.set(root.position.x + offset.x, root.position.y + offset.y, root.position.z + offset.z);
+    if (turn) root.rotation.y += turn;
+    if (scale) root.scale.set(root.scale.x * scale.x, root.scale.y * scale.y, root.scale.z * scale.z);
 
     this.scene.updateMatrixWorld(true);
   }

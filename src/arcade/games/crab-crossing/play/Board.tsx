@@ -8,12 +8,16 @@ import { Button, PressableScale } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { ArcadeTone } from '../../../audio';
+import type { OutfitId } from '../../../progress';
 import type { ArcadeResult, WorldId } from '../../../types';
 import type { Direction } from '../../grid/rules';
 import { useCrabCues } from '../audioRuntime';
 import type { CrossingLevel } from '../crossing/levels';
 import { crossingSeed } from '../crossing/levels';
+import { Shell } from '../../lagoon-run/World';
 import { CrossingRun } from './controller';
+import { ArrowPresses, keyHop } from './keys';
+import { LearningHud } from './LearningHud';
 import { FrameClock, showFrameMeter } from './meter';
 import { CrossingStage } from './scene';
 import { crossingCues } from './sounds';
@@ -27,6 +31,8 @@ export type CrossingBoardProps = {
   active: boolean;
   /** The best saved for the name on the card, as a row; null draws no mark. */
   bestRow: number | null;
+  /** The outfit chosen for the round; the companion wears it. */
+  outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
   onTone: ArcadeTone;
   overlayTop?: number;
@@ -38,7 +44,6 @@ const ARROWS: readonly { dir: Direction; glyph: string; label: string }[] = [
   { dir: 'down', glyph: '↓', label: 'Hop back' },
   { dir: 'right', glyph: '→', label: 'Hop right' },
 ];
-const KEYS: Record<string, Direction> = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 /** Scenery for Endless in the checkpoint build (spec: Endless). */
 const ENDLESS_SCENERY: WorldId = 'w1';
 /** Hints fade once the child has hopped this far. */
@@ -46,7 +51,7 @@ const HINT_ROWS = 2;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** World 1 and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
-export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, onTone, overlayTop = 0 }: CrossingBoardProps) {
+export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onTone, overlayTop = 0 }: CrossingBoardProps) {
   const reduced = useReducedMotion();
   // The hopper is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
@@ -54,7 +59,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
   const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper));
   const stage = useMemo(
     () => new CrossingStage(run.state, level === 'endless' ? ENDLESS_SCENERY : level.world, look,
-      level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : { kind: 'finish', row: level.distance }),
+      level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : { kind: 'finish', row: level.distance }, outfit),
     // One stage per round: the board is keyed by round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -62,10 +67,8 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [hud, setHud] = useState(() => run.currentHud);
   const [result, setResult] = useState<{ result: ArcadeResult; helped: boolean } | null>(null);
-  // A short ready beat so the first frame is drawn before time runs.
-  const [ready, setReady] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setReady(true), 150); return () => clearTimeout(t); }, []);
-  const running = active && ready && !result;
+  // Input counts from the start; what comes before the first drawn frame waits for it, and that frame applies it before time moves.
+  const running = active && !result;
   const cues = useCrabCues(onTone, running, reduced);
   useLayoutEffect(() => {
     run.configure({ active: running, helper, onHud: setHud, onSound: sound => cues(crossingCues(sound)), onEnd: end => setResult({ result: end, helped: end.helped }) });
@@ -73,7 +76,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
 
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
-    stage.update(run.state, { dt, width: w, height: h, reduced, held: run.held, idle: run.idle });
+    stage.update(run, dt, w, h, reduced);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
   }, [run, stage, reduced, meter]);
@@ -96,11 +99,9 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
   useEffect(() => {
     if (Platform.OS !== 'web' || !running) return;
     const handler = (e: KeyboardEvent) => {
-      const d = KEYS[e.code];
+      // Arrows and WASD hop even with an on-screen arrow focused; a field keeps its keys, a button its Space and Enter.
+      const d = keyHop(e.code, e.target as Element | null);
       if (!d) return;
-      // A key meant for a button or a field is not a hop; the game surface itself is.
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('input, textarea, select, button, a, [contenteditable="true"], [role="button"]:not([data-crossing-surface])')) return;
       e.preventDefault();
       if (!e.repeat) run.hop(d);
     };
@@ -110,9 +111,10 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
 
   const endless = level === 'endless';
   const top = overlayTop + 8;
-  const label = endless ? `Crab Crossing. Row ${hud.row}. Tap to hop forward; swipe to hop left, right or back.` : `Crab Crossing. Row ${hud.row} of ${hud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
+  // Constant for the round, so a new row never re-renders the gesture; the HUD announces the row.
+  const label = endless ? 'Crab Crossing, Endless. Tap to hop forward; swipe to hop left, right or back.' : `Crab Crossing. Reach row ${run.currentHud.distance}. Tap to hop forward; swipe to hop left, right or back.`;
   return <View style={styles.fill} testID="crossing-board">
-    <GLStage onFrame={frame} active={active && ready} testID="crossing-gl"/>
+    <GLStage onFrame={frame} active={active} testID="crossing-gl"/>
     <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
     <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
       <View style={styles.row}>
@@ -122,11 +124,12 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
         </View>
         {endless
           ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
-          : <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Text maxFontSizeMultiplier={1.3} style={styles.shell}>🐚</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View>}
+          : <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View>}
         <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
           <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
         </View>
       </View>
+      <LearningHud level={level} hud={hud}/>
       {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100)}%` }]}/></View> : null}
     </View>
     <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
@@ -143,8 +146,11 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
   </View>;
 }
 
+/** Hops on press-in (touch, mouse, or Space and Enter while focused); VoiceOver's click, which has no press-in, hops once too. */
 function Arrow({ dir, glyph, label, active, onHop }: { dir: Direction; glyph: string; label: string; active: boolean; onHop: (d: Direction) => void }) {
-  return <PressableScale testID={`crossing-arrow-${dir}`} accessibilityRole="button" accessibilityLabel={label} disabled={!active} onPressIn={() => onHop(dir)} style={styles.arrow}>
+  const [presses] = useState(() => new ArrowPresses());
+  return <PressableScale testID={`crossing-arrow-${dir}`} accessibilityRole="button" accessibilityLabel={label} disabled={!active}
+    onPressIn={() => { if (presses.pressIn(now())) onHop(dir); }} onPress={e => { if (presses.press(e, now())) onHop(dir); }} style={styles.arrow}>
     <Text maxFontSizeMultiplier={1} style={styles.glyph}>{glyph}</Text>
   </PressableScale>;
 }
@@ -156,7 +162,6 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
   big: { color: '#FFF8E8', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
   small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },
-  shell: { fontSize: 18 },
   hearts: { color: '#FF6F61', fontSize: 20, letterSpacing: 1 },
   lost: { color: 'rgba(255,255,255,.35)' },
   bar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(16,47,57,.4)', overflow: 'hidden', marginHorizontal: 4 },

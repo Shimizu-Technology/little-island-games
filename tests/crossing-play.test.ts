@@ -241,7 +241,7 @@ describe('a round in the controller', () => {
 describe('the scene', () => {
   const look = defaultLook;
   const update = (stage: CrossingStage, run: CrossingRun, size = PHONE, dt = FRAME, reduced = false) =>
-    stage.update(run.state, { dt, width: size.width, height: size.height, reduced, held: run.held, idle: run.idle });
+    stage.update(run, dt, size.width, size.height, reduced);
   const onScreen = (stage: CrossingStage, run: CrossingRun, size = PHONE) => {
     const p = projectGridPoint(stage.world.cameraState, run.state.row, run.state.x, size.width, size.height, 0);
     return p.screenX > 0 && p.screenX < 1 && p.screenY > 0 && p.screenY < 1 ? p : null;
@@ -307,7 +307,7 @@ describe('the scene', () => {
   it('keeps the Islander on screen through hops, a hit and a turn of the device, at every size', () => {
     for (const size of SIZES) {
       const { run } = round(crossingLevel('w1-6')!);
-      const stage = new CrossingStage(run.state, 'w1', look, { kind: 'finish', row: 40 });
+      const stage = new CrossingStage(run.state, 'w1', look, { kind: 'finish', row: 40 }, 'island');
       let hits = 0;
       for (let f = 0; f < 60 * 25 && run.state.phase === 'play'; f++) {
         if (f % 12 === 0) run.hop(f % 96 === 48 ? 'down' : f % 60 === 0 ? 'left' : 'up');
@@ -327,7 +327,7 @@ describe('the scene', () => {
   it('stays within 120 draw calls and 120,000 triangles while playing', () => {
     for (const level of [crossingLevel('w1-8')!, 'endless' as const]) {
       const { run } = round(level);
-      const stage = new CrossingStage(run.state, 'w1', look, { kind: 'best', row: 12 });
+      const stage = new CrossingStage(run.state, 'w1', look, { kind: 'best', row: 12 }, 'island');
       for (let f = 0; f < 60 * 8; f++) {
         if (f % 20 === 0) run.hop('up');
         run.step(FRAME);
@@ -343,7 +343,7 @@ describe('the scene', () => {
   it('frees every GPU object it made, ten rounds in a row', () => {
     for (let n = 0; n < 10; n++) {
       const { run } = round(n % 2 ? 'endless' : crossingLevel('w1-1')!, n);
-      const stage = new CrossingStage(run.state, 'w1', look, { kind: n % 2 ? 'best' : 'finish', row: 25 });
+      const stage = new CrossingStage(run.state, 'w1', look, { kind: n % 2 ? 'best' : 'finish', row: 25 }, 'island');
       for (let f = 0; f < 120; f++) {
         if (f % 15 === 0) run.hop('up');
         run.step(FRAME);
@@ -370,7 +370,7 @@ describe('the scene', () => {
   it('lays the mark in the seam between rows, where no log covers it', () => {
     const { run } = round('endless');
     for (const [kind, row, seam] of [['best', 12, 12.5], ['finish', 30, 29.5]] as const) {
-      const stage = new CrossingStage(run.state, 'w1', look, { kind, row });
+      const stage = new CrossingStage(run.state, 'w1', look, { kind, row }, 'island');
       const ribbon = stage.world.scene.children.find((o) => o.position.z === -seam);
       expect(ribbon, kind).toBeDefined();
       expect(ribbon!.position.y).toBe(MARK_Y);
@@ -383,7 +383,7 @@ describe('the scene', () => {
 
   it('draws nothing new and moves nothing while paused', () => {
     const { run } = round();
-    const stage = new CrossingStage(run.state, 'w1', look, null);
+    const stage = new CrossingStage(run.state, 'w1', look, null, 'island');
     run.hop('up');
     run.step(FRAME);
     update(stage, run);

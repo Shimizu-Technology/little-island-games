@@ -1,0 +1,263 @@
+/**
+ * The crossing board as React mounts it: input from the very start, keys on the web after an arrow
+ * is clicked, arrows and Finish apart from the touch surface, a surface that does not re-render
+ * per row, and the frame meter on the Pause sheet. The 3D stage and the GL surface are stand-ins
+ * that record what the board asks of them; the round itself is real.
+ */
+import React from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CrossingRun } from '../src/arcade/games/crab-crossing/play/controller';
+import type { CrossingSurfaceProps } from '../src/arcade/games/crab-crossing/play/touchSurface';
+import type { GLFrame } from '../src/arcade/kit3d/GLStage';
+
+const runtime = vi.hoisted(() => ({
+  os: 'ios',
+  gl: null as null | { onFrame: GLFrame; active: boolean },
+  round: null as null | CrossingRun,
+  surface: [] as CrossingSurfaceProps[],
+  keys: [] as ((e: unknown) => void)[],
+  clock: 0,
+}));
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'Pressable', Copy: 'Copy' }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+vi.mock('../src/arcade/games/crab-crossing/audioRuntime', () => ({ useCrabCues: () => () => {} }));
+vi.mock('../src/arcade/games/lagoon-run/World', () => ({ Shell: 'Shell' }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({
+  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+    runtime.gl = p;
+    return null;
+  },
+}));
+vi.mock('../src/arcade/games/crab-crossing/play/scene', () => ({
+  CrossingStage: class {
+    update(round: CrossingRun) {
+      runtime.round = round;
+    }
+    render() {}
+    dispose() {}
+  },
+}));
+vi.mock('../src/arcade/games/crab-crossing/play/Surface', () => ({
+  CrossingSurface: (p: CrossingSurfaceProps) => {
+    runtime.surface.push(p);
+    return null;
+  },
+}));
+
+const { CrossingBoard } = await import('../src/arcade/games/crab-crossing/play/Board');
+const { CrossingPauseMeter } = await import('../src/arcade/games/crab-crossing/play/PauseMeter');
+const { crossingTally, describeTally, resetCrossingTally } = await import('../src/arcade/games/crab-crossing/play/meter');
+const { crossingLevel } = await import('../src/arcade/games/crab-crossing/crossing/levels');
+const { crabLevel } = await import('../src/arcade/games/crab-crossing/engine');
+const { CrossingRun: Run } = await import('../src/arcade/games/crab-crossing/play/controller');
+
+const FRAME = 1 / 60;
+let tree: ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  runtime.os = 'ios';
+  runtime.gl = null;
+  runtime.round = null;
+  runtime.surface = [];
+  runtime.keys = [];
+  runtime.clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
+  resetCrossingTally();
+});
+afterEach(async () => {
+  if (tree) await act(async () => tree!.unmount());
+  tree = undefined;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+type Props = Partial<React.ComponentProps<typeof CrossingBoard>>;
+const board = (p: Props = {}) => (
+  <CrossingBoard level={crossingLevel('w1-1')!} seed={0} helper={false} active bestRow={null} outfit="island" onResult={() => {}} onTone={() => {}} {...p} />
+);
+async function mount(p: Props = {}) {
+  await act(async () => {
+    tree = create(board(p));
+  });
+}
+/** One drawn frame from the GL surface: what the board's loop does on the display's clock. */
+async function frame() {
+  const gl = runtime.gl!;
+  await act(async () => gl.onFrame({} as never, 390, 844, gl.active ? FRAME : 0));
+  return runtime.round!;
+}
+const byId = (id: string) => tree!.root.find((n: ReactTestInstance) => n.props.testID === id && typeof n.type === 'string');
+const surface = () => runtime.surface[runtime.surface.length - 1];
+function webKeys() {
+  runtime.os = 'web';
+  vi.stubGlobal('window', {
+    addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === 'keydown') runtime.keys.push(fn); },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => { runtime.keys = runtime.keys.filter((k) => k !== fn); },
+  });
+}
+/** A keydown with focus on an on-screen arrow: a role="button" element. */
+const keyOnArrow = (code: string) => {
+  const e = { code, repeat: false, target: { closest: (sel: string) => (sel.includes('[role="button"]') ? {} : null) }, preventDefault: vi.fn() };
+  for (const k of runtime.keys) k(e);
+  return e;
+};
+
+describe('input from the start', () => {
+  it('draws and takes input as soon as the round is active: an arrow pressed before the first frame hops on it', async () => {
+    await mount();
+    expect(runtime.gl!.active).toBe(true);
+    expect(byId('crossing-arrow-up').props.disabled).toBe(false);
+    expect(surface().active).toBe(true);
+    await act(async () => byId('crossing-arrow-up').props.onPressIn());
+    const run = await frame();
+    expect(run.state.hop?.dir).toBe('up');
+  });
+
+  it('keeps a finger that lands before the first frame and lifts after it', async () => {
+    await mount();
+    surface().down(1, 100, 400, 0);
+    let run = await frame();
+    expect(run.held).toBe(true);
+    expect(run.state.hop).toBeNull();
+    surface().up(1);
+    run = await frame();
+    expect(run.state.hop?.dir).toBe('up');
+  });
+
+  it('takes a key pressed before the first frame', async () => {
+    webKeys();
+    await mount();
+    expect(keyOnArrow('ArrowLeft').preventDefault).toHaveBeenCalled();
+    const run = await frame();
+    expect(run.state.hop?.dir).toBe('left');
+  });
+
+  it('drops what waits when paused, and the pause lets go of the crouch', async () => {
+    await mount();
+    await act(async () => byId('crossing-arrow-up').props.onPressIn());
+    surface().down(1, 100, 400, 0);
+    await act(async () => tree!.update(board({ active: false })));
+    let run = await frame();
+    expect(run.held).toBe(false);
+    await act(async () => tree!.update(board({ active: true })));
+    run = await frame();
+    expect(run.state.hop).toBeNull();
+    expect(run.state.queue).toEqual([]);
+  });
+});
+
+describe('web keyboard', () => {
+  it('still hops on arrows and WASD after an on-screen arrow was clicked, and leaves Space to the arrow', async () => {
+    webKeys();
+    await mount();
+    await frame();
+    const space = keyOnArrow('Space');
+    expect(space.preventDefault).not.toHaveBeenCalled();
+    keyOnArrow('KeyA');
+    keyOnArrow('ArrowRight');
+    const run = await frame();
+    expect(run.state.hop?.dir).toBe('left');
+    expect(run.state.queue).toEqual(['right']);
+  });
+
+  it('hops once from the arrow itself for Space or Enter (its press-in) and once for VoiceOver’s click', async () => {
+    await mount();
+    await frame();
+    const arrow = byId('crossing-arrow-left');
+    await act(async () => {
+      arrow.props.onPressIn();
+      arrow.props.onPress({ nativeEvent: { type: 'keyup', detail: 0 } });
+    });
+    let run = await frame();
+    expect(run.state.hop?.dir).toBe('left');
+    expect(run.state.queue).toEqual([]);
+    await act(async () => byId('crossing-arrow-right').props.onPress({ nativeEvent: { type: 'click', detail: 0 } }));
+    run = await frame();
+    expect(run.state.queue).toEqual(['right']);
+  });
+});
+
+describe('arrows, Finish and the touch surface', () => {
+  it('keeps the arrows and Finish off the touch surface: a press hops or finishes once, with no crouch', async () => {
+    const down = vi.spyOn(Run.prototype, 'touchDown');
+    await mount({ level: 'endless' });
+    await frame();
+    // The surface holds nothing: no button can pass its touch to it.
+    expect(surface().children).toBeUndefined();
+    await act(async () => byId('crossing-arrow-up').props.onPressIn());
+    let run = await frame();
+    expect(run.held).toBe(false);
+    expect(run.state.hop?.dir).toBe('up');
+    expect(run.state.queue).toEqual([]);
+    const finish = tree!.root.find((n: ReactTestInstance) => (n.type as unknown) === 'Button' && n.props.children === 'Finish');
+    const hop = run.state.hop;
+    await act(async () => finish.props.onPress());
+    run = await frame();
+    expect(run.state.phase).toBe('stopped');
+    expect(run.state.queue).toEqual([]);
+    expect(run.state.hop).toBe(hop);
+    expect(down).not.toHaveBeenCalled();
+  });
+
+  it('gives the surface the same props on every render, so a new row never touches the gesture', async () => {
+    await mount();
+    const first = surface();
+    const run = await frame();
+    // Hop forward until the HUD shows a new row.
+    for (let i = 0; i < 120 && run.currentHud.row === 0; i++) {
+      if (!run.state.hop) await act(async () => first.hop('up'));
+      await frame();
+    }
+    expect(run.currentHud.row).toBeGreaterThan(0);
+    expect(runtime.surface.length).toBeGreaterThan(1);
+    for (const p of runtime.surface) for (const k of Object.keys(first) as (keyof CrossingSurfaceProps)[]) expect(p[k], k).toBe(first[k]);
+  });
+
+  it('shows the shell as the Lagoon Run picture, not an emoji', async () => {
+    await mount();
+    const shells = byId('crossing-shells');
+    expect(shells.findAllByType('Shell' as never)).toHaveLength(1);
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('🐚');
+  });
+});
+
+describe('the frame meter on the Pause sheet', () => {
+  const meterText = (level: Parameters<typeof CrossingPauseMeter>[0]['level']) => {
+    let t: ReactTestRenderer | undefined;
+    act(() => {
+      t = create(<CrossingPauseMeter level={level} />);
+    });
+    const json = t!.toJSON();
+    t!.unmount();
+    return json ? JSON.stringify(json) : null;
+  };
+
+  it('shows only for World 1 and Endless', () => {
+    expect(meterText(crabLevel('w1-3'))).not.toBeNull();
+    expect(meterText('endless')).not.toBeNull();
+    for (const id of ['w2-1', 'w6-8', 'learn-2'] as const) expect(meterText(crabLevel(id)), id).toBeNull();
+  });
+
+  it('adds up over a restart and starts again on return to the map', async () => {
+    await mount({ level: 'endless' });
+    for (let i = 0; i < 5; i++) await frame();
+    const first = crossingTally().frames;
+    expect(first).toBeGreaterThan(0);
+    // Play again: a new board for a new round; the tally carries on.
+    await act(async () => tree!.unmount());
+    await mount({ level: 'endless', seed: 1 });
+    for (let i = 0; i < 5; i++) await frame();
+    expect(crossingTally().frames).toBeGreaterThan(first);
+    expect(meterText('endless')).toContain(describeTally(crossingTally()).text);
+    // Back on the map (the game's onMap).
+    resetCrossingTally();
+    expect(crossingTally()).toEqual({ frames: 0, slow: 0, ms: 0 });
+    expect(meterText('endless')).toContain('0 s measured');
+  });
+});

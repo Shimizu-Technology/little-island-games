@@ -22,11 +22,13 @@ export function tallyFrame(t: FrameTally, gap: number): FrameTally {
 }
 export function describeTally(t: FrameTally) {
   const seconds = t.ms / 1000,
-    share = t.frames ? (t.slow / t.frames) * 100 : 0;
+    share = t.frames ? (t.slow / t.frames) * 100 : 0,
+    // Round once, then split: 59.6 s reads "1 min 0 s", never "60 s" or "1 min 60 s".
+    whole = Math.round(seconds);
   return {
     seconds,
     share,
-    text: `${seconds < 60 ? `${seconds.toFixed(0)} s` : `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`} measured · ${share.toFixed(1)}% of frames slower than ${SLOW_MS} ms`,
+    text: `${whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`} measured · ${share.toFixed(1)}% of frames slower than ${SLOW_MS} ms`,
   };
 }
 

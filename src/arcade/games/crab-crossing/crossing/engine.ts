@@ -305,7 +305,7 @@ export function crossingResult(s: CrossingState): CrossingResult | null {
     outcome: cleared ? "cleared" : s.phase === "stopped" ? "stopped" : "game-over",
     stars: crossingStars(s),
     score: crossingScore(s),
-    detail: `${s.furthest} rows · ${s.shells} shells · ${crossingBumps(s)} bumps`,
+    detail: `${s.furthest} rows · ${s.shells} shells · ${crossingBumps(s)} bump${crossingBumps(s) === 1 ? "" : "s"}`,
     facts: { clean: s.clean, shells: s.shells },
     helped: s.helped,
   };

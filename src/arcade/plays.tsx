@@ -185,7 +185,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => {
       if (playsCrossing3D(p.level)) {
         const level = p.level === "endless" ? p.level : crossing3DLevel(p.level)!;
-        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onTone={p.onTone} overlayTop={p.overlayTop}/>;
+        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} overlayTop={p.overlayTop}/>;
       }
       // Scored levels play a certified traffic phase from the level's pool (AR-04); Endless keeps free RNG.
       const level = p.level === "endless" ? p.level : crabLevel(p.level.id);
