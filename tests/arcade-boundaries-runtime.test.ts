@@ -28,7 +28,7 @@ vi.mock("../src/arcade/games/crab-crossing/crossing/engine", async original => {
     crossingPace: (s: Parameters<typeof m.crossingPace>[0]) => {
       const base = m.crossingPace(s);
       if (mutate.crossingHelper && s.helper && "level" in s && (s as { level?: string }).level === "w3-1") return 1.1;
-      if (mutate.crossingSlow && "level" in s && typeof (s as { level?: string }).level === "string" && (s as { level: string }).level.startsWith("w3-")) return base * 0.5;
+      if (mutate.crossingSlow && "level" in s && (s as { level?: string }).level === "w3-1") return base * 0.5;
       return base;
     },
   };

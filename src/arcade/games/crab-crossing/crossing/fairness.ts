@@ -115,6 +115,7 @@ export type TramCheck = { lead: number; quiet: number; cutShort: boolean };
  * are measured. The bell is a parameter so a test can show a broken bell fails.
  */
 const TRAM_CHECK_LOOPS = 3;
+/** Keyed on the row object: rows are read-only once generated. Change a lane by making a new row, never in place. */
 const tramCheckCache = new WeakMap<Row, TramCheck>();
 const wrapMod = (v: number, p: number) => ((v % p) + p) % p;
 export function tramCheck(row: Row, bell: (row: Row, tau: number) => boolean = tramBell): TramCheck {

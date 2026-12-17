@@ -6,7 +6,6 @@ import {
   closedRestBands,
   jointUnits,
   longestRun,
-  maxSidestep,
   misplacedShells,
   restShare,
   roadSpeedRange,
@@ -20,7 +19,7 @@ import {
 import { crossingLevel, crossingLevels, crossingSeed, speedScaleAt } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { proved } from "../src/arcade/games/crab-crossing/crossing/proved";
-import { worldIdeaProblems } from "../src/arcade/games/crab-crossing/crossing/prove";
+import { landingProblems, worldIdeaProblems } from "../src/arcade/games/crab-crossing/crossing/prove";
 import { COLS, EDGE_HI, EDGE_LO, TRAM_LEAD, TRAM_QUIET, TRAVEL_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
 import { laneS, restRow, tramBell, tramReach, type Row, type World } from "../src/arcade/games/crab-crossing/crossing/world";
 import { proofs } from "./helpers/crossing";
@@ -159,13 +158,7 @@ describe("each world's own idea, over every served seed", () => {
           for (const seed of l.seeds) {
             const w = levelWorld(l, seed);
             bands.push(...waterBandLengths(w, 1, l.distance));
-            for (let r = 1; r <= l.distance; r++) {
-              const row = w.row(r),
-                prev = w.row(r - 1).kind;
-              if (row.kind !== "rest") continue;
-              if (prev === "water") expect(row.solid, `${l.id}:${seed} row ${r} after water`).toBe(0);
-              if (prev === "road" || prev === "tram") expect(maxSidestep(row), `${l.id}:${seed} row ${r} after ${prev}`).toBeLessThanOrEqual(1);
-            }
+            expect(landingProblems(w, l.distance), `${l.id}:${seed}`).toEqual([]);
           }
         return [wId, { max: Math.max(...bands), avg: bands.reduce((a, b) => a + b, 0) / bands.length }];
       }),

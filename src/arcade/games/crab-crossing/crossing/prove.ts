@@ -71,11 +71,9 @@ export function worldIdeaProblems(level: CrossingLevel, world: World): string[] 
       if (row.kind === "rest" && row.blockers.length > 0) {
         clumped++;
         if (!hasClump(row) || openWays(row) !== 2) out.push(`w4 rest row ${r} clumps do not leave 2 ways through`);
-        const prev = r > 0 ? world.row(r - 1).kind : null;
-        if (prev === "water") out.push(`w4 rest row ${r} after water is not open`);
-        if ((prev === "road" || prev === "tram") && maxSidestep(row) > 1) out.push(`w4 rest row ${r} after ${prev} needs more than 1 sidestep (${maxSidestep(row)})`);
       }
     }
+    out.push(...landingProblems(world, to));
     if (clumped === 0) out.push("w4 has no clumped rest strips");
     // Every interior rest band between hazard runs has a clumped row leaving two ways through.
     for (let r = 1; r < to; r++) {
@@ -101,6 +99,19 @@ export function worldIdeaProblems(level: CrossingLevel, world: World): string[] 
       if (row.ground !== "sand") out.push(`w6 rest row ${r} is ${row.ground}, not sand`);
       if (r > 0 && world.row(r - 1).kind === "rest") out.push(`w6 rest rows ${r - 1}-${r} are not single sandbars`);
     }
+  }
+  return out;
+}
+
+/** A landing is open after water, and after traffic never needs more than one sidestep. Every world keeps it. */
+export function landingProblems(world: World, to: number): string[] {
+  const out: string[] = [];
+  for (let r = 1; r <= to; r++) {
+    const row = world.row(r),
+      prev = world.row(r - 1).kind;
+    if (row.kind !== "rest") continue;
+    if (prev === "water" && row.solid !== 0) out.push(`rest row ${r} after water is not open`);
+    if ((prev === "road" || prev === "tram") && maxSidestep(row) > 1) out.push(`rest row ${r} after ${prev} needs more than 1 sidestep (${maxSidestep(row)})`);
   }
   return out;
 }
