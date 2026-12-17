@@ -115,3 +115,32 @@ export function ticksUntil(e: Engine, s: FlightState, until: (s: FlightState) =>
   for (let i = 0; i < max && !until(s); i++) s = e.step(s, tick, 1 / TICKS_PER_SECOND);
   return s;
 }
+
+/**
+ * Fly tick by tick, tapping whenever `wants` says so (and always from a hover), until `until`
+ * holds. Returns every state and the flying-clock ticks of every tap.
+ */
+export function drive(e: Engine, s: FlightState, wants: (s: FlightState) => boolean, until: (s: FlightState) => boolean, maxTicks = 240 * 120) {
+  const states: FlightState[] = [s],
+    taps: number[] = [];
+  for (let i = 0; i < maxTicks && !until(s) && !["cleared", "over", "stopped"].includes(s.phase); i++) {
+    if (s.phase === "start" || s.phase === "hover" || (s.phase === "fly" && wants(s))) {
+      taps.push(s.time);
+      s = e.reduce(s, tap);
+      states.push(s);
+    }
+    s = e.step(s, tick, 1 / TICKS_PER_SECOND);
+    states.push(s);
+  }
+  return { s, states, taps };
+}
+/** Hold near a height: lift whenever below it and not rising. */
+export const holdAt = (y: number) => (s: FlightState) => s.y < y && s.vy <= 0;
+/** Fly through the next opening like the pilot, except that the trees in `crash` are flown into. */
+export const through =
+  (e: Engine, crash: ReadonlySet<number> = new Set()) =>
+  (s: FlightState) => {
+    const v = e.view(s);
+    if (v.next && crash.has(v.next.index) && v.next.mark === "ahead") return false;
+    return wantsTap(v);
+  };

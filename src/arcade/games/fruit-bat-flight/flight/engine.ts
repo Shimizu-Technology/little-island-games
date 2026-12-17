@@ -551,23 +551,24 @@ export function flightIn(course: Course, level: FlightLevel | null = null) {
     step: (s: FlightState, input: FlightInput, dt: number) => stepIn(ctx, s, input, dt),
     reduce: (s: FlightState, input: FlightInput) => reduceIn(ctx, s, input),
     view: (s: FlightState) => viewIn(ctx, s),
+    result: (s: FlightState) => resultIn(level, s),
     validate: (v: unknown): v is FlightState => guarded(() => validState(v, ctx)),
   };
 }
 
-export function flightStars(s: FlightState): 0 | 1 | 2 | 3 {
-  const level = levelOf(s);
+export function flightStars(s: FlightState, level: FlightLevel | null = levelOf(s)): 0 | 1 | 2 | 3 {
   if (s.phase !== "cleared" || !level) return 0;
   const hits = flightHits(s);
   return hits === 0 && s.golden >= level.fruitGoal ? 3 : hits <= 1 ? 2 : 1;
 }
-export function flightResult(s: FlightState): FlightResult | null {
+export const flightResult = (s: FlightState) => resultIn(levelOf(s), s);
+function resultIn(level: FlightLevel | null, s: FlightState): FlightResult | null {
   if (!TERMINAL.includes(s.phase) || !s.end) return null;
   const cleared = s.phase === "cleared";
   return {
     cleared,
     outcome: cleared ? "cleared" : s.phase === "stopped" ? "stopped" : "game-over",
-    stars: flightStars(s),
+    stars: flightStars(s, level),
     score: s.score,
     detail: `${s.passed} palms passed · ${s.golden} golden fruit · ${flightHits(s)} hits`,
     facts: { fruit: s.golden },
@@ -639,7 +640,7 @@ function viewIn(ctx: Ctx, s: FlightState): FlightView {
     sinceLift: seconds(s.sinceLift),
     trees,
     fruit,
-    next: trees[cleared] ?? null,
+    next: TERMINAL.includes(s.phase) ? null : (trees[cleared] ?? null),
     wind: s.wind && s.wind.mode !== "calm" ? { dir: s.wind.dir, state: s.wind.mode, seconds: seconds(s.wind.left) } : null,
     protection: seconds(s.protect),
     count: s.phase === "count" ? (Math.min(3, Math.ceil((s.count / COUNT_TICKS) * 3)) as 3 | 2 | 1) : null,
