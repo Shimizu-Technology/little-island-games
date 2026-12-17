@@ -188,11 +188,11 @@ function landing(world: World, row: number, col: number, tau: number, pace: numb
 /** The same for wherever the Islander could be hopping once they are at (toRow, toCol) at `tau`: staying, or any of the four ways. */
 function coversAnyHop(world: World, reach: KikoReach, row: number, col: number, y: number, toRow: number, toCol: number, tau: number, pace: number): boolean {
   // Below them all, or past them all to one side, as he mostly is: one look each instead of ten. A hop
-  // forward or back lands within half a column, on nothing lower than the lagoon.
+  // forward or back lands within half a column, and what the fastest water carries it; on nothing lower than the lagoon.
   const x = (toRow - row) * ROW_X + (toCol - col) * COL_X,
-    low = (toRow - 1 - row) * ROW_Y + (toCol + 0.5 - col) * COL_Y + (ROW_SURFACE_Y.lagoon - y) * CAMERA_COS_EL;
+    low = (toRow - 1 - row) * ROW_Y + (toCol + 0.75 - col) * COL_Y + (ROW_SURFACE_Y.lagoon - y) * CAMERA_COS_EL;
   if (low - SQUARE[UP] - reach[UP] > WAY_MARGIN) return false;
-  if (x - COL_X - SQUARE[0] - reach[0] > WAY_MARGIN || -x - COL_X - ROW_X - SQUARE[LEFT] - reach[LEFT] > WAY_MARGIN) return false;
+  if (x - COL_X - ROW_X - SQUARE[0] - reach[0] > WAY_MARGIN || -x - COL_X - 2 * ROW_X - SQUARE[LEFT] - reach[LEFT] > WAY_MARGIN) return false;
   return (
     coversHop(world, reach, row, col, y, toRow, toCol) ||
     coversHop(world, reach, row, col, y, toRow + 1, landing(world, toRow + 1, toCol, tau, pace)) ||
@@ -493,6 +493,8 @@ export class Companion {
       jumped = !this.started || rows > 1.01 || cols > 1.5 || (!view.hop && rows > 0.5);
     me.row = row;
     me.col = col;
+    // A turned screen ranks the places anew, so one he settled on before is looked at again.
+    if (short !== me.short && this.home.place > 0) this.home.place = PLACES.length;
     me.short = short;
     me.lands = view.hop ? (1 - view.hop.progress) * HOP_SECONDS : 0;
     if (!jumped && (rows > 0.5 || cols > 0.5)) {

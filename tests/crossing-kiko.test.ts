@@ -463,6 +463,17 @@ describe('where Kiko stands', () => {
     expect(kikoSpot(world, reach, { row: 10, col: 4, short: true }, 1, 0)).toMatchObject({ row: 10 });
   });
 
+  it('settles anew when the device is turned to a short view', () => {
+    const palms = restRow('grass', [{ col: 0, kind: 'palm' }, { col: 2, kind: 'palm' }]),
+      kiko = companion(worldOf({ 8: palms })),
+      row = () => Math.round(-kiko.kiko.root.position.z),
+      stand = (short: boolean) => {
+        for (let t = 0; t < 3; t += FRAME) kiko.update(view(10, 1), FRAME, t, false, short);
+        return row();
+      };
+    expect([stand(false), stand(true), stand(false)]).toEqual([8, 9, 8]);
+  });
+
   it('holds still while the round is paused', () => {
     const kiko = companion();
     kiko.update(view(10, 4), FRAME, 0, false);
