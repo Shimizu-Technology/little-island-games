@@ -4,86 +4,198 @@ import { ENDLESS_TOP, TIER_ROWS, TIER_RUN, TIERS, endlessScale, endlessWorld, le
 import { createCrossing } from "../src/arcade/games/crab-crossing/crossing/engine";
 import {
   closedRestBands,
+  jointUnits,
   longestRun,
   misplacedShells,
   restShare,
-  jointUnits,
+  roadSpeedRange,
   sameWayWater,
   shellCount,
   tramCheck,
   tramProblems,
   waitingRule,
+  waterBandLengths,
 } from "../src/arcade/games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, crossingSeed, speedScaleAt } from "../src/arcade/games/crab-crossing/crossing/levels";
+import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { proved } from "../src/arcade/games/crab-crossing/crossing/proved";
+import { landingProblems, worldIdeaProblems } from "../src/arcade/games/crab-crossing/crossing/prove";
 import { COLS, EDGE_HI, EDGE_LO, TRAM_LEAD, TRAM_QUIET, TRAVEL_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
 import { laneS, restRow, tramBell, tramReach, type Row, type World } from "../src/arcade/games/crab-crossing/crossing/world";
 import { proofs } from "./helpers/crossing";
 
-const W1 = crossingLevels.filter((l) => l.world === "w1");
-/** Every world a child can be served: each proved World 1 seed, and each proved stretch at its tier's speed. */
-const served: { name: string; world: World; from: number; to: number }[] = [
-  ...W1.flatMap((l) => l.seeds.map((seed) => ({ name: `${l.id}:${seed}`, world: levelWorld(l, seed), from: 0, to: l.distance }))),
-  ...proved.endless.flatMap((library, tier) => library.map((seed) => ({ name: `tier ${tier}:${seed}`, world: stretchWorld(tier, seed), from: 0, to: stretchWorld(tier, seed).finish + 1 }))),
+const WORLDS = ["w1", "w2", "w3", "w4", "w5", "w6"] as const;
+const byWorld = (w: (typeof WORLDS)[number]) => crossingLevels.filter((l) => l.world === w);
+/** Every world a child can be served: each proved seed of all 48 levels, and each proved Endless stretch. */
+const served: { name: string; group: (typeof WORLDS)[number] | "endless"; world: World; from: number; to: number }[] = [
+  ...crossingLevels.flatMap((l) => l.seeds.map((seed) => ({ name: `${l.id}:${seed}`, group: l.world as (typeof WORLDS)[number], world: levelWorld(l, seed), from: 0, to: l.distance }))),
+  ...proved.endless.flatMap((library, tier) => library.map((seed) => ({ name: `tier ${tier}:${seed}`, group: "endless" as const, world: stretchWorld(tier, seed), from: 0, to: stretchWorld(tier, seed).finish + 1 }))),
 ];
 const rowsOf = (w: { world: World; from: number; to: number }) => Array.from({ length: w.to - w.from + 1 }, (_, i) => w.world.row(w.from + i));
 
-describe("World 1's eight levels", () => {
+describe("all 48 crossing levels (Worlds 1 to 6)", () => {
   it("are served, each with its own proved seeds", () => {
-    expect(W1.map((l) => l.id)).toEqual(["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8"]);
-    for (const l of W1) {
+    const expected = WORLDS.flatMap((w) => Array.from({ length: 8 }, (_, i) => `${w}-${i + 1}`));
+    expect(crossingLevels.map((l) => l.id)).toEqual(expected);
+    for (const l of crossingLevels) {
       expect(l.seeds.length).toBe(8);
       expect(new Set(l.seeds).size).toBe(8);
       expect(l.counting).toBe(false);
+      expect(l.rulesVersion).toBe(3);
     }
   });
-  it("follow the spec's distances: about 30 rows at W1-1, rising toward about 90 at W6-8", () => {
-    expect(W1.map((l) => l.distance)).toEqual(W1.map((l) => Math.round(30 + (60 * l.step) / 47)));
-    expect(W1[0].distance).toBe(30);
-    W1.slice(1).forEach((l, i) => expect(l.distance).toBeGreaterThanOrEqual(W1[i].distance));
+  it("follow the spec's distances: 30 rows at W1-1, rising to 90 at W6-8", () => {
+    expect(crossingLevels.map((l) => l.distance)).toEqual(crossingLevels.map((l) => Math.round(30 + (60 * l.step) / 47)));
+    expect(crossingLevels[0].distance).toBe(30);
+    expect(crossingLevels.at(-1)!.distance).toBe(90);
+    crossingLevels.slice(1).forEach((l, i) => {
+      expect(l.distance).toBeGreaterThanOrEqual(crossingLevels[i].distance);
+      expect(l.recipe.speedScale).toBeGreaterThan(crossingLevels[i].recipe.speedScale);
+    });
   });
-  it("follow the row mix: about 60% rest strips at W1-1, falling toward 25% at W6-8, on every served seed", () => {
-    for (const l of W1) {
+  it("follow the row mix: 60% rest strips at W1-1, falling to 25% at W6-8, on every served seed", () => {
+    expect(crossingLevels[0].recipe.restShare).toBeCloseTo(0.6, 12);
+    expect(crossingLevels.at(-1)!.recipe.restShare).toBeCloseTo(0.25, 12);
+    for (const l of crossingLevels) {
       expect(l.recipe.restShare).toBeCloseTo(0.6 - (0.35 * l.step) / 47, 12);
       for (const seed of l.seeds) expect(Math.abs(restShare(levelWorld(l, seed), 1, l.distance) - l.recipe.restShare)).toBeLessThanOrEqual(0.5 / l.distance + 1e-12);
     }
   });
   it("ask for about one shell every three rows, and place at least a third more", () => {
-    for (const l of W1) {
+    for (const l of crossingLevels) {
       expect(l.shellGoal).toBe(Math.round(l.distance / 3));
       expect(l.shellsPlaced).toBeGreaterThanOrEqual(l.shellGoal + l.shellGoal / 3);
       for (const seed of l.seeds) expect(shellCount(levelWorld(l, seed), 1, l.distance)).toBeGreaterThanOrEqual(l.shellsPlaced);
     }
   });
-  it("start and finish on rest strips", () => {
-    for (const l of W1) for (const seed of l.seeds) for (const r of [0, l.distance]) expect(levelWorld(l, seed).row(r).kind).toBe("rest");
-  });
-  it("never run more than 4 hazard rows together", () => {
-    for (const l of W1) {
-      expect(l.recipe.maxRun).toBe(4);
-      for (const seed of l.seeds) expect(longestRun(levelWorld(l, seed), 0, l.distance + 30)).toBeLessThanOrEqual(4);
+  it("read card numbers from the level table without changing old-version cards yet", () => {
+    for (const l of crossingLevels) {
+      expect(l.goals[0]).toBe(`Reach row ${l.distance}`);
+      expect(l.goals[1]).toBe(`Reach row ${l.distance} with at most 1 bump`);
+      expect(l.goals[2]).toBe(`No bumps and ${l.shellGoal} shells`);
+    }
+    // Old board still plays Worlds 2-6 until they move to 3D: its descriptors stay at rulesVersion 2.
+    for (const old of crabLevels.filter((l) => l.world !== "learn")) {
+      expect(old.rulesVersion).toBe(2);
+      expect(old.goals[0]).toContain("burrows");
+      expect(old.goals[2]).toContain("hops");
     }
   });
-  it("keep Sunny Coast's own idea: roads and logs, trams only from the fifth level", () => {
-    for (const l of W1)
-      for (const seed of l.seeds) {
-        const w = levelWorld(l, seed);
-        for (let r = 0; r <= l.distance; r++) {
-          const row = w.row(r);
-          if (row.kind === "tram") expect(l.index, `${l.id}:${seed} row ${r}`).toBeGreaterThanOrEqual(5);
-          if (row.kind === "water") for (const t of row.lane!.things) expect(["log3", "log4"]).toContain(t.kind);
-        }
-      }
-    expect(W1.filter((l) => l.index >= 5).some((l) => l.seeds.some((seed) => Array.from({ length: l.distance }, (_, r) => levelWorld(l, seed).row(r).kind).includes("tram")))).toBe(true);
+  it("start and finish on rest strips", () => {
+    for (const l of crossingLevels) for (const seed of l.seeds) for (const r of [0, l.distance]) expect(levelWorld(l, seed).row(r).kind).toBe("rest");
+  });
+  it("cap hazard runs at 4 in Worlds 1-2, 5 in Worlds 3-5, and 6 only in World 6", () => {
+    const cap: Record<(typeof WORLDS)[number], number> = { w1: 4, w2: 4, w3: 5, w4: 5, w5: 5, w6: 6 };
+    for (const l of crossingLevels) {
+      const limit = cap[l.world as (typeof WORLDS)[number]];
+      expect(l.recipe.maxRun).toBe(limit);
+      for (const seed of l.seeds) expect(longestRun(levelWorld(l, seed), 0, l.distance + 30), `${l.id}:${seed}`).toBeLessThanOrEqual(limit);
+    }
   });
   it("serve only proved seeds; an unproved seed cannot start", () => {
-    for (const l of W1) {
+    for (const l of crossingLevels) {
       for (let e = 0; e < 40; e++) expect(l.seeds).toContain(crossingSeed(l, e * 7919));
       const other = [1, 2, 3, 4, 5].find((n) => !l.seeds.includes(n))!;
       expect(() => createCrossing(l, other)).toThrow(/not proved/);
-      for (const seed of l.seeds) expect(proofs.levels[l.id][seed], `${l.id}:${seed} has a saved proof`).toBeDefined();
+      for (const seed of l.seeds) expect(proofs.levels[l.id]?.[seed], `${l.id}:${seed} has a saved proof`).toBeDefined();
     }
-    expect(Object.keys(proofs.levels).sort()).toEqual(W1.map((l) => l.id).sort());
+    expect(Object.keys(proofs.levels).sort()).toEqual(crossingLevels.map((l) => l.id).sort());
+  });
+});
+
+describe("each world's own idea, over every served seed", () => {
+  it("passes the shared per-seed world-idea rules on every served seed of all six worlds", () => {
+    for (const l of crossingLevels)
+      for (const seed of l.seeds)
+        expect(worldIdeaProblems(l, levelWorld(l, seed)), `${l.id}:${seed}`).toEqual([]);
+  });
+
+  it("Sunny Coast (w1): trams appear from its fifth level", () => {
+    const W1 = byWorld("w1");
+    expect(W1.filter((l) => l.index >= 5).some((l) => l.seeds.some((seed) => Array.from({ length: l.distance }, (_, r) => levelWorld(l, seed).row(r).kind).includes("tram")))).toBe(true);
+  });
+
+  it("Canoe Lagoon (w2): at least 20% of lagoons have 2+ rows per level, and W2-3..8 reach a hazard run of 3+ in most seeds", () => {
+    for (const l of byWorld("w2")) {
+      const bands: number[] = [];
+      let run3 = 0;
+      for (const seed of l.seeds) {
+        const w = levelWorld(l, seed);
+        bands.push(...waterBandLengths(w, 1, l.distance));
+        if (longestRun(w, 1, l.distance) >= 3) run3++;
+      }
+      const wide = bands.filter((b) => b >= 2).length;
+      expect(bands.length, l.id).toBeGreaterThan(0);
+      expect(wide / bands.length, `${l.id} 2+ row lagoons (${wide}/${bands.length})`).toBeGreaterThanOrEqual(0.2);
+      if (l.index >= 3) expect(run3, `${l.id} seeds with hazard run >= 3`).toBeGreaterThan(l.seeds.length / 2);
+    }
+  });
+
+  it("Moonlit Tide (w3): has the highest tram share of rows of any world", () => {
+    const tramShareByWorld = Object.fromEntries(
+      WORLDS.map((wId) => {
+        let rows = 0,
+          trams = 0;
+        for (const l of byWorld(wId))
+          for (const seed of l.seeds) {
+            const w = levelWorld(l, seed);
+            for (let r = 1; r <= l.distance; r++) {
+              rows++;
+              if (w.row(r).kind === "tram") trams++;
+            }
+          }
+        return [wId, trams / rows];
+      }),
+    );
+    for (const other of WORLDS.filter((w) => w !== "w3")) expect(tramShareByWorld.w3, `w3 vs ${other}`).toBeGreaterThan(tramShareByWorld[other]);
+  });
+
+  it("Mangrove Channels (w4): widest lagoon bands of any world, and landings after traffic or water never force more than one sidestep", () => {
+    const statsByWorld = Object.fromEntries(
+      WORLDS.map((wId) => {
+        const bands: number[] = [];
+        for (const l of byWorld(wId))
+          for (const seed of l.seeds) {
+            const w = levelWorld(l, seed);
+            bands.push(...waterBandLengths(w, 1, l.distance));
+            expect(landingProblems(w, l.distance), `${l.id}:${seed}`).toEqual([]);
+          }
+        return [wId, { max: Math.max(...bands), avg: bands.reduce((a, b) => a + b, 0) / bands.length }];
+      }),
+    );
+    for (const other of WORLDS.filter((w) => w !== "w4")) {
+      expect(statsByWorld.w4.max, `max lagoon band w4 vs ${other}`).toBeGreaterThan(statsByWorld[other].max);
+      expect(statsByWorld.w4.avg, `avg lagoon band w4 vs ${other}`).toBeGreaterThan(statsByWorld[other].avg);
+    }
+  });
+
+  it("Rainy Coast (w5): widest range of road speeds of any world", () => {
+    const spreadByWorld = Object.fromEntries(
+      WORLDS.map((wId) => {
+        let min = Infinity,
+          max = -Infinity;
+        for (const l of byWorld(wId))
+          for (const seed of l.seeds) {
+            const rr = roadSpeedRange(levelWorld(l, seed), 1, l.distance);
+            if (rr) { min = Math.min(min, rr.min); max = Math.max(max, rr.max); }
+          }
+        return [wId, { span: max - min, ratio: max / min }];
+      }),
+    );
+    for (const other of WORLDS.filter((w) => w !== "w5")) {
+      expect(spreadByWorld.w5.span, `road speed span w5 vs ${other}`).toBeGreaterThan(spreadByWorld[other].span);
+      expect(spreadByWorld.w5.ratio, `road speed ratio w5 vs ${other}`).toBeGreaterThan(spreadByWorld[other].ratio);
+    }
+  });
+
+  it("Sunrise Sandbar (w6): the only world with a hazard run of 6", () => {
+    for (const wId of WORLDS)
+      for (const l of byWorld(wId))
+        for (const seed of l.seeds) {
+          const run = longestRun(levelWorld(l, seed), 1, l.distance);
+          if (wId === "w6") expect(run, `${l.id}:${seed}`).toBe(6);
+          else expect(run, `${l.id}:${seed}`).toBeLessThan(6);
+        }
   });
 });
 
@@ -155,15 +267,15 @@ describe("every served world", () => {
         if (w.world.row(r + 1).kind === "water") expect(jointUnits(row, w.world.row(r + 1)), `${w.name} row ${r}`).toBeLessThanOrEqual(60 * TRAVEL_PER_SECOND);
       }
   });
-  it("gives every reachable log, raft and canoe a way up within 3 s to a rider more than 1.25 s from the edge, Helper off and on", () => {
+  it.each([...WORLDS, "endless"] as const)("%s: gives every reachable log, raft and canoe a way up within 3 s to a rider more than 1.25 s from the edge, Helper off and on", (group) => {
     let rows = 0;
-    for (const w of served)
+    for (const w of served.filter((s) => s.group === group))
       for (let r = w.from; r <= w.to; r++)
         if (w.world.row(r).kind === "water") {
           rows++;
           for (const helper of [false, true]) expect(waitingRule(w.world, r, helper), `${w.name} row ${r} helper ${helper}`).toBeNull();
         }
-    expect(rows).toBeGreaterThan(100);
+    expect(rows).toBeGreaterThan(20);
   });
   it("needs no scan below an open rest row: the full scan agrees that a rider can always hop straight up", () => {
     let rows = 0;
@@ -205,6 +317,7 @@ describe("Endless", () => {
   });
   it("has one lane speed per tier, rising from W1-1's to W6-8's at row 150 and never past it", () => {
     expect(tierScale(0)).toBe(crossingLevel("w1-1")!.recipe.speedScale);
+    expect(tierScale(TIERS - 1)).toBe(crossingLevel("w6-8")!.recipe.speedScale);
     expect(tierScale(TIERS - 1)).toBe(speedScaleAt(1));
     for (let tier = 1; tier < TIERS; tier++) expect(tierScale(tier)).toBeGreaterThan(tierScale(tier - 1));
     for (let r = 0; r < 400; r++) {

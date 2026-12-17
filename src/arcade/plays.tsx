@@ -12,6 +12,11 @@ import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-
 import { RailBoard } from "./games/rail-parade/View";
 import { createCrab, crabLevel, crabLevels, crabScoredSeed } from "./games/crab-crossing/engine";
 import { CrabBoard } from "./games/crab-crossing/View";
+import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
+import { CrossingBoard } from "./games/crab-crossing/play/Board";
+import { endlessMarkRow } from "./games/crab-crossing/play/mark";
+import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
+import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { GridTeaching } from "./games/grid/Teaching";
 import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
@@ -21,7 +26,7 @@ import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
 import { wordEntry } from "../learn/kit/reading";
 import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId } from "./types";
-import type { OutfitId } from "./progress";
+import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
 import { createSong, songLevel, songLevels } from "./games/shell-song/engine";
@@ -51,6 +56,8 @@ export type ArcadeBoardProps = {
   overlayTop?: number;
   overlayInsets?: LagoonInsets;
   family: ArcadeFamily;
+  /** The family free-play board; a game may mark the chosen name's best. */
+  scores: ArcadeSave["scores"];
 };
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
@@ -67,11 +74,26 @@ export type ArcadePlay = {
   fullBleed?: boolean;
   familyMatch?: boolean;
   worldNote?: (world: ArcadeLevel["world"]) => string | undefined;
+  /**
+   * True when this world's pictures (level card, map, pause and result) show the child's Islander
+   * with the game's hero beside them, because the Islander plays it (Crab Crossing's 3D worlds).
+   */
+  heroWithIslander?: (world: ArcadeLevel["world"] | "endless") => boolean;
+  /**
+   * True when the child's Islander plays this world with no hero beside them (Crab Crossing's
+   * counting levels): the level card, map and pause show the Islander alone, and the result adds
+   * no picture beside the Islander already there.
+   */
+  islanderAlone?: (world: ArcadeLevel["world"] | "endless") => boolean;
   /** What Helper does in this game, shown on the level-start card and in pause. */
-  helperDetail?: string;
+  helperDetail?: string | ((learning: boolean) => string);
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
+  /** Shown on the Pause sheet under Resume. */
+  PauseExtra?: React.ComponentType<{ level: ArcadeLevel | "endless" }>;
+  /** The player is back on the level map (or left the game). */
+  onMap?: () => void;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
@@ -161,16 +183,30 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
   },
   "crab-crossing": {
-    levels: crabLevels, level: crabLevel,
+    // The six worlds, Number Lagoon and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
+    helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
+    levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
-    goal: level => level !== "endless" && level.world === "learn" ? `${crabLevel(level.id).name}. Hop to the next number.` : "Look, hop, ride. Reach the seaside burrow!",
+    // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
+    // levels (play/companion.ts), so Number Lagoon's pictures show the Islander alone, as the child then plays.
+    heroWithIslander: world => world !== "learn" && CROSSING_3D.has(world),
+    islanderAlone: world => world === "learn" && CROSSING_3D.has(world),
+    goal: level => level !== "endless" && level.world === "learn" ? `${level.name}. Hop onto the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
     Scene: p => <GridBackdrop crab {...p}/>,
     Teach: p => <GridTeaching crab learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The world waits for your next hop. Tap forward or swipe to move. Take all the time you need." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
+    teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
-    // Scored levels play a certified traffic phase from the level's pool (AR-04); Endless keeps free RNG.
-    Board: p => { const level = p.level === "endless" ? p.level : crabLevel(p.level.id); return <CrabBoard initial={createCrab(level, crabScoredSeed(level, p.seed), p.helper)} {...p} size={p.width} wide={p.width > p.height} onResult={result => p.onResult(result, result.stars < 3)}/>; },
+    PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,
+    Board: p => {
+      if (playsCrossing3D(p.level)) {
+        const level = p.level === "endless" ? p.level : crossing3DLevel(p.level)!;
+        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} overlayTop={p.overlayTop}/>;
+      }
+      // Scored levels play a certified traffic phase from the level's pool (AR-04); Endless keeps free RNG.
+      const level = p.level === "endless" ? p.level : crabLevel(p.level.id);
+      return <CrabBoard initial={createCrab(level, crabScoredSeed(level, p.seed), p.helper)} {...p} size={p.width} wide={p.width > p.height} onResult={result => p.onResult(result, result.stars < 3)}/>;
+    },
   },
   "palm-patrol": {
     levels: palmLevels, level: palmLevel,

@@ -31,23 +31,23 @@ import {
   TICK_SLACK,
   TICKS_PER_SECOND,
 } from "./tuning";
-import { hitAt, isSolid, onField, rideAt, rideX, rideSlots, travelSeconds, type Ride, type Row, type World } from "./world";
+import { hitAt, isSolid, onField, rideAt, rideX, rideSlots, stoneAt, travelSeconds, type Ride, type Row, type World } from "./world";
 
 export { backLimit, hopPoint, planHop, type CrossingHop, type HitKind };
 export type CrossingImpact = { kind: HitKind; row: number; x: number; tick: number };
-export type CrossingCue = "ready" | "hop" | "land" | "blocked" | "shell" | "stretch" | "car" | "tram" | "splash" | "safe" | "finish" | "over";
+export type CrossingCue = "ready" | "hop" | "land" | "blocked" | "shell" | "stretch" | "car" | "tram" | "splash" | "safe" | "correct" | "wrong" | "finish" | "over";
 export type CrossingPhase = "play" | "ending" | "over" | "cleared" | "stopped";
 export type CrossingState = {
   version: 1;
   level: LevelId | "endless";
   seed: number;
   helper: boolean;
-  /** Helper was on at some point this round; never set by stars. */
+  /** Helper was on at some point this round (or any wrong stone in Number Lagoon); never set by stars. */
   helped: boolean;
   tick: number;
   /** Seconds received but not yet simulated, always under one tick. */
   carry: number;
-  /** Lane travel in 1/1200 s: 5 a tick, 4 with Helper. */
+  /** Lane travel in 1/1200 s: 5 a tick, 4 with Helper; always 0 in Number Lagoon. */
   travel: number;
   row: number;
   /** Centre column as a decimal; whole on land, moving with the ride on water. */
@@ -66,6 +66,8 @@ export type CrossingState = {
   shells: number;
   /** Shells taken on rows a child can still reach, as row × 9 + column. */
   taken: number[];
+  /** Wrong stones stepped on in Number Lagoon; always 0 on crossing and Endless levels. */
+  wrong: number;
   impact: CrossingImpact | null;
   cue: CrossingCue;
   event: number;
@@ -77,9 +79,9 @@ export type CrossingResult = ArcadeResult & { helped: boolean };
 
 const KEYS = [
   "version", "level", "seed", "helper", "helped", "tick", "carry", "travel", "row", "x", "ride", "facing", "hop", "queue",
-  "furthest", "lastRest", "lives", "stretch", "clean", "shells", "taken", "impact", "cue", "event", "ending", "phase",
+  "furthest", "lastRest", "lives", "stretch", "clean", "shells", "taken", "wrong", "impact", "cue", "event", "ending", "phase",
 ];
-const CUES: readonly CrossingCue[] = ["ready", "hop", "land", "blocked", "shell", "stretch", "car", "tram", "splash", "safe", "finish", "over"];
+const CUES: readonly CrossingCue[] = ["ready", "hop", "land", "blocked", "shell", "stretch", "car", "tram", "splash", "safe", "correct", "wrong", "finish", "over"];
 const PHASES: readonly CrossingPhase[] = ["play", "ending", "over", "cleared", "stopped"];
 /** The longest step taken at once; a hidden app pauses instead of catching up. */
 export const MAX_STEP_SECONDS = 1;
@@ -93,7 +95,12 @@ function ctxOf(s: Pick<CrossingState, "level" | "seed">): Ctx {
 }
 
 export const tau = (s: Pick<CrossingState, "travel">) => travelSeconds(s.travel);
-export const crossingScore = (s: Pick<CrossingState, "furthest">) => Math.min(99999999, s.furthest * POINTS_PER_ROW);
+/** Runtime lane speed multiplier: 1 normally, 0.8 with Helper. */
+export const crossingPace = (s: Pick<CrossingState, "helper">) => (s.helper ? HELPER_PACE : PACE) / PACE;
+export const crossingScore = (s: Pick<CrossingState, "furthest"> & Partial<Pick<CrossingState, "level" | "phase">>) => {
+  if (s.level && s.level !== "endless" && crossingLevel(s.level)?.counting) return s.phase === "cleared" ? 100 : 0;
+  return Math.min(99999999, s.furthest * POINTS_PER_ROW);
+};
 export const crossingBumps = (s: Pick<CrossingState, "lives">) => s.lives.hit;
 
 /** The open square on a rest strip nearest to x, ties toward the middle. */
@@ -128,6 +135,7 @@ export function createCrossingIn(world: World, level: CrossingLevel | "endless",
     clean: 0,
     shells: 0,
     taken: [],
+    wrong: 0,
     impact: null,
     cue: "ready",
     event: 0,
@@ -136,7 +144,7 @@ export function createCrossingIn(world: World, level: CrossingLevel | "endless",
   };
 }
 export function createCrossing(level: CrossingLevel | "endless", seed: number, helper = false): CrossingState {
-  if (level !== "endless" && !level.seeds.includes(seed >>> 0)) throw new Error(`${level.id} seed ${seed} is not proved`);
+  if (level !== "endless" && !level.counting && !level.seeds.includes(seed >>> 0)) throw new Error(`${level.id} seed ${seed} is not proved`);
   return createCrossingIn(worldFor(level, seed), level, seed, helper);
 }
 
@@ -179,24 +187,57 @@ function hit(ctx: Ctx, s: CrossingState, kind: HitKind) {
   }
 }
 
-/** A hop has landed. A splash on landing counts no new row, score, stretch or shell. */
+/** A hop has landed. A splash, or a car or tram that bumps on landing, counts no new row, score, stretch or shell. */
 function land(ctx: Ctx, s: CrossingState, m: Moment) {
+  const hop = s.hop!;
   s.hop = null;
   s.event++;
-  s.cue = "land";
-  if (m.hit === "splash") return;
-  s.ride = m.ride;
+  if (hop.bounce) {
+    s.ride = null;
+    s.cue = "land";
+    if (ctx.world.row(s.row).kind === "rest") s.lastRest = s.row;
+    return;
+  }
   const row = ctx.world.row(s.row);
+  if (row.kind === "stones") {
+    s.ride = null;
+    const stone = stoneAt(row, s.x);
+    if (stone && !stone.correct) {
+      // Wrong stone: gentle bounce back to the walkway square we came from; same three stones stay, no heart lost.
+      s.wrong++;
+      s.helped = true;
+      s.queue = [];
+      s.facing = "up";
+      s.cue = "wrong";
+      s.hop = { dir: "down", fromRow: s.row, fromX: s.x, toRow: hop.fromRow, toX: hop.fromX, t: 0, travel0: s.travel, bounce: true };
+      return;
+    }
+    if (s.row > s.furthest) s.furthest = s.row;
+    if (ctx.level && s.furthest >= ctx.world.finish) {
+      s.phase = "cleared";
+      s.queue = [];
+      s.cue = "finish";
+    } else {
+      s.cue = "correct";
+    }
+    return;
+  }
+  s.cue = "land";
+  if (m.hit === "splash" || (m.hit && s.lives.invulnerable === 0)) return;
+  s.ride = m.ride;
   if (s.row > s.furthest) {
     s.furthest = s.row;
-    s.stretch++;
-    if (s.stretch >= STRETCH_ROWS) {
-      s.stretch = 0;
-      s.clean++;
-      s.cue = "stretch";
+    if (!ctx.level?.counting) {
+      s.stretch++;
+      if (s.stretch >= STRETCH_ROWS) {
+        s.stretch = 0;
+        s.clean++;
+        s.cue = "stretch";
+      }
     }
   }
   if (row.kind === "rest") s.lastRest = s.row;
+  if (ctx.level?.counting) return;
   const key = s.row * COLS + s.x;
   if (row.shells.includes(s.x) && !s.taken.includes(key)) {
     s.shells++;
@@ -214,7 +255,7 @@ function land(ctx: Ctx, s: CrossingState, m: Moment) {
 
 function tick(ctx: Ctx, s: CrossingState) {
   s.tick++;
-  s.travel += s.helper ? HELPER_PACE : PACE;
+  if (!ctx.level?.counting) s.travel += s.helper ? HELPER_PACE : PACE;
   if (s.phase === "ending") {
     s.ending--;
     if (s.ending <= 0) {
@@ -253,6 +294,8 @@ function reduceIn(ctx: Ctx, s: CrossingState, input: CrossingInput): CrossingSta
   }
   if (input.type === "finish") return ctx.level ? s : { ...s, phase: "stopped", queue: [], cue: "finish", event: s.event + 1, carry: 0 };
   if (input.type !== "hop" || !directions.includes(input.direction)) return s;
+  // A forward tap during the bounce was meant for the stone just left: it never answers again.
+  if (s.hop?.bounce && input.direction === "up") return s;
   // A hop made during a hop waits its turn; a third waiting hop is the only one ever dropped.
   if (s.hop) return s.queue.length < QUEUE_MAX ? { ...s, queue: [...s.queue, input.direction] } : s;
   const next = { ...s };
@@ -294,22 +337,60 @@ export function crossingIn(world: World, level: CrossingLevel | null = null) {
 export function crossingStars(s: CrossingState): 0 | 1 | 2 | 3 {
   const level = levelOf(s);
   if (s.phase !== "cleared" || !level) return 0;
+  if (level.counting) return s.wrong === 0 ? 3 : s.wrong === 1 ? 2 : 1;
   const bumps = crossingBumps(s);
   return bumps === 0 && s.shells >= level.shellGoal ? 3 : bumps <= 1 ? 2 : 1;
 }
 export function crossingResult(s: CrossingState): CrossingResult | null {
   if (s.phase === "play" || s.phase === "ending") return null;
-  const cleared = s.phase === "cleared";
+  const cleared = s.phase === "cleared",
+    level = levelOf(s),
+    counting = level?.counting ?? false;
   return {
     cleared,
     outcome: cleared ? "cleared" : s.phase === "stopped" ? "stopped" : "game-over",
     stars: crossingStars(s),
     score: crossingScore(s),
-    detail: `${s.furthest} rows · ${s.shells} shells · ${crossingBumps(s)} bumps`,
+    detail: counting
+      ? `${level!.numbers!.length} numbers · ${s.wrong} wrong stone${s.wrong === 1 ? "" : "s"}`
+      : `${s.furthest} rows · ${s.shells} shells · ${crossingBumps(s)} bump${crossingBumps(s) === 1 ? "" : "s"}`,
     facts: { clean: s.clean, shells: s.shells },
     helped: s.helped,
   };
 }
+
+export type StonePosition = "left" | "middle" | "right";
+const STONE_POSITIONS: readonly StonePosition[] = ["left", "middle", "right"];
+
+/** One stone as read by the 3D scene and VoiceOver (p1.11). */
+export type CrossingStoneView = {
+  readonly row: number;
+  readonly col: number;
+  readonly value: number;
+  readonly correct: boolean;
+  readonly solved: boolean;
+  readonly position: StonePosition;
+};
+
+/** Everything the 3D scene, HUD and VoiceOver (p1.11) need for a Number Lagoon round. */
+export type CrossingCountingView = {
+  readonly numbers: readonly number[];
+  readonly patternSoFar: readonly number[];
+  readonly solved: number;
+  readonly total: number;
+  /** Row index of the next unanswered stone row (1, 3, ..., 17), or null when cleared. */
+  readonly nextRow: number | null;
+  /** The three stones on the next unanswered row with their positions (left, middle, right). */
+  readonly nextStones: readonly CrossingStoneView[];
+  /** Number on the stone straight ahead of the Islander on the next row, or null over water/walkway/cleared. */
+  readonly ahead: number | null;
+  /** All stone rows in the level, for drawing visible stones without reading engine internals. */
+  readonly stoneRows: readonly { readonly row: number; readonly stones: readonly CrossingStoneView[] }[];
+  readonly wrong: number;
+  readonly bouncing: boolean;
+  /** The wrong stone currently being bounced off, or null. */
+  readonly bounceStone: { readonly row: number; readonly col: number } | null;
+};
 
 /** What the camera and the scene read; never the engine's internals. */
 export type CrossingView = {
@@ -321,7 +402,7 @@ export type CrossingView = {
    * and a hop onto a ride aims at the square it will land on, which moves with that ride. So
    * easing from fromColumn to toColumn ends exactly where the Islander lands.
    */
-  hop: { fromRow: number; fromColumn: number; toRow: number; toColumn: number; progress: number; dir: Direction } | null;
+  hop: { fromRow: number; fromColumn: number; toRow: number; toColumn: number; progress: number; dir: Direction; bounce?: boolean } | null;
   facing: Direction;
   furthestRow: number;
   lastRestRow: number;
@@ -330,6 +411,8 @@ export type CrossingView = {
   counting: boolean;
   helper: boolean;
   laneSeconds: number;
+  /** Number Lagoon details (pattern so far, three stones with positions, number straight ahead); null on crossing/Endless. */
+  lagoon: CrossingCountingView | null;
 };
 /** The column a hop will land on, as it stands at lane travel `travel` (the landing square moves with its ride). */
 function landingColumn(world: World, s: CrossingState, hop: CrossingHop): number {
@@ -339,6 +422,47 @@ function landingColumn(world: World, s: CrossingState, hop: CrossingHop): number
   const land = travelSeconds(s.travel + (HOP_TICKS - hop.t) * (s.helper ? HELPER_PACE : PACE)),
     ride = onField(hop.toX) ? rideAt(target, hop.toX, land) : null;
   return ride ? rideX(target, ride, travelSeconds(s.travel)) : hop.toX;
+}
+function countingViewOf(ctx: Ctx, s: CrossingState): CrossingCountingView | null {
+  if (!ctx.level?.counting || !ctx.level.numbers) return null;
+  const numbers = ctx.level.numbers,
+    total = numbers.length,
+    solved = Math.min(total, Math.floor((s.furthest + 1) / 2)),
+    nextRow = solved < total ? solved * 2 + 1 : null;
+  const stoneRows = numbers.map((_, i) => {
+    const row = i * 2 + 1,
+      raw = ctx.world.row(row).stones ?? [],
+      isSolved = i < solved;
+    return {
+      row,
+      stones: raw.map((st, idx) => ({
+        row,
+        col: st.col,
+        value: st.value,
+        correct: st.correct,
+        solved: isSolved,
+        position: STONE_POSITIONS[idx] ?? "middle",
+      })),
+    };
+  });
+  const nextStones = nextRow !== null ? (stoneRows[solved]?.stones ?? []) : [];
+  const standRow = s.hop ? (s.hop.bounce ? s.hop.toRow : s.hop.fromRow) : s.row,
+    standCol = Math.round(s.hop ? s.hop.toX : s.x),
+    aheadRow = s.phase === "cleared" ? null : ctx.world.row(standRow + 1),
+    ahead = aheadRow?.kind === "stones" ? (stoneAt(aheadRow, standCol)?.value ?? null) : null;
+  return {
+    numbers,
+    patternSoFar: numbers.slice(0, solved),
+    solved,
+    total,
+    nextRow,
+    nextStones,
+    ahead,
+    stoneRows,
+    wrong: s.wrong,
+    bouncing: Boolean(s.hop?.bounce),
+    bounceStone: s.hop?.bounce ? { row: s.hop.fromRow, col: s.hop.fromX } : null,
+  };
 }
 export const crossingView = (s: CrossingState) => viewIn(ctxOf(s), s);
 function viewIn(ctx: Ctx, s: CrossingState): CrossingView {
@@ -351,6 +475,7 @@ function viewIn(ctx: Ctx, s: CrossingState): CrossingView {
       toColumn: landingColumn(world, s, h),
       progress: h.t / HOP_TICKS,
       dir: h.dir,
+      ...(h.bounce ? { bounce: true } : {}),
     };
   return {
     row: s.row,
@@ -363,6 +488,7 @@ function viewIn(ctx: Ctx, s: CrossingState): CrossingView {
     counting: ctx.level?.counting ?? false,
     helper: s.helper,
     laneSeconds: tau(s),
+    lagoon: countingViewOf(ctx, s),
   };
 }
 export const crossingWorld = (s: CrossingState) => ctxOf(s).world;
@@ -393,37 +519,58 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
   if (!integer(v.seed, 0xffffffff)) return false;
   const level = given ? given.level : v.level === "endless" ? null : crossingLevel(v.level as LevelId)!;
   if (given && v.level !== (level ? level.id : "endless")) return false;
-  if (level && !given && !level.seeds.includes(v.seed)) return false;
+  const counting = level?.counting ?? false;
+  if (level && !counting && !given && !level.seeds.includes(v.seed)) return false;
   if (typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
+  if (!integer(v.wrong, MAX_TICKS)) return false;
+  if (!counting && v.wrong !== 0) return false;
+  if (v.wrong > 0 && !v.helped) return false;
   if (!PHASES.includes(v.phase as CrossingPhase) || !CUES.includes(v.cue as CrossingCue) || !integer(v.event)) return false;
   const phase = v.phase as CrossingPhase,
     cue = v.cue as CrossingCue,
     live = phase === "play" || phase === "ending";
+  if (!counting && (cue === "correct" || cue === "wrong")) return false;
   // Time: whole ticks, a signed remainder under one tick, and none once the round has ended.
-  if (!integer(v.tick, MAX_TICKS) || !num(v.carry, -TICK_SLACK / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
+  if (!integer(v.tick, MAX_TICKS) || !num(v.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
   if (!live && v.carry !== 0) return false;
-  if (!integer(v.travel, MAX_TICKS * PACE) || v.travel > v.tick * PACE || v.travel < v.tick * HELPER_PACE || (!v.helped && v.travel !== v.tick * PACE)) return false;
+  if (counting) {
+    if (v.travel !== 0) return false;
+  } else if (!integer(v.travel, MAX_TICKS * PACE) || v.travel > v.tick * PACE || v.travel < v.tick * HELPER_PACE || (!v.helped && v.travel !== v.tick * PACE)) {
+    return false;
+  }
   if (!integer(v.furthest, MAX_ROW) || !integer(v.row, MAX_ROW) || !integer(v.lastRest, MAX_ROW)) return false;
   const furthest = v.furthest,
     low = backLimit(furthest);
   if (v.row < low || v.row > furthest + 1 || v.lastRest < low || v.lastRest > furthest) return false;
-  // Every new row took a hop, and a hop takes HOP_TICKS.
-  if (v.tick < furthest * HOP_TICKS) return false;
+  const bouncing = v.hop !== null && typeof v.hop === "object" && (v.hop as { bounce?: unknown }).bounce === true;
+  if (bouncing && !counting) return false;
+  // Every new row took a hop, and every wrong stone took a forward hop plus a bounce-back hop once landed.
+  const minHops = furthest + v.wrong + Math.max(0, v.wrong - (bouncing ? 1 : 0));
+  if (v.tick < minHops * HOP_TICKS) return false;
   if (!validLives(v.lives) || v.lives.maxHearts !== heartsFor(v.helper)) return false;
   const lives = v.lives as Lives,
     // Protection left, in whole ticks.
     protection = Math.round(lives.invulnerable * TICKS_PER_SECOND);
-  // Hits taken always count, whichever way Helper was switched (src/arcade/lives.ts).
-  if (lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
+  // Hits taken always count, whichever way Helper was switched (src/arcade/lives.ts), capped at what the hearts allow.
+  if (lives.hit > heartsFor(v.helped) || lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
   if (!near(lives.invulnerable * TICKS_PER_SECOND, protection) || protection > PROTECT_TICKS) return false;
-  // Each new row is a hop and a landing; each hit is one more event.
-  if (v.event < lives.hit + 2 * furthest) return false;
+  // Each new row is a hop and a landing; each hit is one more event; each wrong stone is a hop, bounce, and landing.
+  if (v.event < lives.hit + 2 * furthest + 2 * v.wrong + Math.max(0, v.wrong - (bouncing ? 1 : 0))) return false;
   if (!integer(v.stretch, STRETCH_ROWS - 1) || !integer(v.clean) || v.clean * STRETCH_ROWS + v.stretch > furthest) return false;
   if (!integer(v.shells) || !Array.isArray(v.taken) || v.taken.length > v.shells || v.taken.length > (BACK_ROWS + 1) * COLS) return false;
   if (v.shells * HOP_TICKS > v.tick) return false;
   if (!directions.includes(v.facing as Direction)) return false;
   if (!Array.isArray(v.queue) || v.queue.length > QUEUE_MAX || !v.queue.every((d) => directions.includes(d))) return false;
   if (!integer(v.ending, ENDING_TICKS)) return false;
+  // Number Lagoon: calm world with no hits, hearts lost, shells, stretches or ending/over/stopped phases.
+  if (counting) {
+    if (bouncing && v.queue.includes("up")) return false;
+    if (v.stretch !== 0 || v.clean !== 0 || v.shells !== 0 || v.taken.length !== 0) return false;
+    if (lives.hit !== 0 || protection !== 0 || v.impact !== null || v.ending !== 0) return false;
+    if (phase === "ending" || phase === "over" || phase === "stopped") return false;
+    if (HIT_CUES.includes(cue) || cue === "safe" || cue === "shell" || cue === "stretch" || cue === "over") return false;
+    if (v.lastRest !== (furthest % 2 === 0 ? furthest : furthest - 1)) return false;
+  }
   // Phase, cue and hearts agree: the last hit plays out, then the round is over.
   if ((phase === "ending") !== (v.ending > 0)) return false;
   if ((lives.hearts === 0) !== (phase === "ending" || phase === "over")) return false;
@@ -476,7 +623,7 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
   if (!integer(standing, MAX_ROW)) return false;
   for (let r = Math.min(standing, v.lastRest) + 1; r < Math.max(standing, v.lastRest); r++) if (world.row(r).kind === "rest") return false;
   // Before any event the Islander stands where the round put them.
-  if (cue === "ready" && (v.row !== 0 || v.x !== openNear(world.row(0), MID) || v.facing !== "up" || furthest !== 0 || v.hop !== null)) return false;
+  if (cue === "ready" && (v.row !== 0 || v.x !== openNear(world.row(0), MID) || v.facing !== "up" || furthest !== 0 || v.wrong !== 0 || v.hop !== null)) return false;
   // Just hit: back on the last rest strip, on the open square nearest the impact, until the next tap.
   if (HIT_CUES.includes(cue) || cue === "safe") {
     const impact = v.impact as CrossingImpact | null;
@@ -488,33 +635,58 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
   if (v.hop !== null) {
     // Finish can come mid-hop, and so can switching Helper off out of hearts.
     if (phase === "ending" || phase === "cleared") return false;
-    if (phase === "play" && cue !== "hop") return false;
     const h = v.hop;
-    if (!exact(h, ["dir", "fromRow", "fromX", "toRow", "toX", "t", "travel0"]) || !directions.includes(h.dir as Direction) || h.dir !== v.facing) return false;
-    if (!integer(h.t, HOP_TICKS - 1) || !integer(h.travel0, v.travel) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
-    if (!num(h.fromX, EDGE_LO, EDGE_HI) || !num(h.toX, EDGE_LO, EDGE_HI)) return false;
-    const hop = h as unknown as CrossingHop,
-      from = world.row(hop.fromRow),
-      moved = v.travel - hop.travel0;
-    if (hop.fromRow < low || hop.fromRow > furthest) return false;
-    if (moved > hop.t * PACE || moved < hop.t * HELPER_PACE || (!v.helped && moved !== hop.t * PACE)) return false;
-    // The hop began from a square the Islander could stand on, and is the hop planHop makes from it.
-    if (from.kind === "water") {
-      const ride = rideAt(from, hop.fromX, travelSeconds(hop.travel0));
-      if (!ride || !near(rideX(from, ride, travelSeconds(hop.travel0)), hop.fromX)) return false;
-    } else if (!Number.isInteger(hop.fromX) || isSolid(from, hop.fromX)) return false;
-    if (from.kind === "rest" && v.lastRest !== hop.fromRow) return false;
-    const planned = planHop(world, { row: hop.fromRow, x: hop.fromX, furthest, travel: hop.travel0 }, hop.dir);
-    if (!planned || !sameHop(planned, hop)) return false;
-    const p = hopPoint(world, hop, hop.t, v.travel);
-    if (p.row !== v.row || !near(p.x, v.x) || v.ride !== null) return false;
+    if (bouncing) {
+      if (phase !== "play" || cue !== "wrong" || v.facing !== "up" || v.wrong < 1) return false;
+      if (!exact(h, ["dir", "fromRow", "fromX", "toRow", "toX", "t", "travel0", "bounce"]) || h.bounce !== true || h.dir !== "down" || h.travel0 !== 0) return false;
+      if (!integer(h.t, Math.min(HOP_TICKS - 1, v.tick)) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
+      if (furthest % 2 !== 0 || h.fromRow !== furthest + 1 || h.toRow !== furthest) return false;
+      if (!integer(h.fromX, COLS - 1) || h.toX !== h.fromX) return false;
+      const from = world.row(h.fromRow);
+      if (from.kind !== "stones" || stoneAt(from, h.fromX)?.correct !== false) return false;
+      const hop = h as unknown as CrossingHop,
+        p = hopPoint(world, hop, hop.t, v.travel);
+      if (p.row !== v.row || !near(p.x, v.x) || v.ride !== null) return false;
+    } else {
+      if (phase === "play" && cue !== "hop") return false;
+      if (!exact(h, ["dir", "fromRow", "fromX", "toRow", "toX", "t", "travel0"]) || !directions.includes(h.dir as Direction) || h.dir !== v.facing) return false;
+      if (!integer(h.t, Math.min(HOP_TICKS - 1, v.tick)) || !integer(h.travel0, v.travel) || !integer(h.fromRow, MAX_ROW) || !integer(h.toRow, MAX_ROW)) return false;
+      if (!num(h.fromX, EDGE_LO, EDGE_HI) || !num(h.toX, EDGE_LO, EDGE_HI)) return false;
+      const hop = h as unknown as CrossingHop,
+        from = world.row(hop.fromRow),
+        moved = v.travel - hop.travel0,
+        before = v.tick - hop.t;
+      if (hop.fromRow < low || hop.fromRow > furthest) return false;
+      if (counting) {
+        if (hop.fromRow !== furthest || hop.travel0 !== 0) return false;
+      } else {
+        if (moved > hop.t * PACE || moved < hop.t * HELPER_PACE || (!v.helped && moved !== hop.t * PACE)) return false;
+        if (hop.travel0 > before * PACE || hop.travel0 < before * HELPER_PACE) return false;
+      }
+      // The hop began from a square the Islander could stand on, and is the hop planHop makes from it.
+      if (from.kind === "water") {
+        const ride = rideAt(from, hop.fromX, travelSeconds(hop.travel0));
+        if (!ride || !near(rideX(from, ride, travelSeconds(hop.travel0)), hop.fromX)) return false;
+      } else if (from.kind === "stones") {
+        if (!Number.isInteger(hop.fromX) || stoneAt(from, hop.fromX)?.correct !== true) return false;
+      } else if (!Number.isInteger(hop.fromX) || isSolid(from, hop.fromX)) return false;
+      if (from.kind === "rest" && v.lastRest !== hop.fromRow) return false;
+      const planned = planHop(world, { row: hop.fromRow, x: hop.fromX, furthest, travel: hop.travel0 }, hop.dir);
+      if (!planned || !sameHop(planned, hop)) return false;
+      const p = hopPoint(world, hop, hop.t, v.travel);
+      if (p.row !== v.row || !near(p.x, v.x) || v.ride !== null) return false;
+    }
   } else {
-    if (v.queue.length || cue === "hop") return false;
+    if (v.queue.length || cue === "hop" || cue === "wrong") return false;
+    if (counting && v.row !== furthest) return false;
     if (here.kind === "water") {
       if (!exact(v.ride, ["item", "offset"]) || !integer(v.ride.item, here.lane!.things.length - 1)) return false;
       const ride = v.ride as unknown as Ride,
         slots = rideSlots(here.lane!.things[ride.item].length);
       if (!slots.includes(ride.offset) || !near(rideX(here, ride, t), v.x)) return false;
+    } else if (here.kind === "stones") {
+      if (v.ride !== null || !Number.isInteger(v.x) || stoneAt(here, v.x)?.correct !== true) return false;
+      if (cue === "blocked" && planHop(world, { row: v.row, x: v.x, furthest, travel: v.travel }, v.facing as Direction)) return false;
     } else {
       if (v.ride !== null || !Number.isInteger(v.x) || isSolid(here, v.x)) return false;
       // Standing on land nothing changes, so a refused hop the cue reports is still refused.
@@ -522,6 +694,7 @@ function validState(v: unknown, given?: Ctx): v is CrossingState {
     }
     if (v.row > furthest) return false;
     if (here.kind === "rest" && v.lastRest !== v.row) return false;
+    if (cue === "correct" && (here.kind !== "stones" || stoneAt(here, v.x)?.correct !== true)) return false;
     if (cue === "shell" && !v.taken.includes(v.row * COLS + v.x)) return false;
     if (cue === "stretch" && (v.stretch !== 0 || v.clean === 0 || v.row !== furthest)) return false;
   }

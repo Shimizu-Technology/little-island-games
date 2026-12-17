@@ -4,3 +4,4 @@ export * from './look';
 export * from './pieces';
 export * from './rows';
 export * from './CrossingWorld';
+export * from './scenery';

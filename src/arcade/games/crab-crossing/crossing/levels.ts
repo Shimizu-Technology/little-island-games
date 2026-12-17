@@ -1,9 +1,10 @@
 /**
- * The crossing level table (spec: Goals, World, "What makes each world different"). The card, the
- * goals and the engine read these same numbers. World 1 is served now; Worlds 2 to 6 join the table
- * later (p1.05) as more entries with their own recipe, with no engine change.
+ * The crossing level table (spec: Goals, World, Number Lagoon, "What makes each world different").
+ * The card, the goals and the engine read these same numbers. All six crossing worlds (48 levels)
+ * and Number Lagoon's eight counting levels (read from the same source as today) are served.
  */
 import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
+import { crabLevels } from "../engine";
 import type { Recipe } from "./generator";
 import { proved } from "./proved";
 import { LANE_BAND_MAX, ROWS_PER_SHELL, TRAVEL_PER_SECOND } from "./tuning";
@@ -17,9 +18,11 @@ export type CrossingLevel = ArcadeLevel & {
   readonly shellGoal: number;
   readonly shellsPlaced: number;
   readonly recipe: Recipe;
-  /** Number Lagoon's levels set this; no counting level is served by this engine yet. */
+  /** Number Lagoon's counting levels set this; no traffic, drift, timer, hearts or shells. */
   readonly counting: boolean;
-  /** Seeds the bot proved, Helper off and on. Nothing else is served. */
+  /** Number Lagoon's target counting sequence; absent on ordinary crossing levels. */
+  readonly numbers?: readonly number[];
+  /** Seeds the bot proved, Helper off and on. Nothing else is served for crossing levels. */
   readonly seeds: readonly number[];
   readonly rulesVersion: 3;
 };
@@ -66,14 +69,166 @@ export function sunnyCoast(index: number, d: number): Recipe {
   };
 }
 
-/** Today's names; p1.07 rewrites any that promise burrows. */
+/** Canoe Lagoon: most hazard rows are water, and canoes are the most common ride. */
+export function canoeLagoon(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w2"),
+    mix: { road: 0.18, water: 0.74, tram: 0.08 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["canoe", "canoe", "canoe", "canoe", "log3", "raft"],
+    roadGap: [3, 5],
+    waterGap: [1, 1],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 3],
+  };
+}
+
+/** Moonlit Tide: night light; the highest share of tram rows of any world. */
+export function moonlitTide(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w3"),
+    mix: { road: 0.26, water: 0.16, tram: 0.58 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+  };
+}
+
+/** Mangrove Channels: lagoon bands of 3 or 4 rows (widest of any world); clumps leave two ways through. */
+export function mangroveChannels(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w4"),
+    mix: { road: 0.34, water: 0.56, tram: 0.1 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log4", "log4", "log3", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 1],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [3, 4],
+    clumps: true,
+  };
+}
+
+/** Rainy Coast: widest range of road speeds; every road band has at least two vehicle kinds. */
+export function rainyCoast(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w5"),
+    mix: { road: 0.62, water: 0.26, tram: 0.12 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "bus"],
+    rides: ["log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [0.7, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+    mixedRoadBand: true,
+  };
+}
+
+/** Sunrise Sandbar: the only world with a hazard run of 6, broken by single sandbar rows. */
+export function sunriseSandbar(_index: number, d: number): Recipe {
+  return {
+    restShare: restShareAt(d),
+    maxRun: maxRunFor("w6"),
+    mix: { road: 0.45, water: 0.43, tram: 0.12 },
+    speedScale: speedScaleAt(d),
+    vehicles: ["car", "car", "bus"],
+    rides: ["log4", "log3", "raft", "canoe"],
+    roadGap: [3, 5],
+    waterGap: [1, 2],
+    roadSpeed: [1.4, 2.1],
+    waterSpeed: [0.55, 0.8],
+    tramSpeed: 9,
+    blockers: 2,
+    waterBand: [1, 2],
+    singleSandbars: true,
+  };
+}
+
+/** Each world's eight level names, the same in every world. */
+const BASE_NAMES = ["To the sea!", "Look, then hop", "Lagoon friends", "Rest on the sand", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"] as const;
 const NAMES: Partial<Record<WorldId, readonly string[]>> = {
-  w1: ["To the sea!", "Look, then hop", "Lagoon friends", "Two cozy burrows", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"],
+  w1: BASE_NAMES,
+  w2: BASE_NAMES,
+  w3: BASE_NAMES,
+  w4: BASE_NAMES,
+  w5: BASE_NAMES,
+  w6: BASE_NAMES,
 };
-const RECIPES: Partial<Record<WorldId, (index: number, d: number) => Recipe>> = { w1: sunnyCoast };
+const RECIPES: Partial<Record<WorldId, (index: number, d: number) => Recipe>> = {
+  w1: sunnyCoast,
+  w2: canoeLagoon,
+  w3: moonlitTide,
+  w4: mangroveChannels,
+  w5: rainyCoast,
+  w6: sunriseSandbar,
+};
 
 export const crossingGoals = (distance: number, shellGoal: number) =>
   [`Reach row ${distance}`, `Reach row ${distance} with at most 1 bump`, `No bumps and ${shellGoal} shells`] as const;
+
+/** Columns of the three stepping stones on each Number Lagoon stone row, centered with water beside each stone. */
+export const STONE_COLS = [2, 4, 6] as const;
+
+export const countingGoals = (name: string, numbers: readonly number[]) =>
+  [`${name}: ${numbers.join(" → ")} · no timer`, "At most 1 wrong stone", "No wrong stones"] as const;
+
+const COUNTING_RECIPE: Recipe = {
+  restShare: 1,
+  maxRun: 0,
+  mix: { road: 0, water: 0, tram: 0 },
+  speedScale: 1,
+  vehicles: ["car"],
+  rides: ["log4"],
+  roadGap: [4, 5],
+  waterGap: [1, 2],
+  roadSpeed: [1, 1],
+  waterSpeed: [0.5, 0.5],
+  tramSpeed: 9,
+  blockers: 0,
+};
+
+/** Build a Number Lagoon level descriptor from its id, name and target number sequence. */
+export function makeCountingLevel(id: LevelId, index: number, name: string, numbers: readonly number[]): CrossingLevel {
+  return {
+    id,
+    world: "learn",
+    index,
+    step: 0,
+    name,
+    goals: countingGoals(name, numbers),
+    distance: Math.max(1, numbers.length * 2 - 1),
+    shellGoal: 0,
+    shellsPlaced: 0,
+    recipe: COUNTING_RECIPE,
+    counting: true,
+    numbers: [...numbers],
+    seeds: [],
+    rulesVersion: 3,
+  };
+}
 
 function makeLevel(id: LevelId): CrossingLevel {
   const world = worldOf(id),
@@ -99,17 +254,23 @@ function makeLevel(id: LevelId): CrossingLevel {
   };
 }
 
-/** Every level this engine serves. */
+/** The 48 ordinary crossing levels (Worlds 1–6) on the difficulty curve. */
 export const crossingLevels: readonly CrossingLevel[] = (Object.keys(RECIPES) as WorldId[]).flatMap((w) =>
   Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}` as LevelId)),
 );
-export const crossingLevel = (id: LevelId): CrossingLevel | undefined => crossingLevels.find((l) => l.id === id);
-/** Every level's recipe, proved or not: the proving script searches these. */
+/** Number Lagoon's eight counting levels, read from the same source as today (`crabLevels`). */
+export const countingLevels: readonly CrossingLevel[] = crabLevels
+  .filter((l) => l.world === "learn")
+  .map((l) => makeCountingLevel(l.id, l.index, l.name, l.numbers));
+
+export const crossingLevel = (id: LevelId): CrossingLevel | undefined =>
+  crossingLevels.find((l) => l.id === id) ?? countingLevels.find((l) => l.id === id);
+/** Every ordinary level's recipe, proved or not: the proving script searches these. */
 export const candidateLevel = makeLevel;
 
-/** The seed a round plays. Only a proved seed is ever served; with none the level cannot start. */
+/** The seed a round plays. Crossing levels serve only proved seeds; Endless and Number Lagoon take any uint32 seed. */
 export function crossingSeed(level: CrossingLevel | "endless", entropy: number): number {
-  if (level === "endless") return entropy >>> 0;
+  if (level === "endless" || level.counting) return entropy >>> 0;
   if (!level.seeds.length) throw new Error(`${level.id} has no proved seeds`);
   return level.seeds[(entropy >>> 0) % level.seeds.length];
 }

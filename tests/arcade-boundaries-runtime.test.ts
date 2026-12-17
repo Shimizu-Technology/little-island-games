@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // AR-00 review finding 1: the chain must read the engines' runtime curves, so an easing made only
 // inside an engine function still fails the build. These mutations sit at the engine-function boundary.
-const mutate = vi.hoisted(() => ({ railStart: false, railPeak: false, palm: false, cargo: false }));
+const mutate = vi.hoisted(() => ({ railStart: false, railPeak: false, palm: false, cargo: false, crossingSlow: false, crossingHelper: false }));
 vi.mock("../src/arcade/games/rail-parade/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/rail-parade/engine")>();
   return {
@@ -21,10 +21,22 @@ vi.mock("../src/arcade/games/canoe-cargo/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/canoe-cargo/engine")>();
   return { ...m, cargoCadence: (s: Parameters<typeof m.cargoCadence>[0]) => m.cargoCadence(s) + (mutate.cargo && s.level !== "endless" && s.level.id === "w4-3" ? 3 : 0) };
 });
+vi.mock("../src/arcade/games/crab-crossing/crossing/engine", async original => {
+  const m = await original<typeof import("../src/arcade/games/crab-crossing/crossing/engine")>();
+  return {
+    ...m,
+    crossingPace: (s: Parameters<typeof m.crossingPace>[0]) => {
+      const base = m.crossingPace(s);
+      if (mutate.crossingHelper && s.helper && "level" in s && (s as { level?: string }).level === "w3-1") return 1.1;
+      if (mutate.crossingSlow && "level" in s && (s as { level?: string }).level === "w3-1") return base * 0.5;
+      return base;
+    },
+  };
+});
 const { boundaryIssues, buildBoundaryTables } = await import("../src/arcade/boundaries");
 const { restBeats } = await import("../src/arcade/restBeats");
 
-afterEach(() => { mutate.railStart = mutate.railPeak = mutate.palm = mutate.cargo = false; });
+afterEach(() => { mutate.railStart = mutate.railPeak = mutate.palm = mutate.cargo = mutate.crossingSlow = mutate.crossingHelper = false; });
 
 describe("AR-00 boundary validator reads runtime curves", () => {
   it("passes the unmutated engines", () => {
@@ -50,5 +62,12 @@ describe("AR-00 boundary validator reads runtime curves", () => {
   it("fails a spawn cadence eased inside the engine", () => {
     mutate.cargo = true;
     expect(boundaryIssues(restBeats, buildBoundaryTables())).toContain("Unexplained easing: canoe-cargo w4-2 → w4-3 garbage 9 → 12");
+  });
+  it("fails a Crab Crossing lane speed easing or harder Helper inside the crossing engine", () => {
+    mutate.crossingSlow = true;
+    expect(boundaryIssues(restBeats, buildBoundaryTables()).some(i => i.startsWith("Unexplained easing: crab-crossing w2-8 → w3-1 speed"))).toBe(true);
+    mutate.crossingSlow = false;
+    mutate.crossingHelper = true;
+    expect(boundaryIssues(restBeats, buildBoundaryTables()).some(i => i.startsWith("Helper makes crab-crossing w3-1 speed harder:"))).toBe(true);
   });
 });

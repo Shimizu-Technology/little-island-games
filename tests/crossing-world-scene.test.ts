@@ -25,17 +25,11 @@ import {
   type CrossingSceneFrame,
 } from '../src/arcade/games/crab-crossing/three/CrossingWorld';
 import { CAR_PALETTES, PIECE_LENGTHS } from '../src/arcade/games/crab-crossing/three/pieces';
+import { ALL_VIEWPORTS, buildHeaviestLegalStreams, buildUniformRows } from './helpers/crossing-scene';
+import { HitFx } from '../src/arcade/games/crab-crossing/play/hitFx';
+import { BIRD_AFTER, IdleBird } from '../src/arcade/games/crab-crossing/play/bird';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-
-const ALL_VIEWPORTS = [
-  ['375x667', 375, 667],
-  ['390x844', 390, 844],
-  ['768x1024', 768, 1024],
-  ['1024x768', 1024, 768],
-  ['1133x744', 1133, 744],
-  ['844x390', 844, 390],
-] as const;
 
 type WorldInternals = {
   sandLight: { mesh: InstancedMesh };
@@ -77,8 +71,10 @@ type WorldInternals = {
   shadowRects: { mesh: InstancedMesh };
 };
 
+/** The scene's pools by name: the world's own, its side scenery's, and its ground strips. */
 function internals(world: CrossingWorld): WorldInternals {
-  return world as unknown as WorldInternals;
+  const { dressing } = world;
+  return { ...world, ...dressing, ...dressing.grounds.get(dressing.worldAt(0)) } as unknown as WorldInternals;
 }
 
 function groundStripMeshes(world: CrossingWorld): InstancedMesh[] {
@@ -228,12 +224,6 @@ export function buildBusiestFrame(
   };
 }
 
-function buildUniformRows(minRow: number, maxRow: number, makeRow: (row: number) => CrossingRowData): CrossingRowData[] {
-  const rows: CrossingRowData[] = [];
-  for (let row = minRow; row <= maxRow; row++) rows.push(makeRow(row));
-  return rows;
-}
-
 function settledCameraFor(width: number, height: number, row: number, col: number): CrossingCameraState {
   let cam: CrossingCameraState = { camRow: row, camCol: col, sideOffset: 0, retreating: false };
   const input = makeCameraInput(width, height, { row, col, helper: true });
@@ -295,107 +285,6 @@ function hasInstanceAt(mesh: InstancedMesh, x: number, z: number, tol = 0.05): b
     if (Math.abs(p.x - x) <= tol && Math.abs(p.z - z) <= tol) return true;
   }
   return false;
-}
-
-/**
- * Heaviest legal streams derived from the crossing generator's limits (generator.ts):
- * - at most 6 hazard rows before a rest strip (1–2 rows)
- * - neighbouring hazard bands differ; tram bands are 1 row; roads 1–4; lagoon 1–4
- * - roads: up to 3 vehicles per lane period; lagoon: up to 4 rides; tram: 1 full 3-car tram
- * - rest strips: non-adjacent blockers (<= 4–5); shells <= 2/row on rest and road rows.
- */
-export function buildHeaviestLegalStreams(minRow = -16, maxRow = 40): [string, CrossingRowData[]][] {
-  const road3Buses = (row: number): CrossingRowData => ({
-    row,
-    kind: 'road',
-    movers: [
-      { kind: 'bus', col: 0.5, direction: 1 },
-      { kind: 'bus', col: 4.0, direction: 1 },
-      { kind: 'bus', col: 7.5, direction: 1 },
-    ],
-    shells: [
-      { col: 2, id: row * 10 + 2 },
-      { col: 6, id: row * 10 + 6 },
-    ],
-  });
-  const tramFull = (row: number): CrossingRowData => ({
-    row,
-    kind: 'tram',
-    tramWarning: 'passing',
-    movers: [{ kind: 'tram', col: 4.0, direction: 1 }],
-  });
-  const lagoonDense = (row: number): CrossingRowData => ({
-    row,
-    kind: 'lagoon',
-    movers: [
-      { kind: 'canoe', col: -0.5, direction: row % 2 === 0 ? 1 : -1 },
-      { kind: 'canoe', col: 3.5, direction: row % 2 === 0 ? 1 : -1 },
-      { kind: 'canoe', col: 7.5, direction: row % 2 === 0 ? 1 : -1 },
-    ],
-  });
-  const restDense = (row: number): CrossingRowData => ({
-    row,
-    kind: row % 2 === 0 ? 'sand' : 'grass',
-    obstacles: [
-      { col: 0, kind: 'palm' },
-      { col: 2, kind: 'palm' },
-      { col: 6, kind: 'palm' },
-      { col: 8, kind: 'palm' },
-    ],
-    shells: [
-      { col: 4, id: row * 10 + 4 },
-      { col: 5, id: row * 10 + 5 },
-    ],
-  });
-
-  return [
-    [
-      'legal-road-heavy (4road+tram+road+rest)',
-      buildUniformRows(minRow, maxRow, row => {
-        const m = ((row % 7) + 7) % 7;
-        if (m === 0) return restDense(row);
-        if (m === 5) return tramFull(row);
-        return road3Buses(row);
-      }),
-    ],
-    [
-      'legal-tram-heavy (tram/road x3 + rest)',
-      buildUniformRows(minRow, maxRow, row => {
-        const m = ((row % 7) + 7) % 7;
-        if (m === 0) return restDense(row);
-        return m % 2 === 1 ? tramFull(row) : road3Buses(row);
-      }),
-    ],
-    [
-      'legal-brief-repeat (rest+3bus-roads+tram)',
-      buildUniformRows(minRow, maxRow, row => {
-        const m = ((row % 5) + 5) % 5;
-        if (m === 0) {
-          return {
-            row,
-            kind: 'sand',
-            obstacles: [
-              { col: 1, kind: 'palm' },
-              { col: 7, kind: 'hibiscus' },
-            ],
-          };
-        }
-        if (m === 4) return tramFull(row);
-        return road3Buses(row);
-      }),
-    ],
-    [
-      'legal-lagoon-heavy (road+tram+4lagoon+rest)',
-      buildUniformRows(minRow, maxRow, row => {
-        const m = ((row % 7) + 7) % 7;
-        if (m === 0) return restDense(row);
-        if (m === 1) return road3Buses(row);
-        if (m === 2) return tramFull(row);
-        return lagoonDense(row);
-      }),
-    ],
-    ['legal-rest-beyond (4 non-adj palms)', buildUniformRows(minRow, maxRow, restDense)],
-  ];
 }
 
 describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools, matrix invariants and disposal', () => {
@@ -496,6 +385,40 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
     world.dispose();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('stays within 110 draw calls and 110,000 triangles with a splash, its drops and the bird on top of the busiest views', () => {
+    const world = new CrossingWorld('w1', defaultLook, { row: 4, col: 4 });
+    const fx = new HitFx(world.scene);
+    const bird = new IdleBird(world.scene, world.materials);
+    // More than a round can show at once: a splash at its fullest and the bird in mid-visit.
+    fx.show({ kind: 'splash', row: 5, x: 4, tick: 0 }, 0.4, false);
+    for (let t = 0; t < BIRD_AFTER + 2; t += 0.1) bird.update(true, t, 4, 4, 0.1, false);
+    expect([fx.root.visible, bird.root.visible]).toEqual([true, true]);
+    const bare = new CrossingWorld('w1', defaultLook, { row: 4, col: 4 });
+    for (const [vpLabel, w, h] of ALL_VIEWPORTS) {
+      const frames: [string, CrossingSceneFrame][] = [['busy', buildBusiestFrame(w, h)]];
+      for (const [label, rows] of buildHeaviestLegalStreams(-16, 40))
+        for (const col of [0, 4, 8])
+          frames.push([`${label} c${col}`, { rows, islander: { fromRow: 4, fromCol: col, toRow: 4, toCol: col, progress: 0, direction: 'forward' }, camera: makeCameraInput(w, h, { row: 4, col, helper: true }), clock: 0.1, reducedMotion: false }]);
+      for (const [label, frame] of frames) {
+        const cam = settledCameraFor(w, h, frame.camera.row, frame.camera.col);
+        for (const each of [world, bare]) {
+          each.setCameraState(cam);
+          each.update(frame, 0);
+        }
+        const stats = world.measureFrameStats();
+        expect(stats.drawCalls, `${label} ${vpLabel} calls`).toBeLessThanOrEqual(110);
+        expect(stats.triangles, `${label} ${vpLabel} triangles`).toBeLessThanOrEqual(110_000);
+        const plain = bare.measureFrameStats();
+        expect(stats.drawCalls - plain.drawCalls).toBeLessThanOrEqual(14);
+        expect(stats.triangles - plain.triangles).toBeLessThanOrEqual(6_000);
+      }
+    }
+    fx.dispose();
+    bird.dispose();
+    world.dispose();
+    bare.dispose();
   });
 
   it('culls every instanced piece sideways without popping or dropping any visible piece (including post shadows) across all 6 sizes, cols 0/4/8, and while moving', () => {
@@ -853,9 +776,13 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
     world.dispose();
   });
 
-  it('keeps at least 3 lit tram warning lights on screen and never all covered by obstacles, props or the Islander across cols 0..8 and tram rows 1..8 ahead', () => {
-    const world = new CrossingWorld('w1', defaultLook, { row: 4, col: 4 });
+  it.each(['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const)('keeps at least 3 lit tram warning lights on screen and never all covered by obstacles, props or the Islander across cols 0..8 and tram rows 1..8 ahead (%s)', (scenery) => {
+    const world = new CrossingWorld(scenery, defaultLook, { row: 4, col: 4 });
     const wInt = internals(world);
+    // Everything standing beside the playfield, whichever world it belongs to.
+    const standing = (['borderPalms', 'borderHibiscus', 'borderBoulders', 'latteStones', 'outriggers', 'lanterns', 'trees', 'shelters', 'birds', 'gliders'] as const)
+      .flatMap(name => (wInt as unknown as Record<string, { mesh: InstancedMesh } | null>)[name]?.mesh ?? []);
+    const solids = [wInt.palms, wInt.hibiscus, wInt.boulders, ...(world.dressing.clumps ? [world.dressing.clumps] : [])];
     const [vx, vy, vz] = cameraViewDirection();
     const toCamera = new Vector3(vx, vy, vz).normalize();
     const rayDir = toCamera.clone().negate();
@@ -870,13 +797,8 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
     });
 
     const occluders = () => [
-      wInt.palms.lit.mesh,
-      wInt.hibiscus.lit.mesh,
-      wInt.boulders.lit.mesh,
-      wInt.borderPalms.mesh,
-      wInt.borderHibiscus.mesh,
-      wInt.borderBoulders.mesh,
-      wInt.latteStones.mesh,
+      ...solids.map(b => b.lit.mesh),
+      ...standing,
       wInt.crossingPosts.lit.mesh,
       ...islanderMeshes,
     ].filter(o => o.visible);
@@ -944,12 +866,7 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
 
             // Verify zero border props sit on edge columns (-1 and 9) of the rest row just before the tram row.
             const beforeZ = -(tramRow - 1);
-            for (const borderMesh of [
-              wInt.borderPalms.mesh,
-              wInt.borderHibiscus.mesh,
-              wInt.borderBoulders.mesh,
-              wInt.latteStones.mesh,
-            ]) {
+            for (const borderMesh of standing) {
               for (let i = 0; i < borderMesh.count; i++) {
                 borderMesh.getMatrixAt(i, m);
                 pos.setFromMatrixPosition(m);
@@ -1529,9 +1446,9 @@ describe('CrossingWorld scene assembly, culling, budgets, tram visibility, pools
     world.dispose();
   });
 
-  it('frees 100% of created geometries and materials on dispose across 10 consecutive runs', () => {
+  it.each(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless'] as const)('frees 100%% of created geometries and materials on dispose across 10 consecutive runs (%s)', (scenery) => {
     for (let run = 0; run < 10; run++) {
-      const world = new CrossingWorld('w1', defaultLook);
+      const world = new CrossingWorld(scenery, defaultLook);
       world.update(buildBusiestFrame(390, 844, run * 0.5), 1 / 60);
 
       const geos = new Set<BufferGeometry>();

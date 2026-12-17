@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { Button, Copy, Heading } from "../components/ui";
 import { useNunitoLoaded } from "../ui/fonts";
 import { theme } from "../ui/theme";
-import { ArcadeArt, StickerArt, stickerNames } from "./Art";
+import { ArcadeArt, KikoArt, StickerArt, stickerNames } from "./Art";
 import { type ArcadeLearner, gameProgress, outfitIds, outfitNames, outfitStars, stickerIds, type OutfitId } from "./progress";
 import type { ArcadeGame } from "./types";
 import { KiteArt } from "./games/lagoon-run/KiteArt";
@@ -104,7 +104,7 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
         {outfitIds.map(id => {
-          // Lagoon Run unlocks kites: the runner is always the child's own Islander.
+          // Lagoon Run unlocks kites: the runner is always the child's own Islander. Crab Crossing dresses Kiko.
           const kites = game.id === "lagoon-run", name = kites ? KITES[id].name : outfitNames[id];
           const unlocked = p.unlockedOutfits.includes(id);
           const wearing = p.outfit === id;
@@ -123,7 +123,7 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
                 boxShadow: "0 3px 0 rgba(61, 43, 36, 0.1)",
               }}
             >
-              {kites ? <KiteArt outfit={id} size={96} /> : <ArcadeArt game={game.id} size={96} outfit={id} />}
+              {kites ? <KiteArt outfit={id} size={96} /> : game.id === "crab-crossing" ? <KikoArt outfit={id} size={96} /> : <ArcadeArt game={game.id} size={96} outfit={id} />}
               <Copy style={{ fontSize: 15, lineHeight: 20, fontWeight: "800", textAlign: "center", color: INK }}>{name}</Copy>
               <Button
                 quiet

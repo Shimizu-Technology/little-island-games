@@ -54,17 +54,20 @@ export function createVoicePool(create: () => AudioPlayer, count = 4) {
       }
     });
   }
+  /** Cut off what is playing and drop what waits; each voice rewinds for the next play. */
+  function stop() {
+    pending.length = 0;
+    for (const voice of voices) {
+      try { voice.player.pause(); } catch { /* optional sound */ }
+      if (voice.busy) { voice.busy = false; rewind(voice); }
+    }
+  }
   return {
+    stop,
     play() { if (disposed || !enabled) return; recoverStoppedWebVoices(); if (pending.length < 16) pending.push(1); drain(); },
     setEnabled(next: boolean) {
       enabled = next;
-      if (!next) {
-        pending.length = 0;
-        for (const voice of voices) {
-          try { voice.player.pause(); } catch { /* optional sound */ }
-          if (voice.busy) { voice.busy = false; rewind(voice); }
-        }
-      } else drain();
+      if (!next) stop(); else drain();
     },
     dispose() {
       disposed = true; pending.length = 0;
