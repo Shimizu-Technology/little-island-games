@@ -35,10 +35,10 @@ describe("real flights the validator used to refuse", () => {
     expect([s.vy, s.edge, validFlight(s)]).toEqual([LIFT, null, true]);
   });
 
-  // Found by search: hover in the tree before, then taps this many ticks after leaving it.
+  // Found by search on Endless made of proved stretches: hover in the tree before, then a tap this many ticks after leaving it.
   for (const [tree, taps] of [
-    [60, [34]],
-    [61, [222]],
+    [60, [52]],
+    [62, [38]],
   ] as const)
     it(`protection lasts until clear of a brushed tree's whole width, even floating free inside its opening (Endless seed 1, tree ${tree})`, () => {
       const trunk = courseFor("endless", 1).tree(tree),

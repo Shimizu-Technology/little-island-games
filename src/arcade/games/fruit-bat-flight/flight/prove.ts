@@ -41,7 +41,7 @@ export function engineOn(course: Course, level: FlightLevel | null) {
   return { ...e, engine: { step: e.step, reduce: e.reduce, view: e.view } as Engine };
 }
 /** Trees cleared: the body is wholly past the tree. */
-const clearX = (t: CourseTree) => t.x + t.width / 2 + BODY_RX;
+export const clearX = (t: CourseTree) => t.x + t.width / 2 + BODY_RX;
 const nearX = (t: CourseTree) => t.x - t.width / 2 - BODY_RX;
 const ENDED = ["cleared", "over", "stopped"];
 /** Whole trails counted for the gaps before tree `upTo`. */
@@ -361,7 +361,7 @@ function joinDrift(entry: Pick<StretchEntry, "prev" | "height">): Wave | null {
   return { amp, period: (2 * Math.PI * amp) / d.speed, phase: ((entry.height + 1) * 2 * Math.PI) / 3 };
 }
 /** The flight seed of one entry case: it sets the wind's schedule, so each case meets the gusts differently. */
-const caseSeed = (seed: number, k: number) => (Math.imul((seed >>> 0) ^ 0x51e7, 0x9e3779b1) + Math.imul(k + 1, 0x85ebca6b)) >>> 0;
+export const caseSeed = (seed: number, k: number) => (Math.imul((seed >>> 0) ^ 0x51e7, 0x9e3779b1) + Math.imul(k + 1, 0x85ebca6b)) >>> 0;
 const HALF_LIFT = (LIFT * LIFT) / (4 * RISE_PULL);
 /** The run-up of a flying entry: holds the glider at the lowest, middle or highest band through the join tree's opening. */
 function runUp(join: CourseTree, height: EntryHeight) {
