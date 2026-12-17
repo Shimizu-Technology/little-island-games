@@ -202,10 +202,12 @@ export function proveSwitch(course: Course, level: FlightLevel | null, seed: num
  */
 export function keepsOpenings(engine: Engine, start: FlightState, steps: readonly Step[], course: Course): boolean {
   let kept: Map<number, number> | null = null,
+    before = start,
     ok = true;
   replay(engine, start, steps, 0, (s) => {
-    // Switching Helper changes no tree, so the first state after it holds exactly the trees placed before.
-    if (!kept && s.helper !== start.helper) kept = new Map(s.trees.map((p, k) => [s.first + k, p.open]));
+    // The openings on screen the moment before the switch are the ones that must keep their size.
+    if (!kept && s.helper !== start.helper) kept = new Map(before.trees.map((p, k) => [before.first + k, p.open]));
+    before = s;
     if (!kept) return;
     s.trees.forEach((p, k) => {
       const i = s.first + k,
