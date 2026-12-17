@@ -139,7 +139,7 @@ describe('CrossingBoard in Number Lagoon', () => {
       heard.push(...runtime.cues);
       runtime.cues = [];
       await drive('up'); // land on correct stone
-      // The right-answer sound, once, on every stone, climbing in pitch with the right stones in a row.
+      // The right-answer sound, once, on every stone, climbing in pitch with each right stone.
       expect(runtime.cues.filter((c) => c.key === 'shell')).toEqual([{ key: 'shell', combo: Math.min(7, step) }]);
       heard.push(...runtime.cues);
       const solved = [2, 4, 6, 8, 10, 12, 14, 16, 18].slice(0, step + 1);

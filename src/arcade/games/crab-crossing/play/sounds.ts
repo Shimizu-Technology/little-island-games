@@ -42,7 +42,7 @@ export function crossingCues({ cue, streak }: CrossingSound): CrossingPlay[] {
     case 'stretch':
       return [{ key: 'crab-goal' }];
     case 'correct':
-      // Number Lagoon: each right stone climbs in pitch with the streak, as shells do.
+      // Number Lagoon: each right stone climbs in pitch, a step nearer the end of the pattern.
       return [{ key: 'shell', combo: Math.min(7, streak) }];
     case 'wrong':
       // A wrong stone is a gentle note, never a bump.

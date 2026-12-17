@@ -37,8 +37,8 @@ export class CrossingRun {
   private ended = false;
   private time = 0;
   private streak = { count: 0, at: -Infinity };
-  /** Right stones in a row since the last wrong one: each climbs in pitch. No clock, so taking time never costs it. */
-  private rightRun = 0;
+  /** Right stones so far: each climbs in pitch toward the end of the pattern. A wrong stone never takes the climb away, and there is no clock. */
+  private rightSoFar = 0;
   /** Cues already played in the step being taken. */
   private playedShell = false;
   private playedStretch = false;
@@ -143,10 +143,9 @@ export class CrossingRun {
   };
   private sound(cue: CrossingCue) {
     if (cue === 'stretch') this.playedStretch = true;
-    if (cue === 'wrong') this.rightRun = 0;
     if (cue === 'correct') {
       this.playedCorrect = true;
-      this.onSound({ cue, streak: this.rightRun++ });
+      this.onSound({ cue, streak: this.rightSoFar++ });
       return;
     }
     if (cue === 'shell') {

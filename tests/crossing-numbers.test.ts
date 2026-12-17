@@ -580,7 +580,7 @@ describe('Number Lagoon 3D scene (LearningRows, three-digit stones, cues, dispos
     expect(crossingCues({ cue: 'wrong', streak: 0 })).toEqual([{ key: 'shell-0' }]);
   });
 
-  it('climbs in pitch with the right stones in a row, starts again after a wrong one, and never times the child', () => {
+  it('climbs in pitch with each right stone, keeps the climb after a wrong one, and never times the child', () => {
     const level = crossingLevel('learn-3')!;
     const run = new CrossingRun(level, crossingSeed(level, 5), false);
     const played: { cue: string; streak: number }[] = [];
@@ -605,7 +605,7 @@ describe('Number Lagoon 3D scene (LearningRows, three-digit stones, cues, dispos
     right();
     right();
     const stones = played.filter((p) => p.cue === 'correct' || p.cue === 'wrong').map((p) => `${p.cue}:${p.cue === 'correct' ? p.streak : ''}`);
-    expect(stones).toEqual(['correct:0', 'correct:1', 'wrong:', 'correct:0', 'correct:1']);
+    expect(stones).toEqual(['correct:0', 'correct:1', 'wrong:', 'correct:2', 'correct:3']);
   });
 
   it('hears nothing from the world on a counting level: no traffic, tram, bell or milestone', () => {
