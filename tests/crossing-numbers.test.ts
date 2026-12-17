@@ -614,7 +614,7 @@ describe('Number Lagoon 3D scene (LearningRows, three-digit stones, cues, dispos
       const heard: string[] = [];
       const stage = new CrossingStage(s, 'learn', defaultLook, null, 'island');
       const round = { state: s, held: false, idle: 0, hear: (cue: string) => void heard.push(cue) };
-      for (let i = 0; i < level.numbers!.length - 1 && s.phase === 'play'; i++) {
+      for (let i = 0; i < level.numbers!.length && s.phase === 'play'; i++) {
         s = answer(s, 1);
         round.state = s;
         for (let f = 0; f < 30; f++) stage.update(round, FRAME, 390, 844, false);

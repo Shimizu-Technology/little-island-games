@@ -126,7 +126,7 @@ describe('CrossingBoard in Number Lagoon', () => {
     runtime.cues = [];
     await drive('up'); // bounce back!
     // A wrong stone is the gentle shell-0, through the crossing's own sounds.
-    expect(runtime.cues.filter((c) => c.key !== 'crossing-land').map((c) => c.key)).toEqual(['crab-hop', 'shell-0']);
+    expect(runtime.cues.map((c) => c.key)).toEqual(['crab-hop', 'shell-0', 'crossing-land']);
     heard.push(...runtime.cues);
     expect(run.state.wrong).toBe(1);
     expect(run.state.row).toBe(0);
