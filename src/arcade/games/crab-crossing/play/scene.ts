@@ -64,7 +64,7 @@ export class CrossingStage {
     this.mark = mark ? new RowMark(this.world.scene, mark.kind, mark.row) : null;
     this.reactions = new IslanderReactions(this.world.scene, crossingWorld(s), this.world.materials);
     this.ambience = new CrossingAmbience(crossingWorld(s));
-    this.companion = new Companion(this.world.scene, outfit);
+    this.companion = new Companion(this.world.scene, outfit, crossingWorld(s), this.world.materials, mark);
     this.learning = new LearningRows(this.world.scene);
     const r = this.reactions.frame;
     this.frame = {
@@ -117,7 +117,7 @@ export class CrossingStage {
     // One row past each edge: the world reads a row's neighbours (lane dashes, tram posts, border palms).
     f.rows = this.actors.rows(this.rows.minRow - 1, this.rows.maxRow + 1, tau(s), s.taken);
     this.ambience.update(s, tau(s), f.rows, dt, round.hear ?? unheard);
-    this.companion.update(view, dt, this.clock, reduced);
+    this.companion.update(view, dt, this.clock, reduced, cam.width > cam.height);
     this.learning.update(view, this.rows);
     this.world.update(f, dt);
   }
