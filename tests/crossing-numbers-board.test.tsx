@@ -15,7 +15,8 @@ const runtime = vi.hoisted(() => ({
   round: null as null | CrossingRun,
   surface: [] as CrossingSurfaceProps[],
   size: { width: 390, height: 844, scale: 2, fontScale: 1 },
-  cues: [] as { key: string }[],
+  cues: [] as { key: string; combo?: number }[],
+  hushed: [] as string[],
 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => runtime.size }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -24,7 +25,6 @@ vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'Pressable', Copy: 'Copy' }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
-vi.mock('../src/arcade/games/crab-crossing/audioRuntime', () => ({ useCrabCues: () => (cues: { key: string }[] | null) => runtime.cues.push(...(cues ?? [])) }));
 vi.mock('../src/arcade/games/lagoon-run/World', () => ({ Shell: 'Shell' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
@@ -53,6 +53,14 @@ const { crossingLevel } = await import('../src/arcade/games/crab-crossing/crossi
 const { answer } = await import('./helpers/lagoon');
 const { crossingWorld } = await import('../src/arcade/games/crab-crossing/crossing/engine');
 
+/** The arcade player as the board sees it: every sound it is asked for, and every sound it is asked to cut off. */
+const tone = Object.assign((key: string) => void runtime.cues.push({ key }), {
+  play: (key: string, options?: { combo?: number }) => void runtime.cues.push({ key, combo: options?.combo }),
+  hush: (keys: readonly string[]) => void runtime.hushed.push(...keys),
+});
+/** Every sound the round played, start to end. */
+const heard: { key: string; combo?: number }[] = [];
+
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -61,6 +69,8 @@ beforeEach(() => {
   runtime.round = null;
   runtime.surface = [];
   runtime.cues = [];
+  runtime.hushed = [];
+  heard.length = 0;
   runtime.size = { width: 390, height: 844, scale: 2, fontScale: 1 };
 });
 afterEach(async () => {
@@ -90,7 +100,7 @@ describe('CrossingBoard in Number Lagoon', () => {
           bestRow={null}
           outfit="island"
           onResult={(result, helped) => results.push({ result, helped })}
-          onTone={() => {}}
+          onTone={tone}
         />,
       );
     });
@@ -112,9 +122,12 @@ describe('CrossingBoard in Number Lagoon', () => {
       for (let i = 0; i < 12; i++) await frame(0.05);
     };
     while (Math.round(run.state.x) !== wrong1.col) await drive(wrong1.col > run.state.x ? 'right' : 'left');
+    heard.push(...runtime.cues);
     runtime.cues = [];
     await drive('up'); // bounce back!
-    expect(runtime.cues.map((c) => c.key)).toEqual(['crab-hop', 'shell-0']);
+    // A wrong stone is the gentle shell-0, through the crossing's own sounds.
+    expect(runtime.cues.filter((c) => c.key !== 'crossing-land').map((c) => c.key)).toEqual(['crab-hop', 'shell-0']);
+    heard.push(...runtime.cues);
     expect(run.state.wrong).toBe(1);
     expect(run.state.row).toBe(0);
 
@@ -123,10 +136,12 @@ describe('CrossingBoard in Number Lagoon', () => {
       const stoneRow = step * 2 + 1;
       const right = w.row(stoneRow).stones!.find((st) => st.correct)!;
       while (Math.round(run.state.x) !== right.col) await drive(right.col > run.state.x ? 'right' : 'left');
+      heard.push(...runtime.cues);
       runtime.cues = [];
       await drive('up'); // land on correct stone
-      // The right-answer sound, once, on every stone.
-      expect(runtime.cues.filter((c) => c.key === 'shell')).toHaveLength(1);
+      // The right-answer sound, once, on every stone, climbing in pitch with the right stones in a row.
+      expect(runtime.cues.filter((c) => c.key === 'shell')).toEqual([{ key: 'shell', combo: Math.min(7, step) }]);
+      heard.push(...runtime.cues);
       const solved = [2, 4, 6, 8, 10, 12, 14, 16, 18].slice(0, step + 1);
       // A phone has room for the last three; the "?" is always there until the last stone.
       expect(byId('crossing-learning-pattern')[0].props.children).toBe(
@@ -141,6 +156,10 @@ describe('CrossingBoard in Number Lagoon', () => {
     expect(results).toHaveLength(1);
     expect(results[0].helped).toBe(true);
     expect(results[0].result).toMatchObject({ cleared: true, outcome: 'cleared', stars: 2, score: 100 });
+    heard.push(...runtime.cues);
+    // The round's end cuts the world's sounds off, as in every world; a counting level never played one.
+    expect(runtime.hushed).toEqual(expect.arrayContaining(['crossing-tram-bell', 'crossing-tram-pass', 'crossing-car-pass']));
+    expect(heard.filter((c) => /tram|car|bell|milestone|bump|splash/.test(c.key))).toEqual([]);
   });
 
   it('puts the pattern beside the count on a screen on its side, and under it on an upright one', async () => {

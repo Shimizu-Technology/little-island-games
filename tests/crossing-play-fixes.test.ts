@@ -341,15 +341,18 @@ describe('hook points for hits, Kiko and Number Lagoon', () => {
     run.step(FRAME);
     stage.update(run, FRAME, 390, 844, true);
     stage.update(run, 0, 390, 844, true);
-    expect(companionUpdate).toHaveBeenCalledTimes(2);
-    const [view, dt, clock, reduced] = companionUpdate.mock.calls[0];
+    stage.update(run, 0, 844, 390, true);
+    expect(companionUpdate).toHaveBeenCalledTimes(3);
+    const [view, dt, clock, reduced, short] = companionUpdate.mock.calls[0];
     expect(view.row).toBe(run.state.row);
-    expect([dt, clock, reduced]).toEqual([FRAME, FRAME, true]);
-    expect(companionUpdate.mock.calls[1].slice(1)).toEqual([0, FRAME, true]);
-    expect(learningUpdate).toHaveBeenCalledTimes(2);
+    expect([dt, clock, reduced, short]).toEqual([FRAME, FRAME, true, false]);
+    expect(companionUpdate.mock.calls[1].slice(1)).toEqual([0, FRAME, true, false]);
+    // A landscape view is a short one: Kiko keeps to rows it still shows.
+    expect(companionUpdate.mock.calls[2].slice(1)).toEqual([0, FRAME, true, true]);
+    expect(learningUpdate).toHaveBeenCalledTimes(3);
     expect(learningUpdate.mock.calls[0][1]).toBe(stage.rows);
     expect(stage.rows.maxRow).toBeGreaterThan(stage.rows.minRow);
-    expect(reactionUpdate).toHaveBeenCalledTimes(2);
+    expect(reactionUpdate).toHaveBeenCalledTimes(3);
     stage.dispose();
     expect(calls.sort()).toEqual(['Companion', 'IslanderReactions', 'LearningRows']);
     expect([...seen.scenes]).toEqual([stage.world.scene]);

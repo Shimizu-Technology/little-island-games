@@ -3,6 +3,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { stillGesture } from "./stillPress";
 import {
   Animated,
+  BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -23,7 +25,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as fonts from "../ui/fonts";
 import { Icon, IconName } from "./Icon";
 import { easeOut, nativeDriver, useReducedMotion } from "./motion";
-import { useSheetPresence, useSheetsClear } from "./sheetPresence";
+import { sendReaderTo } from "./readerFocus";
+import { useSheetPresence } from "./sheetPresence";
 import { LARGE_TEXT } from "./wordFit";
 export const C = {
   ink: "#3D2B24",
@@ -139,10 +142,10 @@ export function Copy({ children, style, ...props }: TextProps) {
   const nunito = useNunitoStyle("600", style);
   return <Text {...props} style={[styles.copy, style, nunito]}>{children}</Text>;
 }
-export function Heading({ children, style, maxFontSizeMultiplier }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number }) {
+export function Heading({ children, style, maxFontSizeMultiplier, ref }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number; ref?: React.Ref<React.ComponentRef<typeof Text>> }) {
   const nunito = useNunitoStyle("800", style);
   return (
-    <Text accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
+    <Text ref={ref} accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
       {children}
     </Text>
   );
@@ -423,8 +426,7 @@ export function Sheet({
   scrollKey,
   presence = true,
   fill = false,
-  snap = false,
-  queue = false,
+  overGame = false,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -436,28 +438,27 @@ export function Sheet({
   presence?: boolean;
   /** Use the whole sheet and let the content manage its own scrolling, so pinned content stays pinned. */
   fill?: boolean;
-  /** Close at once instead of animating out. A closing sheet still takes every touch, so a sheet that closes onto a running game snaps. */
-  snap?: boolean;
-  /** Wait for the sheet before it to go: iOS drops a modal presented while another is closing. For sheets that follow one another. */
-  queue?: boolean;
+  /**
+   * For a sheet that closes onto a running game. Drawn in the screen itself, not in a native modal: a closing modal
+   * takes every touch until it has gone, and iOS can lose its dismissal and leave an unseen one blocking the game.
+   * This one lets touches through from the moment it starts to close. Render it directly inside a full-screen parent.
+   */
+  overGame?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const nunito = useNunitoStyle("800");
   const wide = width >= 600;
-  const clear = useSheetsClear();
-  const [shown, setShown] = useState(visible && (!queue || clear));
-  // Once shown, its own presence makes `clear` false, so only the opening waits.
-  const open = visible && (shown || !queue || clear);
+  // The browser's modal has no such trouble and keeps the keyboard focus inside, so the web uses it and closes it at once.
+  const web = Platform.OS === "web", inScreen = overGame && !web, atOnce = overGame && web;
+  const [shown, setShown] = useState(visible);
   useSheetPresence(shown, presence);
-  // Read when it closes, not a reason to run the animation again.
-  const closing = useRef(snap);
-  useLayoutEffect(() => { closing.current = snap; }, [snap]);
-  const [progress] = useState(() => new Animated.Value(open ? 1 : 0));
+  const heading = useRef<React.ComponentRef<typeof Text>>(null);
+  const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
   const [drag] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (open) {
+    if (visible) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Keeps the modal mounted while its exit animation plays.
       setShown(true);
       drag.setValue(0);
@@ -466,8 +467,11 @@ export function Sheet({
         duration: reduced ? 150 : 260,
         easing: easeOut,
         useNativeDriver: nativeDriver,
-      }).start();
-    } else if (closing.current) {
+      }).start(({ finished }) => {
+        // A native modal sends a screen reader to itself. This waits until it can be seen, or the reader passes it over.
+        if (finished && inScreen) sendReaderTo(heading.current);
+      });
+    } else if (atOnce) {
       progress.setValue(0);
       setShown(false);
     } else {
@@ -480,7 +484,16 @@ export function Sheet({
         if (finished) setShown(false);
       });
     }
-  }, [open, reduced, progress, drag]);
+  }, [visible, inScreen, atOnce, reduced, progress, drag]);
+  // A native modal also puts the keyboard away and closes with Android's Back.
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!inScreen || !visible) return;
+    Keyboard.dismiss();
+    const back = BackHandler.addEventListener("hardwareBackPress", () => { close.current(); return true; });
+    return () => back.remove();
+  }, [inScreen, visible]);
   // Swipe the grabber/title down to dismiss (phone sheets only).
   const pan = useMemo(
     () =>
@@ -500,8 +513,8 @@ export function Sheet({
     : wide
       ? [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }]
       : [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [56, 0] }) }];
-  return (
-    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+  const body = (
+    <>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(61,43,36,.36)", opacity: progress }]}>
         <Pressable accessible={false} importantForAccessibility="no" tabIndex={-1} style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -531,7 +544,7 @@ export function Sheet({
           <View {...(wide ? {} : pan.panHandlers)} style={{ paddingTop: wide ? 20 : 8, paddingHorizontal: 22 }}>
             {!wide && <View style={styles.grabber} />}
             <View style={styles.row}>
-              <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.heading, { fontSize: 24, flex: 1 }, nunito]}>{title}</Text>
+              <Text ref={heading} accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.heading, { fontSize: 24, flex: 1 }, nunito]}>{title}</Text>
               <Button maxFontSizeMultiplier={1.3} compact quiet onPress={onClose} label={`Close ${title}`}>
                 Close
               </Button>
@@ -549,8 +562,22 @@ export function Sheet({
           )}
         </Animated.View>
       </KeyboardAvoidingView>
-    </Modal>
+    </>
   );
+  if (inScreen) return shown ? (
+    <View
+      testID="sheet-over-game"
+      pointerEvents={visible ? "auto" : "none"}
+      accessibilityViewIsModal={visible}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+      onAccessibilityEscape={onClose}
+      style={[StyleSheet.absoluteFill, { zIndex: 100 }]}
+    >
+      {body}
+    </View>
+  ) : null;
+  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>{body}</Modal>;
 }
 export function Status({ title, detail, success = false }: { title: string; detail?: string; success?: boolean }) {
   return (

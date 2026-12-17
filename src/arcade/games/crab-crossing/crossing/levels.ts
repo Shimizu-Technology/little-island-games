@@ -167,8 +167,8 @@ export function sunriseSandbar(_index: number, d: number): Recipe {
   };
 }
 
-/** Today's names; p1.07 rewrites any that promise burrows. */
-const BASE_NAMES = ["To the sea!", "Look, then hop", "Lagoon friends", "Two cozy burrows", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"] as const;
+/** Each world's eight level names, the same in every world. */
+const BASE_NAMES = ["To the sea!", "Look, then hop", "Lagoon friends", "Rest on the sand", "Coastal explorer", "Catch a canoe", "Island traffic", "Home by the waves"] as const;
 const NAMES: Partial<Record<WorldId, readonly string[]>> = {
   w1: BASE_NAMES,
   w2: BASE_NAMES,

@@ -291,17 +291,15 @@ describe('the scene', () => {
   it('crouches on a held finger, lets go when the hop starts, and blinks only without Reduce Motion', () => {
     const { run } = round();
     const out = { crouch: 0, visible: true };
-    react(out, run.state, true, 0.1, 0, false);
+    react(out, run.state, true, 0.1, false);
     expect(out.crouch).toBe(1);
     run.hop('left');
     run.step(FRAME);
-    react(out, run.state, true, FRAME, 0, false);
+    react(out, run.state, true, FRAME, false);
     expect(out.crouch).toBe(0);
-    const hit = { ...run.state, lives: { ...run.state.lives, invulnerable: 1 } };
-    const seen = new Set<boolean>();
-    for (let c = 0; c < 1; c += 0.01) seen.add(react(out, hit, false, 0.01, c, false).visible);
-    expect([...seen].sort()).toEqual([false, true]);
-    for (let c = 0; c < 1; c += 0.01) expect(react(out, hit, false, 0.01, c, true).visible).toBe(true);
+    const left = Array.from({ length: 100 }, (_, i) => ({ ...run.state, lives: { ...run.state.lives, invulnerable: 1 - i / 100 } }));
+    expect([...new Set(left.map((hit) => react(out, hit, false, 0.01, false).visible))].sort()).toEqual([false, true]);
+    expect(left.every((hit) => react(out, hit, false, 0.01, true).visible)).toBe(true);
   });
 
   it('keeps the Islander on screen through hops, a hit and a turn of the device, at every size', () => {
@@ -440,41 +438,45 @@ describe('around the round', () => {
     expect(validTerminalResult({ ...base, rows: 30 })).toBe(false);
   });
 
-  it('plays World 1, Number Lagoon and Endless in 3D; Worlds 2 to 6 keep the old game', () => {
-    expect([...CROSSING_3D].sort()).toEqual(['endless', 'learn', 'w1']);
+  it('plays all six worlds, Number Lagoon and Endless in 3D; nothing keeps the old game', () => {
+    expect([...CROSSING_3D].sort()).toEqual(['endless', 'learn', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     expect(playsCrossing3D('endless')).toBe(true);
+    let drawn = 0,
+      counted = 0;
     for (const id of allLevelIds) {
       const old = crabLevel(id as LevelId);
       const next = crossing3DLevel(old);
-      if (old.world === 'w1') {
-        expect(next?.id).toBe(id);
-        expect(next?.seeds.length).toBeGreaterThan(0);
-        // World 1's card is the new game's: distance, bumps, shells; no burrow, no hop limit.
-        expect(next!.goals.join(' ')).toMatch(/row \d+/);
-        expect(next!.goals.join(' ')).not.toMatch(/burrow|hops?\b/i);
-      } else if (old.world === 'learn') {
+      expect(playsCrossing3D(old), id).toBe(true);
+      if (old.world === 'learn') {
+        counted++;
         expect(next?.id).toBe(id);
         expect(next?.counting).toBe(true);
         expect(next?.name).toBe(old.name);
         expect(next?.numbers).toEqual(old.numbers);
         // Number Lagoon's card is true: pattern and wrong-stone goals, no burrow, bumps or hop limit.
-        expect(next!.goals.join(' ')).toMatch(/wrong stone/i);
-        expect(next!.goals.join(' ')).not.toMatch(/burrow|hops?\b|bump/i);
-      } else {
-        expect(next).toBeNull();
-        expect(playsCrossing3D(old)).toBe(false);
+        expect(next!.goals.join(' '), id).toMatch(/wrong stone/i);
+        expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b|bump/i);
+        continue;
       }
+      drawn++;
+      expect(next?.id).toBe(id);
+      expect(next?.seeds.length).toBeGreaterThan(0);
+      // The card is the new game's: distance, bumps, shells; no burrow, no hop limit.
+      expect(next!.goals.join(' '), id).toMatch(/row \d+/);
+      expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b/i);
     }
-    expect(crabLevels.filter((l) => l.world !== 'w1' && l.world !== 'learn').every((l) => crossing3DLevel(l) === null)).toBe(true);
+    expect(drawn).toBe(48);
+    expect(counted).toBe(8);
+    expect(crabLevels.every((l) => crossing3DLevel(l) !== null)).toBe(true);
   });
 
-  it('maps each engine cue to a sound the game already has', () => {
+  it('maps each engine cue to its sound', () => {
     expect(crossingCues({ cue: 'hop', streak: 0 })).toEqual([{ key: 'crab-hop' }]);
-    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'bonk' }]);
-    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crab-splash' }]);
+    expect(crossingCues({ cue: 'car', streak: 0 })).toEqual([{ key: 'crossing-car-bump' }]);
+    expect(crossingCues({ cue: 'tram', streak: 0 })).toEqual([{ key: 'crossing-tram-bump' }]);
+    expect(crossingCues({ cue: 'splash', streak: 0 })).toEqual([{ key: 'crossing-splash' }]);
     expect(crossingCues({ cue: 'shell', streak: 12 })).toEqual([{ key: 'shell', combo: 7 }]);
-    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([]);
+    expect(crossingCues({ cue: 'land', streak: 0 })).toEqual([{ key: 'crossing-land', haptic: false }]);
   });
 });
 

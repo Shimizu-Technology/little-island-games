@@ -122,12 +122,14 @@ export const BELL_LEAD = TRAM_LEAD + PACE / TRAVEL_PER_SECOND;
 export function tramBell(row: Row, tau: number): boolean {
   if (row.kind !== "tram" || !row.lane) return false;
   const l = row.lane;
-  return l.things.some((t) => {
-    const s = laneS(l, t, tau),
-      reach = tramReach(t);
+  // A loop, not `some`: views ask this many times a frame, and a callback would be made each time.
+  for (let i = 0; i < l.things.length; i++) {
+    const s = laneS(l, l.things[i], tau),
+      reach = tramReach(l.things[i]);
     // Distance still to go before the tram can reach the playfield, measured around the loop.
-    return (s > -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * BELL_LEAD;
-  });
+    if ((s > -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * BELL_LEAD) return true;
+  }
+  return false;
 }
 
 /** Everything a view draws on one row at this moment: centre column, length and direction. */

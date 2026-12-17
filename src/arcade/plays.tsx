@@ -12,7 +12,7 @@ import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-
 import { RailBoard } from "./games/rail-parade/View";
 import { createCrab, crabLevel, crabLevels, crabScoredSeed } from "./games/crab-crossing/engine";
 import { CrabBoard } from "./games/crab-crossing/View";
-import { crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
+import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
@@ -74,6 +74,17 @@ export type ArcadePlay = {
   fullBleed?: boolean;
   familyMatch?: boolean;
   worldNote?: (world: ArcadeLevel["world"]) => string | undefined;
+  /**
+   * True when this world's pictures (level card, map, pause and result) show the child's Islander
+   * with the game's hero beside them, because the Islander plays it (Crab Crossing's 3D worlds).
+   */
+  heroWithIslander?: (world: ArcadeLevel["world"] | "endless") => boolean;
+  /**
+   * True when the child's Islander plays this world with no hero beside them (Crab Crossing's
+   * counting levels): the level card, map and pause show the Islander alone, and the result adds
+   * no picture beside the Islander already there.
+   */
+  islanderAlone?: (world: ArcadeLevel["world"] | "endless") => boolean;
   /** What Helper does in this game, shown on the level-start card and in pause. */
   helperDetail?: string | ((learning: boolean) => string);
   /** Skill credited when a learning-world level is cleared. */
@@ -172,11 +183,15 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
   },
   "crab-crossing": {
-    // World 1, Number Lagoon and Endless play the 3D crossing with their own cards and goals; play/choose.ts says which.
+    // The six worlds, Number Lagoon and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.
     helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
     levels: crabLevels.map(l => crossing3DLevel(l) ?? l), level: id => { const l = crabLevel(id); return crossing3DLevel(l) ?? l; },
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
+    // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
+    // levels (play/companion.ts), so Number Lagoon's pictures show the Islander alone, as the child then plays.
+    heroWithIslander: world => world !== "learn" && CROSSING_3D.has(world),
+    islanderAlone: world => world === "learn" && CROSSING_3D.has(world),
     goal: level => level !== "endless" && level.world === "learn" ? `${level.name}. Hop onto the next number.` : playsCrossing3D(level) ? "Look, hop, ride. How far can you go?" : "Look, hop, ride. Reach the seaside burrow!",
     Scene: p => <GridBackdrop crab {...p}/>,
     Teach: p => <GridTeaching crab learning={p.learning}/>,

@@ -34,10 +34,12 @@ import { HOP_TICKS } from '../src/arcade/games/crab-crossing/crossing/tuning';
 import { stoneAt } from '../src/arcade/games/crab-crossing/crossing/world';
 import type { Direction } from '../src/arcade/games/grid/rules';
 import { CrossingRun } from '../src/arcade/games/crab-crossing/play/controller';
-import { describeCountingStep, learningCues, stoneDigitLayout } from '../src/arcade/games/crab-crossing/play/learning';
+import { describeCountingStep, stoneDigitLayout } from '../src/arcade/games/crab-crossing/play/learning';
 import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
+import { crossingCues } from '../src/arcade/games/crab-crossing/play/sounds';
 import { validTerminalResult } from '../src/arcade/terminal';
 import { singleChanges } from './helpers/crossing-corrupt';
+import { answer } from './helpers/lagoon';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -566,15 +568,59 @@ describe('Number Lagoon 3D scene (LearningRows, three-digit stones, cues, dispos
     stage.dispose();
   });
 
-  it('adds zero stone meshes on ordinary crossing levels and maps learning cues cleanly', () => {
+  it('adds zero stone meshes on ordinary crossing levels and names the stones\' sounds with the crossing\'s own', () => {
     const run = new CrossingRun(crossingLevel('w1-1')!, crossingSeed(crossingLevel('w1-1')!, 0), false);
     const stage = new CrossingStage(run.state, 'w1', defaultLook, null, 'island');
     stage.update(run, FRAME, 390, 844, false);
     expect(stage.world.scene.getObjectByName('number-lagoon-stones')).toBeUndefined();
     stage.dispose();
 
-    expect(learningCues({ cue: 'correct', streak: 2 })).toEqual([{ key: 'shell', combo: 2 }]);
-    expect(learningCues({ cue: 'wrong', streak: 0 })).toEqual([{ key: 'shell-0' }]);
-    expect(learningCues({ cue: 'hop', streak: 0 })).toBeNull();
+    expect(crossingCues({ cue: 'correct', streak: 2 })).toEqual([{ key: 'shell', combo: 2 }]);
+    expect(crossingCues({ cue: 'correct', streak: 12 })).toEqual([{ key: 'shell', combo: 7 }]);
+    expect(crossingCues({ cue: 'wrong', streak: 0 })).toEqual([{ key: 'shell-0' }]);
+  });
+
+  it('climbs in pitch with the right stones in a row, starts again after a wrong one, and never times the child', () => {
+    const level = crossingLevel('learn-3')!;
+    const run = new CrossingRun(level, crossingSeed(level, 5), false);
+    const played: { cue: string; streak: number }[] = [];
+    run.configure({ active: true, helper: false, onHud: () => {}, onSound: (sound) => played.push(sound), onEnd: () => {} });
+    const go = (dir: Direction, rest = 0.5) => {
+      run.hop(dir);
+      for (let t = 0; t < 1 + rest; t += FRAME) run.step(FRAME);
+    };
+    const to = (col: number) => {
+      for (let i = 0; i < 9 && Math.round(run.state.x) !== col; i++) go(col > run.state.x ? 'right' : 'left');
+    };
+    const stonesAt = () => crossingWorld(run.state).row(run.state.furthest + 1).stones!;
+    const right = () => {
+      to(stonesAt().find((z) => z.correct)!.col);
+      go('up');
+      go('up', 5); // a long think on the walkway costs nothing
+    };
+    right();
+    right();
+    to(stonesAt().find((z) => !z.correct)!.col);
+    go('up');
+    right();
+    right();
+    const stones = played.filter((p) => p.cue === 'correct' || p.cue === 'wrong').map((p) => `${p.cue}:${p.cue === 'correct' ? p.streak : ''}`);
+    expect(stones).toEqual(['correct:0', 'correct:1', 'wrong:', 'correct:0', 'correct:1']);
+  });
+
+  it('hears nothing from the world on a counting level: no traffic, tram, bell or milestone', () => {
+    for (const level of countingLevels) {
+      let s = createCrossing(level, crossingSeed(level, 3), false);
+      const heard: string[] = [];
+      const stage = new CrossingStage(s, 'learn', defaultLook, null, 'island');
+      const round = { state: s, held: false, idle: 0, hear: (cue: string) => void heard.push(cue) };
+      for (let i = 0; i < level.numbers!.length - 1 && s.phase === 'play'; i++) {
+        s = answer(s, 1);
+        round.state = s;
+        for (let f = 0; f < 30; f++) stage.update(round, FRAME, 390, 844, false);
+      }
+      expect(heard, level.id).toEqual([]);
+      stage.dispose();
+    }
   });
 });

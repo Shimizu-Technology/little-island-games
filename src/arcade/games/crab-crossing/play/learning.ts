@@ -35,19 +35,10 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { box, cone, inflate, merge, paint } from '../../../kit3d/paint';
 import type { CrossingView, StonePosition } from '../crossing/engine';
-import type { CrabCue } from '../presentation';
 import { CAMERA_ELEVATION_DEG, CAMERA_YAW_DEG, gridToWorld, type VisibleRowBounds } from '../three/camera';
-import type { CrossingSound } from './controller';
 
 /** True on a counting level: no drift, no idle cue, no traffic. */
 export const countingLevel = (view: Pick<CrossingView, 'counting'>) => view.counting;
-
-/** Map Number Lagoon engine cues to the existing sound bank without touching play/sounds.ts. */
-export function learningCues({ cue, streak }: CrossingSound): CrabCue[] | null {
-  if (cue === 'correct') return [{ key: 'shell', combo: Math.min(7, streak) }];
-  if (cue === 'wrong') return [{ key: 'shell-0' }];
-  return null;
-}
 
 /**
  * Pure VoiceOver description of the current Number Lagoon step (spec: Controls and access; p1.11).

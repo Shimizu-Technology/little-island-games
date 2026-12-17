@@ -187,7 +187,7 @@ function hit(ctx: Ctx, s: CrossingState, kind: HitKind) {
   }
 }
 
-/** A hop has landed. A splash on landing counts no new row, score, stretch or shell. */
+/** A hop has landed. A splash, or a car or tram that bumps on landing, counts no new row, score, stretch or shell. */
 function land(ctx: Ctx, s: CrossingState, m: Moment) {
   const hop = s.hop!;
   s.hop = null;
@@ -223,7 +223,7 @@ function land(ctx: Ctx, s: CrossingState, m: Moment) {
     return;
   }
   s.cue = "land";
-  if (m.hit === "splash") return;
+  if (m.hit === "splash" || (m.hit && s.lives.invulnerable === 0)) return;
   s.ride = m.ride;
   if (s.row > s.furthest) {
     s.furthest = s.row;
