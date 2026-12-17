@@ -19,10 +19,12 @@ The 2D and 2.5D versions (Builds 14 and 15) modelled a 2.2-unit corridor with on
     - side bump (bounce back, wobble; a second bump inside 5 s costs a heart) versus frontal crash (heart, blink-through recovery);
     - Shell Magnet, Kite Glide, Spring Sandals and Turtle Shield;
     - trail markers every 60 m, learning arches, results and stars.
-- `src/arcade/games/lagoon-run/three/`: the renderer, three.js on `expo-gl`.
-  - One curved-world material bends the course away with distance.
+- `src/arcade/kit3d/`: the shared three.js + `expo-gl` 3D kit (`GLStage.tsx`, `hermes.ts`, `paint.ts`, `scene.ts`, `islander.ts`).
+  - Per-scene material sets let each game choose a curved horizon (Lagoon Run) or a flat world, with independent bend uniforms.
+  - Shared paint/geometry helpers, cartoon ink outlines, lighting presets, contact shadows, scene disposal and the jointed Islander rig (with an optional front face, off for Lagoon Run).
+- `src/arcade/games/lagoon-run/three/`: Lagoon Run's renderer on top of `kit3d`.
   - Props are merged, vertex-coloured low-poly geometry, one draw call each.
-  - Kai is a jointed rig (hips, knees, shoulders, elbows), posed every frame from engine state.
+  - `runner.ts` builds Kai from the shared Islander rig, attaches Lagoon Run's kite outside the rig, and poses the joints every frame from engine state.
   - Scenery is hashed per 7 m slot, so it streams without popping.
   - The engine, input and drawing share one JS frame loop, so a swipe affects the next drawn frame.
 - `Board3D.tsx` mounts it.
