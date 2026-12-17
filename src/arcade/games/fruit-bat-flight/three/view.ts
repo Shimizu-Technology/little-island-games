@@ -20,24 +20,50 @@ export const MAX_FLIGHT_SPEED_H = MAX_BASE_SPEED_H * MAX_TAILWIND_FACTOR;
 /** Spec lookahead rule: the next tree must be on screen at least 1.5 s before it arrives. */
 export const MIN_LOOKAHEAD_SECONDS = 1.5;
 
-/**
- * Required visible distance ahead of the Islander's centre (in H) so a tree's leading edge enters
- * the right edge of the screen at least 1.5 s before reaching the Islander's front touch edge
- * (with a small safety margin).
- */
-export const REQUIRED_AHEAD_H = MAX_FLIGHT_SPEED_H * MIN_LOOKAHEAD_SECONDS + ISLANDER_OVAL_W * 0.5 + 0.005;
+/** Widest trunk the rules make (H). */
+export const WIDEST_TRUNK_H = 0.09;
 
-/** Framing ranges from spec-fruit-bat.md and issue #187. */
+/** How much of the widest trunk must already show at the right edge 1.5 s before it arrives. */
+export const LOOKAHEAD_TRUNK_SHOWING = 1 / 3;
+
+/**
+ * Required visible distance ahead of the Islander's centre (in H). A tree "arrives" when its near edge
+ * meets the front of the touch oval; 1.5 s earlier at top speed, at least a third of the widest trunk
+ * must already be on screen.
+ */
+export const REQUIRED_AHEAD_H =
+  ISLANDER_OVAL_W * 0.5 + MAX_FLIGHT_SPEED_H * MIN_LOOKAHEAD_SECONDS + WIDEST_TRUNK_H * LOOKAHEAD_TRUNK_SHOWING;
+
+/**
+ * Fraction of the widest trunk on screen 1.5 s before it arrives, for a view (1 = all of it).
+ * Reported per screen size in the PR.
+ */
+export function lookaheadTrunkShowing(view: { aheadH: number }): number {
+  const nearEdge = ISLANDER_OVAL_W * 0.5 + MAX_FLIGHT_SPEED_H * MIN_LOOKAHEAD_SECONDS;
+  return Math.max(0, Math.min(1, (view.aheadH - nearEdge) / WIDEST_TRUNK_H));
+}
+
+/** Framing ranges from spec-fruit-bat.md, issue #187 and the p2.03 review. */
+export const PORTRAIT_FILL = 0.7;
 export const PORTRAIT_FILL_MIN = 0.7;
-export const PORTRAIT_FILL_NOMINAL = 0.73;
 export const PORTRAIT_FILL_MAX = 0.75;
 export const LANDSCAPE_FILL_MIN = 0.8;
 export const LANDSCAPE_FILL_NOMINAL = 0.85;
+
+/**
+ * Portrait playfield top (screen fraction). With a 59 px notch the header (8 + 44 + 8 px) and score row
+ * (6 + 34 + 6 + 6 px) end at 171 px of 844 (0.203); the highest opening edge (0.94 H) sits at
+ * 0.165 + 0.70 * 0.06 = 0.207, just below them.
+ */
+export const PORTRAIT_PLAYFIELD_TOP = 0.165;
+export const LANDSCAPE_PLAYFIELD_TOP = 0.02;
 
 export const PORTRAIT_ISLANDER_X_MIN = 0.28;
 export const PORTRAIT_ISLANDER_X_NOMINAL = 0.29;
 export const PORTRAIT_ISLANDER_X_MAX = 0.3;
 export const WIDE_ISLANDER_X_MAX = 0.4;
+/** Below this the lookahead rule lowers the fill instead of pushing the Islander further left. */
+export const ISLANDER_X_FLOOR = 0.22;
 
 /**
  * Telephoto side-view perspective camera at z = 56:
@@ -120,16 +146,16 @@ export function createFlightViewScratch(): MutableFlightView {
     height: 844,
     aspect: 390 / 844,
     landscape: false,
-    playfieldFillY: PORTRAIT_FILL_NOMINAL,
-    playfieldTopScreenY: 0.08,
-    playfieldBottomScreenY: 0.81,
+    playfieldFillY: PORTRAIT_FILL,
+    playfieldTopScreenY: PORTRAIT_PLAYFIELD_TOP,
+    playfieldBottomScreenY: PORTRAIT_PLAYFIELD_TOP + PORTRAIT_FILL,
     islanderScreenX: PORTRAIT_ISLANDER_X_NOMINAL,
-    visibleHeightH: 1 / PORTRAIT_FILL_NOMINAL,
-    visibleWidthH: (390 / 844) / PORTRAIT_FILL_NOMINAL,
+    visibleHeightH: 1 / PORTRAIT_FILL,
+    visibleWidthH: (390 / 844) / PORTRAIT_FILL,
     behindH: 0,
     aheadH: 0,
-    visibleWorldHeight: WORLD_H / PORTRAIT_FILL_NOMINAL,
-    visibleWorldWidth: ((390 / 844) / PORTRAIT_FILL_NOMINAL) * WORLD_H,
+    visibleWorldHeight: WORLD_H / PORTRAIT_FILL,
+    visibleWorldWidth: ((390 / 844) / PORTRAIT_FILL) * WORLD_H,
     cameraY: 0,
     cameraZ: CAMERA_Z,
     vfovDeg: 15,
@@ -140,12 +166,11 @@ export function createFlightViewScratch(): MutableFlightView {
 /**
  * Pure function of screen size (width, height) returning the fixed side-view framing.
  *
- * Rules (issue #187 & spec-fruit-bat.md):
- * - Portrait: playfield fills 70-75% of screen height (leaves below), Islander at 28-30% from left.
- * - Landscape: playfield fills >= 80% of screen height (draws behind header to screen edges),
- *   Islander up to 40% from left.
- * - Lookahead wins: the next tree must appear at least 1.5 s ahead at 0.28 H/s + 3.5% tailwind;
- *   if nominal ranges cannot provide enough lookahead, lookahead overrides them cleanly.
+ * - Portrait: the playfield fills 70% of the height from 0.165 down (header and score row above, leaves
+ *   below), the Islander 28-30% from the left.
+ * - Landscape: the playfield fills 85% (drawn behind the header to the edges), the Islander up to 40% across.
+ * - Lookahead wins: 1.5 s before a tree arrives at 0.28 H/s plus 3.5%, a third of the widest trunk shows.
+ *   Portrait first moves the Islander left (not below 22%), then lowers the fill.
  *
  * Pass `out` (from `createFlightViewScratch()`) in hot loops to avoid allocations.
  */
@@ -155,14 +180,13 @@ export function flightView(width: number, height: number, out?: MutableFlightVie
   const aspect = safeW / safeH;
   const landscape = safeW > safeH;
 
-  let playfieldFillY = landscape ? LANDSCAPE_FILL_NOMINAL : PORTRAIT_FILL_NOMINAL;
+  let playfieldFillY = landscape ? LANDSCAPE_FILL_NOMINAL : PORTRAIT_FILL;
   let islanderScreenX: number;
   if (landscape) {
-    // Smoothly shift from 33% on near-square iPads up to 38% on wide phones (always <= 40%).
+    // From 33% on near-square iPads up to 38% on wide phones (always <= 40%).
     const t = Math.max(0, Math.min(1, (aspect - 1) / 1.1));
     islanderScreenX = 0.33 + t * 0.05;
   } else {
-    // Narrow portrait phones lean toward 28-29%; wider portrait tablets sit cleanly at 30%.
     const t = Math.max(0, Math.min(1, (aspect - 0.48) / 0.25));
     islanderScreenX = Math.min(
       PORTRAIT_ISLANDER_X_MAX,
@@ -171,42 +195,20 @@ export function flightView(width: number, height: number, out?: MutableFlightVie
   }
 
   let lookaheadOverride = false;
-  let aheadH = (1 - islanderScreenX) * (aspect / playfieldFillY);
-
-  if (aheadH < REQUIRED_AHEAD_H) {
-    if (!landscape) {
-      // First stay inside allowed portrait ranges: ease fillY down to 0.70 and islanderScreenX down to 0.28.
-      const neededFillAtNominalX = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
-      if (neededFillAtNominalX >= PORTRAIT_FILL_MIN) {
-        playfieldFillY = Math.min(playfieldFillY, neededFillAtNominalX);
-      } else {
-        playfieldFillY = PORTRAIT_FILL_MIN;
-        const neededXAtMinFill = 1 - (REQUIRED_AHEAD_H * playfieldFillY) / aspect;
-        if (neededXAtMinFill >= PORTRAIT_ISLANDER_X_MIN) {
-          islanderScreenX = Math.min(islanderScreenX, neededXAtMinFill);
-        } else {
-          // Ultra-narrow screen where portrait ranges cannot meet 1.5 s: the 1.5 s rule wins.
-          islanderScreenX = PORTRAIT_ISLANDER_X_MIN;
-          playfieldFillY = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
-          lookaheadOverride = true;
-        }
-      }
+  const aheadFor = (x: number, fill: number) => (1 - x) * (aspect / fill);
+  if (aheadFor(islanderScreenX, playfieldFillY) < REQUIRED_AHEAD_H) {
+    lookaheadOverride = true;
+    const neededX = 1 - (REQUIRED_AHEAD_H * playfieldFillY) / aspect;
+    if (neededX >= ISLANDER_X_FLOOR) {
+      islanderScreenX = neededX;
     } else {
-      // Landscape always meets 1.5 s easily, but guard degenerate near-square ratios too.
-      const neededFill = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
-      if (neededFill < playfieldFillY) {
-        playfieldFillY = neededFill;
-        if (playfieldFillY < LANDSCAPE_FILL_MIN) {
-          lookaheadOverride = true;
-        }
-      }
+      islanderScreenX = ISLANDER_X_FLOOR;
+      playfieldFillY = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
     }
-    aheadH = (1 - islanderScreenX) * (aspect / playfieldFillY);
   }
+  const aheadH = aheadFor(islanderScreenX, playfieldFillY);
 
-  // Portrait leaves a small soft sky/cloud band above y = 1 (~8%) and lush forest canopy below y = 0 (~19-22%).
-  // Landscape fills behind the header to the top edge (~2% cloud rim) and leaves ~13% canopy floor below.
-  const playfieldTopScreenY = landscape ? 0.02 : 0.08;
+  const playfieldTopScreenY = landscape ? LANDSCAPE_PLAYFIELD_TOP : PORTRAIT_PLAYFIELD_TOP;
   const playfieldBottomScreenY = playfieldTopScreenY + playfieldFillY;
 
   const visibleHeightH = 1 / playfieldFillY;
@@ -375,4 +377,14 @@ export function flightNoseAngleRad(
   fromAngleDeg = 0,
 ): number {
   return flightNoseAngleDeg(secondsSinceLift, hovering, fromAngleDeg) * DEG_TO_RAD;
+}
+
+/** How long the nose takes to settle level when a hover starts (a few frames, never a snap). */
+export const HOVER_SETTLE_SECONDS = 0.16;
+
+/** Nose angle while settling into a hover from `fromAngleDeg`, `seconds` after the hover started. */
+export function hoverSettleAngleDeg(fromAngleDeg: number, seconds: number): number {
+  const u = Math.max(0, Math.min(1, seconds / HOVER_SETTLE_SECONDS));
+  const smooth = u * u * (3 - 2 * u);
+  return fromAngleDeg * (1 - smooth);
 }

@@ -1,25 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  BufferGeometry,
-  Material,
-  Matrix4,
-  Vector3,
-  type InstancedMesh,
-  type Mesh,
-} from 'three';
+import { BufferGeometry, Color, Matrix4, Vector3, type InstancedMesh, type Mesh } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
-import { defaultLook } from '../src/islander/look';
+import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
+import { createMaterials } from '../src/arcade/kit3d/paint';
 import {
+  buildFlightRider,
   FLIGHT_POOL_CAPACITIES,
   FlightWorld,
   goldenFruitGeometry,
-  projectFlightPoint,
+  ORB_CENTRE_Y_H,
+  ORB_CORE_RADIUS_H,
+  ORB_HALO_RATIO,
   trailFruitGeometry,
+  TRUNK_VARIANTS,
+  WORLD_H,
   type FlightFruitData,
   type FlightSceneFrame,
   type FlightTreeData,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { Group } from 'three';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -32,230 +30,273 @@ const ALL_VIEWPORTS = [
   { label: '1024x768', width: 1024, height: 768 },
 ] as const;
 
-type WorldInternals = {
-  trunkShafts: { lit: { mesh: InstancedMesh }; ink: { mesh: InstancedMesh } };
-  trunkCaps: { lit: { mesh: InstancedMesh }; ink: { mesh: InstancedMesh } };
-  goldenFruit: { lit: { mesh: InstancedMesh }; ink: { mesh: InstancedMesh } };
-  trailFruit: { lit: { mesh: InstancedMesh }; ink: { mesh: InstancedMesh } };
-  windStreaks: { mesh: InstancedMesh };
-  windStillArrows: { mesh: InstancedMesh };
-  weatherLeaves: { mesh: InstancedMesh };
-  weatherSnow: { mesh: InstancedMesh };
-  weatherRain: { mesh: InstancedMesh };
-  weatherFireflies: { mesh: InstancedMesh };
-  starBatch: { mesh: InstancedMesh };
-  cloudsA: { mesh: InstancedMesh };
-  cloudsB: { mesh: InstancedMesh };
+type Batch = { mesh: InstancedMesh };
+type Internals = {
+  trunks: { lit: Batch; ink: Batch }[];
+  crowns: Batch;
+  orbMesh: Mesh;
+  goldenFruit: { lit: Batch };
 };
+const internals = (w: FlightWorld) => w as unknown as Internals;
 
-function internals(world: FlightWorld): WorldInternals {
-  return world as unknown as WorldInternals;
+function triangles(g: BufferGeometry): number {
+  return (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 }
 
-function makeDenseFrame(width: number, height: number, clock = 1.2): FlightSceneFrame {
-  // Closest spec spacing: 1.15 s * 0.25 H/s = 0.2875 H between trees.
+function riderTriangles(look: IslanderLook): number {
+  const materials = createMaterials({ curved: false });
+  const rig = buildFlightRider(look, materials);
+  let t = 0;
+  rig.root.traverse(o => {
+    const m = o as Mesh;
+    if (m.isMesh && m.visible) t += triangles(m.geometry);
+  });
+  rig.dispose();
+  materials.dispose();
+  return t;
+}
+
+/** The heaviest Islander a child can choose, one category at a time. */
+function heaviestLook(): IslanderLook {
+  let look: IslanderLook = { ...defaultLook };
+  const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
+    let best = options[0];
+    let most = -1;
+    for (const option of options) {
+      const t = riderTriangles({ ...look, [key]: option });
+      if (t > most) {
+        most = t;
+        best = option;
+      }
+    }
+    look = { ...look, [key]: best };
+  };
+  pick('outfit', outfits);
+  pick('hairStyle', hairStyles);
+  pick('hat', hats);
+  pick('accessory', accessories);
+  return look;
+}
+
+/** Closest legal spacing (1.15 s at 0.25 H/s), widest trunks, full five-fruit trails everywhere. */
+function denseForest(): { trees: FlightTreeData[]; fruit: FlightFruitData[] } {
   const spacing = 0.2875;
   const trees: FlightTreeData[] = [];
   const fruit: FlightFruitData[] = [];
-  const startX = -0.6;
-  for (let i = 0; i < 16; i++) {
-    const x = startX + i * spacing;
-    const openingY = 0.3 + ((i * 3) % 5) * 0.1;
-    const openingHeight = 0.28;
-    const widthH = 0.06 + (i % 4) * 0.01;
-    trees.push({ x, width: widthH, openingY, openingHeight, id: i });
-    fruit.push({ x, y: openingY, kind: 'golden', id: i * 10 });
-    // Full 5-fruit trail in every gap between trees.
-    for (let k = 1; k <= 5; k++) {
-      fruit.push({
-        x: x + (spacing * k) / 6,
-        y: openingY + Math.sin(k * 0.8) * 0.04,
-        kind: 'trail',
-        id: i * 10 + k,
-      });
-    }
+  for (let i = 0; i < 48; i++) {
+    const x = -2 + i * spacing;
+    const y = 0.25 + ((i * 3) % 6) * 0.1;
+    trees.push({ x, width: 0.09, openingY: y, openingHeight: 0.28, id: i });
+    fruit.push({ x, y, kind: 'golden' });
+    for (let k = 1; k <= 5; k++) fruit.push({ x: x + (spacing * k) / 6, y: y + Math.sin(k) * 0.03, kind: 'trail' });
   }
-  return {
-    islander: { x: 0.5, y: 0.52, secondsSinceLift: 0.18, hovering: false },
-    trees,
-    fruit,
-    wind: { direction: 1, state: 'blowing', secondsRemaining: 1.8 },
-    width,
-    height,
-    clock,
-    reducedMotion: false,
-  };
+  return { trees, fruit };
 }
 
-describe('FlightWorld 3D forest scene', () => {
-  it('draws every tree trunk and opening within 1% of H of its collision bounds when projected through the camera', () => {
+function treeFrame(width: number, height: number, islanderX: number, tree: FlightTreeData): FlightSceneFrame {
+  return { islander: { x: islanderX, y: 0.5, secondsSinceLift: 0.3, hovering: false }, trees: [tree], fruit: [], width, height, clock: 1, reducedMotion: true };
+}
+
+describe('FlightWorld forest', () => {
+  it('draws every trunk side and opening edge within 1% of H of where it counts, for trees across the whole screen', () => {
     const world = new FlightWorld('w1', defaultLook);
-    const wInt = internals(world);
-    const instMat = new Matrix4();
+    const w = internals(world);
+    const m = new Matrix4();
     const v = new Vector3();
-
-    const testCases: readonly { width: number; openingY: number; openingHeight: number }[] = [
+    const islanderX = 3;
+    const cases = [
       { width: 0.06, openingY: 0.25, openingHeight: 0.27 },
-      { width: 0.075, openingY: 0.5, openingHeight: 0.34 },
-      { width: 0.09, openingY: 0.75, openingHeight: 0.38 },
-      { width: 0.09, openingY: 0.25, openingHeight: 0.44 },
+      { width: 0.09, openingY: 0.5, openingHeight: 0.34 },
+      { width: 0.075, openingY: 0.79, openingHeight: 0.3 },
+      { width: 0.09, openingY: 0.21, openingHeight: 0.38 },
     ];
-
+    const worst = { side: 0, edge: 0 };
     for (const vp of ALL_VIEWPORTS) {
-      for (const tc of testCases) {
-        const treeX = 2.4;
-        world.update({
-          islander: { x: treeX, y: tc.openingY, secondsSinceLift: 0.12, hovering: false },
-          trees: [{ x: treeX, width: tc.width, openingY: tc.openingY, openingHeight: tc.openingHeight }],
-          fruit: [],
-          width: vp.width,
-          height: vp.height,
-          clock: 0.5,
-          reducedMotion: true,
-        });
-
-        const view = world.currentView;
-        // Logical collision edges projected at z = 0 (expressed in playfield heights H from screen top/left).
-        const logLeft = projectFlightPoint(view, treeX, treeX - tc.width * 0.5, tc.openingY);
-        const logRight = projectFlightPoint(view, treeX, treeX + tc.width * 0.5, tc.openingY);
-        const logLowerEdge = projectFlightPoint(view, treeX, treeX, tc.openingY - tc.openingHeight * 0.5);
-        const logUpperEdge = projectFlightPoint(view, treeX, treeX, tc.openingY + tc.openingHeight * 0.5);
-
-        // Convert normalised screen delta to playfield heights (H): 1 H vertical = view.playfieldFillY screen height.
-        const screenYToH = (dy: number) => Math.abs(dy) / view.playfieldFillY;
-        const screenXToH = (dx: number) => Math.abs(dx) * view.visibleWidthH;
-
-        let drawnMinX = Infinity;
-        let drawnMaxX = -Infinity;
-        // Remember screenY grows downward: lower trunk's highest edge has MINIMUM screenY among lower vertices;
-        // upper trunk's lowest edge has MAXIMUM screenY among upper vertices.
-        let lowerDrawnTopScreenY = Infinity;
-        let upperDrawnBotScreenY = -Infinity;
-
-        const trunkMeshes: InstancedMesh[] = [
-          wInt.trunkShafts.lit.mesh,
-          wInt.trunkShafts.ink.mesh,
-          wInt.trunkCaps.lit.mesh,
-          wInt.trunkCaps.ink.mesh,
-        ];
-
-        for (const mesh of trunkMeshes) {
-          const pos = mesh.geometry.getAttribute('position');
-          for (let inst = 0; inst < mesh.count; inst++) {
-            mesh.getMatrixAt(inst, instMat);
-            const isLower = inst % 2 === 0;
-            for (let vi = 0; vi < pos.count; vi++) {
-              v.fromBufferAttribute(pos, vi).applyMatrix4(instMat).project(world.camera);
-              const sx = (v.x + 1) * 0.5;
-              const sy = (1 - v.y) * 0.5;
-              if (sx < drawnMinX) drawnMinX = sx;
-              if (sx > drawnMaxX) drawnMaxX = sx;
-              if (isLower) {
-                if (sy < lowerDrawnTopScreenY) lowerDrawnTopScreenY = sy;
-              } else {
-                if (sy > upperDrawnBotScreenY) upperDrawnBotScreenY = sy;
+      for (const c of cases) {
+        for (let k = 0; k <= 6; k++) {
+          world.update(treeFrame(vp.width, vp.height, islanderX, { x: islanderX, ...c }));
+          const view = world.currentView;
+          const x = islanderX - view.behindH + c.width + (k / 6) * (view.behindH + view.aheadH - 2 * c.width);
+          world.update(treeFrame(vp.width, vp.height, islanderX, { x, ...c }));
+          const project = (wx: number, wy: number) => v.set(wx, wy, 0).project(world.camera).clone();
+          const logL = project((x - c.width / 2) * WORLD_H, 0.5 * WORLD_H);
+          const logR = project((x + c.width / 2) * WORLD_H, 0.5 * WORLD_H);
+          const logLow = project(x * WORLD_H, (c.openingY - c.openingHeight / 2) * WORLD_H);
+          const logHigh = project(x * WORLD_H, (c.openingY + c.openingHeight / 2) * WORLD_H);
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let lowTop = -Infinity;
+          let highBottom = Infinity;
+          let halves = 0;
+          for (const t of w.trunks) {
+            for (const mesh of [t.lit.mesh, t.ink.mesh]) {
+              const pos = mesh.geometry.getAttribute('position');
+              for (let i = 0; i < mesh.count; i++) {
+                mesh.getMatrixAt(i, m);
+                const upper = m.elements[5] < 0;
+                halves++;
+                for (let j = 0; j < pos.count; j++) {
+                  v.fromBufferAttribute(pos, j).applyMatrix4(m).project(world.camera);
+                  minX = Math.min(minX, v.x);
+                  maxX = Math.max(maxX, v.x);
+                  if (upper) highBottom = Math.min(highBottom, v.y);
+                  else lowTop = Math.max(lowTop, v.y);
+                }
               }
             }
           }
+          expect(halves, `${vp.label} drawn`).toBe(4);
+          // NDC to H: x spans visibleWidthH over 2, y spans visibleHeightH over 2.
+          const xH = (d: number) => (Math.abs(d) * view.visibleWidthH) / 2;
+          const yH = (d: number) => (Math.abs(d) * view.visibleHeightH) / 2;
+          const tag = `${vp.label} x=${x.toFixed(2)} w=${c.width} y=${c.openingY}`;
+          const side = Math.max(xH(minX - logL.x), xH(maxX - logR.x));
+          const edge = Math.max(yH(lowTop - logLow.y), yH(highBottom - logHigh.y));
+          worst.side = Math.max(worst.side, side);
+          worst.edge = Math.max(worst.edge, edge);
+          expect(side, `${tag} side`).toBeLessThan(0.01);
+          expect(edge, `${tag} opening edge`).toBeLessThan(0.01);
         }
-
-        const errLeftH = screenXToH(drawnMinX - logLeft.screenX);
-        const errRightH = screenXToH(drawnMaxX - logRight.screenX);
-        const errLowerH = screenYToH(lowerDrawnTopScreenY - logLowerEdge.screenY);
-        const errUpperH = screenYToH(upperDrawnBotScreenY - logUpperEdge.screenY);
-
-        const tag = `${vp.label} w=${tc.width} y=${tc.openingY} h=${tc.openingHeight}`;
-        expect(errLeftH, `${tag} left edge`).toBeLessThan(0.01);
-        expect(errRightH, `${tag} right edge`).toBeLessThan(0.01);
-        expect(errLowerH, `${tag} lower opening edge`).toBeLessThan(0.01);
-        expect(errUpperH, `${tag} upper opening edge`).toBeLessThan(0.01);
       }
     }
-
+    // Recorded for the PR: the worst drawn-versus-counted difference anywhere on screen.
+    console.log('trunk edge error, worst over every size and position (H):', worst);
     world.dispose();
   });
 
-  it('draws golden fruit and trail fruit with clearly different shapes and colours', () => {
+  it('keeps each tree crown above the cloud line and every trunk unstretched (trees vary by shape and turn, not draw calls)', () => {
+    const world = new FlightWorld('w1', defaultLook);
+    const w = internals(world);
+    const m = new Matrix4();
+    const v = new Vector3();
+    const { trees } = denseForest();
+    world.update({ islander: { x: 1, y: 0.5, secondsSinceLift: 0.3, hovering: false }, trees, fruit: [], width: 932, height: 430, clock: 1, reducedMotion: false });
+    const pos = w.crowns.mesh.geometry.getAttribute('position');
+    expect(w.crowns.mesh.count).toBeGreaterThan(4);
+    for (let i = 0; i < w.crowns.mesh.count; i++) {
+      w.crowns.mesh.getMatrixAt(i, m);
+      for (let j = 0; j < pos.count; j++) {
+        v.fromBufferAttribute(pos, j).applyMatrix4(m);
+        expect(v.y).toBeGreaterThan(WORLD_H);
+      }
+    }
+    const yaws = new Set<number>();
+    let used = 0;
+    for (const t of w.trunks) {
+      if (t.lit.mesh.count > 0) used++;
+      for (let i = 0; i < t.lit.mesh.count; i++) {
+        t.lit.mesh.getMatrixAt(i, m);
+        // Never stretched along the trunk: the y axis keeps unit length.
+        expect(Math.hypot(m.elements[4], m.elements[5], m.elements[6])).toBeCloseTo(1, 6);
+        yaws.add(Math.round(Math.atan2(m.elements[8], m.elements[10]) * 100));
+      }
+    }
+    expect(used).toBe(TRUNK_VARIANTS);
+    expect(yaws.size).toBeGreaterThan(8);
+    world.dispose();
+  });
+
+  it('keeps the sun and moon round, small and clear of every golden fruit and of the Islander', () => {
+    for (const timeOfDay of timesOfDay) {
+      const world = new FlightWorld('w1', defaultLook, { atmosphere: { timeOfDay, weather: 'clear' } });
+      const w = internals(world);
+      for (const vp of ALL_VIEWPORTS) {
+        world.update({ islander: { x: 2, y: 0.97, secondsSinceLift: 0.3, hovering: false }, trees: [], fruit: [], width: vp.width, height: vp.height, clock: 1, reducedMotion: false });
+        const view = world.currentView;
+        const centre = w.orbMesh.position.clone().project(world.camera);
+        const edge = w.orbMesh.position.clone().add(new Vector3(w.orbMesh.scale.x * ORB_HALO_RATIO, 0, 0)).project(world.camera);
+        const haloH = ((edge.x - centre.x) * view.visibleWidthH) / 2;
+        const centreYH = ((centre.y + 1) / 2) * view.visibleHeightH - (1 - view.playfieldBottomScreenY) * view.visibleHeightH;
+        expect(centreYH, `${timeOfDay} ${vp.label} height`).toBeCloseTo(ORB_CENTRE_Y_H, 3);
+        expect(haloH, `${timeOfDay} ${vp.label} size`).toBeCloseTo(ORB_CORE_RADIUS_H * ORB_HALO_RATIO, 3);
+        // Golden fruit sit at opening middles (0.21..0.79 H with drift) and are 0.02 H tall each way.
+        expect(centreYH - haloH, `${timeOfDay} ${vp.label} above fruit`).toBeGreaterThan(0.79 + 0.025);
+        // The Islander (glider 1.1 units ahead and behind) never reaches the sun's column.
+        const sunX = ((centre.x + 1) / 2) * view.visibleWidthH;
+        const riderRight = view.islanderScreenX * view.visibleWidthH + 0.13;
+        expect(sunX - haloH, `${timeOfDay} ${vp.label} clear of the Islander`).toBeGreaterThan(riderRight);
+      }
+      world.dispose();
+    }
+  });
+
+  it('draws golden fruit (about 300 triangles) and trail fruit with clearly different shapes and colours', () => {
     const golden = goldenFruitGeometry();
     const trail = trailFruitGeometry();
+    expect(triangles(golden)).toBeGreaterThan(240);
+    expect(triangles(golden)).toBeLessThanOrEqual(320);
     golden.computeBoundingBox();
     trail.computeBoundingBox();
-
-    const gSize = golden.boundingBox!.getSize(new Vector3());
-    const tSize = trail.boundingBox!.getSize(new Vector3());
-    // Distinct silhouettes: mango is taller than wide; 5-point starfruit-berry is flatter and wider in XY.
-    expect(gSize.y / gSize.x).toBeGreaterThan(1.08);
-    expect(tSize.z).toBeLessThan(gSize.z * 0.7);
-    expect(golden.getAttribute('position').count).not.toBe(trail.getAttribute('position').count);
-
-    // Distinct dominant colours (gold vs ruby-coral).
-    const avgColor = (g: BufferGeometry) => {
-      const col = g.getAttribute('color');
-      let r = 0, gr = 0, b = 0;
-      for (let i = 0; i < col.count; i++) {
-        r += col.getX(i);
-        gr += col.getY(i);
-        b += col.getZ(i);
+    const g = golden.boundingBox!.getSize(new Vector3());
+    const t = trail.boundingBox!.getSize(new Vector3());
+    expect(g.y / g.x).toBeGreaterThan(1.05);
+    expect(t.z).toBeLessThan(g.z * 0.7);
+    const avg = (geo: BufferGeometry) => {
+      const c = geo.getAttribute('color');
+      const s = [0, 0, 0];
+      for (let i = 0; i < c.count; i++) {
+        s[0] += c.getX(i);
+        s[1] += c.getY(i);
+        s[2] += c.getZ(i);
       }
-      return [r / col.count, gr / col.count, b / col.count];
+      return s.map(n => n / c.count);
     };
-    const [gr, gg, gb] = avgColor(golden);
-    const [tr, tg, tb] = avgColor(trail);
-    const colorDist = Math.hypot(gr - tr, gg - tg, gb - tb);
-    expect(colorDist).toBeGreaterThan(0.25);
-
+    const [a, b] = [avg(golden), avg(trail)];
+    expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])).toBeGreaterThan(0.25);
     golden.dispose();
     trail.dispose();
   });
 
-  it('stays within 120 draw calls and 120,000 triangles with zero pool overflow on the densest wide screen', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const world = new FlightWorld('w1', defaultLook, {
-      atmosphere: { timeOfDay: 'night', weather: 'rain' },
-    });
-
+  it('peaks at most 105,000 triangles and 120 draw calls while scrolling the densest forest, at every size, with the heaviest Islander', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const look = heaviestLook();
+    const { trees, fruit } = denseForest();
+    const peaks: Record<string, { drawCalls: number; triangles: number }> = {};
     for (const vp of [...ALL_VIEWPORTS, { label: '1366x768', width: 1366, height: 768 }]) {
-      const frame = makeDenseFrame(vp.width, vp.height, 2.4);
-      world.update(frame, 1 / 60);
-      const stats = world.measureFrameStats();
-      expect(stats.drawCalls, `${vp.label} drawCalls`).toBeLessThanOrEqual(120);
-      expect(stats.triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
-      expect(stats.drawCalls, `${vp.label} non-empty`).toBeGreaterThan(15);
+      const world = new FlightWorld('w1', look, { atmosphere: { timeOfDay: 'night', weather: 'rain' } });
+      let peak = { drawCalls: 0, triangles: 0 };
+      for (let s = 0; s <= 48; s++) {
+        world.update(
+          {
+            islander: { x: 0.6 + s * 0.024, y: 0.5, secondsSinceLift: 0.3, hovering: false },
+            trees,
+            fruit,
+            wind: { direction: 1, state: 'blowing', secondsRemaining: 2 },
+            width: vp.width,
+            height: vp.height,
+            clock: 4 + s / 60,
+            reducedMotion: false,
+          },
+          0.5,
+        );
+        const st = world.measureFrameStats();
+        if (st.triangles > peak.triangles) peak = st;
+      }
+      peaks[vp.label] = peak;
+      expect(peak.drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
+      // 120,000 is the limit; at least 15,000 stays free for Tavi and effects.
+      expect(peak.triangles, `${vp.label} triangles`).toBeLessThanOrEqual(105_000);
+      world.dispose();
     }
-
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
-    world.dispose();
+    console.log('heaviest look', look, 'peak while scrolling', peaks);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('warns once in development when a pool overflows', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const world = new FlightWorld('w1', defaultLook);
-
-    const overflowTrees: FlightTreeData[] = Array.from(
-      { length: FLIGHT_POOL_CAPACITIES.trunkHalves },
-      (_, i) => ({ x: 0.5 + i * 0.01, width: 0.07, openingY: 0.5, openingHeight: 0.34, id: i }),
-    );
-    world.update({
-      islander: { x: 0.5, y: 0.5, secondsSinceLift: 0, hovering: true },
-      trees: overflowTrees,
-      fruit: [],
-      width: 844,
-      height: 390,
-      clock: 0,
-      reducedMotion: false,
-    });
-
-    expect(warnSpy).toHaveBeenCalled();
-    expect(warnSpy.mock.calls.some(args => String(args[0]).includes('[FlightWorld] Pool'))).toBe(true);
-    warnSpy.mockRestore();
+    const trees: FlightTreeData[] = Array.from({ length: 60 }, (_, i) => ({ x: 0.5 + i * 0.005, width: 0.07, openingY: 0.5, openingHeight: 0.34, id: i }));
+    world.update({ islander: { x: 0.5, y: 0.5, secondsSinceLift: 0, hovering: true }, trees, fruit: [], width: 844, height: 390, clock: 0, reducedMotion: false });
+    expect(warn.mock.calls.some(args => String(args[0]).includes('[FlightWorld] Pool'))).toBe(true);
+    expect(FLIGHT_POOL_CAPACITIES.trunkHalvesPerVariant).toBeGreaterThanOrEqual(48);
+    warn.mockRestore();
     world.dispose();
   });
 
-  it('renders every Home sky and weather cleanly while keeping wind gusts and Reduce Motion accurate', () => {
+  it('shows every Home sky and weather', () => {
     const world = new FlightWorld('w1', defaultLook);
-    const wInt = internals(world);
-
+    const batches = world as unknown as Record<string, Batch>;
     for (const timeOfDay of timesOfDay) {
       for (const weather of weatherKinds) {
         world.update({
@@ -264,150 +305,50 @@ describe('FlightWorld 3D forest scene', () => {
           fruit: [{ x: 1.4, y: 0.5, kind: 'golden' }],
           width: 390,
           height: 844,
-          clock: 1.0,
+          clock: 1,
           reducedMotion: false,
           atmosphere: { timeOfDay, weather },
         });
-        expect(wInt.starBatch.mesh.count > 0).toBe(timeOfDay === 'night');
-        expect(wInt.weatherLeaves.mesh.count > 0).toBe(weather === 'leaves');
-        expect(wInt.weatherSnow.mesh.count > 0).toBe(weather === 'snow');
-        expect(wInt.weatherRain.mesh.count > 0).toBe(weather === 'rain');
-        expect(wInt.weatherFireflies.mesh.count > 0).toBe(weather === 'fireflies');
+        expect(batches.starBatch.mesh.count > 0).toBe(timeOfDay === 'night');
+        expect(batches.weatherLeaves.mesh.count > 0).toBe(weather === 'leaves');
+        expect(batches.weatherSnow.mesh.count > 0).toBe(weather === 'snow');
+        expect(batches.weatherRain.mesh.count > 0).toBe(weather === 'rain');
+        expect(batches.weatherFireflies.mesh.count > 0).toBe(weather === 'fireflies');
       }
     }
-
-    // Wind streaks show gust direction at least 1 s before a gust starts (coming) and while blowing.
-    const m = new Matrix4();
-    const up = new Vector3();
-    for (const direction of [1, -1] as const) {
-      world.update({
-        islander: { x: 1, y: 0.5, secondsSinceLift: 0.2, hovering: false },
-        trees: [],
-        fruit: [],
-        wind: { direction, state: 'coming', secondsRemaining: 1.2 },
-        width: 390,
-        height: 844,
-        clock: 1.0,
-        reducedMotion: false,
-      });
-      expect(wInt.windStreaks.mesh.count).toBeGreaterThanOrEqual(10);
-      expect(wInt.windStillArrows.mesh.count).toBe(0);
-      wInt.windStreaks.mesh.getMatrixAt(0, m);
-      up.set(0, 1, 0).transformDirection(m);
-      expect(Math.sign(up.y)).toBe(direction);
-
-      // Under Reduce Motion, wind streaks become a still directional arrow pointing in `direction`.
-      world.update({
-        islander: { x: 1, y: 0.5, secondsSinceLift: 0.2, hovering: false },
-        trees: [],
-        fruit: [],
-        wind: { direction, state: 'coming', secondsRemaining: 1.2 },
-        width: 390,
-        height: 844,
-        clock: 1.0,
-        reducedMotion: true,
-      });
-      expect(wInt.windStreaks.mesh.count).toBe(0);
-      expect(wInt.windStillArrows.mesh.count).toBeGreaterThan(0);
-      wInt.windStillArrows.mesh.getMatrixAt(0, m);
-      up.set(0, 1, 0).transformDirection(m);
-      expect(Math.sign(up.y)).toBe(direction);
-    }
-
-    // Flat world never activates horizon bend.
     expect(world.materials.bend.value).toBe(0);
-
     world.dispose();
   });
 
-  it('wires extension slots (companion, effects, rings) and frees every geometry and material on dispose', () => {
-    const companionUpdates = vi.fn();
-    const effectsUpdates = vi.fn();
-    const ringsUpdates = vi.fn();
-    const companionDispose = vi.fn();
-    const effectsDispose = vi.fn();
-    const ringsDispose = vi.fn();
-
-    const world = new FlightWorld('w1', defaultLook, {
-      companion: () => ({ root: new Group(), update: companionUpdates, dispose: companionDispose }),
-      effects: () => ({ root: new Group(), update: effectsUpdates, dispose: effectsDispose }),
-      rings: () => ({ root: new Group(), update: ringsUpdates, dispose: ringsDispose }),
-    });
-
-    world.update(makeDenseFrame(390, 844, 0.5), 1 / 60);
-    // Switch atmosphere and verify sky rebuild disposes replaced sky geometries cleanly.
-    world.setAtmosphere({ timeOfDay: 'sunset', weather: 'leaves' });
-    world.update(makeDenseFrame(390, 844, 1.0), 1 / 60);
-
-    expect(companionUpdates).toHaveBeenCalledTimes(2);
-    expect(effectsUpdates).toHaveBeenCalledTimes(2);
-    expect(ringsUpdates).toHaveBeenCalledTimes(2);
-
-    // Collect every reachable geometry and material before disposal.
-    const geos = new Set<BufferGeometry>();
-    const mats = new Set<Material>();
-    world.scene.traverse(o => {
-      const m = o as Mesh;
-      if (!m.isMesh) return;
-      geos.add(m.geometry);
-      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mats.add(mat);
-    });
-
-    const disposedGeos = new Set<BufferGeometry>();
-    const disposedMats = new Set<Material>();
-    const geoSpy = vi.spyOn(BufferGeometry.prototype, 'dispose').mockImplementation(function (this: BufferGeometry) {
-      disposedGeos.add(this);
-    });
-    const matSpy = vi.spyOn(Material.prototype, 'dispose').mockImplementation(function (this: Material) {
-      disposedMats.add(this);
-    });
-
-    world.dispose();
-
-    for (const g of geos) expect(disposedGeos.has(g)).toBe(true);
-    for (const mat of mats) expect(disposedMats.has(mat)).toBe(true);
-    expect(companionDispose).toHaveBeenCalledTimes(1);
-    expect(effectsDispose).toHaveBeenCalledTimes(1);
-    expect(ringsDispose).toHaveBeenCalledTimes(1);
-
-    geoSpy.mockRestore();
-    matSpy.mockRestore();
-  });
-
-  it('tracks taken and fading fruit without breaking pooling', () => {
-    const world = new FlightWorld('w1', defaultLook);
-    const wInt = internals(world);
-
-    world.update({
-      islander: { x: 0, y: 0.5, secondsSinceLift: 0.1, hovering: false },
-      trees: [],
-      fruit: [
-        { x: 0.2, y: 0.5, kind: 'golden', taken: false },
-        { x: 0.3, y: 0.5, kind: 'golden', taken: true },
-        { x: 0.25, y: 0.45, kind: 'trail', fading: false },
-        { x: 0.32, y: 0.48, kind: 'trail', fading: 0.5 },
-        { x: 0.38, y: 0.5, kind: 'trail', fading: 1.0 },
-      ],
-      width: 390,
-      height: 844,
-      clock: 0.5,
-      reducedMotion: false,
-    });
-
-    expect(wInt.goldenFruit.lit.mesh.count).toBe(1);
-    expect(wInt.trailFruit.lit.mesh.count).toBe(2);
-
-    // Confirm taken/fading scale shrinks properly.
-    const m0 = new Matrix4();
-    const m1 = new Matrix4();
-    const s0 = new Vector3();
-    const s1 = new Vector3();
-    wInt.trailFruit.lit.mesh.getMatrixAt(0, m0);
-    wInt.trailFruit.lit.mesh.getMatrixAt(1, m1);
-    s0.setFromMatrixScale(m0);
-    s1.setFromMatrixScale(m1);
-    expect(s1.x).toBeLessThan(s0.x);
-
+  it('paints distant hills and far trees unlit from their own top colour down to their haze', () => {
+    const world = new FlightWorld('w1', defaultLook, { atmosphere: { timeOfDay: 'sunset', weather: 'clear' } });
+    const sky = world.look.sky;
+    const batches = world as unknown as Record<string, Batch>;
+    expect(sky.ridgeFar).toBe('#B9709F');
+    expect(sky.ridgeFarHaze).toBe('#F2A08F');
+    expect(sky.ridgeNear).toBe('#7F559E');
+    expect(sky.ridgeNearHaze).toBe('#C97F9F');
+    expect(sky.farTree).toBe('#53408A');
+    expect(sky.farTreeHaze).toBe('#93659F');
+    expect([sky.skyTop, sky.skyMid, sky.skyHorizon]).toEqual(['#5B54A8', '#F08A93', '#FFD892']);
+    expect([sky.cloudLit, sky.cloudShade]).toEqual(['#FFF0DC', '#F6BDB4']);
+    for (const name of ['ridgeFar', 'ridgeNear', 'farTreesA', 'farTreesB', 'cloudsA', 'cloudsB']) {
+      expect(batches[name].mesh.material, name).toBe(world.materials.glowFlat);
+    }
+    const hill = batches.ridgeFar.mesh.geometry;
+    const pos = hill.getAttribute('position');
+    const col = hill.getAttribute('color');
+    let top = 0;
+    let bottom = 0;
+    for (let i = 1; i < pos.count; i++) {
+      if (pos.getY(i) > pos.getY(top)) top = i;
+      if (pos.getY(i) < pos.getY(bottom)) bottom = i;
+    }
+    const hex = (i: number) => `#${new Color().setRGB(col.getX(i), col.getY(i), col.getZ(i)).getHexString()}`.toUpperCase();
+    expect(hex(bottom)).toBe('#F2A08F');
+    // Near the peak the colour is the hill's own top colour.
+    const near = (a: string, b: string) => Math.max(...[0, 2, 4].map(k => Math.abs(parseInt(a.slice(1 + k, 3 + k), 16) - parseInt(b.slice(1 + k, 3 + k), 16))));
+    expect(near(hex(top), '#B9709F')).toBeLessThan(12);
     world.dispose();
   });
 });

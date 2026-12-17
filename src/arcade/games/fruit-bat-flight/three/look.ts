@@ -1,35 +1,46 @@
+import type { BufferGeometry } from 'three';
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import { defaultAtmosphere } from '../../../../atmosphere/palette';
 import type { WorldId } from '../../../types';
+import {
+  cloudPuffGeometry,
+  farPalmGeometry,
+  farRoundTreeGeometry,
+  hillGeometry,
+  leafFloorGeometry,
+  nunuCrownGeometry,
+  nunuTrunkGeometry,
+  nunuTrunkInkGeometry,
+} from './pieces';
 
 /**
- * Data-driven palette & scenery spec for Fruit Bat Flight's 3D worlds.
- * Sunset Forest (`w1`) is authored here; p2.07 adds the other five worlds (`w2`..`w6`)
- * and Number Canopy (`learn`) purely by adding entries to `FLIGHT_LOOKS`.
- *
- * Every colour is a `#RRGGBB` hex string (three's CSS colour-name table is stripped).
+ * Data-driven look for Fruit Bat Flight's 3D worlds: colours AND scenery shapes.
+ * Sunset Forest (`w1`) is authored here; p2.07 adds the other worlds by adding entries to `FLIGHT_LOOKS`,
+ * each naming its own scenery builders. Every colour is a `#RRGGBB` hex string.
  */
 export type SkyMoodLook = {
   readonly skyTop: string;
   readonly skyMid: string;
   readonly skyHorizon: string;
-  /** Celestial orb (sun or moon) core and warm outer halo. */
+  /** Sun or moon core, flat halo, and (moon only) crater tint. */
   readonly orbCore: string;
   readonly orbHalo: string;
+  readonly orbCrater: string;
   readonly isMoon: boolean;
   readonly stars: boolean;
-  /** Soft upper cloud layer (`y >= 1`) sunlit and shaded tones. */
+  /** Soft upper cloud layer (`y >= 1`), unlit: top and underside tones. */
   readonly cloudLit: string;
   readonly cloudShade: string;
-  /** Distant Guam hills/cliffs (far and mid ridges). */
+  /** Distant hills and far trees, unlit, each from its top colour down to its haze colour. */
   readonly ridgeFar: string;
+  readonly ridgeFarHaze: string;
   readonly ridgeNear: string;
-  /** Background silhouette forest trees (hazier than foreground playfield trunks). */
-  readonly bgTrunk: string;
-  readonly bgCrown: string;
-  /** Atmospheric haze/fog tint blending far layers without ever dimming playfield trunks. */
+  readonly ridgeNearHaze: string;
+  readonly farTree: string;
+  readonly farTreeHaze: string;
+  /** Fog tint for the lit middle distance. */
   readonly fogColor: string;
-  /** Lighting tuned so playfield trunks, fruit, and the Islander stay crisp under every sky. */
+  /** Lighting tuned so playfield trunks, fruit and the Islander stay crisp under every sky. */
   readonly hemiSky: string;
   readonly hemiGround: string;
   readonly hemiIntensity: number;
@@ -38,25 +49,53 @@ export type SkyMoodLook = {
   readonly sunIntensity: number;
 };
 
+/**
+ * Scenery shapes a world chooses. Every builder returns fresh geometry that the world owns and frees.
+ * Trunks are one unit wide with the opening edge at y = 0 and the body below it (see `nunuTrunkGeometry`).
+ */
+export type FlightScenery = {
+  readonly trunk: (look: FlightWorldLook, variant: number) => BufferGeometry;
+  /** Finished ink outline for every trunk half; null inks the trunk shape itself. */
+  readonly trunkInk: (() => BufferGeometry) | null;
+  /** Leafy crown behind the top of each tree, wholly above the play ceiling; null for none. */
+  readonly crown: ((look: FlightWorldLook) => BufferGeometry) | null;
+  readonly floor: (look: FlightWorldLook, variant: number) => BufferGeometry;
+  readonly farHill: (sky: SkyMoodLook) => BufferGeometry;
+  readonly nearHill: (sky: SkyMoodLook) => BufferGeometry;
+  readonly farTree: (sky: SkyMoodLook, variant: number) => BufferGeometry;
+  readonly cloud: (sky: SkyMoodLook, variant: number) => BufferGeometry;
+};
+
 export type FlightWorldLook = {
   readonly id: WorldId;
   readonly name: string;
-  /** Foreground playfield tree trunk bands (lit/base/ring) and crisp opening cap collar. */
-  readonly trunkLight: string;
-  readonly trunkBase: string;
-  readonly trunkShade: string;
-  readonly capTop: string;
-  readonly capRim: string;
-  readonly capAccent: string;
-  /** Lower soft leaf-tops canopy (`y <= 0`), three sunlit tones so depth layers pop. */
-  readonly canopyLight: string;
-  readonly canopyMid: string;
-  readonly canopyDeep: string;
-  readonly canopyFlower: string;
-  /** Wind streak accent colour (high-contrast against every sky). */
+  readonly scenery: FlightScenery;
+  /** Playfield trunks: five strand tones, the proud strand, aerial roots, knots, moss and fern. */
+  readonly bark: readonly [string, string, string, string, string];
+  readonly barkProud: string;
+  readonly barkRoot: string;
+  readonly barkGroove: string;
+  readonly knot: string;
+  readonly knotRing: string;
+  readonly knotCore: string;
+  readonly moss: string;
+  readonly fern: string;
+  /** Pale cut-wood rim on the opening edge and the pointed leaves hanging away from it. */
+  readonly rim: string;
+  readonly cuffLight: string;
+  readonly cuffMid: string;
+  readonly cuffDeep: string;
+  readonly cuffShade: string;
+  /** Crown tones (behind the tree tops). */
+  readonly crown: readonly [string, string, string, string];
+  /** Leaf floor rows from the top (lightest) down, each a lit and a shaded half. */
+  readonly floor: readonly (readonly [string, string])[];
+  readonly floorFlower: string;
+  readonly floorFlowerCore: string;
+  /** Wind ribbon body and its curl. */
   readonly windStreak: string;
-  readonly windArrow: string;
-  /** Per Home sky overrides so day, sunset, and night from Home all look authored and readable. */
+  readonly windCurl: string;
+  /** Per Home sky colours so day, sunset and night all look authored and readable. */
   readonly skies: Record<Atmosphere['timeOfDay'], SkyMoodLook>;
 };
 
@@ -65,41 +104,71 @@ export type ResolvedFlightLook = FlightWorldLook & {
   readonly sky: SkyMoodLook;
 };
 
+/** Sunset Forest scenery: nunu trees, soft leaf floor, rounded hills, leaning palms and breadfruit trees. */
+export const NUNU_FOREST_SCENERY: FlightScenery = {
+  trunk: nunuTrunkGeometry,
+  trunkInk: nunuTrunkInkGeometry,
+  crown: nunuCrownGeometry,
+  floor: leafFloorGeometry,
+  farHill: sky => hillGeometry(sky.ridgeFar, sky.ridgeFarHaze, 26, 9.5, 0),
+  nearHill: sky => hillGeometry(sky.ridgeNear, sky.ridgeNearHaze, 21, 6.6, 1),
+  farTree: (sky, variant) =>
+    variant === 0 ? farPalmGeometry(sky.farTree, sky.farTreeHaze, 1) : farRoundTreeGeometry(sky.farTree, sky.farTreeHaze),
+  cloud: cloudPuffGeometry,
+};
+
 /**
- * Sunset Forest (`w1`) — Guam's warm coastal palm grove at golden hour, adapting cleanly
- * to every Home sky (day, sunset, night) while keeping trees, fruit, and the Islander unmistakable.
+ * Sunset Forest (`w1`): a nunu forest at golden hour on Guam, adapting to every Home sky
+ * while trees, fruit and the Islander stay easy to see.
  */
 export const SUNSET_FOREST_LOOK: FlightWorldLook = {
   id: 'w1',
   name: 'Sunset Forest',
-  trunkLight: '#A87449',
-  trunkBase: '#8E5E38',
-  trunkShade: '#6E4528',
-  capTop: '#E4B76A',
-  capRim: '#C98A42',
-  capAccent: '#58A85C',
-  canopyLight: '#5EBA64',
-  canopyMid: '#3F964E',
-  canopyDeep: '#2A6F40',
-  canopyFlower: '#FF7D6B',
+  scenery: NUNU_FOREST_SCENERY,
+  bark: ['#B98A5E', '#8F6642', '#A5774E', '#7C5638', '#9A6E48'],
+  barkProud: '#C49468',
+  barkRoot: '#D9AE7E',
+  barkGroove: '#5A3B25',
+  knot: '#4E3220',
+  knotRing: '#A97B52',
+  knotCore: '#D8B07C',
+  moss: '#6DAF4E',
+  fern: '#8FD65C',
+  rim: '#FFE7AE',
+  cuffLight: '#8FD65C',
+  cuffMid: '#6FBF4C',
+  cuffDeep: '#57B04A',
+  cuffShade: '#3E9442',
+  crown: ['#3F9450', '#4FA552', '#6CC25A', '#86D163'],
+  floor: [
+    ['#9BE070', '#74C95C'],
+    ['#6CC458', '#52AC4E'],
+    ['#47A14E', '#388C48'],
+    ['#2F8248', '#276F43'],
+    ['#22663F', '#1C573A'],
+  ],
+  floorFlower: '#FF6F7D',
+  floorFlowerCore: '#FFE27A',
   windStreak: '#FFF8E2',
-  windArrow: '#FFE388',
+  windCurl: '#FFE9A8',
   skies: {
-    // Home Day: crisp sunlit Guam afternoon with a warm golden horizon.
     day: {
-      skyTop: '#56B8D6',
-      skyMid: '#9CDCD9',
-      skyHorizon: '#FDE7BC',
-      orbCore: '#FFF8D6',
-      orbHalo: '#FFE4A0',
+      skyTop: '#45B4DA',
+      skyMid: '#9BDDDD',
+      skyHorizon: '#FFF0CC',
+      orbCore: '#FFFBE6',
+      orbHalo: '#FFEDB8',
+      orbCrater: '#F2E7C0',
       isMoon: false,
       stars: false,
-      cloudLit: '#FFFDF7',
-      cloudShade: '#DCECF2',
-      ridgeFar: '#9BC7B8',
-      ridgeNear: '#77B398',
-      bgTrunk: '#9FB0A4',
-      bgCrown: '#74B28E',
+      cloudLit: '#FFFFFF',
+      cloudShade: '#D5ECF5',
+      ridgeFar: '#7CC7B4',
+      ridgeFarHaze: '#D6EEDD',
+      ridgeNear: '#4FA98E',
+      ridgeNearHaze: '#A9DCC4',
+      farTree: '#3E8F7E',
+      farTreeHaze: '#8CCDB6',
       fogColor: '#DCEFE2',
       hemiSky: '#EAF6FF',
       hemiGround: '#C49A6E',
@@ -108,21 +177,23 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
       sunColor: '#FFECD0',
       sunIntensity: 2.55,
     },
-    // Home Sunset: signature Sunset Forest — warm indigo twilight down to coral-gold horizon.
     sunset: {
-      skyTop: '#55528E',
-      skyMid: '#D97E88',
-      skyHorizon: '#FFD18A',
-      orbCore: '#FFF1BD',
-      orbHalo: '#FFB86E',
+      skyTop: '#5B54A8',
+      skyMid: '#F08A93',
+      skyHorizon: '#FFD892',
+      orbCore: '#FFF4CF',
+      orbHalo: '#FFC487',
+      orbCrater: '#F6DFA6',
       isMoon: false,
       stars: false,
-      cloudLit: '#FFF2DA',
-      cloudShade: '#E0A49E',
-      ridgeFar: '#B07B98',
-      ridgeNear: '#8E6486',
-      bgTrunk: '#9E7382',
-      bgCrown: '#7E6E85',
+      cloudLit: '#FFF0DC',
+      cloudShade: '#F6BDB4',
+      ridgeFar: '#B9709F',
+      ridgeFarHaze: '#F2A08F',
+      ridgeNear: '#7F559E',
+      ridgeNearHaze: '#C97F9F',
+      farTree: '#53408A',
+      farTreeHaze: '#93659F',
       fogColor: '#E8A88C',
       hemiSky: '#FFE2CC',
       hemiGround: '#A87262',
@@ -131,21 +202,23 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
       sunColor: '#FFD699',
       sunIntensity: 2.5,
     },
-    // Home Night: luminous starry island night; generous cool moonlight keeps trunks, fruit & Islander bright.
     night: {
       skyTop: '#16224C',
       skyMid: '#2D4170',
       skyHorizon: '#587190',
       orbCore: '#FFF6D4',
       orbHalo: '#3B5382',
+      orbCrater: '#EADFA8',
       isMoon: true,
       stars: true,
-      cloudLit: '#AEC6E2',
-      cloudShade: '#6980A6',
-      ridgeFar: '#3B5176',
-      ridgeNear: '#2E4764',
-      bgTrunk: '#4A5D80',
-      bgCrown: '#3A5E72',
+      cloudLit: '#C2D6F0',
+      cloudShade: '#8AA3CC',
+      ridgeFar: '#3E568C',
+      ridgeFarHaze: '#5B7BA8',
+      ridgeNear: '#2C4274',
+      ridgeNearHaze: '#4A6797',
+      farTree: '#1E3160',
+      farTreeHaze: '#3B5588',
       fogColor: '#3E557B',
       hemiSky: '#B8D4F8',
       hemiGround: '#5F6E88',
@@ -158,8 +231,8 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
 };
 
 /**
- * Registry of world palettes. Only Sunset Forest (`w1`) is drawn in p2.03;
- * other world IDs fall back cleanly to Sunset Forest until p2.07 supplies their palettes.
+ * Registry of world looks. Only Sunset Forest (`w1`) is drawn in p2.03;
+ * other world ids fall back to Sunset Forest until p2.07 supplies theirs.
  */
 export const FLIGHT_LOOKS: Partial<Record<WorldId, FlightWorldLook>> = {
   w1: SUNSET_FOREST_LOOK,
@@ -169,15 +242,8 @@ export function flightWorldLook(world: WorldId): FlightWorldLook {
   return FLIGHT_LOOKS[world] ?? SUNSET_FOREST_LOOK;
 }
 
-export function resolveFlightLook(
-  world: WorldId,
-  atmosphere: Atmosphere = defaultAtmosphere,
-): ResolvedFlightLook {
+export function resolveFlightLook(world: WorldId, atmosphere: Atmosphere = defaultAtmosphere): ResolvedFlightLook {
   const base = flightWorldLook(world);
   const sky = base.skies[atmosphere.timeOfDay] ?? base.skies.day;
-  return {
-    ...base,
-    atmosphere,
-    sky,
-  };
+  return { ...base, atmosphere, sky };
 }

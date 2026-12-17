@@ -1,29 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Box3, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
-import {
-  accessories,
-  defaultLook,
-  hairStyles,
-  hats,
-  outfits,
-} from '../src/islander/look';
+import { Box3, Mesh, PerspectiveCamera, Raycaster, Vector3, type Object3D } from 'three';
+import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import {
   buildFlightRider,
   DEFAULT_GLIDER_DESIGN,
+  FLIGHT_ISLANDER_SCALE,
+  GLIDER_GRIP,
   poseFlightRider,
   TOUCH_OVAL_RX,
   TOUCH_OVAL_RY,
+  type FlightRiderRig,
 } from '../src/arcade/games/fruit-bat-flight/three/glider';
-import {
-  applyFlightCamera,
-  flightView,
-  WORLD_H,
-} from '../src/arcade/games/fruit-bat-flight/three/view';
+import { applyFlightCamera, flightView, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
-// Matches head ellipsoid constants in src/arcade/kit3d/islander.ts.
+// Head ellipsoid in src/arcade/kit3d/islander.ts.
 const HEAD_RX = 0.2;
 const HEAD_RY = 0.204;
 const HEAD_RZ = 0.196;
@@ -35,111 +28,138 @@ function localFacePoint(x: number, y: number, out = 0.012): Vector3 {
   const dx = x / HEAD_RX;
   const dy = (y - HEAD_CY) / HEAD_RY;
   const z = -HEAD_RZ * Math.sqrt(Math.max(0.02, 1 - dx * dx - dy * dy));
-  const nx = x / (HEAD_RX * HEAD_RX);
-  const ny = (y - HEAD_CY) / (HEAD_RY * HEAD_RY);
-  const nz = z / (HEAD_RZ * HEAD_RZ);
-  const len = Math.hypot(nx, ny, nz) || 1;
-  return new Vector3(x + (nx / len) * out, y + (ny / len) * out, z + (nz / len) * out);
+  const n = new Vector3(x / HEAD_RX ** 2, (y - HEAD_CY) / HEAD_RY ** 2, z / HEAD_RZ ** 2).normalize();
+  return new Vector3(x, y, z).addScaledVector(n, out);
 }
 
-describe('Islander on the woven leaf glider: eyes, wardrobe and touch oval', () => {
-  it('keeps BOTH eyes unobstructed from the flight camera for every hairstyle x hat combo across hover, lift and dive', () => {
+/** Hover, lift (nose rising), fall (nose easing down) and dive (-30°). */
+const POSES = [
+  { label: 'hover', yH: 0.5, secondsSinceLift: 0, hovering: true },
+  { label: 'lift', yH: 0.88, secondsSinceLift: 0.12, hovering: false },
+  { label: 'fall', yH: 0.5, secondsSinceLift: 0.67, hovering: false },
+  { label: 'dive', yH: 0.12, secondsSinceLift: 1.2, hovering: false },
+] as const;
+
+const EYE_SAMPLES = [[0, 0], [0, 0.018], [0, -0.014], [-0.014, 0.006], [0.014, 0.006]] as const;
+
+function meshes(root: Object3D): Mesh[] {
+  const out: Mesh[] = [];
+  root.traverse(o => {
+    if ((o as Mesh).isMesh && o.visible) out.push(o as Mesh);
+  });
+  return out;
+}
+
+describe('Islander on the woven leaf glider', () => {
+  it('keeps both eyes clear for every hairstyle, hat and accessory in hover, lift, fall and dive', () => {
     const materials = createMaterials({ curved: false });
     const raycaster = new Raycaster();
-    const view = flightView(390, 844);
     const cam = new PerspectiveCamera();
-    applyFlightCamera(cam, view, 0);
-
-    const eyeSamples = [
-      { label: 'center', dx: 0, dy: 0 },
-      { label: 'upper-iris', dx: 0, dy: 0.018 },
-      { label: 'lower-iris', dx: 0, dy: -0.014 },
-      { label: 'inner-iris', dx: -0.014, dy: 0.006 },
-      { label: 'outer-iris', dx: 0.014, dy: 0.006 },
-    ];
-
-    const poses = [
-      { label: 'hover-mid', yH: 0.5, secondsSinceLift: 0, hovering: true },
-      { label: 'lift-top', yH: 0.88, secondsSinceLift: 0.15, hovering: false },
-      { label: 'dive-low', yH: 0.12, secondsSinceLift: 1.0, hovering: false },
-    ] as const;
-
+    applyFlightCamera(cam, flightView(390, 844), 0);
     const blocked: string[] = [];
-
-    for (const hairStyle of hairStyles) {
-      for (const hat of hats) {
-        const rig = buildFlightRider(
-          { ...defaultLook, hairStyle, hat, accessory: 'none' },
-          materials,
-        );
-        const headLit = rig.islander.head.children[0] as Mesh;
-        const headInk = rig.islander.head.children[1] as Mesh;
-        const faceMesh = rig.islander.head.children[rig.islander.head.children.length - 1] as Mesh;
-        const gliderMeshes: Mesh[] = [];
-        rig.gliderMount.traverse(o => {
-          if ((o as Mesh).isMesh) gliderMeshes.push(o as Mesh);
-        });
-        const armMeshes: Mesh[] = [];
-        for (const limb of [rig.islander.armL, rig.islander.foreL, rig.islander.armR, rig.islander.foreR]) {
-          limb.traverse(o => {
-            if ((o as Mesh).isMesh) armMeshes.push(o as Mesh);
-          });
-        }
-        const targets = [headLit, headInk, faceMesh, ...gliderMeshes, ...armMeshes];
-
-        for (const p of poses) {
-          poseFlightRider(rig, {
-            worldX: 0,
-            worldY: p.yH * WORLD_H,
-            secondsSinceLift: p.secondsSinceLift,
-            hovering: p.hovering,
-            clock: 0,
-            reducedMotion: true,
-          });
-          rig.root.updateMatrixWorld(true);
-
-          for (const side of [-1, 1] as const) {
-            const eyeName = side < 0 ? 'L' : 'R';
-            for (const pt of eyeSamples) {
-              const worldPt = localFacePoint(side * EYE_X + side * pt.dx, EYE_Y + pt.dy).applyMatrix4(
-                rig.islander.head.matrixWorld,
-              );
-              const dir = worldPt.clone().sub(cam.position).normalize();
-              raycaster.set(cam.position, dir);
-              const hits = raycaster.intersectObjects(targets, false);
-              if (hits.length === 0 || hits[0].object !== faceMesh) {
-                const blocker = hits[0]?.object === headInk
-                  ? 'headInk'
-                  : hits[0]?.object === headLit
-                    ? 'headLit'
-                    : gliderMeshes.includes(hits[0]?.object as Mesh)
-                      ? 'glider'
-                      : 'none';
-                blocked.push(`${hairStyle} + ${hat} (${p.label}, eye ${eyeName} ${pt.label}, hit=${blocker})`);
-              }
-            }
+    // Every hairstyle with every hat, then every accessory with every hairstyle and with every hat.
+    const looks: IslanderLook[] = [];
+    for (const hairStyle of hairStyles) for (const hat of hats) looks.push({ ...defaultLook, hairStyle, hat, accessory: 'none' });
+    for (const accessory of accessories) {
+      if (accessory === 'none') continue;
+      for (const hairStyle of hairStyles) looks.push({ ...defaultLook, hairStyle, hat: 'none', accessory });
+      for (const hat of hats) looks.push({ ...defaultLook, hat, accessory });
+    }
+    for (const look of looks) {
+      const rig = buildFlightRider(look, materials);
+      const face = rig.islander.head.children[rig.islander.head.children.length - 1] as Mesh;
+      const targets = meshes(rig.root);
+      for (const p of POSES) {
+        poseFlightRider(rig, { worldX: 0, worldY: p.yH * WORLD_H, secondsSinceLift: p.secondsSinceLift, hovering: p.hovering, clock: 0, reducedMotion: true });
+        rig.root.updateMatrixWorld(true);
+        for (const side of [-1, 1] as const) {
+          for (const [dx, dy] of EYE_SAMPLES) {
+            const pt = localFacePoint(side * (EYE_X + dx), EYE_Y + dy).applyMatrix4(rig.islander.head.matrixWorld);
+            raycaster.set(cam.position, pt.clone().sub(cam.position).normalize());
+            const hit = raycaster.intersectObjects(targets, false)[0];
+            if (!hit || hit.object !== face) blocked.push(`${look.hairStyle}+${look.hat}+${look.accessory} ${p.label} eye ${side}`);
           }
         }
-        rig.dispose();
       }
+      rig.dispose();
     }
-
     materials.dispose();
-    if (blocked.length > 0) console.log('FLIGHT EYES BLOCKED:', blocked.length, blocked.slice(0, 20));
     expect(blocked).toEqual([]);
   });
 
-  it('builds every saved outfit and accessory cleanly on the glider', () => {
+  it('draws the body where the counted oval is in every pose and outfit: the belly within 1.3% of H of the oval bottom', () => {
+    const materials = createMaterials({ curved: false });
+    const v = new Vector3();
+    for (const outfit of outfits) {
+      const rig = buildFlightRider({ ...defaultLook, outfit, ...(outfit === 'mix' ? { top: 'aloha', bottom: 'skirt' } : {}) }, materials);
+      for (const p of POSES) {
+        poseFlightRider(rig, { worldX: 0, worldY: 0, secondsSinceLift: p.secondsSinceLift, hovering: p.hovering, clock: 0, reducedMotion: true });
+        rig.root.updateMatrixWorld(true);
+        let belly = Infinity;
+        let cx = 0;
+        let n = 0;
+        for (const m of rig.islander.spine.children) {
+          if (!(m as Mesh).isMesh) continue;
+          const pos = (m as Mesh).geometry.getAttribute('position');
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+            belly = Math.min(belly, v.y);
+            cx += v.x;
+            n++;
+          }
+        }
+        const tag = `${outfit} ${p.label}`;
+        expect(Math.abs(belly - -TOUCH_OVAL_RY) / WORLD_H, tag).toBeLessThanOrEqual(0.013);
+        expect(Math.abs(cx / n) / WORLD_H, `${tag} torso centre`).toBeLessThan(0.02);
+      }
+      rig.dispose();
+    }
+    materials.dispose();
+  });
+
+  it('keeps the glider, feet, hat and hair crown outside the touch oval in every pose, and the hands on the grip bar', () => {
+    const materials = createMaterials({ curved: false });
+    const rig: FlightRiderRig = buildFlightRider({ ...defaultLook, hairStyle: 'top-knot', hat: 'sunhat', shoes: 'sneakers' }, materials);
+    const v = new Vector3();
+    const inOval = (x: number, y: number) => (x / TOUCH_OVAL_RX) ** 2 + (y / TOUCH_OVAL_RY) ** 2;
+    expect(FLIGHT_ISLANDER_SCALE).toBeCloseTo(0.92, 6);
+    for (const p of POSES) {
+      poseFlightRider(rig, { worldX: 0, worldY: 0, secondsSinceLift: p.secondsSinceLift, hovering: p.hovering, clock: 0, reducedMotion: true });
+      rig.root.updateMatrixWorld(true);
+      for (const m of meshes(rig.gliderMount)) {
+        const pos = m.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+          expect(inOval(v.x, v.y), `${p.label} glider`).toBeGreaterThan(1);
+        }
+      }
+      for (const shin of [rig.islander.shinL, rig.islander.shinR]) {
+        v.set(0, -0.38, 0).applyMatrix4(shin.matrixWorld);
+        expect(inOval(v.x, v.y), `${p.label} foot`).toBeGreaterThan(1.5);
+      }
+      v.set(0, 0.34, 0).applyMatrix4(rig.islander.head.matrixWorld);
+      expect(inOval(v.x, v.y), `${p.label} crown`).toBeGreaterThan(1.4);
+      // Both hands stay on the grip bar however the glider pitches.
+      const grip = new Vector3(...GLIDER_GRIP).applyMatrix4(rig.gliderMount.matrixWorld);
+      const handBox = new Box3();
+      for (const fore of [rig.islander.foreL, rig.islander.foreR]) handBox.expandByObject(fore);
+      const handTop = handBox.max.y;
+      expect(Math.abs(handTop - grip.y), `${p.label} hands at bar height`).toBeLessThan(0.12);
+      expect(Math.abs((handBox.min.x + handBox.max.x) / 2 - grip.x), `${p.label} hands under the bar`).toBeLessThan(0.15);
+    }
+    // A new glider design replaces only the glider.
+    const islanderRef = rig.islander.root;
+    rig.setGliderDesign({ ...DEFAULT_GLIDER_DESIGN, id: 'starlight', name: 'Starlight Test', weaveLight: '#5C7FD6' });
+    expect(rig.gliderDesign.id).toBe('starlight');
+    expect(rig.islander.root).toBe(islanderRef);
+    rig.dispose();
+    materials.dispose();
+  });
+
+  it('builds every saved outfit and accessory on the glider', () => {
     const materials = createMaterials({ curved: false });
     for (const outfit of outfits) {
-      const rig = buildFlightRider(
-        {
-          ...defaultLook,
-          outfit,
-          ...(outfit === 'mix' ? { top: 'aloha', bottom: 'skirt' } : {}),
-        },
-        materials,
-      );
+      const rig = buildFlightRider({ ...defaultLook, outfit, ...(outfit === 'mix' ? { top: 'aloha', bottom: 'skirt' } : {}) }, materials);
       expect(rig.islander.root.children.length).toBeGreaterThan(0);
       rig.dispose();
     }
@@ -148,55 +168,6 @@ describe('Islander on the woven leaf glider: eyes, wardrobe and touch oval', () 
       expect(rig.islander.root.children.length).toBeGreaterThan(0);
       rig.dispose();
     }
-    materials.dispose();
-  });
-
-  it('places the glider, feet, hat and hair crown outside the 0.06 H x 0.06 H touch oval while torso sits inside it', () => {
-    const materials = createMaterials({ curved: false });
-    const rig = buildFlightRider(
-      { ...defaultLook, hairStyle: 'top-knot', hat: 'sunhat', shoes: 'sneakers' },
-      materials,
-    );
-    poseFlightRider(rig, {
-      worldX: 0,
-      worldY: 0,
-      secondsSinceLift: 0,
-      hovering: true,
-      clock: 0,
-      reducedMotion: true,
-    });
-    rig.root.updateMatrixWorld(true);
-
-    const ovalNormSq = (x: number, y: number) =>
-      (x / TOUCH_OVAL_RX) * (x / TOUCH_OVAL_RX) + (y / TOUCH_OVAL_RY) * (y / TOUCH_OVAL_RY);
-
-    // 1. Torso center sits squarely inside the 0.06 H x 0.06 H touch oval.
-    const torsoBox = new Box3().setFromObject(rig.islander.spine.children[0]);
-    const torsoCenter = torsoBox.getCenter(new Vector3());
-    expect(ovalNormSq(torsoCenter.x, torsoCenter.y)).toBeLessThan(0.6);
-
-    // 2. Every vertex of the woven leaf glider sits strictly outside the touch oval.
-    const gliderBox = new Box3().setFromObject(rig.gliderMount);
-    expect(gliderBox.min.y).toBeGreaterThan(TOUCH_OVAL_RY);
-
-    // 3. Both feet/shins sit strictly outside the touch oval (trailing behind in -x).
-    for (const shin of [rig.islander.shinL, rig.islander.shinR]) {
-      const footWorld = new Vector3(0, -0.38, 0).applyMatrix4(shin.matrixWorld);
-      expect(ovalNormSq(footWorld.x, footWorld.y)).toBeGreaterThan(1.5);
-    }
-
-    // 4. Hat and hair crown sit strictly outside the touch oval.
-    const crownWorld = new Vector3(0, 0.34, 0).applyMatrix4(rig.islander.head.matrixWorld);
-    expect(ovalNormSq(crownWorld.x, crownWorld.y)).toBeGreaterThan(1.4);
-
-    // 5. Swappable glider design replaces only glider geometry without touching the Islander rig.
-    const islanderRef = rig.islander.root;
-    const altDesign = { ...DEFAULT_GLIDER_DESIGN, id: 'starlight' as const, name: 'Starlight Test', leafMain: '#5C7FD6' };
-    rig.setGliderDesign(altDesign);
-    expect(rig.gliderDesign.id).toBe('starlight');
-    expect(rig.islander.root).toBe(islanderRef);
-
-    rig.dispose();
     materials.dispose();
   });
 });
