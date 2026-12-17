@@ -8,8 +8,12 @@ describe('three ships without CSS colour names', () => {
   it('has an empty name table', () => {
     expect(Object.keys(Color.NAMES)).toEqual([]);
   });
-  it('Lagoon Run and kit3d never pass a colour name to three', () => {
-    const dirs = ['src/arcade/games/lagoon-run/three', 'src/arcade/kit3d'];
+  it('Lagoon Run, Crab Crossing and kit3d never pass a colour name to three', () => {
+    const dirs = [
+      'src/arcade/games/lagoon-run/three',
+      'src/arcade/games/crab-crossing/three',
+      'src/arcade/kit3d',
+    ];
     for (const dir of dirs) {
       const files = readdirSync(dir).filter(f => statSync(join(dir, f)).isFile() && /\.[jt]sx?$/.test(f));
       for (const f of files) {
