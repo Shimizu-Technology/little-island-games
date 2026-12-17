@@ -193,14 +193,14 @@ describe('the rows the scene asks for', () => {
     { width: 1600, height: 600 },
   ];
   const frameOf = (stage: CrossingStage) => (stage as unknown as { frame: CrossingSceneFrame }).frame;
-  /** Every row the world can draw this frame is one the scene gave it. */
+  /** Every row the world can draw this frame, and the neighbour it reads past each edge, is one the scene gave it. */
   const covered = (stage: CrossingStage, size: { width: number; height: number }) => {
     const cam = stage.world.cameraState,
       pose = cameraPose(cam, size.width, size.height),
       b = visibleRowBounds(cam.camRow, pose.rowsVisible, pose.frustumWidth, undefined, cam.sideOffset ?? 0),
       have = new Set(frameOf(stage).rows.map((r) => r.row));
     const missing: number[] = [];
-    for (let r = b.minRow; r <= b.maxRow; r++) if (!have.has(r)) missing.push(r);
+    for (let r = b.minRow - 1; r <= b.maxRow + 1; r++) if (!have.has(r)) missing.push(r);
     return missing;
   };
 
@@ -307,6 +307,17 @@ describe('web keyboard after an on-screen arrow is clicked', () => {
     expect(a.press(click(0), 6000 + PRESS_SPAN_MS + 1)).toBe(true);
     // A mouse click without a press-in never hops.
     expect(a.press(click(1), 9000)).toBe(false);
+  });
+
+  it('hops once when TalkBack or Switch Access presses an arrow on Android, and never again when a long hold lifts', () => {
+    const a = new ArrowPresses();
+    expect(a.press({ nativeEvent: { target: 12 } }, 100)).toBe(true);
+    expect(a.press({}, 2000)).toBe(true);
+    a.pressIn(3000);
+    expect(a.press({ nativeEvent: { target: 12, touches: [], changedTouches: [], identifier: 0 } }, 3000 + PRESS_SPAN_MS * 3)).toBe(false);
+    // The web: Enter held for a long time, then let go.
+    a.pressIn(9000);
+    expect(a.press({ nativeEvent: { type: 'keyup', detail: 0 } }, 9000 + PRESS_SPAN_MS * 3)).toBe(false);
   });
 });
 
