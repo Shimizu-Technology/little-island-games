@@ -1,0 +1,43 @@
+diff --git a/node_modules/@shopify/react-native-skia/lib/commonjs/external/reanimated/renderHelpers.js b/node_modules/@shopify/react-native-skia/lib/commonjs/external/reanimated/renderHelpers.js
+index 7655ab4..344ad53 100644
+--- a/node_modules/@shopify/react-native-skia/lib/commonjs/external/reanimated/renderHelpers.js
++++ b/node_modules/@shopify/react-native-skia/lib/commonjs/external/reanimated/renderHelpers.js
+@@ -10,8 +10,7 @@ try {
+   // In most systems, `require("react-native-reanimated")` throws an error, all is well.
+   // In webpack, in some configuration it will return an empty object.
+   // So it will not throw an error and we need to check the version to know if it's there.
+-  const reanimatedVersion = require("react-native-reanimated/package.json").version;
+-  require("react-native-reanimated");
++  const reanimatedVersion = require("react-native-reanimated").reanimatedVersion;
+   if (reanimatedVersion && (reanimatedVersion >= "3.0.0" || reanimatedVersion.includes("3.0.0-"))) {
+     exports.HAS_REANIMATED_3 = HAS_REANIMATED_3 = true;
+   }
+diff --git a/node_modules/@shopify/react-native-skia/lib/module/external/reanimated/renderHelpers.js b/node_modules/@shopify/react-native-skia/lib/module/external/reanimated/renderHelpers.js
+index 95cd553..0249f16 100644
+--- a/node_modules/@shopify/react-native-skia/lib/module/external/reanimated/renderHelpers.js
++++ b/node_modules/@shopify/react-native-skia/lib/module/external/reanimated/renderHelpers.js
+@@ -4,8 +4,7 @@ try {
+   // In most systems, `require("react-native-reanimated")` throws an error, all is well.
+   // In webpack, in some configuration it will return an empty object.
+   // So it will not throw an error and we need to check the version to know if it's there.
+-  const reanimatedVersion = require("react-native-reanimated/package.json").version;
+-  require("react-native-reanimated");
++  const reanimatedVersion = require("react-native-reanimated").reanimatedVersion;
+   if (reanimatedVersion && (reanimatedVersion >= "3.0.0" || reanimatedVersion.includes("3.0.0-"))) {
+     HAS_REANIMATED_3 = true;
+   }
+diff --git a/node_modules/@shopify/react-native-skia/src/external/reanimated/renderHelpers.ts b/node_modules/@shopify/react-native-skia/src/external/reanimated/renderHelpers.ts
+index d46856a..75214c0 100644
+--- a/node_modules/@shopify/react-native-skia/src/external/reanimated/renderHelpers.ts
++++ b/node_modules/@shopify/react-native-skia/src/external/reanimated/renderHelpers.ts
+@@ -5,9 +5,7 @@ try {
+   // In most systems, `require("react-native-reanimated")` throws an error, all is well.
+   // In webpack, in some configuration it will return an empty object.
+   // So it will not throw an error and we need to check the version to know if it's there.
+-  const reanimatedVersion =
+-    require("react-native-reanimated/package.json").version;
+-  require("react-native-reanimated");
++  const reanimatedVersion = require("react-native-reanimated").reanimatedVersion;
+   if (
+     reanimatedVersion &&
+     (reanimatedVersion >= "3.0.0" || reanimatedVersion.includes("3.0.0-"))

@@ -35,3 +35,13 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 **Problem.** three ships a table of about 150 CSS colour names (`_colorKeywords`, exposed as `Color.NAMES`) in every bundle. The word guard's partial-list check fails it: CI `Validate/export` on PR #161 (run 49970261271) reported `partial-list`. A locked local scan showed this table was the only finding in three, and `three.core.js` passes once the table is empty.
 
 **Patch.** The table becomes an empty object. The shared 3D kit (`src/arcade/kit3d/`) and Lagoon Run's three.js code (`src/arcade/games/lagoon-run/three/`) pass every colour as a hex string or number, so nothing looks up a name. With the patch, `Color.setStyle('red')` and `setColorName` warn "Unknown color" and leave the colour unchanged, so pass hex values only. `tests/three-colour-names.test.ts` checks both.
+
+## @shopify+react-native-skia+2.6.2.patch
+
+**Targets:** @shopify/react-native-skia 2.6.2. It changes `external/reanimated/renderHelpers` in `src` (what Metro bundles on iOS and Android), `lib/module` and `lib/commonjs`.
+
+**Problem.** Skia checks that Reanimated is version 3 or later by requiring `react-native-reanimated/package.json`. Metro then bundles that whole file, including its list of development tools. The native word scan (`check:words:release`) reported that list as `untraced-word-map` and blocked the build. The web export doesn't contain the file, so CI `Validate/export` passes without this patch.
+
+**Patch.** The check reads `reanimatedVersion`, the same number, which Reanimated exports. An empty module still counts as "not installed". `tests/skia-reanimated-check.test.ts` checks the patched files and that Reanimated still exports its installed version.
+
+**On an upgrade.** If upstream no longer requires `react-native-reanimated/package.json`, delete the patch, this section and the test.
