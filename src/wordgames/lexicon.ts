@@ -111,6 +111,9 @@ export function getWordLexicon(): ReadonlySet<string> {
     for (const world of game.worlds) { prose(world.name); prose(world.detail); }
   }
   for (const dare of arcadeDares) {
+    // Crab Crossing's two dares change their words with the board that plays their level. A saved round is
+    // checked against this list, so a word must not come or go with them. They add none of their own.
+    if (dare.game === 'crab-crossing') continue;
     prose(dare.title); prose(dare.detail);
   }
   for (const habitat of HABITATS) {

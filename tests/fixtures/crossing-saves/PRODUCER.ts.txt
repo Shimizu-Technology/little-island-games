@@ -1,0 +1,82 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/crossing-producer.test.ts:
+//   CROSSING_OUT=<file> npx vitest run tests/crossing-producer.test.ts
+// Every round is played by that build's own Crab Crossing engine and saved through its own reducer.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as crab from '../src/arcade/games/crab-crossing/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, type ArcadeAction } from '../src/arcade/progress';
+import type { LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+import { crabAdvance, crossingPath } from './grid-fixtures';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; the 4.0.0 (21) test build has both dares and envelope 3. */
+const DARES = process.env.CROSSING_DARES === '1';
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+/** Crosses `crossings` times; `bumps` road bumps come first, then Endless is finished from Pause. */
+function playRound(id: LevelId | 'endless', helper: boolean, crossings: number, bumps = 0) {
+  const level = id === 'endless' ? id : crab.crabLevel(id), pick = (crab as { crabScoredSeed?: (l: typeof level, n: number) => number }).crabScoredSeed;
+  let s = crab.createCrab(level, pick ? pick(level, 120) : 120, helper);
+  for (let b = 0; b < bumps; b++) {
+    const before = s.bumps;
+    for (let n = 0; n < 2; n++) s = crabAdvance(crab.crabTransition(s, { type: 'hop', direction: 'up' }));
+    for (let f = 0; f < 1500 && s.bumps === before; f++) s = crabAdvance(s, 1);
+    s = crabAdvance(s, 140);
+  }
+  for (let c = 0; c < crossings && s.phase === 'play'; c++) {
+    for (const d of crossingPath(s)) s = crabAdvance(d === 'wait' ? s : crab.crabTransition(s, { type: 'hop', direction: d }));
+    if (s.phase === 'play') s = crabAdvance(s, 12);
+  }
+  if (id === 'endless') s = crab.crabTransition(s, { type: 'finish' });
+  return crab.crabResult(s)!;
+}
+function finish(id: LevelId | 'endless', { name, helper = false, crossings = 9, bumps = 0, dare }: { name: string; helper?: boolean; crossings?: number; bumps?: number; dare?: number }) {
+  const r = playRound(id, helper, id === 'endless' ? crossings : crab.crabLevel(id).target, bumps) as { cleared: boolean; stars: 0 | 1 | 2 | 3; score: number; facts?: Record<string, number> };
+  if (id !== 'endless') expect(r.cleared, id).toBe(true);
+  act({ type: 'finish', game: 'crab-crossing', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `crossing-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Nova opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; the others close theirs.
+  if (chest && owner() === 'nova' && /^w[12]-/.test(id)) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else if (chest && owner() !== 'nova') act({ type: 'skip-chest', round: chest.round });
+}
+const as = (id: string) => { save = projectProfile(save, selectLearner(save.learning!, id)); };
+
+it('plays Crab Crossing and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797500000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip') });
+  // Nova: Worlds 1 to 3, both dares, all four outfits (wearing the third), an Endless best and a waiting chest.
+  as('nova');
+  finish('w1-1', { name: 'Nova', bumps: 1 });
+  act({ type: 'coached', game: 'crab-crossing' });
+  for (const w of [1, 2, 3]) for (let i = w === 1 ? 2 : 1; i <= 8; i++) finish(`w${w}-${i}` as LevelId, { name: 'Nova', dare: w === 2 && i === 2 ? 4024 : undefined });
+  if (DARES) finish('w5-3', { name: 'Nova', dare: 4025 });
+  finish('endless', { name: 'Nova', crossings: 17 });
+  act({ type: 'outfit', game: 'crab-crossing', outfit: 'explorer' });
+  // Pip: World 1 and the first dare with Helper on, the Sun hat worn, no Endless score.
+  as('pip');
+  act({ type: 'helper', value: true });
+  for (let i = 1; i <= 8; i++) finish(`w1-${i}` as LevelId, { name: 'Pip', helper: true, bumps: i % 3 === 0 ? 1 : 0 });
+  if (DARES) finish('w2-2', { name: 'Pip', helper: true, dare: 4024 });
+  act({ type: 'outfit', game: 'crab-crossing', outfit: 'sunhat' });
+  // Family practice: one level, no outfit, a small Endless score under a second name (from this version's own rules).
+  as('family');
+  finish('w1-1', { name: 'Family', bumps: 1 });
+  if (DARES) finish('endless', { name: 'Tala', crossings: 3 });
+  as('nova');
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.CROSSING_OUT!, raw);
+  console.log(raw.length, JSON.stringify(save.arcade));
+});
