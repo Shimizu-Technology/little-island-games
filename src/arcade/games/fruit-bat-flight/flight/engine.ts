@@ -503,11 +503,12 @@ function reduceIn(ctx: Ctx, s: FlightState, input: FlightInput): FlightState {
       if (s.phase !== "paused") return s;
       return { ...s, phase: s.back === "fly" ? "ready" : s.back!, back: null };
     case "helper": {
-      if (typeof input.value !== "boolean" || input.value === s.helper) return s;
+      // A landing out of hearts has already ended the flight: Helper changes nothing in it.
+      if (typeof input.value !== "boolean" || input.value === s.helper || s.phase === "landing" || s.back === "landing") return s;
       // Hits already taken still count: switching Helper off after three or more ends the flight.
       const lives = configureLives(s.lives, input.value),
         next: FlightState = { ...s, helper: input.value, helped: s.helped || input.value, lives };
-      if (lives.hearts > 0 || s.phase === "landing" || s.back === "landing") return next;
+      if (lives.hearts > 0) return next;
       next.phase = "over";
       next.back = null;
       next.end = "helper";
