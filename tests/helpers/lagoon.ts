@@ -1,5 +1,5 @@
 /** Number Lagoon driven and read as drawn: rounds by hops, and the stones, signs and digits on the 3D scene. */
-import { Box3, InstancedMesh, Matrix4, Vector3, type Camera } from "three";
+import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Camera } from "three";
 import type { Direction } from "../../src/arcade/games/grid/rules";
 import { crossingReduce, crossingStep, crossingWorld, type CrossingState } from "../../src/arcade/games/crab-crossing/crossing/engine";
 import { HOP_TICKS } from "../../src/arcade/games/crab-crossing/crossing/tuning";
@@ -83,4 +83,22 @@ export function screenRects(stage: CrossingStage, name: string, width: number, h
         }
     return r;
   });
+}
+/** The screen rectangle around the Islander as drawn. */
+export function islanderRect(stage: CrossingStage, width: number, height: number): ScreenRect {
+  const r = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+    p = new Vector3();
+  stage.world.scene.updateMatrixWorld(true);
+  stage.world.islander.root.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.visible) return;
+    const at = o.geometry.getAttribute("position");
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).project(stage.world.camera);
+      r.left = Math.min(r.left, ((p.x + 1) / 2) * width);
+      r.right = Math.max(r.right, ((p.x + 1) / 2) * width);
+      r.top = Math.min(r.top, ((1 - p.y) / 2) * height);
+      r.bottom = Math.max(r.bottom, ((1 - p.y) / 2) * height);
+    }
+  });
+  return r;
 }

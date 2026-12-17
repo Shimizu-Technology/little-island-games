@@ -5,7 +5,7 @@ import { createCrossing } from "../src/arcade/games/crab-crossing/crossing/engin
 import { crossingLevel, crossingSeed } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { CrossingStage } from "../src/arcade/games/crab-crossing/play/scene";
 import { LANDSCAPE_ROWS, PORTRAIT_ROWS, projectGridPoint, ROW_PITCH_VERT } from "../src/arcade/games/crab-crossing/three/camera";
-import { answer, screenRects, walk, type ScreenRect } from "./helpers/lagoon";
+import { answer, islanderRect, rightStone, screenRects, tap, ticks, walk, type ScreenRect } from "./helpers/lagoon";
 
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
 afterEach(() => vi.restoreAllMocks());
@@ -73,6 +73,70 @@ describe("the counting camera", () => {
     expect(seen).toBe(6 * 3 * 9 * 7);
     // More rows show on a tall phone: no pool of pieces runs out.
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the whole Islander on screen at every walkway square: standing, crouched and as they arrive, in the widest looks", () => {
+    const bad = new Set<string>();
+    for (const look of [defaultLook, { ...defaultLook, hairStyle: "afro-puffs" }, { ...defaultLook, hat: "sunhat" }] as const)
+      for (const [width, height] of SIZES) {
+        const covered = covers(width, height);
+        let s = walk(answer(createCrossing(level, 33), 3), 0);
+        const stage = new CrossingStage(s, "learn", look, null, "island"),
+          check = (what: string) => {
+            const r = islanderRect(stage, width, height);
+            if (r.left < 0 || r.right > width) bad.add(`${width}x${height}, ${look.hairStyle}, ${look.hat}, column ${s.x}: ${what}, ${Math.max(-r.left, r.right - width).toFixed(1)} px cut`);
+            // Mid-hop the Islander may pass behind a see-through arrow; they never stand behind one.
+            if (what !== "hopping") for (const name of ["forward arrow", "other arrows"]) if (meets(r, covered[name])) bad.add(`${width}x${height}, column ${s.x}: ${what}, under the ${name}`);
+          };
+        for (const way of [...Array(8).fill("right"), ...Array(8).fill("left")] as ("left" | "right")[]) {
+          for (const held of [false, true]) {
+            for (let i = 0; i < 12; i++) stage.update({ state: s, held, idle: 0 }, 0.25, width, height, false);
+            check(held ? "crouched" : "standing");
+          }
+          // The hop to the next square as it is drawn, 60 times a second.
+          s = tap(s, way);
+          for (let i = 0; i < 30; i++) {
+            s = ticks(s, 4);
+            stage.update({ state: s, held: false, idle: 0 }, 1 / 60, width, height, false);
+            check("hopping");
+          }
+        }
+        stage.dispose();
+      }
+    expect([...bad]).toEqual([]);
+  });
+
+  it("keeps Helper’s arrow clear of the HUD wherever the right stone is and however high it bobs, and shows it from the sand only", () => {
+    const bad = new Set<string>(),
+      seen = new Set<number>();
+    for (const [width, height] of SIZES) {
+      const covered = covers(width, height);
+      for (let done = 0; done < 9; done++) {
+        let s = walk(answer(createCrossing(level, 33, true), done), 4);
+        const stage = new CrossingStage(s, "learn", defaultLook, null, "island"),
+          col = rightStone(s).col,
+          check = (where: string) => {
+            for (let i = 0; i < 16; i++) {
+              stage.update({ state: s, held: false, idle: 0 }, 0.08, width, height, false);
+              for (const r of screenRects(stage, "beacon", width, height))
+                for (const [name, cover] of Object.entries(covered)) if (meets(r, cover)) bad.add(`${width}x${height}, ${where}, stone in column ${col}: under the ${name}`);
+            }
+          };
+        seen.add(col);
+        for (let i = 0; i < 12; i++) stage.update({ state: s, held: false, idle: 0 }, 0.25, width, height, false);
+        check("on the sand");
+        expect(screenRects(stage, "beacon", width, height)).toHaveLength(1);
+        if (done < 8) {
+          s = ticks(tap(walk(s, col), "up"), 60);
+          expect(s.hop).toBeNull();
+          check("on the stone");
+          expect(screenRects(stage, "beacon", width, height)).toHaveLength(0);
+        }
+        stage.dispose();
+      }
+    }
+    expect([...bad]).toEqual([]);
+    expect([...seen].sort()).toEqual([2, 4, 6]);
   });
 
   it("holds still while the Islander walks the middle of the sand, and moves only near its ends", () => {

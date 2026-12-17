@@ -454,7 +454,8 @@ export class LearningRows {
           const bob = reduced ? 0 : Math.sin(clock * 5.0) * 0.07;
           // Over the sign's top edge, pointing down at it, never over the number.
           const up = SIGN_POST + SIGN_HEIGHT + 0.16 + bob;
-          pushOut(p.beacon, wx + SIGN_UP.x * up, STONE_TOP_Y + SIGN_UP.y * up, wz - SIGN_BACK + SIGN_UP.z * up, 0, 1, 1, 1, SIGN_QUAT);
+          // From the stone just answered the next row is too far up: the arrow waits for the sand before it.
+          if (view.row + 1 === sr.row) pushOut(p.beacon, wx + SIGN_UP.x * up, STONE_TOP_Y + SIGN_UP.y * up, wz - SIGN_BACK + SIGN_UP.z * up, 0, 1, 1, 1, SIGN_QUAT);
           yOff += pulse;
         } else {
           pushOut(sr.row === lagoon.nextRow ? p.active : p.ahead, wx, yOff, wz);

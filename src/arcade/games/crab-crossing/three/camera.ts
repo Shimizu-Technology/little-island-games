@@ -170,14 +170,17 @@ export function createCameraPoseScratch(): MutableCrossingCameraPose {
  */
 export const COUNTING_CAMERA: boolean = true;
 /** World units across that hold all three signs, and the Islander on any walkway square. */
-const COUNTING_WIDTH = 7.05;
+const COUNTING_WIDTH = 7.35;
 /** Where the middle sign stands, in screen units right of column 4 on the Islander's row: 1.4 rows on, along the yaw. */
 const SIGNS_CENTRE = 1.4 * CAMERA_SIN_YAW;
-/** Half the span of the three signs, and of the Islander, as drawn. */
+/** Half the span of the three signs as drawn, and of the Islander: crouched, in the widest hair, with room for the camera to catch up. */
 const SIGNS_HALF = 2.52;
-const ISLANDER_HALF = 0.34;
-/** The Islander rests at 72% down the screen rather than 75.5%, so the stone just answered stays clear of the arrows. */
-const COUNTING_REST_Y = 0.72;
+const ISLANDER_HALF = 0.44;
+/**
+ * The Islander rests at 74% down the screen rather than 75.5%, so the stone just answered stays clear of the
+ * arrows, and Helper's arrow stays under the progress bar on a phone on its side.
+ */
+const COUNTING_REST_Y = 0.74;
 
 export function rowsVisibleForViewport(width: number, height: number, countingLevel = false): number {
   const rows = width > height ? LANDSCAPE_ROWS : PORTRAIT_ROWS;
@@ -194,6 +197,13 @@ function countingCentre(col: number, frustumWidth: number): number {
     at = (col - CENTER_COLUMN) * CAMERA_COS_YAW,
     onIslander = Math.max(at + ISLANDER_HALF - half, Math.min(at - ISLANDER_HALF + half, SIGNS_CENTRE));
   return Math.max(SIGNS_CENTRE + SIGNS_HALF - half, Math.min(SIGNS_CENTRE - SIGNS_HALF + half, onIslander));
+}
+
+/** However far the counting camera still has to ease, the whole Islander is on screen as they hop to either end. */
+function clampSideOffsetToIslander(row: number, camRow: number, sideOffset: number, frustumWidth: number, col: number): number {
+  const reach = frustumWidth / 2 - ISLANDER_HALF,
+    at = (col - CENTER_COLUMN) * CAMERA_COS_YAW + (row - camRow) * CAMERA_SIN_YAW;
+  return Math.max(at - reach, Math.min(at + reach, sideOffset));
 }
 
 function frustumWidthForViewport(width: number, height: number, rowsVisible: number): number {
@@ -393,7 +403,7 @@ export function stepCrossingCamera(
     const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
     const targetSideOffset = (input.row - camRow) * CAMERA_SIN_YAW - desiredSx;
     let sideOffset = carriedSideOffset + (targetSideOffset - carriedSideOffset) * sideAlpha;
-    if (!counting) sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
+    sideOffset = (counting ? clampSideOffsetToIslander : clampSideOffsetToMiddleThird)(input.row, camRow, sideOffset, frustumWidth, input.col);
     return writeCameraState(camRow, camCol, sideOffset, stillRetreating, out);
   }
 
@@ -415,7 +425,7 @@ export function stepCrossingCamera(
   const sideAlpha = 1 - Math.exp(-step / SIDEWAYS_TAU);
   const targetSideOffset = (input.row - camRow) * CAMERA_SIN_YAW - desiredSx;
   let sideOffset = carriedSideOffset + (targetSideOffset - carriedSideOffset) * sideAlpha;
-  if (!counting) sideOffset = clampSideOffsetToMiddleThird(input.row, camRow, sideOffset, frustumWidth);
+  sideOffset = (counting ? clampSideOffsetToIslander : clampSideOffsetToMiddleThird)(input.row, camRow, sideOffset, frustumWidth, input.col);
 
   // Guard against any edge case where rotation pushes below 85% with Reduce Motion.
   if (input.reducedMotion) {
