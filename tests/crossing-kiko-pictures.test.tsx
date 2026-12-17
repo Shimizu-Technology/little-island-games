@@ -16,6 +16,7 @@ import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, outfitIds, outfitNames, outfitStars } from "../src/arcade/progress";
 import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
+import { sheetsHeldForTest } from "../src/components/sheetPresence";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -211,6 +212,8 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     const pauseSheet = () => root!.root.findAll(n => String(n.type) === "Modal" && n.props.visible !== false && textOf(n).includes("Your game is paused"));
     expect(pauseSheet()).toHaveLength(0);
     await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
+    // The pause sheet waits for "Show me" to finish going away (iOS drops a modal presented over a closing one).
+    await act(async () => { await vi.waitFor(() => expect(sheetsHeldForTest()).toBe(0), { timeout: 5000 }); });
     const [sheet] = pauseSheet();
     expect(sheet.findByProps({ testID: "crossing-hero-pair" })).toBeDefined();
     expect(count(sheet, "Islander")).toBe(1);
