@@ -3,7 +3,8 @@
  * however time is cut (spec-fruit-bat: Hitting a tree, Protection, Fruit, Goals, Score, Out of hearts).
  * Tests drive the engine as a player does: taps and time in, state and result out.
  */
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFlight, fall, flightEngine, flightResult, flightView, type FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import { flightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { BODY_RX, BOTTOM, GOLDEN_SHARE, LIFT, PROTECT_TICKS, TRAIL_REACH } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
@@ -56,6 +57,28 @@ describe("same seed, same taps, same flight", () => {
         const after = (whole.time - taps.at(-1)!) / 240 + (ended(whole) ? 5 : 0);
         for (const cut of Object.values(cuts)) expect(canonical(replay(createFlight(level, 3, helper), taps, cut, after))).toBe(canonical(whole));
       });
+});
+
+describe("never reads the clock or Math.random", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("flies a whole level and a stretch of Endless without calling them", () => {
+    const random = vi.spyOn(Math, "random"),
+      now = vi.spyOn(Date, "now"),
+      perf = vi.spyOn(performance, "now");
+    expect(pilot(createFlight(W11, 4, true)).phase).toBe("cleared");
+    expect(pilot(createFlight("endless", 4), real, { maxSeconds: 70 }).passed).toBeGreaterThan(40);
+    expect(random).not.toHaveBeenCalled();
+    expect(now).not.toHaveBeenCalled();
+    expect(perf).not.toHaveBeenCalled();
+  });
+  it("has no clock or random call in its source, and nothing from React, three.js or the old engine", () => {
+    const dir = new URL("../src/arcade/games/fruit-bat-flight/flight/", import.meta.url);
+    for (const file of readdirSync(dir)) {
+      const text = readFileSync(new URL(file, dir), "utf8");
+      expect(text, file).not.toMatch(/Math\.random\(|Date\.now\(|performance\.now\(|new Date\(/);
+      expect(text, file).not.toMatch(/from "(react|react-native|three)"|from "\.\.\/(engine|hull|animation)"/);
+    }
+  });
 });
 
 describe("hitting a tree", () => {
