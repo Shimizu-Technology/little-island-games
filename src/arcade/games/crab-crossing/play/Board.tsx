@@ -130,7 +130,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     <GLStage onFrame={frame} active={active} testID="crossing-gl"/>
     <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
     <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
-      <View style={[styles.row, patternBeside && styles.rowLeft]}>
+      <View style={patternBeside ? [styles.row, styles.rowLeft] : styles.row}>
         <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved} of ${hud.lagoon.total} numbers` : `Row ${hud.row} of ${hud.distance}`}>
           <Text maxFontSizeMultiplier={1.3} style={styles.big}>{endless ? `${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved}/${hud.lagoon.total}` : `${Math.min(hud.row, hud.distance)}/${hud.distance}`}</Text>
           {counting || endless || showsRowsWord(width, fontScale) ? <Text maxFontSizeMultiplier={1.3} style={styles.small}>{counting ? 'STONES' : 'ROWS'}</Text> : null}
