@@ -117,6 +117,8 @@ export function getWordLexicon(): ReadonlySet<string> {
   }
   for (const game of arcadeGames) {
     prose(game.name); prose(game.tagline);
+    // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
+    // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
     for (const world of game.worlds) { prose(world.name); prose(FROZEN_DETAILS[`${game.id}/${world.id}`] ?? world.detail); }
   }
   for (const dare of arcadeDares) {
