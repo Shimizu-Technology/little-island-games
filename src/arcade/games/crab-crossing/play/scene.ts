@@ -109,7 +109,7 @@ export class CrossingStage {
     this.rowsFor(isl, dt);
     // One row past each edge: the world reads a row's neighbours (lane dashes, tram posts, border palms).
     f.rows = this.actors.rows(this.rows.minRow - 1, this.rows.maxRow + 1, tau(s), s.taken);
-    this.companion.update(view, dt, this.clock, reduced);
+    this.companion.update(view, dt, this.clock, reduced, cam.width > cam.height);
     this.learning.update(view, this.rows);
     this.world.update(f, dt);
   }

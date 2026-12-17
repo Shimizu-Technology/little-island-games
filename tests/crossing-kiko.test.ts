@@ -11,8 +11,8 @@ import { outfitIds, outfitNames, outfitStars, type OutfitId } from '../src/arcad
 import { closetTitle } from '../src/arcade/presentation';
 import { arcadeGames } from '../src/arcade/registry';
 import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
-import { CHEER_EVERY, CHEER_SECONDS, Companion, kikoClear, kikoSpot } from '../src/arcade/games/crab-crossing/play/companion';
-import { buildKiko, kikoFrameStats, KIKO_COLOURS, KIKO_HEIGHT, KIKO_SCALE, outfitParts } from '../src/arcade/games/crab-crossing/play/kiko';
+import { CHEER_EVERY, CHEER_SECONDS, Companion, DECK_HALF, kikoClear, kikoSpot } from '../src/arcade/games/crab-crossing/play/companion';
+import { buildKiko, kikoFrameStats, KIKO_COLOURS, KIKO_HALF, KIKO_HEIGHT, KIKO_SCALE, outfitParts, poseClaws, posesAt, SHELL } from '../src/arcade/games/crab-crossing/play/kiko';
 import { crossingLevel, crossingSeed } from '../src/arcade/games/crab-crossing/crossing/levels';
 import { proved } from '../src/arcade/games/crab-crossing/crossing/proved';
 import { botPlay, type BotInput } from '../src/arcade/games/crab-crossing/crossing/bot';
@@ -25,9 +25,10 @@ import {
   type CrossingState,
   type CrossingView,
 } from '../src/arcade/games/crab-crossing/crossing/engine';
-import { TICKS_PER_SECOND } from '../src/arcade/games/crab-crossing/crossing/tuning';
+import { TICKS_PER_SECOND, type ThingKind } from '../src/arcade/games/crab-crossing/crossing/tuning';
 import { lane, laneRow, restRow, thing, thingX, type Row, type World } from '../src/arcade/games/crab-crossing/crossing/world';
 import { ISLANDER_SCALED_HEIGHT } from '../src/arcade/games/crab-crossing/three/hop';
+import { bambooRaft, islandCanoe, lagoonLog } from '../src/arcade/games/crab-crossing/three/pieces';
 import { ROW_SURFACE_Y } from '../src/arcade/games/crab-crossing/three/rows';
 import { CrossingWorld } from '../src/arcade/games/crab-crossing/three/CrossingWorld';
 
@@ -191,6 +192,27 @@ function playFrames(start: CrossingState, inputs: readonly BotInput[], frame: (s
   }
   return s;
 }
+
+describe('the engine and Kiko', () => {
+  it('plays the same round, state for state, with him there and without him', () => {
+    const seed = proved.endless[0][0],
+      start = createCrossing('endless', seed),
+      run = botPlay(engine, crossingWorld(start), start, 30);
+    const states = (drawn: boolean) => {
+      const stage = drawn ? new CrossingStage(start, 'w1', defaultLook, { kind: 'best', row: 7 }, 'explorer') : null,
+        out: string[] = [];
+      playFrames(start, run.inputs, (s) => {
+        stage?.update({ state: s, held: false, idle: 0 }, FRAME, 390, 844, false);
+        out.push(JSON.stringify(s));
+      });
+      stage?.dispose();
+      return out;
+    };
+    const without = states(false);
+    expect(without.length).toBeGreaterThan(200);
+    expect(states(true)).toEqual(without);
+  });
+});
 
 describe('Kiko never covers where the Islander is going', () => {
   it.each(SIX_SIZES)('at %ix%i, for every hop direction from every column, from the real camera', (w, h) => {
@@ -406,12 +428,111 @@ describe('where Kiko stands', () => {
     expect(kiko.kiko.root.visible).toBe(false);
   });
 
+  it('is drawn at full size in the first picture, which is a still one behind "Show me" or a pause', () => {
+    for (const reduced of [false, true]) {
+      const kiko = companion();
+      kiko.update(view(0, 4), 0, 0, reduced);
+      expect(kiko.kiko.root.visible).toBe(true);
+      expect(kiko.kiko.root.scale.x).toBeCloseTo(KIKO_SCALE, 5);
+      kiko.update(view(0, 4), FRAME, FRAME, reduced);
+      expect(kiko.kiko.root.scale.x).toBeCloseTo(KIKO_SCALE, 5);
+    }
+  });
+
+  it('looks for a place to come back to now and then, not every frame', () => {
+    // Cars nose to tail on every row he could stand on, for good.
+    const jam = laneRow('road', lane(1, 3, 22, Array.from({ length: 10 }, (_, i) => thing('car', i * 2.2 - 10))));
+    const world = worldOf(Object.fromEntries([7, 8, 9, 10].map((r) => [r, jam]))),
+      row = vi.spyOn(world, 'row'),
+      kiko = companion(world);
+    let looked = 0;
+    for (let n = 0; n < 60; n++) {
+      row.mockClear();
+      kiko.update(view(10, 4, { laneSeconds: n * FRAME }), FRAME, n * FRAME, false);
+      expect(kiko.kiko.root.visible).toBe(false);
+      if (row.mock.calls.length) looked++;
+    }
+    expect(looked).toBeGreaterThan(5);
+    expect(looked).toBeLessThan(25);
+  });
+
+  it('in a short view, with his first place taken, keeps to the rows that stay on the screen', () => {
+    const palms = (r: number) => restRow('grass', [2, 3, 5, 6].map((col) => ({ col, kind: 'palm' as const }))),
+      world = worldOf({ 9: palms(9) });
+    expect(kikoSpot(world, reach, { row: 10, col: 4 }, 1, 0)).toMatchObject({ row: 8 });
+    expect(kikoSpot(world, reach, { row: 10, col: 4, short: true }, 1, 0)).toMatchObject({ row: 10 });
+  });
+
   it('holds still while the round is paused', () => {
     const kiko = companion();
     kiko.update(view(10, 4), FRAME, 0, false);
     const before = kiko.kiko.root.position.toArray();
     for (let i = 0; i < 30; i++) kiko.update(view(11, 4), 0, 1, false);
     expect(kiko.kiko.root.position.toArray()).toEqual(before);
+  });
+});
+
+describe("Kiko's body", () => {
+  const materials = new CrossingWorld('w1', defaultLook).materials;
+  it.each(outfitIds)('%s takes exactly the room KIKO_HALF says, whichever way he turns, rolls, waves or cheers', (outfit) => {
+    const kiko = buildKiko(outfit, materials),
+      v = new Vector3();
+    let wide = 0;
+    for (const [up, swing, roll] of posesAt([0, 0.15, 0.3, 0.45, 0.6, 0.8, 1])) {
+      poseClaws(kiko, up, swing);
+      kiko.body.rotation.set(0, 0, roll);
+      kiko.body.updateMatrixWorld(true);
+      kiko.body.traverse((o) => {
+        const pos = (o as Mesh).isMesh ? (o as Mesh).geometry.getAttribute('position') : null;
+        for (let i = 0; pos && i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          wide = Math.max(wide, Math.hypot(v.x, v.z) * KIKO_SCALE);
+        }
+      });
+    }
+    expect(wide).toBeLessThanOrEqual(KIKO_HALF);
+    expect(wide).toBeGreaterThan(KIKO_HALF - 0.01);
+    kiko.dispose();
+  });
+
+  it('keeps both arms joined to the shell, from resting to raised', () => {
+    const kiko = buildKiko('island', materials),
+      v = new Vector3();
+    for (const [up, swing] of posesAt([0, 0.2, 0.4, 0.6, 0.8, 1])) {
+      poseClaws(kiko, up, swing);
+      for (const claw of [kiko.clawL, kiko.clawR]) {
+        claw.updateMatrix();
+        const pos = (claw.children[0] as Mesh).geometry.getAttribute('position');
+        // How deep inside the shell the arm begins: 1 is its surface, 0 its middle.
+        let deep = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(claw.matrix);
+          deep = Math.min(deep, Math.hypot((v.x - SHELL.x) / SHELL.wide, (v.y - SHELL.y) / SHELL.high, (v.z - SHELL.z) / SHELL.deep));
+        }
+        expect(deep, `claws ${up} up, swung ${swing}`).toBeLessThan(0.95);
+      }
+    }
+    kiko.dispose();
+  });
+
+  it('knows how long each log, raft and canoe is as drawn', () => {
+    const half = (g: ReturnType<typeof lagoonLog>, only?: string) => {
+      const pos = g.getAttribute('position'),
+        tint = g.getAttribute('color'),
+        c = new Color();
+      let x = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const hex = `#${c.setRGB(tint.getX(i), tint.getY(i), tint.getZ(i)).getHexString()}`;
+        if (only ? hex === only : hex !== '#d8faf2') x = Math.max(x, Math.abs(pos.getX(i)));
+      }
+      return x;
+    };
+    // Not the foam at the waterline, and not a canoe's tapered tips: its cream rail ends where the flat hull does.
+    const drawn: Partial<Record<ThingKind, number>> = { log3: half(lagoonLog(3)), log4: half(lagoonLog(4)), raft: half(bambooRaft()), canoe: half(islandCanoe(), '#fff2d6') };
+    for (const kind of ['log3', 'log4', 'raft', 'canoe'] as const) {
+      expect(DECK_HALF[kind]!, kind).toBeLessThan(drawn[kind]! + 1e-6);
+      expect(DECK_HALF[kind]!, kind).toBeGreaterThan(drawn[kind]! - 0.02);
+    }
   });
 });
 

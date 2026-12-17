@@ -11,9 +11,11 @@
 import {
   BufferGeometry,
   CircleGeometry,
+  CylinderGeometry,
   ExtrudeGeometry,
   Group,
   Mesh,
+  Quaternion,
   RingGeometry,
   Shape,
   TorusGeometry,
@@ -56,11 +58,16 @@ const WEAR = {
 export const KIKO_SCALE = 0.86;
 /** Top of his eyes as drawn: a crab about half the Islander's 1.35. */
 export const KIKO_HEIGHT = 0.62 * KIKO_SCALE;
-/** Half the room his body and claws take on the ground as drawn, whichever way he faces or turns. */
-export const KIKO_HALF = 0.48;
+/**
+ * Half the room he takes on the ground as drawn, whichever way he faces, turns, rolls or waves: a
+ * whole square and no more. The tests measure the model against it.
+ */
+export const KIKO_HALF = 0.5;
 const INK = 0.012;
-/** Where each claw hangs from the shell, left (-x) and right (+x). */
-export const CLAW_PIVOT = { x: 0.27, y: 0.22, z: -0.13 } as const;
+/** The shell: an egg lying down, its middle and its half width, height and depth. */
+export const SHELL = { x: 0, y: 0.25, z: 0.02, wide: 0.34, high: 0.18, deep: 0.28 } as const;
+/** Where each claw's shoulder sits inside the shell, left (-x) and right (+x). */
+export const CLAW_PIVOT = { x: 0.245, y: 0.22, z: -0.1 } as const;
 
 export type KikoModel = {
   root: Group;
@@ -82,19 +89,27 @@ export const REACH_SIDES = 32;
 /** For each of those directions, how far he reaches on screen from his feet, in squares, turned any way. */
 export type KikoReach = Float64Array;
 /** How far he rolls to each side in a hop, and how far his claws swing while paddling. */
-export const KIKO_ROLL = 0.12;
-export const CLAW_SWING = 0.4;
+export const KIKO_ROLL = 0.1;
+export const CLAW_SWING = 0.28;
 
-/** Set both claws: `up` 0 at rest to 1 raised for a cheer, when the shoulders lift and widen so both clear the shell. */
+/**
+ * Set both claws: `up` 0 at rest to 1 raised for a cheer. The shoulders slide up to the top edge of
+ * the shell and stay inside it, so the arms always join him; raised claws do not swing.
+ */
 export function poseClaws(k: Pick<KikoModel, 'clawL' | 'clawR'>, up: number, swing: number) {
-  const out = CLAW_PIVOT.x + up * 0.06,
-    lift = CLAW_PIVOT.y + up * 0.15,
-    fore = CLAW_PIVOT.z + up * 0.05;
+  const out = CLAW_PIVOT.x,
+    lift = CLAW_PIVOT.y + up * 0.13,
+    fore = CLAW_PIVOT.z + up * 0.08;
+  swing *= 1 - up;
   k.clawL.position.set(-out, lift, fore);
   k.clawR.position.set(out, lift, fore);
   k.clawL.rotation.set(0.15 + swing + up * 1.2, 0, up * 0.25);
   k.clawR.rotation.set(0.15 - swing + up * 1.2, 0, up * -0.25);
 }
+
+/** Every way he is drawn with his claws at these heights: rolled to each side and not, claws swung each way and not. */
+export const posesAt = (ups: readonly number[]) =>
+  ups.flatMap((up) => [-KIKO_ROLL, 0, KIKO_ROLL].flatMap((roll) => [-CLAW_SWING, 0, CLAW_SWING].map((swing) => [up, swing, roll] as const)));
 
 /**
  * Measure his outline from the real geometry, outfit and all. Each corner sweeps a circle as he
@@ -218,16 +233,25 @@ export function outfitParts(outfit: OutfitId): BufferGeometry[] {
   }
 }
 
+/** The arm: from the shoulder, where the claw turns, to the middle of the mitt. */
+function armGeometry(x: number, y: number, z: number): BufferGeometry {
+  const to = new Vector3(x, y, z),
+    arm = new CylinderGeometry(0.03, 0.036, to.length(), 6, 1);
+  arm.translate(0, to.length() / 2, 0);
+  arm.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), to.normalize()));
+  return paint(arm, KIKO_COLOURS.leg);
+}
+
 /** One claw: a short arm and a big two-fingered pincer, hanging from its pivot. `side` is -1 left, +1 right. */
 function clawGeometry(side: -1 | 1): BufferGeometry {
   const x = side;
   return inked(
     merge([
-      cyl(0.034, 0.03, 0.16, [x * 0.06, 0.02, -0.04], KIKO_COLOURS.leg, 6, [Math.PI / 2.6, 0, x * 0.9]),
+      armGeometry(x * 0.12, 0.08, -0.12),
       // The mitt and its upper finger make the pincer's V.
       ball(0.092, [x * 0.12, 0.08, -0.12], KIKO_COLOURS.claw, 9, [0.9, 0.85, 1.25]),
       ball(0.05, [x * 0.1, 0.17, -0.2], KIKO_COLOURS.claw, 7, [0.9, 1.25, 1.2]),
-      ball(0.03, [x * 0.15, 0.13, -0.23], KIKO_COLOURS.clawTip, 5),
+      ball(0.03, [x * 0.145, 0.13, -0.22], KIKO_COLOURS.clawTip, 5),
     ]),
   );
 }
@@ -241,7 +265,7 @@ function bodyGeometry(outfit: OutfitId): BufferGeometry {
       const z = -0.07 + i * 0.12;
       parts.push(cyl(0.032, 0.016, 0.2, [side * 0.32, 0.1, z], KIKO_COLOURS.leg, 5, [0, -side * (i - 1) * 0.35, side * 0.95]));
     }
-  const shell = inked(ball(1, [0, 0.25, 0.02], KIKO_COLOURS.shell, 14, [0.34, 0.18, 0.28]));
+  const shell = inked(ball(1, [SHELL.x, SHELL.y, SHELL.z], KIKO_COLOURS.shell, 14, [SHELL.wide, SHELL.high, SHELL.deep]));
   const belly = ball(1, [0, 0.19, -0.04], KIKO_COLOURS.belly, 10, [0.29, 0.11, 0.24]);
   const spots = [
     ball(0.045, [-0.13, 0.41, 0.06], KIKO_COLOURS.spot, 5, [1, 0.35, 1]),
@@ -294,11 +318,7 @@ export function buildKiko(outfit: OutfitId, materials: KikoMaterials): KikoModel
   clawR.add(mesh(clawGeometry(1), materials.lit));
   body.add(clawL, clawR);
   const parts = { root, body, clawL, clawR },
-    swings = [-CLAW_SWING, 0, CLAW_SWING],
-    reach = {
-      walk: measureReach(parts, [...swings.map((s) => [0, s, 0] as const), [0, 0, KIKO_ROLL], [0, 0, -KIKO_ROLL]]),
-      cheer: measureReach(parts, [0, 0.3, 0.6, 1].map((up) => [up, 0, 0] as const)),
-    };
+    reach = { walk: measureReach(parts, posesAt([0])), cheer: measureReach(parts, posesAt([0, 0.3, 0.6, 1])) };
 
   const shadow = mesh(new CircleGeometry(0.36, 14).rotateX(-Math.PI / 2), materials.shadow);
   shadow.position.y = 0.012;

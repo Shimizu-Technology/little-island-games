@@ -12,6 +12,7 @@ import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
+import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, outfitIds, outfitNames, outfitStars } from "../src/arcade/progress";
 import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
@@ -110,26 +111,24 @@ vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
-// Crab Crossing's real levels and its real switch for which worlds the Islander plays; the board is a stand-in.
-vi.mock("../src/arcade/plays", async () => {
-  const { crabLevel, crabLevels: levels } = await import("../src/arcade/games/crab-crossing/engine");
-  const { CROSSING_3D } = await import("../src/arcade/games/crab-crossing/play/choose");
-  return {
-    arcadePlays: {
-      "crab-crossing": {
-        level: crabLevel,
-        levels,
-        speech: () => "",
-        goal: () => "Look, hop, ride. How far can you go?",
-        clearedTitle: "Home by the sea!",
-        heroWithIslander: (world: string) => CROSSING_3D.has(world as never),
-        learningSkill: () => null,
-        Board: (props: Record<string, unknown>) => React.createElement("mock-board", props),
-        Scene: () => null,
-      },
-    },
-  };
-});
+// The app's own list of games, so its own answer to which worlds show the Islander; only the boards
+// and the moving scenery are stand-ins.
+vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: (props: Record<string, unknown>) => React.createElement("mock-board", props) }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
+vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
+vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
+vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
+vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
+vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
+vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
+vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
+vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
+vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
+vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const count = (n: ReactTestInstance, type: string) => n.findAll(x => x.type === type).length;
@@ -177,7 +176,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     await act(async () => {
       root = TestRenderer.create(
         <LevelMap game={crab} person={person} levels={crabLevels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}} active={false}
-          heroWithIslander={world => CROSSING_3D.has(world)} />,
+          heroWithIslander={arcadePlays["crab-crossing"].heroWithIslander} />,
       );
     });
     let banner = root!.root.findByProps({ testID: "arcade-hero-banner" });

@@ -10,8 +10,10 @@
  * place his body is (not a grid square), at every row it reaches, at every moment of the move and
  * of the wait after it: no car, bus or tram, no palm or boulder, inside the nine columns, all on a
  * log or all in open water, and off the squares the Islander is hopping to, or could hop to next.
- * When nowhere has room he is tucked away, and he pops in beside the Islander when there is room
- * again. Only a hit or a jump back moves him without a hop. On water he goes with the water, as
+ * He looks past the Islander's landing to every hop they could make next, so he is on his way before
+ * they need the square. When nowhere beside them has room he makes for a step farther back; when
+ * nowhere has room at all he tucks away over a few frames, and pops in again when there is room.
+ * Only a hit or a jump back moves him without a hop. On water he goes with the water, as
  * logs do, so a log never runs into him.
  *
  * He cheers every 25 new rows, at the level's distance and when the child passes their own best.
@@ -20,12 +22,12 @@
 import type { Scene } from 'three';
 import type { OutfitId } from '../../../progress';
 import type { CrossingView } from '../crossing/engine';
-import { COLS, HELPER_PACE, PACE } from '../crossing/tuning';
+import { COLS, HELPER_PACE, HOP_SECONDS, PACE, type ThingKind } from '../crossing/tuning';
 import { isSolid, thingX, tramBell, type Row, type World } from '../crossing/world';
 import { CAMERA_COS_EL, CAMERA_COS_YAW, CAMERA_SIN_EL, CAMERA_SIN_YAW } from '../three/camera';
 import { directionYaw, type HopDirection } from '../three/hop';
 import { ROW_SURFACE_Y } from '../three/rows';
-import { buildKiko, KIKO_HALF, KIKO_ROLL, KIKO_SCALE, poseClaws, REACH_SIDES, type KikoMaterials, type KikoModel, type KikoReach } from './kiko';
+import { buildKiko, CLAW_SWING, KIKO_HALF, KIKO_ROLL, KIKO_SCALE, poseClaws, REACH_SIDES, type KikoMaterials, type KikoModel, type KikoReach } from './kiko';
 
 /** Seconds Kiko waits before following a hop, so he feels alive rather than attached. None when he is in the way. */
 export const KIKO_DELAY = 0.07;
@@ -43,9 +45,12 @@ const POP_SECONDS = 0.2;
 const TUCK_SECONDS = 0.1;
 /** Seconds he stays away at least, so he never flickers. */
 const AWAY_SECONDS = 0.25;
+/** Seconds between two looks for a place to come back to. */
+const LOOK_AGAIN = 0.05;
 /** Seconds of room he asks for where he is going, where he stands, and where he pops in. */
 const ROOM_AHEAD = 0.45;
 const ROOM_HERE = 0.3;
+const ROOM_SOON = 0.2;
 const ROOM_TO_POP = 0.7;
 /** After this long in a farther place he goes back to a nearer one that has this much room. */
 const SETTLE_SECONDS = 0.5;
@@ -54,14 +59,17 @@ const ROOM_TO_SETTLE = 1.2;
 const CLEARANCE = 0.12;
 /** Half the depth of the row a vehicle, palm or log takes. */
 const DEEP = 0.45;
-/** Screen space, in squares, kept between him and the squares the Islander hops to. */
+/** Screen space, in squares, kept between him and the squares the Islander hops to: when he plans, and at the very last. */
 const WAY_MARGIN = 0.03;
-/** Farther behind than this he is left behind: he tucks away and pops in beside the Islander. */
-const FAR_ROWS = 4.2;
+const LAST_MARGIN = 0.012;
+/** Farther behind than this, mostly below the screen by then, he is left behind: he tucks away and pops in beside the Islander. */
+const FAR_ROWS = 6.2;
 /** Squares to the side on screen where he starts back, and where the narrowest phone no longer shows him. */
 const WIDE = 2.4;
 const OFF_SCREEN = 3.2;
 const DECK_Y = 0.04;
+/** Half the length he can sit on, as drawn: the log's bark, the raft's poles, the canoe's flat hull between its raised tips. */
+export const DECK_HALF: Partial<Record<ThingKind, number>> = { log3: 1.42, log4: 1.92, raft: 0.92, canoe: 1.07 };
 /** On open water his shell sits in the surface and his legs are under it. */
 const PADDLE_Y = ROW_SURFACE_Y.lagoon - 0.12;
 
@@ -75,8 +83,9 @@ function current(world: World, row: number): number {
   const at = Number.isInteger(row) ? rowAt(world, row) : null;
   return at?.kind === 'water' && at.lane ? at.lane.dir * at.lane.speed : 0;
 }
-/** His claws turn through a little more than a square, so he keeps this far inside the first and last column. */
-const EDGE = 0.03;
+/** The first and last place his whole body is on the field. */
+const COL_LO = KIKO_HALF - 0.5;
+const COL_HI = COLS - 0.5 - KIKO_HALF;
 
 /**
  * Places beside the Islander he tries, nearest on screen first: rows from theirs, then the columns
@@ -93,14 +102,33 @@ const PLACES: readonly { readonly rows: number; readonly left: readonly [number,
   { rows: 0, left: [2.1, 2.4], right: [2.3, 2.45] },
 ];
 const PLACE_STEP = 0.1;
+/**
+ * Places for when none of those has room: the same rows farther out, then farther back, where he is
+ * on his way. He gets out of the way to these, and catches up by them, rather than leave.
+ * None is farther to the side on screen than the narrowest phone shows.
+ */
+const STEPS: typeof PLACES = [
+  { rows: -1.56, left: [1.4, 2.1], right: [1.7, 3.1] },
+  { rows: -2, left: [0.9, 1.9], right: [1, 3.2] },
+  { rows: -1, left: [2, 2.3], right: [2.2, 2.9] },
+  { rows: 0, left: [2, 2.6], right: [2.2, 2.6] },
+  { rows: -2.5, left: [0, 1.7], right: [0.3, 3.2] },
+  { rows: -3, left: [0, 1.5], right: [0.3, 3.2] },
+  { rows: -3.5, left: [0, 1.3], right: [0.3, 3.2] },
+  { rows: -4, left: [0, 1.2], right: [0.3, 3.2] },
+];
+const STEPS_STEP = 0.3;
 
 /** Where Kiko stands: his middle, in rows and columns as drawn (halves are between two rows). */
 export type KikoSpot = { row: number; col: number; side: 1 | -1; place: number };
 export type KikoMark = { kind: 'best' | 'finish'; row: number } | null;
-/** The square the Islander is on or hopping to, and whether a hop is under way. */
-export type KikoIslander = { row: number; col: number };
-/** One move: from where he is to where he will stand, taking `seconds`; 0 seconds is standing still. */
-export type KikoMove = { fromRow: number; fromCol: number; toRow: number; toCol: number; seconds: number };
+/** The square the Islander is on or hopping to, and the seconds until they land there (0 when they stand). `short` when the view is so short that two rows behind them soon drops off the screen. */
+export type KikoIslander = { row: number; col: number; lands?: number; short?: boolean };
+/**
+ * One move: from where he is to where he will stand, taking `seconds`; 0 seconds is standing still.
+ * `t` is how far into it he is, `carry` how high he was when it began.
+ */
+export type KikoMove = { fromRow: number; fromCol: number; toRow: number; toCol: number; seconds: number; t?: number; carry?: number };
 
 const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
@@ -109,6 +137,9 @@ const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t
 
 const SIDE_X = Float64Array.from({ length: REACH_SIDES }, (_, i) => Math.cos((i / REACH_SIDES) * Math.PI * 2));
 const SIDE_Y = Float64Array.from({ length: REACH_SIDES }, (_, i) => Math.sin((i / REACH_SIDES) * Math.PI * 2));
+/** The directions that point straight up and left. */
+const UP = REACH_SIDES / 4;
+const LEFT = REACH_SIDES / 2;
 /** One row and one column on screen, right and up. The camera has no perspective, so this holds at every size and place. */
 const ROW_X = CAMERA_SIN_YAW,
   ROW_Y = CAMERA_COS_YAW * CAMERA_SIN_EL,
@@ -117,52 +148,106 @@ const ROW_X = CAMERA_SIN_YAW,
 /** How far a square reaches from its middle in each direction. */
 const SQUARE = Float64Array.from({ length: REACH_SIDES }, (_, i) => (Math.abs(SIDE_X[i] * ROW_X + SIDE_Y[i] * ROW_Y) + Math.abs(SIDE_X[i] * COL_X + SIDE_Y[i] * COL_Y)) / 2);
 
-/** True when he covers some of a square, seen from the game camera: rows, columns and height from his feet to its middle. */
-function covers(reach: KikoReach, rows: number, cols: number, up: number): boolean {
+/** True when he covers some of a square, seen from the game camera: rows, columns and height from his feet to its middle. `size` is how big he is drawn, 1 for all of him. */
+function covers(reach: KikoReach, rows: number, cols: number, up: number, size = 1, margin = WAY_MARGIN): boolean {
   const x = rows * ROW_X + cols * COL_X,
     y = rows * ROW_Y + cols * COL_Y + up * CAMERA_COS_EL;
-  for (let i = 0; i < REACH_SIDES; i++) if (x * SIDE_X[i] + y * SIDE_Y[i] - SQUARE[i] - reach[i] > WAY_MARGIN) return false;
+  // He is mostly below the square, so look for a gap straight up first.
+  for (let k = 0; k < REACH_SIDES; k++) {
+    const i = (k + UP) % REACH_SIDES;
+    if (x * SIDE_X[i] + y * SIDE_Y[i] - SQUARE[i] - reach[i] * size > margin) return false;
+  }
   return true;
 }
 
 /** True when he covers the square the Islander is on or hopping to, or the next one forward. */
-function coversHop(world: World, reach: KikoReach, row: number, col: number, y: number, toRow: number, toCol: number): boolean {
+function coversHop(world: World, reach: KikoReach, row: number, col: number, y: number, toRow: number, toCol: number, size = 1, margin = WAY_MARGIN): boolean {
   return (
-    covers(reach, toRow - row, toCol - col, surfaceOf(rowAt(world, toRow)) - y) ||
-    covers(reach, toRow + 1 - row, toCol - col, surfaceOf(rowAt(world, toRow + 1)) - y)
+    covers(reach, toRow - row, toCol - col, surfaceOf(rowAt(world, toRow)) - y, size, margin) ||
+    covers(reach, toRow + 1 - row, toCol - col, surfaceOf(rowAt(world, toRow + 1)) - y, size, margin)
   );
 }
 
-/** The same for wherever the Islander could be hopping a moment from now: staying, or any of the four ways. */
-function coversAnyHop(world: World, reach: KikoReach, row: number, col: number, y: number, toRow: number, toCol: number): boolean {
-  for (let r = -1; r <= 2; r++) if (covers(reach, toRow + r - row, toCol - col, surfaceOf(rowAt(world, toRow + r)) - y)) return true;
-  return coversHop(world, reach, row, col, y, toRow, toCol - 1) || coversHop(world, reach, row, col, y, toRow, toCol + 1);
+/**
+ * The column a hop from `col` onto `row` lands on, as it stands at `tau`, by the engine's own rules:
+ * on land the nearest whole column, on a log its nearest square, which moves on with the log.
+ */
+function landing(world: World, row: number, col: number, tau: number, pace: number): number {
+  const on = rowAt(world, row),
+    l = on.lane;
+  if (on.kind !== 'water' || !l) return Math.max(0, Math.min(COLS - 1, Math.round(col)));
+  for (let i = 0; i < l.things.length; i++) {
+    const t = l.things[i],
+      from = col - thingX(l, t, tau + HOP_SECONDS * pace),
+      half = (t.length - 1) / 2;
+    if (Math.abs(from) < t.length / 2) return thingX(l, t, tau) + Math.max(-half, Math.min(half, Math.round(from + half) - half));
+  }
+  return col;
+}
+
+/** The same for wherever the Islander could be hopping once they are at (toRow, toCol) at `tau`: staying, or any of the four ways. */
+function coversAnyHop(world: World, reach: KikoReach, row: number, col: number, y: number, toRow: number, toCol: number, tau: number, pace: number): boolean {
+  // Below them all, or past them all to one side, as he mostly is: one look each instead of ten. A hop
+  // forward or back lands within half a column, on nothing lower than the lagoon.
+  const x = (toRow - row) * ROW_X + (toCol - col) * COL_X,
+    low = (toRow - 1 - row) * ROW_Y + (toCol + 0.5 - col) * COL_Y + (ROW_SURFACE_Y.lagoon - y) * CAMERA_COS_EL;
+  if (low - SQUARE[UP] - reach[UP] > WAY_MARGIN) return false;
+  if (x - COL_X - SQUARE[0] - reach[0] > WAY_MARGIN || -x - COL_X - ROW_X - SQUARE[LEFT] - reach[LEFT] > WAY_MARGIN) return false;
+  return (
+    coversHop(world, reach, row, col, y, toRow, toCol) ||
+    coversHop(world, reach, row, col, y, toRow + 1, landing(world, toRow + 1, toCol, tau, pace)) ||
+    coversHop(world, reach, row, col, y, toRow - 1, landing(world, toRow - 1, toCol, tau, pace)) ||
+    coversHop(world, reach, row, col, y, toRow, toCol - 1) ||
+    coversHop(world, reach, row, col, y, toRow, toCol + 1)
+  );
 }
 
 // --- Is there room for his body? ---
 
-/** How far into the rows beside his own his body reaches: the first and last row it touches. */
-const firstRow = (row: number) => Math.ceil(row - KIKO_HALF - 0.5 + 0.02);
-const lastRow = (row: number) => Math.floor(row + KIKO_HALF + 0.5 - 0.02);
+/** The first and last row his body touches; standing in the middle of a row, only that one. */
+const firstRow = (row: number) => Math.ceil(row - KIKO_HALF - 0.5 + 1e-6);
+const lastRow = (row: number) => Math.floor(row + KIKO_HALF + 0.5 - 1e-6);
 
 /** True when a car, bus or tram is within `pad` of his body at (row, col); with `bell`, a ringing tram line counts too. */
-function inTraffic(world: World, row: number, col: number, tau: number, pad: number, bell: boolean): boolean {
-  for (let r = Math.ceil(row - KIKO_HALF - DEEP); r <= row + KIKO_HALF + DEEP; r++) {
+function inTraffic(world: World, row: number, col: number, tau: number, pad: number, bell: boolean, size = 1): boolean {
+  const half = KIKO_HALF * size;
+  for (let r = Math.ceil(row - half - DEEP); r <= row + half + DEEP; r++) {
     const near = rowAt(world, r),
       l = near.lane;
     if (!l || near.kind === 'water') continue;
     if (bell && near.kind === 'tram' && tramBell(near, tau)) return true;
-    for (let i = 0; i < l.things.length; i++) if (Math.abs(thingX(l, l.things[i], tau) - col) < l.things[i].length / 2 + KIKO_HALF + pad) return true;
+    for (let i = 0; i < l.things.length; i++) if (Math.abs(thingX(l, l.things[i], tau) - col) < l.things[i].length / 2 + half + pad) return true;
   }
   return false;
 }
 
-/** True when his body at (row, col) is on the field and touches no palm, bush or boulder. */
-function onOpenGround(world: World, row: number, col: number): boolean {
-  if (col < EDGE - 1e-6 || col > COLS - 1 - EDGE + 1e-6) return false;
-  for (let r = firstRow(row); r <= lastRow(row); r++) {
+/** Rounding, when asking whether he touches something he may stand right beside. */
+const HAIR = 1e-3;
+const TOUCH = 0.5 + KIKO_HALF - HAIR;
+
+/** True when his body stays on the field and touches no palm, bush or boulder all the way in a straight line from one place to another. */
+function onOpenGround(world: World, row: number, col: number, toRow = row, toCol = col): boolean {
+  if (Math.min(col, toCol) < COL_LO - HAIR || Math.max(col, toCol) > COL_HI + HAIR) return false;
+  for (let r = firstRow(Math.min(row, toRow)); r <= lastRow(Math.max(row, toRow)); r++) {
     const near = rowAt(world, r);
-    if (near.solid) for (let c = Math.ceil(col - 0.5 - KIKO_HALF + 0.02); c <= col + 0.5 + KIKO_HALF - 0.02; c++) if (c >= 0 && c < COLS && isSolid(near, c)) return false;
+    if (!near.solid) continue;
+    for (let c = 0; c < COLS; c++) {
+      if (!isSolid(near, c)) continue;
+      // The part of the way, 0 to 1, during which he overlaps it in rows, then in columns.
+      let from = 0,
+        to = 1;
+      for (let k = 0; k < 2 && from < to; k++) {
+        const start = k ? col - c : row - r,
+          go = k ? toCol - col : toRow - row;
+        if (Math.abs(go) < 1e-9) {
+          if (Math.abs(start) >= TOUCH) to = -1;
+        } else {
+          from = Math.max(from, (-Math.sign(go) * TOUCH - start) / go);
+          to = Math.min(to, (Math.sign(go) * TOUCH - start) / go);
+        }
+      }
+      if (from < to) return false;
+    }
   }
   return true;
 }
@@ -173,7 +258,7 @@ function afloat(row: Row, col: number, tau: number): 1 | 0 | -1 {
   for (let i = 0; i < l.things.length; i++) {
     const off = Math.abs(thingX(l, l.things[i], tau) - col),
       half = l.things[i].length / 2;
-    if (off <= half - KIKO_HALF) return 1;
+    if (off <= (DECK_HALF[l.things[i].kind] ?? half) - KIKO_HALF) return 1;
     if (off < half + KIKO_HALF) return -1;
   }
   return 0;
@@ -202,46 +287,72 @@ function footing(world: World, row: number, col: number, tau: number): boolean {
 
 /** Seconds between two looks at a hop (he is quick) and at a place he stands. */
 const HOP_LOOK = 0.0125;
+/** The moments of a hop he looks at, in seconds: twice as close together at first, while he is fastest. */
+const lookAt = (n: number) => (n < 8 ? n * 0.5 : n - 4) * HOP_LOOK;
 const STAND_LOOK = 0.05;
 
 /**
- * Is Kiko's real footprint clear along `move`, from now until `hold` seconds after it ends? The
- * lanes are read at `tau` lane-seconds and run `pace` lane-seconds a second, so this is what will
- * happen, not a guess. `islander` is where they are or are hopping to: he never covers that hop on
- * the way, nor any hop they could make next once he stands. On water he is carried with it.
+ * Is Kiko's real footprint clear along what is left of `move`, from now until `hold` seconds after
+ * it ends? The lanes are read at `tau` lane-seconds and run `pace` lane-seconds a second, so this is
+ * what will happen, not a guess. `islander` is where they are or are hopping to. Until they land he
+ * keeps off that hop. From then on they may hop again at any moment, and a child who chains hops
+ * does, so he keeps off every hop they could make next. On water he is carried with it.
  */
 export function kikoClear(world: World, reach: KikoReach, move: KikoMove, islander: KikoIslander, tau: number, pace: number, hold: number): boolean {
   const drift = current(world, move.toRow) * pace,
-    theirs = current(world, islander.row) * pace;
-  if (!footing(world, move.toRow, move.toCol + drift * move.seconds, tau + move.seconds * pace)) return false;
-  const floor = floorUnder(world, move.toRow, move.toCol + drift * move.seconds, tau + move.seconds * pace);
-  for (let t = move.seconds; ; t = Math.min(move.seconds + hold, t + STAND_LOOK)) {
+    theirs = current(world, islander.row) * pace,
+    free = (islander.lands ?? 0) - HOP_LOOK,
+    gone = move.t ?? 0,
+    left = Math.max(0, move.seconds - gone);
+  if (!footing(world, move.toRow, move.toCol + drift * left, tau + left * pace)) return false;
+  const floor = floorUnder(world, move.toRow, move.toCol + drift * left, tau + left * pace);
+  for (let t = left; ; t = Math.min(left + hold, t + STAND_LOOK)) {
     const col = move.toCol + drift * t;
     if (!onOpenGround(world, move.toRow, col) || inTraffic(world, move.toRow, col, tau + t * pace, CLEARANCE, true)) return false;
-    if (coversAnyHop(world, reach, move.toRow, col, floor, islander.row, islander.col + theirs * t)) return false;
-    if (t >= move.seconds + hold - 1e-9) break;
+    const me = islander.col + theirs * t;
+    if (t < free ? coversHop(world, reach, move.toRow, col, floor, islander.row, me) : coversAnyHop(world, reach, move.toRow, col, floor, islander.row, me, tau + t * pace, pace)) return false;
+    if (t >= left + hold - 1e-9) break;
   }
-  if (move.seconds <= 0) return true;
-  const flat = Math.abs(move.toRow - move.fromRow) < 0.5,
-    start = floorUnder(world, move.fromRow, move.fromCol, tau);
-  for (let t = 0; t < move.seconds; t += HOP_LOOK) {
-    const e = easeOut(t / move.seconds),
-      row = move.fromRow + (move.toRow - move.fromRow) * e,
-      col = move.fromCol + (move.toCol + drift * t - move.fromCol) * e,
-      y = Math.max(start, floor) + (flat ? 0 : Math.sin((Math.PI * t) / move.seconds) * KIKO_ARC);
-    // Where he starts he may already be near something; from the first step on he keeps clear.
-    if (!onOpenGround(world, row, col) || inTraffic(world, row, col, tau + t * pace, t > 0.03 ? CLEARANCE : 0.04, t > 0.1)) return false;
-    if (coversHop(world, reach, row, col, y, islander.row, islander.col + theirs * t)) return false;
+  if (left <= 0) return true;
+  const arc = Math.abs(move.toRow - move.fromRow) < 0.5 ? 0 : KIKO_ARC,
+    start = Math.max(floor, floorUnder(world, move.fromRow, move.fromCol, tau));
+  // His way there is a straight line unless the water moves where he lands; then it is taken piece by piece.
+  if (!drift) {
+    const e = easeOut(gone / move.seconds);
+    if (!onOpenGround(world, move.fromRow + (move.toRow - move.fromRow) * e, move.fromCol + (move.toCol - move.fromCol) * e, move.toRow, move.toCol)) return false;
   }
+  // Every fourth moment first, then the rest: a way that is blocked mostly shows it at once.
+  for (let pass = 0; pass < 2; pass++)
+    for (let n = 0, t = 0; t < left; t = lookAt(++n)) {
+      if ((n % 4 === 0) !== (pass === 0)) continue;
+      const part = (gone + t) / move.seconds,
+        e = easeOut(part),
+        row = move.fromRow + (move.toRow - move.fromRow) * e,
+        col = move.fromCol + (move.toCol + drift * t - move.fromCol) * e,
+        me = islander.col + theirs * t;
+      if (drift) {
+        const u = Math.min(left, lookAt(n + 1)),
+          f = easeOut((gone + u) / move.seconds);
+        if (!onOpenGround(world, row, col, move.fromRow + (move.toRow - move.fromRow) * f, move.fromCol + (move.toCol + drift * u - move.fromCol) * f)) return false;
+      }
+      // Where he starts he may already be near something; from the first step on he keeps clear.
+      if (inTraffic(world, row, col, tau + t * pace, t > 0.03 ? CLEARANCE : 0.07, t > 0.1)) return false;
+      const y = Math.max(start, floorUnder(world, row, col, tau + t * pace)) + height(part, arc, move.carry ?? 0);
+      if (t < free ? coversHop(world, reach, row, col, y, islander.row, me) : coversAnyHop(world, reach, row, col, y, islander.row, me, tau + t * pace, pace)) return false;
+    }
   return true;
 }
 
-const hopSeconds = (rows: number, cols: number) => KIKO_HOP * Math.max(1, Math.min(2, Math.hypot(rows, cols) / LONG_HOP));
+/** How high he is off the floor a `part` of the way through a hop that he began `carry` high. */
+const height = (part: number, arc: number, carry: number) => Math.sin(Math.PI * part) * arc + carry * (1 - part) * (1 - part);
+const hopSeconds = (rows: number, cols: number) => KIKO_HOP * Math.max(1, Math.min(3, Math.hypot(rows, cols) / LONG_HOP));
 
 /**
  * The nearest place beside the Islander that has room for `hold` seconds and, from `at`, a clear way
- * there; null when there is none. Without `at` he pops in. Keeps to `side` (1 right, -1 left) when
- * it can, and looks only at places before `before`.
+ * there; null when there is none. Without `at` he pops in; `carry` is how high he is at `at`. Keeps
+ * to `side` (1 right, -1 left) when it can. Looks at places `from` up to `before`: those beside the
+ * Islander, then the steps on the way (with `closer`, only steps that bring him nearer). With `soon`,
+ * a place with room for only that long will do when none has room for `hold`.
  */
 export function kikoSpot(
   world: World,
@@ -252,35 +363,45 @@ export function kikoSpot(
   pace = 1,
   hold = ROOM_AHEAD,
   at: { readonly row: number; readonly col: number } | null = null,
+  carry = 0,
   before = PLACES.length,
+  from = 0,
+  closer = false,
+  soon = 0,
   out: KikoSpot = { row: 0, col: 0, side: 1, place: 0 },
 ): KikoSpot | null {
-  for (let p = 0; p < before; p++)
+  let found = false;
+  for (let p = from; p < before; p++)
     for (let k = 0; k < 2; k++) {
       const s = k ? -side : side,
-        place = PLACES[p],
+        // In a short view two rows behind comes last.
+        place = p >= PLACES.length ? STEPS[p - PLACES.length] : PLACES[p && islander.short ? (p % 3) + 1 : p],
         near = s > 0 ? place.right : place.left;
-      for (let d = near[0]; d <= near[1] + 1e-9; d += PLACE_STEP) {
+      // With room where he is, a step is only worth it when it brings him closer.
+      if (p >= PLACES.length && closer && at && islander.row + place.rows < at.row + 0.4) break;
+      for (let d = near[0]; d <= near[1] + 1e-9; d += p < PLACES.length ? PLACE_STEP : STEPS_STEP) {
         const row = islander.row + place.rows,
-          beside = islander.col + s * d,
-          // The edge column itself is a place; a little beyond it is not.
-          col = Math.abs(beside) < EDGE ? EDGE : Math.abs(beside - (COLS - 1)) < EDGE ? COLS - 1 - EDGE : beside;
+          col = islander.col + s * d;
         MOVE.toRow = row;
         MOVE.toCol = col;
         MOVE.fromRow = at ? at.row : row;
         MOVE.fromCol = at ? at.col : col;
+        MOVE.carry = carry;
         MOVE.seconds = at ? hopSeconds(row - at.row, col - at.col) : 0;
-        if (!kikoClear(world, reach, MOVE, islander, tau, pace, hold)) continue;
+        // Room for a moment will do when nowhere has room for longer.
+        const enough = !soon || found || p >= PLACES.length ? hold : soon;
+        if (!kikoClear(world, reach, MOVE, islander, tau, pace, enough)) continue;
         out.row = row;
         out.col = col;
         out.side = s > 0 ? 1 : -1;
         out.place = p;
-        return out;
+        if (enough === hold || kikoClear(world, reach, MOVE, islander, tau, pace, hold)) return out;
+        found = true;
       }
     }
-  return null;
+  return found ? out : null;
 }
-const MOVE: KikoMove = { fromRow: 0, fromCol: 0, toRow: 0, toCol: 0, seconds: 0 };
+const MOVE = { fromRow: 0, fromCol: 0, toRow: 0, toCol: 0, seconds: 0, t: 0, carry: 0 };
 
 /** Shortest turn from `a` toward `b`, by at most `step` radians. */
 function turnToward(a: number, b: number, step: number) {
@@ -303,7 +424,7 @@ export class Companion {
   private side: 1 | -1 = 1;
   private started = false;
   /** The square the Islander is on or hopping to, this frame and last. */
-  private readonly islander: KikoIslander = { row: 0, col: 0 };
+  private readonly islander = { row: 0, col: 0, lands: 0, short: false };
   private furthest = 0;
   /** Where he is heading, and the spot found this frame; rewritten in place. */
   private readonly home: KikoSpot = { row: 0, col: 0, side: 1, place: 0 };
@@ -312,16 +433,22 @@ export class Companion {
   private readonly hop = { fromRow: 0, fromCol: 0, toRow: 0, toCol: 0, seconds: 0, t: 0, arc: 0, carry: 0 };
   private hopping = false;
   private arc = 0;
-  private readonly rest: KikoMove = { fromRow: 0, fromCol: 0, toRow: 0, toCol: 0, seconds: 0 };
+  /** Standing where he is, as a move. */
+  private readonly rest = { fromRow: 0, fromCol: 0, toRow: 0, toCol: 0, seconds: 0, t: 0, carry: 0 };
   /** The Islander has moved on and he has not followed yet; `wait` is what is left of his delay. */
   private behind = false;
+  /** They have hopped since he last chose where to go. */
+  private moved = false;
   private wait = 0;
   private stood = 0;
   private away = true;
   private awayFor = 0;
-  /** Popping in, 0 to 1, and tucking away, 0 to 1. */
+  /** Popping in, 0 to 1, and tucking away, 0 to 1; `ducking` while there is nowhere for him to go. */
   private pop = 1;
   private tuck = 0;
+  private ducking = false;
+  /** The places beside the Islander had no room a moment ago: look at the steps on the way next. */
+  private steps = false;
   private cheer = -1;
   private up = 0;
   private y = 0;
@@ -345,8 +472,8 @@ export class Companion {
     return this.cheer >= 0;
   }
 
-  /** One drawn frame: where the Islander is, seconds since the last frame (0 while paused), the scene's clock and Reduce Motion. */
-  update(view: CrossingView, dt: number, clock: number, reduced: boolean): void {
+  /** One drawn frame: where the Islander is, seconds since the last frame (0 while paused), the scene's clock, Reduce Motion, and whether the view is a short (landscape) one. */
+  update(view: CrossingView, dt: number, clock: number, reduced: boolean, short = false): void {
     const k = this.kiko;
     // Counting levels are p1.10's; Kiko stays away until it asks for him.
     if (view.counting) {
@@ -366,9 +493,11 @@ export class Companion {
       jumped = !this.started || rows > 1.01 || cols > 1.5 || (!view.hop && rows > 0.5);
     me.row = row;
     me.col = col;
+    me.short = short;
+    me.lands = view.hop ? (1 - view.hop.progress) * HOP_SECONDS : 0;
     if (!jumped && (rows > 0.5 || cols > 0.5)) {
       if (!this.behind) this.wait = KIKO_DELAY;
-      this.behind = true;
+      this.behind = this.moved = true;
     }
     this.cheerFor(view.furthestRow, !this.started);
     this.follow(jumped, dt, reduced, view.laneSeconds, view.helper ? HELPER_PACE / PACE : 1);
@@ -427,41 +556,34 @@ export class Companion {
     this.home.col = this.hopping ? h.toCol : at.col;
     this.think(tau, pace, reduced);
     this.pop = Math.min(1, this.pop + dt / POP_SECONDS);
-    this.tuck = this.tuck > 0 ? this.tuck + dt / TUCK_SECONDS : 0;
-    if (this.tuck >= 1 || this.lost(tau)) this.leave();
+    this.tuck = Math.max(0, this.ducking ? (reduced ? 1 : this.tuck + dt / TUCK_SECONDS) : this.tuck - dt / TUCK_SECONDS);
+    this.rise(dt, tau);
+    if (this.tuck >= 1 || this.lost(tau, reduced)) this.leave();
   }
 
   /** Whether he should go somewhere else now, and the way there. */
   private think(tau: number, pace: number, reduced: boolean) {
     const at = this.at,
-      h = this.hop,
       r = this.rest;
-    if (this.hopping) {
-      // A hop is planned to its end. Only a new hop by the Islander can spoil it: then he turns at once.
-      if (!this.behind || this.wait < 0) return;
-      this.wait = -1;
-      r.fromRow = r.toRow = h.toRow;
-      r.fromCol = r.toCol = h.toCol;
-      if (this.clear(r, tau + (h.seconds - h.t) * pace, pace, 0.1)) return;
-      this.go(tau, pace, reduced);
-      return;
-    }
+    // A hop is planned to its end. Only a new hop by the Islander can spoil it, and then he looks again at once.
+    if (this.hopping && !this.moved && !this.ducking) return;
     r.fromRow = r.toRow = at.row;
     r.fromCol = r.toCol = at.col;
-    const room = this.tuck === 0 && this.clear(r, tau, pace, ROOM_HERE) && !this.far();
-    if (room) {
+    const now = this.hopping ? this.hop : r;
+    if ((this.hopping || !this.far()) && this.clear(now, tau, pace, ROOM_HERE)) {
+      this.ducking = false;
+      if (this.hopping) return;
+      if (!this.behind) this.steps = false;
       if (Math.abs(this.aside()) > WIDE) this.behind = true;
       if (this.behind) {
-        if (this.wait <= 0 && !this.go(tau, pace, reduced)) this.wait = KIKO_DELAY;
+        if (this.wait <= 0 && !this.go(tau, pace, reduced, true)) this.wait = this.steps ? 0 : LOOK_AGAIN;
       } else if (this.home.place > 0 && this.stood > SETTLE_SECONDS) {
         this.stood = 0;
-        this.go(tau, pace, reduced, ROOM_TO_SETTLE, this.home.place);
+        this.go(tau, pace, reduced, true, ROOM_TO_SETTLE, this.home.place);
       }
       return;
     }
-    if (this.tuck === 0 && this.go(tau, pace, reduced)) return;
-    // Nowhere to go: he ducks out of sight while there is still room to.
-    if (this.tuck === 0 && (this.far() || !this.clear(r, tau, pace, TUCK_SECONDS + 0.05))) this.tuck = reduced ? 1 : 0.01;
+    this.ducking = !this.go(tau, pace, reduced, false) && (this.ducking || this.far() || !this.clear(now, tau, pace, TUCK_SECONDS + 0.02));
   }
 
   private clear(move: KikoMove, tau: number, pace: number, hold: number) {
@@ -476,8 +598,11 @@ export class Companion {
   }
 
   /** Start a hop to the nearest place with room and a clear way there. False when there is none. */
-  private go(tau: number, pace: number, reduced: boolean, hold = ROOM_AHEAD, before = PLACES.length): boolean {
-    const to = kikoSpot(this.world, this.kiko.reach.walk, this.islander, this.side, tau, pace, hold, this.at, before, this.found);
+  private go(tau: number, pace: number, reduced: boolean, closer: boolean, hold = ROOM_AHEAD, before = PLACES.length + STEPS.length): boolean {
+    // The places beside the Islander in one frame, the steps on the way in the next, so no frame has to look at them all.
+    const steps = before > PLACES.length && this.steps,
+      to = kikoSpot(this.world, this.kiko.reach.walk, this.islander, this.side, tau, pace, hold, this.at, this.arc, steps ? before : Math.min(before, PLACES.length), steps ? PLACES.length : 0, closer, before > PLACES.length && !steps ? ROOM_SOON : 0, this.found);
+    this.steps = !to && before > PLACES.length && !steps;
     if (!to) return false;
     const h = this.hop,
       at = this.at;
@@ -500,39 +625,63 @@ export class Companion {
     home.col = to.col;
     home.side = this.side = to.side;
     home.place = to.place;
-    this.behind = false;
+    // From a step on the way he goes on at once.
+    this.behind = to.place >= PLACES.length;
+    this.moved = false;
     this.wait = 0;
     this.stood = 0;
   }
 
   /** Pop in beside the Islander, if there is room for a while. */
   private popIn(tau: number, pace: number, reduced: boolean) {
-    const to = kikoSpot(this.world, this.kiko.reach.walk, this.islander, this.side, tau, pace, ROOM_TO_POP, null, PLACES.length, this.found);
-    if (!to) return;
+    const to = kikoSpot(this.world, this.kiko.reach.walk, this.islander, this.side, tau, pace, ROOM_TO_POP, null, 0, PLACES.length, 0, false, 0, this.found);
+    if (!to) {
+      // Nowhere yet: look again in a moment, not every frame.
+      this.awayFor = AWAY_SECONDS - LOOK_AGAIN;
+      return;
+    }
     this.settle(to);
     this.at.row = to.row;
     this.at.col = to.col;
     this.away = false;
-    this.pop = reduced ? 1 : 0;
+    // In the round's first picture, which may be a still one behind a sheet, he is simply there.
+    this.pop = reduced || !this.started ? 1 : 0;
     this.tuck = 0;
+    this.ducking = false;
     this.snap = true;
+    this.rise(0, tau);
   }
   private leave() {
     this.away = true;
     this.awayFor = 0;
     this.hopping = false;
     this.behind = false;
+    this.steps = false;
     this.arc = 0;
   }
 
-  /** The last word, on where he is about to be drawn: in traffic, on something solid, off the field or over the hop. */
-  private lost(tau: number): boolean {
+  /** How high he is this frame: the floor under him and his hop. He leaps out of the water at once and drops in only when all of him is past the bank. */
+  private rise(dt: number, tau: number) {
+    const floor = floorUnder(this.world, this.at.row, this.at.col, tau),
+      h = this.hop;
+    this.y = this.snap || this.y < floor ? floor : this.y + (floor - this.y) * (1 - Math.exp(-dt / 0.03));
+    if (Math.abs(this.y - floor) < 0.002) this.y = floor;
+    this.arc = this.hopping ? height(h.t / h.seconds, h.arc, h.carry) : 0;
+  }
+  /** How big he is drawn, 1 for all of him. */
+  private size(reduced: boolean) {
+    return (reduced ? 1 : 0.1 + 0.9 * easeOut(this.pop)) * Math.max(0, 1 - this.tuck);
+  }
+
+  /** The last word, on him as he is about to be drawn: in traffic, on something solid, off the field or over the hop. */
+  private lost(tau: number, reduced: boolean): boolean {
     const at = this.at,
-      me = this.islander;
+      me = this.islander,
+      size = this.size(reduced);
     return (
-      inTraffic(this.world, at.row, at.col, tau, 0.02, false) ||
+      inTraffic(this.world, at.row, at.col, tau, 0.02, false, size) ||
       !onOpenGround(this.world, at.row, at.col) ||
-      coversHop(this.world, this.kiko.reach.walk, at.row, at.col, floorUnder(this.world, at.row, at.col, tau) + (this.hopping ? KIKO_ARC : 0), me.row, me.col)
+      coversHop(this.world, this.kiko.reach.walk, at.row, at.col, this.y + this.arc, me.row, me.col, size, LAST_MARGIN)
     );
   }
 
@@ -540,21 +689,14 @@ export class Companion {
   private pose(view: CrossingView, dt: number, clock: number, reduced: boolean) {
     const k = this.kiko,
       at = this.at,
-      h = this.hop,
-      tau = view.laneSeconds;
+      h = this.hop;
     k.root.visible = !this.away;
     if (this.away) {
       if (this.cheer >= 0 && (this.cheer += dt) >= CHEER_SECONDS) this.cheer = -1;
       this.up = 0;
       return;
     }
-    // He leaps out of the water at once and drops in only when all of him is past the bank.
-    const floor = floorUnder(this.world, at.row, at.col, tau);
-    this.y = this.snap || this.y < floor ? floor : this.y + (floor - this.y) * (1 - Math.exp(-dt / 0.03));
-    if (Math.abs(this.y - floor) < 0.002) this.y = floor;
     const part = this.hopping ? h.t / h.seconds : 1;
-    this.arc = this.hopping ? Math.sin(Math.PI * part) * h.arc + h.carry * (1 - part) * (1 - part) : 0;
-
     let spin = 0,
       bounce = 0,
       up = 0;
@@ -576,7 +718,7 @@ export class Companion {
       bob = paddling && !reduced ? Math.sin(clock * 4.2) * 0.012 : 0,
       air = this.arc + bounce;
     k.root.position.set(at.col - 4, this.y + air + bob, -at.row);
-    k.root.scale.setScalar(Math.max(0.01, KIKO_SCALE * (reduced ? 1 : 0.1 + 0.9 * easeOut(this.pop)) * Math.max(0, 1 - this.tuck)));
+    k.root.scale.setScalar(Math.max(0.01, KIKO_SCALE * this.size(reduced)));
 
     // He looks where the Islander looks.
     const look = directionYaw(FACING[view.facing]);
@@ -585,7 +727,7 @@ export class Companion {
     k.body.rotation.set(0, this.yaw + spin, this.hopping && !reduced ? Math.sin(Math.PI * part) * KIKO_ROLL : 0);
 
     // Claws: resting forward, paddling on water, up for a cheer.
-    poseClaws(k, up, reduced ? 0 : paddling ? Math.sin(clock * 7) * 0.35 : Math.sin(clock * 2.3) * 0.05);
+    poseClaws(k, up, reduced ? 0 : paddling ? Math.sin(clock * 7) * CLAW_SWING : Math.sin(clock * 2.3) * 0.05);
 
     // A shadow on land, a ripple on water.
     k.shadow.visible = !paddling;
