@@ -129,16 +129,17 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, onResult, 
       </View>
       {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100)}%` }]}/></View> : null}
     </View>
-    {hud.row < HINT_ROWS && !result ? <View pointerEvents="none" testID="crossing-hint" style={styles.hint} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>Tap to hop · swipe to steer</Text>
-    </View> : null}
     <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
       <Arrow {...ARROWS[0]} active={running} onHop={hop}/>
       <View style={styles.arrowRow}>{ARROWS.slice(1).map(a => <Arrow key={a.dir} {...a} active={running} onHop={hop}/>)}</View>
     </View>
-    {endless && !result ? <View style={styles.finish} pointerEvents="box-none">
-      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button>
-    </View> : null}
+    {/* One column, anchored at the bottom: Finish keeps its place and the hint stacks above it, at any text size. */}
+    <View pointerEvents="box-none" style={styles.corner}>
+      {hud.row < HINT_ROWS && !result ? <View pointerEvents="none" testID="crossing-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>Tap to hop · swipe to steer</Text>
+      </View> : null}
+      {endless && !result ? <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button> : null}
+    </View>
   </View>;
 }
 
@@ -160,11 +161,10 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   lost: { color: 'rgba(255,255,255,.35)' },
   bar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(16,47,57,.4)', overflow: 'hidden', marginHorizontal: 4 },
   barFill: { height: 6, backgroundColor: '#FFD15C' },
-  hint: { position: 'absolute', left: 10, bottom: 14, right: 170, alignItems: 'flex-start' },
+  corner: { position: 'absolute', left: 10, bottom: 12, right: 170, gap: 8, alignItems: 'flex-start' },
   hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
   arrows: { position: 'absolute', right: 10, bottom: 12, gap: 4, alignItems: 'center' },
   arrowRow: { flexDirection: 'row', gap: 4 },
   arrow: { width: 48, height: 48, borderRadius: 14, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(16,47,57,.72)', borderWidth: 1, borderColor: 'rgba(221,243,210,.66)' },
   glyph: { color: '#FFF7D9', fontSize: 27, fontWeight: '900' },
-  finish: { position: 'absolute', left: 10, bottom: 56 },
 };

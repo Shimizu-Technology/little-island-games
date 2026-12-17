@@ -10,7 +10,7 @@ import { crossingView, crossingWorld, tau, type CrossingState } from '../crossin
 import { CrossingWorld, type CrossingSceneFrame } from '../three/CrossingWorld';
 import { createCrossingCamera, rowsVisibleForViewport, REST_SCREEN_Y, type MutableCrossingCameraState } from '../three/camera';
 import { hopEaseOut, type HopDirection } from '../three/hop';
-import { RowActors, rowKind } from './actors';
+import { RowActors } from './actors';
 import { companionFrame, type CompanionFrame } from './companion';
 import { countingLevel } from './learning';
 import { RowMark } from './mark3d';
@@ -40,7 +40,6 @@ export class CrossingStage {
     this.world.readCameraState(this.camera);
     this.actors = new RowActors(crossingWorld(s));
     this.mark = mark ? new RowMark(this.world.scene, mark.kind, mark.row) : null;
-    this.mark?.place(rowKind(crossingWorld(s).row(Math.max(0, mark!.row))));
     this.frame = {
       rows: [],
       islander: { fromRow: view.row, fromCol: view.column, toRow: view.row, toCol: view.column, progress: 0, direction: 'forward', crouch: 0, visible: true },

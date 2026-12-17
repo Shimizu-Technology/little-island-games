@@ -12,6 +12,7 @@ import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
 import { RowActors, tramWarning } from '../src/arcade/games/crab-crossing/play/actors';
 import { react } from '../src/arcade/games/crab-crossing/play/reactions';
 import { endlessMarkRow } from '../src/arcade/games/crab-crossing/play/mark';
+import { MARK_HALF, MARK_Y, markSeam } from '../src/arcade/games/crab-crossing/play/mark3d';
 import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from '../src/arcade/games/crab-crossing/play/choose';
 import { crossingCues } from '../src/arcade/games/crab-crossing/play/sounds';
 import { describeTally, emptyTally, FrameClock, showFrameMeter, SLOW_MS, tallyFrame } from '../src/arcade/games/crab-crossing/play/meter';
@@ -364,6 +365,20 @@ describe('the scene', () => {
       expect(freedGeos.size, `round ${n} geometries`).toBe(geos.size);
       expect(freedMats.size, `round ${n} materials`).toBe(mats.size);
     }
+  });
+
+  it('lays the mark in the seam between rows, where no log covers it', () => {
+    const { run } = round('endless');
+    for (const [kind, row, seam] of [['best', 12, 12.5], ['finish', 30, 29.5]] as const) {
+      const stage = new CrossingStage(run.state, 'w1', look, { kind, row });
+      const ribbon = stage.world.scene.children.find((o) => o.position.z === -seam);
+      expect(ribbon, kind).toBeDefined();
+      expect(ribbon!.position.y).toBe(MARK_Y);
+      stage.dispose();
+    }
+    expect(markSeam('best', 7)).toBe(7.5);
+    // A log's body reaches 0.36 from its row's centre; the seam sits 0.5 from both rows.
+    expect(0.5 - MARK_HALF).toBeGreaterThanOrEqual(0.36);
   });
 
   it('draws nothing new and moves nothing while paused', () => {
