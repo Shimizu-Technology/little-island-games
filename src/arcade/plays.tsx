@@ -16,7 +16,7 @@ import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-cros
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
-import { CrossingLesson } from "./games/crab-crossing/play/Lesson";
+import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { GridTeaching } from "./games/grid/Teaching";
