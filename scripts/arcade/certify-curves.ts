@@ -3,15 +3,16 @@
  * read, from legal 60 Hz witness replays with Helper off and on:
  * - Rail Parade: eight seeds per level whose route witness clears with no bump; par is the longest
  *   witnessed route with an 8% margin, rounded up to 5 steps.
- * - Crab Crossing: eight traffic phases per level whose crossing witness clears with no bump; par is
- *   the most hops any witness used (waiting is not a hop) with a 10% margin.
+ * - Crab Crossing: eight bot-proved seeds per crossing level (W1–W6) with no bump and three stars,
+ *   Helper off and on; hop limits are retired (written to crossing/proved.ts and crossing-proofs.json
+ *   by prove-crossing.ts; the old 2D certified.ts stays untouched until p1.13).
  * - Palm Patrol: aim and time pars from the steady replay pace over eight seeds (see palm-replay.ts).
  * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays every pooled seed again.
  */
 import { writeFileSync } from "node:fs";
 import { railLevels } from "../../src/arcade/games/rail-parade/engine";
-import { crabLevels } from "../../src/arcade/games/crab-crossing/engine";
-import { crabWitness, railWitness } from "../../tests/helpers/arcade-pilots";
+import { railWitness } from "../../tests/helpers/arcade-pilots";
+import { proveCrossing } from "./prove-crossing";
 
 const POOL = 8;
 const only = process.argv.slice(2);
@@ -47,22 +48,8 @@ if (want("rail-parade")) {
 }
 
 if (want("crab-crossing")) {
-  const levels: Record<string, { seeds: number[]; par: number }> = {};
-  crabLevels.forEach((level, n) => {
-    const seeds: number[] = [];
-    let most = 0, tried = 0;
-    // Lanes use seed % 100 as their phase, so candidates are the 100 distinct phases.
-    for (const seed of candidates(0xc4a0 + n, 100)) {
-      if (seeds.length === POOL) break;
-      tried++;
-      const runs = [false, true].map(helper => { try { return crabWitness(level, seed, helper); } catch { return null; } });
-      if (runs.every(r => r?.result?.cleared && r.bumps === 0)) { seeds.push(seed); most = Math.max(most, ...runs.map(r => r!.hops)); }
-    }
-    if (seeds.length < POOL) throw new Error(`Crab ${level.id}: only ${seeds.length} certified phases in ${tried} tries`);
-    levels[level.id] = { seeds, par: Math.ceil(most * 1.1) };
-    console.log(`crab ${level.id} tried ${tried} most hops ${most} par ${levels[level.id].par}`);
-  });
-  write("src/arcade/games/crab-crossing/certified.ts", "{ seeds: number[]; par: number }", levels);
+  // Writes the bot-proved crossing seeds for all 48 levels (no hop limits); old certified.ts stays until p1.13.
+  proveCrossing("levels");
 }
 
 if (want("palm-patrol")) {
