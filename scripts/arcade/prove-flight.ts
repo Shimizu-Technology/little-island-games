@@ -181,6 +181,7 @@ async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number
     for (const r of results) {
       tried++;
       if (r.ok) kept.push(r);
+      else if (process.env.FLIGHT_PROVE_WHY) console.log(`  ${label} rejected: ${(r as { reason?: string }).reason}`);
       if (kept.length === want) break;
     }
   }
