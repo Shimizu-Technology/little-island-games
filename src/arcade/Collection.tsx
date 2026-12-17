@@ -7,6 +7,8 @@ import { theme } from "../ui/theme";
 import { ArcadeArt, StickerArt, stickerNames } from "./Art";
 import { type ArcadeLearner, gameProgress, outfitIds, outfitNames, outfitStars, stickerIds, type OutfitId } from "./progress";
 import type { ArcadeGame } from "./types";
+import { KiteArt } from "./games/lagoon-run/KiteArt";
+import { KITES } from "./games/lagoon-run/kites";
 
 const INK = theme.colors.frame;
 const SUBTLE_INK = "#6A5246";
@@ -98,10 +100,12 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
     <View style={{ gap: 16 }}>
       <View style={{ gap: 4 }}>
         <Heading style={{ ...headingFace, fontSize: 26, color: INK }}>{closetTitle(game)}</Heading>
-        <Copy style={{ color: SUBTLE_INK }}>{game.id === "lagoon-run" ? "Kite colours open with your stars. Your runner is your own Islander." : "Outfits open with your stars."} They are just for fun. Helper earns the same stars.</Copy>
+        <Copy style={{ color: SUBTLE_INK }}>{game.id === "lagoon-run" ? "Kites open with your stars. Your Islander flies one in Kite Glide." : "Outfits open with your stars."} They are just for fun. Helper earns the same stars.</Copy>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
         {outfitIds.map(id => {
+          // Lagoon Run unlocks kites: the runner is always the child's own Islander.
+          const kites = game.id === "lagoon-run", name = kites ? KITES[id].name : outfitNames[id];
           const unlocked = p.unlockedOutfits.includes(id);
           const wearing = p.outfit === id;
           return (
@@ -119,14 +123,14 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
                 boxShadow: "0 3px 0 rgba(61, 43, 36, 0.1)",
               }}
             >
-              <ArcadeArt game={game.id} size={96} outfit={id} />
-              <Copy style={{ fontSize: 15, lineHeight: 20, fontWeight: "800", textAlign: "center", color: INK }}>{outfitNames[id]}</Copy>
+              {kites ? <KiteArt outfit={id} size={96} /> : <ArcadeArt game={game.id} size={96} outfit={id} />}
+              <Copy style={{ fontSize: 15, lineHeight: 20, fontWeight: "800", textAlign: "center", color: INK }}>{name}</Copy>
               <Button
                 quiet
                 compact
                 selected={wearing}
                 disabled={!unlocked}
-                label={`${outfitNames[id]}, ${unlocked ? (wearing ? "wearing" : "choose outfit") : `opens at ${outfitStars[id]} stars`}`}
+                label={`${name}, ${unlocked ? (wearing ? (kites ? "flying" : "wearing") : (kites ? "choose kite" : "choose outfit")) : `opens at ${outfitStars[id]} stars`}`}
                 onPress={() => onSelect(id)}
                 style={{
                   width: "100%",
@@ -138,7 +142,7 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
                 }}
                 textStyle={{ color: INK, fontSize: 14, fontWeight: "800" }}
               >
-                {unlocked ? (wearing ? "Wearing" : "Wear it") : `${outfitStars[id]} stars`}
+                {unlocked ? (wearing ? (kites ? "Flying" : "Wearing") : (kites ? "Fly it" : "Wear it")) : `${outfitStars[id]} stars`}
               </Button>
             </View>
           );

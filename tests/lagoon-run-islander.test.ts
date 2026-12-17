@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { accessories, defaultLook, hairColors, hairStyles, hats, outfits, shoes, skinTones, type IslanderLook } from '../src/islander/look';
-import { buildRunner, runnerStyle } from '../src/arcade/games/lagoon-run/three/runner';
+import { buildRunner, kiteModel, runnerStyle } from '../src/arcade/games/lagoon-run/three/runner';
+import { KITES } from '../src/arcade/games/lagoon-run/kites';
+import { outfitIds } from '../src/arcade/progress';
+import { closetTitle } from '../src/arcade/presentation';
 import { swipeReset, swipeStep, swipeTrack, SWIPE_START, SWIPE_TURN } from '../src/arcade/games/lagoon-run/three/laneSwipe';
 
 // The rig reads garment rules from the SVG wardrobe module; no SVG is drawn here.
@@ -48,6 +51,19 @@ describe('Lagoon Run 3D runner wears the saved Islander', () => {
       return n;
     };
     expect(count('backpack')).toBeGreaterThan(count('none'));
+  });
+});
+
+// Lagoon Run's star unlocks are kites, never a costume over the child's Islander.
+describe('Lagoon Run kites', () => {
+  it('has a distinct kite for every unlock', () => {
+    for (const id of outfitIds) expect(KITES[id]).toBeDefined();
+    expect(new Set(outfitIds.map(id => KITES[id].pattern)).size).toBe(outfitIds.length);
+    for (const id of outfitIds) expect(kiteModel(KITES[id]).getAttribute('position').count).toBeGreaterThan(30);
+  });
+  it('dresses no stock hero: the closet is called Kites', () => {
+    expect(closetTitle({ id: 'lagoon-run', hero: 'Your Islander, the lagoon runner' })).toBe('Kites');
+    expect(closetTitle({ id: 'fruit-bat-flight', hero: 'Poko the fruit bat' })).toBe('Dress Poko');
   });
 });
 

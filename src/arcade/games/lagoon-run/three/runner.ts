@@ -1,6 +1,6 @@
-import { CircleGeometry, Group, Mesh, type BufferGeometry } from 'three';
+import { CircleGeometry, ConeGeometry, Group, Mesh, type BufferGeometry } from 'three';
 import type { OutfitId } from '../../../progress';
-import { resolveRunnerOutfit } from '../skiaTrackDraw';
+import { KITES, type Kite } from '../kites';
 import { buildFor, hairColors, normalizeLook, outfitDefaults, outfitPalettes, shoeColors, skinTones, type IslanderLook } from '../../../../islander/look';
 import { garmentFor, toneOf } from '../../../../islander/rig/Clothes';
 import { mix } from '../../../../islander/rig/hairArt';
@@ -89,8 +89,25 @@ function hatParts(c: RunnerStyle): BufferGeometry[] {
   }
 }
 
+/** A diamond kite (sail tilted back toward the camera), its spars, pattern and a bowed tail. */
+export function kiteModel(k: Kite): BufferGeometry {
+  const tilt = -.35, at = (x: number, y: number, z = .02): [number, number, number] => [x, y * Math.cos(tilt), z - y * Math.sin(tilt)];
+  const diamond = (r: number, color: string, z: number, sx = .8, sy = 1.15) => paint(new CircleGeometry(r, 4).scale(sx, sy, 1).translate(0, 0, z).rotateX(tilt), color);
+  const parts: BufferGeometry[] = [diamond(.62, k.sail, 0), diamond(.62, k.sail, -.005).rotateY(Math.PI)];
+  // Stripes span the diamond's width at their height (half-width .496 at the middle, 0 at the tips, .713 up or down).
+  if (k.pattern === 'stripes') for (const y of [-.3, 0, .3]) parts.push(box(2 * .496 * (1 - Math.abs(y) / .713), .1, .01, at(0, y, .03), k.trim, [tilt, 0, 0]));
+  if (k.pattern === 'halves') parts.push(paint(new CircleGeometry(.62, 2, 0, Math.PI).scale(.8, 1.15, 1).translate(0, 0, .012).rotateX(tilt), k.trim));
+  if (k.pattern === 'star') for (let i = 0; i < 5; i++) parts.push(paint(new ConeGeometry(.08, .24, 3).translate(0, .16, 0).rotateZ(-i / 5 * Math.PI * 2).translate(0, .05, .015).rotateX(tilt), k.trim));
+  if (k.pattern === 'star') parts.push(paint(new CircleGeometry(.09, 10).translate(0, .05, .016).rotateX(tilt), k.trim));
+  parts.push(box(.04, 1.3, .03, [0, 0, .01], k.pattern === 'cross' ? k.trim : '#7A5236', [tilt, 0, 0]), box(.9, .04, .03, at(0, .05), k.pattern === 'cross' ? k.trim : '#7A5236', [tilt, 0, 0]));
+  // A tail of bows, alternating colours, trailing down and back.
+  parts.push(box(.02, .9, .02, [0, -1.05, .45], '#FFF4DA', [-.6, 0, 0]));
+  for (let i = 0; i < 4; i++) parts.push(box(.16, .07, .03, [0, -.78 - i * .2, .33 + i * .13], i % 2 ? k.trim : k.sail, [-.6, 0, .4]), box(.16, .07, .03, [0, -.78 - i * .2, .33 + i * .13], i % 2 ? k.trim : k.sail, [-.6, 0, -.4]));
+  return merge(parts);
+}
+
 export function buildRunner(look: IslanderLook, outfit: OutfitId): RunnerRig {
-  const c = runnerStyle(look), kiteColors = resolveRunnerOutfit(outfit);
+  const c = runnerStyle(look);
   const root = new Group(), body = joint(root, 0, 0, 0);
   const hips = joint(body, 0, .78, 0);
   part(hips, merge([
@@ -144,13 +161,9 @@ export function buildRunner(look: IslanderLook, outfit: OutfitId): RunnerRig {
     return { upper, fore };
   };
   const L = leg(-1), R = leg(1), AL = arm(-1), AR = arm(1);
-  // Kite Glide: a diamond kite overhead, held by both hands, in the run's unlocked kite colours.
+  // Kite Glide: the run's unlocked kite overhead, held by both hands.
   const kite = joint(root, 0, 2.3, .2);
-  part(kite, merge([
-    paint(new CircleGeometry(.62, 4).rotateZ(Math.PI / 4).scale(.8, 1.15, 1).rotateX(-.35), kiteColors.kiteA),
-    box(.04, 1.3, .03, [0, 0, .01], kiteColors.kiteB, [-.35, 0, 0]), box(.9, .04, .03, [0, .05, .02], kiteColors.kiteB, [-.35, 0, 0]),
-    cone(.05, .5, [0, -.95, .3], kiteColors.kiteB, 4, [-.6, 0, 0]),
-  ]));
+  part(kite, kiteModel(KITES[outfit]));
   kite.visible = false;
   const shadow = new Mesh(new CircleGeometry(.42, 18).rotateX(-Math.PI / 2), shadowMat);
   shadow.renderOrder = -1;
