@@ -3,10 +3,11 @@
  * (spec-fruit-bat: Trees, openings and pace; Endless; Fruit).
  */
 import { describe, expect, it } from "vitest";
-import { courseFor, midAt } from "../src/arcade/games/fruit-bat-flight/flight/course";
+import { courseFor, generateCourse, midAt, openAt } from "../src/arcade/games/fruit-bat-flight/flight/course";
 import { createFlight, flightView, type FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import {
   curve,
+  edgeSpeed,
   endlessRecipe,
   endlessStep,
   ENDLESS_ENDS,
@@ -114,6 +115,40 @@ describe("time between trees", () => {
   });
 });
 
+describe("a moving opening", () => {
+  const r = sunsetForest(0),
+    drift = (speed: number) => ({ amp: [0.02, 0.03] as const, speed }),
+    breathe = (speed: number) => ({ amp: 0.01, speed });
+
+  it("never moves an edge faster than 0.08 H/s, drift and breathing together", () => {
+    for (const [recipe, ok] of [
+      [{ ...r, drift: drift(0.08) }, true],
+      [{ ...r, drift: drift(0.081) }, false],
+      [{ ...r, breathe: breathe(0.16) }, true],
+      [{ ...r, breathe: breathe(0.161) }, false],
+      [{ ...r, drift: drift(0.06), breathe: breathe(0.04) }, true],
+      // Each is under the limit alone; together they are not.
+      [{ ...r, drift: drift(0.07), breathe: breathe(0.04) }, false],
+      [{ ...r, drift: drift(0.06), breathe: breathe(0.06) }, false],
+    ] as const)
+      expect(validRecipe(recipe), JSON.stringify([recipe.drift, recipe.breathe])).toBe(ok);
+  });
+
+  it("moves its edges as fast as the limit says, and no faster", () => {
+    const recipe = { ...r, drift: drift(0.06), breathe: breathe(0.04) },
+      course = generateCourse(() => recipe, 12, 3);
+    let fastest = 0;
+    for (let i = 0; i < 12; i++) {
+      const tree = course.tree(i),
+        edge = (t: number, side: 1 | -1) => midAt(tree, t) + (side * openAt(tree, tree.open, t)) / 2;
+      for (const side of [1, -1] as const) for (let t = 0; t < 200; t += 0.05) fastest = Math.max(fastest, Math.abs(edge(t + 1e-4, side) - edge(t, side)) / 1e-4);
+    }
+    expect(edgeSpeed(recipe)).toBeCloseTo(0.08, 12);
+    expect(fastest).toBeLessThanOrEqual(edgeSpeed(recipe) + 1e-6);
+    expect(fastest).toBeGreaterThan(0.079);
+  });
+});
+
 describe("Endless", () => {
   it("gets harder in six even steps, one every ten trees, to tree 60, then holds", () => {
     const at = (n: number) => endlessRecipe(n);
@@ -139,6 +174,21 @@ describe("Endless", () => {
     for (const n of [61, 80, 200, 5000]) expect({ ...at(n) }).toEqual({ ...at(60) });
     // The step changes exactly at trees 10, 20, ... 60.
     expect([9, 10, 19, 20, 59, 60, 61].map(endlessStep)).toEqual([0, 1, 1, 2, 5, 6, 6]);
+  });
+
+  it("begins a stretch at trees 10, 20, ... 60, counting the first tree as 1, so the first stretch is nine trees", () => {
+    const course = courseFor("endless", 7);
+    // Tree by its number, as the course serves it: its step, opening, drift and gusts.
+    const at = (n: number) => [endlessStep(n), +course.tree(n - 1).open.toFixed(9), course.tree(n - 1).drift !== null, course.recipe(n - 1).gust !== null];
+    expect(at(1)).toEqual([0, 0.36, false, false]);
+    expect(at(9)).toEqual([0, 0.36, false, false]);
+    expect(at(10)).toEqual([1, 0.35, false, false]);
+    expect(at(19)).toEqual([1, 0.35, false, false]);
+    expect(at(20)).toEqual([2, 0.34, true, false]);
+    expect(at(39)).toEqual([3, 0.33, true, false]);
+    expect(at(40)).toEqual([4, 0.32, true, true]);
+    expect(at(59)).toEqual([5, 0.31, true, true]);
+    expect(at(60)).toEqual([6, 0.3, true, true]);
   });
 
   it("drifts every tree from tree 20 by 0.02 to 0.03 H each way, never faster than 0.08 H/s, and no earlier tree", () => {

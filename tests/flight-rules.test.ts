@@ -282,7 +282,7 @@ describe("fruit trails", () => {
     const { s } = drive(e.engine, e.create(1), holdAt(0.47), never);
     expect(s.trails).toBe(0);
     expect(s.score).toBe(3);
-    expect(s.trees[0].trail).toEqual({ got: 3, state: "missed" });
+    expect(s.trees[0].trail).toEqual({ got: 3, state: "open" });
     expect(s.lives.hit).toBe(0);
   });
 

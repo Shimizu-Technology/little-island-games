@@ -30,7 +30,7 @@ export type FlightRecipe = {
   readonly biggest: number;
   /** Openings drift up and down by an amount in this range each way, at most `speed` H/s. */
   readonly drift: { readonly amp: readonly [number, number]; readonly speed: number } | null;
-  /** Openings breathe wider and narrower by `amp` each way, at most `speed` H/s at each edge. */
+  /** Opening heights breathe by `amp` each way, changing by at most `speed` H/s, so each edge moves at half of that. */
   readonly breathe: { readonly amp: number; readonly speed: number } | null;
   readonly gust: GustPlan | null;
   /** A pulse of the forward speed by `amp` of it, repeating every `period` seconds. */
@@ -117,7 +117,10 @@ export const ENDLESS_DRIFT_FROM = 20;
 export const ENDLESS_GUST_FROM = 40;
 export const ENDLESS_DRIFT = { amp: [0.02, 0.03] as const, speed: 0.06 };
 export const ENDLESS_GUST: GustPlan = { strength: 0.08, calm: [3, 5], warn: 1.2, blow: [1.5, 2.5] };
-/** Tree `number` (from 1) is at this Endless step, 0 to 6. */
+/**
+ * Tree `number` (from 1) is at this Endless step, 0 to 6. Trees 10, 20, ... 60 each begin one ("trees
+ * 20 and 40 each begin one"), so the first stretch is nine trees, 1 to 9, and the rest are ten.
+ */
 export const endlessStep = (number: number) => Math.min(ENDLESS_STEPS, Math.floor(number / ENDLESS_STEP_TREES));
 /** The recipe for Endless tree `number` (from 1). */
 export function endlessRecipe(number: number): FlightRecipe {
@@ -127,6 +130,9 @@ export function endlessRecipe(number: number): FlightRecipe {
     gust: number >= ENDLESS_GUST_FROM ? ENDLESS_GUST : null,
   };
 }
+
+/** The fastest an opening's edge moves, in H/s: the drift of its middle and half of its breathing, together. */
+export const edgeSpeed = (r: FlightRecipe) => (r.drift?.speed ?? 0) + (r.breathe?.speed ?? 0) / 2;
 
 /** A recipe a course can be built from: every limit of the spec holds for its every tree. */
 export function validRecipe(r: FlightRecipe): boolean {
@@ -139,8 +145,9 @@ export function validRecipe(r: FlightRecipe): boolean {
     r.typical > 0 &&
     2 * r.typical <= r.biggest + 1e-9 &&
     drift < 0.25 &&
-    (!r.drift || (r.drift.amp[0] > 0 && r.drift.amp[0] <= r.drift.amp[1] && r.drift.speed <= MOVE_MAX)) &&
-    (!r.breathe || r.breathe.speed <= MOVE_MAX) &&
+    (!r.drift || (r.drift.amp[0] > 0 && r.drift.amp[0] <= r.drift.amp[1] && r.drift.speed > 0)) &&
+    (!r.breathe || (r.breathe.amp > 0 && r.breathe.speed > 0)) &&
+    edgeSpeed(r) <= MOVE_MAX + 1e-12 &&
     (!r.gust || (r.gust.strength > 0 && r.gust.strength <= GUST_MAX && r.gust.warn >= 1 && r.gust.calm[1] + r.gust.warn + r.gust.blow[1] <= 10)) &&
     (!r.tailwind || (r.tailwind.amp >= 0.02 && r.tailwind.amp <= 0.035 && r.tailwind.period > 0))
   );

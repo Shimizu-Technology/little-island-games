@@ -106,7 +106,8 @@ describe("damaged states are refused", () => {
     ["a cleared tree still ahead", (s) => ({ ...s, trees: s.trees.map((t) => (t.mark === "passed" ? { ...t, mark: "ahead" } : t)) }), () => flying],
     ["a tree passed before it is reached", (s) => ({ ...s, trees: s.trees.map((t, k) => (k === s.trees.length - 1 ? { ...t, mark: "passed" } : t)) }), () => flying],
     ["golden fruit taken from a tree not reached", (s) => ({ ...s, trees: s.trees.map((t, k) => (k === s.trees.length - 1 ? { ...t, golden: "taken" } : t)) }), () => flying],
-    ["a hit tree whose fruit still counts", (s) => ({ ...s, trees: s.trees.map((t) => (t.mark === "hit" ? { ...t, golden: "taken" } : t)) }), () => flying],
+    ["a hit tree whose golden fruit counts", (s) => ({ ...s, golden: s.golden + 1 }), () => hovering],
+    ["a hit tree whose golden fruit is still in its opening", (s) => ({ ...s, trees: s.trees.map((t) => (t.mark === "hit" ? { ...t, golden: "on" } : t)) }), () => flying],
     [
       "a trail with a fruit that does not exist",
       (s) => ({ ...s, trees: s.trees.map((t) => (t.trail ? { ...t, trail: { ...t.trail, got: 64 } } : t)) }),
