@@ -94,8 +94,8 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
 });
 
 describe("the bot taps at most four times a second", () => {
-  it("in every World 1 level, Helper off and on, with a steady hand and a shaky one", () => {
-    for (const level of flightLevels)
+  it("in the first, middle and last World 1 levels, Helper off and on, with a steady hand and a shaky one (the saved runs of every level are checked too)", () => {
+    for (const level of [flightLevels[0], flightLevels[4], flightLevels[7]])
       for (const helper of [false, true]) {
         const seed = level.seeds[0],
           e = engineOn(courseFor(level, seed), level);
