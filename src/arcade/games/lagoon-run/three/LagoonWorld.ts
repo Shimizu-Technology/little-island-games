@@ -47,7 +47,10 @@ export class LagoonWorld {
   private rollStart = -1;
   /** Visual crash clock: runs on frame time, so the stagger and push-in finish even after the run ends. */
   private crashT = 0;
-  private lastEvent = -1;
+  /** Hearts lost so far; a rise means a hit landed this frame, whatever cue fired after it. */
+  private lastBumps = -1;
+  /** Frame clock for the shake wobble, so it keeps moving after the run ends. */
+  private clock = 0;
   private look: SceneLook;
   private crab = new Group();
   private crabLegs: Group[] = [];
@@ -124,12 +127,14 @@ export class LagoonWorld {
   /** Lay out the frame for `s`, eased toward the camera's previous pose. */
   update(s: RunState, dt: number, aspect: number, reduced: boolean) {
     const d = s.distance, z = (at: number) => -(at - d);
-    // A crash cue starts the shake and push-in once, when it fires, not on every frame it stays current.
-    if (s.event !== this.lastEvent) {
-      if (this.lastEvent >= 0 && s.cue === 'crash') { this.crashT = CRASH_SECONDS; this.cam.shake = Math.max(this.cam.shake, reduced ? 0 : .3); }
-      this.lastEvent = s.event;
+    // A hit starts the shake and push-in once. Key it on hearts lost (bumps), not the last cue: a later
+    // substep in the same frame can overwrite the 'crash' cue. Learning runs count wrong arches as bumps.
+    if (!isLearning(s)) {
+      if (this.lastBumps >= 0 && s.bumps > this.lastBumps) { this.crashT = CRASH_SECONDS; this.cam.shake = Math.max(this.cam.shake, reduced ? 0 : .3); }
+      this.lastBumps = s.bumps;
     }
     this.crashT = Math.max(0, this.crashT - dt);
+    this.clock += dt;
     // Gait: about 2.6 strides per second at the base speed, a little faster as speed climbs.
     if (s.status === 'playing') this.phase += dt * (8.5 + s.speed * .32);
     if (s.roll > 0 && this.rollStart < 0) this.rollStart = s.time;
@@ -139,7 +144,8 @@ export class LagoonWorld {
       roll: s.roll > 0 ? 1 : 0, rollAge: this.rollStart < 0 ? 0 : Math.min(ROLL_SECONDS, s.time - this.rollStart), kite: s.kite > 0,
       crash: this.crashT, stumble: s.wobble > 3 ? 1 : 0, land: 0,
       // Two flashes a second, under the 3 Hz flash limit; Reduce Motion shows the runner steadily.
-      blink: !reduced && (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 4) % 2 === 0,
+      // Never blink the runner away once the run has ended: the game-over stagger must stay visible.
+      blink: !reduced && s.status === 'playing' && (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 4) % 2 === 0,
       heightAboveSupport: s.y - s.support,
     });
     // A lane change is a little sideways hop with a bank into the turn, not a slide.
@@ -163,7 +169,7 @@ export class LagoonWorld {
     const lift = s.kite > 0 ? Math.min(6, s.y) * .7 : Math.min(3.2, s.support);
     [c.rise, c.vr] = smoothDamp(c.rise, lift, c.vr, CAMERA.riseSmooth, dt);
     c.shake = Math.max(0, c.shake - dt);
-    const shake = c.shake > 0 ? Math.sin(s.time * 55) * c.shake * .35 : 0;
+    const shake = c.shake > 0 ? Math.sin(this.clock * 55) * c.shake * .35 : 0;
     const cam = this.camera;
     cam.fov = aspect >= .9 ? CAMERA.landscapeVfov : CAMERA.vfov;
     cam.aspect = aspect;

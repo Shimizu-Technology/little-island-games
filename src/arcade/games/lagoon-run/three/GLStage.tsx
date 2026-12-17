@@ -18,10 +18,12 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
   const stop = useRef<() => void>(() => {});
   useEffect(() => () => stop.current(), []);
   const gone = useRef(false);
-  useEffect(() => () => { gone.current = true; }, []);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   const create = (gl: ExpoWebGLRenderingContext) => {
     // The context can arrive after the stage has already unmounted: start nothing then.
     if (gone.current) return;
+    // A second context (StrictMode or a GL view remount) replaces the first loop and renderer.
+    stop.current();
     let width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
     // three only needs a canvas-shaped object: the context does all drawing.
     const canvas = { width, height, style: {}, clientWidth: width, clientHeight: height, addEventListener() {}, removeEventListener() {}, getContext: () => gl } as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number };

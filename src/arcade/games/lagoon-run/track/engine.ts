@@ -403,7 +403,8 @@ export function validRun(v: unknown): v is RunState {
   if (![v.grounded, v.superJump, v.rollQueued, v.slam, v.shield].every(b => typeof b === 'boolean') || !['none', 'jump', 'duck'].includes(v.buffer as string) || !CUES.includes(v.cue as Cue) || !['none', ...POWER_KINDS].includes(v.lastPower as string)) return false;
   if (!Array.isArray(v.sections) || !v.sections.every(validSection) || !Array.isArray(v.gates) || !v.gates.every(validGate)) return false;
   if (!Array.isArray(v.collected) || !v.collected.every(n => uint(n)) || !Array.isArray(v.taken) || !v.taken.every(n => uint(n))) return false;
-  if (![v.shells, v.score, v.markers, v.answers, v.bumps, v.stumbles, v.learned, v.event, v.command, v.nextSection, v.lastTemplate].every(n => uint(n))) return false;
+  // lastTemplate starts at -1 and learning runs never pick a template.
+  if (![v.shells, v.score, v.markers, v.answers, v.bumps, v.stumbles, v.learned, v.event, v.command, v.nextSection].every(n => uint(n)) || !(v.lastTemplate === -1 || uint(v.lastTemplate))) return false;
   // Learning runs never lose hearts, so they never stumble; otherwise stumbling and an empty heart row go together.
   return isLearning(v as RunState) ? v.status !== 'stumbled' : (v.status === 'stumbled') === ((v.lives as Lives).hearts === 0);
 }

@@ -62,7 +62,11 @@ describe('Lagoon Run review fixes', () => {
     expect(validRun({ ...s, taken: 'x' })).toBe(false);
     expect(validRun({ ...s, cue: 'boom' })).toBe(false);
     expect(validRun({ ...s, sections: [{ ...s.sections[0], length: 0 }] })).toBe(false);
+    // Every level, learning included, starts valid (round 2: learning runs were rejected).
+    for (const level of runLevels) expect(validRun(createRun(level, 3)), level.id).toBe(true);
+    expect(validRun(createRun('endless', 3))).toBe(true);
     const learn = createRun(runLevels.find(l => l.world === 'learn')!, 2);
+    expect(validRun(learn)).toBe(true);
     expect(validRun({ ...learn, status: 'stumbled' })).toBe(false);
     expect(validRun({ ...learn, gates: [{ ...learn.gates[0], fact: { bad: true } }] })).toBe(false);
   });
@@ -80,13 +84,14 @@ describe('Lagoon Run review fixes', () => {
     expect(freed.size).toBe(geometries.size);
   });
 
-  it('a crash shakes the camera once, not on every frame the cue stays current', () => {
+  it('a hit shakes the camera once, even when a later cue replaces the crash cue', () => {
     const world = new LagoonWorld('w1', 'island', defaultLook) as unknown as { update: LagoonWorld['update']; cam: { shake: number } };
-    const s = { ...createRun(runLevel('w1-2'), 4), event: 1, cue: 'ready' as const };
+    const s = { ...createRun(runLevel('w1-2'), 4), bumps: 0 };
     world.update(s, DT, .46, false);
-    world.update({ ...s, event: 2, cue: 'crash' }, DT, .46, false);
+    // Round 2: a shell picked up in a later substep of the same frame overwrote the 'crash' cue.
+    world.update({ ...s, bumps: 1, cue: 'shell' }, DT, .46, false);
     expect(world.cam.shake).toBeGreaterThan(0);
-    for (let f = 0; f < 40; f++) world.update({ ...s, event: 2, cue: 'crash' }, DT, .46, false);
+    for (let f = 0; f < 40; f++) world.update({ ...s, bumps: 1, cue: 'crash' }, DT, .46, false);
     expect(world.cam.shake).toBe(0);
   });
 });
