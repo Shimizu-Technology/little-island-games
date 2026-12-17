@@ -82,3 +82,45 @@ export function validMPEG(b) {
   const length=Math.floor((version===3?144:72)*bitrates[index]*1000/(rates[rate]/(version===3?1:version===2?2:4)))+((b[2]>>1)&1);
   return b.length>=length;
 }
+// Compiled parts of a packed iOS app. Each format declares its own sizes, so text added to the end fails.
+/** An arm64 app or framework binary whose file segments run without a gap from byte 0 to the last byte. */
+export function validMachO(b) {
+  if(b.length<32 || b.readUInt32LE(0)!==0xfeedfacf || b.readUInt32LE(4)!==0x100000c || ![2,6].includes(b.readUInt32LE(12)))return false;
+  const count=b.readUInt32LE(16),commandsEnd=32+b.readUInt32LE(20);
+  if(!count || commandsEnd>b.length)return false;
+  let at=32,covered=0;
+  for(let i=0;i<count;i++) {
+    if(at+8>commandsEnd)return false;
+    const size=b.readUInt32LE(at+4);if(size<8 || size%8 || at+size>commandsEnd)return false;
+    if(b.readUInt32LE(at)===0x19) {
+      if(size<72)return false;
+      const offset=Number(b.readBigUInt64LE(at+40)),length=Number(b.readBigUInt64LE(at+48));
+      if(length){if(offset!==covered || (!covered && tag(b,at+8,7)!=='__TEXT\0'))return false;covered=offset+length;}
+    }
+    at+=size;
+  }
+  return at===commandsEnd && covered===b.length;
+}
+/** A Metal shader library: its declared size and its last section both end at the last byte. */
+export function validMetalLibrary(b) {
+  if(b.length<88 || tag(b,0,4)!=='MTLB' || Number(b.readBigUInt64LE(16))!==b.length)return false;
+  let end=88;
+  for(let at=24;at<88;at+=16){const offset=Number(b.readBigUInt64LE(at)),size=Number(b.readBigUInt64LE(at+8));if(offset<88 || offset+size>b.length)return false;end=offset+size;}
+  return end===b.length;
+}
+/** An Xcode asset catalogue (Assets.car): a BOM store whose block index ends the file and names the catalogue tables. */
+export function validAssetCatalog(b) {
+  if(b.length<512 || tag(b,0,8)!=='BOMStore' || b.readUInt32BE(8)!==1)return false;
+  const [index,indexSize,names,namesSize]=[16,20,24,28].map(at=>b.readUInt32BE(at));
+  if(index+indexSize!==b.length || indexSize<4 || names+namesSize>b.length || namesSize<4)return false;
+  const blocks=b.readUInt32BE(index);if(index+4+blocks*8>b.length)return false;
+  for(let i=0;i<blocks;i++){const at=index+4+i*8;if(b.readUInt32BE(at)+b.readUInt32BE(at+4)>b.length)return false;}
+  const tables=new Map();let at=names+4;
+  for(let i=0,count=b.readUInt32BE(names);i<count;i++) {
+    if(at+5>names+namesSize)return false;
+    const block=b.readUInt32BE(at),size=b[at+4];if(at+5+size>names+namesSize || block>=blocks)return false;
+    tables.set(tag(b,at+5,size),block);at+=5+size;
+  }
+  const header=tables.get('CARHEADER');
+  return at===names+namesSize && header!==undefined && tables.has('RENDITIONS') && tables.has('KEYFORMAT') && tag(b,b.readUInt32BE(index+4+header*8),4)==='RATC';
+}

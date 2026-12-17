@@ -91,7 +91,7 @@ export function checkRelease(root, web, ios, output, run=execFileSync, compile=e
     } finally {rmSync(derived,{recursive:true,force:true});}
     requireCleanSource(root);
   } finally {rmSync(temporary,{recursive:true,force:true});}
-  const receipt={schemaVersion:3,nativeCompiler:{path:nativeCompiler.path,sha256:nativeCompiler.sha256},iosJavaScript,source:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),policySha256:lock.policySha256,scanListSha256:lock.scanListSha256,admission,web:{path:resolve(web),sha256:treeHash(web),...guardTree(web,policy,[lock],{sourceRoot:root})},ios:{path:resolve(ios),sha256:treeHash(ios),...guardTree(ios,policy,[lock],{sourceRoot:root})}};
+  const receipt={schemaVersion:3,nativeCompiler:{path:nativeCompiler.path,sha256:nativeCompiler.sha256},iosJavaScript,source:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),policySha256:lock.policySha256,scanListSha256:lock.scanListSha256,admission,web:{path:resolve(web),sha256:treeHash(web),...guardTree(web,policy,[lock],{sourceRoot:root})},ios:{path:resolve(ios),sha256:treeHash(ios),...guardTree(ios,policy,[lock],{sourceRoot:root,nativeApp:true})}};
   writeFileSync(privatePath(output),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});return receipt;
 }
 export function verifyReleaseReceipt(root,file,web,ios) {
