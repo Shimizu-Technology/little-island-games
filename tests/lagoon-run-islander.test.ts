@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { accessories, defaultLook, hairColors, hairStyles, hats, outfits, shoes, skinTones, type IslanderLook } from '../src/islander/look';
-import { buildRunner, kiteModel, runnerStyle } from '../src/arcade/games/lagoon-run/three/runner';
+import { buildRunner, kiteModel } from '../src/arcade/games/lagoon-run/three/runner';
+import { islanderStyle } from '../src/arcade/kit3d/islander';
+import { createMaterials } from '../src/arcade/kit3d/paint';
 import { KITES } from '../src/arcade/games/lagoon-run/kites';
 import { outfitIds } from '../src/arcade/progress';
 import { closetTitle } from '../src/arcade/presentation';
@@ -13,9 +15,10 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 
 // Leon, Build 18: the runner must be the Islander the child built, not a stock character.
 describe('Lagoon Run 3D runner wears the saved Islander', () => {
+  const mats = createMaterials({ curved: true });
   it('takes skin, hair and outfit colours from the look', () => {
     const look: IslanderLook = { ...defaultLook, skinTone: 'cocoa', hairColor: 'pink', outfit: 'pirate', shoes: 'boots', shoeColor: 'lilac' };
-    const style = runnerStyle(look);
+    const style = islanderStyle(look);
     expect(style.skin).toBe(skinTones.cocoa);
     expect(style.hair).toBe(hairColors.pink);
     expect(style.shirt).toBe('#C4473F');
@@ -23,11 +26,11 @@ describe('Lagoon Run 3D runner wears the saved Islander', () => {
     expect(style.shoe).toBe('#B5A1C9');
   });
   it('gives dresses a skirt and trousers long legs', () => {
-    expect(runnerStyle({ ...defaultLook, outfit: 'sundress' }).skirt).not.toBeNull();
-    expect(runnerStyle({ ...defaultLook, outfit: 'sundress' }).legs).toBe('bare');
-    expect(runnerStyle({ ...defaultLook, outfit: 'hoodie' }).legs).toBe('long');
-    expect(runnerStyle({ ...defaultLook, outfit: 'hoodie' }).sleeve).toBe('long');
-    expect(runnerStyle({ ...defaultLook, outfit: 'mix', top: 'tank', bottom: 'skirt' }).skirt?.length).toBeGreaterThan(0);
+    expect(islanderStyle({ ...defaultLook, outfit: 'sundress' }).skirt).not.toBeNull();
+    expect(islanderStyle({ ...defaultLook, outfit: 'sundress' }).legs).toBe('bare');
+    expect(islanderStyle({ ...defaultLook, outfit: 'hoodie' }).legs).toBe('long');
+    expect(islanderStyle({ ...defaultLook, outfit: 'hoodie' }).sleeve).toBe('long');
+    expect(islanderStyle({ ...defaultLook, outfit: 'mix', top: 'tank', bottom: 'skirt' }).skirt?.length).toBeGreaterThan(0);
   });
   it('builds a rig for every wardrobe choice', () => {
     const looks: IslanderLook[] = [
@@ -38,7 +41,7 @@ describe('Lagoon Run 3D runner wears the saved Islander', () => {
       ...shoes.map(s => ({ ...defaultLook, shoes: s })),
     ];
     for (const look of looks) {
-      const rig = buildRunner(look, 'island');
+      const rig = buildRunner(look, 'island', mats);
       let meshes = 0;
       rig.root.traverse(o => { if ((o as { isMesh?: boolean }).isMesh) meshes++; });
       expect(meshes).toBeGreaterThan(10);
@@ -47,7 +50,7 @@ describe('Lagoon Run 3D runner wears the saved Islander', () => {
   it('carries a backpack only when the child chose one', () => {
     const count = (accessory: IslanderLook['accessory']) => {
       let n = 0;
-      buildRunner({ ...defaultLook, accessory }, 'island').spine.children.forEach(o => { const g = (o as { geometry?: { getAttribute(n: string): { count: number } } }).geometry; if (g) n += g.getAttribute('position').count; });
+      buildRunner({ ...defaultLook, accessory }, 'island', mats).spine.children.forEach(o => { const g = (o as { geometry?: { getAttribute(n: string): { count: number } } }).geometry; if (g) n += g.getAttribute('position').count; });
       return n;
     };
     expect(count('backpack')).toBeGreaterThan(count('none'));

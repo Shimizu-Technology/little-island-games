@@ -12,7 +12,7 @@ import type { ArcadeResult } from '../../../types';
 import { equation, type ScrollLevel } from '../../scrolling/content';
 import { createRun, isLearning, runFrame, runResult, runTransition, type RunInput, type RunState } from '../track/engine';
 import { MARKER_METRES, POWER_SECONDS } from '../track/tuning';
-import { GLStage } from './GLStage';
+import { GLStage } from '../../../kit3d/GLStage';
 import { Shell } from '../World';
 import { LagoonWorld } from './LagoonWorld';
 import { swipeReset, swipeStep, swipeTrack } from './laneSwipe';

@@ -8,13 +8,15 @@ describe('three ships without CSS colour names', () => {
   it('has an empty name table', () => {
     expect(Object.keys(Color.NAMES)).toEqual([]);
   });
-  it('Lagoon Run never passes a colour name to three', () => {
-    const dir = 'src/arcade/games/lagoon-run/three';
-    const files = readdirSync(dir).filter(f => statSync(join(dir, f)).isFile());
-    for (const f of files) {
-      const src = readFileSync(join(dir, f), 'utf8');
-      // Colour arguments are '#RRGGBB' strings or numbers; a bare word in a colour slot would now be ignored.
-      expect(src.match(/(?:new Color|Light|Fog|color:)\s*\(?\s*'[a-z]+'/g) ?? [], f).toEqual([]);
+  it('Lagoon Run and kit3d never pass a colour name to three', () => {
+    const dirs = ['src/arcade/games/lagoon-run/three', 'src/arcade/kit3d'];
+    for (const dir of dirs) {
+      const files = readdirSync(dir).filter(f => statSync(join(dir, f)).isFile() && /\.[jt]sx?$/.test(f));
+      for (const f of files) {
+        const src = readFileSync(join(dir, f), 'utf8');
+        // Colour arguments are '#RRGGBB' strings or numbers; a bare word in a colour slot would now be ignored.
+        expect(src.match(/(?:new Color|Light|Fog|color:)\s*\(?\s*'[a-z]+'/g) ?? [], `${dir}/${f}`).toEqual([]);
+      }
     }
   });
 });

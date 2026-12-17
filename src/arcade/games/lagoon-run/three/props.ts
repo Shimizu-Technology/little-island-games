@@ -1,6 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
 import { BAR_BOTTOM, BAR_TOP, BLOCK_TOP, CAR_LENGTH, HURDLE_TOP, LANE_WIDTH, RAMP_LENGTH, TROLLEY_TOP } from '../track/tuning';
-import { ball, box, cone, cyl, merge } from './paint';
+import { ball, box, cone, cyl, merge } from '../../../kit3d/paint';
 
 /**
  * Prop models. Each returns one merged geometry (one draw call). Local origin: lane centre,
