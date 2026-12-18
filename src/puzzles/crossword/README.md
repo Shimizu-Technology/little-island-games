@@ -4,7 +4,7 @@ Crossword is an offline puzzle for one solver or two readers sharing a device. T
 
 ## W1 admission before registration
 
-1. Submit the answers, both clue readings and shipped surfaces through the W1 pipeline in [scripts/words/README.md](../../../scripts/words/README.md). Each shipped word needs two independent blind reviews from different models, lead reconciliation and a W1 receipt. Leon supplies the `familySample`.
+1. Submit the answers, both clue readings and shipped surfaces through the W1 pipeline in [scripts/words/README.md](../../../scripts/words/README.md). Each shipped word needs two independent blind reviews from different models, lead reconciliation and a W1 receipt. The family supplies the `familySample`.
 2. The lead runs the locked `w-guard` scan on the final content and surfaces, bakes the reviewed bank and retains its detached receipts. Admit the baked JSON through `content/words/banks.manifest.json` and the word registry. Verify the admitted bytes with `npm run check:words:export`.
 3. Once content admission passes, wire the admitted puzzles into the challenge catalog, `src/state/save-catalog.json` and Cove. The draft fixture stays outside the app import graph.
 

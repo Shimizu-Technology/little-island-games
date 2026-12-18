@@ -1,6 +1,6 @@
 /**
  * Legal-input pilots for every Arcade engine, used as dare witnesses (AR-10).
- * Rail, Crab, Beach and Flight pilots are the v3 play-spec reachability policies
+ * Rail, Beach and Flight pilots are the v3 play-spec reachability policies
  * (artifacts v3/master-audit/play-spec/probes/reachability.ts), and Palm paces that
  * policy's aim to one toss every 0.9 s (AR-05); Reef and
  * Cargo replay tests/fixtures/puzzle-feel.json; Run uses the shipped runFixture.
@@ -9,13 +9,15 @@
  * Pilots only send real inputs to the real transitions: no state is patched. Every
  * pilot creates its engine in the requested Helper mode and reports the mode it ran in.
  * Rail and Crab pilots start where real play starts: the requested seed picks from the level's
- * certified pool (AR-03, AR-04). `railWitness` and `crabWitness` take a raw seed for certification.
+ * certified (Rail, AR-03) or bot-proved (Crab) pool. `railWitness` takes a raw seed for certification.
+ * Crab plays the crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
  */
 import { readFileSync } from "node:fs";
 import * as reef from "../../src/arcade/games/reef-builder/engine";
 import * as song from "../../src/arcade/games/shell-song/engine";
 import * as rail from "../../src/arcade/games/rail-parade/engine";
-import * as crab from "../../src/arcade/games/crab-crossing/engine";
+import { createCrossing, crossingResult } from "../../src/arcade/games/crab-crossing/crossing/engine";
+import { crossingLevel, crossingSeed } from "../../src/arcade/games/crab-crossing/crossing/levels";
 import * as palm from "../../src/arcade/games/palm-patrol/engine";
 import * as beach from "../../src/arcade/games/beach-ball/engine";
 import * as flight from "../../src/arcade/games/fruit-bat-flight/engine";
@@ -23,7 +25,8 @@ import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content"
 import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
 import * as cargo from "../../src/arcade/games/canoe-cargo/engine";
 import type { ArcadeId, ArcadeResult, LevelId } from "../../src/arcade/types";
-import { crabAdvance, crossingPath, railPath, railUpcoming } from "../grid-fixtures";
+import { railPath, railUpcoming } from "../grid-fixtures";
+import { steadyRun } from "./crossing-player";
 import { palmReplay } from "./palm-replay";
 
 const tick = { type: "tick" } as const;
@@ -55,21 +58,10 @@ function railPilotState(level: rail.RailLevel, seed: number, helper: boolean): r
   }
   return s;
 }
-/**
- * The Crab witness on one raw traffic phase. It counts hops and waiting apart: `waitSeconds` is the time
- * spent standing still between hops, which a hop budget never charges.
- */
-export function crabWitness(level: crab.CrabLevel, seed: number, helper: boolean): PilotRun & { hops: number; bumps: number; waitSeconds: number } {
-  let s = crab.createCrab(level, seed, helper), waits = 0;
-  for (let c = 0; c < level.target; c++) {
-    for (const d of crossingPath(s)) { if (d === "wait") waits++; s = crabAdvance(d === "wait" ? s : crab.crabTransition(s, { type: "hop", direction: d })); }
-    if (s.phase === "play") s = crabAdvance(s, 12);
-  }
-  return { ...ran(crab.crabResult(s), s), hops: s.hops, bumps: s.bumps, waitSeconds: Number((waits * 8 / 60).toFixed(2)) };
-}
-function crabPilot(level: crab.CrabLevel, seed: number, helper: boolean): PilotRun {
-  const run = crabWitness(level, crab.crabScoredSeed(level, seed), helper);
-  return { result: run.result, helper: run.helper };
+/** Crab Crossing: the steady player crosses one of the level's proved seeds without stopping to be hit. */
+function crabPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
+  const level = crossingLevel(id)!, s = steadyRun(createCrossing(level, crossingSeed(level, seed), helper), () => false);
+  return ran(crossingResult(s), s);
 }
 /** Palm plays the AR-05 steady replay: a lead-aimed toss at most every 0.9 s (tests/helpers/palm-replay.ts). */
 function palmPilot(level: palm.PalmLevel, seed: number, helper: boolean): PilotRun {
@@ -184,7 +176,7 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "canoe-cargo": return cargoPilot(id, seed, helper, rows);
     case "shell-song": return songPilot(id, s, helper);
     case "rail-parade": return railPilot(rail.railLevel(id), s, helper);
-    case "crab-crossing": return crabPilot(crab.crabLevel(id), s, helper);
+    case "crab-crossing": return crabPilot(id, s, helper);
     case "palm-patrol": return palmPilot(palm.palmLevel(id), s, helper);
     case "beach-ball": return beachPilot(beach.beachLevel(id), s, helper);
     case "fruit-bat-flight": return flightPilot(flightLevel(id), s, helper);
