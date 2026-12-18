@@ -1,8 +1,8 @@
 /**
  * Cards and words for the 3D parade (spec: Everything around the game, Goals). Level names and star
  * goals come from the level itself (parade/levels.ts); this file holds the lines around them: the
- * goal line on the card, the result line, and what a screen reader hears over the garden. Lesson
- * and teaching text follow in p1.08.
+ * goal line on the card, the "Show me" and Helper lines, the result line, and what a screen reader
+ * hears over the garden.
  */
 import type { ArcadeResult } from '../../../types';
 import type { ParadeResult } from '../parade/engine';
@@ -12,6 +12,18 @@ import type { ParadeLevel } from '../parade/levels';
 export function paradeGoal(level: Pick<ParadeLevel, 'snake'> | 'endless'): string {
   return level !== 'endless' && !level.snake ? 'Lead the chicks home. Swipe to turn.' : 'Lead the chicks home. Watch for the tree snake!';
 }
+
+/**
+ * The words under "Show me" (spec: Everything around the game). The child's Islander leads, so the
+ * parade is theirs; the snake is mentioned only where he patrols (from World 1's fifth level, and in
+ * Endless).
+ */
+export function paradeTeaching(level: Pick<ParadeLevel, 'snake'> | 'endless'): string {
+  const walk = 'Your parade keeps walking on its own. Swipe to turn toward a mango, and a new chick joins the line. Turn before you reach the fence or your own parade.';
+  return level !== 'endless' && !level.snake ? walk : `${walk} The brown tree snake slides along his row, so steer around him.`;
+}
+/** What Helper does in the 3D parade: it walks slower, gives a moment more to turn before a bump, and five hearts. */
+export const PARADE_HELPER = 'The parade walks slower, with a moment more to turn before a bump. Five hearts. Same stars.';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** The result line: chicks gathered and bumps (steps no longer judge stars). */
