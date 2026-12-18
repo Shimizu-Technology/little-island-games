@@ -58,7 +58,7 @@ const { PalmBoard } = await import('../src/arcade/action/Playfield');
 const { PatrolBoard } = await import('../src/arcade/games/palm-patrol/play/Board');
 const { PalmPauseMeter } = await import('../src/arcade/games/palm-patrol/play/PauseMeter');
 const { resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
-const { PATROL_GOAL, PATROL_HELPER, PATROL_TEACHING } = await import('../src/arcade/games/palm-patrol/play/words');
+const { PATROL_FREE_PLAY_HELPER, PATROL_GOAL, PATROL_HELPER, PATROL_TEACHING } = await import('../src/arcade/games/palm-patrol/play/words');
 const { groveFraming } = await import('../src/arcade/games/palm-patrol/three/view');
 const { patrolTones } = await import('../src/arcade/games/palm-patrol/play/reactions');
 const { Scene: ActionScene } = await import('../src/arcade/action/Art');
@@ -235,6 +235,9 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
   it('leaves the exported set empty', () => {
     expect(choose.PALM_3D.size).toBe(0);
     expect(on).not.toBe(today);
+    // With Endless in 3D, Free Play shows the entry's own Helper line; today's entry never asks for that.
+    expect(on.helperDetailInFreePlay).toBe(true);
+    expect(today.helperDetailInFreePlay).toBeUndefined();
   });
 
   it('gives World 1 its 3D card with no printed time limit, and keeps Worlds 2 to 6 and Number Grove as today', () => {
@@ -512,7 +515,16 @@ describe('with a test\'s own set holding Number Grove (PP1.13; the exported set 
     const allButLearn = withPalm3D(today, new Set<WorldId | 'endless'>(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']));
     const helperOf = (e: Entry) => e.helperDetail as (l: boolean, v?: unknown) => string;
     for (const id of ['w1-1', 'w3-4', 'w6-8'] as const) expect(helperOf(allButLearn)(false, allButLearn.level(id))).toBe(PATROL_HELPER);
-    expect(helperOf(allButLearn)(false, 'endless')).toBe(PATROL_HELPER);
+    // Endless awards no level stars, so its line says so, and Free Play asks the entry for it only while Endless is
+    // 3D: a switch without Endless leaves Free Play on the shared screen's own line.
+    for (const learning of [false, true]) expect(helperOf(allButLearn)(learning, 'endless')).toBe(PATROL_FREE_PLAY_HELPER);
+    expect(PATROL_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
+    expect(allButLearn.helperDetailInFreePlay).toBe(true);
+    for (const set of [['w1'], ['learn'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn']] as const) {
+      const noEndless = withPalm3D(today, new Set<WorldId | 'endless'>(set));
+      expect('helperDetailInFreePlay' in noEndless, set.join(' ')).toBe(false);
+      expect(helperOf(noEndless)(false, 'endless'), set.join(' ')).toBe(grove3D.SCREEN_HELPER);
+    }
     expect(helperOf(allButLearn)(true, allButLearn.level('learn-3'))).toBe(grove3D.SCREEN_HELPER);
     expect(helperOf(allButLearn)(false)).toBe(grove3D.SCREEN_HELPER);
     const everything = withPalm3D(today, new Set<WorldId | 'endless'>(['w1', 'learn', 'endless']));

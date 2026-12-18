@@ -19,11 +19,12 @@ import { TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning'
 import { PatrolRun } from '../src/arcade/games/palm-patrol/play/controller';
 import { stageInsets } from '../src/arcade/games/palm-patrol/play/framing';
 import {
-  COLUMN_GAP, dotRows, dotsPerRow, EDGE, groveHelpPlace, helpHeight, hintBottom, hintHeight, HELP_TEXT_MAX, HINT_TEXT_MAX, DOT_TEXT_MAX, noticeHeight, sideStatsBottom,
+  COLUMN_GAP, dotRows, dotsPerRow, DOTS_ROOMY, EDGE, groveHelpPlace, helpHeight, hintBottom, hintHeight, hintWidth, HELP_TEXT_MAX, HINT_MAX_W, HINT_PAD, HINT_TEXT_MAX, DOT_TEXT_MAX,
+  noticeHeight, sideStatsBottom,
 } from '../src/arcade/games/palm-patrol/play/groveFit';
 import { GROVE_HELPER, nextFactWords, SCREEN_HELPER, spokenPrompt } from '../src/arcade/games/palm-patrol/play/numberGrove';
 import { DIVE_WORDS, heartWords, REPAIR_WORDS, REPEAT_TICKS, REST_WORDS, resultWords, TWIN_WORDS, waveWords, PatrolAnnouncer } from '../src/arcade/games/palm-patrol/play/voice';
-import { PATROL_HELPER } from '../src/arcade/games/palm-patrol/play/words';
+import { PATROL_FREE_PLAY_HELPER, PATROL_HELPER } from '../src/arcade/games/palm-patrol/play/words';
 import { groveFraming } from '../src/arcade/games/palm-patrol/three/view';
 import { botRound, driveTicks } from './helpers/palm-drive';
 
@@ -163,9 +164,15 @@ describe('VoiceOver in the arcade worlds and Endless', () => {
 
 describe('Helper\'s line on the card and the Pause sheet matches what Helper does', () => {
   it('says slower beetles and dives, longer dive warnings and five hearts in a 3D world and Endless, and the glow in Number Grove', () => {
-    expect(PATROL_HELPER).toMatch(/slower beetles and dives/i);
-    expect(PATROL_HELPER).toMatch(/longer dive warnings/i);
-    expect(PATROL_HELPER).toMatch(/five hearts/i);
+    for (const line of [PATROL_HELPER, PATROL_FREE_PLAY_HELPER]) {
+      expect(line).toMatch(/slower beetles and dives/i);
+      expect(line).toMatch(/longer dive warnings/i);
+      expect(line).toMatch(/five hearts/i);
+    }
+    // A level keeps its stars with Helper on; Endless (Free Play) never awards level stars, and says so.
+    expect(PATROL_HELPER).toMatch(/same stars/i);
+    expect(PATROL_FREE_PLAY_HELPER).toMatch(/no level stars in free play/i);
+    expect(PATROL_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
     expect(GROVE_HELPER).toMatch(/glows/i);
     expect(GROVE_HELPER).not.toMatch(/heart|dive|slower/i);
     expect(SCREEN_HELPER).not.toBe(PATROL_HELPER);
@@ -236,9 +243,15 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
       expect(place.notice.top + noticeHeight(f.sideHud)).toBeLessThanOrEqual(place.help.top);
       let worst = 0;
       for (const [prompt, groups] of hints) {
-        const end = hintBottom(groveHelpPlace(f, groups), groups);
+        const p = groveHelpPlace(f, groups);
+        const end = hintBottom(p, groups);
         worst = Math.max(worst, end);
         expect(end, `${prompt} on the ${s.name}`).toBeLessThanOrEqual(bottom);
+        // Every row of dots fits inside the cream card, which is never wider than HINT_MAX_W (an iPad in portrait).
+        const width = hintWidth(p), per = dotsPerRow(width, p.grid);
+        expect(width).toBeLessThanOrEqual(Math.min((p.hint ?? p.help).width, HINT_MAX_W));
+        const widest = Math.min(per, Math.max(...groups.map((g) => g.length)));
+        expect(widest * p.grid.cell + (widest - 1) * p.grid.gap + 2 * HINT_PAD, `${prompt} on the ${s.name}`).toBeLessThanOrEqual(width + 1e-6);
       }
       if (f.sideHud) {
         // A short landscape phone: the hint sits in the right margin, under the side stats, inside the screen.
@@ -261,6 +274,23 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
     // Before PP1.14 this hint stacked under Help in the grove's own column, which ran past the bottom edge.
     const stacked = place.help.top + helpHeight() + COLUMN_GAP + hintHeight(groups, place.help.width, place.grid);
     expect(stacked).toBeGreaterThan(375);
+  });
+
+  it('keeps 18 − 9 inside the hint card on an iPad in portrait, in two rows rather than one wide one', () => {
+    for (const [w, h] of [[744, 1133], [820, 1180]] as const) {
+      const f = groveFraming(w, h, stageInsets(72));
+      const groups = palmWorkedHint({ prompt: '18 − 9 = ?', answer: 9 }).groups;
+      const place = groveHelpPlace(f, groups);
+      // Help's column is wider than the card here, so the old count of dots to a row ran past the card's edges.
+      expect(place.hint).toBeNull();
+      expect(place.help.width).toBeGreaterThan(HINT_MAX_W + 100);
+      expect(dotsPerRow(place.help.width, DOTS_ROOMY)).toBeGreaterThanOrEqual(18);
+      expect(hintWidth(place)).toBe(HINT_MAX_W);
+      const per = dotsPerRow(hintWidth(place), place.grid);
+      expect(per * place.grid.cell + (per - 1) * place.grid.gap + 2 * HINT_PAD).toBeLessThanOrEqual(HINT_MAX_W);
+      expect(dotRows(groups[0], per).length).toBe(2);
+      expect(hintBottom(place, groups)).toBeLessThanOrEqual(h - 20);
+    }
   });
 
   it('reads every text at its largest size from the same caps the board uses', () => {

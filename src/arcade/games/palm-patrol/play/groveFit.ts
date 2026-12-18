@@ -39,6 +39,11 @@ export const HINT_GAP = 5;
 export const HINT_LINE = 20;
 export const HINT_LINES = 3;
 export const HINT_FONT = 15;
+/**
+ * The hint card is never wider than this, however wide the column under the beetles is (an iPad in portrait),
+ * so its rows of dots are counted for this width and never spill past the card onto the sand.
+ */
+export const HINT_MAX_W = 430;
 /** The gap between Help and the hint when they share one column. */
 export const COLUMN_GAP = 6;
 /** The side stats: their top, each line's height and the gap between them. */
@@ -115,8 +120,12 @@ export function groveHelpPlace(f: GroveFraming, groups: readonly (readonly unkno
   return { help, hint, grid: DOTS_SNUG, notice: { top: at(NOTICE_Y), textMax: NOTICE_SIDE_TEXT_MAX, padY: NOTICE_SIDE_PAD_Y } };
 }
 
+/** The widest the hint card is drawn: its place in the margin, or Help's column, and never past `HINT_MAX_W`. */
+export const hintWidth = (place: GroveHelpPlace) => Math.min((place.hint ?? place.help).width, HINT_MAX_W);
+
 /** The bottom edge of the hint, at its tallest, for these dot groups. */
 export function hintBottom(place: GroveHelpPlace, groups: readonly (readonly unknown[])[]): number {
-  if (place.hint) return place.hint.top + hintHeight(groups, place.hint.width, place.grid);
-  return place.help.top + helpHeight() + COLUMN_GAP + hintHeight(groups, place.help.width, place.grid);
+  const h = hintHeight(groups, hintWidth(place), place.grid);
+  if (place.hint) return place.hint.top + h;
+  return place.help.top + helpHeight() + COLUMN_GAP + h;
 }

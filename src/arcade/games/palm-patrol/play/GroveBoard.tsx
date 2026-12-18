@@ -18,7 +18,7 @@ import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { stageInsets } from './framing';
 import {
-  COLUMN_GAP, DOT_TEXT_MAX, dotRows, dotsPerRow, groveHelpPlace, HELP_LINE, HELP_LINES, HELP_TEXT_MAX, HELP_Y, HINT_FONT, HINT_GAP, HINT_LINE, HINT_LINES, HINT_PAD,
+  COLUMN_GAP, DOT_TEXT_MAX, dotRows, dotsPerRow, groveHelpPlace, HELP_LINE, HELP_LINES, HELP_TEXT_MAX, HELP_Y, HINT_FONT, HINT_GAP, HINT_LINE, HINT_LINES, HINT_MAX_W, HINT_PAD, hintWidth,
   HINT_TEXT_MAX, NOTICE_LINE, NOTICE_Y, SIDE_STATS_TOP, STAT_GAP, STAT_LINE, STAT_TEXT_MAX,
 } from './groveFit';
 import { BeetlePresses, groveKey, groveKeyUp, GroveRun, type GroveEnding, type GroveMoment } from './groveRun';
@@ -197,8 +197,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   const promptSize = Math.round(Math.max(26, Math.min(40, 36 * scale)));
   // Help, the hint and "Try another" are placed so that at the largest text they stay whole and clear (groveFit.ts).
   const place = groveHelpPlace(framing, hud.hint?.groups);
-  const hintWidth = place.hint ? place.hint.width : place.help.width;
-  const perRow = dotsPerRow(hintWidth, place.grid);
+  // The dots are counted to the row for the card's own width, which stops at HINT_MAX_W on a wide column.
+  const perRow = dotsPerRow(hintWidth(place), place.grid);
   const stats = <>
     <Text maxFontSizeMultiplier={STAT_TEXT_MAX} style={styles.stat} testID="grove-fact" accessibilityLabel={hud.fact}>{hud.fact}</Text>
     <Text maxFontSizeMultiplier={STAT_TEXT_MAX} style={styles.stat} testID="grove-score" accessibilityLabel={`Score ${hud.score}`}>{hud.score}</Text>
@@ -275,7 +275,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   helpColumn: { position: 'absolute', alignItems: 'center', flexDirection: 'column', gap: COLUMN_GAP },
   helpText: { lineHeight: HELP_LINE, textAlign: 'center' },
   notice: { color: '#173D4A', fontSize: 20, lineHeight: NOTICE_LINE, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.9)', paddingHorizontal: 16, borderRadius: 18, overflow: 'hidden' },
-  hint: { backgroundColor: '#FFF5D8', padding: HINT_PAD, borderRadius: 18, gap: HINT_GAP, maxWidth: 430 },
+  hint: { backgroundColor: '#FFF5D8', padding: HINT_PAD, borderRadius: 18, gap: HINT_GAP, maxWidth: HINT_MAX_W },
   hintText: { color: '#294D43', fontSize: HINT_FONT, lineHeight: HINT_LINE, textAlign: 'center' },
   // Each group of dots is its own block of rows, a fixed number of fixed cells to a row, so its height is known.
   dots: { flexDirection: 'column', alignItems: 'center' },
