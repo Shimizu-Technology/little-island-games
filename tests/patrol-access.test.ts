@@ -4,6 +4,8 @@
  * and the Pause sheet against what Helper does to the rules; and Number Grove's Help, worked hint and "Try
  * another" kept whole on screen at the largest text on every screen, for every fact a served round can ask.
  */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LevelId } from '../src/arcade/types';
 import { palmWorkedHint } from '../src/arcade/games/palm-patrol/engine';
@@ -271,5 +273,16 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
     expect(spokenPrompt('18 − 9 = ?')).toBe('18 minus 9 equals what?');
     expect(nextFactWords('4 + 5 = ?')).toBe('Next: 4 plus 5 equals what?');
     expect(PICK_TOP).toBeLessThan(HOVER_Y);
+  });
+});
+
+describe('offline', () => {
+  it('has no way to reach the network anywhere in the 3D grove or the shared 3D kit', () => {
+    const files: string[] = [];
+    const walk = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f)) files.push(p); } };
+    walk('src/arcade/games/palm-patrol');
+    walk('src/arcade/kit3d');
+    expect(files.length).toBeGreaterThan(40);
+    for (const f of files) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|EventSource|https?:\/\//);
   });
 });

@@ -99,7 +99,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   const onMoment = useCallback((m: GroveMoment) => {
     const t = m === 'wrong' ? WRONG_ANSWER : m === 'toss' || m === 'net' || m === 'clear' ? patrolTone(m) : null;
     if (t) onTone(t.tone, t.haptic);
-    // Help reads its worked hint aloud too: VoiceOver on iOS does not read a live region by itself.
+    // What a screen reader hears is announced, never left to a live region: VoiceOver on iOS does not read a live
+    // region by itself, and on Android one would say each answer, Help's hint and the next prompt a second time.
     const say = m === 'help' ? run.view.hint?.text : m === 'ask' ? nextFactWords(run.view.prompt) : SAY[m];
     if (say) AccessibilityInfo.announceForAccessibility?.(say);
     if (m === 'net') {
@@ -217,11 +218,11 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     <GLStage onFrame={frame} active={active} testID="grove-gl"/>
     <PatrolSurface active={running} label={GROVE_SURFACE_LABEL} {...touch}/>
     {side
-      ? <View pointerEvents="none" testID="grove-hud" style={[styles.sideHud, { width: sideWidth }]} accessible accessibilityLiveRegion="polite">{stats}</View>
-      : <View pointerEvents="none" testID="grove-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible accessibilityLiveRegion="polite">{stats}</View>}
+      ? <View pointerEvents="none" testID="grove-hud" style={[styles.sideHud, { width: sideWidth }]} accessible>{stats}</View>
+      : <View pointerEvents="none" testID="grove-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible>{stats}</View>}
     {/* The math prompt sits at the top of the grove itself, under the slim bar or between the side margins. */}
     <View pointerEvents="none" testID="grove-prompt" style={[styles.prompt, { top: at(PROMPT_Y), left: boxLeft, width: boxWidth }]}
-      accessible accessibilityRole="header" accessibilityLabel={`Math fact ${spokenPrompt(hud.prompt)}`} accessibilityLiveRegion="polite">
+      accessible accessibilityRole="header" accessibilityLabel={`Math fact ${spokenPrompt(hud.prompt)}`}>
       <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.promptText, { fontSize: promptSize }]}>{hud.prompt}</Text>
     </View>
     {COLUMNS.map(([x0, x1], i) => {
@@ -239,7 +240,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
         </View> : null}
       </Pressable>;
     })}
-    {hud.notice ? <View pointerEvents="none" testID="grove-notice" style={[styles.center, { top: place.notice.top, left: boxLeft, width: boxWidth }]} accessibilityLiveRegion="polite">
+    {hud.notice ? <View pointerEvents="none" testID="grove-notice" style={[styles.center, { top: place.notice.top, left: boxLeft, width: boxWidth }]}>
       <Text maxFontSizeMultiplier={place.notice.textMax} numberOfLines={1} adjustsFontSizeToFit style={[styles.notice, { paddingVertical: place.notice.padY }]}>{hud.notice}</Text>
     </View> : null}
     {/* On a tall screen Help and its worked hint share one column, so the hint always stacks below the button. On a
