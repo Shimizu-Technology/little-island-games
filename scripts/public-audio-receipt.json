@@ -4,8 +4,6 @@
     "arcade/clear.wav": "052a5a109a0e16b5f837c34da070ad29c7e591134688936d8ccca83a1467340c",
     "arcade/coral.wav": "3cd083ffea7a85e94c011ec7a5140699498398ac44edc4417e7b645acebab208",
     "arcade/crab-sfx/goal.wav": "0bd60a5259ed312cffc991544897df54744a59da6739df5cc23ebdca685eba7b",
-    "arcade/crab-sfx/hop.wav": "0aa64084df6e2fa2ebdbd5d790dfa2ef7c74e1392673d6646483e3b38aa107a6",
-    "arcade/crab-sfx/splash.wav": "4cb157dadc4e69b88811bb7212078c70988a9de6453847add2162563f6cec77c",
     "arcade/crossing-sfx/blocked.wav": "8ba726c54d8122c907eb20c2080096f6612ace39e9cb193bd90303013c6d60c9",
     "arcade/crossing-sfx/car-bump.wav": "89e3fd591d2dde9aa3fba9a5f7b14bcf1b6348094ba7ccddbf3392e3f4f601a3",
     "arcade/crossing-sfx/car-pass.wav": "f6c970c91e3972bbe926b53adf984e59d6fca4e51de98f82c494c89d8f061d62",

@@ -16,7 +16,7 @@ import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, outfitIds, outfitNames, outfitStars } from "../src/arcade/progress";
-import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
+import { allCrossingLevels } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
@@ -120,7 +120,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: 
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/rail-parade/play/Board", () => ({ ParadeBoard: () => null }));
 vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMeter: () => null }));
-vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
 vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
@@ -185,7 +184,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     person.games["crab-crossing"] = { ...emptyGameProgress(), outfit: "island" };
     await act(async () => {
       root = TestRenderer.create(
-        <LevelMap game={crab} person={person} levels={crabLevels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}} active={false}
+        <LevelMap game={crab} person={person} levels={allCrossingLevels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}} active={false}
           heroWithIslander={arcadePlays["crab-crossing"].heroWithIslander} islanderAlone={arcadePlays["crab-crossing"].islanderAlone} />,
       );
     });
@@ -238,7 +237,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
   });
 
   it("on Number Lagoon's card, pause and result: the Islander alone, as in play, with no Kiko and no crab", async () => {
-    // Nothing is left on the old board: every world plays the 3D crossing, so no card falls back to the crab.
+    // Every world plays the crossing, so every card shows the Islander: with Kiko, or alone in Number Lagoon.
     expect(crab.worlds.every(w => CROSSING_3D.has(w.id))).toBe(true);
     const play = arcadePlays["crab-crossing"];
     for (const w of crab.worlds) expect(!!play.heroWithIslander?.(w.id) !== !!play.islanderAlone?.(w.id), w.id).toBe(true);

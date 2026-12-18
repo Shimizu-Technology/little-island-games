@@ -17,7 +17,6 @@ import {
   waterBandLengths,
 } from "../src/arcade/games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, crossingSeed, speedScaleAt } from "../src/arcade/games/crab-crossing/crossing/levels";
-import { crabLevels } from "../src/arcade/games/crab-crossing/engine";
 import { proved } from "../src/arcade/games/crab-crossing/crossing/proved";
 import { landingProblems, worldIdeaProblems } from "../src/arcade/games/crab-crossing/crossing/prove";
 import { COLS, EDGE_HI, EDGE_LO, TRAM_LEAD, TRAM_QUIET, TRAVEL_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
@@ -68,17 +67,12 @@ describe("all 48 crossing levels (Worlds 1 to 6)", () => {
       for (const seed of l.seeds) expect(shellCount(levelWorld(l, seed), 1, l.distance)).toBeGreaterThanOrEqual(l.shellsPlaced);
     }
   });
-  it("read card numbers from the level table without changing old-version cards yet", () => {
+  it("read card numbers from the level table", () => {
     for (const l of crossingLevels) {
       expect(l.goals[0]).toBe(`Reach row ${l.distance}`);
       expect(l.goals[1]).toBe(`Reach row ${l.distance} with at most 1 bump`);
       expect(l.goals[2]).toBe(`No bumps and ${l.shellGoal} shells`);
-    }
-    // Old board still plays Worlds 2-6 until they move to 3D: its descriptors stay at rulesVersion 2.
-    for (const old of crabLevels.filter((l) => l.world !== "learn")) {
-      expect(old.rulesVersion).toBe(2);
-      expect(old.goals[0]).toContain("burrows");
-      expect(old.goals[2]).toContain("hops");
+      expect(l.rulesVersion).toBe(3);
     }
   });
   it("start and finish on rest strips", () => {

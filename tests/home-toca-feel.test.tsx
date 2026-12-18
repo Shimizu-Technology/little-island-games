@@ -508,7 +508,7 @@ describe("Build 14 Wave 2 — Island Home Toca Boca Feel Overhaul", () => {
     await act(async () => tree.unmount());
   });
 
-  it("expands actor grab forgiveness (22pt), prioritizes Stassie near furniture, and throttles hover ticks", () => {
+  it("expands actor grab forgiveness (22pt), prioritizes the character near furniture, and throttles hover ticks", () => {
     expect(ACTOR_GRAB_REACH_PT).toBe(22);
     const state = starterHome();
     const scene = buildScene(state);
@@ -517,7 +517,7 @@ describe("Build 14 Wave 2 — Island Home Toca Boca Feel Overhaul", () => {
     const movable: Record<string, boolean> = Object.fromEntries(
       Object.values(scene.rooms.home.entities).map((e) => [e.id, !!e.character || !!e.body?.portable])
     );
-    // Touch 18 screen points outside Stassie's painted torso silhouette still grabs Stassie.
+    // Touch 18 screen points outside the character's painted torso silhouette still grabs them.
     const heroFallback = hits.find((h) => h.id === hero.id && h.fallback && h.shape.kind === "box")!;
     const box = heroFallback.shape as { kind: "box"; left: number; top: number; width: number; height: number };
     const nearEdge = roomPoint(box.left - 18, box.top + box.height * 0.45);
