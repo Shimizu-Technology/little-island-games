@@ -5,7 +5,7 @@
  * garden keeps the layout rules, only proved seeds are served, and Endless seeds are proved again
  * on a sample (tests/parade-regroups.test.ts samples the levels).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createParade } from "../src/arcade/games/rail-parade/parade/engine";
 import { ENDLESS_GARDEN, endlessSeeds, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
@@ -25,6 +25,13 @@ describe("the full proof's stamp", () => {
     expect(stamp.version).toBe(1);
     expect(Object.keys(stamp.sources).sort()).toEqual([...PARADE_PROOF_SOURCES].sort());
     expect(paradeSourceHashes(), "the parade changed since the last full proof: run npm run prove:parade").toEqual(stamp.sources);
+  });
+
+  it("hashes every source in the parade folder, so a new file there cannot escape the proof", () => {
+    const folder = "src/arcade/games/rail-parade/parade";
+    const files = readdirSync(repoPath(folder)).filter((f) => f.endsWith(".ts")).map((f) => `${folder}/${f}`);
+    expect(files.length).toBeGreaterThan(0);
+    expect([...PARADE_PROOF_SOURCES].sort()).toEqual(files.sort());
   });
 
   it("covers every served pool, all 48 levels and Endless, a regroup at most chick counts", () => {
