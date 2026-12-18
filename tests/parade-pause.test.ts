@@ -269,3 +269,70 @@ describe("Pause and Helper over whole rounds (spec: Pause & Helper proof)", () =
     }
   });
 });
+
+describe("pausing at the edge cases gives the same outcome as not pausing", () => {
+  const snakeGarden = garden({ snake: { row: 5, span: 3 } });
+  const cases: [string, ReturnType<typeof garden>, (e: Checked) => ParadeState][] = [
+    [
+      "the snake turning back onto the Islander",
+      snakeGarden,
+      (e) => ({
+        ...e.create(1),
+        body: [sq(2, 4), sq(3, 4), sq(4, 4), sq(5, 4), sq(5, 5), sq(5, 6), sq(5, 7)],
+        direction: "left",
+        phase: "step",
+        move: { next: sq(1, 4), elapsed: 0, ms: 200, snake: null },
+        queue: ["down"],
+        snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
+        collected: 4,
+        score: 160,
+        streak: 4,
+        bestStreak: 4,
+      }),
+    ],
+    [
+      "both snake ends blocked by the parade",
+      snakeGarden,
+      (e) => ({
+        ...e.create(1),
+        body: [sq(5, 5), sq(5, 6), sq(4, 6), sq(3, 6), sq(2, 6), sq(1, 6), sq(1, 5), sq(1, 4)],
+        direction: "up",
+        phase: "step",
+        move: { next: sq(5, 4), elapsed: 0, ms: 200, snake: null },
+        snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
+        collected: 5,
+        score: 200,
+        streak: 5,
+        bestStreak: 5,
+      }),
+    ],
+    [
+      "a mango gathered just before a snake bump",
+      snakeGarden,
+      (e) => e.reduce({ ...e.create(1), body: line(sq(5, 7), "up"), direction: "up", snake: { cells: [sq(3, 5), sq(2, 5), sq(1, 5)], heading: "right" }, pickup: { col: 5, row: 6, kind: "mango" } }, turn("up")),
+    ],
+    [
+      "a protected run into the fence",
+      garden(),
+      (e) => ({ ...startRight(e, sq(9, 5)), lives: { hearts: 2, maxHearts: 3, invulnerable: 0.5, hit: 1 }, impact: { kind: "fence", col: 12, row: 0, soft: false } }),
+    ],
+    [
+      "a bump on the last heart",
+      garden(),
+      (e) => ({ ...startRight(e, sq(9, 5)), lives: { hearts: 1, maxHearts: 3, invulnerable: 0, hit: 2 }, impact: { kind: "fence", col: 12, row: 0, soft: false } }),
+    ],
+  ];
+  it.each(cases)("%s", (_, g, build) => {
+    const e = checked(g),
+      s = build(e);
+    expect(e.validate(s)).toBe(true);
+    for (const at of [1, 120, 199, 399, 420]) {
+      const plain = wait(e, s, 3000);
+      // Pause `at` ms in, hold on the sheet, tap to go, count, then the same 3 s of play.
+      let p = wait(e, s, at);
+      p = wait(e, hold(e, p, 2000), COUNT_MS);
+      p = wait(e, p, 3000 - at);
+      expect(play(p), `paused at ${at}`).toEqual(play(plain));
+    }
+  });
+});

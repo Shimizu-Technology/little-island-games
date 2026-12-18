@@ -596,3 +596,20 @@ describe("goals, score and the streak", () => {
     expect(paradeResult(s)).toMatchObject({ outcome: "stopped", stars: 0, score: 480, cleared: false });
   });
 });
+
+describe("what the view is given (shared contract)", () => {
+  it("is exactly the contract's fields, in squares, with no progress or next square while not moving", () => {
+    const e = checked(garden({ snake: { row: 1, span: 3 }, hedges: [sq(6, 6)] }));
+    const s = standing(e);
+    const still = e.view(s);
+    expect(Object.keys(still).sort()).toEqual(["body", "cols", "hedges", "helper", "learning", "next", "pickup", "progress", "rows", "snake", "tailHold", "tiles"]);
+    expect(still).toMatchObject({ cols: 12, rows: 16, next: null, progress: 0, tailHold: false, tiles: [], learning: false, helper: false, hedges: [sq(6, 6)] });
+    expect(still.snake).toEqual({ cells: [sq(2, 1), sq(1, 1), sq(0, 1)], next: null });
+    const going = e.view(wait(e, e.reduce(s, turn("up")), 50));
+    // "up" is one row toward the far (top) row; the line follows squares the Islander left.
+    expect(going.next).toEqual(sq(9, 4));
+    expect(going.progress).toBeCloseTo(0.25, 9);
+    expect(going.snake!.next).toEqual(sq(3, 1));
+    expect(going.body).toEqual(line(sq(9, 5), "right"));
+  });
+});
