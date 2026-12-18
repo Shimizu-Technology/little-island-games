@@ -65,15 +65,36 @@ export type ArcadeBoardProps = {
   /** Measured space below the shared top bar, excluding native safe areas. */
   width: number;
   height: number;
-  /** Height of the shared top bar when it overlays the arena (Crab, Lagoon); otherwise 0. */
+  /**
+   * Where the board's own framing starts below the top of the arena, set by the game's header mode
+   * (`arcadeOverlayTop` in ArcadeScreen): the measured header height for "overlay", the top inset plus 48 pt
+   * for "controls", and 0 for "side", "hidden" or no mode.
+   */
   overlayTop?: number;
   overlayInsets?: LagoonInsets;
   family: ArcadeFamily;
   /** The family free-play board; a game may mark the chosen name's best. */
   scores: ArcadeSave["scores"];
+  /**
+   * Opens the Pause sheet, the same action as the header's Pause button. It does nothing outside a round, once
+   * the round's result is credited, or while another sheet is open. A board whose header mode is "hidden" must
+   * draw its own Pause button with a screen reader label and call this. With no header, the shared screen has
+   * nothing to send VoiceOver or TalkBack to when a sheet closes, so that board moves the reader's focus itself
+   * when play resumes (`active` turns true again), for example to its own Pause button.
+   */
+  onPause?: () => void;
   /** Crab Crossing's on-screen arrows (the app setting the Pause sheet switches); shown unless set off. */
   arrows?: boolean;
 };
+/**
+ * How the shared header shows over a round. "overlay" is the see-through header over the board, with the
+ * title, at its measured height. "controls" shows only Back and Pause in a bar exactly 48 pt below the top
+ * safe area, and lets taps through its middle to the board. "side" moves the header into the side margins.
+ * "hidden" shows no header, so the board must offer its own Pause (`onPause`) and move the screen reader's focus
+ * itself when a sheet closes. When a sheet closes, the shared screen sends the reader to the header's title, or in
+ * "controls" to its Pause button.
+ */
+export type ArcadeHeaderMode = "overlay" | "controls" | "side" | "hidden";
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
   level: (id: LevelId) => ArcadeLevel;
@@ -109,6 +130,11 @@ export type ArcadePlay = {
   PauseExtra?: React.ComponentType<{ level: ArcadeLevel | "endless" }>;
   /** The player is back on the level map (or left the game). */
   onMap?: () => void;
+  /**
+   * The header this game shows while a round plays. Leaving it out, or returning undefined, keeps the
+   * header above the board. The view is the window's size and the number of players in the round.
+   */
+  headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2 }) => ArcadeHeaderMode | undefined;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
@@ -178,6 +204,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     speech: learning => learning ? "arcade-run-math" : "arcade-run-intro",
     // Lagoon draws no storm trails (LG-S3 decision): no note advertises them.
     clearedTitle: "What a run!", fullBleed: true,
+    // The run draws under the see-through header, and its HUD starts below the header's measured height.
+    headerMode: () => "overlay",
     goal: level => level !== "endless" && level.world === "learn" ? "Run into the answer lane." : "Swipe to steer. Jump up. Duck down.",
     Scene: p => <Scenery game="lagoon-run" world={p.world}/>,
     Teach: p => <Rehearsal game="lagoon-run" learning={p.learning} onTone={p.onTone}/>,
@@ -190,6 +218,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     levels: railLevels.map(l => rail3DLevel(l) ?? l), level: id => { const l = railLevel(id); return rail3DLevel(l) ?? l; },
     speech: learning => `arcade-rail-${learning ? "learn" : "intro"}`,
     clearedTitle: "Parade party!", fullBleed: true,
+    // The 3D levels draw under the header; the old 2D levels keep the header above them.
+    headerMode: level => playsRail3D(level) ? "overlay" : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
     Teach: p => <GridTeaching learning={p.learning}/>,
@@ -212,6 +242,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     levels: allCrossingLevels, level: id => crossingLevel(id)!,
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
     clearedTitle: "Home by the sea!", fullBleed: true,
+    // Every crossing draws under the see-through header, and its HUD starts below the header's measured height.
+    headerMode: () => "overlay",
     // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
     // levels (play/companion.ts), so Number Lagoon's pictures show the Islander alone, as the child then plays.
     heroWithIslander: world => world !== "learn",
