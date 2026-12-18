@@ -187,18 +187,32 @@ describe('Rilla\'s cheers', () => {
   });
 
   it('cheers and plays her chirp as an Endless parade passes the player\'s best, and Rilla flutters', () => {
-    const r = round('endless', { best: 60 });
-    mangoAhead(r, { collected: 1, score: 40 });
-    for (let i = 0; i < 60 && r.run.state.collected === 1; i++) r.frame();
+    // The same walk twice: one player has a best of 60 to pass, the other has none.
+    const r = round('endless', { best: 60 }), twin = round('endless');
+    for (const x of [r, twin]) {
+      mangoAhead(x, { collected: 1, score: 40 });
+      for (let i = 0; i < 60 && x.run.state.collected === 1; i++) x.frame();
+    }
     expect(r.run.state.score).toBe(80);
     expect(r.run.cheers).toBe(1);
+    expect(twin.run.cheers).toBe(0);
     expect(r.heard.slice(-2)).toEqual(['mango', 'cheer']);
     expect(rilla(r).cheerAge).not.toBeNull();
-    const body = r.stage.garden.rilla, ys: number[] = [], rolls: number[] = [];
-    for (let t = 0; t < CHEER_SECONDS; t += FRAME) { r.frame(); ys.push(body.position.y); rolls.push(body.rotation.z); }
-    expect(Math.max(...ys)).toBeGreaterThan(0.12);
-    expect(Math.max(...rolls) - Math.min(...rolls)).toBeGreaterThan(0.2);
+    const body = r.stage.garden.rilla, other = twin.stage.garden.rilla;
+    let up = 0, roll = 0, tilt = 0;
+    for (let t = 0; t < CHEER_SECONDS; t += FRAME) {
+      r.frame();
+      twin.frame();
+      up = Math.max(up, body.position.y - other.position.y);
+      roll = Math.max(roll, Math.abs(body.rotation.z - other.rotation.z));
+      tilt = Math.max(tilt, body.rotation.x - other.rotation.x);
+    }
+    // Her own hop, flutter and lifted chin, over the walk they share.
+    expect(up).toBeGreaterThan(0.12);
+    expect(roll).toBeGreaterThan(0.1);
+    expect(tilt).toBeGreaterThan(0.2);
     expect(rilla(r).cheerAge).toBeNull();
+    twin.stage.dispose();
     // Already past it: the next chick brings no cheer.
     mangoAhead(r);
     for (let i = 0; i < 60 && r.run.state.collected === 2; i++) r.frame();
@@ -411,8 +425,10 @@ describe('a pickup', () => {
     expect(closest).toBeLessThan(0.25);
     expect(zipGone).toBeGreaterThan(ZIP_SECONDS - 2 * FRAME);
     expect(zipGone).toBeLessThan(ZIP_SECONDS + 2 * FRAME);
-    expect(firstRilla).toBeGreaterThanOrEqual(RIPPLE_DELAY);
-    expect(firstRilla).toBeLessThan(RIPPLE_DELAY + 2 * FRAME);
+    // Google Snake's +150 ms bulge.
+    expect(RIPPLE_DELAY).toBe(0.15);
+    expect(firstRilla).toBeGreaterThanOrEqual(0.15);
+    expect(firstRilla).toBeLessThan(0.15 + 2 * FRAME);
     expect(firstChick).toBeGreaterThan(firstRilla);
     expect(rippleLift(1, RIPPLE_DELAY - 0.001, false)).toBe(0);
     expect(rippleLift(1, RIPPLE_DELAY + 0.05, true)).toBe(0);

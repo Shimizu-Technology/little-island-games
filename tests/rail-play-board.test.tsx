@@ -185,6 +185,18 @@ describe('the board', () => {
     expect(runtime.state!.queue).toEqual(['right']);
   });
 
+  it('plays each moment\'s own sound on the frame it happens, with a haptic only where the spec has one', async () => {
+    const onTone = vi.fn();
+    await mount({ onTone });
+    swipe(0, -18);
+    await frame();
+    expect(onTone.mock.calls).toEqual([['rail-swoosh-up', true]]);
+    onTone.mockClear();
+    await bump();
+    expect(onTone).toHaveBeenCalledWith('rail-bonk', true);
+    expect(onTone.mock.calls.filter(([k]) => k === 'rail-rustle' || k === 'rail-boop' || k === 'rail-cheer').every(([, h]) => h === false)).toBe(true);
+  });
+
   it('puts the count\'s arrow well ahead of an Islander held late in a step up, never on them (PR #297 review N-2)', async () => {
     const { paradeView } = await import('../src/arcade/games/rail-parade/parade/engine');
     const { drawnHead } = await import('../src/arcade/games/rail-parade/play/moments');
