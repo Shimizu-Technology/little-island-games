@@ -1,0 +1,234 @@
+/**
+ * CC1.16 (issue #264): Canoe Cargo's "Show me" words and its four spoken lines for the 3D game. A level the switch
+ * plays in 3D gets the final teaching words, matching its lesson; a level still off, and the call with no level,
+ * keep today's (none: today's CargoTeaching draws its own). The 3D game speaks four keys of its own, whose words
+ * follow the line rules Crab Crossing's did (two sentences at most, 14 words or fewer each), name the Islander as
+ * the one loading and never Poko, and wait in src/arcade/unrecorded.ts for the lead's recordings. Today's four keys
+ * keep their words and recorded clips, pinned here by hash. Every other game's lesson, words, Helper line and intro
+ * is unchanged, the same whichever Canoe Cargo worlds are on.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import speech from '../scripts/arcade-speech.json';
+import recorded from '../scripts/learn/arcade.json';
+import type { ArcadeLevel, WorldId } from '../src/arcade/types';
+import { UNRECORDED } from '../src/arcade/unrecorded';
+
+vi.mock('react-native', () => ({ View: 'View' }));
+vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
+vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
+vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
+vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
+vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
+vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: function Rehearsal() { return null; } }));
+vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: function CrossingLesson() { return null; } }));
+vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
+vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: function GridTeaching() { return null; } }));
+vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
+vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => 'Goal' }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+
+afterEach(() => vi.resetModules());
+
+type Level = ArcadeLevel | 'endless';
+type El = { type: { name?: string; displayName?: string } | string | symbol; props: Record<string, unknown> };
+/** The app's modules as they load when exactly these Canoe Cargo worlds play the 3D hold. */
+async function withWorlds(...on: (WorldId | 'endless')[]) {
+  vi.resetModules();
+  const sw = await import('../src/arcade/games/canoe-cargo/play/switch');
+  const served = sw.CARGO_3D as Set<string>;
+  served.clear();
+  for (const w of on) served.add(w);
+  const { arcadePlays } = await import('../src/arcade/plays');
+  const { arcadeGames } = await import('../src/arcade/registry');
+  const words = await import('../src/arcade/games/canoe-cargo/play/words');
+  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['canoe-cargo'], words };
+}
+type Loaded = Awaited<ReturnType<typeof withWorlds>>;
+type Play = Loaded['play'];
+
+const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
+// The 3D game's own keys, which wait in src/arcade/unrecorded.ts for the lead's recordings.
+const CARGO_KEYS = ['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d', 'arcade-cargo-sum-3d', 'arcade-cargo-sum-goal-3d'];
+// Today's four keys, which the 2D game keeps speaking. Their words and clips are pinned by hash, so no copy of the
+// words lives here.
+const TODAY_WORDS: Record<string, string> = {
+  'arcade-cargo-intro': '698d435e812cf614d8ac275bf3d62932e0e184b68596165f368e44d14542e876',
+  'arcade-cargo-goal': '97e64b911cfa9f5d1a502cfbfeca6a3ac9e193311336bfb6815505f9c41c4b2e',
+  'arcade-cargo-sum': '5325182c7de719d906ad8ad4870d71b12387e896f81ef8b13279dc90d9bff25a',
+  'arcade-cargo-sum-goal': '1b87a07243829b46599200fd76e6319ddfb8d9bb3cd2d74b03a2d0e87c1eadfe',
+};
+// The recorded clips in both voices, as scripts/public-audio-receipt.json records them.
+const TODAY_CLIPS: Record<string, string> = {
+  'assets/audio/arcade-cargo-intro.m4a': '67b77c6ed088626b986742d9bf84c84e931dd28e28779b512026a8d947df33ba',
+  'assets/audio/arcade-cargo-goal.m4a': '56378ffc2b09d2e0b9c88cb36dfd7787f45ee4f58f47ec169c9a2a229fee800e',
+  'assets/audio/arcade-cargo-sum.m4a': '5e685872b91f0580d62abca4308485a07d74a25dca2174d8a8872be6ca030963',
+  'assets/audio/arcade-cargo-sum-goal.m4a': '83a23cc3c548bb6555aeb165245f1f6506e7192b73c84cab08ccb349cf2e2430',
+  'assets/audio/calm/arcade-cargo-intro.m4a': '2ef01ede86203fa0a84e90a4b594ba7d2a6aaad2917d0f4f18dd71289fef38e1',
+  'assets/audio/calm/arcade-cargo-goal.m4a': 'a1f8f81cb1cfc34664b34ebceba32ff9c3327a7d4c24c876b7aa40d9ea32b112',
+  'assets/audio/calm/arcade-cargo-sum.m4a': 'ec0d0f21fa7e63032dc21eb4179365dd10c22cb49522d889a4e4886b57bf7646',
+  'assets/audio/calm/arcade-cargo-sum-goal.m4a': 'a2fbc479948bdf9bc0d1d249cbc505da65ad71c1394f456fb2513caeed4ac2df',
+};
+const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+/** Words that would promise what the 3D game no longer has: a bundle-count limit, buttons always on, or a dashed outline. */
+const RETIRED = /loads or fewer|bundles or fewer|\bpar\b|buttons|outline|dashed|rope/i;
+
+const learningOf = (level?: Level) => !!level && level !== 'endless' && level.world === 'learn';
+const name = (level?: Level) => (level === undefined ? 'no level' : level === 'endless' ? level : level.id);
+const typeName = (t: El['type']) => (typeof t === 'string' ? t : typeof t === 'symbol' ? String(t) : t.displayName ?? t.name);
+
+/** Everything the screen asks of one game's lesson, words, Helper line and intro, for every level and none. */
+function surfaceOf(play: Play) {
+  const out: unknown[] = [play.speech(false), play.speech(true), play.speech(false, true), play.startSpeech?.(false), play.startSpeech?.(true)];
+  const start = play.startSpeech as undefined | ((learning: boolean, together?: boolean, level?: Level) => string);
+  for (const level of [undefined, ...play.levels, 'endless' as const]) {
+    for (const learning of [false, true]) for (const together of [false, true]) {
+      // The intro and start line, asked with the level as the screen asks (#360).
+      out.push([name(level), learning, together, play.speech(learning, together, level), start?.(learning, together, level) ?? null]);
+      // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
+      const lesson = [true, false].map((active) => {
+        const el = play.Teach ? (play.Teach as (p: object) => El | null)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
+        return el && [typeName(el.type), Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+      });
+      out.push([
+        name(level), learning, together,
+        ...lesson,
+        level === undefined ? null : play.ownLesson?.(level) ?? null,
+        play.teachingDetail?.(learning, together, level) ?? null,
+        typeof play.helperDetail === 'function' ? play.helperDetail(learning, level) : play.helperDetail ?? null,
+      ]);
+    }
+  }
+  return out;
+}
+const others = (m: Loaded) => Object.fromEntries(m.games.filter((g) => g.id !== 'canoe-cargo').map((g) => [g.id, surfaceOf(m.plays[g.id])]));
+
+describe('the spoken lines', () => {
+  it('speak today\'s keys with the switch empty, and with it on, the 3D keys for each level that plays in 3D', async () => {
+    const off = (await withWorlds()).play;
+    expect([off.speech(false), off.speech(true), off.startSpeech!(false), off.startSpeech!(true)]).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum', 'arcade-cargo-goal', 'arcade-cargo-sum-goal']);
+    const on = (await withWorlds('w1', 'learn', 'endless')).play;
+    const start = on.startSpeech as (learning: boolean, together?: boolean, level?: Level) => string;
+    const lines = (level: Level) => [on.speech(learningOf(level), false, level), start(learningOf(level), false, level)];
+    // A level that plays in 3D hears the 3D lines, Number Voyage its own; World 2 still plays today's game and hears today's.
+    expect(lines(on.level('w1-1'))).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
+    expect(lines('endless')).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
+    expect(lines(on.level('learn-1'))).toEqual(['arcade-cargo-sum-3d', 'arcade-cargo-sum-goal-3d']);
+    expect(lines(on.level('w2-1'))).toEqual(['arcade-cargo-intro', 'arcade-cargo-goal']);
+    // With no level, the lines are today's.
+    expect([on.speech(false), on.speech(true), on.startSpeech!(false), on.startSpeech!(true)]).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum', 'arcade-cargo-goal', 'arcade-cargo-sum-goal']);
+  });
+
+  it('keep today\'s four lines and their recorded clips in both voices exactly as they are, for the 2D game', () => {
+    for (const [key, hash] of Object.entries(TODAY_WORDS)) {
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(sha256(lines[key]), key).toBe(hash);
+      expect(sha256(clips[key]), key).toBe(hash);
+    }
+    for (const [path, hash] of Object.entries(TODAY_CLIPS)) expect(sha256(readFileSync(path)), path).toBe(hash);
+    const receipt = readFileSync('scripts/public-audio-receipt.json', 'utf8');
+    for (const [path, hash] of Object.entries(TODAY_CLIPS)) expect(receipt, path).toContain(`"${path.replace(/^assets\//, '')}": "${hash}"`);
+  });
+
+  it('wait for the lead\'s recordings of the four 3D lines, which have no clip that speaks them yet', () => {
+    for (const key of CARGO_KEYS) {
+      expect(lines, key).toHaveProperty(key);
+      // Once the lead records a line word for word, it leaves the list in the same commit.
+      if (clips[key] !== lines[key]) expect(UNRECORDED.has(key), key).toBe(true);
+    }
+  });
+
+  it('say each 3D line in one or two short sentences, and never make Poko the player', () => {
+    for (const key of CARGO_KEYS) {
+      const text = lines[key];
+      const sentences = text.split(/(?<=[.!?])\s+/);
+      expect(sentences.length, key).toBeLessThanOrEqual(2);
+      for (const s of sentences) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(14);
+      expect(text, key).not.toMatch(/\bPoko\b/);
+      expect(text, key).not.toMatch(RETIRED);
+    }
+  });
+
+  it('tell the Islander loading Guam bundles, the lantern landing light, full-screen touch, Big Wave Rescue and Number Voyage', () => {
+    const intro = lines['arcade-cargo-intro-3d'], goal = lines['arcade-cargo-goal-3d'], sum = lines['arcade-cargo-sum-3d'], sumGoal = lines['arcade-cargo-sum-goal-3d'];
+    // The lines for recording, exactly as reviewed.
+    expect(intro).toBe('Help your Islander load Guam bundles, with a lantern light showing where they land. Tap anywhere to turn, drag to slide, and flick down to drop.');
+    expect(goal).toBe('Fill rows to send canoes sailing. If the hold fills up, a Big Wave Rescue clears the top rows.');
+    expect(sum).toBe('In Number Voyage, bundles wait for you. Slide to check the row totals, and make the sum for two canoes.');
+    expect(sumGoal).toBe('Make each row match the sum. A matching row sails two canoes!');
+    // Flicking down says what it does, and the lantern light says what it shows.
+    expect(intro).toMatch(/flick down to drop/);
+    expect(intro).toMatch(/lantern light showing where they land/);
+    expect(goal).toMatch(/send canoes sailing/);
+    expect(goal).toMatch(/Big Wave Rescue clears the top rows/);
+    expect(sum).toMatch(/row totals/);
+    expect(sumGoal).toMatch(/two canoes/);
+  });
+
+  it('change no other line, Canoe Cargo\'s 2D lines included', () => {
+    for (const [key, text] of Object.entries(lines)) if (!UNRECORDED.has(key)) expect(text, key).toBe(clips[key]);
+    for (const key of UNRECORDED) expect(CARGO_KEYS.includes(key) || /^arcade-palm-.*-3d$/.test(key), key).toBe(true);
+  });
+});
+
+describe('the words under Show me', () => {
+  it('keep today\'s (none: CargoTeaching draws its own) for every level and for no level with the switch empty, as it ships', async () => {
+    const { play } = await withWorlds();
+    expect(play.teachingDetail).toBeUndefined();
+    expect(play.Teach).toBeUndefined();
+    expect(play.ownLesson).toBeUndefined();
+  });
+
+  it('give a 3D level the final words of its lesson, and keep today\'s for every level still off', async () => {
+    const { play, words } = await withWorlds('w1', 'learn', 'endless');
+    for (const level of [undefined, ...play.levels, 'endless' as const]) {
+      const three = level !== undefined && (level === 'endless' || ['w1', 'learn'].includes(level.world));
+      const want = !three ? '' : learningOf(level) ? words.VOYAGE_TEACHING : words.CARGO_TEACHING;
+      for (const together of [false, true]) expect(play.teachingDetail!(learningOf(level), together, level), name(level)).toBe(want);
+    }
+    // The arcade's words: tap anywhere to turn, drag anywhere to slide under the lantern light, flick to drop, Deck and the rescue.
+    expect(words.CARGO_TEACHING).toMatch(/^Tap anywhere to turn the bundle\. Drag anywhere to slide it/);
+    expect(words.CARGO_TEACHING).toMatch(/lantern light glows where it will land/);
+    expect(words.CARGO_TEACHING).toMatch(/Flick down to drop it/);
+    expect(words.CARGO_TEACHING).toMatch(/flashes gold and sends a canoe sailing/);
+    expect(words.CARGO_TEACHING).toMatch(/Big Wave Rescue/);
+    // Number Voyage's: nothing falls, the row totals change as it slides, and a match sails two canoes.
+    expect(words.VOYAGE_TEACHING).toMatch(/^Nothing falls until you drop it\./);
+    expect(words.VOYAGE_TEACHING).toMatch(/watch the row totals change/);
+    expect(words.VOYAGE_TEACHING).toMatch(/two canoes sail/);
+    for (const text of [words.CARGO_TEACHING, words.VOYAGE_TEACHING]) {
+      expect(text).not.toMatch(RETIRED);
+      // CC1.10's interim line is gone for good.
+      expect(text).not.toContain('Tap anywhere to turn a bundle, drag to slide, and flick down to land.');
+    }
+  });
+
+  it('keep the 3D game\'s goal lines, touch labels and Helper words free of bundle-count limits, always-on buttons and outlines', async () => {
+    const { play, words } = await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless');
+    for (const level of [...play.levels, 'endless' as const]) {
+      expect(play.goal!(level, false), name(level)).not.toMatch(RETIRED);
+      if (level !== 'endless') for (const goal of level.goals) expect(goal, level.id).not.toMatch(RETIRED);
+      const helper = typeof play.helperDetail === 'function' ? play.helperDetail(learningOf(level), level) : play.helperDetail;
+      expect(helper, name(level)).not.toMatch(RETIRED);
+    }
+    for (const label of [words.surfaceLabel(false), words.surfaceLabel(true), words.surfaceLabel(false, 12), words.CARGO_HINT]) expect(label).not.toMatch(RETIRED);
+  });
+});
+
+describe('every other game', () => {
+  it('keeps its lesson, words, Helper line and intro whichever Canoe Cargo worlds are on', async () => {
+    const empty = await withWorlds(), off = others(empty);
+    const on = others(await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'));
+    expect(Object.keys(off)).toHaveLength(empty.games.length - 1);
+    for (const id of ['lagoon-run', 'crab-crossing', 'fruit-bat-flight', 'palm-patrol', 'beach-ball']) expect(Object.keys(off)).toContain(id);
+    expect(on).toEqual(off);
+  });
+});

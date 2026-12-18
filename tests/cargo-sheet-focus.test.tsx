@@ -147,6 +147,8 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
   },
 }));
 vi.mock('../src/arcade/games/canoe-cargo/play/PauseMeter', () => ({ CargoPauseMeter: () => null }));
+// A 3D level's "Show me" is the game's own lesson (CC1.16), drawn here by a stand-in with no GL surface of its own.
+vi.mock('../src/arcade/games/canoe-cargo/play/ShowMe', () => ({ CargoLesson: () => null }));
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
@@ -188,7 +190,8 @@ async function playing(level: string) {
     await tap(card.findAll(n => typeof n.type === 'string' && typeof n.props.onPress === 'function')[0]);
   } else await tap(root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === 'function')[0]);
   await tap(button(/Show me & play/));
-  await act(async () => { root!.root.findAll(n => String(n.type) === 'LessonStandIn')[0].props.onPlay(); });
+  // A 3D level's lesson sits in the shared frame, whose button starts the round.
+  await tap(button(/I’m ready · let’s play/));
   // The board loads lazily, the first time a 3D round needs it.
   for (let i = 0; i < 200 && !gl.stage; i++) await wait(10);
   expect(byTestID('cargo3d-board')).toHaveLength(1);
