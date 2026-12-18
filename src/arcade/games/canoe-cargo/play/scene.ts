@@ -1,0 +1,94 @@
+/**
+ * The round drawn in the 3D harbor. `harborFrame` turns the engine's state into the plain frame
+ * three/HarborWorld draws, read fresh every drawn frame, so the lantern light and the falling bundle
+ * are always where the rules have them, with no frame of lag. `CargoStage` owns one harbor per round
+ * and frees it when the round goes.
+ */
+import type { WebGLRenderer } from 'three';
+import type { Atmosphere } from '../../../../atmosphere/palette';
+import type { IslanderLook } from '../../../../islander/look';
+import type { OutfitId } from '../../../progress';
+import { cellsAt, landingCells, type CargoState } from '../cargo/engine';
+import { COLS } from '../cargo/tuning';
+import type { HarborCell, HarborGridPoint, HarborSceneFrame } from '../three/frame';
+import { HarborWorld } from '../three/HarborWorld';
+import type { HarborMode } from '../three/view';
+import type { CargoRun } from './controller';
+
+/** What the board knows about the screen, in points: the arena's size and where its framing starts below the header. */
+export type CargoView = { readonly width: number; readonly height: number; readonly overlayTop: number; readonly mode: HarborMode };
+
+/** The arena already sits inside the safe area, so the harbor frames it with no insets of its own. */
+const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+
+/** Settled parcels and stuck crates, at their grid cells. */
+export function settledCells(s: Pick<CargoState, 'board'>): HarborCell[] {
+  const out: HarborCell[] = [];
+  s.board.forEach((p, i) => {
+    if (p) out.push({ row: Math.floor(i / COLS), col: i % COLS, kind: p.kind, ...(p.stuck ? { stuck: true } : {}) });
+  });
+  return out;
+}
+
+/** A bundle is in the child's hands: falling, resting, or waiting for Continue after a rescue. */
+export const bundleShown = (s: Pick<CargoState, 'phase'>) => s.phase === 'play' || s.phase === 'wait';
+
+/**
+ * The active bundle's cells, ceiling rows included: a Bamboo Plank or Canoe Mast turned on its first
+ * frame reaches row -1, and the harbor draws it there.
+ */
+export function activeCells(s: Pick<CargoState, 'phase' | 'piece' | 'row' | 'col'>): HarborCell[] {
+  if (!bundleShown(s)) return [];
+  return cellsAt(s.piece, s.row, s.col).map(([row, col]) => ({ row, col, kind: s.piece.kind }));
+}
+
+/** The lantern landing light: exactly (landingRow(s) + r, s.col + c) for every cell of the bundle. */
+export function landingPoints(s: Pick<CargoState, 'phase' | 'board' | 'piece' | 'row' | 'col'>): HarborGridPoint[] {
+  if (!bundleShown(s)) return [];
+  return landingCells(s).map(([row, col]) => ({ row, col }));
+}
+
+export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere): HarborSceneFrame {
+  const s = run.state;
+  return {
+    width: view.width,
+    height: view.height,
+    insets: NO_INSETS,
+    overlayTop: view.overlayTop,
+    showButtons: false,
+    mode: view.mode,
+    board: settledCells(s),
+    active: activeCells(s),
+    landing: landingPoints(s),
+    ...run.effects.frame(s, run.time, reduced),
+    islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift },
+    outfit,
+    clock: run.time,
+    reducedMotion: reduced,
+    atmosphere,
+  };
+}
+
+export class CargoStage {
+  readonly world: HarborWorld;
+  private readonly outfit: OutfitId;
+  private last: HarborSceneFrame | null = null;
+  constructor(look: IslanderLook, outfit: OutfitId, atmosphere?: Atmosphere) {
+    this.outfit = outfit;
+    this.world = new HarborWorld(look, { outfit, atmosphere });
+  }
+  /** The frame last drawn, for tests. */
+  get frame() {
+    return this.last;
+  }
+  update(run: CargoRun, view: CargoView, reduced: boolean, atmosphere?: Atmosphere) {
+    this.last = harborFrame(run, view, reduced, this.outfit, atmosphere);
+    this.world.update(this.last);
+  }
+  render(renderer: WebGLRenderer) {
+    this.world.render(renderer);
+  }
+  dispose() {
+    this.world.dispose();
+  }
+}

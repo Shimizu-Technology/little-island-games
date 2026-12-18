@@ -42,6 +42,7 @@ import { SongBoard } from "./games/shell-song/View";
 import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine";
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
+import { withCargo3D } from "./games/canoe-cargo/play/entry";
 
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
@@ -182,7 +183,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
-  "canoe-cargo": {
+  "canoe-cargo": withCargo3D({
     fullBleed: true,
     helperDetail: "Slower falling and fewer tide rows. Same stars.",
     Scene: p => <CargoScene world={p.world}/>,
@@ -197,7 +198,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
     Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
-  },
+  }),
   "fruit-bat-flight": {
     levels: flightLevels,
     level: flightLevel,
