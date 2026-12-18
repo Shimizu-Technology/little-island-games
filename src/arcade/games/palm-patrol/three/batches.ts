@@ -37,6 +37,12 @@ export function makeOutlinedBatch(name: string, parent: Object3D, geo: BufferGeo
   return { lit: makeBatch(`${name}.lit`, parent, geo, lit, capacity), ink: makeBatch(`${name}.ink`, parent, inkGeo, ink, capacity) };
 }
 
+/** An outlined pool whose ink line is its own geometry (for example a simple silhouette). */
+export function makeInkedBatch(name: string, parent: Object3D, model: { geometry: BufferGeometry; ink: BufferGeometry }, lit: Material, ink: Material, capacity: number, owned: BufferGeometry[]): OutlinedBatch {
+  owned.push(model.geometry, model.ink);
+  return { lit: makeBatch(`${name}.lit`, parent, model.geometry, lit, capacity), ink: makeBatch(`${name}.ink`, parent, model.ink, ink, capacity) };
+}
+
 const _p = new Vector3(), _q = new Quaternion(), _e = new Euler(), _s = new Vector3(), _m = new Matrix4();
 
 export function push(b: Batch, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx): void {

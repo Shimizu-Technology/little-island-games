@@ -7,7 +7,7 @@ import {
   PlaneGeometry,
   TorusGeometry,
 } from 'three';
-import { ball, box, capsule, cone, cyl, merge, paint, rbox } from '../../../kit3d/paint';
+import { ball, box, cone, cyl, inflate, merge, paint } from '../../../kit3d/paint';
 import { GROVE_ACTORS as A, type GroveSky } from './look';
 import {
   BEETLE_HALF_H,
@@ -77,84 +77,102 @@ const BEETLE_LEGS: V3[] = [[13, 4, 9], [14, 4, 1], [13, 4, -7]];
 
 type BeetlePalette = { shell: string; shellLight: string; belly: string; horn: string };
 
+/** A beetle model and its ink line (a simple silhouette, so eyes and legs cost no outline). */
+export type InkedModel = { readonly geometry: BufferGeometry; readonly ink: BufferGeometry };
+
 /** A friendly rhinoceros beetle, head and big eyes toward the camera, horn curling up. Not fitted. */
-function beetleParts(p: BeetlePalette, horns: 1 | 2): BufferGeometry[] {
+function beetleParts(p: BeetlePalette, horns: 1 | 2): { parts: BufferGeometry[]; silhouette: BufferGeometry[] } {
   const parts: BufferGeometry[] = [
     // Rounded wing cases and the dark seam between them.
-    ball(1, [0, 9, -4], p.shell, 16, [15, 9, 17]),
+    ball(1, [0, 9, -4], p.shell, 12, [15, 9, 17]),
     box(1, .8, 26, [0, 17.6, -5], p.belly),
-    ball(1, [-5, 14.5, -8], p.shellLight, 10, [6, 3.2, 8]),
+    ball(1, [-5, 14.5, -8], p.shellLight, 7, [6, 3.2, 8]),
     // Shield behind the head, the head, and the horn(s).
-    ball(1, [0, 9.5, 10.5], p.shell, 14, [12, 8.2, 8.5]),
-    ball(1, [-3.5, 14.5, 9], p.shellLight, 8, [4, 2.4, 3.5]),
-    ball(1, [0, 7.5, 18.5], p.belly, 12, [8.2, 6.4, 6]),
+    ball(1, [0, 9.5, 10.5], p.shell, 10, [12, 8.2, 8.5]),
+    ball(1, [-3.5, 14.5, 9], p.shellLight, 6, [4, 2.4, 3.5]),
+    ball(1, [0, 7.5, 18.5], p.belly, 9, [8.2, 6.4, 6]),
     // Soft hind wings peeking out at the back.
-    ball(1, [-9, 15, -18], A.beetleWing, 10, [6, .7, 8]).rotateY(-.25),
-    ball(1, [9, 15, -18], A.beetleWing, 10, [6, .7, 8]).rotateY(.25),
+    ball(1, [-9, 15, -18], A.beetleWing, 7, [6, .7, 8]).rotateY(-.25),
+    ball(1, [9, 15, -18], A.beetleWing, 7, [6, .7, 8]).rotateY(.25),
   ];
-  if (horns === 1) {
-    parts.push(cone(3, 12, [0, 13.5, 22.5], p.horn, 8, [.75, 0, 0]), ball(1.6, [0, 18.6, 26.2], p.horn, 6));
-  } else {
-    for (const s of [-1, 1]) parts.push(cone(2.6, 11, [s * 3.6, 13.5, 22], p.horn, 8, [.75, 0, s * -.18]), ball(1.4, [s * 4.6, 18.2, 25.6], p.horn, 6));
+  const silhouette: BufferGeometry[] = [
+    ball(1, [0, 9, -4], p.shell, 10, [15, 9, 17]),
+    ball(1, [0, 9.5, 10.5], p.shell, 8, [12, 8.2, 8.5]),
+    ball(1, [0, 7.5, 18.5], p.belly, 8, [8.2, 6.4, 6]),
+  ];
+  const hornAt = horns === 1 ? [0] : [-3.6, 3.6];
+  for (const x of hornAt) {
+    const tilt: V3 = [.75, 0, -x * .05];
+    parts.push(cone(horns === 1 ? 3 : 2.6, horns === 1 ? 12 : 11, [x, 13.5, 22.5], p.horn, 6, tilt), ball(horns === 1 ? 1.6 : 1.4, [x * 1.28, 18.5, 26], p.horn, 5));
+    silhouette.push(cone(horns === 1 ? 3 : 2.6, horns === 1 ? 12 : 11, [x, 13.5, 22.5], p.horn, 6, tilt));
   }
   for (const s of [-1, 1]) {
     // Big friendly eyes, looking up toward the camera, and soft cheeks.
-    parts.push(ball(3.1, [s * 4.8, 11, 21.6], A.eyeWhite, 10));
-    parts.push(ball(1.7, [s * 4.6, 12.2, 23.9], A.eyePupil, 8));
-    parts.push(ball(.6, [s * 4.1, 13.3, 24.6], A.eyeWhite, 5));
-    parts.push(ball(1.4, [s * 7.2, 7.6, 21.4], A.cheek, 6));
+    parts.push(ball(3.1, [s * 4.8, 11, 21.6], A.eyeWhite, 7));
+    parts.push(ball(1.7, [s * 4.6, 12.2, 23.9], A.eyePupil, 5));
+    parts.push(ball(.6, [s * 4.1, 13.3, 24.6], A.eyeWhite, 4));
+    parts.push(ball(1.4, [s * 7.2, 7.6, 21.4], A.cheek, 4));
     // Six little legs.
-    for (const [x, y, z] of BEETLE_LEGS) parts.push(capsule(1.5, 6, [s * x, y, z], p.belly, [0, 0, s * 1.05], 6));
+    for (const [x, y, z] of BEETLE_LEGS) parts.push(cyl(1.5, 1.1, 8, [s * x, y, z], p.belly, 4, [0, 0, s * 1.05]));
   }
-  return parts;
+  return { parts, silhouette };
+}
+
+/** Fit a beetle to its collision box, and carry its silhouette ink along with the same transform. */
+function fitBeetle(b: { parts: BufferGeometry[]; silhouette: BufferGeometry[] }, halfW: number, halfH: number, inkThickness: number): InkedModel & { fit: ScreenFit } {
+  const geometry = merge(b.parts), fit = fitToScreenBox(geometry, halfW, halfH);
+  const sil = merge(b.silhouette);
+  sil.scale(fit.sx, fit.s, fit.s);
+  sil.translate(fit.tx, 0, fit.tz);
+  const ink = inflate(sil, inkThickness);
+  sil.dispose();
+  return { geometry, ink, fit };
 }
 
 /** Standard beetle, fitted to its 36 x 42 u collision box. */
-export function beetleGeometry(): BufferGeometry {
-  const g = merge(beetleParts({ shell: A.beetleShell, shellLight: A.beetleShellLight, belly: A.beetleBelly, horn: A.beetleHorn }, 1));
-  fitToScreenBox(g, BEETLE_HALF_W, BEETLE_HALF_H);
-  return g;
+export function beetleGeometry(inkThickness = 1.1): InkedModel {
+  const { geometry, ink } = fitBeetle(beetleParts({ shell: A.beetleShell, shellLight: A.beetleShellLight, belly: A.beetleBelly, horn: A.beetleHorn }, 1), BEETLE_HALF_W, BEETLE_HALF_H, inkThickness);
+  return { geometry, ink };
 }
 
 /** Armored beetle: emerald plates and gold ridges over the same friendly body, fitted to 36 x 42 u. */
-export function armoredBeetleGeometry(): BufferGeometry {
-  const parts = beetleParts({ shell: A.armorShell, shellLight: A.armorPlate, belly: A.beetleBelly, horn: A.beetleHorn }, 1);
+export function armoredBeetleGeometry(inkThickness = 1.1): InkedModel {
+  const b = beetleParts({ shell: A.armorShell, shellLight: A.armorPlate, belly: A.beetleBelly, horn: A.beetleHorn }, 1);
   // Three raised plate ridges across the wing cases and a plate on the shield.
-  for (const [z, w] of [[-14, 11], [-5, 14], [4, 13]] as const) parts.push(rbox(w * 2, 2.2, 2.6, [0, 15.5 - Math.abs(z + 5) * .12, z], A.armorRidge, .9));
-  parts.push(rbox(14, 2.4, 8, [0, 16.5, 10.5], A.armorPlate, 1));
-  parts.push(rbox(3, 1.4, 7, [0, 17.9, 10.5], A.armorRidge, .6));
-  const g = merge(parts);
-  fitToScreenBox(g, BEETLE_HALF_W, BEETLE_HALF_H);
-  return g;
+  for (const [z, w] of [[-14, 11], [-5, 14], [4, 13]] as const) b.parts.push(box(w * 2, 2.2, 2.6, [0, 15.5 - Math.abs(z + 5) * .12, z], A.armorRidge));
+  b.parts.push(box(14, 2.4, 8, [0, 16.5, 10.5], A.armorPlate), box(3, 1.4, 7, [0, 17.9, 10.5], A.armorRidge));
+  const { geometry, ink } = fitBeetle(b, BEETLE_HALF_W, BEETLE_HALF_H, inkThickness);
+  return { geometry, ink };
 }
 
 /** Crown Beetle (1.5x): plum shell, two horns, fitted to 54 x 63 u. Returns where its crown sits. */
-export function crownBeetleGeometry(): { geometry: BufferGeometry; crownSeat: V3 } {
-  const g = merge(beetleParts({ shell: A.crownShell, shellLight: A.crownShellLight, belly: A.beetleBelly, horn: A.beetleHorn }, 2));
-  const fit = fitToScreenBox(g, CROWN_HALF_W, CROWN_HALF_H);
+export function crownBeetleGeometry(inkThickness = 1.1): InkedModel & { crownSeat: V3 } {
+  const { geometry, ink, fit } = fitBeetle(beetleParts({ shell: A.crownShell, shellLight: A.crownShellLight, belly: A.beetleBelly, horn: A.beetleHorn }, 2), CROWN_HALF_W, CROWN_HALF_H, inkThickness);
   // On top of the shield behind the head.
-  return { geometry: g, crownSeat: applyFit(fit, [0, 17.4, 6]) };
+  return { geometry, ink, crownSeat: applyFit(fit, [0, 17.4, 6]) };
 }
 
 /** A small gold crown with five points and red gems; spins about its own upright axis. */
 export function crownGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [cyl(9, 8, 5, [0, 2.5, 0], A.crownGold, 14), cyl(9.3, 9.3, 1.4, [0, .7, 0], A.crownGoldDeep, 14)];
+  const parts: BufferGeometry[] = [cyl(9, 8, 5, [0, 2.5, 0], A.crownGold, 10), cyl(9.3, 9.3, 1.4, [0, .7, 0], A.crownGoldDeep, 10)];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2, x = Math.sin(a) * 7.6, z = Math.cos(a) * 7.6;
-    parts.push(cone(2.4, 6, [x, 7.8, z], A.crownGold, 6), ball(1.3, [x, 11.2, z], A.crownGoldDeep, 6));
-    parts.push(ball(1.3, [Math.sin(a + .63) * 9, 2.6, Math.cos(a + .63) * 9], A.crownGem, 6));
+    parts.push(cone(2.4, 6, [x, 7.8, z], A.crownGold, 5), ball(1.3, [x, 11.2, z], A.crownGoldDeep, 4));
+    parts.push(ball(1.3, [Math.sin(a + .63) * 9, 2.6, Math.cos(a + .63) * 9], A.crownGem, 4));
   }
   return merge(parts);
 }
 
-/** Woven coconut-net husk, radius 6 u: a coconut wrapped in a cream net. Centred on its origin. */
-export function huskGeometry(): BufferGeometry {
+/** Woven coconut-net husk, radius 6 u: a coconut wrapped in a cream net, inked as a plain ball. Centred on its origin. */
+export function huskGeometry(inkThickness = 0.8): InkedModel {
   const r = HUSK_RADIUS * .86;
-  const parts: BufferGeometry[] = [ball(r, [0, 0, 0], A.huskShell, 10)];
-  const ring = (rx: number, ry: number) => paint(new TorusGeometry(r * 1.02, .45, 4, 14).rotateX(rx).rotateY(ry), A.huskWeave);
+  const parts: BufferGeometry[] = [ball(r, [0, 0, 0], A.huskShell, 8)];
+  const ring = (rx: number, ry: number) => paint(new TorusGeometry(r * 1.02, .45, 3, 10).rotateX(rx).rotateY(ry), A.huskWeave);
   parts.push(ring(Math.PI / 2, 0), ring(0, 0), ring(0, Math.PI / 2), ring(Math.PI / 2, Math.PI / 4));
-  parts.push(ball(1.1, [0, r + .6, 0], A.huskWeave, 6));
-  return merge(parts);
+  parts.push(ball(1.1, [0, r + .6, 0], A.huskWeave, 4));
+  const sil = ball(r * 1.04, [0, 0, 0], A.huskShell, 6), ink = inflate(sil, inkThickness);
+  sil.dispose();
+  return { geometry: merge(parts), ink };
 }
 
 /** Radius of a power-up bubble (u): big enough to read as a catchable prize. */
@@ -211,14 +229,14 @@ export function shieldGeometry(wear: ShieldWear): BufferGeometry {
       const x = -SHIELD_HALF_W + 3 + cw * (c + .5), y = 3 + ch * (r + .5);
       const tone = wear === 1 ? ((c + r) % 2 ? A.shieldWorn : A.shieldMid) : (c + r) % 2 ? A.shieldDeep : wear === 3 ? A.shieldLight : A.shieldMid;
       // Alternate cells lean in and out a little, like a real weave.
-      parts.push(rbox(cw * .96, ch * .94, 3.4, [x, y, (c + r) % 2 ? -.6 : .6], tone, .8));
+      parts.push(box(cw * .96, ch * .94, 3.4, [x, y, (c + r) % 2 ? -.6 : .6], tone));
     }
   }
   // Straw binding along the top and bottom, and two posts at the guarded edges.
   const top = wear === 3 ? SHIELD_HEIGHT + 3 : wear === 2 ? SHIELD_HEIGHT + 1 : SHIELD_HEIGHT - 2;
-  parts.push(rbox(SHIELD_HALF_W * 2 - 4, 2.4, 4.4, [0, 2.4, 0], A.shieldBinding, .8));
-  if (wear > 1) parts.push(rbox(SHIELD_HALF_W * 2 - 6, 2.2, 4.2, [0, top, 0], A.shieldBinding, .8));
-  for (const s of [-1, 1]) parts.push(cyl(2.2, 2.6, top + 3, [s * (SHIELD_HALF_W - 2), (top + 3) / 2, 0], A.slotStake, 8));
+  parts.push(box(SHIELD_HALF_W * 2 - 4, 2.4, 4.4, [0, 2.4, 0], A.shieldBinding));
+  if (wear > 1) parts.push(box(SHIELD_HALF_W * 2 - 6, 2.2, 4.2, [0, top, 0], A.shieldBinding));
+  for (const s of [-1, 1]) parts.push(cyl(2.2, 2.6, top + 3, [s * (SHIELD_HALF_W - 2), (top + 3) / 2, 0], A.slotStake, 6));
   return centreOnScreen(merge(parts));
 }
 
@@ -385,12 +403,12 @@ export function plantedStripGeometry(sky: GroveSky): BufferGeometry {
 
 /** A young palm for the defense line: a short ringed trunk and a little crown, about 40 u tall. */
 export function sproutPalmGeometry(sky: GroveSky): BufferGeometry {
-  const parts: BufferGeometry[] = [cyl(2.6, 3.6, 22, [0, 11, 0], sky.trunk, 7), cyl(3.7, 3.7, 1.6, [0, 6, 0], sky.trunkRing, 7), cyl(3.1, 3.1, 1.6, [0, 15, 0], sky.trunkRing, 7)];
+  const parts: BufferGeometry[] = [cyl(2.6, 3.6, 22, [0, 11, 0], sky.trunk, 6), cyl(3.7, 3.7, 1.6, [0, 6, 0], sky.trunkRing, 6), cyl(3.1, 3.1, 1.6, [0, 15, 0], sky.trunkRing, 6)];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    parts.push(ball(1, [0, 22, 8], i % 2 ? sky.frond : sky.frondLight, 7, [3.2, 1.2, 9]).rotateY(a));
+    parts.push(ball(1, [0, 22, 8], i % 2 ? sky.frond : sky.frondLight, 4, [3.2, 1.2, 9]).rotateY(a));
   }
-  parts.push(ball(2.6, [0, 22.5, 0], sky.coconut, 7));
+  parts.push(ball(2.6, [0, 22.5, 0], sky.coconut, 5));
   return merge(parts);
 }
 
@@ -401,12 +419,12 @@ export const PALM_LEAN = 34;
 /** A tall curved coconut palm trunk with darker growth rings, leaning toward +x by PALM_LEAN. */
 export function palmTrunkGeometry(sky: GroveSky): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const seg = 9;
+  const seg = 7;
   const at = (t: number): V3 => [PALM_LEAN * t * t, PALM_TRUNK_H * t, 0];
   for (let i = 0; i < seg; i++) {
     const t0 = i / seg, t1 = (i + 1) / seg, a = at(t0), b = at(t1);
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const g = new CylinderGeometry(7.5 - 3 * t1, 7.5 - 3 * t0, len * 1.02, 7, 1, true);
+    const g = new CylinderGeometry(7.5 - 3 * t1, 7.5 - 3 * t0, len * 1.02, 6, 1, true);
     g.rotateZ(-Math.atan2(b[0] - a[0], b[1] - a[1]));
     g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
     parts.push(paint(g, i % 2 ? sky.trunk : sky.trunkRing));
@@ -420,7 +438,7 @@ export const PALM_CROWN_AT: V3 = [PALM_LEAN, PALM_TRUNK_H, 0];
 /** A coconut palm crown: eight drooping fronds of leaflets and a coconut cluster. Origin at the crown. */
 export function palmCrownGeometry(sky: GroveSky): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const fronds = 8, len = 88, steps = 6;
+  const fronds = 8, len = 88, steps = 4;
   for (let f = 0; f < fronds; f++) {
     const a = (f / fronds) * Math.PI * 2 + .2;
     const pos: number[] = [], col: number[] = [];
@@ -447,7 +465,7 @@ export function palmCrownGeometry(sky: GroveSky): BufferGeometry {
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    parts.push(ball(6, [Math.sin(a) * 6, -6, Math.cos(a) * 6], sky.coconut, 8));
+    parts.push(ball(6, [Math.sin(a) * 6, -6, Math.cos(a) * 6], sky.coconut, 5));
   }
   return merge(parts);
 }
@@ -463,5 +481,5 @@ export function leafGeometry(color: string): BufferGeometry {
   return merge([ball(1, [0, 0, 0], color, 6, [6, .8, 3])]);
 }
 export function fireflyGeometry(color: string): BufferGeometry {
-  return merge([ball(2, [0, 0, 0], color, 6), ball(3.6, [0, 0, 0], '#FFE45C', 6, [1, 1, 1])]);
+  return merge([ball(2.6, [0, 0, 0], color, 5)]);
 }

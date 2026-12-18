@@ -1,5 +1,6 @@
 import {
   AmbientLight,
+  BufferGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
@@ -10,7 +11,6 @@ import {
   OrthographicCamera,
   Scene,
   Vector3,
-  type BufferGeometry,
   type InstancedMesh,
   type Material,
   type WebGLRenderer,
@@ -19,7 +19,7 @@ import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palet
 import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
-import { finish, finishOutlined, makeBatch, makeOutlinedBatch, push, pushOutlined, reset, resetOutlined, INK, type Batch, type OutlinedBatch } from './batches';
+import { finish, finishOutlined, makeBatch, makeInkedBatch, makeOutlinedBatch, push, pushOutlined, reset, resetOutlined, INK, type Batch, type OutlinedBatch } from './batches';
 import { disposeGrove } from './dispose';
 import type { GroveSceneFrame, GroveShield } from './frame';
 import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type LauncherDesignId } from './launcher';
@@ -27,7 +27,6 @@ import { resolveGroveLook, WEATHER_COLOURS, type ResolvedGroveLook } from './loo
 import {
   armoredBeetleGeometry,
   beetleGeometry,
-  BREEZE_HALF_SPAN,
   breezeShieldGeometry,
   bubbleGlintGeometry,
   bubbleShellGeometry,
@@ -97,6 +96,12 @@ export function driftShadowAt(i: number, clock: number, reducedMotion: boolean):
   return { x: -560 + hash01(i * 7 + 4) * 1480, y, scale: 70 + hash01(i * 7 + 5) * 70 };
 }
 
+/** Put a new geometry on a mesh, freeing the one it replaces (a placeholder, or one already freed). */
+function swap(mesh: Mesh | InstancedMesh, g: BufferGeometry): void {
+  if (mesh.geometry !== g) mesh.geometry.dispose();
+  mesh.geometry = g;
+}
+
 type Palm = { x: number; y: number; ry: number; s: number; phase: number };
 
 /** Tall palms: a canopy row across the top of the beach and groves down both side margins. */
@@ -106,11 +111,11 @@ function groveTrees(): Palm[] {
   for (let x = -960; x <= 1320; x += 76, k++) {
     palms.push({ x: x + hash01(k) * 18, y: -12 + hash01(k + 50) * 10, ry: k % 2 ? 0.18 : Math.PI - 0.18, s: 0.92 + hash01(k + 90) * 0.16, phase: hash01(k + 130) * 6.28 });
   }
-  for (const y of [118, 262, 404, 540]) {
+  for (const y of [136, 330, 520]) {
     for (let c = 0; c < 6; c++, k++) {
       const jitter = (hash01(k) - 0.5) * 30;
-      palms.push({ x: -96 - c * 140 + jitter, y: y + (c % 2) * 30, ry: Math.PI, s: 0.9 + hash01(k + 7) * 0.2, phase: hash01(k + 9) * 6.28 });
-      palms.push({ x: PLAYFIELD_W + 96 + c * 140 - jitter, y: y + ((c + 1) % 2) * 30, ry: 0, s: 0.9 + hash01(k + 11) * 0.2, phase: hash01(k + 13) * 6.28 });
+      palms.push({ x: -96 - c * 165 + jitter, y: y + (c % 2) * 40, ry: Math.PI, s: 0.9 + hash01(k + 7) * 0.2, phase: hash01(k + 9) * 6.28 });
+      palms.push({ x: PLAYFIELD_W + 96 + c * 165 - jitter, y: y + ((c + 1) % 2) * 40, ry: 0, s: 0.9 + hash01(k + 11) * 0.2, phase: hash01(k + 13) * 6.28 });
     }
   }
   return palms;
@@ -211,22 +216,22 @@ export class GroveWorld {
     this.scene.add(this.sand, this.sea, this.strip);
 
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
-    // Scenery pools: their geometry follows the sky (see buildScenery).
-    this.trunks = makeBatch('palmTrunk', this.scene, own(palmTrunkGeometry(this.look.sky)), m.lit, GROVE_POOLS.palms);
-    this.crowns = makeBatch('palmCrown', this.scene, own(palmCrownGeometry(this.look.sky)), m.lit, GROVE_POOLS.palms);
-    this.sprouts = makeOutlinedBatch('sprout', this.scene, sproutPalmGeometry(this.look.sky), m.lit, m.ink, GROVE_POOLS.sprouts, this.fixedGeometries, 0.8);
+    // Scenery pools start empty: their geometry follows the sky and weather (see applyLook).
+    this.trunks = makeBatch('palmTrunk', this.scene, new BufferGeometry(), m.lit, GROVE_POOLS.palms);
+    this.crowns = makeBatch('palmCrown', this.scene, new BufferGeometry(), m.lit, GROVE_POOLS.palms);
+    this.sprouts = { lit: makeBatch('sprout.lit', this.scene, new BufferGeometry(), m.lit, GROVE_POOLS.sprouts), ink: makeBatch('sprout.ink', this.scene, new BufferGeometry(), m.ink, GROVE_POOLS.sprouts) };
     this.drift = makeBatch('driftShadow', this.scene, own(driftShadowGeometry()), this.driftMat, GROVE_POOLS.drift, -1);
-    this.weather = makeBatch('weather', this.scene, own(rainGeometry('#D7ECFA')), m.glow, GROVE_POOLS.weather, 4);
+    this.weather = makeBatch('weather', this.scene, new BufferGeometry(), m.glow, GROVE_POOLS.weather, 4);
 
     // Actors.
     this.shadows = makeBatch('shadow', this.scene, own(softShadowGeometry()), this.fadeMat, GROVE_POOLS.shadows, -1);
-    this.beetles = makeOutlinedBatch('beetle', this.scene, beetleGeometry(), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
-    this.armored = makeOutlinedBatch('armored', this.scene, armoredBeetleGeometry(), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
-    const crown = crownBeetleGeometry();
+    this.beetles = makeInkedBatch('beetle', this.scene, beetleGeometry(INK), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
+    this.armored = makeInkedBatch('armored', this.scene, armoredBeetleGeometry(INK), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
+    const crown = crownBeetleGeometry(INK);
     this.crownSeat = crown.crownSeat;
-    this.crownBeetles = makeOutlinedBatch('crownBeetle', this.scene, crown.geometry, m.lit, m.ink, GROVE_POOLS.crowns, this.fixedGeometries);
+    this.crownBeetles = makeInkedBatch('crownBeetle', this.scene, crown, m.lit, m.ink, GROVE_POOLS.crowns, this.fixedGeometries);
     this.crownHats = makeOutlinedBatch('crown', this.scene, crownGeometry(), m.gold, m.ink, GROVE_POOLS.crowns, this.fixedGeometries, 0.8);
-    this.husks = makeOutlinedBatch('husk', this.scene, huskGeometry(), m.lit, m.ink, GROVE_POOLS.husks, this.fixedGeometries, 0.8);
+    this.husks = makeInkedBatch('husk', this.scene, huskGeometry(0.8), m.lit, m.ink, GROVE_POOLS.husks, this.fixedGeometries);
     this.goldens = makeBatch('goldenCoconut', this.scene, own(goldenCoconutGeometry()), m.gold, GROVE_POOLS.powerUps);
     this.fronds = makeBatch('emeraldFrond', this.scene, own(emeraldFrondGeometry()), m.lit, GROVE_POOLS.powerUps);
     this.bubbles = makeBatch('bubble', this.scene, own(bubbleShellGeometry()), this.bubbleMat, GROVE_POOLS.powerUps * 2, 2);
@@ -335,22 +340,21 @@ export class GroveWorld {
       for (const g of this.sceneryGeometries) g.dispose();
       const own = (g: BufferGeometry) => { this.sceneryGeometries.push(g); return g; };
       this.sceneryGeometries = [];
-      this.sand.geometry = own(sandGeometry(S));
-      this.sea.geometry = own(seaGeometry(S));
-      this.strip.geometry = own(plantedStripGeometry(S));
-      this.trunks.mesh.geometry = own(palmTrunkGeometry(S));
-      this.crowns.mesh.geometry = own(palmCrownGeometry(S));
+      swap(this.sand, own(sandGeometry(S)));
+      swap(this.sea, own(seaGeometry(S)));
+      swap(this.strip, own(plantedStripGeometry(S)));
+      swap(this.trunks.mesh, own(palmTrunkGeometry(S)));
+      swap(this.crowns.mesh, own(palmCrownGeometry(S)));
       const sprout = own(sproutPalmGeometry(S));
-      this.sprouts.lit.mesh.geometry = sprout;
-      this.sprouts.ink.mesh.geometry = own(inflate(sprout, 0.8));
+      swap(this.sprouts.lit.mesh, sprout);
+      swap(this.sprouts.ink.mesh, own(inflate(sprout, 0.8)));
     }
     const w = L.atmosphere.weather;
     if (w !== 'clear') {
       const colour = WEATHER_COLOURS[w][0];
       const g = w === 'rain' ? rainGeometry(colour) : w === 'snow' ? snowGeometry(colour) : w === 'leaves' ? leafGeometry(colour) : fireflyGeometry(colour);
-      this.weatherGeometry?.dispose();
+      swap(this.weather.mesh, g);
       this.weatherGeometry = g;
-      this.weather.mesh.geometry = g;
     }
   }
 
@@ -362,12 +366,12 @@ export class GroveWorld {
     const bodyInk = inflate(body, INK);
     const barrel = launcherBarrelGeometry(d), barrelInk = inflate(barrel, INK);
     this.launcherGeometries.push(body, bodyInk, barrel, barrelInk);
-    this.cart.lit.geometry = body;
-    this.cart.ink.geometry = bodyInk;
+    swap(this.cart.lit, body);
+    swap(this.cart.ink, bodyInk);
     if (glow) this.launcherGeometries.push(glow);
     this.cart.glow.visible = !!glow;
-    if (glow) this.cart.glow.geometry = glow;
-    for (const b of this.barrels) { b.lit.geometry = barrel; b.ink.geometry = barrelInk; }
+    if (glow) swap(this.cart.glow, glow);
+    for (const b of this.barrels) { swap(b.lit, barrel); swap(b.ink, barrelInk); }
   }
 
   /** Draw one frame of the grove from the rules' plain data. */
@@ -471,7 +475,8 @@ export class GroveWorld {
 
   private placeScenery(f: GroveFraming, clock: number, rm: boolean): void {
     const at: [number, number, number] = [0, 0, 0];
-    const pad = 110;
+    // Pieces are culled by their drawn reach; a few units of slack cover the frond sway.
+    const pad = 8;
     const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= f.viewLeft - pad && x0 <= f.viewRight + pad && y1 >= f.viewTop - pad && y0 <= f.viewBottom + pad;
     reset(this.trunks);
     reset(this.crowns);
@@ -559,6 +564,3 @@ export class GroveWorld {
     this.weatherGeometry = null;
   }
 }
-
-/** Half the breeze curtain's span, for tests. */
-export const BREEZE_SPAN = BREEZE_HALF_SPAN * 2;
