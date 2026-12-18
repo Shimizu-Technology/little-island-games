@@ -60,6 +60,8 @@ export const LANDSCAPE_FILL_NOMINAL = 0.85;
  */
 export const PORTRAIT_PLAYFIELD_TOP = 0.165;
 export const LANDSCAPE_PLAYFIELD_TOP = 0.02;
+/** At least this share of the screen's height shows leaves below the playfield. */
+export const LEAVES_MIN_SCREEN = 0.02;
 
 export const PORTRAIT_ISLANDER_X_MIN = 0.28;
 export const PORTRAIT_ISLANDER_X_NOMINAL = 0.29;
@@ -175,9 +177,13 @@ export function createFlightViewScratch(): MutableFlightView {
  * - Lookahead wins: 1.5 s before a tree arrives at 0.28 H/s plus 3.5%, a third of the widest trunk shows.
  *   Portrait first moves the Islander left (not below 22%), then lowers the fill.
  *
+ * - `clearTop` (p2.04): the share of the screen's height, from the top, that the header and HUD cover.
+ *   The playfield starts below it; in landscape the fill gives way first, down to 80%. Leaves always
+ *   show below the playfield, so on a screen too short for both the playfield rises back into the band.
+ *
  * Pass `out` (from `createFlightViewScratch()`) in hot loops to avoid allocations.
  */
-export function flightView(width: number, height: number, out?: MutableFlightView): FlightView {
+export function flightView(width: number, height: number, out?: MutableFlightView, clearTop = 0): FlightView {
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
   const aspect = safeW / safeH;
@@ -208,9 +214,13 @@ export function flightView(width: number, height: number, out?: MutableFlightVie
       playfieldFillY = (aspect * (1 - islanderScreenX)) / REQUIRED_AHEAD_H;
     }
   }
+  const clear = Number.isFinite(clearTop) ? Math.max(0, Math.min(1, clearTop)) : 0;
+  let playfieldTopScreenY = Math.max(landscape ? LANDSCAPE_PLAYFIELD_TOP : PORTRAIT_PLAYFIELD_TOP, clear);
+  // A lower fill only shows more ahead, so the lookahead rule still holds.
+  if (landscape) playfieldFillY = Math.max(LANDSCAPE_FILL_MIN, Math.min(playfieldFillY, 1 - LEAVES_MIN_SCREEN - playfieldTopScreenY));
+  playfieldTopScreenY = Math.min(playfieldTopScreenY, 1 - LEAVES_MIN_SCREEN - playfieldFillY);
   const aheadH = aheadFor(aspect, islanderScreenX, playfieldFillY);
 
-  const playfieldTopScreenY = landscape ? LANDSCAPE_PLAYFIELD_TOP : PORTRAIT_PLAYFIELD_TOP;
   const playfieldBottomScreenY = playfieldTopScreenY + playfieldFillY;
 
   const visibleHeightH = 1 / playfieldFillY;

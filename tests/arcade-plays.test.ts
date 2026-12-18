@@ -31,7 +31,14 @@ describe("one play table for the arcade", () => {
     expect(Object.keys(arcadePlays).sort()).toEqual([...arcadeIds].sort());
     for (const game of arcadeGames) {
       const play = arcadePlays[game.id];
-      expect(play.clearedTitle.length).toBeGreaterThan(0);
+      for (const level of [...play.levels, "endless" as const]) {
+        // A title given as a function is each level's own; every level still gets a real one.
+        const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
+        expect(typeof title).toBe("string");
+        expect(title.length).toBeGreaterThan(0);
+        // As it ships, no round draws out past the safe areas: `edgeToEdge` is each game's own per-level choice.
+        expect(play.edgeToEdge?.(level) ?? false).toBe(false);
+      }
       expect(play.fullBleed).toBe(true);
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {
