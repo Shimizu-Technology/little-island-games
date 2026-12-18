@@ -1,8 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { advance, reactionProblems, replay, type BotRun, type Engine } from "../src/arcade/games/rail-parade/parade/bot";
-import { createParade, live, paradeEngine, paradeResult, validParade, type ParadeState } from "../src/arcade/games/rail-parade/parade/engine";
+import { createParade, paradeResult } from "../src/arcade/games/rail-parade/parade/engine";
 import { ENDLESS_GARDEN, endlessSeeds, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
 import { proved } from "../src/arcade/games/rail-parade/parade/proved";
 import {
@@ -17,41 +16,9 @@ import {
   SEED_TRIES,
   SEEDS_PER_LEVEL,
 } from "../src/arcade/games/rail-parade/parade/prove";
-import { REACTION_MS } from "../src/arcade/games/rail-parade/parade/tuning";
+import { served } from "./helpers/parade";
 
 const WRITE = process.env.LITTLE_ISLAND_WRITE_PARADE_PROOFS === "1";
-const real: Engine = { step: paradeEngine.step!, reduce: paradeEngine.reduce };
-
-/** Every pickup on the served engine while the swipes play, as the ms it was gathered at. */
-function realPickups(start: ParadeState, inputs: BotRun["inputs"], end: number): number[] {
-  const out: number[] = [];
-  let s = start;
-  const to = (t: number) => {
-    while (s.time < t && live(s)) {
-      // Arrival by arrival, so each pickup is seen at its own square.
-      const before = s.collected;
-      s = advance(real, s, s.phase === "step" && !s.hold ? Math.min(t - s.time, s.move!.ms - s.move!.elapsed) : t - s.time);
-      if (s.collected > before) out.push(s.time);
-    }
-  };
-  for (const [ms, direction] of inputs) {
-    to(ms);
-    s = real.reduce(s, { type: "turn", direction });
-  }
-  to(end);
-  return out;
-}
-
-/** The served engine replays the bot's swipes to the same end, every state on the way valid, and the bot reacted to every real pickup. */
-function served(run: BotRun, start: ParadeState) {
-  const moments = [start.time, ...realPickups(start, run.inputs, run.state.time)];
-  expect(run.appear).toEqual(moments);
-  expect(reactionProblems(run.inputs, moments)).toEqual([]);
-  expect(run.inputs[0][0]).toBeGreaterThanOrEqual(start.time + REACTION_MS);
-  const end = replay(real, start, run.inputs, run.state.time - (run.inputs.at(-1)?.[0] ?? 0), (s) => expect(validParade(s)).toBe(true));
-  expect(end).toEqual(run.state);
-  return end;
-}
 
 describe("gardens", () => {
   it.each([...paradeLevels.map((l) => [l.id, l] as const), ["endless", ENDLESS_GARDEN] as const])("%s keeps the layout rules", (_, g) => {
