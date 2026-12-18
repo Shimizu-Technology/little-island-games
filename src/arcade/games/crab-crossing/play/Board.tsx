@@ -19,7 +19,7 @@ import { CrossingRun } from './controller';
 import { ArrowPresses, keyHop } from './keys';
 import { LearningHud } from './LearningHud';
 import { FrameClock, showFrameMeter } from './meter';
-import { showsRowsWord } from './hud';
+import { shownBest, showsRowsWord } from './hud';
 import { CrossingStage } from './scene';
 import { hushTraffic, playCrossing } from './sounds';
 import { CrossingSurface } from './Surface';
@@ -115,6 +115,8 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
 
   const endless = level === 'endless';
   const counting = !endless && level.counting;
+  // Past the saved best, the pill follows the Islander; the mark on the ground stays at the saved row.
+  const best = endless ? shownBest(bestRow, hud.row) : null;
   const top = overlayTop + 8;
   const { width, height, fontScale } = useWindowDimensions();
   // On its side a phone is short: the pattern sits beside the count, clear of the signs and Helper's arrow.
@@ -139,7 +141,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
         </View>
         {patternBeside ? <LearningHud level={level} hud={hud}/> : null}
         {endless
-          ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
+          ? best ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${best}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{best}</Text></View> : <View/>
           : !counting ? <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View> : null}
         {!counting ? <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>
           <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>

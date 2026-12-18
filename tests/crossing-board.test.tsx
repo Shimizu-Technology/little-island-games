@@ -15,6 +15,7 @@ const runtime = vi.hoisted(() => ({
   os: 'ios',
   gl: null as null | { onFrame: GLFrame; active: boolean },
   round: null as null | CrossingRun,
+  marks: [] as unknown[],
   surface: [] as CrossingSurfaceProps[],
   keys: [] as ((e: unknown) => void)[],
   clock: 0,
@@ -36,6 +37,9 @@ vi.mock('../src/arcade/kit3d/GLStage', () => ({
 }));
 vi.mock('../src/arcade/games/crab-crossing/play/scene', () => ({
   CrossingStage: class {
+    constructor(_state: unknown, _world: unknown, _look: unknown, mark: unknown) {
+      runtime.marks.push(mark);
+    }
     update(round: CrossingRun) {
       runtime.round = round;
     }
@@ -63,6 +67,7 @@ beforeEach(() => {
   runtime.os = 'ios';
   runtime.gl = null;
   runtime.round = null;
+  runtime.marks = [];
   runtime.surface = [];
   runtime.keys = [];
   runtime.clock = 0;
@@ -253,6 +258,43 @@ describe('arrows, Finish and the touch surface', () => {
     const shells = byId('crossing-shells');
     expect(shells.findAllByType('Shell' as never)).toHaveLength(1);
     expect(JSON.stringify(tree!.toJSON())).not.toContain('🐚');
+  });
+});
+
+describe("Endless's BEST pill", () => {
+  const pill = () => {
+    const best = byId('crossing-best');
+    return [best.props.accessibilityLabel, best.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text').map((n) => n.props.children)];
+  };
+
+  it('shows the new best live once the Islander passes the saved one, while the mark on the ground stays at the saved row', async () => {
+    await mount({ level: 'endless', bestRow: 3 });
+    let run = await frame();
+    expect(pill()).toEqual(['Your best is row 3', ['BEST', 3]]);
+    // At the saved best: still the saved best.
+    run.state = { ...run.state, row: 3, furthest: 3 };
+    run = await frame();
+    expect(run.currentHud.row).toBe(3);
+    expect(pill()).toEqual(['Your best is row 3', ['BEST', 3]]);
+    // Past it: the pill follows the row reached.
+    run.state = { ...run.state, row: 5, furthest: 5 };
+    run = await frame();
+    expect(run.currentHud.row).toBe(5);
+    expect(pill()).toEqual(['Your best is row 5', ['BEST', 5]]);
+    // Hopping back does not lower it: the furthest row counts.
+    run.state = { ...run.state, row: 4 };
+    await frame();
+    expect(pill()).toEqual(['Your best is row 5', ['BEST', 5]]);
+    // One stage for the round, its mark at the saved best.
+    expect(runtime.marks).toEqual([{ kind: 'best', row: 3 }]);
+  });
+
+  it('shows no pill for a name with no saved best, and none in a level', async () => {
+    await mount({ level: 'endless', bestRow: null });
+    expect(tree!.root.findAll((n: ReactTestInstance) => n.props.testID === 'crossing-best')).toHaveLength(0);
+    await act(async () => tree!.unmount());
+    await mount({ bestRow: 3 });
+    expect(tree!.root.findAll((n: ReactTestInstance) => n.props.testID === 'crossing-best')).toHaveLength(0);
   });
 });
 
