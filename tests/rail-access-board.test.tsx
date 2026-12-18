@@ -293,6 +293,23 @@ describe('the "Show arrows" switch', () => {
     await act(async () => sheet.unmount());
   });
 
+  it('shows nothing on a switched-off level\'s Pause sheet while World 1 and Endless are switched on', async () => {
+    (choose.RAIL_3D as Set<string>).add('w1');
+    (choose.RAIL_3D as Set<string>).add('endless');
+    for (const settings of [{}, { railArrows: true }]) {
+      runtime.settings = settings;
+      let sheet!: ReactTestRenderer;
+      await act(async () => { sheet = create(<RailPauseExtra level={railLevel('w2-1')} />); });
+      expect(sheet.toJSON(), `w2-1 ${JSON.stringify(settings)}`).toBeNull();
+      await act(async () => sheet.update(<RailPauseExtra level={railLevel('learn-1')} />));
+      expect(sheet.toJSON(), `learn-1 ${JSON.stringify(settings)}`).toBeNull();
+      // The switched-on world beside it still shows the switch.
+      await act(async () => sheet.update(<RailPauseExtra level={railLevel('w1-1')} />));
+      expect(sheet.root.findByType('ToggleRow' as never).props.label).toBe('Show arrows');
+      await act(async () => sheet.unmount());
+    }
+  });
+
   it('leaves a switched-off level\'s Pause sheet as it was, and never changes Crab Crossing\'s default', async () => {
     let sheet!: ReactTestRenderer;
     await act(async () => { sheet = create(<RailPauseExtra level={railLevel('w1-1')} />); });

@@ -5,11 +5,12 @@
  * and the guard on what `choose.ts` may import.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
 import type { BotInput } from '../src/arcade/games/rail-parade/parade/bot';
-import type { ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
+import { createParade, paradeStep, type ParadePickup, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import { paradeLevel, paradeServedSeed, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
 import { proveLevelRun } from '../src/arcade/games/rail-parade/parade/prove';
 import { ParadeRun } from '../src/arcade/games/rail-parade/play/controller';
@@ -109,6 +110,92 @@ describe('what a screen reader hears', () => {
     // No snake (World 1 before level 5): never.
     const early = round(paradeLevel('w1-1')!).run.state;
     expect(new ParadeAnnouncer(6).next(at(early, 5, 3, 'up'), at(early, 5, 2, 'up'))).toBe('');
+  });
+
+  describe('the snake row warning, on the engine\'s own frames', () => {
+    // World 1's fifth level: the snake patrols row 1 of an open garden.
+    const level = paradeLevel('w1-5')!, row = level.snake!.row, right = level.cols - 1;
+    const sq = (col: number, r: number) => ({ col, row: r });
+    /** A round mid-parade: the line, its heading, the snake's three squares from `snakeAt` back, and the chick waiting at `pickup`. */
+    function scene(o: { body: { col: number; row: number }[]; direction: ParadeState['direction']; snakeAt: number; pickup?: ParadePickup; collected?: number }): ParadeState {
+      const s = createParade(level, paradeServedSeed(level, 0));
+      return {
+        ...s, phase: 'wait', body: o.body, direction: o.direction, queue: [], move: null, grace: null, hold: null,
+        snake: { cells: [sq(o.snakeAt, row), sq(o.snakeAt - 1, row), sq(o.snakeAt - 2, row)], heading: 'right' },
+        pickup: o.pickup ?? { col: 0, row: level.rows - 1, kind: 'mango' }, collected: o.collected ?? 0,
+        lives: { ...s.lives, invulnerable: 0 },
+      };
+    }
+    /** The same line part-way through its step onto `next`, the snake holding still, one millisecond from arriving. */
+    function stepping(s: ParadeState, next: { col: number; row: number }): ParadeState {
+      return { ...s, phase: 'step', move: { next, elapsed: 99, ms: 100, snake: null } };
+    }
+    const tick = (s: ParadeState) => paradeStep(s, { type: 'tick' }, 0.002);
+    const said = (a: InstanceType<typeof ParadeAnnouncer>, before: ParadeState, after: ParadeState) => a.next(before, after);
+
+    it('warns on a real step into the row before the snake\'s, heading for it', () => {
+      const a = new ParadeAnnouncer(level.target);
+      const before = stepping(scene({ body: [sq(1, row + 2), sq(1, row + 3), sq(1, row + 4)], direction: 'up', snakeAt: right }), sq(1, row + 1));
+      const after = tick(before);
+      expect(after.phase).toBe('step');
+      expect(after.body[0]).toEqual(sq(1, row + 1));
+      expect(said(a, before, after)).toBe(SNAKE_WORDS);
+      // Gliding on through that step says nothing more.
+      expect(said(a, after, paradeStep(after, { type: 'tick' }, 0.05))).toBe('');
+    });
+
+    it('says the bump, not the warning, when the step next to the snake\'s row meets the snake', () => {
+      const a = new ParadeAnnouncer(level.target);
+      // The snake's head sits straight above the square the Islander is about to reach.
+      const before = stepping(scene({ body: [sq(5, row + 2), sq(5, row + 3), sq(5, row + 4)], direction: 'up', snakeAt: 5 }), sq(5, row + 1));
+      const after = tick(before);
+      expect(after.phase).toBe('bonk');
+      expect(after.cue).toBe('bump');
+      expect(after.body[0]).toEqual(sq(5, row + 1));
+      expect(after.direction).toBe('up');
+      expect(said(a, before, after)).toBe(bumpWords(after.lives.hearts));
+    });
+
+    it('says the result, not the warning, when the nest is next to the snake\'s row', () => {
+      const a = new ParadeAnnouncer(level.target);
+      const before = stepping(scene({ body: [sq(1, row + 2), sq(1, row + 3), sq(1, row + 4)], direction: 'up', snakeAt: right, pickup: { col: 1, row: row + 1, kind: 'nest' }, collected: level.target - 1 }), sq(1, row + 1));
+      const after = tick(before);
+      expect(after.phase).toBe('cleared');
+      expect(after.direction).toBe('up');
+      expect(said(a, before, after)).not.toContain(SNAKE_WORDS);
+    });
+
+    it('warns once when a grace pause is saved by turning toward the snake\'s row', () => {
+      const a = new ParadeAnnouncer(level.target);
+      // At the right fence on the row below the snake's, heading into it: the grace pause.
+      const held = stepping(scene({ body: [sq(right - 1, row + 1), sq(right - 2, row + 1), sq(right - 3, row + 1)], direction: 'right', snakeAt: 3 }), sq(right, row + 1));
+      const grace = tick(held);
+      expect(grace.phase).toBe('grace');
+      expect(said(a, held, grace)).not.toContain(SNAKE_WORDS);
+      // The save turns up, straight for the snake's row, from the square the Islander already stands on.
+      const saved = paradeStep(grace, { type: 'turn', direction: 'up' }, 0);
+      expect(saved.cue).toBe('save');
+      expect(saved.body[0]).toEqual(grace.body[0]);
+      const words = [said(a, grace, saved)];
+      expect(words[0]).toBe(`${turnWords('up')} ${SNAKE_WORDS}`);
+      // On through the snake's row: no second warning for this approach.
+      let s = saved;
+      for (let i = 0; i < 40 && s.body[0].row >= row; i++) {
+        const next = paradeStep(s, { type: 'tick' }, 0.05);
+        words.push(said(a, s, next));
+        s = next;
+      }
+      expect(s.body[0].row).toBeLessThan(row);
+      expect(words.join(' ').split(SNAKE_WORDS)).toHaveLength(2);
+    });
+
+    it('warns when the parade starts from a wait straight toward the snake\'s row', () => {
+      const a = new ParadeAnnouncer(level.target);
+      const waiting = scene({ body: [sq(1, row + 1), sq(0, row + 1), sq(0, row + 2)], direction: 'right', snakeAt: right });
+      const go = paradeStep(waiting, { type: 'turn', direction: 'up' }, 0);
+      expect(go.cue).toBe('go');
+      expect(said(a, waiting, go)).toContain(SNAKE_WORDS);
+    });
   });
 
   it('warns of the snake\'s row in a real round where the parade crosses it', () => {
@@ -240,18 +327,66 @@ describe('Rail Parade\'s own arrows setting', () => {
     const catalog = previous.arcadeDareCatalog();
     for (const id of again.learning!.people.map((p) => p.id)) expect(previous.validChallengeProgress(again.profiles!.people[id].challenge!, id, catalog), id).toBe(true);
     // Its settings check passes any key it does not know (src/state/validation.ts at d6385dc2: only its
-    // own known keys are typed), and 4.0.0 (21)'s own parseSave loaded this save in the one-off check in the PR.
+    // own known keys are typed); tests/rail-access-older.test.ts loads this save with 4.0.0 (21)'s own parseSave.
   });
 });
 
+/**
+ * Every module a source file reaches, read from TypeScript's own syntax tree: imports (bare ones too),
+ * `export … from`, `import x = require(…)`, `require(…)`, `import(…)` and `import('…')` types.
+ */
+function moduleSpecifiers(file: string, src: string): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) found.push(node.moduleReference.expression.text);
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      const [arg] = node.arguments;
+      found.push(arg && ts.isStringLiteralLike(arg) ? arg.text : '<computed>');
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) found.push(node.argument.literal.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
 describe('choose.ts', () => {
+  const FILE = 'src/arcade/games/rail-parade/play/choose.ts';
   it('imports only level data, and keeps its comment', () => {
-    const src = readFileSync('src/arcade/games/rail-parade/play/choose.ts', 'utf8');
-    const imports = [...src.matchAll(/^\s*import\s[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['../../../types', '../parade/levels']);
+    const src = readFileSync(FILE, 'utf8');
+    expect(moduleSpecifiers(FILE, src)).toEqual(['../../../types', '../parade/levels']);
     expect(src).toMatch(/^import type \{ ArcadeLevel, WorldId \} from '\.\.\/\.\.\/\.\.\/types';$/m);
-    expect(src).not.toMatch(/\brequire\(|\bimport\(/);
     expect(src).toContain('it ships empty until the family asks to try Rail Parade');
+  });
+
+  it('Rail Parade\'s Pause piece reaches other games only through plays.tsx', () => {
+    const PIECE = 'src/arcade/games/rail-parade/play/PauseExtra';
+    const files = (function walk(dir: string): string[] {
+      return readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? walk(path) : /\.tsx?$/.test(name) ? [path] : [];
+      });
+    })('src');
+    expect(files.length).toBeGreaterThan(100);
+    // Only a file that names the piece can import it; the rest are not parsed.
+    const importers = files.map((file) => ({ file, src: readFileSync(file, 'utf8') })).filter(({ src }) => src.includes('PauseExtra'))
+      .map(({ file, src }) => ({ file, specs: moduleSpecifiers(file, src) }))
+      .filter(({ file, specs }) => specs.some((spec) => spec.startsWith('.') && join(dirname(file), spec).replace(/\.tsx?$/, '') === PIECE))
+      .map(({ file }) => file);
+    expect(importers.filter((file) => !file.startsWith('src/arcade/games/rail-parade/'))).toEqual(['src/arcade/plays.tsx']);
+  });
+
+  it('the guard sees every way a file can reach another module', () => {
+    const src = [
+      "import './side-effect';",
+      "export * from './star';",
+      "export { a } from './named';",
+      "import b = require('./equals');",
+      "const c = require('./required');",
+      "const d = import('./dynamic');",
+      "type E = import('./typed').E;",
+    ].join('\n');
+    expect(moduleSpecifiers('x.ts', src)).toEqual(['./side-effect', './star', './named', './equals', './required', './dynamic', './typed']);
   });
 });
 

@@ -31,12 +31,19 @@ export function resultWords(r: Pick<ParadeResult, 'end' | 'stars'>, collected: n
 /** True when the Islander waits for a swipe to start (the round's start, or after a regroup). */
 const waiting = (s: ParadeState) => s.phase === 'wait' && !s.hold;
 
-/** True when the Islander has just stepped next to the snake's row and is heading straight into it. */
+/**
+ * True when a real step into the snake's row is under way from the row before it: the Islander has
+ * just reached a square there and steps on toward the snake, or has just started or saved (out of a
+ * grace pause) straight toward it. Never on a bump, a cleared nest, a regroup or while held.
+ */
 function nearSnake(before: ParadeState, after: ParadeState): boolean {
+  if (after.phase !== 'step' || after.hold) return false;
   const row = after.snake?.cells[0]?.row;
   if (row === undefined) return false;
   const was = before.body[0], head = after.body[0];
-  if (was.col === head.col && was.row === head.row) return false;
+  const moved = was.col !== head.col || was.row !== head.row;
+  const started = after.event !== before.event && (after.cue === 'go' || after.cue === 'save');
+  if (!moved && !started) return false;
   return head.row !== row && head.row + STEP[after.direction] === row;
 }
 
