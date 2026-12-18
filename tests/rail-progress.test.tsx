@@ -1,9 +1,10 @@
 /**
  * p1.05: a child's saved Rail Parade progress carries over to the 3D garden (spec: Score and saves).
  * The saves were played by earlier versions' own code (tests/fixtures/rail-saves/README.md) and open
- * through the app's real Store. New rounds only ever add, Endless never awards level stars, a round
- * counts as independent only when Helper was off, and what the new version writes still loads in the
- * previous version, checked with that build's own save rules.
+ * through the app's real Store. New rounds only ever add, Endless never awards level stars, and what
+ * the new version writes still loads in the previous version, checked with that build's own save
+ * rules. Whether a dare round counts as independent is proved on the app's own chain, from the board
+ * to the save, in tests/rail-helped-chain.test.tsx.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,6 @@ import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
-import { arcadeDareBank } from '../src/arcade/dares';
 import * as old from '../src/arcade/games/rail-parade/engine';
 import { botPlay } from '../src/arcade/games/rail-parade/parade/bot';
 import { createParade, paradeBumps, paradeIn, paradeResult, type ParadeResult, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
@@ -24,8 +24,6 @@ import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
 import { validTerminalResult } from '../src/arcade/terminal';
 import { starCount, worldIds, type LevelId, type WorldId } from '../src/arcade/types';
 import { selectLearner } from '../src/learn/learners';
-import { progressFor } from '../src/state/challengeDrafts';
-import { unpack } from '../src/state/saveBits';
 import { encodeSave, projectProfile } from '../src/state/profiles';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { parseSave, type Save } from '../src/state/validation';
@@ -73,13 +71,11 @@ function seen(save: Save, id: string) {
   return { stars: starCount(g.stars), levels: Object.keys(g.stars).length, best: g.best, outfit: g.outfit, outfits: g.unlockedOutfits, stickers: person.stickers.filter((s) => s === 'tiny-rail' || s === 'island-flower').sort(), chest: person.chest?.level ?? null, dares: [SIX, TWELVE].filter((slot) => dareMarked(save, id, slot)) };
 }
 const as = (save: Save, id: string): Save => projectProfile(save, selectLearner(save.learning!, id));
-/** The Challenge record of a dare's attempts: 2 is helped, 5 is independent (src/state/challenge.ts). */
-function attempt(save: Save, id: string, slot: number) {
-  const row = progressFor(save, id)?.banks.find((b) => b[0] === arcadeDareBank['rail-parade']);
-  return row ? unpack(row[1], 2, 3)![slot - SIX] : 0;
-}
 
-/** A finished round of the 3D garden, saved the way the Arcade screen saves the board's result. */
+/**
+ * A finished round of the 3D garden, saved with the result the board reports. This saves progress
+ * only; the board's `helped` reaching the dare credit is tests/rail-helped-chain.test.tsx's job.
+ */
 type Played = { r: ParadeResult; collected: number; bumps: number };
 const played = (s: ParadeState): Played => ({ r: paradeResult(s)!, collected: s.collected, bumps: paradeBumps(s) });
 function finish(save: Save, id: string, level: LevelId | 'endless', { r, collected, bumps }: Played, round: string, name: string, dare?: number): Save {
@@ -95,12 +91,9 @@ function level(id: LevelId): ParadeLevel {
   expect(l, `${id} is switched on`).not.toBeNull();
   return l!;
 }
-/** The bot's round with no bump. `helperOnce`: Helper is switched on before the first swipe and off again. */
-function clean(id: LevelId, helper = false, helperOnce = false) {
-  const l = level(id), engine = paradeIn(l, l.id);
-  let s = createParade(l, l.seeds[0], helper);
-  if (helperOnce) s = engine.reduce(engine.reduce(s, { type: 'helper', value: true }), { type: 'helper', value: false });
-  const run = helperOnce ? botPlay(engine, l, s, { chicks: l.target }) : proveLevelRun(l, l.seeds[0], helper);
+/** The bot's round with no bump. */
+function clean(id: LevelId, helper = false) {
+  const l = level(id), run = proveLevelRun(l, l.seeds[0], helper);
   expect(run.ok, run.reason).toBe(true);
   return played(run.state);
 }
@@ -201,20 +194,6 @@ describe('playing on in the 3D garden from an earlier save', () => {
       expect(Object.keys(rail(after, id)).sort()).toEqual(Object.keys(rail(before, id)).sort());
     }
     expect(Object.keys(after.arcade!).sort()).toEqual(Object.keys(before.arcade!).sort());
-  });
-
-  it('counts a dare round as independent only when Helper was never on, whatever the stars', () => {
-    const after = playOn(testBuild);
-    // Two stars after a bump, Helper off: independent. The old board would have called this helped.
-    expect(attempt(after, 'family', SIX)).toBe(5);
-    // Three stars with Helper on: helped.
-    expect(attempt(after, 'pip', TWELVE)).toBe(2);
-    // Helper on before the first swipe and off again: the round stays helped, even at three stars.
-    const once = clean('w1-5', false, true);
-    expect(once.r).toMatchObject({ cleared: true, stars: 3, helped: true });
-    const save = finish(parseSave(testBuild), 'family', 'w1-5', once, 'new-7', 'Family', SIX);
-    expect(attempt(save, 'family', SIX)).toBe(2);
-    expect(dareMarked(save, 'family', SIX)).toBe(true);
   });
 
   it('keeps no round in the middle: Rail Parade has no saved session', () => {

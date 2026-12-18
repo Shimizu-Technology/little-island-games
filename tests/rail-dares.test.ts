@@ -61,11 +61,23 @@ describe('the frozen details', () => {
   });
 });
 
-/** The bot's run, after a real bump once `chicks` are gathered, finished from the regroup with no further bump. */
+/** The bot's proved run, played once for each level, seed and Helper and kept for every chick count. */
+const proofs = new Map<string, ReturnType<typeof proveLevelRun>>();
+function proved(level: ParadeLevel, seed: number, helper: boolean) {
+  const key = `${level.id}:${seed}:${helper}`;
+  let proof = proofs.get(key);
+  if (!proof) proofs.set(key, (proof = proveLevelRun(level, seed, helper)));
+  return proof;
+}
+/**
+ * The regroup start after a real bump once `chicks` are gathered. Only a parade that walks straight
+ * into the nest has no bump to make (null); a run that never reaches the regroup fails the test.
+ */
 function regrouped(level: ParadeLevel, seed: number, helper: boolean, chicks: number) {
-  const start = createParade(level, seed, helper), proof = proveLevelRun(level, seed, helper);
+  const start = createParade(level, seed, helper), proof = proved(level, seed, helper);
   expect(proof.ok, proof.reason).toBe(true);
   const from = regroupAfter(level, start, proof.inputs, chicks);
+  expect(from.kind, `${level.id}:${seed} helper ${helper} at ${chicks} chicks: ${from.kind === 'failed' ? from.reason : ''}`).not.toBe('failed');
   if (from.kind !== 'regroup') return null;
   return from.state;
 }
@@ -82,7 +94,7 @@ describe('in the new garden, with the world switched on', () => {
     expect(level.seeds).toHaveLength(8);
     expect(level.target).toBeGreaterThanOrEqual(value);
     for (const seed of level.seeds) for (const helper of HELPERS) {
-      const run = proveLevelRun(level, seed, helper), r = paradeResult(run.state)!;
+      const run = proved(level, seed, helper), r = paradeResult(run.state)!;
       expect(run.ok, `${id}:${seed} ${run.reason}`).toBe(true);
       expect(r).toMatchObject({ cleared: true, stars: 3, helped: helper, facts: { streak: level.target } });
       expect(dareMet(dare, r.cleared, r.facts)).toBe(true);
@@ -108,7 +120,8 @@ describe('in the new garden, with the world switched on', () => {
 
   it.each(DARES)('%s needs %i: a soft regroup under protection keeps the run going', (id, value) => {
     const level = switchedOn(id), engine = paradeIn(level, level.id), dare = dareOf(id);
-    let softs = 0;
+    // `carried`: the run after the bump, through the soft regroup, is the longest and earns the dare on its own.
+    let softs = 0, carried = 0;
     for (const seed of level.seeds) for (let chicks = 0; chicks < level.target; chicks++) {
       const start = regrouped(level, seed, false, chicks);
       if (!start) continue;
@@ -125,8 +138,20 @@ describe('in the new garden, with the world switched on', () => {
       const end = finishFrom(level, soft), r = paradeResult(end)!, inRow = Math.max(bumpedAt, level.target - bumpedAt);
       expect(r, `${id}:${seed} bump at ${bumpedAt}`).toMatchObject({ cleared: true, stars: 2, facts: { streak: inRow } });
       expect(dareMet(dare, r.cleared, r.facts)).toBe(inRow >= value);
+      const after = level.target - bumpedAt;
+      if (after >= value && after > bumpedAt) {
+        carried++;
+        expect(r.facts?.streak, `${id}:${seed} bump at ${bumpedAt}`).toBe(after);
+        expect(dareMet(dare, r.cleared, r.facts)).toBe(true);
+      }
     }
     expect(softs).toBeGreaterThan(0);
+    // W4-3's served seeds earn the dare on a run carried across a soft regroup. W1-5's give no such
+    // round: its protection lasts 1.2 s, and after a bump at 0 to 2 of its 8 chicks the bot's next
+    // chick comes after that, so its soft regroups follow bumps at 3 and 6 chicks. Pinned at 0 so a
+    // new seed that gives one turns this red, and the check is raised to match.
+    if (id === 'w4-3') expect(carried, `${id}: a dare earned by the run carried across a soft regroup`).toBeGreaterThan(0);
+    else expect(carried, `${id}: no served seed carries the dare across a soft regroup`).toBe(0);
   });
 });
 
