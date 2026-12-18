@@ -1,33 +1,52 @@
 /**
- * Canoe Cargo's core rules as a pure engine (spec: "Our own shapes", "Controls, landing feel and
- * clear choreography", "Goals, score, saves and dares"; issue CC1.02).
+ * Canoe Cargo's rules as a pure engine (spec: "Our own shapes", "Controls, landing feel and clear
+ * choreography", "High-water warning, hearts and Big Wave Rescue", "Pausing and Helper mid-round",
+ * "Goals, score, saves and dares"; issues CC1.02 and CC1.03).
  *
  * Seam: create, step, reduce, result, validate, the same as Crab Crossing's. No clock, no
  * Math.random: time comes in through `step` and is simulated in whole ticks of 1 ms (tuning.ts),
  * so how the caller cuts time into steps never changes the round.
  *
- * Not here yet, and added as new phases and keys without reshaping these: the landing breath and
- * clear beat with their one-action buffer, tide rows, hearts and Big Wave Rescue, Pause, the
- * settle beats, canoe targets and stars. Until hearts arrive, a full hold ends the round ("over").
+ * The round moves through these phases. In `play` a bundle falls, rests and locks. A lock that
+ * sends nothing starts the 150 ms `are` breath, and a lock that sends rows starts the 340 ms `clear`
+ * beat; during either one a single turn, slide or Deck press waits in the buffer for the next
+ * bundle. When a beat ends, a pending tide row rises and then the next bundle appears. A full hold
+ * with a heart to spare starts the 0.70 s `rescue`, after which the next bundle waits in `wait`
+ * until the child chooses Continue. The last heart starts the 1.0 s `settle` beat and then `over`;
+ * sending the level's target starts the 1.0 s `sail` beat and then `cleared`; Endless's Finish
+ * goes straight to `finished`. Pause sits beside the phase in `pause`, so it freezes any of them.
+ *
  * Today's 2D Canoe Cargo (../engine.ts) is separate and unchanged.
  */
 import type { ArcadeResult } from "../../../types";
 import { bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type CargoKind, type CargoPiece, type Cell } from "./bundles";
-import { fallMs, isVoyage, validCargoLevel, voyageSum, type CargoLevelId } from "./pace";
+import { nextRandom } from "../../../types";
+import { cargoTarget, fallMs, isVoyage, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
 import {
+  ARE_MS,
   CEILING,
+  CLEAR_MS,
   CLOCK_PER_TICK,
   COLS,
+  COUNT_MS,
+  END_MS,
+  HEARTS,
   HELPER_FALL_NUMERATOR,
+  HELPER_HEARTS,
   HELPER_LOCK_MS,
   HELPER_SOFT_MS,
+  HELPER_TIDE_LOADS,
+  HIGH_WATER_ROWS,
   LOCK_MS,
   MAX_LOCK_RESETS,
   MAX_STEP_SECONDS,
   NEXT_ENDLESS,
   NEXT_LEVEL,
+  RESCUE_MS,
+  RESCUE_ROWS,
   ROWS,
   SCORE_CAP,
+  SHIFT_STEP,
   SOFT_MS,
   SPAWN_COL,
   SPAWN_ROW,
@@ -38,7 +57,16 @@ import {
 export { bundleCells, bundles, type CargoKind, type CargoPiece, type Cell };
 
 export type CargoParcel = { kind: CargoKind; value: number; stuck: boolean };
-export type CargoPhase = "play" | "over";
+/** The round's phases, in the order the header comment describes them; the last three end the round. */
+export type CargoPhase = "play" | "are" | "clear" | "rescue" | "wait" | "settle" | "sail" | "over" | "cleared" | "finished";
+/**
+ * Pause beside the phase. `paused` freezes everything. Back from a pause mid-play, mid-breath or
+ * mid-clear, `continue` holds until the child chooses Continue, then `count` runs the 1.5 s 3, 2, 1
+ * count before play goes on from the frozen state.
+ */
+export type CargoPause = "none" | "paused" | "continue" | "count";
+/** The one action a breath or clear beat keeps for the next bundle's first frame. */
+export type CargoBuffered = "left" | "right" | "rotate" | "hold";
 /** Where a hard-dropped bundle started and how far it fell: the sea-foam wake above where it landed. */
 export type CargoDrop = { cells: Cell[]; distance: number };
 export type CargoState = {
@@ -87,18 +115,62 @@ export type CargoState = {
   /** Refused moves, turns and swaps: each one is a soft bump. */
   bump: number;
   lastDrop: CargoDrop | null;
+  /** The streak the last lock scored with; `combo` drops to 0 at a rescue but this keeps the last lock's points checkable. */
+  lastCombo: number;
+  pause: CargoPause;
+  /** Milliseconds into the current breath, clear, rescue, settle or sail beat; 0 in every other phase. */
+  beat: number;
+  /** Milliseconds into the 3, 2, 1 count; 0 unless `pause` is `count`. */
+  countdown: number;
+  buffer: CargoBuffered | null;
+  /** Hearts left: 3, or 5 with Helper, less one for each rescue; 0 once the last is spent and always in Number Voyage. */
+  hearts: number;
+  /** Big Wave Rescues used this round (the "Tide makes room!" waves in Number Voyage). */
+  rescues: number;
+  /** Loads locked since the last tide row, or since tides began. */
+  sinceTide: number;
+  /** A tide row is due when the current beat ends. */
+  tidePending: boolean;
+  /** Tide rows risen this round. */
+  tides: number;
+  /** The left column of the last tide row's gap (0 before any tide). */
+  gap: number;
+  /** The high-water warning: a settled parcel is in the top HIGH_WATER_ROWS rows. */
+  high: boolean;
 };
 export type CargoInput =
   | { type: "tick" }
   | { type: "left" | "right" | "rotate" | "drop" | "hold" }
   | { type: "soft"; value: boolean }
-  | { type: "helper"; value: boolean };
+  | { type: "helper"; value: boolean }
+  | { type: "pause" | "resume" | "continue" | "finish" };
 
 const KEYS = [
   "version", "level", "seed", "helper", "helped", "phase", "tick", "carry", "board", "piece", "row", "col", "next", "bag", "held", "holdUsed",
   "clock", "grounded", "resets", "soft", "token", "loads", "lines", "canoes", "freed", "score", "combo", "bestRows", "lastRows", "lastBonus",
-  "lastPoints", "bump", "lastDrop",
+  "lastPoints", "bump", "lastDrop", "lastCombo", "pause", "beat", "countdown", "buffer", "hearts", "rescues", "sinceTide", "tidePending",
+  "tides", "gap", "high",
 ];
+const PHASES: readonly CargoPhase[] = ["play", "are", "clear", "rescue", "wait", "settle", "sail", "over", "cleared", "finished"];
+const PAUSES: readonly CargoPause[] = ["none", "paused", "continue", "count"];
+const BUFFERED: readonly CargoBuffered[] = ["left", "right", "rotate", "hold"];
+/** The round has ended. */
+export const cargoDone = (s: Pick<CargoState, "phase">) => s.phase === "over" || s.phase === "cleared" || s.phase === "finished";
+/** A breath or clear beat: the phases that keep one action for the next bundle. */
+const beating = (phase: CargoPhase) => phase === "are" || phase === "clear";
+/** The win or loss beat before the round ends: play input does nothing. */
+const ending = (phase: CargoPhase) => phase === "settle" || phase === "sail";
+/** Time moves the round on: not paused, not waiting for Continue, not over. */
+export const cargoRunning = (s: Pick<CargoState, "phase" | "pause">) =>
+  s.pause === "count" || (s.pause === "none" && s.phase !== "wait" && !cargoDone(s));
+/** Beat lengths by phase. */
+const beatMs = (phase: CargoPhase) => (phase === "are" ? ARE_MS : phase === "clear" ? CLEAR_MS : phase === "rescue" ? RESCUE_MS : END_MS);
+/** Hearts a round starts with, or 0 in Number Voyage. */
+export const maxHearts = (s: Pick<CargoState, "level" | "helper">) => (isVoyage(s.level) ? 0 : s.helper ? HELPER_HEARTS : HEARTS);
+/** A settled parcel is in the top rows. */
+export const highWater = (board: readonly (CargoParcel | null)[]) => board.slice(0, HIGH_WATER_ROWS * COLS).some(Boolean);
+/** Loads between tide rows under a rule, with Helper's extra loads. */
+export const tideEvery = (rule: TideRule, helper: boolean) => rule.every + (helper ? HELPER_TIDE_LOADS : 0);
 
 /** The hold cells a piece covers with its box corner at (row, col). */
 export function cellsAt(piece: Pick<CargoPiece, "bundle" | "turn">, row: number, col: number): Cell[] {
@@ -178,10 +250,22 @@ export function createCargo3D(level: CargoLevelId, seed: number, helper = false)
     lastPoints: 0,
     bump: 0,
     lastDrop: null,
+    lastCombo: 0,
+    pause: "none",
+    beat: 0,
+    countdown: 0,
+    buffer: null,
+    hearts: isVoyage(level) ? 0 : helper ? HELPER_HEARTS : HEARTS,
+    rescues: 0,
+    sinceTide: 0,
+    tidePending: false,
+    tides: 0,
+    gap: 0,
+    high: false,
   };
 }
 
-/** Bring the next bundle in at the top (spawnRow, SPAWN_COL). A bundle that cannot fit there fills the hold. */
+/** Bring the next bundle in at the top (spawnRow, SPAWN_COL); the caller has checked it fits. */
 function spawn(s: CargoState) {
   const draw = drawBundle(s.seed, s.bag, isVoyage(s.level));
   s.seed = draw.seed;
@@ -196,21 +280,96 @@ function spawn(s: CargoState) {
   s.soft = false;
   s.holdUsed = false;
   s.token++;
-  if (!fits(s.board, s.piece, s.row, s.col)) end(s);
 }
-/** The hold is full. Until hearts and Big Wave Rescue arrive, that ends the round. */
-function end(s: CargoState) {
-  s.phase = "over";
+
+/** Start a timed phase from its first millisecond. */
+function begin(s: CargoState, phase: CargoPhase) {
+  s.phase = phase;
+  s.beat = 0;
+  if (beating(phase)) return;
+  // Only a breath or clear beat keeps a buffered action or a pending tide.
+  s.buffer = null;
+  s.tidePending = false;
+}
+/** End the round in a terminal phase, with every timer and buffer cleared. */
+function finishRound(s: CargoState, phase: "over" | "cleared" | "finished") {
+  begin(s, phase);
+  s.pause = "none";
+  s.countdown = 0;
   s.carry = 0;
+  s.soft = false;
+  s.clock = 0;
+  s.grounded = 0;
+  s.resets = 0;
+}
+
+/**
+ * The hold is full. With a heart to spare (or always in Number Voyage, which never loses) a Big
+ * Wave Rescue clears the top rows; on the last heart the canoe settles and the round ends.
+ */
+function fill(s: CargoState) {
+  if (!isVoyage(s.level) && s.hearts <= 1) {
+    s.hearts = 0;
+    begin(s, "settle");
+    return;
+  }
+  if (isVoyage(s.level)) s.helped = true;
+  else s.hearts--;
+  s.rescues++;
+  s.combo = 0;
+  // A rescue sends nothing: every parcel in the top rows, and any above the rim, is simply washed away.
+  s.board = [...Array(RESCUE_ROWS * COLS).fill(null), ...s.board.slice(RESCUE_ROWS * COLS)];
+  s.high = false;
+  // Beginning the rescue also cancels any tide row due for this lock.
+  begin(s, "rescue");
+}
+
+/** A tide row rises: every parcel moves up a row and a row of stuck crates with an open gap comes in at the keel. */
+function rise(s: CargoState, rule: TideRule) {
+  const positions = COLS - rule.width + 1;
+  let gap: number;
+  if (rule.shift) gap = (s.gap + SHIFT_STEP) % positions;
+  else {
+    let n: number;
+    [s.seed, n] = nextRandom(s.seed);
+    gap = Math.floor(n * positions);
+  }
+  s.gap = gap;
+  s.tides++;
+  const row = Array.from({ length: COLS }, (_, c): CargoParcel | null => (c >= gap && c < gap + rule.width ? null : { kind: "crate", value: 1, stuck: true }));
+  s.board = [...s.board.slice(COLS), ...row];
+  s.high = highWater(s.board);
+}
+
+/**
+ * A breath or clear beat has ended: a pending tide row rises, then the next bundle appears and runs
+ * the buffered action, if any, on its first frame. A tide that would push a rim parcel over the top,
+ * or a bundle with no room to appear, fills the hold instead.
+ */
+function arrive(s: CargoState) {
+  if (s.tidePending) {
+    s.tidePending = false;
+    const rule = tideRule(s.level, s.lines);
+    if (rule) {
+      if (s.board.slice(0, COLS).some(Boolean)) return fill(s);
+      rise(s, rule);
+    }
+  }
+  if (!fits(s.board, s.next[0], spawnRow(s.next[0]), SPAWN_COL)) return fill(s);
+  const buffered = s.buffer;
+  spawn(s);
+  begin(s, "play");
+  if (buffered) Object.assign(s, reduceIn(s, { type: buffered }));
 }
 
 /**
  * Settle the active bundle, clear every full row (any number, touching or not) and collapse the
  * rest, ceiling cells included. The hold is full only if a cell is still above the rim after that,
- * so a clear that makes room never fills it.
+ * so a clear that makes room never fills it. Then the tide count moves on, and the round sails, fills
+ * or starts its breath or clear beat.
  */
 function lock(s: CargoState, drop: CargoDrop | null) {
-  const target = voyageSum(s.level),
+  const sum = voyageSum(s.level),
     hold: (CargoParcel | null)[] = [...Array(CEILING * COLS).fill(null), ...s.board];
   for (const [r, c] of cellsAt(s.piece, s.row, s.col)) hold[(r + CEILING) * COLS + c] = { kind: s.piece.kind, value: s.piece.value, stuck: false };
   const rows: number[] = [];
@@ -221,19 +380,21 @@ function lock(s: CargoState, drop: CargoDrop | null) {
     if (!line.every(Boolean)) continue;
     rows.push(row);
     freed += line.filter((p) => p!.stuck).length;
-    if (target && line.reduce((n, p) => n + p!.value, 0) === target) bonus++;
+    if (sum && line.reduce((n, p) => n + p!.value, 0) === sum) bonus++;
   }
   const kept = hold.filter((_, i) => !rows.includes(Math.floor(i / COLS) - CEILING)),
     after = [...Array(rows.length * COLS).fill(null), ...kept],
     combo = rows.length ? s.combo + 1 : 0,
     points = lockPoints(rows.length, bonus, combo);
   s.board = after.slice(CEILING * COLS);
+  s.high = highWater(s.board);
   s.loads++;
   s.lines += rows.length;
   s.canoes += rows.length + bonus;
   s.freed += freed;
   s.score = Math.min(SCORE_CAP, s.score + points);
   s.combo = combo;
+  s.lastCombo = combo;
   s.bestRows = Math.max(s.bestRows, rows.length);
   s.lastRows = rows;
   s.lastBonus = bonus;
@@ -243,8 +404,18 @@ function lock(s: CargoState, drop: CargoDrop | null) {
   s.clock = 0;
   s.grounded = 0;
   s.resets = 0;
-  if (after.slice(0, CEILING * COLS).some(Boolean)) end(s);
-  else spawn(s);
+  // Tide cadence counts loads, read with this lock's rows and Helper as they are now.
+  const rule = tideRule(s.level, s.lines);
+  if (!rule) s.sinceTide = 0;
+  else if (++s.sinceTide >= tideEvery(rule, s.helper)) {
+    s.sinceTide = 0;
+    s.tidePending = true;
+  }
+  const target = cargoTarget(s.level);
+  // Sending the target wins even if this lock also left a parcel above the rim.
+  if (target !== null && s.canoes >= target) begin(s, "sail");
+  else if (after.slice(0, CEILING * COLS).some(Boolean)) fill(s);
+  else begin(s, rows.length ? "clear" : "are");
 }
 
 /** A successful move or turn. Only one made while resting restarts the lock delay, at most MAX_LOCK_RESETS times a bundle. */
@@ -258,14 +429,52 @@ function moved(before: CargoState, after: CargoState): CargoState {
 }
 
 function reduceIn(s: CargoState, input: CargoInput): CargoState {
-  if (s.phase !== "play" || !input || typeof input !== "object") return s;
+  if (cargoDone(s) || !input || typeof input !== "object") return s;
   switch (input.type) {
+    case "pause":
+      if (s.pause === "paused") return s;
+      // A held soft drop is a finger on the hold: pausing lifts it, as a lift would.
+      return { ...s, pause: "paused", countdown: 0, carry: 0, soft: false, clock: s.soft ? 0 : s.clock };
+    case "resume": {
+      if (s.pause !== "paused") return s;
+      // A waiting bundle, a rescue, an ending beat or anything in Number Voyage goes straight on; mid-play needs Continue and a count.
+      const straight = s.phase === "wait" || s.phase === "rescue" || ending(s.phase) || isVoyage(s.level);
+      return { ...s, pause: straight ? "none" : "continue" };
+    }
+    case "continue":
+      if (s.pause === "continue") return { ...s, pause: "count", countdown: 0 };
+      // Continue only wakes the waiting bundle; steering starts with the next input.
+      if (s.pause === "none" && s.phase === "wait") return { ...s, phase: "play" };
+      return s;
+    case "finish": {
+      if (s.level !== "endless" || ending(s.phase)) return s;
+      const next = { ...s };
+      finishRound(next, "finished");
+      return next;
+    }
     case "helper": {
-      if (typeof input.value !== "boolean" || input.value === s.helper) return s;
+      if (ending(s.phase) || typeof input.value !== "boolean" || input.value === s.helper) return s;
       // A new fall speed restarts the row timer; a shorter lock delay locks on the next tick at the latest.
       const next = { ...s, helper: input.value, helped: s.helped || input.value, clock: 0 };
-      return { ...next, grounded: Math.min(s.grounded, lockMs(next) - 1) };
+      next.grounded = Math.min(s.grounded, lockMs(next) - 1);
+      if (isVoyage(s.level)) return next;
+      // Rescues already used stay spent: switching Helper off after three or more ends the round at once.
+      next.hearts = maxHearts(next) - s.rescues;
+      if (next.hearts <= 0) {
+        next.hearts = 0;
+        finishRound(next, "over");
+      }
+      return next;
     }
+  }
+  if (s.pause !== "none") return s;
+  if (beating(s.phase)) {
+    // One action waits for the next bundle; a later one replaces it.
+    const t = input.type;
+    return t === "left" || t === "right" || t === "rotate" || t === "hold" ? { ...s, buffer: t } : s;
+  }
+  if (s.phase !== "play") return s;
+  switch (input.type) {
     case "soft":
       // Banked gravity time is never spent at soft-drop speed, or the other way round.
       if (typeof input.value !== "boolean" || input.value === s.soft) return s;
@@ -309,9 +518,27 @@ function reduceIn(s: CargoState, input: CargoInput): CargoState {
   }
 }
 
-/** One millisecond of gravity and lock delay. Mutates `s`. */
+/** One millisecond of the count, a beat, or gravity and lock delay. Mutates `s`. */
 function tick(s: CargoState) {
   s.tick++;
+  if (s.pause === "count") {
+    if (++s.countdown >= COUNT_MS) {
+      s.pause = "none";
+      s.countdown = 0;
+    }
+    return;
+  }
+  if (s.phase === "play") return fall(s);
+  if (++s.beat < beatMs(s.phase)) return;
+  if (beating(s.phase)) arrive(s);
+  else if (s.phase === "rescue") {
+    // Rows 0 to 5 are empty, so the next bundle always has room.
+    spawn(s);
+    begin(s, "wait");
+  } else finishRound(s, s.phase === "sail" ? "cleared" : "over");
+}
+/** One millisecond of gravity and lock delay for the active bundle. */
+function fall(s: CargoState) {
   const per = rowClock(s);
   // A Number Voyage bundle waits for the child: no gravity, no lock delay unless they pull it down.
   if (per === null) return;
@@ -333,13 +560,14 @@ function tick(s: CargoState) {
 
 function stepIn(s: CargoState, input: CargoInput, dt: number): CargoState {
   if (input?.type !== "tick") return reduceIn(s, input);
-  if (s.phase !== "play" || !Number.isFinite(dt) || dt <= 0) return s;
+  if (!cargoRunning(s) || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
     ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     // The remainder is kept with its sign, so no time is ever thrown away.
     next = { ...s, carry: total - ticks / TICKS_PER_SECOND };
-  for (let i = 0; i < ticks && next.phase === "play"; i++) tick(next);
-  if (next.phase !== "play") next.carry = 0;
+  for (let i = 0; i < ticks && cargoRunning(next); i++) tick(next);
+  // Time stops at a wait or the end, and the rest of this step is not kept for later.
+  if (!cargoRunning(next)) next.carry = 0;
   return next;
 }
 
@@ -350,15 +578,26 @@ export const cargoInputs = (s: CargoState, inputs: readonly CargoInput[]) => inp
 /** One frame: this frame's inputs in arrival order, then its time. */
 export const cargoFrame = (s: CargoState, inputs: readonly CargoInput[], dt: number) => stepIn(cargoInputs(s, inputs), { type: "tick" }, dt);
 
-export function cargoResult(s: CargoState): ArcadeResult | null {
-  if (s.phase === "play") return null;
+/** Worlds 1 to 6: 1 star for sending the target, 2 with at most one wave rescue, 3 with none. */
+export function cargoStars(s: Pick<CargoState, "phase" | "rescues">): 0 | 1 | 2 | 3 {
+  if (s.phase !== "cleared") return 0;
+  return s.rescues === 0 ? 3 : s.rescues === 1 ? 2 : 1;
+}
+export function cargoResult(s: CargoState): (ArcadeResult & { helped: boolean }) | null {
+  if (!cargoDone(s)) return null;
+  const cleared = s.phase === "cleared",
+    parts = [`${s.canoes} canoe${s.canoes === 1 ? "" : "s"} sailed`];
+  if (!isVoyage(s.level)) parts.push(`${s.rescues} rescue${s.rescues === 1 ? "" : "s"}`);
+  // Crates freed are worth a line only where stuck crates came in.
+  if (s.tides > 0 || s.freed > 0) parts.push(`${s.freed} crate${s.freed === 1 ? "" : "s"} freed`);
   return {
-    cleared: false,
-    outcome: "game-over",
-    stars: 0,
+    cleared,
+    outcome: cleared ? "cleared" : s.phase === "finished" ? "stopped" : "game-over",
+    stars: cargoStars(s),
     score: s.score,
-    detail: `${s.canoes} canoes sailed · ${s.loads} loads packed.`,
+    detail: parts.join(" · "),
     facts: { rows: s.bestRows },
+    helped: s.helped,
   };
 }
 
@@ -408,11 +647,13 @@ export const validCargo3D = (v: unknown): v is CargoState => {
 function validState(v: unknown): v is CargoState {
   if (!exact(v, KEYS) || v.version !== 1 || !validCargoLevel(v.level)) return false;
   const level = v.level as CargoLevelId,
-    numbered = isVoyage(level);
+    numbered = isVoyage(level),
+    target = cargoTarget(level);
   if (!int(v.seed, 0, 0xffffffff) || typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
-  if (v.phase !== "play" && v.phase !== "over") return false;
+  if (!PHASES.includes(v.phase as CargoPhase) || !PAUSES.includes(v.pause as CargoPause)) return false;
   if (!int(v.tick, 0, Number.MAX_SAFE_INTEGER) || typeof v.carry !== "number" || !(v.carry > -1e-9 && v.carry < 1 / TICKS_PER_SECOND)) return false;
-  if (v.phase !== "play" && v.carry !== 0) return false;
+  // Time left over is kept only while time is running.
+  if (!cargoRunning(v as CargoState) && v.carry !== 0) return false;
 
   // The hold: parcels only, never a full row (a full row always sails at once).
   if (!Array.isArray(v.board) || v.board.length !== COLS * ROWS || !v.board.every((p) => p === null || validParcel(p, numbered))) return false;
@@ -425,20 +666,68 @@ function validState(v: unknown): v is CargoState {
   if (!int(v.row, -CEILING, ROWS - 1) || !int(v.col, -3, COLS - 1)) return false;
 
   // Counts and score.
-  if (!["loads", "lines", "canoes", "freed", "score", "combo", "lastBonus", "lastPoints", "bump", "token"].every((k) => count(v[k]))) return false;
+  const counts = ["loads", "lines", "canoes", "freed", "score", "combo", "lastCombo", "lastBonus", "lastPoints", "bump", "token", "rescues", "tides", "sinceTide"];
+  if (!counts.every((k) => count(v[k]))) return false;
   const s = v as CargoState;
   if (!int(s.bestRows, 0, 4) || !Array.isArray(s.lastRows) || !s.lastRows.every((r) => int(r, 0, ROWS - 1))) return false;
   if (s.lastRows.some((r, i) => i > 0 && r <= s.lastRows[i - 1])) return false;
-  if (s.lines > s.loads * 4 || s.bestRows > s.lines || s.bestRows < s.lastRows.length || s.freed > s.lines * COLS || s.combo > s.loads) return false;
+  if (s.lines > s.loads * 4 || s.bestRows > s.lines || s.bestRows < s.lastRows.length || s.freed > s.lines * COLS || s.lastCombo > s.loads) return false;
   if (s.lastBonus > s.lastRows.length || s.canoes < s.lines || s.canoes > s.lines * 2 || (!numbered && (s.canoes !== s.lines || s.lastBonus !== 0))) return false;
-  if ((s.combo > 0) !== (s.lastRows.length > 0)) return false;
+  if ((s.lastCombo > 0) !== (s.lastRows.length > 0)) return false;
+  // The streak is the last lock's, unless a rescue has since reset it.
+  if (s.combo !== s.lastCombo && !(s.combo === 0 && s.rescues > 0)) return false;
   if (s.loads === 0) {
     if (s.lines || s.score || s.lastPoints || s.lastRows.length || s.lastDrop !== null) return false;
-  } else if (s.lastPoints !== lockPoints(s.lastRows.length, s.lastBonus, s.combo) || s.score < Math.min(SCORE_CAP, s.loads * 5 + s.lines * 100) || s.score < s.lastPoints) return false;
+  } else if (s.lastPoints !== lockPoints(s.lastRows.length, s.lastBonus, s.lastCombo) || s.score < Math.min(SCORE_CAP, s.loads * 5 + s.lines * 100) || s.score < s.lastPoints) return false;
   if (!validDrop(s.lastDrop)) return false;
 
+  // Phases and their beats.
+  const done = cargoDone(s),
+    live = s.phase === "play" || s.phase === "wait",
+    beat = beating(s.phase),
+    sent = target !== null && s.canoes >= target;
+  if (!int(s.beat, 0, END_MS - 1) || !int(s.countdown, 0, COUNT_MS - 1)) return false;
+  if (live || done ? s.beat !== 0 : s.beat >= beatMs(s.phase)) return false;
+  if (s.phase === "are" && (s.lastRows.length > 0 || s.loads === 0)) return false;
+  if (s.phase === "clear" && s.lastRows.length === 0) return false;
+  // The target is won only through the sail beat; nothing ends the round in Number Voyage, and only Endless finishes.
+  if (sent !== (s.phase === "sail" || s.phase === "cleared")) return false;
+  if ((numbered && (s.phase === "settle" || s.phase === "over")) || (s.phase === "finished" && level !== "endless")) return false;
+
+  // Pause: frozen anywhere the round is on; Continue and the count only back from mid-play, a breath or a clear beat.
+  if (done && s.pause !== "none") return false;
+  if ((s.pause === "continue" || s.pause === "count") && (numbered || !(s.phase === "play" || beat))) return false;
+  if (s.countdown > 0 && s.pause !== "count") return false;
+
+  // The buffer holds one action, only during a breath or clear beat.
+  if (!(s.buffer === null || (BUFFERED.includes(s.buffer) && beat))) return false;
+
+  // Hearts: 3 (5 with Helper) less one a rescue; the last one spent only on the way out.
+  if (numbered) {
+    if (s.hearts !== 0 || (s.rescues > 0 && !s.helped)) return false;
+  } else {
+    const left = maxHearts(s) - s.rescues;
+    if (!int(s.rescues, 0, HELPER_HEARTS - 1)) return false;
+    if (s.phase === "settle" ? s.hearts !== 0 || left !== 1 : s.phase === "over" ? s.hearts !== 0 || left > 1 : s.hearts !== left || left < 1) return false;
+  }
+  if ((s.phase === "rescue" || s.phase === "wait") && (s.rescues === 0 || s.combo !== 0)) return false;
+  // A rescue leaves the top rows empty, and nothing settles before the waiting bundle moves.
+  if ((s.phase === "rescue" || s.phase === "wait") && s.board.slice(0, RESCUE_ROWS * COLS).some(Boolean)) return false;
+
+  // Tides: none before the rule allows them, and a pending row only during a beat, its load count just restarted.
+  const rule = tideRule(level, s.lines);
+  if (!int(s.gap, 0, COLS - 2) || (s.tides === 0 && s.gap !== 0) || s.tides > s.loads || typeof s.tidePending !== "boolean") return false;
+  if (!rule) {
+    if (s.tides || s.sinceTide || s.tidePending) return false;
+    // Gaps only narrow as Endless goes on, so the last gap also fits the rule in force now.
+  } else if (s.sinceTide >= rule.every + HELPER_TIDE_LOADS || (s.tides > 0 && s.gap > COLS - rule.width)) return false;
+  if (s.tidePending && (!beat || s.sinceTide !== 0)) return false;
+  if (s.high !== highWater(s.board)) return false;
+
   // Piece identity: one per spawn (the first included) and one per successful swap, at most one swap a bundle.
-  if (s.token < Math.max(1, s.loads) || s.token > 2 * (s.loads + 1) || (s.phase === "play" && s.token < s.loads + 1)) return false;
+  // A breath, clear, rescue or ending beat comes after a lock and before the next bundle appears.
+  const spawned = live ? s.loads + 1 : done ? Math.max(1, s.loads) : s.loads;
+  if (s.token < spawned || s.token > 2 * (done ? s.loads + 1 : spawned)) return false;
 
   // Timers.
   if (!int(s.resets, 0, MAX_LOCK_RESETS) || !int(s.grounded, 0, HELPER_LOCK_MS - 1) || !int(s.clock, 0, Number.MAX_SAFE_INTEGER) || typeof s.soft !== "boolean") return false;
@@ -452,7 +741,11 @@ function validState(v: unknown): v is CargoState {
       // In open air the lock delay is at zero unless every restart is spent.
       if (s.resets < MAX_LOCK_RESETS && s.grounded !== 0) return false;
     }
+    // Paused, waiting for Continue or counting, no finger holds a soft drop.
+    if (s.soft && s.pause !== "none") return false;
   } else if (s.soft || s.clock !== 0 || s.grounded !== 0 || s.resets !== 0) return false;
+  // The waiting bundle sits unturned where it appeared, and has not used the Deck.
+  if (s.phase === "wait" && (s.row !== spawnRow(s.piece) || s.col !== SPAWN_COL || s.piece.turn !== 0 || s.holdUsed || !fits(s.board, s.piece, s.row, s.col))) return false;
   return true;
 }
 

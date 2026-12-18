@@ -1,72 +1,92 @@
 import { describe, expect, it } from "vitest";
-import { cargoReduce, cargoStep, cellsAt, createCargo3D, lockPoints, rowClock, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cargoDone, cargoReduce, cargoStep, cellsAt, createCargo3D, lockPoints, rowClock, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import type { CargoLevelId } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
-import { clone, dropUpright, holdOf, msUntil, parcel, position, press, rng, run, tidyMoves } from "./helpers/cargo";
+import { clone, dropUpright, endlessAt, holdOf, msUntil, parcel, position, press, rng, run, tidyMoves } from "./helpers/cargo";
 
 describe("every reachable state is valid", () => {
-  it("accepts every state of random and tidy play in every kind of level, with Helper switches, swaps, sends and full holds", () => {
-    let states = 0,
-      overs = 0,
-      lines = 0,
-      multi = 0,
-      refused = 0,
-      swaps = 0,
-      capped = 0;
-    const levels: CargoLevelId[] = ["w1-1", "w1-8", "w2-3", "w3-6", "w4-1", "w5-5", "w6-8", "learn-1", "learn-8", "endless"];
-    for (const level of levels)
+  it("accepts every state of random and tidy play in every kind of level, with Helper switches, swaps, sends, beats, tides, rescues, pauses and endings", () => {
+    const seen = { states: 0, ends: 0, lines: 0, multi: 0, refused: 0, swaps: 0, capped: 0, rescues: 0, tides: 0, buffered: 0, counts: 0, high: 0, cleared: 0, finished: 0 };
+    const phases = new Set<string>();
+    const starts: [string, (seed: number, helper: boolean) => CargoState][] = [
+      ...(["w1-1", "w1-8", "w2-3", "w3-6", "w4-1", "w5-5", "w6-8", "learn-1", "learn-8", "endless"] as const).map(
+        (level) => [level, (seed: number, helper: boolean) => createCargo3D(level, seed, helper)] as [string, (seed: number, helper: boolean) => CargoState],
+      ),
+      // Endless from later tiers, so every tide pattern rises.
+      ...[10, 30, 50, 60].map((rows) => [`endless@${rows}`, (seed: number, helper: boolean) => endlessAt(rows, seed, helper)] as [string, (seed: number, helper: boolean) => CargoState]),
+    ];
+    for (const [name, start] of starts)
       for (const seed of [1, 2, 3])
         for (const tidy of [false, true]) {
-          const r = rng(seed * 101 + level.length + Number(tidy));
-          let s = createCargo3D(level, seed, r.next() < 0.3);
+          const r = rng(seed * 101 + name.length + Number(tidy));
+          let s = start(seed, r.next() < 0.3);
           const check = (x: CargoState) => {
-            expect(validCargo3D(x), `${level}:${seed} at ${x.tick} ms`).toBe(true);
+            expect(validCargo3D(x), `${name}:${seed} at ${x.tick} ms`).toBe(true);
             expect(validCargo3D(JSON.parse(JSON.stringify(x)))).toBe(true);
-            states++;
+            seen.states++;
+            phases.add(`${x.phase}/${x.pause}`);
           };
-          for (let i = 0; i < 1500 && s.phase === "play"; i++) {
+          for (let i = 0; i < 1500 && !cargoDone(s); i++) {
             const roll = r.next(),
               before = s;
-            if (tidy && roll < 0.04) for (const input of tidyMoves(s)) check((s = cargoReduce(s, input)));
+            if (tidy && roll < 0.04 && s.phase === "play" && s.pause === "none") for (const input of tidyMoves(s)) check((s = cargoReduce(s, input)));
             else if (roll < 0.1) s = cargoReduce(s, { type: r.pick(["left", "right", "rotate"] as const) });
             else if (roll < 0.11) {
               s = cargoReduce(s, { type: "hold" });
-              refused += Number(s.bump > before.bump);
-            }
-            else if (roll < 0.115) s = cargoReduce(s, { type: "helper", value: !s.helper });
+              seen.refused += Number(s.bump > before.bump);
+            } else if (roll < 0.115) s = cargoReduce(s, { type: "helper", value: !s.helper });
             else if (roll < 0.13) s = cargoReduce(s, { type: "soft", value: !s.soft });
             else if (!tidy && roll < 0.135) s = cargoReduce(s, { type: "drop" });
-            swaps += Number(s.holdUsed && !before.holdUsed);
+            else if (roll < 0.14) s = cargoReduce(s, { type: "pause" });
+            // Untidy play from two of the three seeds drops often enough to fill the hold three times and run out of hearts.
+            else if (!tidy && seed > 1 && roll < 0.15) s = cargoReduce(s, { type: "drop" });
+            else if (roll < 0.16) s = cargoReduce(s, { type: "resume" });
+            else if (roll < 0.2 || s.phase === "wait") s = cargoReduce(s, { type: "continue" });
+            else if (roll < 0.2005) s = cargoReduce(s, { type: "finish" });
+            seen.swaps += Number(s.holdUsed && !before.holdUsed);
+            seen.buffered += Number(s.buffer !== null);
+            seen.counts += Number(s.pause === "count");
             check(s);
             s = cargoStep(s, { type: "tick" }, r.next() * 0.06);
             check(s);
-            capped += Number(s.resets === 15);
-            if (s.loads > before.loads && s.lastRows.length > 1) multi++;
+            seen.capped += Number(s.resets === 15);
+            seen.high += Number(s.high);
+            if (s.loads > before.loads && s.lastRows.length > 1) seen.multi++;
           }
-          overs += Number(s.phase === "over");
-          lines += s.lines;
+          seen.ends += Number(cargoDone(s) || s.phase === "settle");
+          seen.cleared += Number(s.phase === "cleared" || s.phase === "sail");
+          seen.finished += Number(s.phase === "finished");
+          seen.lines += s.lines;
+          seen.rescues += s.rescues;
+          seen.tides += s.tides;
         }
-    expect(states).toBeGreaterThan(50000);
-    expect(overs).toBeGreaterThan(5);
-    expect(lines).toBeGreaterThan(50);
-    expect(multi).toBeGreaterThan(0);
-    expect(swaps).toBeGreaterThan(20);
-    expect(refused).toBeGreaterThan(0);
-    expect(capped).toBeGreaterThan(0);
+    expect(seen.states).toBeGreaterThan(80000);
+    expect(seen.ends).toBeGreaterThan(5);
+    expect(seen.lines).toBeGreaterThan(50);
+    for (const k of ["multi", "refused", "capped", "rescues", "tides", "buffered", "counts", "high", "cleared", "finished"] as const) expect(seen[k], k).toBeGreaterThan(0);
+    expect(seen.swaps).toBeGreaterThan(20);
+    for (const phase of ["play", "are", "clear", "rescue", "wait", "settle", "over"]) expect([...phases].some((p) => p.startsWith(`${phase}/`)), phase).toBe(true);
+    for (const pause of ["paused", "continue", "count"]) expect([...phases].some((p) => p.endsWith(`/${pause}`)), pause).toBe(true);
   });
 });
 
 describe("a full hold reached through the lock delay", () => {
-  it("is a valid end state with Helper on or off: no lock delay, restarts or gravity left over", () => {
+  it("is a valid rescue, and on the last heart a valid settle and end, with Helper on or off: no lock delay, restarts or gravity left over", () => {
     // An upright plank rests on a parcel at row 1 with two cells above the rim; nothing can clear.
-    for (const helper of [false, true]) {
-      const s = position({ helper, board: holdOf("....#....", ...Array(12).fill(".........")), piece: { bundle: 1, turn: 1 }, row: -2, col: 3 });
-      const moved = press(s, { type: "left" }, { type: "right" });
-      expect(validCargo3D(moved)).toBe(true);
-      const end = msUntil(moved, (x) => x.phase !== "play").state;
-      expect([end.phase, end.loads, end.grounded, end.resets, end.clock], `Helper ${helper}`).toEqual(["over", 1, 0, 0, 0]);
-      expect(validCargo3D(end)).toBe(true);
-    }
+    for (const helper of [false, true])
+      for (const rescues of [0, helper ? 4 : 2]) {
+        const s = { ...position({ helper, board: holdOf("....#....", ...Array(12).fill(".........")), piece: { bundle: 1, turn: 1 }, row: -2, col: 3 }) };
+        s.rescues = rescues;
+        s.hearts -= rescues;
+        const moved = press(s, { type: "left" }, { type: "right" });
+        expect(validCargo3D(moved)).toBe(true);
+        const end = msUntil(moved, (x) => x.phase !== "play").state;
+        expect([end.phase, end.loads, end.grounded, end.resets, end.clock], `Helper ${helper}`).toEqual([rescues ? "settle" : "rescue", 1, 0, 0, 0]);
+        expect(validCargo3D(end)).toBe(true);
+        const after = run(end, 1000);
+        expect(after.phase).toBe(rescues ? "over" : "wait");
+        expect(validCargo3D(after)).toBe(true);
+      }
   });
 });
 
@@ -83,7 +103,7 @@ describe("damaged states are refused", () => {
     endless = createCargo3D("endless", 5),
     over = (() => {
       let s = fresh;
-      while (s.phase === "play") s = press(s, { type: "drop" });
+      while (!cargoDone(s)) s = s.phase === "play" ? press(s, { type: "drop" }) : s.phase === "wait" ? press(s, { type: "continue" }) : run(s, 1);
       return s;
     })(),
     mid = (() => {
@@ -184,7 +204,7 @@ describe("damaged states are refused", () => {
     ["gravity banked after the round", over, put(over, { clock: 4 })],
     ["a lock delay counting after the round", over, put(over, { grounded: 10 })],
     ["lock restarts kept after the round", over, put(over, { resets: 3 })],
-    ["no bundle ever spawned", put(fresh, { phase: "over" }), put(fresh, { phase: "over", token: 0 })],
+    ["no bundle ever spawned", put(endless, { phase: "finished" }), put(endless, { phase: "finished", token: 0 })],
   ];
 
   it.each(cases.map(([name, base, broken]) => ({ name, base, broken })))("refuses $name", ({ base, broken }) => {

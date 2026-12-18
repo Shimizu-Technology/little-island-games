@@ -7,6 +7,10 @@
  * slides, turns or drops the bundle that replaced it. The engine already turned soft drop off, and
  * an expired pull cannot turn it back on. A refused Deck swap leaves the token alone, so the touch
  * carries on.
+ *
+ * The token moves on when the next bundle appears, after the breath or clear beat. During the beat a
+ * tap is kept as the next bundle's one buffered turn, while a drag sends nothing and stays bound to
+ * the old bundle until the finger lifts.
  */
 import { cargoInputs, type CargoInput, type CargoState } from "./engine";
 
@@ -26,12 +30,22 @@ export type CargoGesture =
   | { type: "tap" }
   | { type: "lift" };
 
-export const touchDown = (s: Pick<CargoState, "token">): CargoTouch => ({ token: s.token, columns: 0, soft: false, done: false });
-/** The touch may still steer: it is unfinished, the round is on, and its bundle is still the active one. */
-export const touchLive = (s: Pick<CargoState, "token" | "phase">, t: CargoTouch) => !t.done && s.phase === "play" && t.token === s.token;
+type TouchView = Pick<CargoState, "token" | "phase" | "pause">;
+/** A breath or clear beat, unpaused: a tap there turns the next bundle on its first frame. */
+const beatOpen = (s: TouchView) => s.pause === "none" && (s.phase === "are" || s.phase === "clear");
+/**
+ * A touch that begins while the round is paused, counting, waiting for Continue, rescuing or ending
+ * sends nothing at all: the screen uses it only to wake the round, so it never turns, slides or
+ * drops the bundle afterwards.
+ */
+export const touchDown = (s: TouchView): CargoTouch => ({ token: s.token, columns: 0, soft: false, done: !(s.pause === "none" && (s.phase === "play" || beatOpen(s))) });
+/** The touch may still steer: it is unfinished, the round is on and unpaused, and its bundle is still the active one. */
+export const touchLive = (s: TouchView, t: CargoTouch) => !t.done && s.pause === "none" && s.phase === "play" && t.token === s.token;
 
 /** What one gesture event sends to the engine, and the touch afterwards. */
-export function touchInputs(s: Pick<CargoState, "token" | "phase">, t: CargoTouch, g: CargoGesture): { touch: CargoTouch; inputs: CargoInput[] } {
+export function touchInputs(s: TouchView, t: CargoTouch, g: CargoGesture): { touch: CargoTouch; inputs: CargoInput[] } {
+  // During a breath or clear beat a tap is kept for the next bundle; a drag stays with the old one until the finger lifts.
+  if (g.type === "tap" && !t.done && t.token === s.token && beatOpen(s)) return { touch: { ...t, done: true }, inputs: [{ type: "rotate" }] };
   if (!touchLive(s, t)) return { touch: { ...t, done: true, soft: false }, inputs: [] };
   switch (g.type) {
     case "slide": {

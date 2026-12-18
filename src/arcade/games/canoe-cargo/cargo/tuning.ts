@@ -43,3 +43,29 @@ export const SCORE_CAP = 99999999;
 /** Upcoming bundles shown: 2 in levels, 3 in Endless. */
 export const NEXT_LEVEL = 2;
 export const NEXT_ENDLESS = 3;
+
+/** The breath between a lock that sends nothing and the next bundle: 150 ms. */
+export const ARE_MS = 150;
+/** The clear beat is the same 340 ms for 1 to 4 rows: a 220 ms gold sail-flash, a 60 ms collapse and a 60 ms settle. */
+export const FLASH_MS = 220;
+export const COLLAPSE_MS = 60;
+export const CLEAR_SETTLE_MS = 60;
+export const CLEAR_MS = FLASH_MS + COLLAPSE_MS + CLEAR_SETTLE_MS;
+/** A Big Wave Rescue plays for 0.70 s before the next bundle appears and waits. */
+export const RESCUE_MS = 700;
+/** The win sail-out and the loss settle each last 1.0 s before the round ends. */
+export const END_MS = 1000;
+/** The 3, 2, 1 count after Continue lasts 1.5 s. */
+export const COUNT_MS = 1500;
+
+/** Hearts in Worlds 1 to 6 and Endless: 3, or 5 with Helper. Number Voyage has none. */
+export const HEARTS = 3;
+export const HELPER_HEARTS = 5;
+/** A Big Wave Rescue leaves the top 6 rows (0 to 5) empty. */
+export const RESCUE_ROWS = 6;
+/** The high-water warning shows while a settled parcel is in the top 4 rows (0 to 3). */
+export const HIGH_WATER_ROWS = 4;
+/** Helper adds 2 loads between tide rows. */
+export const HELPER_TIDE_LOADS = 2;
+/** A shifting tide gap moves 2 columns right on every rise, wrapping round its valid positions. */
+export const SHIFT_STEP = 2;
