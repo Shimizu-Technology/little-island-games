@@ -61,9 +61,9 @@ export type BeachPlayState = {
   opening: Seat;
   phase: BeachPhase;
   hold: BeachHold;
-  /** Ticks left in the 3, 2, 1 count, 0 unless counting. */
+  /** These are the ticks left in the 3, 2, 1 count, and 0 unless play is counting down. */
   count: number;
-  /** Ticks left in the celebration, 0 unless celebrating. */
+  /** These are the ticks left in the celebration, and 0 unless the match is celebrating. */
   party: number;
   /** Seconds received but not yet simulated, always under one tick. */
   carry: number;

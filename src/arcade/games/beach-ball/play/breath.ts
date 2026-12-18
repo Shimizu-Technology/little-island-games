@@ -12,13 +12,13 @@ import type { Seat } from "./controls";
 import { courtOf, matchPoint, type Ball, type BeachPlayState } from "./state";
 
 export type BreathView = {
-  /** The drop-in ring's size as a multiple of the ball's, shrinking from 3 to 1; null when not shown. */
+  /** The drop-in ring is this many times the ball's size as it shrinks from 3 to 1, and null when it is not shown. */
   ring: number | null;
-  /** The seat that won this ball's last point while its breath runs, or null. */
+  /** This is the seat that won the ball's last point while its breath runs, and null otherwise. */
   scorer: Seat | null;
-  /** Where along the end line the ball left, while the splash shows. */
+  /** This is where along the end line the ball left while the splash shows, and null otherwise. */
   splash: number | null;
-  /** The score pop's value (+1, +2 or +5), while it shows. */
+  /** This is the score pop's value (1, 2 or 5) while the pop shows, and null otherwise. */
   pop: number | null;
 };
 
@@ -33,7 +33,7 @@ export function latestBreath(balls: readonly Ball[]): number | null {
   return best;
 }
 
-/** What ball `index` shows of its serve clock right now. */
+/** This is what ball `index` shows of its serve clock right now. */
 export function breathView(s: BeachPlayState, index: number): BreathView {
   const b = s.balls[index],
     ring = b.wait > 0 && b.wait <= SERVE_WAIT_TICKS ? 1 + ((RING_SCALE - 1) * b.wait) / SERVE_WAIT_TICKS : null;
