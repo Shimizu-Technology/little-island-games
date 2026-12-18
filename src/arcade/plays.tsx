@@ -19,8 +19,8 @@ import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/p
 import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
-import { flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
-import { FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
+import { canopy3DLevel, flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
@@ -220,7 +220,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
-    levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
+    levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
     clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
@@ -235,6 +235,9 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,
     Board: p => {
+      // Number Canopy switched on chooses rings; it plays any seed, as today, and reports `helped` itself.
+      const canopy = p.level === "endless" ? null : canopy3DLevel(p.level);
+      if (canopy) return <CanopyBoard3D level={canopy} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
       if (playsFlight3D(p.level)) {
         // The 3D flight reports `helped` itself: Helper was on at some point in the flight.
         const level = p.level === "endless" ? p.level : flight3DLevel(p.level)!;

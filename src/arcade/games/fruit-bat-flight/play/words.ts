@@ -11,6 +11,7 @@
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { FlightResult } from '../flight/engine';
 import type { FlightLevel } from '../flight/levels';
+import { CANOPY_HELPER } from './canopyWords';
 import { playsFlight3D } from './choose';
 
 type Level = Pick<ArcadeLevel, 'id' | 'world'> | 'endless';
@@ -38,6 +39,7 @@ export const flightClearedTitle = (level: Level) => (playsFlight3D(level) ? FLIG
  */
 export function flightHelperDetail(_learning: boolean, level?: Level) {
   if (!level || !playsFlight3D(level)) return TODAY_HELPER;
+  if (level !== 'endless' && level.world === 'learn') return CANOPY_HELPER;
   return level === 'endless' ? FLIGHT_ENDLESS_HELPER : FLIGHT_HELPER;
 }
 
