@@ -6,39 +6,39 @@ import { COMMODITY_COLOURS, HARBOR_ACTORS, HARBOR_TIMBER, type ResolvedHarborLoo
 import { COS_PITCH, HOLD_COLS, HOLD_ROWS, ROW_STRETCH, SIN_PITCH } from './view';
 
 /**
- * Picnic Harbor's own models, all original, in the shared outlined style (`kit3d/paint.ts`):
- * vertex-coloured parts merged into one geometry each, with a dark inflated ink hull.
+ * These are Picnic Harbor's own models. Each one is original and is drawn in the shared outlined
+ * style of `kit3d/paint.ts`: its coloured parts are merged into one geometry, and it has a dark ink
+ * hull that is inflated around it.
  *
- * Units: one hold cell is 1 wide. Parcel models are built in a unit cell (front face toward +z) and
- * every instance is scaled by `ROW_STRETCH` vertically, so a parcel's front face projects as an exact
- * square under the 8° camera. Each parcel stays inside a symmetric envelope, so its drawn centre is
- * the cell centre.
+ * One hold cell is 1 unit wide. A parcel is built in a unit cell with its front face toward +z, and
+ * each instance is stretched by the row stretch so that its front face is drawn as an exact square
+ * under the 8° camera. Each parcel is symmetric, so its drawn centre is the centre of its cell.
  */
 
-/** A parcel's cube edge (cells), and how far its front face sits toward the camera. */
+/** This is the edge of a parcel in cells, and its front face is half of it in front of the cell centre. */
 export const PARCEL = 0.86;
 export const PARCEL_FRONT = PARCEL / 2;
-/** Ink line thickness for cargo and props (cells). */
+/** This is how thick the ink line is around each model, in cells. */
 export const CARGO_INK = 0.035;
-/** Back of the hold: the plank wall behind the cells. */
+/** This is where the plank wall at the back of the hold is, behind the cells. */
 export const HOLD_BACK_Z = -0.52;
-/** The lantern light glows just in front of the back planks. */
+/** The lantern light is drawn just in front of the back planks. */
 export const LANTERN_Z = HOLD_BACK_Z + 0.04;
-/** The hold's carved walls and bamboo gunwales (cells). */
+/** These are the sizes of the walls and the rim of the hold, in cells. */
 export const WALL_THICK = 0.34;
 export const RIM_HEIGHT = 0.42;
 export const HOLD_FRONT_Z = 0.6;
 
 type V3 = [number, number, number];
 
-/** A softly rounded box with one bevel step: cheap enough for a full hold of cargo. */
+/** This is a rounded box with one bevel step, which is cheap enough for a full hold of cargo. */
 export function softBox(w: number, h: number, d: number, at: V3, color: string, radius = 0.07, segments = 1): BufferGeometry {
   const g = new RoundedBoxGeometry(w, h, d, segments, Math.min(radius, w / 2, h / 2, d / 2));
   g.translate(at[0], at[1], at[2]);
   return paint(g, color);
 }
 
-/** The ink hull for a parcel: an inflated rounded cube, the same for every commodity. */
+/** This is the ink hull of a parcel, which is the same for every kind of cargo. */
 export function parcelInkGeometry(): BufferGeometry {
   const base = softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], '#000000', 0.1);
   const ink = inflate(base, CARGO_INK);
@@ -48,21 +48,21 @@ export function parcelInkGeometry(): BufferGeometry {
 
 const F = PARCEL_FRONT + 0.012;
 
-/** Commodity parcel builders, in the engine's `cargoKinds` order. */
+/** These are the parcel builders, and they are in the same order as the engine's kinds of cargo. */
 const PARCEL_BUILDERS: readonly ((c: (typeof COMMODITY_COLOURS)[CargoKind]) => BufferGeometry)[] = [
-  // Woven rattan crate: light slats across the front, dark corner posts.
+  // The first is a woven crate that has slats across its front and a post at each side.
   c => merge([
     softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.07),
     ...[-0.22, 0, 0.22].map(y => box(0.7, 0.07, 0.03, [0, y, F], c.light)),
     ...[-0.3, 0.3].map(x => box(0.07, 0.66, 0.034, [x, 0, F + 0.002], c.dark)),
   ]),
-  // Lashed green coconut bunch: three coconuts tied on with a brown rope band.
+  // The second is a bunch of three coconuts that are tied on with a band of rope.
   c => merge([
     softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.12),
     ...([[-0.19, 0.12], [0.19, 0.12], [0, -0.14]] as const).map(([x, y]) => paint(ball(0.15, [x, y, 0.34], c.body, 6), c.body, 0.07)),
     box(0.74, 0.06, 0.03, [0, -0.01, F + 0.02], c.accent),
   ]),
-  // Teal fish basket: a pale fish on the front, woven bands above and below.
+  // The third is a basket that has a fish on its front and a band above and below it.
   c => merge([
     softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.09),
     ball(1, [-0.04, 0, F + 0.01], c.light, 10, [0.24, 0.13, 0.035]),
@@ -70,7 +70,7 @@ const PARCEL_BUILDERS: readonly ((c: (typeof COMMODITY_COLOURS)[CargoKind]) => B
     ball(0.026, [-0.16, 0.03, F + 0.04], c.accent, 4),
     ...[-0.31, 0.31].map(y => box(0.72, 0.05, 0.03, [0, y, F], c.dark)),
   ]),
-  // Tied purple taro sack: a soft sack with a pale tie cord and a green leaf sprig.
+  // The fourth is a soft sack that is tied with a cord and has a sprig on top of it.
   c => merge([
     softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.2),
     box(0.74, 0.06, 0.03, [0, 0.22, F], c.light),
@@ -80,14 +80,14 @@ const PARCEL_BUILDERS: readonly ((c: (typeof COMMODITY_COLOURS)[CargoKind]) => B
   ]),
 ];
 
-/** One commodity parcel. Shape-independent: any bundle is built from these cells. */
+/** This is one parcel of cargo; any bundle is built from these cells, whatever its shape is. */
 export function parcelGeometry(kind: CargoKind): BufferGeometry {
   return PARCEL_BUILDERS[cargoKinds.indexOf(kind)](COMMODITY_COLOURS[kind]);
 }
 
 /**
- * A weathered stuck or tide crate: grey driftwood planks lashed with an X of rope. Reads apart from
- * the player's cargo by its colour and lashing alone (no padlock icon).
+ * This is a stuck crate made of driftwood planks that are lashed with an X of rope. It is told apart
+ * from the player's cargo by its colour and its lashing alone, and it has no padlock on it.
  */
 export function stuckCrateGeometry(): BufferGeometry {
   const a = HARBOR_ACTORS;
@@ -101,10 +101,10 @@ export function stuckCrateGeometry(): BufferGeometry {
   ]);
 }
 
-/** Depth of a Number Voyage badge on a parcel's front face (the world lifts it by z · tan 8° to stay centred). */
+/** This is the depth of a Number Voyage badge on the front of a parcel. The world lifts it by z · tan 8° so that it stays centred. */
 export const BADGE_Z = F + 0.04;
 
-/** A cream Number Voyage badge with a dark rim on a parcel's front (numerals are drawn over it). */
+/** This is the Number Voyage badge on the front of a parcel, and the numerals are drawn over it. */
 export function badgeGeometry(): BufferGeometry {
   const disc = paint(new CircleGeometry(0.24, 20).translate(0, 0, BADGE_Z), HARBOR_ACTORS.badge);
   const rim = paint(new RingGeometry(0.24, 0.285, 20).translate(0, 0, BADGE_Z - 0.001), HARBOR_ACTORS.badgeRim);
@@ -121,13 +121,13 @@ function roundedSquare(size: number, radius: number): Shape {
   return s;
 }
 
-/** Lantern light cell sizes: a filled warm glow with a pale core. No outline of any kind. */
+/** These are the sizes of the lantern light in a cell. It is a filled glow with a core and has no outline at all. */
 export const LANTERN_GLOW = 0.9;
 export const LANTERN_CORE = 0.56;
 
 /**
- * One cell of the warm golden lantern landing light: a filled rounded square of warm gold with a
- * pale lantern core, lying flat on the back planks. Built from filled triangles only.
+ * This is one cell of the lantern landing light. It is a filled rounded square with a pale core that
+ * lies flat on the back planks, and it is built from filled triangles only.
  */
 export function lanternCellGeometry(): BufferGeometry {
   const glow = paint(new ShapeGeometry(roundedSquare(LANTERN_GLOW, 0.16), 3), HARBOR_ACTORS.lantern);
@@ -135,7 +135,7 @@ export function lanternCellGeometry(): BufferGeometry {
   return merge([glow, core]);
 }
 
-/** Give a geometry per-vertex alpha (RGBA colours) from a function of its position. */
+/** This gives a geometry an alpha for each vertex, which is a function of its position. */
 function withAlpha(g: BufferGeometry, alpha: (x: number, y: number, z: number) => number): BufferGeometry {
   const pos = g.getAttribute('position'), col = g.getAttribute('color'), out = new Float32Array(pos.count * 4);
   for (let i = 0; i < pos.count; i++) {
@@ -147,8 +147,9 @@ function withAlpha(g: BufferGeometry, alpha: (x: number, y: number, z: number) =
 }
 
 /**
- * Sea-foam hard-drop column: a unit-wide, unit-tall column (bottom at y = 0) of sunlit foam, bright at
- * the landed bundle and fading upward. Scaled to the bundle's width and the distance it fell.
+ * This is the column of foam for a hard drop. It is one unit wide and one unit tall with its bottom at
+ * y = 0, and it is bright at the bundle that landed and fades as it goes up. The world scales it to
+ * the width of the bundle and to the distance that it fell.
  */
 export function dropColumnGeometry(): BufferGeometry {
   const sheet = paint(new PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0), HARBOR_ACTORS.foam);
@@ -156,7 +157,7 @@ export function dropColumnGeometry(): BufferGeometry {
   return withAlpha(merge([sheet, ...edges]), (_x, y) => 0.7 * (1 - y));
 }
 
-/** High-water warning: a warm amber glow running along the top gunwale (steady; the motion is CC1.09's). */
+/** This is the high-water warning, which is a glow that runs along the top of the hold. It is steady, and the motion is for CC1.09. */
 export function highWaterGlowGeometry(): BufferGeometry {
   const w = HOLD_COLS + 2 * WALL_THICK + 0.3;
   const halo = paint(new PlaneGeometry(w, 0.5, 8, 1), HARBOR_ACTORS.highWater);
@@ -164,7 +165,7 @@ export function highWaterGlowGeometry(): BufferGeometry {
   return withAlpha(merge([halo, core]), (_x, y) => (Math.abs(y) < 0.08 ? 1 : 0.75 - Math.abs(y)));
 }
 
-/** Big Wave Rescue foam: a teal wave with a bright foam crest spanning the hold (bottom of the wave at y = 0). */
+/** This is the foam of the Big Wave Rescue. It is a wave with a crest that spans the hold, and its bottom is at y = 0. */
 export function rescueFoamGeometry(): BufferGeometry {
   const a = HARBOR_ACTORS, w = HOLD_COLS + 0.6, parts: BufferGeometry[] = [box(w, 0.7, 0.3, [0, 0.35, 0], a.rescueWave)];
   for (let i = 0; i <= 18; i++) {
@@ -176,9 +177,9 @@ export function rescueFoamGeometry(): BufferGeometry {
 }
 
 /**
- * A gliding sailing canoe: carved hull with upturned ends, an outrigger float on two booms, and our
- * own crab-claw sail with a coral stripe. About 2.4 cells long, sailing along x, waterline at y = 0.
- * Returns the outlined body and the sail (the sail gets no ink: it reads as cloth).
+ * This is a sailing canoe with its outrigger and our own sail. It is about 2.4 cells long, it sails
+ * along x, and its waterline is at y = 0. It returns the body, which has an ink outline, and the sail,
+ * which has no ink so that it reads as cloth.
  */
 export function sailingCanoeGeometry(): { body: BufferGeometry; sail: BufferGeometry } {
   const t = HARBOR_TIMBER;
@@ -200,7 +201,7 @@ export function sailingCanoeGeometry(): { body: BufferGeometry; sail: BufferGeom
   return { body, sail: merge([sail, paint(new ShapeGeometry(stripe, 4).translate(0, 0, 0.025), t.sailStripe)]) };
 }
 
-/** Hold geometry: the back planks (one per column), and the carved walls, hull and lashed bamboo gunwales. */
+/** This is the hold. It has a back plank for each column, and the frame is everything that is around the cells. */
 export function holdGeometry(): { back: BufferGeometry; frame: BufferGeometry } {
   const t = HARBOR_TIMBER, S = ROW_STRETCH, halfW = HOLD_COLS / 2, halfH = (HOLD_ROWS / 2) * S;
   // The back planks sit behind the cells: lift them by their depth so they frame the cells exactly on screen.
@@ -211,9 +212,9 @@ export function holdGeometry(): { back: BufferGeometry; frame: BufferGeometry } 
   for (const side of [-1, 1]) {
     const x = side * (halfW + WALL_THICK / 2);
     parts.push(box(WALL_THICK, 2 * halfH + RIM_HEIGHT, depth, [x, RIM_HEIGHT / 2, zc], t.wall));
-    // Carved bands down each wall.
+    // There is a carved band on each wall.
     for (let k = -3; k <= 3; k++) parts.push(box(WALL_THICK + 0.02, 0.1, 0.06, [x, k * 2 * S, HOLD_FRONT_Z + 0.02], k % 2 ? t.carving : t.wallDark));
-    // Upright bamboo poles lashed to the wall front, with nodes and rope lashings.
+    // There are upright poles that are lashed to the front of each wall.
     const bx = side * (halfW + WALL_THICK + 0.08);
     parts.push(cyl(0.11, 0.11, 2 * halfH + RIM_HEIGHT + 0.3, [bx, RIM_HEIGHT / 2, HOLD_FRONT_Z - 0.05], t.bamboo, 8));
     for (let k = -3; k <= 3; k++) {
@@ -221,29 +222,29 @@ export function holdGeometry(): { back: BufferGeometry; frame: BufferGeometry } 
       parts.push(cyl(0.135, 0.135, 0.1, [bx, k * 2 * S, HOLD_FRONT_Z - 0.05], t.lashing, 8));
     }
   }
-  // Top gunwale: a bamboo rail along the rim, lashed at every other column.
+  // There is a rail along the rim that is lashed at every other column.
   const rimY = halfH + RIM_HEIGHT - 0.12;
   parts.push(cyl(0.12, 0.12, HOLD_COLS + 2 * WALL_THICK + 0.3, [0, rimY, HOLD_FRONT_Z - 0.04], t.bamboo, 8, [0, 0, Math.PI / 2]));
   for (let c = -4; c <= 4; c += 2) parts.push(cyl(0.135, 0.135, 0.1, [c, rimY, HOLD_FRONT_Z - 0.04], t.lashing, 8, [0, 0, Math.PI / 2]));
-  // The canoe hull under the hold, with upturned carved ends.
+  // This is the hull of the canoe that is under the hold.
   const hullY = -halfH - 0.32;
   parts.push(box(HOLD_COLS + 2 * WALL_THICK + 0.6, 0.6, depth + 0.3, [0, hullY, zc], t.hull));
   parts.push(box(HOLD_COLS + 2 * WALL_THICK + 0.6, 0.1, 0.06, [0, hullY + 0.12, HOLD_FRONT_Z + 0.17], t.carving));
   for (const side of [-1, 1]) {
     parts.push(cone(0.42, 1.2, [side * (halfW + WALL_THICK + 0.75), hullY + 0.1, zc], t.hullDark, 6, [0, 0, -side * (Math.PI / 2 - 0.5)]));
   }
-  // Outrigger float in front and below, on two booms.
+  // The outrigger is in front of the hull and below it.
   parts.push(cyl(0.18, 0.18, HOLD_COLS * 0.8, [0, hullY - 0.25, HOLD_FRONT_Z + 1.4], t.hullDark, 8, [0, 0, Math.PI / 2]));
   for (const x of [-2.6, 2.6]) parts.push(box(0.12, 0.12, 1.5, [x, hullY + 0.05, HOLD_FRONT_Z + 0.65], t.wallDark));
   return { back, frame: merge(parts) };
 }
 
-/** Where the lagoon's surface sits (world y): just under the hull. */
+/** This is where the surface of the lagoon is in world y, which is just under the hull. */
 export const WATER_Y = -(HOLD_ROWS / 2) * ROW_STRETCH - 0.62;
 
 /**
- * Full-bleed backdrop: a sky gradient (a camera-facing unit square, top colour at y = 0.5) and the
- * lagoon (a flat sheet from `near` to `far` in z, near colour at the front).
+ * The sky is a unit square that faces the camera, with its top colour at y = 0.5. The lagoon is a flat
+ * sheet that runs from `near` to `far` in z, and its near colour is at the front.
  */
 export function skyGeometry(look: ResolvedHarborLook): BufferGeometry {
   const g = new PlaneGeometry(1, 1, 1, 8);
@@ -263,7 +264,7 @@ export function lagoonGeometry(look: ResolvedHarborLook, near: number, far: numb
   return merge([water, ...ripples]);
 }
 
-/** Harbor headland: a long green hill with a pale beach and a few palms, its base on the water at z = 0. */
+/** This is the headland across the lagoon, and its base is on the water at z = 0. */
 export function headlandGeometry(look: ResolvedHarborLook, width: number): BufferGeometry {
   const s = look.sky, parts: BufferGeometry[] = [];
   parts.push(box(width, 0.5, 4, [0, 0.2, 1.5], s.beach));
@@ -281,7 +282,7 @@ export function headlandGeometry(look: ResolvedHarborLook, width: number): Buffe
   return merge(parts);
 }
 
-/** Plank dock deck, `length` cells long along x, `depth` deep, top at y = 0, front edge at z = 0. */
+/** This is the dock deck. It is `length` cells long and `depth` deep; its top is at y = 0 and its front is at z = 0. */
 export function dockDeckGeometry(length: number, depth: number): BufferGeometry {
   const t = HARBOR_TIMBER, planks = Math.max(3, Math.round(depth / 0.42)), pw = depth / planks, parts: BufferGeometry[] = [];
   for (let i = 0; i < planks; i++) parts.push(box(length, 0.22, pw * 0.94, [0, -0.11, -pw * (i + 0.5)], i % 2 ? t.dockPlankAlt : t.dockPlank));
@@ -289,13 +290,13 @@ export function dockDeckGeometry(length: number, depth: number): BufferGeometry 
   return merge(parts);
 }
 
-/** A dock piling: a post `height` tall with a lighter cut top, base at y = 0. */
+/** This is a dock piling that is `height` tall, and its base is at y = 0. */
 export function pilingGeometry(): BufferGeometry {
   const t = HARBOR_TIMBER;
   return merge([cyl(0.16, 0.18, 1, [0, 0.5, 0], t.piling, 8), cyl(0.165, 0.165, 0.03, [0, 1.0, 0], t.pilingTop, 8)]);
 }
 
-/** A wooden paddle (grip at y = 0, blade down along -y), for the Islander's paddle wave. */
+/** This is the paddle for the Islander's wave. Its grip is at y = 0 and its blade is down along -y. */
 export function paddleGeometry(): BufferGeometry {
   const t = HARBOR_TIMBER;
   return merge([
@@ -305,7 +306,7 @@ export function paddleGeometry(): BufferGeometry {
   ]);
 }
 
-/** Weather particle builders, indexed by `PARTICLE` form. */
+/** These are the builders for the weather, and they are in the order of each particle form. */
 const PARTICLE_BUILDERS: readonly ((colour: string, alt: string) => BufferGeometry)[] = [
   colour => box(0.03, 0.42, 0.03, [0, 0, 0], colour),
   colour => ball(0.07, [0, 0, 0], colour, 6),
@@ -313,12 +314,10 @@ const PARTICLE_BUILDERS: readonly ((colour: string, alt: string) => BufferGeomet
   (colour, alt) => merge([ball(0.06, [0, 0, 0], colour, 6), ball(0.1, [0, 0, -0.01], alt, 6, [1, 1, 0.2])]),
 ];
 
-/** One weather particle model per `PARTICLE` form (not `PARTICLE.none`). */
+/** This is the model for a particle form; it is not for the form that draws nothing. */
 export function weatherParticleGeometry(form: number, colour: string, alt: string): BufferGeometry {
   return PARTICLE_BUILDERS[form](colour, alt);
 }
-
-// ---------------------------------------------------------------------------------------------
 
 export function hash01(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -330,7 +329,7 @@ function hexRgb(hex: string): [number, number, number] {
   return [((p >> 16) & 255) / 255, ((p >> 8) & 255) / 255, (p & 255) / 255];
 }
 
-/** Mix two hex colours in display space; returns linear-light RGB as three's vertex colours expect. */
+/** This mixes two colours in display space and returns them in the linear light that three expects. */
 function mixRgb(a: string, b: string, t: number): [number, number, number] {
   const u = Math.max(0, Math.min(1, t)), A = hexRgb(a), B = hexRgb(b);
   const toLinear = (c: number) => (c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4));
