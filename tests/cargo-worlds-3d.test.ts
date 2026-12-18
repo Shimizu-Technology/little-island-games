@@ -38,6 +38,7 @@ import {
   texturesOf,
   worldPieceKinds,
   type HarborMode,
+  type HarborSceneFrame,
   type HarborScenery,
   type HarborWorldId,
 } from '../src/arcade/games/canoe-cargo/three';
@@ -300,6 +301,69 @@ describe('GPU memory', () => {
       expect([...gpuResourcesOf(world.scene).geometries].filter(g => !before.has(g)), `t ${k / 20}`).toEqual([]);
     }
     world.dispose();
+  });
+});
+
+describe('a new screen in the middle of an ease', () => {
+  /** The backdrop's colours and the light on a face turned to the camera, as drawn now. */
+  const drawn = (world: HarborWorld) => {
+    const w = inside(world);
+    return { sky: colours(w.sky), lagoon: colours(w.lagoon), headland: colours(w.headland), light: lightOn(world.scene, [0, 0, 1]) };
+  };
+  /** The same harbor drawn once, straight at this frame, with no history. */
+  const fresh = (f: HarborSceneFrame) => {
+    const world = new HarborWorld(defaultLook, { world: f.scenery!.from, worlds: [f.scenery!.from, f.scenery!.to] });
+    world.update(f);
+    const out = drawn(world);
+    world.dispose();
+    return out;
+  };
+  const expectSame = (got: ReturnType<typeof drawn>, want: ReturnType<typeof drawn>, at: string) => {
+    for (const part of ['sky', 'lagoon', 'headland'] as const) {
+      expect(got[part].length, `${at} ${part}`).toBe(want[part].length);
+      expect(Math.max(...got[part].map((v, i) => Math.abs(v - want[part][i]))), `${at} ${part}`).toBeLessThanOrEqual(1e-6);
+    }
+    got.light.forEach((v, i) => expect(v, `${at} light`).toBeCloseTo(want.light[i], 6));
+  };
+
+  it('keeps the sky, lagoon, headland and lights exactly where the ease has them when the screen turns or the button bar toggles mid-ease, and on the frame the ease ends', () => {
+    const atmosphere: Atmosphere = { timeOfDay: 'sunset', weather: 'rain' };
+    const changes: [string, Partial<HarborSceneFrame> & { d: (typeof DEVICES)[number] }, Partial<HarborSceneFrame> & { d: (typeof DEVICES)[number] }][] = [
+      ['turn to landscape', { d: DEVICES[1] }, { d: DEVICES[5] }],
+      ['turn to portrait', { d: DEVICES[4] }, { d: DEVICES[3] }],
+      ['buttons on', { d: DEVICES[1], showButtons: false }, { d: DEVICES[1], showButtons: true }],
+      ['buttons off', { d: DEVICES[5], showButtons: true }, { d: DEVICES[5], showButtons: false }],
+    ];
+    for (const { from, to } of EASES) {
+      for (const [name, { d: d1, ...a }, { d: d2, ...b }] of changes) {
+        const at = (t: number, s: HarborScenery, d: (typeof DEVICES)[number], extra: Partial<HarborSceneFrame>) => frame(d, { ...extra, atmosphere, scenery: s, clock: 1 + t });
+        const world = new HarborWorld(defaultLook, { world: from, worlds: [from, to] });
+        world.update(at(0, { from, to, t: 0 }, d1, a));
+        world.update(at(0.3, { from, to, t: 0.3 }, d1, a));
+        // The screen changes at 60% of the way: everything is where a harbor drawn straight at 60% has it.
+        const mid = at(0.6, { from, to, t: 0.6 }, d2, b);
+        world.update(mid);
+        expectSame(drawn(world), fresh(mid), `${from}>${to} ${name} at 0.6`);
+        world.update(at(0.8, { from, to, t: 0.8 }, d2, b));
+        expectSame(drawn(world), fresh(at(0.8, { from, to, t: 0.8 }, d2, b)), `${from}>${to} ${name} at 0.8`);
+        // The screen changes back on the last frame of the ease, then the next world takes over.
+        const end = at(1, { from, to, t: 1 }, d1, a);
+        world.update(end);
+        expectSame(drawn(world), fresh(end), `${from}>${to} ${name} at 1`);
+        const after = at(1.1, { from: to, to, t: 0 }, d2, b);
+        world.update(after);
+        expectSame(drawn(world), fresh(after), `${from}>${to} ${name} after`);
+        world.dispose();
+
+        // A screen change on a frame that drops the ease back to its own world leaves nothing half-mixed.
+        const back = new HarborWorld(defaultLook, { world: from, worlds: [from, to] });
+        back.update(at(0.6, { from, to, t: 0.6 }, d1, a));
+        const settled = at(0.7, { from, to: from, t: 0 }, d2, b);
+        back.update(settled);
+        expectSame(drawn(back), fresh(settled), `${from}>${to} ${name} dropped`);
+        back.dispose();
+      }
+    }
   });
 });
 

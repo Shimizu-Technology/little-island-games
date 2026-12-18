@@ -343,7 +343,6 @@ export class HarborWorld {
     this.ambient.intensity = s.ambientIntensity;
     this.sun.color.set(s.sunColor); this.sun.intensity = look.sunIntensity;
     this.sun.position.set(s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]);
-    this.swap(this.sky, skyGeometry(look));
     const weather = look.weather;
     this.weatherNow = weather;
     if (weather.form !== PARTICLE.none) {
@@ -371,9 +370,11 @@ export class HarborWorld {
     const far = (WATER_Y * COS_PITCH - uh) / SIN_PITCH;
     this.horizonZ = far;
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
-    // The backdrop is built anew: any ease mixes from these colours again.
+    // The whole backdrop (sky, lagoon and headland) is built anew in the current world's own colours, so
+    // nothing is left half-mixed; an ease under way mixes again from these colours at the same point.
     this.mixing = null;
     this.backdropSize = { near, far, span };
+    this.swap(this.sky, skyGeometry(look));
     // The lagoon runs from under the camera's feet to the horizon.
     this.swap(this.lagoon, lagoonGeometry(look, near, far - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
@@ -551,8 +552,8 @@ export class HarborWorld {
   /**
    * Ease the backdrop `t` of the way to the next world: its sky, lagoon and headland colours are mixed
    * in place, vertex by vertex, and the lights are mixed too. Nothing is rebuilt while the ease runs,
-   * so every frame moves on smoothly from the last; a new sky or screen mid-ease builds both worlds'
-   * colours again and carries on from the same `t`.
+   * so every frame moves on smoothly from the last; a new sky or screen mid-ease builds the whole
+   * backdrop again and carries on from the same `t`, so the colours land where the ease has them.
    */
   private easeBackdrop(): void {
     const { from, to, t } = this.sceneryNow;
@@ -567,10 +568,9 @@ export class HarborWorld {
     }
     const key = `${to}|${this.lookAt}|${this.framingAt}`;
     if (!this.mixing || this.mixing.key !== key) {
-      const from0 = this.mixing ? this.mixing.from : list.map(g => Float32Array.from(colours(g)));
-      const lookTo = harborLookOf(this.atmosphereNow, to), built = this.buildBackdrop(lookTo);
-      const to0 = [built.sky, built.lagoon, built.headland].map(g => { const c = Float32Array.from(colours(g)); g.dispose(); return c; });
-      this.mixing = { key, from: from0, to: to0, lightsTo: lightsOf(lookTo) };
+      // Both ends are built from their looks, never read back from the live pieces, which may be part-mixed.
+      const lookTo = harborLookOf(this.atmosphereNow, to);
+      this.mixing = { key, from: this.backdropColours(this.lookNow), to: this.backdropColours(lookTo), lightsTo: lightsOf(lookTo) };
     }
     const mix = this.mixing;
     list.forEach((g, i) => {
@@ -581,10 +581,14 @@ export class HarborWorld {
     this.setLights(lightsOf(this.lookNow), mix.lightsTo, t);
   }
 
-  /** The backdrop's sky, lagoon and headland built for a look at the size the harbor last laid them out. */
-  private buildBackdrop(look: ResolvedHarborLook): Backdrop {
+  /**
+   * The vertex colours of the backdrop's sky, lagoon and headland for a look, at the size the harbor last
+   * laid them out. The geometries built to read them are freed at once.
+   */
+  private backdropColours(look: ResolvedHarborLook): Float32Array[] {
     const { near, far, span } = this.backdropSize;
-    return { sky: skyGeometry(look), lagoon: lagoonGeometry(look, near, far - 1, span), headland: headlandGeometry(look, span) };
+    return [skyGeometry(look), lagoonGeometry(look, near, far - 1, span), headlandGeometry(look, span)]
+      .map(g => { const c = Float32Array.from(colours(g)); g.dispose(); return c; });
   }
 
   private setLights(a: Lights, b: Lights, t: number): void {
