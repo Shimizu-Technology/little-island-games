@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, Color, DataTexture, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector2, Vector3, type InstancedMesh, type Material, type Object3D, type Texture } from 'three';
+import { BackSide, BufferGeometry, Color, DataTexture, FrontSide, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector2, Vector3, type InstancedMesh, type Material, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfitPalettes, outfits, type IslanderLook } from '../src/islander/look';
 import { islanderStyle } from '../src/arcade/kit3d/islander';
@@ -163,6 +163,70 @@ function topTones(g: BufferGeometry): { hex: string; share: number; rgb: Rgb }[]
     total += s;
   }
   return [...area.entries()].sort((x, y) => y[1] - x[1]).map(([hex, s]) => ({ hex, share: s / total, rgb: rgb(hex) }));
+}
+
+/** The sample points from `from` to `to` at `step`, built by the same repeated addition as a `for (v += step)` loop. */
+function steps(from: number, to: number, step: number): number[] {
+  const out: number[] = [];
+  for (let v = from; v <= to; v += step) out.push(v);
+  return out;
+}
+
+/** The first index of a sorted list whose value is at least `v`, or, when `above` is set, greater than `v`. */
+function firstIndex(sorted: readonly number[], v: number, above = false): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < v || (above && sorted[mid] === v)) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+type TopHit = { distance: number; object: Mesh; a: number };
+
+/**
+ * The nearest hit of a straight-down ray from y = `height` at every grid point (xs[i], ys[j]), stored at i * ys.length + j.
+ * It gives the same answer as `Raycaster.intersectObjects(meshes, false)[0]` at each point, by the same rules: three's own
+ * `Ray.intersectTriangle`, the material's side for culling, the draw range, and on equal distances the earlier mesh, then
+ * the earlier face. It walks each triangle once and tests only the grid points under its footprint, instead of testing
+ * every triangle of every mesh for every point, so one rig costs milliseconds rather than seconds.
+ */
+function topDownHits(meshes: readonly Mesh[], xs: readonly number[], ys: readonly number[], height = 500): (TopHit | undefined)[] {
+  const best: (TopHit | undefined)[] = new Array(xs.length * ys.length);
+  const ray = new Raycaster().ray;
+  ray.direction.set(0, -1, 0);
+  const pa = new Vector3(), pb = new Vector3(), pc = new Vector3(), point = new Vector3();
+  for (const mesh of meshes) {
+    const material = mesh.material;
+    // Every Islander part has one material and plain positions; anything else would need three's other raycast paths.
+    if (Array.isArray(material)) throw new Error('topDownHits handles one material per mesh');
+    if (mesh.geometry.morphAttributes.position || (mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) throw new Error('topDownHits handles plain positions only');
+    mesh.updateWorldMatrix(true, false);
+    const m = mesh.matrixWorld;
+    // A mirrored transform flips each triangle's winding in world space, while three culls in the mesh's own space.
+    const mirrored = m.determinant() < 0;
+    const p = mesh.geometry.getAttribute('position'), idx = mesh.geometry.getIndex(), range = mesh.geometry.drawRange;
+    const start = Math.max(0, range.start);
+    const end = Math.min(idx ? idx.count : p.count, range.start + range.count);
+    for (let k = start; k + 2 < end; k += 3) {
+      const a = idx ? idx.getX(k) : k, b = idx ? idx.getX(k + 1) : k + 1, c = idx ? idx.getX(k + 2) : k + 2;
+      pa.fromBufferAttribute(p, a).applyMatrix4(m);
+      pb.fromBufferAttribute(p, b).applyMatrix4(m);
+      pc.fromBufferAttribute(p, c).applyMatrix4(m);
+      const [q, r] = mirrored ? [pc, pb] : [pb, pc];
+      const i0 = firstIndex(xs, Math.min(pa.x, pb.x, pc.x)), i1 = firstIndex(xs, Math.max(pa.x, pb.x, pc.x), true);
+      const j0 = firstIndex(ys, Math.min(pa.z, pb.z, pc.z)), j1 = firstIndex(ys, Math.max(pa.z, pb.z, pc.z), true);
+      for (let i = i0; i < i1; i++) {
+        for (let j = j0; j < j1; j++) {
+          ray.origin.set(xs[i], height, ys[j]);
+          const hit = material.side === BackSide
+            ? ray.intersectTriangle(r, q, pa, true, point)
+            : ray.intersectTriangle(pa, q, r, material.side === FrontSide, point);
+          if (!hit) continue;
+          const distance = ray.origin.distanceTo(point), at = i * ys.length + j, held = best[at];
+          if (!held || distance < held.distance) best[at] = { distance, object: mesh, a };
+        }
+      }
+    }
+  }
+  return best;
 }
 
 /** The heaviest Islander a child can choose, one category at a time. */
@@ -586,12 +650,17 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
   });
 
   it('shows hat or hair, the top of the head, shoulders and outfit colours from straight above, for every look on both seats', () => {
+    // Every look and seat is measured in plain code and every miss is listed, so one run names every failing look at once.
     const ray = new Raycaster();
+    const failures: string[] = [];
+    const fewest = { head: Infinity, shoulders: Infinity, armL: Infinity, armR: Infinity };
     for (const look of looks) {
       const world = new BeachWorld(look, look);
       world.update(frame(BEACH_DEVICES[1], { seats: [{ x: 180 }, { x: 180 }], mode: 'together' }));
       world.scene.updateMatrixWorld(true);
       const style = islanderStyle(look);
+      const skin = `#${new Color(style.skin).getHexString()}`;
+      const outfit = [style.shirt, style.shirtShade, style.trim, style.sleeveColor].map(h => `#${new Color(h).getHexString()}`);
       for (const seat of [0, 1] as const) {
         const rig = world.rig(seat)!;
         const meshes: Mesh[] = [];
@@ -599,36 +668,41 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
         const owner = (m: Object3D) => { for (let o: Object3D | null = m; o; o = o.parent) if (o === rig.head || o === rig.spine || o === rig.armL || o === rig.armR) return o; return null; };
         const seen = new Map<Object3D, number>();
         const tones = new Set<string>();
+        // One straight-down ray every 0.75 u across the rig's drawn bounds, each keeping only its nearest hit.
         const b = drawnRig(world, rig.root, rig.shadow);
-        for (let x = b.minX; x <= b.maxX; x += 0.75) {
-          for (let y = b.minY; y <= b.maxY; y += 0.75) {
-            ray.set(new Vector3(x, 500, y), new Vector3(0, -1, 0));
-            const hit = ray.intersectObjects(meshes, false)[0];
-            if (!hit || (hit.object as Mesh).material === world.materials.ink) continue;
-            const o = owner(hit.object);
-            if (o) seen.set(o, (seen.get(o) ?? 0) + 1);
-            const c = (hit.object as Mesh).geometry.getAttribute('color');
-            if (c && hit.face) tones.add(hexOf([c.getX(hit.face.a), c.getY(hit.face.a), c.getZ(hit.face.a)]));
-          }
+        for (const hit of topDownHits(meshes, steps(b.minX, b.maxX, 0.75), steps(b.minY, b.maxY, 0.75))) {
+          if (!hit || hit.object.material === world.materials.ink) continue;
+          const o = owner(hit.object);
+          if (o) seen.set(o, (seen.get(o) ?? 0) + 1);
+          const c = hit.object.geometry.getAttribute('color');
+          if (c) tones.add(hexOf([c.getX(hit.a), c.getY(hit.a), c.getZ(hit.a)]));
         }
         const label = `${JSON.stringify(look)} seat ${seat}`;
-        expect(seen.get(rig.head) ?? 0, `${label} head from above`).toBeGreaterThan(20);
+        const head = seen.get(rig.head) ?? 0, armL = seen.get(rig.armL) ?? 0, armR = seen.get(rig.armR) ?? 0;
         // The shoulders show: the torso and the tops of both arms, where the sleeves sit (long hair can cover the back).
-        expect((seen.get(rig.spine) ?? 0) + (seen.get(rig.armL) ?? 0) + (seen.get(rig.armR) ?? 0), `${label} shoulders from above`).toBeGreaterThan(8);
-        expect(seen.get(rig.armL) ?? 0, `${label} left arm from above`).toBeGreaterThan(0);
-        expect(seen.get(rig.armR) ?? 0, `${label} right arm from above`).toBeGreaterThan(0);
+        const shoulders = (seen.get(rig.spine) ?? 0) + armL + armR;
+        fewest.head = Math.min(fewest.head, head); fewest.shoulders = Math.min(fewest.shoulders, shoulders);
+        fewest.armL = Math.min(fewest.armL, armL); fewest.armR = Math.min(fewest.armR, armR);
+        if (!(head > 20)) failures.push(`${label}: head seen at ${head} samples from above, needs more than 20`);
+        if (!(shoulders > 8)) failures.push(`${label}: shoulders seen at ${shoulders} samples from above, needs more than 8`);
+        if (!(armL > 0)) failures.push(`${label}: left arm not seen from above`);
+        if (!(armR > 0)) failures.push(`${label}: right arm not seen from above`);
         // The very top of the head shows hair or a hat, never bare skin.
         const top = new Vector3(0, 0.4, 0).applyMatrix4(rig.head.matrixWorld);
         ray.set(new Vector3(top.x, 500, top.z), new Vector3(0, -1, 0));
-        const crown = ray.intersectObjects(meshes, false).find(h => (h.object as Mesh).material !== world.materials.ink)!;
-        const cc = (crown.object as Mesh).geometry.getAttribute('color');
-        expect(hexOf([cc.getX(crown.face!.a), cc.getY(crown.face!.a), cc.getZ(crown.face!.a)]), `${label} top of the head`).not.toBe(`#${new Color(style.skin).getHexString()}`);
+        const crown = ray.intersectObjects(meshes, false).find(h => (h.object as Mesh).material !== world.materials.ink);
+        const cc = crown && (crown.object as Mesh).geometry.getAttribute('color');
+        const crownTone = crown && cc ? hexOf([cc.getX(crown.face!.a), cc.getY(crown.face!.a), cc.getZ(crown.face!.a)]) : null;
+        if (!crown) failures.push(`${label}: nothing but outline over the top of the head`);
+        else if (!crownTone) failures.push(`${label}: top of the head has no vertex colour`);
+        else if (crownTone === skin) failures.push(`${label}: top of the head shows bare skin ${skin}`);
         // The outfit's colours show from above.
-        const outfit = [style.shirt, style.shirtShade, style.trim, style.sleeveColor].map(h => `#${new Color(h).getHexString()}`);
-        expect(outfit.some(h => tones.has(h)), `${label} outfit colours from above`).toBe(true);
+        if (!outfit.some(h => tones.has(h))) failures.push(`${label}: none of the outfit colours ${outfit.join(', ')} seen from above`);
       }
       world.dispose();
     }
+    console.log('fewest samples seen from above over every look and seat:', fewest);
+    expect(failures, `${failures.length} look and seat checks failed from straight above`).toEqual([]);
   });
 
   it('swings both arms toward the hit side, readable from straight above, on both seats', () => {
