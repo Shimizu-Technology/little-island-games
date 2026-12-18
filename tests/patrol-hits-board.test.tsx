@@ -56,6 +56,7 @@ const { PatrolRun } = await import('../src/arcade/games/palm-patrol/play/control
 const { patrolServedSeed } = await import('../src/arcade/games/palm-patrol/play/seeds');
 const { resetTip } = await import('../src/arcade/games/palm-patrol/play/tip');
 const { patrolLevel } = await import('../src/arcade/games/palm-patrol/patrol/levels');
+const { CLEAR_BEAT_TICKS } = await import('../src/arcade/games/palm-patrol/patrol/tuning');
 const { CROWN_NOTICE } = await import('../src/arcade/games/palm-patrol/patrol/view');
 const { patrolTone } = await import('../src/arcade/games/palm-patrol/play/reactions');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
@@ -228,5 +229,52 @@ describe('the Crown bar on a short landscape phone', () => {
       }
     }
     expect(seen).toBe(true);
+  });
+});
+
+describe('the clear beat chime', () => {
+  it.each(['played through', 'paused after the bubbles pop', 'paused before they pop'] as const)('chimes once, as the gliding bubbles pop on screen, when %s', async (path) => {
+    let run: InstanceType<typeof PatrolRun> | null = null;
+    const configure = PatrolRun.prototype.configure;
+    vi.spyOn(PatrolRun.prototype, 'configure').mockImplementation(function (this: InstanceType<typeof PatrolRun>, o) {
+      run = this;
+      return configure.call(this, o);
+    });
+    const tones: string[] = [];
+    const props = { onTone: (t: string) => tones.push(t) };
+    await mount(props);
+    await frame();
+    // An arranged last net with a Twin Toss bubble still falling: the clear beat has just begun.
+    const r = run!;
+    r.state = { ...r.state, phase: 'clearing', beat: CLEAR_BEAT_TICKS, end: 'cleared', finger: null, bubbles: [{ kind: 'twin', wave: r.state.wave, x: 120, y: 300 }] };
+    const chimes = () => tones.filter((t) => t === patrolTone('pop')!.tone).length;
+    const sparkled = () => (runtime.stages[0].frames.at(-1)!.fx?.bursts ?? []).some((b) => b.kind === 'catch-twin');
+    const setActive = async (active: boolean) => { await act(async () => tree!.update(<PatrolBoard {...base} {...props} active={active} />)); };
+    let chimedAt = -1, sparkledAt = -1;
+    const run_ = async (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        const before = chimes();
+        await frame();
+        const n = runtime.stages[0].frames.length;
+        if (chimes() > before && chimedAt < 0) chimedAt = n;
+        if (sparkled() && sparkledAt < 0) sparkledAt = n;
+      }
+    };
+    if (path === 'played through') {
+      await run_(50);
+      // The chime and the catch sparkle start on the same frame, 0.45 s in, not at the beat's end.
+      expect(chimedAt).toBeGreaterThan(0);
+      expect(chimedAt).toBe(sparkledAt);
+    } else {
+      await run_(path === 'paused after the bubbles pop' ? 31 : 10);
+      expect(chimes()).toBe(path === 'paused after the bubbles pop' ? 1 : 0);
+      await setActive(false);
+      await run_(5);
+      // Coming back finishes the beat at once (the rules' pop).
+      await setActive(true);
+      await run_(10);
+    }
+    expect(r.state.phase).toBe('cleared');
+    expect(chimes()).toBe(1);
   });
 });

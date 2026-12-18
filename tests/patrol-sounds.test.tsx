@@ -98,6 +98,10 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
   it('loads none of the grove\'s sounds while PALM_3D is empty, so today\'s 2D board loads exactly what it did', async () => {
     await show();
     expect(palmPlayers()).toEqual([]);
+    // By name: the arcade's shared tones without Shell Song's own shell-5, one voice each, exactly as before PP1.09.
+    const shared = ['audio/tap.wav', 'arcade/shell-0.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav',
+      ...[0, 1, 2, 3, 4].map((i) => `arcade/shell-${i}.wav`)];
+    expect(mock.players.map((p) => p.source.replace(/^.*\/assets\//, '')).sort()).toEqual(shared.sort());
     expect(mock.players).toHaveLength(10);
     sound('net');
     expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);

@@ -69,6 +69,12 @@ export class Effects {
   private serial = 0;
   /** The clear beat's bubbles where they were when it began, and whether they have popped. */
   private glide: { from: GlideBubble[]; popped: boolean } | null = null;
+  /**
+   * True once this clear beat's bubbles have popped on screen, which is when their chime plays (Board.tsx). It
+   * stays true after the beat, so the rules' own `pop` as the beat ends is not heard a second time; a beat finished
+   * at once from Pause before the bubbles reached the Islander leaves it false, and that `pop` is the chime.
+   */
+  chimed = false;
 
   private burst(kind: BurstKind, x: number, y: number, at: number) {
     this.bursts.push({ kind, x, y, at, seed: ++this.serial });
@@ -76,9 +82,11 @@ export class Effects {
 
   /**
    * Notes what changed since the last frame, at the clock `now` (seconds): hits, nets, the Crown's net, bumps
-   * on the leaf shields and the start of the clear beat. A new wave starts the beetles afresh.
+   * on the leaf shields and the start of the clear beat. A new wave starts the beetles afresh. True on the frame
+   * the clear beat's bubbles pop at the Islander, for their chime.
    */
-  observe(v: PatrolView, s: PatrolState, now: number, newWave: boolean) {
+  observe(v: PatrolView, s: PatrolState, now: number, newWave: boolean): boolean {
+    let popped = false;
     if (newWave) {
       this.seen.clear();
       this.hits.clear();
@@ -106,12 +114,17 @@ export class Effects {
     this.last = s;
     if (v.beat?.kind === 'clearing') {
       // The rules' own bubbles keep where they were when the beat began; the view glides them in a straight line.
-      if (!this.glide) this.glide = { from: s.bubbles.map((b) => ({ kind: b.kind, x: b.x, y: b.y })), popped: false };
+      if (!this.glide) {
+        this.glide = { from: s.bubbles.map((b) => ({ kind: b.kind, x: b.x, y: b.y })), popped: false };
+        this.chimed = false;
+      }
       if (!this.glide.popped && v.beat.progress >= CLEAR_ARRIVE) {
         this.glide.popped = true;
+        this.chimed = popped = true;
         for (const b of this.glide.from) this.burst(b.kind === 'twin' ? 'catch-twin' : 'catch-repair', v.islander.x, RAIL_Y, now);
       }
     } else this.glide = null;
+    return popped;
   }
 
   /** A moment of the round as it happens (moments.ts): a lost heart dips the Islander, a power-up caught sparkles. */
@@ -152,5 +165,6 @@ export class Effects {
     this.bursts = [];
     this.hits.clear();
     this.last = null;
+    this.chimed = false;
   }
 }

@@ -94,7 +94,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
 
   const onCue = useCallback((moment: PatrolMoment) => {
     const t = patrolTone(moment);
-    if (t) onTone(t.tone, t.haptic);
+    // The clear beat's chime plays as its bubbles pop on screen (below), so the rules' later pop is not heard again.
+    if (t && !(moment === 'pop' && effects.chimed)) onTone(t.tone, t.haptic);
     effects.moment(moment, run.view, clock.current);
     const reason = cheerFor(moment);
     if (reason) cheer.current = { reason, at: clock.current };
@@ -131,14 +132,17 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
       setTip(left);
       if (left === 0) tipFade.current = null;
     }
-    effects.observe(v, s, t, s.wave !== lastWave.current);
+    if (effects.observe(v, s, t, s.wave !== lastWave.current)) {
+      const chime = patrolTone('pop');
+      if (chime) onTone(chime.tone, chime.haptic);
+    }
     lastWave.current = s.wave;
     const fx = effects.frame(v, t);
     const c = cheer.current;
     stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher, fx });
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && s.phase === 'play');
-  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher]);
+  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher, onTone]);
 
   // The round's result, `helped` included, is fixed the moment play is over, before any beat plays.
   useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
