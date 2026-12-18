@@ -9,12 +9,13 @@
  * and then the 3, 2, 1 count; a break or a breather goes straight on; a clear or ending beat finishes at
  * once and the result card shows.
  */
-import { createPatrol, patrolAim, patrolReduce, patrolResult, patrolStep, playOver, type PatrolCue, type PatrolInput, type PatrolResult, type PatrolState } from '../patrol/engine';
+import { createPatrol, patrolAim, patrolReduce, patrolResult, patrolStep, playOver, type PatrolInput, type PatrolResult, type PatrolState } from '../patrol/engine';
 import type { PatrolLevel } from '../patrol/levels';
 import { RAIL_MAX, RAIL_MIN } from '../patrol/tuning';
 import { patrolView, type PatrolView } from '../patrol/view';
 import { hudChanged, hudOf, type PatrolHud } from './hud';
 import { KEY_SLIDE_SPEED, type PatrolKey } from './keys';
+import { momentsBetween, type PatrolMoment } from './moments';
 
 const TICK: PatrolInput = { type: 'tick' };
 /** A quarter second of play: size changes before this are the arena's opening layout (see `hold`). */
@@ -34,7 +35,8 @@ export class PatrolRun {
   active = false;
   helper: boolean;
   onHud: (hud: PatrolHud) => void = () => {};
-  onCue: (cue: PatrolCue, s: PatrolState) => void = () => {};
+  /** Each moment since the last state, in order: two that happen together are both told (moments.ts). */
+  onCue: (moment: PatrolMoment, s: PatrolState) => void = () => {};
   /** Play is over (a beat began, or the round ended): the round's result, `helped` included, is fixed from here. */
   onEnd: () => void = () => {};
   /** The round has ended: the result card may show. */
@@ -64,7 +66,7 @@ export class PatrolRun {
     active: boolean;
     helper: boolean;
     onHud: (hud: PatrolHud) => void;
-    onCue: (cue: PatrolCue, s: PatrolState) => void;
+    onCue: (moment: PatrolMoment, s: PatrolState) => void;
     onEnd: () => void;
     onDone: (end: PatrolEnding) => void;
   }) {
@@ -155,10 +157,7 @@ export class PatrolRun {
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
     this.keyboard(dt);
-    const before = this.state;
-    this.state = patrolStep(before, TICK, dt);
-    if (this.state.event !== before.event) this.onCue(this.state.cue, this.state);
-    this.publish();
+    this.moved(patrolStep(this.state, TICK, dt));
   }
   /**
    * Held keys act as one finger: Space, ArrowUp or W hold it down at the Islander, and the arrows (or A and D)
@@ -178,15 +177,19 @@ export class PatrolRun {
     if (!this.keys.toss) this.apply({ type: 'up', id: KEY_FINGER });
   }
   private apply(input: PatrolInput) {
-    const before = this.state;
-    this.state = patrolReduce(before, input);
-    if (this.state === before) return;
-    if (this.state.event !== before.event) this.onCue(this.state.cue, this.state);
+    const next = patrolReduce(this.state, input);
+    if (next !== this.state) this.moved(next);
+  }
+  /** The round moved on to `next`: tell every moment since the last state, then publish. */
+  private moved(next: PatrolState) {
+    const before = this.state, beforeView = this.view;
+    this.state = next;
+    this.view = patrolView(next);
+    if (next.event !== before.event) for (const m of momentsBetween(before, beforeView, next, this.view)) this.onCue(m, next);
     this.publish();
   }
   private publish() {
     const s = this.state;
-    this.view = patrolView(s);
     const over = playOver(s),
       hud = hudOf(this.view, over);
     if (hudChanged(this.hud, hud)) {

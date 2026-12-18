@@ -9,6 +9,7 @@ import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { RAIL_3D } from "./games/rail-parade/play/choose";
+import { PALM_3D } from "./games/palm-patrol/play/choose";
 import { CARGO_3D } from "./games/canoe-cargo/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
@@ -73,6 +74,26 @@ const rail3DTones: Record<string, () => AudioSource> = {
   "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
 };
 /**
+ * Palm Patrol's 3D grove sounds (scripts/art/palm-premium-sounds.mjs), loaded only while a world plays the
+ * 3D grove (PALM_3D), so today's 2D board loads nothing new. The toss and the net come back fastest, so each
+ * has two voices; every other cue has one.
+ */
+const palm3DTones: Record<string, () => AudioSource> = {
+  "palm-toss": () => require("../../assets/arcade/kit/palm-toss.wav"),
+  "palm-bonk": () => require("../../assets/arcade/kit/palm-bonk.wav"),
+  "palm-net": () => require("../../assets/arcade/kit/palm-net.wav"),
+  "palm-shield": () => require("../../assets/arcade/kit/palm-shield.wav"),
+  "palm-dive": () => require("../../assets/arcade/kit/palm-dive.wav"),
+  "palm-drop": () => require("../../assets/arcade/kit/palm-drop.wav"),
+  "palm-twin": () => require("../../assets/arcade/kit/palm-twin.wav"),
+  "palm-repair": () => require("../../assets/arcade/kit/palm-repair.wav"),
+  "palm-crown": () => require("../../assets/arcade/kit/palm-crown.wav"),
+  "palm-confetti": () => require("../../assets/arcade/kit/palm-confetti.wav"),
+  "palm-heart": () => require("../../assets/arcade/kit/palm-heart.wav"),
+  "palm-breather": () => require("../../assets/arcade/kit/palm-breather.wav"),
+  "palm-boop": () => require("../../assets/arcade/kit/palm-boop.wav"),
+};
+/**
  * Canoe Cargo's 3D hold sounds (scripts/art/cargo-premium-sounds.mjs), loaded only while a world plays the
  * 3D hold (CARGO_3D), so today's 2D board loads nothing new. The slide click and the turn blip come back
  * fastest, so each has two voices; every other cue has one.
@@ -120,6 +141,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones)
+      : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones
       : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
@@ -130,7 +152,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       const fast = game === 'shell-song' && key.startsWith('shell-')
         || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'cargo-slide' || key === 'cargo-turn';
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;

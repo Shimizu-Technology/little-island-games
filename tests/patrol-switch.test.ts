@@ -55,7 +55,7 @@ const { PalmPauseMeter } = await import('../src/arcade/games/palm-patrol/play/Pa
 const { resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
 const { PATROL_GOAL } = await import('../src/arcade/games/palm-patrol/play/words');
 const { groveFraming } = await import('../src/arcade/games/palm-patrol/three/view');
-const { patrolTone } = await import('../src/arcade/games/palm-patrol/play/reactions');
+const { patrolTones } = await import('../src/arcade/games/palm-patrol/play/reactions');
 const { Scene: ActionScene } = await import('../src/arcade/action/Art');
 const { Demo } = await import('../src/arcade/action/Teaching');
 
@@ -468,17 +468,19 @@ describe('importing the entry starts nothing', () => {
     for (const pkg of packages) expect(pkg).toMatch(/^(react|react-native|expo-constants|react-native-gesture-handler|react-native-worklets|three)$/);
   });
 
-  it('plays only sounds the arcade already loads: no new cue waits on the switch', () => {
+  // PP1.09: the 3D grove's own sounds wait on the switch inside the arcade's audio, never in Palm Patrol's modules.
+  it('plays its own palm- sounds, each a kit tone the arcade loads only while PALM_3D has a world, or the shared clear tone', () => {
     const audio = readFileSync('src/arcade/audio.ts', 'utf8');
-    const cues = ['ready', 'toss', 'net', 'bonk', 'shield', 'blow', 'heart', 'dive', 'breather', 'resume', 'wave', 'clear', 'over', 'finish', 'drop', 'twin', 'repair', 'pop'] as const;
-    let heard = 0;
-    for (const cue of cues) {
-      const t = patrolTone(cue);
-      if (!t) continue;
-      heard++;
-      expect(audio, t.tone).toMatch(new RegExp(`["\\s{,]${t.tone.replace('-', '\\-')}"?: require\\(`));
+    const tones = patrolTones();
+    expect(tones.length).toBeGreaterThan(10);
+    for (const t of tones) {
+      if (t.tone === 'clear') { expect(audio).toMatch(/\bclear: require\("\.\.\/\.\.\/assets\/arcade\/clear\.wav"\)/); continue; }
+      expect(t.tone).toMatch(/^palm-[a-z0-9-]+$/);
+      expect(audio, t.tone).toContain(`"${t.tone}": () => require("../../assets/arcade/kit/${t.tone}.wav")`);
     }
-    expect(heard).toBeGreaterThan(3);
+    // The table loads only for Palm Patrol, and only while the switch has a world: no audio waits at module level.
+    // Canoe Cargo's gated branch (CC1.09) follows Palm's, so the line no longer ends the chain.
+    expect(audio).toMatch(/game === 'palm-patrol' && PALM_3D\.size > 0 \? palm3DTones(?: : \{\})?\n/);
   });
 });
 
