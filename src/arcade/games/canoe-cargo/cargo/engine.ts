@@ -121,6 +121,8 @@ export function landingRow(s: Pick<CargoState, "board" | "piece" | "row" | "col"
 }
 /** The exact hold cells the lantern light fills: (landingRow(s) + r, s.col + c). */
 export const landingCells = (s: Pick<CargoState, "board" | "piece" | "row" | "col">) => cellsAt(s.piece, landingRow(s), s.col);
+/** The box row a bundle appears on: its unturned top parcels sit on SPAWN_ROW. */
+export const spawnRow = (piece: Pick<CargoPiece, "bundle">) => SPAWN_ROW - Math.min(...bundleCells({ bundle: piece.bundle, turn: 0 }).map(([r]) => r));
 export const nextCount = (level: CargoLevelId) => (level === "endless" ? NEXT_ENDLESS : NEXT_LEVEL);
 export const lockMs = (s: Pick<CargoState, "helper">) => (s.helper ? HELPER_LOCK_MS : LOCK_MS);
 /** Gravity clock units a row takes now, or null while a Number Voyage bundle waits. */
@@ -153,7 +155,7 @@ export function createCargo3D(level: CargoLevelId, seed: number, helper = false)
     carry: 0,
     board: Array(COLS * ROWS).fill(null),
     piece,
-    row: SPAWN_ROW,
+    row: spawnRow(piece),
     col: SPAWN_COL,
     next,
     bag: draw.bag,
@@ -179,14 +181,14 @@ export function createCargo3D(level: CargoLevelId, seed: number, helper = false)
   };
 }
 
-/** Bring the next bundle to the box corner (SPAWN_ROW, SPAWN_COL). A bundle that cannot fit there fills the hold. */
+/** Bring the next bundle in at the top (spawnRow, SPAWN_COL). A bundle that cannot fit there fills the hold. */
 function spawn(s: CargoState) {
   const draw = drawBundle(s.seed, s.bag, isVoyage(s.level));
   s.seed = draw.seed;
   s.bag = draw.bag;
   s.piece = s.next[0];
   s.next = [...s.next.slice(1), draw.piece];
-  s.row = SPAWN_ROW;
+  s.row = spawnRow(s.piece);
   s.col = SPAWN_COL;
   s.clock = 0;
   s.grounded = 0;
@@ -239,6 +241,8 @@ function lock(s: CargoState, drop: CargoDrop | null) {
   s.lastDrop = drop;
   s.soft = false;
   s.clock = 0;
+  s.grounded = 0;
+  s.resets = 0;
   if (after.slice(0, CEILING * COLS).some(Boolean)) end(s);
   else spawn(s);
 }
@@ -287,7 +291,7 @@ function reduceIn(s: CargoState, input: CargoInput): CargoState {
       if (s.holdUsed) return s;
       const incoming = s.held ? { ...s.held, turn: 0 } : s.next[0];
       // Refused: nothing changes but the bump, so the bundle, its touch and its fall all carry on.
-      if (!fits(s.board, incoming, SPAWN_ROW, SPAWN_COL)) return { ...s, bump: s.bump + 1 };
+      if (!fits(s.board, incoming, spawnRow(incoming), SPAWN_COL)) return { ...s, bump: s.bump + 1 };
       const next: CargoState = { ...s, held: { ...s.piece, turn: 0 } };
       if (s.held) next.piece = incoming;
       else {
@@ -298,7 +302,7 @@ function reduceIn(s: CargoState, input: CargoInput): CargoState {
         next.piece = s.next[0];
         next.next = [...s.next.slice(1), draw.piece];
       }
-      return { ...next, row: SPAWN_ROW, col: SPAWN_COL, clock: 0, grounded: 0, resets: 0, soft: false, holdUsed: true, token: s.token + 1 };
+      return { ...next, row: spawnRow(incoming), col: SPAWN_COL, clock: 0, grounded: 0, resets: 0, soft: false, holdUsed: true, token: s.token + 1 };
     }
     default:
       return s;
@@ -434,7 +438,7 @@ function validState(v: unknown): v is CargoState {
   if (!validDrop(s.lastDrop)) return false;
 
   // Piece identity: one per spawn (the first included) and one per successful swap, at most one swap a bundle.
-  if (s.token < s.loads || s.token > 2 * (s.loads + 1) || (s.phase === "play" && s.token < s.loads + 1)) return false;
+  if (s.token < Math.max(1, s.loads) || s.token > 2 * (s.loads + 1) || (s.phase === "play" && s.token < s.loads + 1)) return false;
 
   // Timers.
   if (!int(s.resets, 0, MAX_LOCK_RESETS) || !int(s.grounded, 0, HELPER_LOCK_MS - 1) || !int(s.clock, 0, Number.MAX_SAFE_INTEGER) || typeof s.soft !== "boolean") return false;
@@ -448,7 +452,7 @@ function validState(v: unknown): v is CargoState {
       // In open air the lock delay is at zero unless every restart is spent.
       if (s.resets < MAX_LOCK_RESETS && s.grounded !== 0) return false;
     }
-  } else if (s.soft) return false;
+  } else if (s.soft || s.clock !== 0 || s.grounded !== 0 || s.resets !== 0) return false;
   return true;
 }
 

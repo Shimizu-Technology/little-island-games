@@ -1,4 +1,4 @@
-import { cargoFrame, cargoReduce, cargoStep, createCargo3D, type CargoInput, type CargoParcel, type CargoPiece, type CargoState } from "../../src/arcade/games/canoe-cargo/cargo/engine";
+import { cargoFrame, cargoReduce, cargoStep, createCargo3D, spawnRow, type CargoInput, type CargoParcel, type CargoPiece, type CargoState } from "../../src/arcade/games/canoe-cargo/cargo/engine";
 import type { CargoLevelId } from "../../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS, ROWS } from "../../src/arcade/games/canoe-cargo/cargo/tuning";
 
@@ -19,12 +19,13 @@ export function holdOf(...lines: string[]): (CargoParcel | null)[] {
 
 /** A position set up by hand: a real start with a chosen hold and active bundle. */
 export function position(opts: { level?: CargoLevelId; seed?: number; helper?: boolean; board?: (CargoParcel | null)[]; piece?: Partial<CargoPiece>; row?: number; col?: number }): CargoState {
-  const s = createCargo3D(opts.level ?? "w1-1", opts.seed ?? 7, opts.helper ?? false);
+  const s = createCargo3D(opts.level ?? "w1-1", opts.seed ?? 7, opts.helper ?? false),
+    piece = { ...s.piece, ...opts.piece };
   return {
     ...s,
     board: opts.board ?? s.board,
-    piece: { ...s.piece, ...opts.piece },
-    row: opts.row ?? s.row,
+    piece,
+    row: opts.row ?? spawnRow(piece),
     col: opts.col ?? s.col,
   };
 }

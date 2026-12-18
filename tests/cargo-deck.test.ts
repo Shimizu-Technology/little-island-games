@@ -68,9 +68,9 @@ describe("Deck (Hold)", () => {
 
   it("refuses with the stored bundle too, even when the next one would fit", () => {
     const tall: CargoPiece = { bundle: 4, turn: 0, kind: "crate", value: 1 };
-    // Only the Canoe Mast reaches column 6 on its row; the twin crate next in line would fit.
+    // Only the Canoe Mast reaches column 6 on the top row; the twin crate next in line would fit.
     const s: CargoState = {
-      ...position({ board: holdOf(".......", "......#..", ...Array(12).fill(".........")), piece: { bundle: 1, turn: 0 }, row: 5, col: 0 }),
+      ...position({ board: holdOf("......#..", ...Array(13).fill(".........")), piece: { bundle: 1, turn: 0 }, row: 5, col: 0 }),
       held: tall,
       next: [{ ...tall, bundle: 0 }, { ...tall, bundle: 0 }],
     };

@@ -35,6 +35,7 @@ export function touchInputs(s: Pick<CargoState, "token" | "phase">, t: CargoTouc
   if (!touchLive(s, t)) return { touch: { ...t, done: true, soft: false }, inputs: [] };
   switch (g.type) {
     case "slide": {
+      if (!Number.isFinite(g.columns)) return { touch: t, inputs: [] };
       const columns = Math.trunc(g.columns),
         delta = columns - t.columns,
         type = delta < 0 ? "left" : "right";

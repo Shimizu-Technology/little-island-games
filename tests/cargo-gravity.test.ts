@@ -68,18 +68,19 @@ describe("soft drop", () => {
   });
 
   it("starts the row timer over when switched, so banked time never drops two rows at once", () => {
+    const top = position({ piece: { bundle: PLANK, turn: 0 } }).row;
     let s = run(position({ piece: { bundle: PLANK, turn: 0 } }), 940);
-    expect(s.row).toBe(0);
+    expect(s.row).toBe(top);
     s = press(s, { type: "soft", value: true });
     expect(s.clock).toBe(0);
     s = run(s, 49);
-    expect(s.row).toBe(0);
+    expect(s.row).toBe(top);
     s = run(s, 1);
-    expect(s.row).toBe(1);
+    expect(s.row).toBe(top + 1);
     s = run(s, 30);
     s = press(s, { type: "soft", value: false });
     expect(s.clock).toBe(0);
-    const r = msUntil(s, (x) => x.row !== 1);
+    const r = msUntil(s, (x) => x.row !== top + 1);
     expect(r.ms).toBe(950);
   });
 
@@ -191,5 +192,32 @@ describe("the grounded lock delay", () => {
     for (let i = 0; i < 30; i++) b = cargoStep(b, { type: "tick" }, 1 / 60);
     expect(b.loads).toBe(1);
     expect({ ...b, tick: 0, carry: 0 }).toEqual({ ...a, tick: 0, carry: 0 });
+  });
+});
+
+describe("switching Helper mid-round", () => {
+  it("restarts the row timer at the new speed and marks the round helped for good", () => {
+    const start = position({ piece: { bundle: PLANK, turn: 0 } });
+    let s = run(start, 900);
+    expect([s.row, s.helped]).toEqual([start.row, false]);
+    s = press(s, { type: "helper", value: true });
+    expect([s.helper, s.helped, s.clock]).toEqual([true, true, 0]);
+    expect(rowTimes(s, 2)).toEqual([1188, 2375]);
+    s = press(s, { type: "helper", value: false });
+    expect([s.helper, s.helped, s.clock]).toEqual([false, true, 0]);
+    expect(rowTimes(s, 1)).toEqual([950]);
+    expect(press(s, { type: "helper", value: false })).toBe(s);
+  });
+
+  it("applies the shorter lock delay by the next tick when Helper goes off mid-delay", () => {
+    let s = run(position({ helper: true, piece: { bundle: PLANK, turn: 0 }, row: 12, col: 3 }), 600);
+    expect([s.grounded, s.loads]).toEqual([600, 0]);
+    s = press(s, { type: "helper", value: false });
+    expect(s.grounded).toBe(499);
+    expect(run(s, 1).loads).toBe(1);
+    // Turning Helper on keeps the delay already spent.
+    const on = press(run(position({ piece: { bundle: PLANK, turn: 0 }, row: 12, col: 3 }), 300), { type: "helper", value: true });
+    expect(on.grounded).toBe(300);
+    expect(msUntil(on, (x) => x.loads === 1).ms).toBe(450);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cargoReduce, cargoStep, cellsAt, createCargo3D, lockPoints, rowClock, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import type { CargoLevelId } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
-import { clone, dropUpright, holdOf, parcel, position, press, rng, run, tidyMoves } from "./helpers/cargo";
+import { clone, dropUpright, holdOf, msUntil, parcel, position, press, rng, run, tidyMoves } from "./helpers/cargo";
 
 describe("every reachable state is valid", () => {
   it("accepts every state of random and tidy play in every kind of level, with Helper switches, swaps, sends and full holds", () => {
@@ -53,6 +53,20 @@ describe("every reachable state is valid", () => {
     expect(swaps).toBeGreaterThan(20);
     expect(refused).toBeGreaterThan(0);
     expect(capped).toBeGreaterThan(0);
+  });
+});
+
+describe("a full hold reached through the lock delay", () => {
+  it("is a valid end state with Helper on or off: no lock delay, restarts or gravity left over", () => {
+    // An upright plank rests on a parcel at row 1 with two cells above the rim; nothing can clear.
+    for (const helper of [false, true]) {
+      const s = position({ helper, board: holdOf("....#....", ...Array(12).fill(".........")), piece: { bundle: 1, turn: 1 }, row: -2, col: 3 });
+      const moved = press(s, { type: "left" }, { type: "right" });
+      expect(validCargo3D(moved)).toBe(true);
+      const end = msUntil(moved, (x) => x.phase !== "play").state;
+      expect([end.phase, end.loads, end.grounded, end.resets, end.clock], `Helper ${helper}`).toEqual(["over", 1, 0, 0, 0]);
+      expect(validCargo3D(end)).toBe(true);
+    }
   });
 });
 
@@ -167,6 +181,10 @@ describe("damaged states are refused", () => {
     ["gravity on a waiting Number Voyage bundle", voyage, put(voyage, { clock: 4 })],
     ["a lock delay counting in the air", airborne, put(airborne, { grounded: 10 })],
     ["soft drop on after the round", over, put(over, { soft: true })],
+    ["gravity banked after the round", over, put(over, { clock: 4 })],
+    ["a lock delay counting after the round", over, put(over, { grounded: 10 })],
+    ["lock restarts kept after the round", over, put(over, { resets: 3 })],
+    ["no bundle ever spawned", put(fresh, { phase: "over" }), put(fresh, { phase: "over", token: 0 })],
   ];
 
   it.each(cases.map(([name, base, broken]) => ({ name, base, broken })))("refuses $name", ({ base, broken }) => {

@@ -13,7 +13,10 @@ export const COLS = 9;
 export const ROWS = 14;
 /** Hidden rows above the rim a turning bundle may use. */
 export const CEILING = 3;
-/** Every bundle appears with its turning box's top-left corner here. */
+/**
+ * Every bundle appears unturned with its top parcels on this row and its turning box's left edge on
+ * this column, so a bundle of height h has 4 − h rows to fall above a stack whose top is row 4.
+ */
 export const SPAWN_ROW = 0;
 export const SPAWN_COL = 3;
 

@@ -42,6 +42,14 @@ describe("touch bound to one bundle", () => {
     expect([s.col, t.columns]).toEqual([2, -1]);
   });
 
+  it("ignores a slide to no number of columns", () => {
+    const s0 = createCargo3D("w1-1", 22),
+      t0 = touchDown(s0);
+    for (const columns of [NaN, Infinity, -Infinity]) expect(touchInputs(s0, t0, { type: "slide", columns })).toEqual({ touch: t0, inputs: [] });
+    const { s } = gestures(s0, t0, { type: "slide", columns: NaN }, { type: "slide", columns: 1 });
+    expect(s.col).toBe(4);
+  });
+
   it("expires a drag the moment its bundle locks, so the next bundle is never slid", () => {
     const s0 = createCargo3D("w1-1", 23);
     let { s, t } = gestures(s0, touchDown(s0), { type: "slide", columns: 1 });

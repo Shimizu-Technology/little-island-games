@@ -20,9 +20,8 @@ export const bundles: readonly Bundle[] = [
   { id: "corner-basket", name: "Corner Basket", size: 2, cells: [[0, 0], [1, 0], [1, 1]] },
   { id: "lashed-square", name: "Lashed Square", size: 2, cells: [[0, 0], [0, 1], [1, 0], [1, 1]] },
   { id: "canoe-mast", name: "Canoe Mast", size: 4, cells: [[1, 0], [1, 1], [1, 2], [1, 3]] },
-  { id: "outrigger-boom", name: "Outrigger Boom", size: 3, cells: [[1, 0], [1, 1], [1, 2], [2, 0]] },
+  { id: "outrigger-boom", name: "Outrigger Boom", size: 3, cells: [[0, 2], [1, 0], [1, 1], [1, 2]] },
 ];
-export const BUNDLE_COUNT = bundles.length;
 /** Crates in one full bag of six bundles. */
 export const BAG_CELLS = bundles.reduce((n, b) => n + b.cells.length, 0);
 
