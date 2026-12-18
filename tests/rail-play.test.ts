@@ -389,7 +389,7 @@ describe('the frame meter', () => {
 describe('cards and words', () => {
   it('promises no snake in World 1\'s first four levels, and gives the new names', () => {
     for (const l of paradeLevels) {
-      expect(paradeGoal(l), l.id).toMatch(l.index <= 4 ? /^Lead the chicks home\. Swipe to turn\.$/ : /tree snake/);
+      expect(paradeGoal(l), l.id).toMatch(l.world === 'w1' && l.index <= 4 ? /^Lead the chicks home\. Swipe to turn\.$/ : /tree snake/);
       expect([l.name, ...l.goals].join(' '), l.id).not.toMatch(/Mama|steps?\b|snake/i);
       expect(l.rulesVersion).toBe(3);
     }
