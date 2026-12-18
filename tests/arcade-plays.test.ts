@@ -18,6 +18,7 @@ vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseExtra", () => ({ CrossingPauseExtra: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
@@ -102,5 +103,32 @@ describe("one play table for the arcade", () => {
     expect(play.onMap).toBe(resetCrossingTally);
     expect(play.PauseExtra).toBe(CrossingPauseExtra);
     expect((board({ ...base, level: "endless" }).props as { outfit?: string }).outfit).toBe("island");
+  });
+
+  it("shows Crab Crossing's lesson as a round of the real game, and leaves every other game's lesson as it was", async () => {
+    const { CrossingLesson } = await import("../src/arcade/games/crab-crossing/play/ShowMe");
+    const { GridTeaching } = await import("../src/arcade/games/grid/Teaching");
+    const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
+    const { Demo } = await import("../src/arcade/action/Teaching");
+    const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
+      const Teach = arcadePlays[id].Teach;
+      if (!Teach) return null;
+      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> })({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
+      const { onTone: _onTone, ...props } = el.props;
+      return { type: el.type, props };
+    };
+    for (const learning of [false, true]) {
+      expect(teach("crab-crossing", learning)).toEqual({ type: CrossingLesson, props: { learning, outfit: "sunhat", active: true } });
+      // Rail Parade's lesson keeps its own picture.
+      expect(teach("rail-parade", learning)).toEqual({ type: GridTeaching, props: { crab: false, learning } });
+      expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
+      expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
+      expect(teach("palm-patrol", learning)).toEqual({ type: Demo, props: { palm: true, learning } });
+      expect(teach("beach-ball", learning)).toEqual({ type: Demo, props: { palm: false, learning } });
+      for (const id of ["reef-builder", "shell-song", "canoe-cargo"] as const) expect(teach(id, learning), id).toBeNull();
+    }
+    // The intro keeps its keys; the new words replace the clips in place (tests/arcade-unrecorded.test.tsx).
+    const crab = arcadePlays["crab-crossing"];
+    expect([crab.speech(false), crab.speech(true)]).toEqual(["arcade-crab-intro", "arcade-crab-learn"]);
   });
 });
