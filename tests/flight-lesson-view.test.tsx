@@ -18,6 +18,7 @@ vi.mock('react-native', () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
   return { View: 'View', Animated: { View: 'AnimatedView', Value, timing: () => ({ start() {} }) } };
 });
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => rt.reduced }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
@@ -71,6 +72,7 @@ describe('the flying lesson as drawn', () => {
     expect(views[views.length - 1].passed).toBe(2);
     expect(views.every((v) => v.hearts === v.maxHearts)).toBe(true);
     expect(rt.stages[0].withRings).toBe(false);
+    expect(tree!.root.findAll((n) => n.props.testID === 'flight-lesson-sum')).toHaveLength(0);
   });
 
   it('with Reduce Motion is one still of the glider in the first opening, on a surface that does not loop', async () => {
@@ -109,11 +111,14 @@ describe("Number Canopy's lesson as drawn", () => {
     expect(tree!.root.findByProps({ testID: 'flight-lesson' }).props.accessibilityLabel).toBe(CANOPY_LESSON_LABEL);
     const script = canopyLesson();
     const frames = Math.ceil((script.end / 240) * 60) + 2;
-    for (let i = 0; i < frames; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60);
+    await act(async () => { for (let i = 0; i < frames; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60); });
     const stage = rt.stages[0];
     expect(stage.withRings).toBe(true);
     expect(stage.rings[0]).toBeNull();
     expect(stage.rings.filter((r) => r !== null).length).toBeGreaterThan(0);
     expect(stage.views[stage.views.length - 1].passed).toBe(2);
+    // The sum is shown above the forest, as on the board: the second question's by now.
+    const sum = tree!.root.findByProps({ testID: 'flight-lesson-sum' });
+    expect(sum.findByType('Text' as never).props.children).toMatch(/^\d+ [+−] \d+ = \?$/);
   });
 });

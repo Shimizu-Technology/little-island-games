@@ -3,7 +3,9 @@ import { Animated, View, type LayoutChangeEvent } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
+import { Text } from '../../../../components/Text';
 import { GLStage } from '../../../kit3d/GLStage';
+import { equation } from '../../scrolling/content';
 import { TICKS_PER_SECOND } from '../flight/tuning';
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { projectFlightPoint } from '../three/view';
@@ -61,6 +63,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const rings = useRef<Mutable<FlightRingsExtra>>({ x: 0, numbers: [0, 0, 0], heights: [0, 0, 0], chosen: null, result: null });
   const ringResult = useRef<{ index: 0 | 1 | 2; right: boolean; clock: number }>({ index: 0, right: true, clock: 0 });
   const point = useRef({ screenX: 0, screenY: 0 });
+  /** Number Canopy's sum, shown above the forest as the board shows it; it changes twice a showing. */
+  const [sum, setSum] = useState<string | null>(null);
+  const sumShown = useRef<string | null>(null);
   useEffect(() => () => {
     showing.current?.stage.dispose();
     showing.current = null;
@@ -109,8 +114,13 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       } else r.result = null;
       s.stage.setRings(r);
       s.stage.update(s.round.run.stage(v), dt, w, h, reduced);
+      const now = equation(v.question);
+      if (now !== sumShown.current) {
+        sumShown.current = now;
+        setSum(now);
+      }
     } else s.stage.update(s.round.view(), dt, w, h, reduced, undefined, s.round.take());
-  }, [reduced]);
+  }, [reduced, setSum]);
 
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     let s = showing.current;
@@ -154,6 +164,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       position: 'absolute', left: 0, top: 0, width: TAP_SIZE, height: TAP_SIZE, borderRadius: TAP_SIZE / 2, borderWidth: 4, borderColor: '#FFFFFF',
       backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapX }, { translateY: tapY }, { scale: reduced ? 1 : tapScale }],
     }}/>}
+    {learning && active && sum ? <View pointerEvents="none" testID="flight-lesson-sum" style={{ position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 4, borderRadius: 18, backgroundColor: '#FFF4DA', borderWidth: 2, borderColor: '#3E2A22' }}>
+      <Text maxFontSizeMultiplier={1.3} style={{ color: '#173D3A', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{sum}</Text>
+    </View> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }
