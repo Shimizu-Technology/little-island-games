@@ -46,8 +46,11 @@ export type PatrolView = {
   bubbles: { kind: PowerUp; x: number; y: number }[];
   /** Seconds of Twin Toss left (a second net barrel on the launcher), or null. */
   twin: number | null;
-  /** The clear or ending beat and how far through it is (0 to 1), frozen while paused. */
-  beat: { kind: PatrolBeat; progress: number } | null;
+  /**
+   * The clear or ending beat and how far through it is (0 to 1), frozen while paused. `queued` is an ending beat
+   * waiting behind the Pause sheet: the round is over, and the beat plays from 0 once the sheet closes.
+   */
+  beat: { kind: PatrolBeat; progress: number; queued: boolean } | null;
   /** The warm side-canopy glow before side arcs. */
   glow: { left: boolean; right: boolean };
   /** "Here comes the Crown Beetle!" during the break before a Crown wave. */
@@ -109,7 +112,7 @@ export function viewIn(course: Course, s: PatrolState): PatrolView {
     breeze: s.breeze && { kind: s.breeze.kind, seconds: s.breeze.left / TICKS_PER_SECOND },
     bubbles: s.bubbles.map((b) => ({ kind: b.kind, x: glide(b.x, s.launcher), y: glide(b.y, RAIL_Y) })),
     twin: s.twin > 0 ? s.twin / TICKS_PER_SECOND : null,
-    beat: beat && { kind: beat, progress },
+    beat: beat && { kind: beat, progress, queued: s.back === "queued" },
     glow: live && s.stage === "entry" ? glowAt(wave, p) : { left: false, right: false },
     crownBanner,
     breather: live && s.stage === "breather",

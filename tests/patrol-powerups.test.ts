@@ -352,7 +352,7 @@ describe("the same frame", () => {
       let s = engine.step(at, tick, TICK);
       expect([s.phase, s.end, s.lives.hearts, s.beat, s.twin, s.bubbles, s.shields, s.cue]).toEqual(["ending", "hearts", 0, END_BEAT_TICKS, 0, [], [0, 0, 0], "over"]);
       expect(patrolResult(s)).toBeNull();
-      expect(viewIn(engine.course(s), s).beat).toEqual({ kind: "ending", progress: 0 });
+      expect(viewIn(engine.course(s), s).beat).toEqual({ kind: "ending", progress: 0, queued: false });
       // Input and pickups do nothing in the beat.
       for (const input of [
         { type: "down", id: FINGER, x: 50 },
@@ -408,7 +408,7 @@ describe("the clear beat", () => {
     const half = quickLevel.step(s, tick, 0.3),
       v = viewIn(quick, half);
     expect([half.phase, half.shots, half.landed, half.tick]).toEqual(["clearing", s.shots, s.landed, s.tick]);
-    expect(v.beat).toEqual({ kind: "clearing", progress: 0.5 });
+    expect(v.beat).toEqual({ kind: "clearing", progress: 0.5, queued: false });
     expect(v.bubbles[0].x).toBeCloseTo((s.bubbles[0].x + s.launcher) / 2, 9);
     expect(v.bubbles[0].y).toBeCloseTo((s.bubbles[0].y + RAIL_Y) / 2, 9);
     const done = quickLevel.step(half, tick, 0.3);
@@ -479,14 +479,31 @@ describe("beats, Pause and Helper", () => {
     it(`switching Helper off after three hits enters the ending beat in ${name}, clearing bubbles and Twin Toss`, () => {
       const e = over(course);
       let s = fight(e, 1, true);
-      s = { ...s, event: s.event + 3, lives: { ...s.lives, hit: 3, hearts: 2 }, twin: 500, bubbles: [bubble(s, { y: 300 })] };
+      s = { ...s, event: s.event + 3, cue: "heart", lives: { ...s.lives, hit: 3, hearts: 2 }, breeze: { kind: "heart", left: 10 }, twin: 500, bubbles: [bubble(s, { y: 300 })] };
       // Played, or from the Pause sheet.
       const played = e.reduce(s, { type: "helper", value: false });
       expect([played.phase, played.end, played.bubbles, played.twin, played.beat, played.helped]).toEqual(["ending", "helper", [], 0, END_BEAT_TICKS, true]);
-      const sheet = e.reduce(e.reduce(s, pause), { type: "helper", value: false });
-      expect([sheet.phase, sheet.back, sheet.end, sheet.bubbles, sheet.twin, sheet.beat]).toEqual(["paused", "ending", "helper", [], 0, END_BEAT_TICKS]);
-      expect(e.reduce(sheet, resume)).toMatchObject({ phase: "over", end: "helper", count: 0 });
       expect(patrolResult(e.step(played, tick, 1))).toMatchObject({ outcome: "game-over", stars: 0, helped: true, end: "helper" });
+      // From the Pause sheet, the beat is queued: the round is over and locked while the sheet stays up.
+      const sheet = e.reduce(e.reduce(s, pause), { type: "helper", value: false });
+      expect([sheet.phase, sheet.back, sheet.end, sheet.bubbles, sheet.twin, sheet.beat, sheet.lives.hearts]).toEqual(["paused", "queued", "helper", [], 0, END_BEAT_TICKS, 0]);
+      expect(e.validate(sheet)).toBe(true);
+      expect(viewIn(course, sheet).beat).toEqual({ kind: "ending", progress: 0, queued: true });
+      expect(patrolResult(sheet)).toBeNull();
+      // Switching Helper back on can't revive it, and time doesn't run it behind the sheet.
+      expect(e.reduce(sheet, { type: "helper", value: true })).toBe(sheet);
+      expect(e.reduce(sheet, { type: "finish" })).toBe(sheet);
+      expect(e.step(sheet, tick, 5)).toBe(sheet);
+      // Closing the sheet plays the full 1.0 s ending beat, with no count, then the result.
+      let back = e.reduce(sheet, resume);
+      expect([back.phase, back.back, back.beat, back.count, back.cue]).toEqual(["ending", null, END_BEAT_TICKS, 0, "over"]);
+      expect(e.validate(back)).toBe(true);
+      back = e.step(back, tick, 0.5);
+      expect([back.phase, back.beat]).toEqual(["ending", END_BEAT_TICKS / 2]);
+      // Paused again once it is running, it finishes at once on return.
+      const again = e.reduce(e.reduce(back, pause), resume);
+      expect([again.phase, again.end, again.count]).toEqual(["over", "helper", 0]);
+      expect(patrolResult(e.step(back, tick, 0.5))).toMatchObject({ outcome: "game-over", stars: 0, helped: true, end: "helper" });
     });
 
   it("switching Helper on in the ending beat neither revives the round nor marks it helped", () => {

@@ -538,16 +538,17 @@ function finish(s: PatrolState, phase: "cleared" | "over" | "stopped", end: Patr
 /**
  * A beat starts, and the round's result is fixed with it (`end`, `helped`, the counts): the beat ignores
  * play input and Helper. The ending beat fades falling bubbles at once; the clear beat lets them glide.
- * Started while paused (Helper switched off in the Pause sheet), it waits paused and finishes on return.
+ * An ending beat begun while paused (Helper switched off in the Pause sheet) is queued: the round stays paused
+ * and locked, and the beat plays in full once the sheet closes, with its cue then.
  */
 function beginBeat(s: PatrolState, beat: PatrolBeat, end: PatrolEnd) {
-  const paused = s.phase === "paused";
+  const queued = s.phase === "paused";
   stopPlay(s, end);
-  s.phase = paused ? "paused" : beat;
-  s.back = paused ? beat : null;
+  s.phase = queued ? "paused" : beat;
+  s.back = queued ? "queued" : null;
   s.beat = beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS;
   if (beat === "ending") s.bubbles = [];
-  emit(s, beat === "clearing" ? "clear" : "over");
+  if (!queued) emit(s, beat === "clearing" ? "clear" : "over");
 }
 function endBeat(s: PatrolState) {
   const beat = s.phase === "paused" ? s.back : s.phase;
@@ -574,6 +575,12 @@ function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
   if (beat) {
     // A beat ignores touches, Helper and Finish. Pause freezes it; coming back finishes it at once, with no count.
     if (input.type === "pause" && s.phase === beat) return { ...s, phase: "paused", back: beat, carry: 0 };
+    // A beat queued behind the Pause sheet hasn't played yet, so closing the sheet starts the full 1.0 s beat.
+    if (input.type === "resume" && s.back === "queued") {
+      const next: PatrolState = { ...s, phase: "ending", back: null };
+      emit(next, "over");
+      return next;
+    }
     if (input.type === "resume" && s.phase === "paused") {
       const next = { ...s, phase: beat };
       endBeat(next);

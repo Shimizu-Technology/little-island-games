@@ -29,8 +29,12 @@ import {
  */
 export type PatrolPhase = "play" | "paused" | "ready" | "count" | "clearing" | "ending" | "cleared" | "over" | "stopped";
 export type PatrolBeat = "clearing" | "ending";
-/** What a pause returns to: play (through "Tap to continue" mid-wave), or a beat, which then finishes at once. */
-export type PauseBack = "play" | PatrolBeat;
+/**
+ * What a pause returns to. "play" returns through "Tap to continue" mid-wave. A beat that was running when the
+ * round was paused finishes at once. "queued" is an ending beat that began behind the Pause sheet (Helper switched
+ * off after three or more hits): the round is already over and locked, and closing the sheet plays the full 1.0 s beat.
+ */
+export type PauseBack = "play" | PatrolBeat | "queued";
 /**
  * entry: the wave swoops in. fight: the formation sways and dives. breather: the 2 s rest after 15 s
  * of play. break: the 2 s between waves (the Crown banner plays in the one before a Crown wave).
@@ -178,8 +182,12 @@ export const BEETLE_KEYS = ["id", "hp", "mode", "x", "y", "left", "total", "x0",
 export const TERMINAL: readonly PatrolPhase[] = ["cleared", "over", "stopped"];
 export const BEATS: readonly PatrolPhase[] = ["clearing", "ending"];
 /** The beat a round is in, paused or not, or null. */
-export const beatOf = (s: Pick<PatrolState, "phase" | "back">): PatrolBeat | null =>
-  s.phase === "clearing" || s.phase === "ending" ? s.phase : s.phase === "paused" && (s.back === "clearing" || s.back === "ending") ? s.back : null;
+export const beatOf = (s: Pick<PatrolState, "phase" | "back">): PatrolBeat | null => {
+  if (s.phase === "clearing" || s.phase === "ending") return s.phase;
+  if (s.phase !== "paused") return null;
+  // A queued ending beat counts as the ending beat: play is over and its result is fixed, though it hasn't run yet.
+  return s.back === "clearing" || s.back === "ending" ? s.back : s.back === "queued" ? "ending" : null;
+};
 /** Play is over: a beat has started (its result is fixed) or the round has ended. */
 export const playOver = (s: Pick<PatrolState, "phase" | "back">) => TERMINAL.includes(s.phase) || beatOf(s) !== null;
 export const SPRINT_STEP = SPRINT_SPEED / TICKS_PER_SECOND;

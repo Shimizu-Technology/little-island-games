@@ -100,7 +100,13 @@ function powerUpRounds(keep: (name: string, e: Engine, s: PatrolState) => void) 
       s = fromFour.step(s, tick, TICK * 5);
       keep("endless 4 idle", fromFour, s);
     }
-    if (helper) s = fromFour.reduce(s, { type: "helper", value: false });
+    if (helper) {
+      // Helper switched off in the Pause sheet queues the ending beat; closing the sheet plays it.
+      const queued = fromFour.reduce(fromFour.reduce(s, { type: "pause" }), { type: "helper", value: false });
+      keep("queued ending", fromFour, queued);
+      keep("ending from the sheet", fromFour, fromFour.reduce(queued, { type: "resume" }));
+      s = fromFour.reduce(s, { type: "helper", value: false });
+    }
     keep("ending", fromFour, s);
     const paused = fromFour.reduce(fromFour.step(s, tick, 0.3), { type: "pause" });
     keep("paused ending", fromFour, paused);
@@ -175,7 +181,7 @@ describe("every reachable state", () => {
     });
     expect(n).toBeGreaterThan(5000);
     expect([...seen].sort()).toEqual(
-      ["bubble", "bubbles", "clearing", "cleared", "ending", "landed partner", "over", "pair", "paused clearing", "paused ending", "repair", "repair breeze", "stopped", "twin"].sort()
+      ["bubble", "bubbles", "clearing", "cleared", "ending", "landed partner", "over", "pair", "paused clearing", "paused ending", "paused queued", "repair", "repair breeze", "stopped", "twin"].sort()
     );
   });
 
@@ -498,6 +504,13 @@ describe("damaged states", () => {
     ["an ending beat longer than 1.0 s", (s) => s.phase === "ending", (s) => Object.assign(s, { beat: 301 })],
     ["an ending beat with no time", (s) => s.phase === "ending", (s) => Object.assign(s, { beat: 0 })],
     ["a paused beat with no time", (s) => s.phase === "paused" && s.back === "ending", (s) => Object.assign(s, { beat: 0 })],
+    ["a queued ending beat partly run", (s) => s.back === "queued", (s) => Object.assign(s, { beat: 299 })],
+    ["a queued ending beat for the hearts", (s) => s.back === "queued" && s.lives.hit === 3, (s) => Object.assign(s, { end: "hearts" })],
+    // A level clears only on its last wave: never in the break after Wave 1 of two.
+    ["a clear beat before the last wave", (s, e) => e === quickLevel && s.wave === 1 && s.stage === "break" && s.bubbles.length > 0 && playing(s), (s) =>
+      Object.assign(s, { phase: "clearing", end: "cleared", beat: 100, carry: 0, finger: null, target: null, buffered: false, twin: 0 })],
+    ["cleared before the last wave", (s, e) => e === quickLevel && s.wave === 1 && s.stage === "break" && playing(s), (s) =>
+      Object.assign(s, { phase: "cleared", end: "cleared", beat: 0, carry: 0, finger: null, target: null, buffered: false, twin: 0, bubbles: [] })],
     ["a pause back to nothing known", (s) => s.phase === "paused", (s) => Object.assign(s, { back: "beat" })],
     // Twin Toss husks.
     ["a husk pair before any pickup", (s) => s.husks.length === 1 && !caughtOne(s) && s.husks[0].x < 300 && s.level === "w1-8", (s) => Object.assign(s, { husks: [s.husks[0], { ...s.husks[0], x: s.husks[0].x + 28 }] })],
@@ -516,6 +529,10 @@ describe("damaged states", () => {
       const i = pair(s);
       s.husks = each(s.husks, i);
       s.husks[i].landed = !s.husks[i].landed;
+    }],
+    ["a pair with both husks landed", (s) => pair(s) >= 0, (s) => {
+      const v = s.husks[pair(s)].volley;
+      s.husks = s.husks.map((h) => (h.volley === v ? { ...h, landed: true } : h));
     }],
     ["a pair not 28 u apart", (s) => pair(s) >= 0 && s.husks[pair(s)].x < 330, (s) => {
       const i = pair(s);

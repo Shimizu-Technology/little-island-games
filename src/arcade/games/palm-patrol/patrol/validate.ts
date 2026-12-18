@@ -90,7 +90,7 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   const ctx = given ?? ctxOf(v as Pick<PatrolState, "level" | "seed">);
   if (typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
   if (!PHASES.includes(v.phase as PatrolPhase) || !STAGES.includes(v.stage as PatrolStage) || !CUES.includes(v.cue as PatrolCue)) return false;
-  if (!(v.back === null || v.back === "play" || BEATS.includes(v.back as PatrolPhase)) || !(v.end === null || ENDS.includes(v.end as PatrolEnd))) return false;
+  if (!(v.back === null || v.back === "play" || v.back === "queued" || BEATS.includes(v.back as PatrolPhase)) || !(v.end === null || ENDS.includes(v.end as PatrolEnd))) return false;
   if (!integer(v.tick, MAX_TICKS) || !integer(v.count, COUNT_TICKS) || !integer(v.event) || !integer(v.rng, 0xffffffff)) return false;
   if (!integer(v.twin, TWIN_TICKS) || !integer(v.beat, END_BEAT_TICKS) || !Array.isArray(v.bubbles)) return false;
   if (!num(v.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
@@ -116,12 +116,15 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   // A round's end is fixed when a beat starts, and stays through the beat to the result.
   if (playOver(s) !== (s.end !== null)) return false;
   const beat = beatOf(s);
-  if (s.phase === "cleared" || beat === "clearing" ? s.end !== "cleared" || !ctx.level : s.end === "cleared") return false;
+  // A level clears only on its last wave.
+  if (s.phase === "cleared" || beat === "clearing" ? s.end !== "cleared" || !ctx.level || s.wave !== ctx.course.waves : s.end === "cleared") return false;
   if (s.phase === "stopped" ? s.end !== "finish" || ctx.level !== null : s.end === "finish") return false;
   // With the rules above, "over" and the ending beat can only end on hearts or Helper.
   if (s.carry !== 0 && s.phase !== "play" && s.phase !== "count" && !BEATS.includes(s.phase)) return false;
   // A beat's clock runs only in that beat: 0.6 s to clear, 1.0 s to end.
   if (beat ? s.beat < 1 || s.beat > (beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS) : s.beat !== 0) return false;
+  // Only Helper switched off in the Pause sheet queues an ending beat, and a queued beat hasn't run any of its time.
+  if (s.back === "queued" && (s.end !== "helper" || s.beat !== END_BEAT_TICKS)) return false;
   if ((s.count > 0) !== (s.phase === "count")) return false;
   // "Tap to continue" and its count come back to the middle of a wave, never a break or breather.
   if ((s.phase === "ready" || s.phase === "count") && s.stage !== "entry" && s.stage !== "fight") return false;
@@ -186,9 +189,9 @@ function validHusks(s: PatrolState, ups: number): boolean {
     const seen = volleys.get(h.volley);
     volleys.set(h.volley, { x: h.x, y: h.y, landed: h.landed, n: (seen?.n ?? 0) + 1 });
     if ((seen?.n ?? 0) + 1 > VOLLEY_HUSKS) return false;
-    // A volley's husks leave together and climb side by side, sharing their y and landed flag, 28 u apart.
-    // Inside [24, 336] and 28 u apart, the pair's centre is in [38, 322].
-    if (seen && (!near(seen.y, h.y) || seen.landed !== h.landed || !near(h.x - seen.x, 2 * TWIN_GAP))) return false;
+    // A volley's husks leave together and climb side by side at one y, 28 u apart, so inside [24, 336] the pair's
+    // centre is in [38, 322]. A husk that hits leaves the sky, so while both husks of a pair still fly, neither has landed.
+    if (seen && (!near(seen.y, h.y) || seen.landed || h.landed || !near(h.x - seen.x, 2 * TWIN_GAP))) return false;
     // Two husks, or a husk off the rail, or one whose partner already landed: only Twin Toss, after a pickup.
     if ((seen || h.landed || !onRail(h.x)) && ups < 1) return false;
     // Tossed at least this many ticks ago: a whole cooldown for each later volley, and the cooldown run so far.
