@@ -10,16 +10,18 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
-import { playOver, type PatrolCue, type PatrolState } from '../patrol/engine';
+import { playOver } from '../patrol/engine';
 import type { PatrolLevel } from '../patrol/levels';
 import type { CheerReason } from '../three/stance';
-import { groveFraming, groveToScreen, HUD_BAR_PT, screenToGrove } from '../three/view';
+import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
+import { CROWN_NOTICE } from '../patrol/view';
 import { passedBest } from './best';
 import { PatrolRun, type PatrolEnding } from './controller';
-import { Effects, type LiveFx } from './effects';
+import { Effects } from './effects';
 import { patrolKey, patrolKeyUp } from './keys';
 import { launcherFor } from './launchers';
 import { FrameClock, showFrameMeter } from './meter';
+import type { PatrolMoment } from './moments';
 import { cheerFor, patrolTone } from './reactions';
 import { stageInsets } from './framing';
 import { PatrolStage } from './scene';
@@ -60,8 +62,9 @@ const BAR_SIDE = 66;
 /**
  * World 1 and Endless in 3D (spec: Off switch): the child's own Islander slides along the beach with Coco,
  * tossing nets at the beetles. The round lives outside React (controller.ts) and the grove draws on each
- * frame; React draws the slim bar, the words over the grove, the hit flashes and Finish from what the round
- * publishes.
+ * frame; React draws the slim bar, the words over the grove, the Crown's arrival banner and pip bar, and Finish
+ * from what the round publishes. Every hit, net, catch and bump is drawn in the grove itself (effects.ts), and
+ * every moment plays its own sound, two at once included (moments.ts, reactions.ts).
  */
 export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null, scenery }: PatrolBoardProps) {
   const reduced = useReducedMotion();
@@ -83,7 +86,6 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   const [hud, setHud] = useState(() => run.currentHud);
   const [ended, setEnded] = useState(false);
   const [ending, setEnding] = useState<PatrolEnding | null>(null);
-  const [fx, setFx] = useState<LiveFx[]>([]);
   const [tip, setTip] = useState(() => (tipGone() ? 0 : 1));
   const running = active && !ended;
 
@@ -94,12 +96,14 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   const tipFade = useRef<number | null>(null);
   const lastWave = useRef(run.state.wave);
 
-  const onCue = useCallback((cue: PatrolCue, s: PatrolState) => {
-    const t = patrolTone(cue);
-    if (t) onTone(t.tone, t.haptic);
-    const reason = cheerFor(cue, s.stage);
+  const onCue = useCallback((moment: PatrolMoment) => {
+    const t = patrolTone(moment);
+    // The clear beat's chime plays as its bubbles pop on screen (below), so the rules' later pop is not heard again.
+    if (t && !(moment === 'pop' && effects.chimed)) onTone(t.tone, t.haptic);
+    effects.moment(moment, run.view, clock.current);
+    const reason = cheerFor(moment);
     if (reason) cheer.current = { reason, at: clock.current };
-  }, [onTone]);
+  }, [onTone, effects, run]);
   useLayoutEffect(() => {
     run.configure({ active, helper, onHud: setHud, onCue, onEnd: () => setEnded(true), onDone: setEnding });
   }, [run, active, helper, onCue]);
@@ -132,15 +136,17 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
       setTip(left);
       if (left === 0) tipFade.current = null;
     }
-    effects.observe(v.beetles, t, s.wave !== lastWave.current);
+    if (effects.observe(v, s, t, s.wave !== lastWave.current)) {
+      const chime = patrolTone('pop');
+      if (chime) onTone(chime.tone, chime.haptic);
+    }
     lastWave.current = s.wave;
-    const live = effects.live(t, reduced);
-    setFx(previous => (previous.length === 0 && live.length === 0 ? previous : live));
+    const fx = effects.frame(v, t);
     const c = cheer.current;
-    stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher });
+    stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher, fx });
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && s.phase === 'play');
-  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher]);
+  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher, onTone]);
 
   // The round's result, `helped` included, is fixed the moment play is over, before any beat plays.
   useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
@@ -204,16 +210,17 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   return <View style={styles.fill} testID="patrol-board">
     <GLStage onFrame={frame} active={active} testID="patrol-gl"/>
     <PatrolSurface active={running} label={label} {...touch}/>
-    {fx.map(f => {
-      const p = groveToScreen(framing, f.x, f.y), r = 22 * framing.scale * (f.sparkle === null ? 1 : 0.8 + f.sparkle * 0.9);
-      return <View key={f.key} pointerEvents="none" testID={f.flash ? 'patrol-flash' : 'patrol-sparkle'} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={[f.flash ? styles.flash : styles.sparkle, { left: p.x - r, top: p.y - r, width: 2 * r, height: 2 * r, borderRadius: r, opacity: f.flash ? 0.9 : 1 - (f.sparkle ?? 0) }]}/>;
-    })}
+    {hud.crown && !hud.over ? <View pointerEvents="none" testID="patrol-crown-bar" accessible accessibilityLabel={`Crown Beetle: ${hud.crown.hp} of ${hud.crown.of} nets to go`}
+      style={[styles.crownBar, side ? { top: framing.boxTop + 4, left: framing.boxLeft, right: undefined, width: framing.boxWidth } : { top: overlayTop + 4 }]}>
+      <Text maxFontSizeMultiplier={1.2} style={styles.crownMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">♛</Text>
+      {Array.from({ length: hud.crown.of }, (_, i) => <View key={i} testID={i < hud.crown!.hp ? 'patrol-crown-pip-on' : 'patrol-crown-pip-off'} style={i < hud.crown!.hp ? styles.pipOn : styles.pipOff}/>)}
+    </View> : null}
     {side
       ? <View pointerEvents="none" testID="patrol-hud" style={[styles.sideHud, { width: sideWidth }]} accessible accessibilityLiveRegion="polite">{stats}</View>
       : <View pointerEvents="none" testID="patrol-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible accessibilityLiveRegion="polite">{stats}</View>}
-    {hud.notice ? <View pointerEvents="none" style={[styles.center, { top: framing.boxTop + 230 * framing.scale }]} testID="patrol-notice" accessibilityLiveRegion="polite">
-      <Text maxFontSizeMultiplier={1.6} style={styles.notice}>{hud.notice}</Text>
+    {hud.notice ? <View pointerEvents="none" style={[styles.center, { top: framing.boxTop + 230 * framing.scale }]} testID={hud.notice === CROWN_NOTICE ? 'patrol-crown-banner' : 'patrol-notice'} accessibilityLiveRegion="polite">
+      {/* The Crown's arrival is a joyful gold banner, never a warning. */}
+      <Text maxFontSizeMultiplier={1.6} style={hud.notice === CROWN_NOTICE ? styles.crownBanner : styles.notice}>{hud.notice}</Text>
     </View> : null}
     {hud.countdown !== null ? <View pointerEvents="none" style={[styles.center, { top: framing.boxTop + 240 * framing.scale }]} testID="patrol-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.countdown}`}>
       <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.countdown}</Text>
@@ -242,8 +249,14 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   notice: { color: '#173D4A', fontSize: 22, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.88)', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', ...shadow, textShadowRadius: 8 },
   tip: { color: '#173D4A', fontSize: 15, fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, overflow: 'hidden' },
-  flash: { position: 'absolute', backgroundColor: '#FFFFFF' },
-  sparkle: { position: 'absolute', borderWidth: 3, borderColor: '#FFE7A3' },
+  crownBanner: { color: '#4A1E5C', fontSize: 23, fontWeight: '900', textAlign: 'center', backgroundColor: '#FFD34D', borderColor: '#FFF4C2', borderWidth: 3, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, overflow: 'hidden' },
+  // The Crown's slim pip bar along the top of the grove: a gold pip for every net it still needs. On a short
+  // landscape phone it sits over the top of the playfield itself, clear of the header card in the left margin and
+  // of the stats and Pause in the right one.
+  crownBar: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', columnGap: 5 },
+  crownMark: { color: '#FFD34D', fontSize: 16, fontWeight: '900', marginRight: 2, ...shadow },
+  pipOn: { width: 13, height: 13, borderRadius: 7, backgroundColor: '#FFD34D', borderWidth: 2, borderColor: '#4A1E5C' },
+  pipOff: { width: 13, height: 13, borderRadius: 7, backgroundColor: 'rgba(255,255,255,.35)', borderWidth: 2, borderColor: 'rgba(74,30,92,.6)' },
   finish: { position: 'absolute', right: 10 },
   sideFinish: { position: 'absolute', right: 8, bottom: 12, alignItems: 'flex-end' },
 };
