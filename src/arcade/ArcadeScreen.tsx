@@ -189,7 +189,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setPlaying(false); setPaused(false); setResult(null); setRound(""); setLevel(null);
     startAfterTeach.current = false; credited.current = ""; failedResult.current = null; setFinishError("");
     setSheet(current => current === "settings" ? current : null);
-    setSavedReef(undefined); setChestOffer(null);
+    setSavedReef(undefined); setChestOffer(null); setEnded(null);
     setName(owner.id === "family" ? "Family" : owner.name);
   }, [identity, owner.id, owner.name]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
@@ -231,7 +231,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     liveRound.current = round;
     // Dares are personal marks: none in a two-player match, and young-child mode hides them.
     launchDare.current = !together && !comfort.youngChild && dare !== null && level !== "endless" && arcadeDare(dare)?.level === level.id ? dare : null; setRoundDare(launchDare.current);
-    setSavedReef(undefined); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
+    setSavedReef(undefined); setEnded(null); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
     helperUsed.current = person.helper;
     if (together) setMatch(previous => ({ ...previous, names: newMatch(previous.names).names }));
     if (level === "endless" || play.familyMatch) store.rememberPlayers(together ? newMatch(match.names).names : [name]);
@@ -244,13 +244,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     const session = person.session;
     if (!session || session.game !== game.id) return;
     liveRound.current = session.round; launchDare.current = session.dare ?? null; setDare(session.dare ?? null); setRoundDare(session.dare ?? null);
-    setSavedReef(session.state); setRound(session.round); setLevel(session.state.level);
+    setSavedReef(session.state); setEnded(null); setRound(session.round); setLevel(session.state.level);
     helperUsed.current = reefSessionHelped(session);
     setResult(null); setPaused(false); setPlaying(true); setSheet(null); toTop();
   }
   const helperNow = useRef(person.helper);
   useLayoutEffect(() => { helperNow.current = person.helper; }, [person.helper]);
-  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: helperNow.current }), [round]);
+  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: helperNow.current }), [round, setEnded]);
   function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together)); }
   const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
     if (lastIdentity.current !== `${expected.learner}:${expected.epoch}` || !level || !round || liveRound.current!==round || credited.current === round) return;
@@ -793,12 +793,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
       <ToggleRow label="Helper" detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
-      <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
+      <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); setEnded(null); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
     </Sheet>
 
     <Sheet overGame visible={sheet === "leave"} title="Back to the map?" onClose={() => setSheet(null)}>
       <Copy style={{ color: SHELL_MUTED }}>{person.session?.round === round ? "Your reef is saved. Continue this round from the map next time." : "This round will start fresh next time. Your earned stars and stickers are saved."}</Copy>
-      <Button onPress={() => { setSheet(null); setPaused(false); setPlaying(false); setLevel(null); setResult(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
+      <Button onPress={() => { setSheet(null); setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>
 

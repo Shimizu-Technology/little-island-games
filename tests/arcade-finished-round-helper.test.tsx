@@ -13,7 +13,7 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
-import { arcadeDareBank, daresFor } from "../src/arcade/dares";
+import { arcadeDareBank, daresFor, dareRef } from "../src/arcade/dares";
 import { dareMarked } from "../src/arcade/saveAction";
 import { StoreProvider, useStore } from "../src/state/Store";
 import { emptySave, type Save } from "../src/state/validation";
@@ -175,15 +175,20 @@ const helperOn = () => latest.save!.arcade!.people.tester.helper;
 async function startDare(gameId: "crab-crossing" | "lagoon-run", level: string) {
   const game = arcadeGames.find(g => g.id === gameId)!;
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await pickDare(gameId, level);
+  await press(/Show me & play/);
+  await press(/I.m ready/);
+  expect(helperOn()).toBe(false);
+}
+/** On the level map: the level's world, the level, and its dare. */
+async function pickDare(gameId: "crab-crossing" | "lagoon-run", level: string) {
+  const game = arcadeGames.find(g => g.id === gameId)!;
   // The map opens on the first world: the child picks the level's world, then the level.
   const tab = `World ${game.worlds.findIndex(w => level.startsWith(`${w.id}-`)) + 1}`;
   const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
   await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === tab)[0].props.onPress(); });
   await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
   await flip(/^Dare: /, true);
-  await press(/Show me & play/);
-  await press(/I.m ready/);
-  expect(helperOn()).toBe(false);
 }
 /** A GL surface the board has drawn, with the frame callback and whether it is drawing. */
 function stage(id: string) { return gl.stages.find(s => s.testID === id); }
@@ -199,10 +204,10 @@ async function helperFromPause(via: "pause" | "background" = "pause") {
   await press(/Resume play/);
 }
 /** The dare's completion in the learner's Challenge progress: 2 is helped, 5 is independent. */
-function dareCompletion(gameId: "crab-crossing" | "lagoon-run", level: "w2-2" | "w1-3") {
+function dareCompletion(gameId: "crab-crossing" | "lagoon-run", level: "w2-2" | "w5-3" | "w1-3") {
   const save = latest.save!, owner = save.learning!.active, dare = daresFor(gameId, level)[0];
   const bank = progressFor(save, owner)!.banks.find(b => b[0] === arcadeDareBank[gameId])!;
-  return { marked: dareMarked(save, owner, dare.slot), completion: unpack(bank[1], 2, 3)![0] };
+  return { marked: dareMarked(save, owner, dare.slot), completion: unpack(bank[1], 2, 3)![dareRef(dare).puzzle] };
 }
 
 // ── Crab Crossing: the proving bot's hops, made with the arrow buttons ─────────────────────────
@@ -319,6 +324,35 @@ describe("A finished round keeps its result when Helper changes", () => {
     expect(crossing().tick).toBe(0);
     expect(crossing().helper).toBe(true);
     expect(root!.root.findAll(n => n.props.testID === "crossing-hearts")[0].props.accessibilityLabel).toBe("5 of 5 hearts");
+  });
+
+  it("Crab Crossing: on the same screen, the round after an ended one counts Helper switched on mid-play", async () => {
+    // Round 1 ends, and Helper goes on during its clear beat: round 1 stays unhelped.
+    await startDare("crab-crossing", "w2-2");
+    await crossTo();
+    expect(crossing().phase).toBe("cleared");
+    await helperFromPause();
+    await wait(700);
+    expect(dareCompletion("crab-crossing", "w2-2")).toEqual({ marked: true, completion: 5 });
+    // Round 2, from the map: another dare level, Helper switched off on its card before Start.
+    await press(/^Map$/);
+    await pickDare("crab-crossing", "w5-3");
+    await flip(/^Helper$/, false);
+    expect(helperOn()).toBe(false);
+    await press(/Let.s play/);
+    await act(async () => { stage("crossing-gl")!.onFrame({} as never, 390, 844, 0); });
+    expect(crossing().level).toBe("w5-3");
+    expect(crossing().helper).toBe(false);
+    // Helper on in the middle of round 2: round 2 is helped.
+    await crossTo(s => s.furthest >= 6);
+    expect(crossing().phase).toBe("play");
+    await helperFromPause();
+    await crossTo();
+    expect(crossing().phase).toBe("cleared");
+    await wait(700);
+    expect(resultCard()).toHaveLength(1);
+    expect(dareCompletion("crab-crossing", "w5-3").completion).toBe(2);
+    expect(dareCompletion("crab-crossing", "w2-2").completion).toBe(5);
   });
 
   it("Crab Crossing: Helper switched on in the middle of play still marks the round helped", async () => {
