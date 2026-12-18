@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { BREATH_TICKS, RING_REACH, RING_Y, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
-import { courtFor, ringX } from "../src/arcade/games/beach-ball/play/court";
+import { courtFor, ringX, serveSpeed } from "../src/arcade/games/beach-ball/play/court";
 import { allLevelIds } from "../src/arcade/types";
 import { stressTwists } from "./helpers/beach-stress";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
@@ -325,7 +325,7 @@ const spun = () => {
   return s;
 };
 const nearRing = () => rally({ x: 180, y: 400, vx: 0, vy: -300 }, { level: "w2-1" });
-/** Sets a waiting ball's serve to another speed, moving it at that speed too. */
+/** Sets a ball's serve to another speed, moving it at that speed too. */
 const reserve = (b: Loose, speed: number) => {
   const k = speed / b.serve;
   b.serve = speed;
@@ -333,17 +333,21 @@ const reserve = (b: Loose, speed: number) => {
   b.vy *= k;
 };
 
+/** A Free Play rally on its first tier, with its one ball well past its opening drop-in. */
+const freeRally = () => rally({ x: 120, y: 450, vx: 0, vy: -300 }, { level: "endless" }, { tick: 2000 });
+
 const TWIST_BREAKS: Break[] = [
-  // The court's tier.
+  // A level has only its first tier, and Free Play has not stepped past its first one yet.
   ["a second tier on a level", waiting, (v) => (v.tier = 1)],
-  ["a Free Play tier nothing has stepped up to yet", () => start({ level: "endless" }), (v) => (v.tier = 2)],
+  // The ball is moved to the second tier's serve, so only the tier itself is wrong.
+  ["a Free Play tier nothing has stepped up to yet", freeRally, (v) => ((v.tier = 1), reserve(v.balls[0], serveSpeed(courtFor("endless", "solo", 1), false)))],
   ["a fractional tier", waiting, (v) => (v.tier = 0.5)],
-  // The tide's own clock.
+  // The tide's own clock runs only while the float ring moves, and only in whole ticks.
   ["a tide clock on a ring that stands still", () => tick(start({ level: "w2-1" }), 30), (v) => (v.tideClock = 5)],
   ["a tide clock behind the play clock on World 6", tideMid, (v) => (v.tideClock -= 1)],
   ["a tide clock ahead of the play clock on World 6", tideMid, (v) => (v.tideClock += 1)],
-  ["a fractional tide clock", tideMid, (v) => ((v.tideClock += 0.5), (v.tick += 0.5))],
-  // The float ring and the napping turtle.
+  ["a fractional tide clock", tideMid, (v) => (v.tideClock += 0.5)],
+  // No ball may overlap the float ring or touch the napping turtle inside it.
   ["a ball on the turtle, inside the ring", nearRing, (v) => (v.balls[0].y = 330)],
   ["a ball just inside the ring's 44 u reach", nearRing, (v) => (v.balls[0].y = RING_Y + RING_REACH - 0.01)],
   ["a ball overlapping the ring where the tide has carried it", tideMid, (v) => {
@@ -354,18 +358,19 @@ const TWIST_BREAKS: Break[] = [
     v.balls[0].y = RING_Y + 40;
     v.balls[0].vy = Math.abs(v.balls[0].vy);
   }],
-  ["a ring cue on a court with no ring", solo, (v) => (v.cue = "ring")],
-  // Spin.
+  ["a ring cue on a court with no ring", solo, (v) => ((v.event = 1), (v.cue = "ring"))],
+  // A ball carries spin only on a court with spin, and never more than the court's own.
   ["spin on a court with no spin", solo, (v) => (v.balls[0].spin = 5)],
   ["spin past the court's own", spun, (v) => (v.balls[0].spin = 34.3)],
   ["spin that is not a number", spun, (v) => (v.balls[0].spin = "1")],
   ["a waiting ball with spin", () => start({ level: "w4-2" }), (v) => (v.balls[0].spin = 1)],
-  // The serve's ramp.
+  // Each serve is at the speed the points played so far allow.
   ["a serve faster than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] + 1))],
   ["a serve slower than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] - 1))],
   ["an opening serve at a ramped speed", waiting, (v) => reserve(v.balls[0], v.balls[0].serve * 1.01)],
-  // How many balls are in play.
-  ["Free Play with a second ball its tier does not have", () => start({ level: "endless" }), (v) => v.balls.push({ ...v.balls[0] })],
+  // Free Play keeps between one ball and as many as its tier has. The second ball here flies well
+  // after its own drop-in could have ended, so only the count is wrong.
+  ["Free Play with a second ball its tier does not have", freeRally, (v) => v.balls.push({ ...v.balls[0], x: 240 })],
   ["Free Play with no ball", () => start({ level: "endless" }), (v) => (v.balls = [])],
 ];
 
