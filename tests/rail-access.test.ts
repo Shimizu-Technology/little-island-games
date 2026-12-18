@@ -32,9 +32,6 @@ function round(level: ParadeLevel | 'endless' = W1, helper = false, reader = tru
   run.configure({ active: true, helper, onHud: () => {}, onSound: () => {}, onEnd: () => {}, onDone: () => {}, onSay: reader ? (w) => said.push(w) : null });
   return { run, said };
 }
-const frames = (run: ParadeRun, seconds: number) => {
-  for (let t = 0; t < seconds - 1e-9; t += FRAME) run.step(FRAME);
-};
 /** Frames until the round's own clock reads `ms`, landing on it exactly. */
 function until(run: ParadeRun, ms: number) {
   while (run.state.time < ms) run.step(Math.min(FRAME, (ms - run.state.time) / 1000));
