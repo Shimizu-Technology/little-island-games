@@ -52,7 +52,6 @@ type Inside = {
 };
 const inside = (s: PatrolStage) => s.grove as unknown as Inside;
 const drawn = (b: Batch) => (b.mesh.visible ? b.mesh.count : 0);
-const pieces = (s: PatrolStage) => Object.values(inside(s).pieces).reduce((n, b) => n + drawn(b), 0);
 /** Where instance `i` of a pool is drawn on the grove (logical units), and its scale and turn. */
 function instance(b: Batch, i: number) {
   const m = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3();
