@@ -11,6 +11,7 @@ import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
+import { StickerArt, arcadeShelfArt } from "../src/arcade/Art";
 import { closetTitle, closetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
@@ -105,7 +106,7 @@ async function closet(id: ArcadeId) {
   const labels = tree.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function").map(n => n.props.label as string);
   const host = (prefix: string) => tree.findAll(n => typeof n.props.testID === "string" && n.props.testID.startsWith(prefix) && typeof n.type === "string").map(n => n.props.testID as string);
   const launchers = host("palm-launcher-art-"), pairs = host("palm-hero-pair");
-  const islanders = tree.findAll(n => n.type === "Islander").length;
+  const islanders = tree.findAll(n => String(n.type) === "Islander").length;
   await act(async () => root!.unmount());
   return { text, hash, labels, launchers, pairs, islanders };
 }
@@ -172,6 +173,34 @@ describe("with a world switched on in the test's own set (the exported set stays
       }
       expect((await closet(id)).hash, id).toBe(PROGRAM_4_0[id]);
       expect(closetTitle(game), id).toBe(oldTitle(game));
+    }
+  });
+});
+
+describe("the shelf and Home icon, and the stickers", () => {
+  /** A sticker as drawn, hashed: every shape, word and prop. */
+  async function sticker(id: "coconut" | "sun-coral") {
+    let root: TestRenderer.ReactTestRenderer | undefined;
+    await act(async () => { root = TestRenderer.create(<StickerArt id={id} size={84} />); });
+    const hash = createHash("sha256").update(drawing(root!.root)).digest("hex");
+    await act(async () => root!.unmount());
+    return hash;
+  }
+
+  it("keeps today's shelf and Home picture for Palm Patrol until a world is switched on, and every other game's always", () => {
+    for (const id of arcadeIds) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    world.add("w1");
+    expect(arcadeShelfArt("palm-patrol", 74)).toBeDefined();
+    for (const id of arcadeIds.filter(id => id !== "palm-patrol")) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+  });
+
+  it('draws the "coconut" and "sun-coral" stickers byte for byte the same with a world switched on', async () => {
+    for (const id of ["coconut", "sun-coral"] as const) {
+      const off = await sticker(id);
+      world.add("w1");
+      world.add("endless");
+      expect(await sticker(id), id).toBe(off);
+      world.clear();
     }
   });
 });

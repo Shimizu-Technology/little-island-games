@@ -401,8 +401,8 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
       root = undefined;
     }
     // Every other arcade game keeps its own shelf picture.
-    expect(arcadeShelfArt("rail-parade")).toBeUndefined();
-    expect(arcadeShelfArt("crab-crossing")).toBeUndefined();
+    expect(arcadeShelfArt("rail-parade", 74)).toBeUndefined();
+    expect(arcadeShelfArt("crab-crossing", 74)).toBeUndefined();
   });
 
   it('keeps the "coconut" and "sun-coral" stickers on today\'s illustrated picture', async () => {

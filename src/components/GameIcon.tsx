@@ -168,11 +168,11 @@ export function GameIcon({ id, size = 74, bare = false }: { id: IconId; size?: n
   }
   if (hasArcadeArt(id)) {
     // An arcade game may draw its own still picture here (src/arcade/Art.tsx); the stickers keep the illustrated one.
-    const Own = arcadeShelfArt(id);
+    const own = arcadeShelfArt(id, size * 0.92);
     return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, flexShrink: 0, borderRadius: size / 4, borderWidth: 1, borderColor: "#3D2B2433",
         backgroundColor: surface ?? cream, alignItems: "center", justifyContent: "center" }}>
-      {Own ? <Own size={size * 0.92}/> : <ArcadeArt id={id} size={size * 0.92}/>}
+      {own ?? <ArcadeArt id={id} size={size * 0.92}/>}
     </View>;
   }
   const Art = !surface && learnIds.includes(id as LearnId) ? additionalArt[id as LearnId] : undefined;

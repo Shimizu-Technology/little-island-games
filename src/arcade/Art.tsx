@@ -227,11 +227,11 @@ const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtPro
  * Islander with Coco's launcher under a palm frond, wherever a world plays the 3D grove. The stickers
  * never read this table: they keep drawing the illustrated picture.
  */
-const shelfArt: Partial<Record<ArcadeId, () => React.ComponentType<{ size: number }> | undefined>> = {
-  "palm-patrol": () => (PALM_3D.size ? PalmShelfArt : undefined),
+const shelfArt: Partial<Record<ArcadeId, (size: number) => React.ReactElement | undefined>> = {
+  "palm-patrol": size => (PALM_3D.size ? <PalmShelfArt size={size} /> : undefined),
 };
-/** The shelf and Home icon's own picture for a game, or undefined to keep the illustrated one. */
-export const arcadeShelfArt = (id: ArcadeId) => shelfArt[id]?.();
+/** The shelf and Home icon's own picture for a game at `size`, or undefined to keep the illustrated one. */
+export const arcadeShelfArt = (id: ArcadeId, size: number) => shelfArt[id]?.(size);
 
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
