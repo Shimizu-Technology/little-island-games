@@ -14,10 +14,11 @@ import { coralIslander } from '../src/arcade/familyLearners';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
 import { beachFraming, TOP_BAR_PT } from '../src/arcade/games/beach-ball/play/framing';
+import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
 import { starterPerson } from '../src/personalization/model';
-import { StoreProvider } from '../src/state/Store';
+import { StoreProvider, useStore } from '../src/state/Store';
 import { emptySave } from '../src/state/validation';
 import { emptyArcade } from '../src/arcade/progress';
 
@@ -137,17 +138,22 @@ const title = (r: ReactTestRenderer) => r.root.findAll(n => String(n.type) === '
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {}, scrollToEnd() {} });
 
 let root: ReactTestRenderer | undefined;
+// The test reaches the store the way the screen's own Settings sheet would, to rename a learner between rounds.
+const live: { store?: ReturnType<typeof useStore> } = {};
+// The real arcade route mounts the screen only once the save has loaded, so the screen's first state reads it.
+function Ready() { const s = useStore(); return s.ready ? <ArcadeGameScreen game={beachGame}/> : null; }
+function Probe() { const s = useStore(); React.useEffect(() => { live.store = s; }); return null; }
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false); store(); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; db.raw = null; reader.sent = [];
+  root = undefined; db.raw = null; reader.sent = []; live.store = undefined;
   Object.assign(beach, { on: false, worlds: ['w1', 'endless'] }); Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
   Object.assign(asked, { teach: [], detail: [], helper: [] });
   vi.unstubAllGlobals();
 });
 
 async function open(level = 'w1-1', together = false) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><Probe/><Ready/></StoreProvider>, { createNodeMock }); });
   await act(async () => { press(root!, `Choose ${level}`); });
   // A level with dares asks for one first.
   if (root!.root.findAllByType('button').some(n => n.children.includes('Choose dare'))) await act(async () => { press(root!, 'Choose dare'); });
@@ -168,8 +174,8 @@ const finish = async (r: ReactTestRenderer, winner: 0 | 1 = 0) => {
   expect(board(r)).toBeUndefined();
 };
 
-/** Phone and iPad windows in points, portrait then landscape. */
-const windows = [[375, 667], [390, 844], [430, 932], [744, 1133], [820, 1180]].flatMap(([w, h]) => [[w, h], [h, w]]);
+/** Phone and iPad windows, plus the short-landscape edge at exactly 450 and 451 points high and a square window. */
+const windows = [...[[375, 667], [390, 844], [430, 932], [744, 1133], [820, 1180]].flatMap(([w, h]) => [[w, h], [h, w]]), [844, 450], [844, 451], [450, 450]];
 const shortLandscape = (w: number, h: number) => w > h && h <= 450;
 
 describe("Beach Ball's header mode", () => {
@@ -177,6 +183,7 @@ describe("Beach Ball's header mode", () => {
   const beachLevels = [...entry.levels, 'endless' as const];
 
   it('is left out on every level, Free Play, window and player count while the 3D switch is empty', () => {
+    expect([...BEACH_3D]).toEqual([]);
     for (const level of beachLevels) for (const [width, height] of windows) for (const players of [1, 2] as const) {
       expect(entry.headerMode!(level, { width, height, players }), `${level === 'endless' ? level : level.id} ${width}x${height} ${players}P`).toBeUndefined();
     }
@@ -233,11 +240,15 @@ describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', ()
     expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
     await act(async () => { labelled(headerOf(r)!, 'Pause').props.onPress(); });
     expect(buttonText(r, 'Back to level map')).toBeDefined();
+    reader.sent = [];
     await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
-    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    expect(reader.sent).toHaveLength(1);
+    expect(reader.sent[0]).toMatchObject({ type: 'PressableScale', label: 'Pause' });
     await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); });
+    reader.sent = [];
     await act(async () => { buttonText(r, 'Keep playing')!.props.onPress(); });
-    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    expect(reader.sent).toHaveLength(1);
+    expect(reader.sent[0]).toMatchObject({ type: 'PressableScale', label: 'Pause' });
   });
 
   it('gives the result card today\'s header and title back once the round ends', async () => {
@@ -288,9 +299,9 @@ describe("Beach Ball's lesson and Helper words get the level", () => {
     beach.on = on;
     const r = await open(level);
     // The map has no level, so only what the screen asks once a level is chosen counts.
-    await act(async () => { r.update(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>); });
+    await act(async () => { r.update(<StoreProvider><Probe/><Ready/></StoreProvider>); });
     Object.assign(asked, { teach: [], detail: [], helper: [] });
-    await act(async () => { r.update(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>); });
+    await act(async () => { r.update(<StoreProvider><Probe/><Ready/></StoreProvider>); });
     await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
     const id = (l: unknown) => l === 'endless' ? l : (l as { id: string }).id;
     for (const list of [asked.teach, asked.detail, asked.helper]) { expect(list.length).toBeGreaterThan(0); expect(new Set(list.map(id))).toEqual(new Set([level])); }
@@ -318,9 +329,42 @@ describe("Player 2's saved learner", () => {
     expect(board(r)!.props.family.partner).toEqual({ learner: 'long-kid', look: kidLook });
   });
 
+  it('holds a typed name\'s learner by id through Play again after that learner is renamed between rounds', async () => {
+    beach.on = true;
+    const r = await open('w1-1', true);
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await start(r);
+    expect(board(r)!.props.family.partner).toEqual({ learner: 'bay-kid', look: defaultLook });
+    await finish(r, 1);
+    // A grown-up renames that learner between rounds, so the typed name no longer matches anyone.
+    await act(async () => { expect(live.store!.renameLearner('bay-kid', 'Sandy Shore')).toBe(true); });
+    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    expect(board(r)!.props.family.partner).toEqual({ learner: 'bay-kid', look: defaultLook });
+  });
+
+  it('lets typing after the pin clear it, as typing clears a picked chip today', async () => {
+    beach.on = true;
+    const r = await open('w1-1', true);
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
+    await start(r);
+    expect(board(r)!.props.family.partner.learner).toBe('bay-kid');
+    await finish(r, 1);
+    // After the round starts, the name field is reached only through the map, and the level card shows it again.
+    await act(async () => { buttonText(r, 'Map')!.props.onPress(); });
+    await act(async () => { press(r, 'Choose w1-1'); });
+    if (r.root.findAllByType('button').some(n => n.children.includes('Choose dare'))) await act(async () => { press(r, 'Choose dare'); });
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Sunny Pal'); });
+    expect(hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children)).toEqual([]);
+    await start(r);
+    expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
+  });
+
   it('starts coral on a fresh start, even when a remembered Player 2 name belongs to one saved learner', async () => {
     beach.on = true; store(['Tester', 'Coral Bay']);
     const r = await play('w1-1', true);
+    // The remembered names really reach the match, and still pick no saved learner.
+    expect(board(r)!.props.family.names).toEqual(['Tester', 'Coral Bay']);
     expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
     // Playing again with nobody picked stays coral.
     await finish(r);
