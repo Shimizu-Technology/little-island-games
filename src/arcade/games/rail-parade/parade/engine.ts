@@ -678,10 +678,8 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
   const move = v.move as ParadeMove | null,
     grace = v.grace as ParadeGrace | null;
   if ((phase === "step") !== (move !== null) || (phase === "grace") !== (grace !== null)) return false;
-  if (phase !== "step") {
-    // At rest the heading is the way the Islander came.
-    if (dir !== came) return false;
-  }
+  // At rest the heading is the way the Islander came; a round that ended mid-step keeps that step's heading.
+  if (phase === "over" || phase === "stopped" ? opposite(came, dir) : phase !== "step" && dir !== came) return false;
   if (phase === "wait") {
     if (body.length !== START_LENGTH || heading(body[2], body[1]) !== dir) return false;
     if (v.cue !== "ready" && v.cue !== "regroup" && v.cue !== "soft") return false;
