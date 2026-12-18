@@ -151,7 +151,7 @@ function switchTo(state: State) {
 }
 
 const TODAY = "assets/art/arcade/fruit-bat-flight.webp";
-const GLIDER_ICON = "assets/art/arcade/fruit-bat-flight-glider.webp";
+const GLIDER_ICON = "assets/art/arcade-shelf/fruit-bat-flight-glider.webp";
 const TODAY_TAGLINE = "Little wings. A glowing forest adventure.";
 const TODAY_HERO = "Tavi the fruit bat";
 const flight = () => arcadeGames.find(g => g.id === "fruit-bat-flight")!;

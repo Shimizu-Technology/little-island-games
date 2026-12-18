@@ -43,7 +43,7 @@ export function withFlightWholeGame(today: ArcadeGame): ArcadeGame {
 }
 
 /* eslint-disable @typescript-eslint/no-require-imports -- pictures load as assets */
-const GLIDER_PICTURE: ImageSourcePropType = require('../../../../../assets/art/arcade/fruit-bat-flight-glider.webp');
+const GLIDER_PICTURE: ImageSourcePropType = require('../../../../../assets/art/arcade-shelf/fruit-bat-flight-glider.webp');
 /* eslint-enable @typescript-eslint/no-require-imports */
 /**
  * The shelf and Home icon (src/art/illustrated.tsx): the glider and Tavi once the whole game is on,

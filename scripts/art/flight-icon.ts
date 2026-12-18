@@ -6,7 +6,7 @@
  * today's picture, which stickers keep for good.
  *
  * Run: node --import ./scripts/puzzles/register.mjs scripts/art/flight-icon.ts
- * Needs rsvg-convert (librsvg) and cwebp. Writes assets/art/arcade/fruit-bat-flight-glider.webp and
+ * Needs rsvg-convert (librsvg) and cwebp. Writes assets/art/arcade-shelf/fruit-bat-flight-glider.webp and
  * scripts/art/flight-icon.json (the SVG source's and the WebP's sha256; tests/flight-gliders.test.tsx
  * checks the source still matches what was baked).
  */
@@ -19,7 +19,7 @@ import { flightIconSvg } from '../../src/arcade/games/fruit-bat-flight/play/draw
 import { FLIGHT_GLIDERS } from '../../src/arcade/games/fruit-bat-flight/three/gliders';
 
 const sha256 = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
-const out = 'assets/art/arcade/fruit-bat-flight-glider.webp';
+const out = 'assets/art/arcade-shelf/fruit-bat-flight-glider.webp';
 const svg = flightIconSvg(FLIGHT_GLIDERS.island);
 const work = mkdtempSync(join(tmpdir(), 'flight-icon-'));
 try {
