@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { decodeSteps, replay, type Engine, type Step } from "../src/arcade/games/fruit-bat-flight/flight/bot";
 import {
   courseFor,
+  decodeTrails,
   encodeTrails,
   joinReach,
   midAt,
@@ -217,6 +218,11 @@ describe("fruit trails", () => {
         expect(share).toBeLessThanOrEqual(TRAIL_SHARE_RANGE[1]);
         for (let g = 0; g + 1 < total; g++) if (course.trail(g)) fruitClear(course, g);
       }
+  });
+
+  it("refuses proved trail text that is cut short or has a height it does not know", () => {
+    expect(decodeTrails(".4abcd.3XYZ")).toHaveLength(3);
+    for (const bad of ["4abc", ".3ab", "3a!c", "6abcdef", "2ab", "x"]) expect(() => decodeTrails(bad), bad).toThrow(/bad trail text/);
   });
 
   it("World 1 and Endless: every fruit inside the band the body fits through the next opening, wherever it drifts", () => {

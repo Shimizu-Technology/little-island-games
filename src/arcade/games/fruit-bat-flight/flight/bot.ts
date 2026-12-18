@@ -440,7 +440,8 @@ export type FlyOptions = {
   /** Every flying moment's place, for fruit trails. */
   path?: [number, number][];
 };
-export type Flight = { state: FlightState; steps: Step[]; taps: number; decided: number[]; landed: number[] };
+/** `meant[k]` is the moment `landed[k]` was decided for (the driver's taps: when they were made). A decided tap that lands while the world is stopped is lost, so `decided` may hold more. */
+export type Flight = { state: FlightState; steps: Step[]; taps: number; decided: number[]; landed: number[]; meant: number[] };
 
 /** The shaky hand's shift for each tap of one pattern, in ticks: up to 0.05 s either way. */
 export function shakeOf(seed: number, pattern: number) {
@@ -457,7 +458,8 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     steps: Step[] = [],
     decided: number[] = [],
     landed: number[] = [],
-    due = new Map<number, number>(),
+    meant: number[] = [],
+    due = new Map<number, { kind: number; meant: number }>(),
     max = (opts.maxSeconds ?? 600) * TICKS_PER_SECOND;
   let s = start,
     lastLanded = -Infinity,
@@ -485,17 +487,18 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     if (driving && opts.driver!.until(s)) driving = false;
     if (driving && w - lastLanded >= TAP_GAP && (s.phase === "start" || (s.phase === "fly" && opts.driver!.wants(s)))) {
       pilot.tapped(w, s.phase === "start" ? "go" : "fly");
-      due.set(w, s.phase === "start" ? -1 : 1);
+      due.set(w, { kind: s.phase === "start" ? -1 : 1, meant: w });
     }
     // A tap lands now. One made for flying that lands while the world is stopped is lost: the bot reacts only to what it has seen.
     const tap = due.get(w);
     if (tap !== undefined) {
       due.delete(w);
-      const flyTap = tap >= 0;
+      const flyTap = tap.kind >= 0;
       if (s.phase === "fly" || (!flyTap && (s.phase === "start" || s.phase === "hover" || s.phase === "ready"))) {
         record("tap");
         s = engine.reduce(s, { type: "tap" });
         landed.push(w);
+        meant.push(tap.meant);
         lastLanded = w;
       }
     }
@@ -509,10 +512,10 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
       decided.push(at);
       let when = at + shake();
       when = Math.max(when, lastLanded + TAP_GAP, w + 1, ...[...due.keys()].map((k) => k + TAP_GAP));
-      due.set(when, pilot.kindOfLast() === "fly" ? 1 : -1);
+      due.set(when, { kind: pilot.kindOfLast() === "fly" ? 1 : -1, meant: at });
     }
   }
-  return { state: s, steps, taps: landed.length, decided, landed };
+  return { state: s, steps, taps: landed.length, decided, landed, meant };
 }
 
 /** Plays recorded steps back through the engine, then `after` more seconds of flight. `visit` sees states on the way. */

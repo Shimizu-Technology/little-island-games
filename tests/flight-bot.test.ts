@@ -4,10 +4,10 @@
  * moves each tap up to 0.05 s either way, in ten fixed patterns per seed.
  */
 import { describe, expect, it } from "vitest";
-import { fly, shakeOf, SHAKY_PATTERNS, SIGHT_AHEAD, type Engine } from "../src/arcade/games/fruit-bat-flight/flight/bot";
+import { EXPECTED_DRIFT, EXPECTED_DRIFT_SPEED, fly, shakeOf, SHAKY_PATTERNS, SIGHT_AHEAD, type Engine } from "../src/arcade/games/fruit-bat-flight/flight/bot";
 import { courseFor, type Course } from "../src/arcade/games/fruit-bat-flight/flight/course";
 import type { FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
-import { flightLevel, flightLevels } from "../src/arcade/games/fruit-bat-flight/flight/levels";
+import { edgeSpeed, endlessRecipe, flightLevel, flightLevels } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../src/arcade/games/fruit-bat-flight/flight/proved";
 import { engineOn } from "../src/arcade/games/fruit-bat-flight/flight/prove";
 import { TICKS_PER_SECOND } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
@@ -65,6 +65,24 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
     expect(other.decided).not.toEqual(plain.decided);
   });
 
+  // A hover needs one tap as soon as it is seen, at any tick (no planning grid), so the first chance is
+  // the only one: the go tap is due exactly 0.35 s after the wall tick that first shows the hover.
+  it.each(["w1-1", "w1-3", "w1-5"] as const)("taps to go from a hover exactly 0.35 s after the hover first shows, no sooner (%s)", (id) => {
+    const level = flightLevel(id)!,
+      seed = level.seeds[0],
+      e = engineOn(courseFor(level, seed), level);
+    for (const crash of [2, 4, 6]) {
+      const states: FlightState[] = [],
+        run = fly(e.engine, e.create(seed, true), { crash, watch: (s) => states.push(s) }),
+        // states[w] is the world after wall tick w: first shown as wall tick w + 1 begins.
+        shown = states.findIndex((s) => s.phase === "hover") + 1;
+      expect(shown, `crash ${crash}`).toBeGreaterThan(0);
+      // Taps decided before the hover showed are due by shown + 0.05 s; the next is the go tap.
+      const go = run.decided.find((d) => d > shown + SHAKE);
+      expect(go! - shown, `crash ${crash}`).toBe(LATE);
+    }
+  });
+
   it.each(["w1-2", "w1-6"] as const)("taps the same until a changed tree comes into sight on the smallest screen (%s)", (id) => {
     const level = flightLevel(id)!,
       seed = level.seeds[1],
@@ -82,6 +100,17 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
       expect(before(other.decided, w + 1 + LATE), `tree ${k}`).toEqual(before(plain.decided, w + 1 + LATE));
       expect(other.decided).not.toEqual(plain.decided);
     }
+  });
+
+  it("expects a moving opening to swing and move as far as the forest's own table lets any (not a number of its own)", () => {
+    const recipes = [...flightLevels.map((l) => l.recipe), endlessRecipe(60), endlessRecipe(1000)];
+    for (const r of recipes) {
+      expect(EXPECTED_DRIFT).toBeGreaterThanOrEqual((r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2);
+      expect(EXPECTED_DRIFT_SPEED).toBeGreaterThan(edgeSpeed(r));
+    }
+    // Today that is Endless from tree 20: 0.03 H each way, at 0.06 H/s.
+    expect(EXPECTED_DRIFT).toBeCloseTo(0.03, 12);
+    expect(EXPECTED_DRIFT_SPEED).toBeCloseTo(0.065, 12);
   });
 
   it("taps the same, with other winds to come, until a gust's streaks show, then reacts (Endless past tree 40)", () => {
@@ -153,8 +182,9 @@ describe("a shaky hand", () => {
     expect(shaky.landed).not.toEqual(shaky.decided);
     expect(shaky.state.phase).toBe("cleared");
     // Each tap lands within 0.05 s of when it was meant, unless four a second holds it back.
+    expect(shaky.meant.every((m) => shaky.decided.includes(m))).toBe(true);
     shaky.landed.forEach((t, k) => {
-      const meant = shaky.decided[k];
+      const meant = shaky.meant[k];
       expect(t - meant >= -SHAKE && (t - meant <= SHAKE || t - shaky.landed[k - 1] === GAP)).toBe(true);
     });
   });

@@ -22,7 +22,6 @@ import { encodeTrails, STRETCH_STEPS } from "../../src/arcade/games/fruit-bat-fl
 import { flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../../src/arcade/games/fruit-bat-flight/flight/proved";
 import {
-  caseKey,
   ENDLESS_PROOF_TREES,
   ENDLESS_SWITCH_TREES,
   HELPERS,
@@ -74,7 +73,7 @@ export type FlightProofs = {
    * served seed was proved with; the first few seeds' runs and the trails they collected, and the
    * first switch seeds' switches.
    */
-  endless: { trees: number; served: number; rejected: number; switchesEach: number; seeds: Record<string, Pair & { trails: number }>; switches: Record<string, Record<string, string>> };
+  endless: { trees: number; served: number; rejected: number; switchesEach: number; seeds: Record<string, Pair & { trails: { off: number; on: number } }>; switches: Record<string, Record<string, string>> };
 };
 const blank = (): FlightProofs => ({ version: 1, levels: {}, samples: {}, stretches: {}, endless: { trees: ENDLESS_PROOF_TREES, served: 0, rejected: 0, switchesEach: 0, seeds: {}, switches: {} } });
 
@@ -94,7 +93,7 @@ type Task =
   | { kind: "level"; id: string; seed: number }
   | { kind: "stretch"; step: number; seed: number }
   | { kind: "endless"; seed: number; library: string[][] };
-type EndlessDone = { ok: boolean; reason: string; seed: number; pair: Pair; trails: number; switches: Record<string, string> | null };
+type EndlessDone = { ok: boolean; reason: string; seed: number; pair: Pair; trails: { off: number; on: number }; switches: Record<string, string> | null };
 type LevelResult = { ok: boolean; reason: string; entry: string; proof: FlightProofs["levels"][string][string]; sample: FlightProofs["samples"][string] };
 type StretchDone = { ok: boolean; reason: string; entry: string; cases: number; trails: string; runs: { c: StretchCase; steps: string }[] };
 
@@ -136,16 +135,16 @@ function runTask(task: Task): unknown {
   (provedFlight as { endless: readonly (readonly string[])[] }).endless = task.library;
   const [off, on] = HELPERS.map((h) => proveEndlessSeed(task.seed, h)),
     pair = { off: off.steps, on: on.steps };
-  if (!off.ok || !on.ok) return { ok: false, reason: `${task.seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`, seed: task.seed, pair, trails: 0, switches: null } satisfies EndlessDone;
+  if (!off.ok || !on.ok) return { ok: false, reason: `${task.seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`, seed: task.seed, pair, trails: { off: 0, on: 0 }, switches: null } satisfies EndlessDone;
   const switches: Record<string, string> = {};
   for (const tree of ENDLESS_SWITCH_TREES)
     for (const moment of SWITCH_MOMENTS)
       for (const from of HELPERS) {
         const r = proveEndlessSwitch(task.seed, tree, moment, from);
-        if (!r.ok) return { ok: false, reason: `${task.seed} ${switchKey(tree, moment, from)}: ${r.reason}`, seed: task.seed, pair, trails: 0, switches: null } satisfies EndlessDone;
+        if (!r.ok) return { ok: false, reason: `${task.seed} ${switchKey(tree, moment, from)}: ${r.reason}`, seed: task.seed, pair, trails: { off: 0, on: 0 }, switches: null } satisfies EndlessDone;
         switches[switchKey(tree, moment, from)] = r.steps;
       }
-  return { ok: true, reason: "", seed: task.seed, pair, trails: off.trails, switches } satisfies EndlessDone;
+  return { ok: true, reason: "", seed: task.seed, pair, trails: { off: off.trails, on: on.trails }, switches } satisfies EndlessDone;
 }
 
 /** Workers on every core, kept for the whole run; `run` gives back each task's result in task order. */
