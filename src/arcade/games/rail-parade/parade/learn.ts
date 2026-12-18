@@ -217,11 +217,10 @@ function press(g: ParadeGarden, s: ParadeState, d: Direction) {
     return;
   }
   s.grow = !!l.target && same(p, l.target) && s.body.length < PARADE_SLOTS;
-  // A turn swooshes, as does the very first glide; a glide straight on makes no sound.
-  if (d !== s.direction || s.cue === "ready") {
-    s.cue = d !== s.direction ? "turn" : "go";
-    s.event++;
-  }
+  // A turn swooshes, as does the very first glide. A glide straight on is quiet: its cue is "go"
+  // with no new event, so what was said or shown about the last stop ends with it.
+  if (d !== s.direction || s.cue === "ready") s.event++;
+  s.cue = d !== s.direction ? "turn" : "go";
   s.direction = d;
   s.phase = "step";
   s.move = { next: p, elapsed: 0, ms: LEARN_STEP_MS, snake: null };

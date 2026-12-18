@@ -159,3 +159,38 @@ describe('every other game', () => {
     expect(on).toEqual(off);
   });
 });
+
+/**
+ * p1.10 (issue #219): with `learn` switched on in a test, Clever Chicks gets its own lesson (one
+ * untimed swipe onto the next tile), words, Helper line and card line, which say "answers" and
+ * "wrong tiles"; its levels are the new ones with the new rules version. Switched off, the eight
+ * levels keep today's board, words and rules version.
+ */
+describe('with Clever Chicks switched on in a test', () => {
+  it('gives the learning levels the 3D lesson, its words, Helper line and card line', async () => {
+    const { play } = await withWorlds('learn');
+    const { LEARN_HELPER, LEARN_TEACHING, learnGoal } = await import('../src/arcade/games/rail-parade/play/words');
+    for (const level of play.levels.filter(l => l.world === 'learn')) {
+      expect(teach(play, level), level.id).toEqual({ type: 'LazyParadeLesson', props: { outfit: 'sunhat', active: true, learning: true } });
+      expect(words(play, level), level.id).toBe(LEARN_TEACHING);
+      expect(helper(play, level), level.id).toBe(LEARN_HELPER);
+      expect(play.goal(level), level.id).toBe(learnGoal(level.index > 4 ? (level as unknown as { learn: { word: string } }).learn.word : null));
+      expect(level, level.id).toMatchObject({ rulesVersion: 3, cols: 10, rows: 10 });
+      expect(level.goals.slice(1), level.id).toEqual(['At most one wrong tile', 'No wrong tiles']);
+    }
+    expect(LEARN_TEACHING).toMatch(/answers/);
+    expect(LEARN_HELPER).toMatch(/answer/);
+    expect(LEARN_HELPER).toMatch(/wrong tiles/i);
+    // The other worlds keep today's.
+    expect(teach(play, play.level('w1-1'))).toEqual({ type: 'GridTeaching', props: { learning: false } });
+  });
+
+  it("keeps today's learning levels while learn is off", async () => {
+    const { play } = await withWorlds('w1', 'endless');
+    for (const level of play.levels.filter(l => l.world === 'learn')) {
+      expect(teach(play, level), level.id).toEqual({ type: 'GridTeaching', props: { learning: true } });
+      expect(words(play, level), level.id).toBe(TODAY_LEARN);
+      expect((level as { rulesVersion?: number }).rulesVersion, level.id).toBe(2);
+    }
+  });
+});

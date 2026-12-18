@@ -80,6 +80,7 @@ export class ParadeStage {
     f.snake = v.snake;
     f.hedges = v.hedges;
     f.pickup = v.pickup;
+    f.tiles = learningTiles(v);
     f.helper = v.helper;
     f.learning = v.learning;
     f.reduceMotion = reduced;

@@ -10,6 +10,7 @@
 import { BONK_MS, ENDING_MS, PROTECT_MS } from '../parade/tuning';
 import type { ParadeState, ParadeView } from '../parade/engine';
 import { easeStep } from '../three/path';
+import type { Direction } from '../../grid/rules';
 
 /** Seconds the nest's warm celebration plays before the result card (spec: Cozy nest, ~0.35 s). */
 export const NEST_BEAT = 0.35;
@@ -121,6 +122,18 @@ export function drawnHead(v: Pick<ParadeView, 'body' | 'next' | 'progress' | 'le
   return out;
 }
 
+/**
+ * Clever Chicks' gentle bounce (spec: Wrong tile, Soft stops): at a soft stop or a wrong tile the
+ * Islander presses a little way toward it and springs back to their square, with no shake.
+ */
+export const NUDGE_SECONDS = 0.24;
+export const NUDGE_SQUARES = 0.22;
+/** Squares toward what the Islander pressed into, `age` seconds into the bounce. None with Reduce Motion. */
+export function nudgeShift(age: number, reduced: boolean): number {
+  if (reduced || age < 0 || age >= NUDGE_SECONDS) return 0;
+  return NUDGE_SQUARES * Math.sin((Math.PI * age) / NUDGE_SECONDS);
+}
+
 /** One round's moments, laid out once a drawn frame. Its fields are rewritten in place. */
 export class ParadeMoments {
   /** The latest pickup: seconds since, and its square. Null before the first. */
@@ -131,10 +144,13 @@ export class ParadeMoments {
   approach = 0;
   /** The bump being played, if any. */
   bonk: Bonk | null = null;
+  /** Clever Chicks' bounce at a soft stop or a wrong tile: seconds since, and which way. Null before the first. */
+  nudge: { age: number; dir: Direction } | null = null;
   /** The Islander's drawn square, this frame. */
   readonly head = { col: 0, row: 0 };
   private readonly playing: Bonk = { age: 0, final: false };
   private collected: number | null = null;
+  private event: number | null = null;
 
   /** One drawn frame. `dt` is 0 while paused or held. */
   update(s: ParadeState, v: ParadeView, dt: number, reduced: boolean) {
@@ -142,6 +158,10 @@ export class ParadeMoments {
     drawnHead(v, this.head);
     if (this.pickup) this.pickup.age += step;
     if (this.nest !== null) this.nest += step;
+    if (this.nudge) this.nudge.age += step;
+    const pressed = s.learn?.nudge;
+    if (this.event !== null && s.event !== this.event && pressed && (s.cue === 'stop' || s.cue === 'wrong')) this.nudge = { age: 0, dir: pressed.dir };
+    this.event = s.event;
     // A round brought back part-way starts with nothing playing.
     if (this.collected !== null && s.collected > this.collected) {
       const at = s.body[0];
