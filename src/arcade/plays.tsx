@@ -47,6 +47,11 @@ export type ArcadeBoardProps = {
   active: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped?: boolean, winner?: 0 | 1 | null) => void;
+  /**
+   * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
+   * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
+   */
+  onEnd?: () => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;
@@ -120,7 +125,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? "Make ten. Let the fish swim free." : "Fill a line. Let the fish swim free.",
     clearedTitle: "A happier little reef",
     learningSkill: () => ({ skill: "num.make-ten", config: practice("math") }),
-    Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onTone={p.onTone} />,
+    Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
   },
   "shell-song": {
     fullBleed: true,
@@ -130,7 +135,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? "Hear the sounds. Find their picture." : "Watch the shells. Echo their song.",
     clearedTitle: "A song worth sharing",
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
-    Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
+    Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
   "canoe-cargo": {
     fullBleed: true,
@@ -146,7 +151,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       const sum = cargoLevel(level.id).targetSum ?? 10;
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
-    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} debug={p.debug} />,
+    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
   },
   "fruit-bat-flight": {
     levels: flightLevels,
@@ -205,7 +210,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => {
       if (playsCrossing3D(p.level)) {
         const level = p.level === "endless" ? p.level : crossing3DLevel(p.level)!;
-        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
+        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
       }
       // Scored levels play a certified traffic phase from the level's pool (AR-04); Endless keeps free RNG.
       const level = p.level === "endless" ? p.level : crabLevel(p.level.id);

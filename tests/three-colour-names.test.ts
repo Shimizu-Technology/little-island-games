@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Color } from 'three';
@@ -8,14 +8,18 @@ describe('three ships without CSS colour names', () => {
   it('has an empty name table', () => {
     expect(Object.keys(Color.NAMES)).toEqual([]);
   });
-  it('Lagoon Run, Crab Crossing (world and play) and kit3d never pass a colour name to three', () => {
+  it('Lagoon Run, Crab Crossing (world and play), Fruit Bat Flight, Palm Patrol (3D and play) and kit3d never pass a colour name to three', () => {
     const dirs = [
       'src/arcade/games/lagoon-run/three',
       'src/arcade/games/crab-crossing/three',
       'src/arcade/games/crab-crossing/play',
+      'src/arcade/games/fruit-bat-flight/three',
+      'src/arcade/games/palm-patrol/three',
       'src/arcade/kit3d',
     ];
-    for (const dir of dirs) {
+    // Palm Patrol's play folder arrives with its rules tickets; it is checked as soon as it exists.
+    const arriving = ['src/arcade/games/palm-patrol/play'];
+    for (const dir of [...dirs, ...arriving.filter(d => existsSync(d))]) {
       const files = readdirSync(dir).filter(f => statSync(join(dir, f)).isFile() && /\.[jt]sx?$/.test(f));
       for (const f of files) {
         const src = readFileSync(join(dir, f), 'utf8');

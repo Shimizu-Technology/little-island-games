@@ -35,6 +35,7 @@ export type CrossingBoardProps = {
   /** The outfit chosen for the round; the companion wears it. */
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
   onTone: ArcadeTone;
   overlayTop?: number;
   /** The on-screen arrows; the Pause sheet's switch hides them. Touch, swipe and keys work either way. */
@@ -52,7 +53,7 @@ const HINT_ROWS = 2;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** The six worlds and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
-export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onTone, overlayTop = 0, arrows = true }: CrossingBoardProps) {
+export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onEnd, onTone, overlayTop = 0, arrows = true }: CrossingBoardProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   // The hopper is the child's own Islander; a round keeps the look it started with.
@@ -82,6 +83,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
   }, [run, stage, reduced, meter]);
 
+  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
   useEffect(() => {
     if (!result || !active) return;
     const { outcome } = result.result;
