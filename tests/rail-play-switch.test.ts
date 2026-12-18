@@ -199,3 +199,35 @@ describe('with World 1 and Endless switched on in a test', () => {
     oldBoard(m, m.play.level('w1-1'));
   });
 });
+
+describe('with Worlds 2 to 6 switched on in a test (p1.04)', () => {
+  it('plays every world of the new game on its own proved seeds and rules version, and keeps Clever Chicks as today', async () => {
+    const m = await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless');
+    for (const level of m.play.levels) {
+      if (level.world === 'learn') {
+        expect(level, level.id).toBe(m.old.railLevel(level.id));
+        continue;
+      }
+      const parade = m.parade.paradeLevel(level.id)!;
+      expect(level).toBe(parade);
+      expect(m.play.level(level.id)).toBe(parade);
+      expect(parade.rulesVersion).toBe(3);
+      expect(parade.seeds).toHaveLength(8);
+      expect(m.play.goal!(level, false), level.id).toBe(m.words.paradeGoal(parade));
+    }
+    for (const id of ['w2-1', 'w4-3', 'w6-8'] as const) {
+      const el = m.play.Board(props(m.play.level(id)) as never) as unknown as El;
+      expect(el.type).toBe(m.ParadeBoard);
+      expect(el.props.level).toBe(m.parade.paradeLevel(id));
+    }
+  });
+
+  it('switches each world on only through its own name', async () => {
+    const m = await withWorlds('w4');
+    expect(m.play.level('w4-3')).toBe(m.parade.paradeLevel('w4-3'));
+    for (const id of ['w3-8', 'w5-1', 'w1-1'] as const) {
+      expect(m.play.level(id)).toBe(m.old.railLevel(id));
+      oldBoard(m, m.play.level(id));
+    }
+  });
+});
