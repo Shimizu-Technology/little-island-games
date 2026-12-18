@@ -1,0 +1,153 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, View, type LayoutChangeEvent } from 'react-native';
+import type { WebGLRenderer } from 'three';
+import { nativeDriver, useReducedMotion } from '../../../../components/motion';
+import { useActiveIslanderLook } from '../../../../islander/active';
+import { GLStage } from '../../../kit3d/GLStage';
+import { TICKS_PER_SECOND } from '../flight/tuning';
+import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
+import { projectFlightPoint } from '../three/view';
+import { CanopyLessonRound, FlightLessonRound, canopyLesson, flightLesson } from './lesson';
+import { CANOPY_LESSON_LABEL, FLIGHT_LESSON_LABEL } from './lessonWords';
+import { FlightStage } from './scene';
+
+/** Seconds the finished scene rests before it fades and starts again. */
+export const LESSON_REST = 1.2;
+/** Seconds of each fade between one showing and the next. */
+export const LESSON_FADE = 0.3;
+/** Seconds a tap's ring takes to grow and fade. */
+const TAP_SHOW = 0.45;
+/** The still is laid out in steps this long, so the forest has caught up with the glider. */
+const STILL_STEP = 1 / 60;
+/** Where a tap anywhere is shown on the flying lesson, as shares of its width and height. */
+const TAP_SPOT = { x: 0.78, y: 0.72 };
+const TAP_SIZE = 56;
+const PAPER = '#FFFDF8';
+
+type Round = FlightLessonRound | CanopyLessonRound;
+type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; tapped: number };
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>): Showing {
+  // Sunset Forest's scenery for both, as the boards draw them in this build.
+  const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
+  const stage = new FlightStage({ world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}) });
+  return { round, stage, rest: 0, covered: false, tapped: 0 };
+}
+
+/**
+ * "Show me" for the new flight (issue #196): the child's own Islander on the glider takes off, glides
+ * down to brush the soft leaves and lifts through two openings (Number Canopy: waits by three rings and
+ * flies through the answer, twice). It is a round of the real game, played by scripted taps (lesson.ts)
+ * and drawn by the game's own forest (scene.ts); each tap shows as a ring where a finger would go. It
+ * loops with a soft fade and makes no sounds. With Reduce Motion it is one still, drawn once. Nothing
+ * is built until the sheet draws it, and everything goes when the sheet closes or the app leaves the
+ * foreground; becoming active again starts the lesson from the beginning.
+ */
+export function FlightShowMe({ learning, active = true }: { learning: boolean; active?: boolean }) {
+  const reduced = useReducedMotion();
+  // The look is kept as the sheet opened with it, as on the board.
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
+  const [cover] = useState(() => new Animated.Value(0));
+  const [tapGrow] = useState(() => new Animated.Value(0));
+  const [tapAt] = useState(() => new Animated.ValueXY({ x: -999, y: -999 }));
+  const box = useRef({ width: 1, height: 1 });
+  const onLayout = useCallback((e: LayoutChangeEvent) => { box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }, []);
+  const showing = useRef<Showing | null>(null);
+  const rings = useRef<Mutable<FlightRingsExtra>>({ x: 0, numbers: [0, 0, 0], heights: [0, 0, 0], chosen: null, result: null });
+  const ringResult = useRef<{ index: 0 | 1 | 2; right: boolean; clock: number }>({ index: 0, right: true, clock: 0 });
+  const point = useRef({ screenX: 0, screenY: 0 });
+  useEffect(() => () => {
+    showing.current?.stage.dispose();
+    showing.current = null;
+    cover.stopAnimation();
+    cover.setValue(0);
+    tapGrow.stopAnimation();
+    tapGrow.setValue(0);
+  }, [learning, look, reduced, active, cover, tapGrow]);
+  const fade = useCallback((to: number) => {
+    Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
+  }, [cover]);
+
+  /** Shows a tap: on the ring it picks, or anywhere on the forest. With Reduce Motion it stays, still. */
+  const showTap = useCallback((s: Showing) => {
+    const { width, height } = box.current;
+    if (s.round instanceof CanopyLessonRound) {
+      const v = s.round.view(), ring = v.chosen ?? 1;
+      projectFlightPoint(s.stage.world.currentView, v.x, v.rings.x, v.rings.heights[ring], point.current);
+      tapAt.setValue({ x: point.current.screenX * width - TAP_SIZE / 2, y: point.current.screenY * height - TAP_SIZE / 2 });
+    } else tapAt.setValue({ x: TAP_SPOT.x * width - TAP_SIZE / 2, y: TAP_SPOT.y * height - TAP_SIZE / 2 });
+    tapGrow.stopAnimation();
+    if (reduced) tapGrow.setValue(0.5);
+    else {
+      tapGrow.setValue(0);
+      Animated.timing(tapGrow, { toValue: 1, duration: TAP_SHOW * 1000, useNativeDriver: nativeDriver }).start();
+    }
+  }, [reduced, tapAt, tapGrow]);
+
+  const draw = useCallback((s: Showing, dt: number, w: number, h: number) => {
+    if (s.round instanceof CanopyLessonRound) {
+      const v = s.round.view(), r = rings.current;
+      r.x = v.rings.x;
+      r.numbers = v.rings.numbers;
+      r.heights = v.rings.heights;
+      r.chosen = v.chosen;
+      if (v.result) {
+        const res = ringResult.current;
+        res.index = v.result.index;
+        res.right = v.result.right;
+        res.clock = v.result.seconds;
+        r.result = res;
+      } else r.result = null;
+      s.stage.setRings(r);
+      s.stage.update(s.round.run.stage(v), dt, w, h, reduced);
+    } else s.stage.update(s.round.view(), dt, w, h, reduced, undefined, s.round.take());
+  }, [reduced]);
+
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+    let s = showing.current;
+    if (!s) {
+      s = showing.current = show(learning, look);
+      if (reduced) {
+        // One still: the rules and the forest are run up to it, and it is drawn once.
+        const still = s.round.script.still;
+        for (let i = 0; i < 4000 && s.round.tick < still; i++) {
+          s.round.seek(Math.min(still, s.round.tick + STILL_STEP * TICKS_PER_SECOND));
+          draw(s, STILL_STEP, w, h);
+        }
+      }
+    } else if (!reduced && s.round.done) {
+      s.rest += dt;
+      if (!s.covered && s.rest >= LESSON_REST) {
+        s.covered = true;
+        fade(1);
+      } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
+        s.stage.dispose();
+        s = showing.current = show(learning, look);
+        fade(0);
+      }
+    }
+    if (!reduced) s.round.advance(dt);
+    // A finished showing holds its last pose: the forest gets no time while it rests.
+    draw(s, reduced || s.round.done ? 0 : dt, w, h);
+    s.stage.render(renderer);
+    if (s.round.tapped > s.tapped) {
+      s.tapped = s.round.tapped;
+      showTap(s);
+    }
+  }, [learning, look, reduced, fade, draw, showTap]);
+
+  const tapScale = tapGrow.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.4] });
+  const tapFade = tapGrow.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.95, 0] });
+  return <View testID="flight-lesson" accessible accessibilityRole="image" onLayout={onLayout}
+    accessibilityLabel={learning ? CANOPY_LESSON_LABEL : FLIGHT_LESSON_LABEL}
+    style={{ width: '100%', aspectRatio: 4 / 3, maxHeight: 360, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F6C98B' }}>
+    {active && <GLStage onFrame={frame} active={!reduced} testID="flight-lesson-gl"/>}
+    {active && <Animated.View pointerEvents="none" testID="flight-lesson-tap" style={{
+      position: 'absolute', left: 0, top: 0, width: TAP_SIZE, height: TAP_SIZE, borderRadius: TAP_SIZE / 2, borderWidth: 4, borderColor: '#FFFFFF',
+      backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapAt.x }, { translateY: tapAt.y }, { scale: reduced ? 1 : tapScale }],
+    }}/>}
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
+  </View>;
+}
