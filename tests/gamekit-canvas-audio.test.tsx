@@ -12,6 +12,7 @@ import { GameCanvas as NativeCanvas } from '../src/gamekit/GameCanvas.native';
 import { GameCanvas as WebCanvas, resolveSpriteURI } from '../src/gamekit/GameCanvas.web';
 import { createSkiaDraw2D } from '../src/gamekit/skiaDraw2D.native';
 import { useArcadeAudio, comboIndex } from '../src/arcade/audio';
+import { RAIL_3D } from '../src/arcade/games/rail-parade/play/choose';
 import { createVoicePool } from '../src/arcade/voicePool';
 import { arcadeFeel, feel } from '../src/components/feel';
 import { runAudioCues, runSounds } from '../src/arcade/games/lagoon-run/feedback';
@@ -265,6 +266,16 @@ describe('polyphonic arcade audio', () => {
     // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
     const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
     expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+  });
+  // Rail Parade's 3D sounds load only while a world plays it, one voice each: 17 + 11 (was 40 at four swoosh voices each).
+  it('bounds eager players for rail-parade with a 3D world on', async () => {
+    const served = RAIL_3D as Set<string>;
+    served.add('w1');
+    try {
+      await act(async () => { tree = create(<AudioHarness game="rail-parade"/>); });
+      expect(mock.players.length + 1).toBe(28);
+      expect(mock.players.filter(p => String(p.source).includes('/rail-sfx/swoosh-up.wav'))).toHaveLength(1);
+    } finally { served.clear(); }
   });
   it('recovers short Web cues and rejected starts without ended/status events or active-tail stealing', async () => {
     mock.os = 'web'; vi.useFakeTimers(); vi.setSystemTime(1000);
