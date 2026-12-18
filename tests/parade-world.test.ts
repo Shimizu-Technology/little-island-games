@@ -40,11 +40,12 @@ function eachPickup(g: ParadeGarden, s: ParadeState, inputs: readonly (readonly 
 }
 
 describe("World 1: Garden Parade", () => {
+  const world1 = paradeLevels.filter((l) => l.world === "w1");
   it("keeps its names, chick targets and three simple goals, with no step limits", () => {
-    expect(paradeLevels.map((l) => l.id)).toEqual(["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8"]);
-    expect(paradeLevels.map((l) => l.target)).toEqual([6, 6, 7, 7, 8, 8, 9, 9]);
+    expect(world1.map((l) => l.id)).toEqual(["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8"]);
+    expect(world1.map((l) => l.target)).toEqual([6, 6, 7, 7, 8, 8, 9, 9]);
     expect(paradeLevel("w1-3")!.name).toBe("Follow the leader");
-    for (const l of paradeLevels) {
+    for (const l of world1) {
       expect(l.goals).toEqual([`Bring ${l.target} chicks to the nest`, "At most 1 bump", "No bumps"]);
       expect(l.rulesVersion).toBe(3);
       expect([l.cols, l.rows]).toEqual([12, 16]);
@@ -52,7 +53,7 @@ describe("World 1: Garden Parade", () => {
   });
 
   it("is an open lawn with no snake in its first four levels, and a 3-square snake on row 1 from level 5", () => {
-    for (const l of paradeLevels) {
+    for (const l of world1) {
       expect(l.hedges).toEqual([]);
       expect(l.snake).toEqual(l.index < W1_SNAKE_FROM ? null : { row: 1, span: 3 });
       const s = createParade(l, l.seeds[0]);

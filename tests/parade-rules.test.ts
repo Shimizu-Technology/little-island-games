@@ -59,8 +59,9 @@ describe("waiting and the first swipe", () => {
 
 describe("speed", () => {
   it("follows the spec table for World 1 and steps 1.25 times as long with Helper", () => {
-    expect(paradeLevels.map((l) => l.stepMs)).toEqual([263, 260, 258, 255, 253, 250, 248, 245]);
-    expect(paradeLevels.map((l) => stepMsFor(l, 0, true))).toEqual([329, 325, 323, 319, 316, 313, 310, 306]);
+    const world1 = paradeLevels.filter((l) => l.world === "w1");
+    expect(world1.map((l) => l.stepMs)).toEqual([263, 260, 258, 255, 253, 250, 248, 245]);
+    expect(world1.map((l) => stepMsFor(l, 0, true))).toEqual([329, 325, 323, 319, 316, 313, 310, 306]);
     expect(1000 / W11.stepMs).toBeCloseTo(3.8, 1);
     expect(1000 / stepMsFor(W11, 0, true)).toBeCloseTo(3.04, 2);
   });
