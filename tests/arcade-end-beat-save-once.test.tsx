@@ -439,6 +439,21 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
     savedAsUninterrupted(expected);
   });
 
+  it("Pause then Resume during the beat opens the card with the fixed result, saved once", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    await wait(beatMs + 200);
+    expect(resultCard()).toHaveLength(0);
+    expect(saves.finishes).toHaveLength(0);
+    await press(/Resume play/);
+    // Beach Ball's celebration finishes at once on Resume, with no count; the other games finish their short beat.
+    await wait(game === "beach-ball" ? 50 : beatMs + 200);
+    expect(resultCard()).toHaveLength(1);
+    expect(cardStars()).toEqual([expected.finish.stars]);
+    savedAsUninterrupted(expected);
+  });
+
   it("leaving from the header during the beat saves once", async () => {
     const expected = await baseline();
     await toBeat();

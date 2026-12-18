@@ -284,14 +284,17 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   }, [arcade, game.id, level, round, name, expected, together, match.names, play]);
   // The result the board fixed at `onEnd`, when it passed one, is what every path saves and what the card shows.
   const fixedResult = useCallback(() => endedNow.current?.round === round ? endedNow.current.fixed : undefined, [round]);
+  // The round whose result card has opened: a repeated `onResult` for it does nothing, as before.
+  const cardRound = useRef("");
   const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
     const kept = fixedResult() ?? { result: next, helped, winner };
-    if (!saveRound(kept.result, kept.helped, kept.winner)) return;
+    if (cardRound.current === round || !saveRound(kept.result, kept.helped, kept.winner)) return;
+    cardRound.current = round;
     if (game.id !== "fruit-bat-flight" || kept.result.outcome === "stopped") sound.tone(kept.result.cleared ? "clear" : "shell-0");
     setReminder(arcadeBreakDue(store.save.arcade?.breakMinutes ?? 0)); setResult(kept.result); setPlaying(false); setPaused(false); toTop();
     // The sound and break settings are read fresh when the card opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saveRound, fixedResult, game.id]);
+  }, [saveRound, fixedResult, game.id, round]);
   // Leaving to the map or going to the background during the beat saves the fixed result before the screen leaves it.
   // It answers true when nothing of the round is left unsaved.
   const saveFixed = useCallback(() => {
