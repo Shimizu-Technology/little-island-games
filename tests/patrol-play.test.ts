@@ -222,19 +222,21 @@ describe("star goals", () => {
 });
 
 describe("World 1", () => {
+  // World 1 is the cove; Worlds 2 to 6 have their own rules and proofs.
+  const cove = patrolLevels.filter((l) => l.world === "w1");
   const today = (id: string) => todayLevel(id as `w1-${number}`);
   it("keeps its ids and names, with 5..14 beetles, a solo Crown wave on w1-8, 32.0 → 35.5 u/s sway and no dives", () => {
-    expect(patrolLevels.map((l) => l.id)).toEqual(["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8"]);
-    expect(patrolLevels.map((l) => l.name)).toEqual(patrolLevels.map((l) => today(l.id).name));
-    const counts = patrolLevels.map((l) => courseFor(l, 1).wave(1).slots.length);
+    expect(cove.map((l) => l.id)).toEqual(["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8"]);
+    expect(cove.map((l) => l.name)).toEqual(cove.map((l) => today(l.id).name));
+    const counts = cove.map((l) => courseFor(l, 1).wave(1).slots.length);
     expect(counts).toEqual([5, 5, 5, 8, 10, 12, 14, 14]);
-    expect(patrolLevels.map((l) => l.waves)).toEqual([1, 1, 1, 1, 1, 1, 1, 2]);
+    expect(cove.map((l) => l.waves)).toEqual([1, 1, 1, 1, 1, 1, 1, 2]);
     const crown = courseFor(W1(8), 1).wave(2);
     expect(crown.slots).toEqual([{ col: 0, row: 1, kind: "crown" }]);
     expect(netsOf(crown)).toBe(5);
-    const sways = patrolLevels.map((l) => courseFor(l, 1).wave(1).sway);
+    const sways = cove.map((l) => courseFor(l, 1).wave(1).sway);
     expect(sways).toEqual([32, 32.5, 33, 33.5, 34, 34.5, 35, 35.5]);
-    for (const l of patrolLevels) {
+    for (const l of cove) {
       for (let w = 1; w <= l.waves; w++) expect(courseFor(l, 1).wave(w).dives).toBe(null);
       // Beetles fly slower than today.
       expect(courseFor(l, 1).wave(1).sway).toBeLessThan(today(l.id).speed);
@@ -245,7 +247,7 @@ describe("World 1", () => {
 
   for (const helper of [false, true])
     it(`plays every level start to finish: 3 stars, no hearts lost, no breathers${helper ? " (Helper)" : ""}`, () => {
-      for (const l of patrolLevels)
+      for (const l of cove)
         for (const seed of [1, 2, 3]) {
           let breathers = 0,
             states = 0;

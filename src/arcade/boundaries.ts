@@ -16,7 +16,9 @@ import { levelWorld } from "./games/crab-crossing/crossing/course";
 import { createCrossing, crossingPace } from "./games/crab-crossing/crossing/engine";
 import { longestRun } from "./games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, type CrossingLevel } from "./games/crab-crossing/crossing/levels";
-import { createPalm, palmDiveInterval, palmLevels, palmMarchSpeed, palmWorkload } from "./games/palm-patrol/engine";
+import { palmLevel } from "./games/palm-patrol/engine";
+import { createPatrol, patrolDiveInterval, patrolDiveSpeed, patrolDivers, patrolSwaySpeed } from "./games/palm-patrol/patrol/engine";
+import { courseFor, hpOf, patrolLevel, patrolLevels } from "./games/palm-patrol/patrol/levels";
 import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/beach-ball/engine";
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
@@ -152,25 +154,44 @@ function table(game: ArcadeId): GameTable {
         helper: crossingLevels.map(l => ({ level: l.id, metric: "speed", off: round(fastest(l, false)), on: round(fastest(l, true)), harder: "up" as const })),
       };
     }
-    case "palm-patrol": return {
-      game, metrics: [
-        ...runtime("speed", "March speed", "up", "reaction", "px/s"),
-        // One workload parameter: a note on it covers all three columns.
-        { id: "beetles", label: "Beetles to net, crowns included", harder: "up", kind: "workload", param: "workload" },
-        { id: "armor", label: "Extra nets for armor", harder: "up", kind: "workload", param: "workload" },
-        { id: "nets", label: "Nets needed, armor and crowns included", harder: "up", kind: "workload", param: "workload" },
-        ...runtime("dive", "Dive interval", "down", "spawn", "s"),
-        { id: "facts", label: "Facts", harder: "up", kind: "workload" },
-      ],
-      rows: palmLevels.map(l => {
-        if (!ordinary(l.id)) return { level: l.id, values: { speed: null, speedPeak: null, beetles: null, armor: null, nets: null, dive: null, divePeak: null, facts: l.facts } };
-        // The march speeds up as beetles are caught and as a wave goes on: one beetle left, 22 seconds in.
-        const s = createPalm(l, 42, false), late = { ...s, beetles: s.beetles.map((b, i) => i ? { ...b, caught: 1 } : b), waveTime: 22 }, dive = (v: number) => v > 0 ? round(v) : null;
-        const work = palmWorkload(l);
-        return { level: l.id, values: { speed: round(palmMarchSpeed(s)), speedPeak: round(palmMarchSpeed(late)), beetles: work.beetles, armor: work.armorHits, nets: work.nets, dive: dive(palmDiveInterval(s)), divePeak: dive(palmDiveInterval(late)), facts: null } };
-      }),
-      helper: palmLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "march", off: round(palmMarchSpeed(createPalm(l, 42, false))), on: round(palmMarchSpeed(createPalm(l, 42, true))), harder: "up" as const })),
-    };
+    case "palm-patrol": {
+      // Reads the new patrol table for the 48 arcade levels (PP1.07) at the start of play: sway is steady and
+      // never speeds up as beetles thin out, and a level's speeds are the same in every wave and on every seed.
+      // Number Grove (learn-1..8) is still the 2D game and only counts its facts.
+      const start = (id: LevelId, helper: boolean) => createPatrol(patrolLevel(id)!, 1, helper);
+      const zero = (v: number) => v > 0 ? round(v) : null;
+      const work = (id: LevelId) => {
+        const course = courseFor(patrolLevel(id)!, 1), waves = Array.from({ length: course.waves ?? 0 }, (_, i) => course.wave(i + 1)), slots = waves.flatMap(w => w.slots);
+        return { beetles: slots.length, armor: slots.filter(s => s.kind === "armored").length, nets: slots.reduce((n, s) => n + hpOf(s.kind), 0) };
+      };
+      return {
+        game, metrics: [
+          { id: "sway", label: "Steady sway speed", harder: "up", kind: "reaction", unit: "u/s" },
+          // One workload parameter: a note on it covers all three columns.
+          { id: "beetles", label: "Beetles to net, crowns included", harder: "up", kind: "workload", param: "workload" },
+          { id: "armor", label: "Extra nets for armor", harder: "up", kind: "workload", param: "workload" },
+          { id: "nets", label: "Nets needed, armor and crowns included", harder: "up", kind: "workload", param: "workload" },
+          { id: "dive", label: "Dive interval", harder: "down", kind: "spawn", unit: "s" },
+          { id: "diveSpeed", label: "Dive speed", harder: "up", kind: "reaction", unit: "u/s" },
+          { id: "divers", label: "Most divers at once", harder: "up", kind: "hazard" },
+          { id: "facts", label: "Facts", harder: "up", kind: "workload" },
+        ],
+        rows: allLevelIds.map(id => {
+          if (!patrolLevel(id)) return { level: id, values: { sway: null, beetles: null, armor: null, nets: null, dive: null, diveSpeed: null, divers: null, facts: palmLevel(id).facts } };
+          const s = start(id, false), w = work(id);
+          return { level: id, values: { sway: round(patrolSwaySpeed(s)), beetles: w.beetles, armor: w.armor, nets: w.nets, dive: zero(patrolDiveInterval(s)), diveSpeed: zero(patrolDiveSpeed(s)), divers: patrolDivers(s), facts: null } };
+        }),
+        helper: patrolLevels.flatMap(l => {
+          const off = start(l.id, false), on = start(l.id, true), rows = [{ level: l.id, metric: "sway", off: round(patrolSwaySpeed(off)), on: round(patrolSwaySpeed(on)), harder: "up" as const }];
+          if (patrolDivers(off) === 0) return rows;
+          return [
+            ...rows,
+            { level: l.id, metric: "dive", off: round(patrolDiveInterval(off)), on: round(patrolDiveInterval(on)), harder: "down" as const },
+            { level: l.id, metric: "diveSpeed", off: round(patrolDiveSpeed(off)), on: round(patrolDiveSpeed(on)), harder: "up" as const },
+          ];
+        }),
+      };
+    }
     case "beach-ball": return {
       game, metrics: [
         ...runtime("serve", "Serve speed", "up", "reaction", "px/s"),
