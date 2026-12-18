@@ -359,7 +359,7 @@ describe('choose.ts', () => {
     expect(src).toContain('it ships empty until the family asks to try Rail Parade');
   });
 
-  it('Rail Parade\'s Pause piece reaches other games only through plays.tsx', () => {
+  it('Rail Parade\'s Pause piece is in no other game\'s import graph: plays.tsx reaches it only through the lazy piece', () => {
     const PIECE = 'src/arcade/games/rail-parade/play/PauseExtra';
     const files = (function walk(dir: string): string[] {
       return readdirSync(dir).flatMap((name) => {
@@ -373,7 +373,13 @@ describe('choose.ts', () => {
       .map(({ file, src }) => ({ file, specs: moduleSpecifiers(file, src) }))
       .filter(({ file, specs }) => specs.some((spec) => spec.startsWith('.') && join(dirname(file), spec).replace(/\.tsx?$/, '') === PIECE))
       .map(({ file }) => file);
-    expect(importers.filter((file) => !file.startsWith('src/arcade/games/rail-parade/'))).toEqual(['src/arcade/plays.tsx']);
+    // Only Rail Parade's own lazy piece names it, and loads it with import() when a 3D Pause sheet is drawn.
+    expect(importers).toEqual(['src/arcade/games/rail-parade/play/lazy.tsx']);
+    const lazy = readFileSync('src/arcade/games/rail-parade/play/lazy.tsx', 'utf8');
+    expect(lazy).toMatch(/lazy\(\(\) => import\('\.\/PauseExtra'\)/);
+    expect(moduleSpecifiers('lazy.tsx', lazy).filter((spec) => !spec.startsWith('./PauseExtra'))).toEqual(['react', '../../../types', './choose']);
+    const plays = moduleSpecifiers('src/arcade/plays.tsx', readFileSync('src/arcade/plays.tsx', 'utf8'));
+    expect(plays).toContain('./games/rail-parade/play/lazy');
   });
 
   it('the guard sees every way a file can reach another module', () => {

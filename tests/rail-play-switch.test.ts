@@ -20,7 +20,6 @@ vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null 
 vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: function RailBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: function ParadeBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: function RailPauseMeter() { return null; } }));
-vi.mock('../src/arcade/games/rail-parade/play/PauseExtra', () => ({ RailPauseExtra: function RailPauseExtra() { return null; } }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
@@ -49,7 +48,7 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
     words: await import('../src/arcade/games/rail-parade/play/words'),
     meter: await import('../src/arcade/games/rail-parade/play/meter'),
     RailBoard: (await import('../src/arcade/games/rail-parade/View')).RailBoard,
-    RailPauseExtra: (await import('../src/arcade/games/rail-parade/play/PauseExtra')).RailPauseExtra,
+    RailPauseExtra: (await import('../src/arcade/games/rail-parade/play/lazy')).LazyRailPauseExtra,
     ParadeBoard: (await import('../src/arcade/games/rail-parade/play/Board')).ParadeBoard,
     GridTeaching: (await import('../src/arcade/games/grid/Teaching')).GridTeaching,
   };
@@ -139,7 +138,7 @@ describe('with the switch empty, as it ships', () => {
 
   it('adds nothing on the Pause sheet and draws no garden under the header', async () => {
     const m = await withWorlds();
-    // Its own arrows switch and meter, which draw nothing for a level the switch leaves off (tests/rail-access-board.test.tsx).
+    // Its own arrows switch and meter, loaded only when drawn and nothing for a level the switch leaves off (tests/rail-access-board.test.tsx).
     expect(m.play.PauseExtra).toBe(m.RailPauseExtra);
     // Rail Parade's entry draws a level under the header only when the switch plays it (issue #308), and the
     // shared screen reads only that choice.

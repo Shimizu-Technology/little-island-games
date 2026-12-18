@@ -89,6 +89,7 @@ vi.mock('../src/arcade/games/rail-parade/play/Surface', () => ({
 
 const { ParadeBoard, framePoints } = await import('../src/arcade/games/rail-parade/play/Board');
 const { RailPauseExtra } = await import('../src/arcade/games/rail-parade/play/PauseExtra');
+const { LazyRailPauseExtra } = await import('../src/arcade/games/rail-parade/play/lazy');
 const { CrossingPauseExtra } = await import('../src/arcade/games/crab-crossing/play/PauseExtra');
 const { crossingLevel } = await import('../src/arcade/games/crab-crossing/crossing/levels');
 const { paradeLevel, paradeServedSeed, ENDLESS_GARDEN } = await import('../src/arcade/games/rail-parade/parade/levels');
@@ -290,6 +291,21 @@ describe('the "Show arrows" switch', () => {
     runtime.settings = { crossingArrows: true };
     await act(async () => sheet.update(<RailPauseExtra level="endless" />));
     expect(sheet.root.findByType('ToggleRow' as never).props.value).toBe(false);
+    await act(async () => sheet.unmount());
+  });
+
+  it('is what plays.tsx\'s lazy Pause piece draws once it loads, on a switched-on level only', async () => {
+    (choose.RAIL_3D as Set<string>).add('w1');
+    runtime.settings = { railArrows: true };
+    let sheet!: ReactTestRenderer;
+    await act(async () => { sheet = create(<LazyRailPauseExtra level={W1} />); });
+    // The real piece arrives with its import, a moment after the sheet first draws.
+    for (let i = 0; i < 20 && !sheet.root.findAll((n: ReactTestInstance) => n.type === ('ToggleRow' as never)).length; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    const row = sheet.root.findByType('ToggleRow' as never);
+    expect(row.props.label).toBe('Show arrows');
+    expect(row.props.value).toBe(true);
+    await act(async () => sheet.update(<LazyRailPauseExtra level={railLevel('w2-1')} />));
+    expect(sheet.toJSON()).toBeNull();
     await act(async () => sheet.unmount());
   });
 
