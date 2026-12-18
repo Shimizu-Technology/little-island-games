@@ -314,7 +314,9 @@ function layoutHud(f: FramingBase): BeachHud {
   }
 
   // Two players: Pause and the 90 degree rotated scores sit in one 44 pt column just past the drawn
-  // ball's reach on the right, between 40% and 60% of the screen height, in portrait and landscape.
+  // ball's reach on the right, centred on the screen. In portrait they fit between 40% and 60% of the
+  // screen height; on short landscape screens each score keeps at least 32 pt of length, so they reach a
+  // little past that band.
   const rail = rect(railX, safe.top, CONTROL_PT, h - safe.top - safe.bottom);
   const pause = rect(railX, h / 2 - CONTROL_PT / 2, CONTROL_PT, CONTROL_PT);
   const scoreLen = Math.max(SCORE_MIN_LEN_PT, (0.2 * h - CONTROL_PT - 2 * CLEAR_PT) / 2);
@@ -465,9 +467,4 @@ export function hudControls(hud: BeachHud): Rect[] {
   if (hud.back) items.push(hud.back);
   if (hud.finish) items.push(hud.finish);
   return items;
-}
-
-/** Every HUD control, score and Match point rectangle in one list. */
-export function hudItems(hud: BeachHud): Rect[] {
-  return [...hudControls(hud), ...hud.matchPoint];
 }

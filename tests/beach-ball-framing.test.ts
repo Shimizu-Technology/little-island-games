@@ -55,9 +55,9 @@ const TABLE: readonly Row[] = [
 /** Every row and mode the table lists, framed. */
 const VIEWPORTS = TABLE.flatMap((row) => row.modes.map((mode) => ({ row, mode, f: beachFraming(row.w, row.h, { top: row.top, bottom: row.bottom }, mode) })));
 
-/** Equal at the precision the table prints `printed` at, with a 0.01 allowance for rounding the parts. */
+/** Equal at the precision the table prints `printed` at. */
 function asPrinted(value: number, printed: number, decimals: number, tag: string) {
-  expect(Math.abs(value - printed), `${tag}: ${value} printed as ${printed}`).toBeLessThanOrEqual(0.5 * 10 ** -decimals + 0.01);
+  expect(Math.abs(value - printed), `${tag}: ${value} printed as ${printed}`).toBeLessThanOrEqual(0.5 * 10 ** -decimals + 1e-9);
 }
 
 /**
@@ -294,23 +294,32 @@ describe('Beach Ball HUD reservations', () => {
 
 describe('Beach Ball live-ball fixtures', () => {
   it('keeps every HUD item 4 pt clear of a drawn ball sweeping the right rail on all 12 viewports', () => {
+    expect(sweepWall(346)).toBeGreaterThan(100_000);
+  });
+
+  it('keeps every HUD item 4 pt clear of a drawn ball sweeping the left wall on all 12 viewports', () => {
+    // The Match point banner sits in the left margin on the wide iPad and landscape screens.
+    expect(sweepWall(14)).toBeGreaterThan(100_000);
+  });
+
+  function sweepWall(wallX: number): number {
     let checks = 0;
     for (const { row, mode, f } of VIEWPORTS) {
       const items = namedHud(f);
       // The sweep runs past both goal lines too, where the ball is clipped and the splash takes over.
       for (let y = -20; y <= 620; y += 2) {
-        for (const drawn of drawnBalls(f, { x: 346, y })) {
+        for (const drawn of drawnBalls(f, { x: wallX, y })) {
           for (const [name, item] of items) {
             checks++;
             if (touchesDrawnBall(f, item, drawn, 4)) {
-              throw new Error(`${row.label} ${mode}: ${name} within 4 pt of the drawn ball at y = ${y}`);
+              throw new Error(`${row.label} ${mode}: ${name} within 4 pt of the drawn ball at x = ${wallX}, y = ${y}`);
             }
           }
         }
       }
     }
-    expect(checks).toBeGreaterThan(100_000);
-  });
+    return checks;
+  }
 
   it('routes every touch inside the court to the paddle, never to Pause or another control', () => {
     for (const { row, mode, f } of VIEWPORTS) {
