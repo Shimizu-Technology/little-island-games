@@ -43,13 +43,21 @@ export type PartnerChoice = { text?: string; learner?: string };
 export type FamilyPartner = { learner: string | null; look: IslanderLook };
 
 /**
- * Player 2's learner and look. A picked chip wins when its learner is still saved. Otherwise the full typed name is
- * compared with every saved name, before and apart from the 16-character cut that `newMatch` makes, and it matches
- * only when exactly one saved learner has that name. Player 1's look is never read or changed here.
+ * The saved learners offered as Player 2 chips. The active learner is already Player 1, and the shared family profile
+ * is nobody in particular, so neither gets a chip. A typed name is still looked up among every saved learner.
+ */
+export const partnerChips = (save: Save, owner: string): readonly Learner[] => savedLearners(save).filter(p => p.id !== owner && p.id !== "family");
+
+/**
+ * Player 2's learner and look. A picked chip gives exactly that learner, and the neutral coral Islander once that
+ * learner is no longer saved, so a deleted pick never falls through to another child with the same name. With no
+ * chip picked, the full typed name is compared with every saved name, before and apart from the 16-character cut
+ * that `newMatch` makes, and it matches only when exactly one saved learner has that name. Player 1's look is never
+ * read or changed here.
  */
 export function partnerFor(save: Save, choice: PartnerChoice): FamilyPartner {
   const people = savedLearners(save);
-  if (choice.learner !== undefined && people.some(p => p.id === choice.learner)) return { learner: choice.learner, look: personFor(save, choice.learner).look };
+  if (choice.learner !== undefined) return people.some(p => p.id === choice.learner) ? { learner: choice.learner, look: personFor(save, choice.learner).look } : { learner: null, look: coralIslander };
   const key = choice.text === undefined ? "" : nameKey(choice.text);
   const matches = key ? people.filter(p => nameKey(p.name) === key) : [];
   return matches.length === 1 ? { learner: matches[0].id, look: personFor(save, matches[0].id).look } : { learner: null, look: coralIslander };

@@ -46,17 +46,21 @@ export function FamilySetup({ mode, strength, match, onMode, onStrength, onMatch
 /**
  * Player 2's name input and saved-learner chips. The input takes up to 24 code points, as a saved learner's name
  * does, so it never uses `maxLength`, which counts UTF-16 units on the web. Typing clears a picked chip, and picking
- * a chip fills the input with that learner's full name.
+ * a chip fills the input with that learner's full name. Tapping the chip already picked changes nothing, and leaving
+ * the input empty drops the choice, so the box shows the match's own Player 2 name again.
  */
 function SavedPartner({ name, learners, rename, tidy }: { name: string; learners: FamilySetupLearners; rename: (i: number, value: string) => void; tidy: () => void }) {
   const { people, choice, onChoice } = learners;
   return <View style={{ width: "100%", gap: 8 }}>
     <TextInput accessibilityLabel="Player 2 name" value={choice.text ?? name} style={styles.input}
-      onChangeText={value => { const text = clipLearnerName(value); onChoice({ text }); rename(1, text); }} onEndEditing={tidy}/>
-    <Copy style={{ textAlign: "center" }}>Or pick Player 2:</Copy>
-    <View style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: 6 }}>
-      {people.map(p => <Chip key={p.id} selected={choice.learner === p.id} label={`Player 2 is ${p.name}`} numberOfLines={1}
-        onPress={() => { onChoice({ text: p.name, learner: p.id }); rename(1, p.name); tidy(); }}>{p.name}</Chip>)}
-    </View>
+      onChangeText={value => { const text = clipLearnerName(value); onChoice({ text }); rename(1, text); }}
+      onEndEditing={() => { if (choice.text !== undefined && !choice.text.trim()) onChoice({}); tidy(); }}/>
+    {people.length > 0 && <>
+      <Copy style={{ textAlign: "center" }}>Or pick Player 2:</Copy>
+      <View style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: 6 }}>
+        {people.map(p => <Chip key={p.id} selected={choice.learner === p.id} label={`Player 2 is ${p.name}`} numberOfLines={1}
+          onPress={() => { if (choice.learner === p.id) return; onChoice({ text: p.name, learner: p.id }); rename(1, p.name); tidy(); }}>{p.name}</Chip>)}
+      </View>
+    </>}
   </View>;
 }

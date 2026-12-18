@@ -4,11 +4,11 @@
  * saved learner, and every other case gets the neutral coral Islander. All names here are made up.
  */
 import { describe, expect, it } from "vitest";
-import { clipLearnerName, coralIslander, LEARNER_NAME_MAX, nameKey, partnerFor, savedLearners } from "../src/arcade/familyLearners";
+import { clipLearnerName, coralIslander, LEARNER_NAME_MAX, nameKey, partnerChips, partnerFor, savedLearners } from "../src/arcade/familyLearners";
 import { cleanName, newMatch } from "../src/games/match";
 import { defaultLook, type IslanderLook } from "../src/islander/look";
 import { validLearners, type Learner, type Learners } from "../src/learn/learners";
-import { personFor, starterPerson } from "../src/personalization/model";
+import { personFor, starterPerson, withoutLearner } from "../src/personalization/model";
 import { emptySave, type Save } from "../src/state/validation";
 
 const learner = (id: string, name: string): Learner => ({ id, name, skills: {}, notes: {}, choices: {} });
@@ -113,10 +113,31 @@ describe("Player 2's learner and look", () => {
     expect(partnerFor(save, { text: "Reef" })).toEqual({ learner: null, look: coralIslander });
   });
 
-  it("falls back to the typed name when a picked learner is no longer saved", () => {
+  it("gives coral when a picked learner is no longer saved, never falling through to the typed name", () => {
     const save = saveWith(["reef-kid", "Reef Kid"]);
-    expect(partnerFor(save, { text: "Reef Kid", learner: "gone" }).learner).toBe("reef-kid");
+    expect(partnerFor(save, { text: "Reef Kid", learner: "gone" })).toEqual({ learner: null, look: coralIslander });
     expect(partnerFor(save, { text: "Sandy Shore", learner: "gone" })).toEqual({ learner: null, look: coralIslander });
+  });
+
+  it("never moves a deleted pick to another learner with the same name", () => {
+    const before = saveWith(["kid-a", "Reef Kid"], ["kid-b", "Reef Kid"]);
+    const choice = { text: "Reef Kid", learner: "kid-a" };
+    expect(partnerFor(before, choice).learner).toBe("kid-a");
+    const after = withoutLearner(before, "kid-a");
+    expect(savedLearners(after).map(p => p.id)).toEqual(["family", "tester", "kid-b"]);
+    expect(partnerFor(after, { text: "Reef Kid" }).learner).toBe("kid-b");
+    expect(partnerFor(after, choice)).toEqual({ learner: null, look: coralIslander });
+  });
+
+  it("offers chips for every saved learner but the active one and the family profile", () => {
+    const save = saveWith(["kid-a", "Reef Kid"], ["kid-b", "Coral Bay"]);
+    expect(partnerChips(save, "tester").map(p => p.id)).toEqual(["kid-a", "kid-b"]);
+    expect(partnerChips(save, "kid-a").map(p => p.id)).toEqual(["tester", "kid-b"]);
+    expect(partnerChips(save, "family").map(p => p.id)).toEqual(["tester", "kid-a", "kid-b"]);
+    expect(partnerChips(saveWith(), "tester")).toEqual([]);
+    // The typed-name lookup still searches every saved learner.
+    expect(partnerFor(save, { text: "Tester" }).learner).toBe("tester");
+    expect(partnerFor(save, { text: "Family practice" }).learner).toBe("family");
   });
 
   it("lists the saved learners in order, and the starter family learner without a learning save", () => {

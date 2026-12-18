@@ -20,7 +20,7 @@ import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
-import { partnerFor, savedLearners, type PartnerChoice } from "./familyLearners";
+import { partnerChips, partnerFor, type PartnerChoice } from "./familyLearners";
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
 import { router, useNavigation } from "expo-router";
@@ -185,9 +185,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const [mode, setMode] = useState<ArcadeFamily["mode"]>("solo"), [strength, setStrength] = useState<ArcadeFamily["strength"]>("gentle");
   const [match, setMatch] = useState(() => newMatch(store.save.players));
   const together = !!play.familyMatch && mode === "together";
-  // Player 2's saved-learner choice, used only where the play entry turns on `familyLearners` for this level.
+  // This holds Player 2's saved-learner choice, which counts only where the play entry turns on `familyLearners` for this level.
   const [partner, setPartner] = useState<PartnerChoice>({}), learnersOn = together && !!level && !!play.familyLearners?.(level);
-  const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]], ...(learnersOn && { partner: partnerFor(store.save, partner) }) };
+  // Leaving the saved-learner control (solo, the map or a level without it) drops the choice, so it never outlives a 2D name.
+  const [partnerShown, setPartnerShown] = useState(learnersOn);
+  if (partnerShown !== learnersOn) { setPartnerShown(learnersOn); if (!learnersOn) setPartner({}); }
+  const seat1 = useMemo(() => learnersOn ? partnerFor(store.save, partner) : undefined, [learnersOn, store.save, partner]);
+  const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]], ...(seat1 && { partner: seat1 }) };
   const helperUsed = useRef(person.helper);
   // The round whose play has ended, and the Helper its board had then. From that moment the result is fixed:
   // a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
@@ -208,7 +212,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     startAfterTeach.current = false; credited.current = ""; failedResult.current = null; setFinishError("");
     setSheet(current => current === "settings" ? current : null);
     setSavedReef(undefined); setChestOffer(null); setEnded(null);
-    setName(owner.id === "family" ? "Family" : owner.name);
+    setName(owner.id === "family" ? "Family" : owner.name); setPartner({});
   }, [identity, owner.id, owner.name]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
   function closeChest() { setSheet(null); setChestOffer(null); }
@@ -818,7 +822,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               <DareChoice dares={daresFor(game.id, level.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
             )}
 
-            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={setMatch} learners={learnersOn ? { people: savedLearners(store.save), choice: partner, onChoice: setPartner } : undefined} />}
+            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={setMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
 
             {level === "endless" && !together && (
               <View style={{ width: "100%", gap: 10 }}>

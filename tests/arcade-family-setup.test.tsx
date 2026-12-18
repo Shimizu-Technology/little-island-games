@@ -18,7 +18,7 @@ import { newMatch, type Match } from '../src/games/match';
 import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
 import { starterPerson } from '../src/personalization/model';
-import { StoreProvider } from '../src/state/Store';
+import { StoreProvider, useStore } from '../src/state/Store';
 import { emptySave } from '../src/state/validation';
 import type { ArcadeGame } from '../src/arcade/types';
 
@@ -57,6 +57,7 @@ vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
   <button onClick={() => onLevel('w1-1')}>Choose w1-1</button>
+  <button onClick={() => onLevel('w2-1')}>Choose w2-1</button>
   <button onClick={() => onLevel('endless')}>Choose endless</button>
 </> }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -155,7 +156,7 @@ describe('Family Setup with no saved-learner choices', () => {
 describe('Family Setup with saved-learner choices', () => {
   const mount = (seen: { match?: Match; choice?: PartnerChoice }, names = ['Reef Kid', 'Coral Bay']) => render(<Harness learners={{ people }} initial={newMatch(names)} seen={seen}/>);
 
-  it('adds a chip for every saved learner, a 24-character Player 2 name, and keeps Player 1 as today', async () => {
+  it('adds a chip for every learner it is given, a 24-character Player 2 name, and keeps Player 1 as today', async () => {
     const r = await mount({});
     expect(controls(r.root)).toEqual([
       ...TODAY('Reef Kid', 'Coral Bay').slice(0, 3),
@@ -203,6 +204,33 @@ describe('Family Setup with saved-learner choices', () => {
     expect(seen.match!.names[1]).toBe([...LONG].slice(0, 16).join(''));
   });
 
+  it('does nothing when the chip already picked is tapped again', async () => {
+    const seen: { match?: Match; choice?: PartnerChoice } = {};
+    const r = await mount(seen);
+    await act(async () => { chip(r.root, 'Tester').props.onPress(); });
+    const { match, choice } = seen;
+    await act(async () => { chip(r.root, 'Tester').props.onPress(); });
+    expect(seen.match).toBe(match);
+    expect(seen.choice).toBe(choice);
+  });
+
+  it('drops the choice when Player 2 empties the input, keeping the box and the match in step', async () => {
+    const seen: { match?: Match; choice?: PartnerChoice } = {};
+    const r = await mount(seen);
+    await act(async () => { chip(r.root, 'Tester').props.onPress(); });
+    await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('  '); });
+    await act(async () => { input(r.root, 'Player 2 name').props.onEndEditing(); });
+    expect(seen.choice).toEqual({});
+    expect(seen.match!.names[1]).toBe('Player 2');
+    expect(input(r.root, 'Player 2 name').props.value).toBe('Player 2');
+  });
+
+  it('shows no label and no chip row when no learner is offered', async () => {
+    const r = await render(<Harness learners={{ people: [] }} initial={newMatch(['Reef Kid', 'Coral Bay'])} seen={{}}/>);
+    expect(controls(r.root)).toEqual([...TODAY('Reef Kid', 'Coral Bay').slice(0, 3), { input: 'Player 2 name', value: 'Coral Bay', maxLength: undefined }]);
+    expect(hosts(r.root, 'Copy').map(n => [n.props.children].flat().join(''))).toEqual(['Sit at opposite ends. Both paddles move at once.', 'Family match · 0 : 0']);
+  });
+
   it('shows a remembered name in the input without choosing anyone', async () => {
     const seen: { choice?: PartnerChoice } = {};
     const r = await mount(seen, ['Reef Kid', 'Tester']);
@@ -216,23 +244,34 @@ describe('the arcade screen', () => {
   const beachGame = arcadeGames.find(g => g.id === 'beach-ball')!;
   const pairGame = { ...arcadeGames.find(g => g.id === 'reef-builder')!, id: 'pair-test', name: 'Pair Cove' } as unknown as ArcadeGame;
   // The match starts before the save loads, so it opens on the default names.
-  function store() {
-    db.raw = JSON.stringify({ ...emptySave(), learning: { active: 'tester', people },
-      personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(people.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'tester' ? testerLook : p.id === 'kid-a' ? kidALook : defaultLook }])) } });
+  function store(saved = people) {
+    db.raw = JSON.stringify({ ...emptySave(), learning: { active: 'tester', people: saved },
+      personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(saved.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'tester' ? testerLook : p.id === 'kid-a' ? kidALook : defaultLook }])) } });
   }
+  // The test reaches the store the way a grown-up's profile switch or delete would.
+  const live: { store?: ReturnType<typeof useStore> } = {};
+  function Probe() { const s = useStore(); useEffect(() => { live.store = s; }); return null; }
+  // The header's Map button leaves a level card for the level map.
+  const toMap = async (r: ReactTestRenderer) => { await act(async () => { r.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === 'Map')[0].props.onPress(); }); };
+  const choose = async (r: ReactTestRenderer, level: string) => { await act(async () => { r.root.findAllByType('button').find(n => n.children.includes(`Choose ${level}`))!.props.onClick(); }); };
   async function levelCard(game: ArcadeGame) {
-    const r = await render(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>);
-    await act(async () => { r.root.findAllByType('button').find(n => n.children.includes('Choose w1-1'))!.props.onClick(); });
+    const r = await render(<StoreProvider><Probe/><ArcadeGameScreen game={game}/></StoreProvider>);
+    await choose(r, 'w1-1');
     await act(async () => { chip(r.root, '2 players').props.onPress(); });
     return r;
   }
+  const board = (r: ReactTestRenderer) => r.root.findAll(n => String(n.type) === 'audit-board')[0];
   async function start(r: ReactTestRenderer) {
     const go = r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0];
     await act(async () => { go.props.onPress(); });
     const teach = r.root.findAllByType('button').find(n => n.children.includes('Teach play'));
     if (teach) await act(async () => { teach.props.onClick(); });
-    return r.root.findAll(n => String(n.type) === 'audit-board')[0]!.props.family;
+    return board(r)!.props.family;
   }
+  const offered = (r: ReactTestRenderer) => hosts(r.root, 'Chip').filter(n => n.props.label).map(n => n.props.children);
+  const picked = (r: ReactTestRenderer) => hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children);
+  const coral = { learner: null, look: coralIslander };
+  afterEach(() => { live.store = undefined; });
 
   it('leaves the field out for every game but Beach Ball, and Beach Ball has no level turned on as it ships', () => {
     for (const [id, play] of Object.entries(arcadePlays)) if (id !== 'beach-ball') expect(play.familyLearners, id).toBeUndefined();
@@ -249,36 +288,110 @@ describe('the arcade screen', () => {
       store();
       const r = await levelCard(game);
       expect(controls(r.root).filter(c => 'input' in c || c.label)).toEqual(TODAY('Player 1', 'Player 2').slice(2));
-      expect(hosts(r.root, 'Chip').some(n => n.props.children === 'Family practice')).toBe(false);
+      expect(offered(r)).toEqual([]);
       const family = await start(r);
       expect(family).toEqual({ mode: 'together', strength: 'gentle', names: ['Player 1', 'Player 2'] });
       expect('partner' in family).toBe(false);
     });
   }
 
-  it('gives a level with the opt-in on saved-learner chips, and the round Player 2’s learner and look', async () => {
+  it('offers no chip for the active learner or the family profile, and a typed name still finds either', async () => {
     beach.on = true; store();
     const r = await levelCard(beachGame);
-    expect(hosts(r.root, 'Chip').filter(n => n.props.label).map(n => n.props.children)).toEqual(people.map(p => p.name));
+    expect(offered(r)).toEqual([LONG, 'Coral Bay', 'Coral Bay']);
+    await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('Tester'); });
+    expect((await start(r)).partner).toEqual({ learner: 'tester', look: testerLook });
+  });
+
+  it('shows no label and no chip row when only the active learner and the family profile are saved', async () => {
+    beach.on = true; store(people.slice(0, 2));
+    const r = await levelCard(beachGame);
+    expect(offered(r)).toEqual([]);
+    expect(hosts(r.root, 'Copy').some(n => n.props.children === 'Or pick Player 2:')).toBe(false);
+    expect('maxLength' in input(r.root, 'Player 2 name').props).toBe(false);
+    await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('family practice'); });
+    expect((await start(r)).partner).toEqual({ learner: 'family', look: defaultLook });
+  });
+
+  it('gives a level with the opt-in on the picked learner and look, the same object on every re-render', async () => {
+    beach.on = true; store();
+    const r = await levelCard(beachGame);
     const [kidA] = hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay');
     await act(async () => { kidA.props.onPress(); });
     const family = await start(r);
     expect(family.names).toEqual(['Player 1', 'Coral Bay']);
     expect(family.partner).toEqual({ learner: 'kid-a', look: kidALook });
+    // Pausing and resuming re-render the screen; the board keeps the same partner.
+    await act(async () => { board(r)!.props.onPause(); });
+    expect(board(r)!.props.active).toBe(false);
+    expect(board(r)!.props.family.partner).toBe(family.partner);
   });
 
-  it('keeps Player 2 coral for the default name, a duplicate name and an unmatched name', async () => {
+  for (const text of [undefined, 'Coral Bay', 'Sandy Shore']) it(`keeps Player 2 coral for ${text === undefined ? 'the default name' : text === 'Coral Bay' ? 'a duplicate name' : 'an unmatched name'}`, async () => {
     beach.on = true; store();
     const r = await levelCard(beachGame);
-    const board = () => r.root.findAll(n => String(n.type) === 'audit-board')[0];
-    expect(board()).toBeUndefined();
-    for (const text of [undefined, 'Coral Bay', 'Sandy Shore']) {
-      if (text !== undefined) await act(async () => { input(r.root, 'Player 2 name').props.onChangeText(text); });
-      // Player 1's name is untouched by every Player 2 choice.
-      expect(input(r.root, 'Player 1 name').props.value).toBe('Player 1');
-    }
+    if (text !== undefined) await act(async () => { input(r.root, 'Player 2 name').props.onChangeText(text); });
     const family = await start(r);
-    expect(family.partner).toEqual({ learner: null, look: coralIslander });
+    expect(family.partner).toEqual(coral);
+    // Player 1's name is untouched by every Player 2 choice.
+    expect(family.names[0]).toBe('Player 1');
+  });
+
+  it('drops a picked learner when the active profile changes', async () => {
+    beach.on = true; store();
+    const r = await levelCard(beachGame);
+    await act(async () => { hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay')[0].props.onPress(); });
+    expect(picked(r)).toEqual(['Coral Bay']);
+    await act(async () => { live.store!.selectLearner('kid-b'); });
+    await choose(r, 'w1-1');
+    expect(chip(r.root, '2 players').props.selected).toBe(true);
+    expect(offered(r)).toEqual(['Tester', LONG, 'Coral Bay']);
+    expect(picked(r)).toEqual([]);
+    expect((await start(r)).partner).toEqual(coral);
+  });
+
+  it('drops a picked learner who is deleted, never moving to another learner with the same name', async () => {
+    beach.on = true; store();
+    const r = await levelCard(beachGame);
+    await act(async () => { hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay')[0].props.onPress(); });
+    let removed = false;
+    await act(async () => { removed = await live.store!.removeLearner('kid-a'); });
+    expect(removed).toBe(true);
+    await choose(r, 'w1-1');
+    expect(offered(r)).toEqual([LONG, 'Coral Bay']);
+    expect(picked(r)).toEqual([]);
+    // The input still shows the match's own name, which now belongs to one learner, but nobody was chosen.
+    expect(input(r.root, 'Player 2 name').props.value).toBe('Coral Bay');
+    expect((await start(r)).partner).toEqual(coral);
+  });
+
+  it('keeps the choice in step with a Player 2 name typed on a level without the opt-in', async () => {
+    beach.on = true; store();
+    const r = await levelCard(beachGame);
+    await act(async () => { chip(r.root, LONG).props.onPress(); });
+    await toMap(r);
+    await choose(r, 'w2-1');
+    expect(input(r.root, 'Player 2 name').props.maxLength).toBe(16);
+    await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('Sandy Shore'); });
+    await act(async () => { input(r.root, 'Player 2 name').props.onEndEditing(); });
+    await toMap(r);
+    await choose(r, 'w1-1');
+    expect(picked(r)).toEqual([]);
+    expect(input(r.root, 'Player 2 name').props.value).toBe('Sandy Shore');
+    const family = await start(r);
+    expect(family.names).toEqual(['Player 1', 'Sandy Shore']);
+    expect(family.partner).toEqual(coral);
+  });
+
+  it('drops the choice when the family goes back to solo', async () => {
+    beach.on = true; store();
+    const r = await levelCard(beachGame);
+    await act(async () => { chip(r.root, LONG).props.onPress(); });
+    await act(async () => { chip(r.root, 'With Bibi').props.onPress(); });
+    await act(async () => { chip(r.root, '2 players').props.onPress(); });
+    expect(picked(r)).toEqual([]);
+    expect(input(r.root, 'Player 2 name').props.value).toBe([...LONG].slice(0, 16).join(''));
+    expect((await start(r)).partner).toEqual(coral);
   });
 
   it('finds a typed full 24-character name, and leaves solo rounds as today', async () => {
@@ -290,10 +403,9 @@ describe('the arcade screen', () => {
     await act(async () => { root!.unmount(); });
     root = undefined;
     const solo = await render(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>);
-    await act(async () => { solo.root.findAllByType('button').find(n => n.children.includes('Choose w1-1'))!.props.onClick(); });
+    await choose(solo, 'w1-1');
     const soloFamily = await start(solo);
     expect(soloFamily.mode).toBe('solo');
     expect('partner' in soloFamily).toBe(false);
   });
 });
-
