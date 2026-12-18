@@ -25,6 +25,7 @@ import type { PatrolMoment } from './moments';
 import { cheerFor, patrolTone } from './reactions';
 import { stageInsets } from './framing';
 import { PatrolStage } from './scene';
+import type { SceneryWorld } from './scenery';
 import { patrolServedSeed } from './seeds';
 import { PatrolSurface } from './Surface';
 import { dismissTip, TIP_FADE, tipGone } from './tip';
@@ -50,6 +51,8 @@ export type PatrolBoardProps = {
   height: number;
   /** Endless: the chosen player name's saved best, or null when that name has none (no cheer then). */
   best?: number | null;
+  /** The worlds whose scenery the round shows: a level's own world, or Endless's cycle (play/scenery.ts). */
+  scenery?: readonly SceneryWorld[];
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -63,15 +66,16 @@ const BAR_SIDE = 66;
  * from what the round publishes. Every hit, net, catch and bump is drawn in the grove itself (effects.ts), and
  * every moment plays its own sound, two at once included (moments.ts, reactions.ts).
  */
-export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null }: PatrolBoardProps) {
+export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null, scenery }: PatrolBoardProps) {
   const reduced = useReducedMotion();
   // The hero is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [run] = useState(() => new PatrolRun(level, patrolServedSeed(level, seed), helper));
   const launcher = launcherFor(outfit);
+  // A round keeps the worlds it started with: the stage is built once, and follows the wave through them.
   const stage = useMemo(
-    () => new PatrolStage(look, { launcher, atmosphere }),
+    () => new PatrolStage(look, { launcher, atmosphere, worlds: scenery }),
     // One stage per round: the board is keyed by round. A new sky is lit in place, not rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
