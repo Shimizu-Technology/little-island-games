@@ -9,7 +9,7 @@ import { derivedSpeechKeys, heldLibrary } from '../scripts/export-public.mjs';
 // This fixture copies and validates complete trees, not interactive latency.
 // Each export run is its own test (about 6-11 s on an idle Mac), so no single test nears CI's
 // 120 s budget; they share one snapshot, made once below.
-const slow = process.env.LITTLE_ISLAND_SLOW_QA === '1' ? 900_000 : undefined;
+const slow = process.env.LITTLE_ISLAND_SLOW_QA === '1' || process.env.LITTLE_ISLAND_SLOW_HOST === '1' ? 900_000 : undefined;
 const run = (script: string, target: string) => execFileSync(process.execPath, [script, target], { encoding: 'utf8', stdio: 'pipe' });
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 let scratch = '', snapshot = '', script = '';
@@ -22,7 +22,8 @@ describe('public source export boundary', () => {
     run(resolve('scripts/export-public.mjs'), snapshot);
     // One full export (about 11 s idle); hooks otherwise get Vitest's 10 s default.
   }, slow ?? 120_000);
-  afterAll(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }); });
+  // Deleting a whole exported tree takes seconds too, so cleanup gets the same budget as the export.
+  afterAll(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }); }, slow ?? 120_000);
 
   it('exports eligible source and holds back Library records awaiting re-approval', () => {
     // Library records awaiting family re-approval stay out; the rest of the Library still validates.
@@ -82,8 +83,14 @@ describe('public source export boundary', () => {
   });
 
   it('the exported tool exports again without the private README or documentation', { timeout: slow }, () => {
-    run(script, join(scratch, 'second'));
-    expect(existsSync(join(scratch, 'second/content/library/items.json'))).toBe(true);
+    const second = join(scratch, 'second');
+    try {
+      run(script, second);
+      expect(existsSync(join(second, 'content/library/items.json'))).toBe(true);
+    } finally {
+      // Removed here so the shared cleanup has only one tree to delete.
+      rmSync(second, { recursive: true, force: true });
+    }
   });
 
   it('refuses a target inside the source tree', () => {
