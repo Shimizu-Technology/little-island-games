@@ -1,6 +1,6 @@
 /**
  * The frame meter on the Pause sheet of Little Island Dev (spec: Performance). It counts frames the
- * parade actually drew while playing, adds up over restarts and starts again on return to the map.
+ * hold actually drew while playing, adds up over restarts and starts again on return to the map.
  * Paused and background time never count. A frame slower than 33 ms is slow, Lagoon Run's limit.
  */
 import { GAP_LIMITS } from '../../lagoon-run/frameMeter';
