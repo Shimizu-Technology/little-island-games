@@ -14,9 +14,8 @@ import { createPatrol, patrolIn, patrolStep, type PatrolState } from '../src/arc
 import { GLOW_SHARE, TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning';
 import { PatrolStage, groveFrameOf, type StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import { patrolServedSeed } from '../src/arcade/games/palm-patrol/play/seeds';
-import { sceneryFor } from '../src/arcade/games/palm-patrol/play/scenery';
+import { sceneryCycle } from '../src/arcade/games/palm-patrol/play/scenery';
 import { launcherFor } from '../src/arcade/games/palm-patrol/play/launchers';
-import { COCONUT_COVE } from '../src/arcade/games/palm-patrol/three/look';
 import { gpuResourcesOf, texturesOf } from '../src/arcade/games/palm-patrol/three/dispose';
 import { outfitIds } from '../src/arcade/progress';
 
@@ -149,12 +148,15 @@ describe('the breather', () => {
 });
 
 describe('Endless and the world around it', () => {
-  it('drops no power-ups in Endless Waves 1 to 3, one from Wave 4, and plays Endless in Coconut Cove', () => {
+  it('drops no power-ups in Endless Waves 1 to 3, one from Wave 4, and plays Endless in Coconut Cove while only World 1 is on', () => {
     const course = courseFor('endless', 3);
     for (const w of [1, 2, 3]) expect(course.wave(w).drop).toBeNull();
     for (const w of [4, 5, 9, 16]) expect(course.wave(w).drop).toBe(3);
-    expect(sceneryFor('endless')).toBe(COCONUT_COVE);
-    expect(sceneryFor('w1')).toBe(COCONUT_COVE);
+    // The checkpoint build's set: Endless stays in Coconut Cove, and so does World 1.
+    const checkpoint = new Set(['w1', 'endless'] as const);
+    expect(sceneryCycle('endless', checkpoint)).toEqual(['w1']);
+    expect(sceneryCycle(patrolLevel('w1-3')!, checkpoint)).toEqual(['w1']);
+    expect(sceneryCycle('endless')).toEqual(['w1']);
     for (const o of outfitIds) expect(launcherFor(o)).toBe(o);
   });
 
