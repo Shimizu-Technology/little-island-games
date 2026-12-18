@@ -1,0 +1,328 @@
+/**
+ * One 3D Canoe Cargo round outside React (spec: "Controls, landing feel and clear choreography",
+ * "High-water warning, hearts and Big Wave Rescue", "Pausing and Helper mid-round"). The frame loop,
+ * the touch surface, the Deck and the Continue button call it; React only draws what it publishes.
+ *
+ * Touch, Deck and Continue go to the engine the moment they arrive, so the next drawn frame already
+ * shows the turn or the slide; the frame loop then moves time. Every touch is bound to the bundle it
+ * began on through cargo/touch.ts, so a touch whose bundle locked, or was swapped into the Deck,
+ * never steers the bundle that replaced it, and a refused Deck swap leaves the touch alive.
+ *
+ * A touch that begins while the round waits for Continue (after a Big Wave Rescue, or back from
+ * Pause) only wakes it: it never turns, slides or lands the bundle.
+ */
+import {
+  cargoDone,
+  cargoReduce,
+  cargoResult,
+  cargoStep,
+  createCargo3D,
+  maxHearts,
+  type CargoInput,
+  type CargoPiece,
+  type CargoState,
+} from '../cargo/engine';
+import { COUNT_MS } from '../cargo/tuning';
+import { touchDown, touchInputs, type CargoGesture, type CargoTouch } from '../cargo/touch';
+import type { Cargo3DLevel } from './choose';
+import { CargoEffects } from './effects';
+
+const TICK: CargoInput = { type: 'tick' };
+/** How fast the Islander's lean and lift settle back (per second). */
+const STEER_SETTLE = 5;
+const LIFT_SETTLE = 3.2;
+
+export type CargoResult = NonNullable<ReturnType<typeof cargoResult>>;
+
+/** Things worth a sound, a voice line or (later) a celebration. */
+export type CargoCue =
+  | { kind: 'slide' }
+  | { kind: 'turn' }
+  | { kind: 'bump' }
+  | { kind: 'lock'; dropped: boolean }
+  | { kind: 'clear'; rows: number; combo: number }
+  | { kind: 'deck' }
+  | { kind: 'high' }
+  | { kind: 'rescue'; hearts: number }
+  | { kind: 'continue' }
+  | { kind: 'count' }
+  | { kind: 'sail' }
+  | { kind: 'settle' }
+  | { kind: 'passed-best' };
+
+/** What the HUD, the dock cards and the prompts show. */
+export type CargoHud = {
+  readonly canoes: number;
+  /** Canoes to send, or null in Free Play. */
+  readonly target: number | null;
+  readonly score: number;
+  readonly hearts: number;
+  readonly max: number;
+  readonly loads: number;
+  readonly next: readonly CargoPiece[];
+  readonly held: CargoPiece | null;
+  readonly holdUsed: boolean;
+  /** The round waits for Continue: after a Big Wave Rescue, or back from Pause mid-play. */
+  readonly waiting: 'rescue' | 'pause' | null;
+  /** The 3, 2, 1 count after Continue, or null. */
+  readonly count: number | null;
+  /** The 1.0 s settle or sail-out has begun, or the round is over. */
+  readonly ending: boolean;
+  /** Free Play passed the chosen name's saved best this round. */
+  readonly passedBest: boolean;
+  readonly high: boolean;
+};
+
+/** The round waits for Continue. */
+export const wakeable = (s: Pick<CargoState, 'pause' | 'phase'>) => s.pause === 'continue' || (s.pause === 'none' && s.phase === 'wait');
+/** The win or loss beat has begun, or the round is over. */
+export const ending = (s: Pick<CargoState, 'phase'>) => s.phase === 'settle' || s.phase === 'sail' || cargoDone(s);
+
+export function hudOf(s: CargoState, target: number | null, passedBest: boolean): CargoHud {
+  return {
+    canoes: s.canoes,
+    target,
+    score: s.score,
+    hearts: s.hearts,
+    max: maxHearts(s),
+    loads: s.loads,
+    next: s.next,
+    held: s.held,
+    holdUsed: s.holdUsed,
+    waiting: s.pause === 'continue' ? 'pause' : s.pause === 'none' && s.phase === 'wait' ? 'rescue' : null,
+    count: s.pause === 'count' ? Math.max(1, 3 - Math.floor((s.countdown * 3) / COUNT_MS)) : null,
+    ending: ending(s),
+    passedBest,
+    high: s.high,
+  };
+}
+const sameHud = (a: CargoHud, b: CargoHud) =>
+  a.canoes === b.canoes && a.score === b.score && a.hearts === b.hearts && a.max === b.max && a.loads === b.loads && a.next === b.next && a.held === b.held &&
+  a.holdUsed === b.holdUsed && a.waiting === b.waiting && a.count === b.count && a.ending === b.ending && a.passedBest === b.passedBest && a.high === b.high;
+
+/** The cues between two states of the round, in the order a child would notice them. */
+export function cuesBetween(a: CargoState, b: CargoState): CargoCue[] {
+  const out: CargoCue[] = [];
+  if (b.bump > a.bump) out.push({ kind: 'bump' });
+  if (b.token === a.token && b.loads === a.loads) {
+    if (b.col !== a.col) out.push({ kind: 'slide' });
+    if (b.piece.turn !== a.piece.turn) out.push({ kind: 'turn' });
+  }
+  if (b.loads > a.loads) {
+    out.push({ kind: 'lock', dropped: b.lastDrop !== null && b.lastDrop !== a.lastDrop });
+    if (b.lastRows.length) out.push({ kind: 'clear', rows: b.lastRows.length, combo: b.lastCombo });
+  }
+  if (b.holdUsed && !a.holdUsed && b.token !== a.token) out.push({ kind: 'deck' });
+  if (b.high && !a.high) out.push({ kind: 'high' });
+  if (b.rescues > a.rescues) out.push({ kind: 'rescue', hearts: b.hearts });
+  if (a.pause === 'continue' && b.pause === 'count') out.push({ kind: 'count' });
+  if (b.phase === 'sail' && a.phase !== 'sail') out.push({ kind: 'sail' });
+  if (b.phase === 'settle' && a.phase !== 'settle') out.push({ kind: 'settle' });
+  return out;
+}
+
+export type CargoRunOptions = {
+  active: boolean;
+  helper: boolean;
+  onHud?: (hud: CargoHud) => void;
+  onCue?: (cue: CargoCue) => void;
+  /** The round is decided: its 1.0 s beat begins, or it ended with no beat. Called once. */
+  onEnd?: (result: CargoResult) => void;
+  /** The beat is over and the result is final. Called once. */
+  onDone?: (result: CargoResult) => void;
+};
+
+/** The round is moving: not frozen on Continue or the count, and no bundle waiting for Continue. */
+export const live = (s: CargoState) => s.pause === 'none' && s.phase !== 'wait';
+
+export class CargoRun {
+  state: CargoState;
+  readonly level: Cargo3DLevel | 'endless';
+  active = false;
+  helper: boolean;
+  /** The Islander's live motion: lean toward a slide (-1 left .. 1 right) and lift on a drop (0 .. 1). */
+  readonly pose = { steer: 0, lift: 0 };
+  /** Seconds of play drawn this round (paused frames add nothing). */
+  time = 0;
+  readonly effects = new CargoEffects();
+  private onHud: (hud: CargoHud) => void = () => {};
+  private onCue: (cue: CargoCue) => void = () => {};
+  private onEnd: (result: CargoResult) => void = () => {};
+  private onDone: (result: CargoResult) => void = () => {};
+  private hud: CargoHud;
+  private touch: CargoTouch | null = null;
+  /** The touch as it was just before its lift: a tap the recognisers report after the lift still turns the bundle. */
+  private beforeLift: CargoTouch | null = null;
+  private ended = false;
+  private finished = false;
+  private passed = false;
+  /** The saved Free Play best for the chosen name, or null when that name has none. */
+  private readonly best: number | null;
+
+  constructor(level: Cargo3DLevel | 'endless', seed: number, helper: boolean, best: number | null = null) {
+    this.level = level;
+    this.state = createCargo3D(level === 'endless' ? 'endless' : level.id, seed, helper);
+    this.helper = helper;
+    this.best = level === 'endless' && best !== null && best > 0 ? best : null;
+    this.hud = hudOf(this.state, this.target, false);
+  }
+  get target() {
+    return this.level === 'endless' ? null : this.level.target;
+  }
+  get currentHud() {
+    return this.hud;
+  }
+  configure(o: CargoRunOptions) {
+    this.onHud = o.onHud ?? (() => {});
+    this.onCue = o.onCue ?? (() => {});
+    this.onEnd = o.onEnd ?? (() => {});
+    this.onDone = o.onDone ?? (() => {});
+    this.helper = o.helper;
+    if (o.active === this.active) return;
+    this.active = o.active;
+    // Helper changed on the Pause sheet takes effect before the round resumes, so spent rescues end it with no Continue in between.
+    if (o.active) this.syncHelper();
+    const s = this.state;
+    if (!o.active) {
+      this.release();
+      // A round that has not moved yet has nothing to freeze, so it still starts calmly with no Continue.
+      if (s.tick > 0 || s.loads > 0) this.apply(cargoReduce(this.state, { type: 'pause' }));
+    } else this.apply(cargoReduce(s, { type: 'resume' }));
+  }
+
+  // ---- Touch: begin, then slides, pulls, a flick or a tap, then lift. ----
+
+  touchBegin() {
+    if (!this.active) return;
+    const s = this.state;
+    this.beforeLift = null;
+    // The touch is made from the state it came down on: waiting for Continue, it is spent at once.
+    this.touch = touchDown(s);
+    if (wakeable(s)) this.wake();
+  }
+  slide(columns: number) {
+    this.gesture({ type: 'slide', columns });
+  }
+  pull(on: boolean) {
+    this.gesture({ type: 'pull', on });
+  }
+  flick() {
+    this.gesture({ type: 'flick' });
+  }
+  tap() {
+    const t = this.touch && !this.touch.done ? this.touch : this.beforeLift;
+    this.beforeLift = null;
+    if (!t || !this.active) return;
+    this.touch = t;
+    this.gesture({ type: 'tap' });
+  }
+  lift() {
+    const t = this.touch;
+    if (!t) return;
+    this.beforeLift = t.done ? null : t;
+    this.gesture({ type: 'lift' });
+  }
+  private gesture(g: CargoGesture) {
+    const t = this.touch;
+    if (!t) return;
+    if (!this.active && g.type !== 'lift') return;
+    const { touch, inputs } = touchInputs(this.state, t, g);
+    this.touch = touch;
+    let s = this.state;
+    for (const input of inputs) s = cargoReduce(s, input);
+    this.apply(s);
+  }
+  /** Lets go of any touch: a held pull stops. On pause, and when the board goes away. */
+  release() {
+    if (this.touch?.soft) this.apply(cargoReduce(this.state, { type: 'soft', value: false }));
+    this.touch = this.touch ? { ...this.touch, done: true, soft: false } : null;
+    this.beforeLift = null;
+  }
+
+  // ---- Buttons and keys. ----
+
+  /** The Deck (Hold) card. */
+  deck() {
+    if (this.active) this.apply(cargoReduce(this.state, { type: 'hold' }));
+  }
+  /** The Continue button, Space or Enter: wakes the round and never steers. */
+  wake() {
+    if (!this.active || !wakeable(this.state)) return false;
+    this.apply(cargoReduce(this.state, { type: 'continue' }));
+    this.cue({ kind: 'continue' });
+    return true;
+  }
+  /**
+   * The device turned mid-round: freeze the hold as Pause does, so the child sees Continue and then
+   * 3, 2, 1. A rescue wait, an ending beat or Number Voyage goes straight on, as after Pause. A round
+   * that has not moved yet has nothing to freeze.
+   */
+  hold() {
+    const s = this.state;
+    if (!this.active || (s.tick === 0 && s.loads === 0)) return false;
+    this.release();
+    this.apply(cargoReduce(cargoReduce(this.state, { type: 'pause' }), { type: 'resume' }));
+    return this.state.pause !== 'none';
+  }
+  /** Free Play's Finish keeps the score. */
+  finish() {
+    if (this.active && this.level === 'endless') this.apply(cargoReduce(this.state, { type: 'finish' }));
+  }
+
+  // ---- Time. ----
+
+  /** One drawn frame: Helper as it is now, then `dt` seconds of play. Paused frames pass 0. */
+  step(dt: number) {
+    this.syncHelper();
+    if (!(dt > 0) || !this.active) return;
+    // A hold frozen on Continue, the count or the rescue wait stays still: its drop wake, canoes and water wait too.
+    if (live(this.state)) this.time += dt;
+    this.apply(cargoStep(this.state, TICK, dt));
+    this.pose.steer *= Math.exp(-STEER_SETTLE * dt);
+    this.pose.lift = this.state.soft ? Math.max(0.45, this.pose.lift * Math.exp(-LIFT_SETTLE * dt)) : this.pose.lift * Math.exp(-LIFT_SETTLE * dt);
+  }
+
+  /** Take a new state: cues, the Islander's motion, effects, the HUD and the round's end. */
+  private apply(next: CargoState) {
+    const was = this.state;
+    if (next === was) return;
+    this.state = next;
+    for (const cue of cuesBetween(was, next)) {
+      if (cue.kind === 'slide') this.pose.steer = next.col > was.col ? 1 : -1;
+      if (cue.kind === 'lock') this.pose.lift = 1;
+      this.cue(cue);
+    }
+    this.effects.note(was, next, this.time);
+    if (this.best !== null && !this.passed && next.score > this.best) {
+      this.passed = true;
+      this.cue({ kind: 'passed-best' });
+    }
+    const hud = hudOf(next, this.target, this.passed);
+    if (!sameHud(hud, this.hud)) {
+      this.hud = hud;
+      this.onHud(hud);
+    }
+    if (!this.ended && ending(next)) {
+      this.ended = true;
+      this.release();
+      this.onEnd(this.resultOf(next));
+    }
+    if (!this.finished && cargoDone(next)) {
+      this.finished = true;
+      this.onDone(this.resultOf(next));
+    }
+  }
+  private syncHelper() {
+    if (this.state.helper !== this.helper) this.apply(cargoReduce(this.state, { type: 'helper', value: this.helper }));
+  }
+  private cue(cue: CargoCue) {
+    this.onCue(cue);
+  }
+  /** The result as it stands. From the start of the ending beat it no longer changes: the beat only plays out. */
+  private resultOf(s: CargoState): CargoResult {
+    if (cargoDone(s)) return cargoResult(s)!;
+    // The beat's end is fixed by its phase: a sail-out clears, a settle runs out of hearts.
+    const cleared = s.phase === 'sail';
+    return cargoResult({ ...s, phase: cleared ? 'cleared' : 'over' })!;
+  }
+}
