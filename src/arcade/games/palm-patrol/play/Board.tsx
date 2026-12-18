@@ -203,7 +203,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     <GLStage onFrame={frame} active={active} testID="patrol-gl"/>
     <PatrolSurface active={running} label={label} {...touch}/>
     {hud.crown && !hud.over ? <View pointerEvents="none" testID="patrol-crown-bar" accessible accessibilityLabel={`Crown Beetle: ${hud.crown.hp} of ${hud.crown.of} nets to go`}
-      style={[styles.crownBar, side ? { top: 12, left: 8, right: undefined } : { top: overlayTop + 4 }]}>
+      style={[styles.crownBar, side ? { top: framing.boxTop + 4, left: framing.boxLeft, right: undefined, width: framing.boxWidth } : { top: overlayTop + 4 }]}>
       <Text maxFontSizeMultiplier={1.2} style={styles.crownMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">♛</Text>
       {Array.from({ length: hud.crown.of }, (_, i) => <View key={i} testID={i < hud.crown!.hp ? 'patrol-crown-pip-on' : 'patrol-crown-pip-off'} style={i < hud.crown!.hp ? styles.pipOn : styles.pipOff}/>)}
     </View> : null}
@@ -242,7 +242,9 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', ...shadow, textShadowRadius: 8 },
   tip: { color: '#173D4A', fontSize: 15, fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, overflow: 'hidden' },
   crownBanner: { color: '#4A1E5C', fontSize: 23, fontWeight: '900', textAlign: 'center', backgroundColor: '#FFD34D', borderColor: '#FFF4C2', borderWidth: 3, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, overflow: 'hidden' },
-  // The Crown's slim pip bar along the top of the grove: a gold pip for every net it still needs.
+  // The Crown's slim pip bar along the top of the grove: a gold pip for every net it still needs. On a short
+  // landscape phone it sits over the top of the playfield itself, clear of the header card in the left margin and
+  // of the stats and Pause in the right one.
   crownBar: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', columnGap: 5 },
   crownMark: { color: '#FFD34D', fontSize: 16, fontWeight: '900', marginRight: 2, ...shadow },
   pipOn: { width: 13, height: 13, borderRadius: 7, backgroundColor: '#FFD34D', borderWidth: 2, borderColor: '#4A1E5C' },

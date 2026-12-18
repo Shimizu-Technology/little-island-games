@@ -188,3 +188,45 @@ describe('the Crown Beetle', () => {
     expect(tones).toContain('palm-confetti');
   });
 });
+
+describe('the Crown bar on a short landscape phone', () => {
+  // The side header's card in the left margin (ArcadeScreen.tsx: 8 pt in, at most 200 pt wide) and the bar's height
+  // at its largest text (the ♛ at 16 pt times 1.2, on a line).
+  const CARD_RIGHT = 8 + 200, BAR_HEIGHT = 24;
+  const flat = (style: unknown): Record<string, number | undefined> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  it.each([[667, 375], [844, 390], [932, 430]])('sits over the top of the playfield at %i x %i, clear of the header card and the stats, and on screen', async (width, height) => {
+    await mount({ level: patrolLevel('w1-8')!, width, height, overlayTop: 0 });
+    const f = groveFraming(width, height, { top: 0, bottom: 0 });
+    expect(f.sideHud).toBe(true);
+    const down = { current: false };
+    let seen = false;
+    for (let i = 0; i < 60 * 90 && !seen; i++) {
+      const v = await frame();
+      if (v.phase !== 'play' && v.phase !== 'clearing') break;
+      const bar = byId('patrol-crown-bar');
+      if (bar.length) {
+        seen = true;
+        const box = flat(bar[0].props.style), hud = flat(byId('patrol-hud')[0].props.style);
+        const left = box.left!, right = left + box.width!, top = box.top!;
+        // Clear of the header card on the left and of the stats (and Pause above them) in the right margin.
+        expect(left).toBeGreaterThan(CARD_RIGHT);
+        expect(right).toBeLessThanOrEqual(width - hud.right! - hud.width!);
+        expect(right).toBeLessThanOrEqual(width - f.sideMargin);
+        // On screen, and wide enough for the mark and its five pips.
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(top + BAR_HEIGHT).toBeLessThanOrEqual(height);
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+        expect(box.width!).toBeGreaterThanOrEqual(20 + 5 * 13 + 5 * 5);
+        expect(byId('patrol-crown-pip-on').length + byId('patrol-crown-pip-off').length).toBe(5);
+      }
+      const target = v.beetles.filter((b) => b.mode !== 'net').sort((a, b) => b.y - a.y)[0];
+      if (target) {
+        const x = groveToScreen(f, target.x, 0).x;
+        await act(async () => (down.current ? surface().move(1, x) : surface().down(1, x)));
+        down.current = true;
+      }
+    }
+    expect(seen).toBe(true);
+  });
+});
