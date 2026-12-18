@@ -296,8 +296,14 @@ describe('at the largest text size', () => {
     runtime.window = { width: 393, height: 852, fontScale: 3.12 };
     await mount({ level: crossingLevel('w2-2')!, overlayTop });
     expect(byId('crossing-hud').props.style.flat().find((x: { top?: number }) => x?.top !== undefined).top).toBeGreaterThanOrEqual(overlayTop + 4);
-    for (const t of byId('crossing-hud').findAll((n: ReactTestInstance) => String(n.type) === 'Text' && n.props.maxFontSizeMultiplier !== undefined)) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
+    // Every outermost text in the HUD is capped (text nested inside a capped text inherits its cap).
+    const hudTexts = byId('crossing-hud').findAll((n: ReactTestInstance) => String(n.type) === 'Text' && String(n.parent?.type) !== 'Text');
+    expect(hudTexts.length).toBeGreaterThan(0);
+    for (const t of hudTexts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
     const hint = byId('crossing-hint').findByType('Text' as never);
     expect(hint.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
+    // The hint's corner stays clear of the arrow cluster (10 + 3 buttons of 48 + 2 gaps of 4 = 162).
+    const corner = [byId('crossing-hint').parent!.props.style].flat(Infinity).reduce((a: object, s: object) => ({ ...a, ...s }), {}) as { right?: number };
+    expect(corner.right).toBeGreaterThanOrEqual(162);
   });
 });
