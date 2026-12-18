@@ -15,7 +15,8 @@ import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choo
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { LazyRailPauseExtra } from "./games/rail-parade/play/lazy";
 import { resetRailTally } from "./games/rail-parade/play/meter";
-import { paradeGoal } from "./games/rail-parade/play/words";
+import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
+import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
@@ -28,6 +29,7 @@ import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
 import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
+import { playsBeach3D } from "./games/beach-ball/play/choose";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
@@ -147,6 +149,13 @@ export type ArcadePlay = {
    * header above the board. The view is the window's size and the number of players in the round.
    */
   headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2 }) => ArcadeHeaderMode | undefined;
+  /**
+   * True when Player 2 in this level's family match can be a saved learner. Family Setup then shows the saved-learner
+   * chips and takes a 24-character Player 2 name, and the round's `family.partner` carries Player 2's resolved learner
+   * ID and look (`src/arcade/familyLearners.ts`). Leaving it out, or returning false, keeps today's Family Setup and
+   * family exactly as before.
+   */
+  familyLearners?: (level: ArcadeLevel | "endless") => boolean;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
@@ -234,8 +243,10 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     headerMode: level => playsRail3D(level) ? "overlay" : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
-    Teach: p => <GridTeaching learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    // "Show me", its words and the Helper line follow the level: a switched-on level shows the 3D lesson; every other, and no level, keeps today's.
+    Teach: p => p.level && playsRail3D(p.level) ? <LazyParadeLesson outfit={p.outfit} active={p.active}/> : <GridTeaching learning={p.learning}/>,
+    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    helperDetail: (_learning, level) => level && playsRail3D(level) ? PARADE_HELPER : "Slower play. Five hearts. Same stars.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: LazyRailPauseExtra, onMap: resetRailTally,
     // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
@@ -291,6 +302,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     levels: beachLevels, level: beachLevel,
     speech: (learning, together) => together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro",
     clearedTitle: "What a splash!", fullBleed: true, familyMatch: true,
+    // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
+    familyLearners: level => playsBeach3D(level),
     goal: (level, together) => actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
     Teach: p => <Demo palm={false} learning={p.learning}/>,

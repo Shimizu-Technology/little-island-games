@@ -377,7 +377,8 @@ describe('choose.ts', () => {
     expect(importers).toEqual(['src/arcade/games/rail-parade/play/lazy.tsx']);
     const lazy = readFileSync('src/arcade/games/rail-parade/play/lazy.tsx', 'utf8');
     expect(lazy).toMatch(/lazy\(\(\) => import\('\.\/PauseExtra'\)/);
-    expect(moduleSpecifiers('lazy.tsx', lazy).filter((spec) => !spec.startsWith('./PauseExtra'))).toEqual(['react', '../../../types', './choose']);
+    // The same file also lazy-loads the lesson (./ShowMe, from p1.08); nothing else it imports is heavy.
+    expect(moduleSpecifiers('lazy.tsx', lazy).filter((spec) => spec !== './PauseExtra' && spec !== './ShowMe')).toEqual(['react', '../../../progress', '../../../types', './choose']);
     const plays = moduleSpecifiers('src/arcade/plays.tsx', readFileSync('src/arcade/plays.tsx', 'utf8'));
     expect(plays).toContain('./games/rail-parade/play/lazy');
   });
