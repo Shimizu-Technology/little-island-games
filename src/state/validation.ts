@@ -32,7 +32,10 @@ import { arcadeIds, validArcade, migrateArcade, type ArcadeId, type ArcadeSave }
 import { validPersonalization, type Personalization } from "../personalization/model";
 import { validProfiles, projectProfile, type Profiles } from "./profiles";
 import { validSchool, validSchoolTogether, type SchoolProgress, type SchoolTogetherProgress } from "../learn/schoolProgress";
-export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm" };
+export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm"; showCargoButtons?: boolean; cargoDragFeel?: CargoDragFeel };
+/** Canoe Cargo drag sensitivity, a family preference; read through `cargoSettings` so omitted means `"standard"`. */
+export type CargoDragFeel = "gentle" | "standard" | "snappy";
+export const cargoDragFeels: readonly CargoDragFeel[] = ["gentle", "standard", "snappy"];
 export type Save = {
   profiles?: Profiles;
   /** Runtime projection only; encoded in profiles.people exactly once. */
@@ -416,9 +419,10 @@ export function parseSave(raw: string): Save {
     !obj(v.settings) ||
     typeof v.settings.sound !== "boolean" ||
     typeof v.settings.help !== "boolean" ||
-    ["narration", "effects", "automaticSpeech", "learningIslander", "homeNavigationSeen", "unlockSeasonalPacks", "crossingArrows"].some(k => (v.settings as Record<string, unknown>)[k] !== undefined && typeof (v.settings as Record<string, unknown>)[k] !== "boolean") ||
+    ["narration", "effects", "automaticSpeech", "learningIslander", "homeNavigationSeen", "unlockSeasonalPacks", "crossingArrows", "showCargoButtons"].some(k => (v.settings as Record<string, unknown>)[k] !== undefined && typeof (v.settings as Record<string, unknown>)[k] !== "boolean") ||
     (v.settings.narrationVolume !== undefined && (typeof v.settings.narrationVolume !== "number" || !Number.isFinite(v.settings.narrationVolume) || v.settings.narrationVolume < 0 || v.settings.narrationVolume > 1)) ||
     (v.settings.voice !== undefined && !["warm", "calm"].includes(v.settings.voice as string)) ||
+    (v.settings.cargoDragFeel !== undefined && !cargoDragFeels.includes(v.settings.cargoDragFeel as CargoDragFeel)) ||
     (v.learning !== undefined && !validLearners(v.learning)) ||
     (v.library !== undefined && (!validLibraryData(v.library) || Object.keys(v.library.profiles).some(id => !(v.learning === undefined ? ["family"] : validLearners(v.learning) ? v.learning.people.map(p => p.id) : []).includes(id)))) ||
     (v.personalization !== undefined && !validPersonalization(v.personalization, validLearners(v.learning) ? v.learning : undefined, validArcade(v.arcade) ? v.arcade : undefined)) ||
@@ -482,6 +486,8 @@ export function validLearningComfort(value: unknown, owners: string[]): boolean 
   return value === undefined || obj(value) && Object.keys(value).length <= 5 && Object.entries(value).every(([owner,p]) => owners.includes(owner) && obj(p) && Object.keys(p).sort().join() === 'offers,opening,youngChild' && typeof p.offers === 'boolean' && typeof p.youngChild === 'boolean' && [1,2,3,4,5].includes(p.opening as number));
 }
 export const learningComfort = (save: Save, owner = save.learning?.active ?? 'family'): Comfort => save.settings.learningComfort?.[owner] ?? defaultComfort;
+/** Canoe Cargo settings are optional and never written on load: an omitted field reads as its default. */
+export const cargoSettings = (settings: Settings): { showCargoButtons: boolean; cargoDragFeel: CargoDragFeel } => ({ showCargoButtons: settings.showCargoButtons ?? false, cargoDragFeel: settings.cargoDragFeel ?? "standard" });
 
 export function validLearningBridges(value:unknown,owners:string[]):boolean {
   return value===undefined || obj(value)&&Object.keys(value).length<=5&&Object.entries(value).every(([owner,ids])=>owners.includes(owner)&&Array.isArray(ids)&&ids.length<=learnIds.length&&new Set(ids).size===ids.length&&ids.every(id=>learnIds.includes(id)));
