@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { allPrograms, schoolPrograms, deepPrograms, numberPrograms, IDEAS } from '../src/learn/games/code-lab/content';
 import { runPython } from '../src/learn/games/code-lab/python';
 import { engine as legacy, taskAt } from '../src/learn/games/code-lab/legacy';
+import { exportedTree } from './helpers/exported-tree';
 const parity = (sources: readonly (readonly string[])[]) => {
   const script = `import sys,json,io,contextlib\nrows=json.load(sys.stdin)\nresults=[]\nfor lines in rows:\n out=io.StringIO()\n returned=[None]\n def trace(frame,event,arg):\n  if event=='return' and frame.f_code.co_filename=='<lab>' and frame.f_code.co_name!='<module>': returned[0]=arg\n sys.setprofile(trace)\n with contextlib.redirect_stdout(out): exec(compile('\\n'.join(lines),'<lab>','exec'),{})\n sys.setprofile(None)\n results.append({'output':out.getvalue().splitlines(),'returned':returned[0]})\nprint(json.dumps(results))`;
   const python = JSON.parse(execFileSync('python3', ['-I', '-c', script], { input: JSON.stringify(sources), encoding: 'utf8', timeout: 30000, maxBuffer: 5e6 })) as { output: string[]; returned: unknown }[];
@@ -43,9 +44,12 @@ it('keeps the old twenty programs and original save validator on their compatibi
 });
 
 it('binds the committed receipt to the current source/semantic proofs and defeats a first-choice bot at the top', () => {
-  const receipt = JSON.parse(readFileSync('docs/code-lab-receipt.json','utf8'));
-  expect(receipt.count).toBe(440);expect(receipt.parity).toBe(440);expect(receipt.semanticDistinct).toBe(440);
-  allPrograms.forEach((d,i)=>{expect(receipt.entries[i].steps).toBe(runPython(d.lines).steps);expect(receipt.entries[i].source).toBe(sha256Hex(d.lines.join('\n')));expect(receipt.entries[i].semantic).toBe(sha256Hex(JSON.stringify(runPython(d.lines).trace)));});
+  // docs/ is left out of the public export; the first-choice bot still runs there.
+  if (!exportedTree) {
+    const receipt = JSON.parse(readFileSync('docs/code-lab-receipt.json','utf8'));
+    expect(receipt.count).toBe(440);expect(receipt.parity).toBe(440);expect(receipt.semanticDistinct).toBe(440);
+    allPrograms.forEach((d,i)=>{expect(receipt.entries[i].steps).toBe(runPython(d.lines).steps);expect(receipt.entries[i].source).toBe(sha256Hex(d.lines.join('\n')));expect(receipt.entries[i].semantic).toBe(sha256Hex(JSON.stringify(runPython(d.lines).trace)));});
+  }
   const top = deepPrograms.filter(d=>d.band>=5&&d.mode==='build');expect(top.filter(d=>solves(d,d.slots.map(()=>0))).length).toBeLessThan(top.length/4);
 });
 

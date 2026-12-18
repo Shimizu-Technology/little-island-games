@@ -1,15 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { generateSurface } from '../scripts/puzzles/words/generate.mjs';
-import { cellsFor } from '../scripts/words/core.mjs';
 import { starterPlan, starterPuzzle, starterPuzzles, starterThemes, starterTiers, starterWords, wordId, collides } from './fixtures/word-search/starter-packs';
 import { directions, searchSolved, validSearch, type SearchPuzzle } from '../src/puzzles/words/core';
 import { searchEngine } from '../src/puzzles/words/game';
 import { wordSearchAdapter } from '../src/puzzles/words/adapter';
 import { searchTier, searchTiers } from '../src/puzzles/words/tiers';
+import { exportedTree } from './helpers/exported-tree';
+
+// The grid generator needs the private word tools, which the public export leaves out. Only the layout cases use it.
+const { generateSurface } = (exportedTree ? {} : await import('../scripts/puzzles/words/generate.mjs')) as typeof import('../scripts/puzzles/words/generate.mjs');
+const { cellsFor } = (exportedTree ? {} : await import('../scripts/words/core.mjs')) as typeof import('../scripts/words/core.mjs');
 
 const allowlist = JSON.parse(readFileSync('content/pictures/allowlist.json', 'utf8')).words as Record<string, { wordId: string }>;
-const supplement = new Set((JSON.parse(readFileSync('content/words/supplement.draft.json', 'utf8')).entries as { spelling: string }[]).map(e => e.spelling));
+// Word drafts are left out of the public export too, so the permitted-list case skips there.
+const supplement = exportedTree ? new Set<string>() : new Set((JSON.parse(readFileSync('content/words/supplement.draft.json', 'utf8')).entries as { spelling: string }[]).map(e => e.spelling));
 const pictures = new Set((JSON.parse(readFileSync('content/pictures/manifest.json', 'utf8')).pictures as { word: string }[]).map(p => p.word));
 
 describe('Word Search starter packs (definitions)', () => {
@@ -27,7 +31,7 @@ describe('Word Search starter packs (definitions)', () => {
     for (const t of starterTiers) { expect(searchTier(t.tier)?.label).toBe(t.label); expect(searchTier(t.tier)?.size).toBe(t.size); }
     expect(searchTiers.map(t => t.label)).toEqual(['Easy', 'Medium', 'Hard', 'Expert', 'Master', 'Master+']);
   });
-  it('uses only words already in a public repository list, and clean plain letters', () => {
+  it.skipIf(exportedTree)('uses only words already in a public repository list, and clean plain letters', () => {
     for (const theme of starterThemes) {
       expect(new Set(theme.pool).size, theme.id).toBe(theme.pool.length);
       expect(theme.pool.length, theme.id).toBeGreaterThanOrEqual(18);
@@ -78,11 +82,11 @@ describe('Word Search starter packs (definitions)', () => {
   });
 });
 
-describe('Word Search starter packs (laid out with the real grid generator)', () => {
+describe.skipIf(exportedTree)('Word Search starter packs (laid out with the real grid generator)', () => {
   // The public layout rules only: an empty scan list stands in for the lead's locked w-guard policy, which still runs at bake.
   const plan = starterPlan(2);
   const rows = plan.banks.flatMap(b => b.grids.map(g => ({ bank: b, g })));
-  const built = rows.map(({ bank, g }) => {
+  const built = (exportedTree ? [] : rows).map(({ bank, g }) => {
     const words = g.wordIds.map(id => ({ id, spelling: id.slice(3).toUpperCase(), language: 'en' }));
     const { surface } = generateSurface({ words, policy: { scan: [] }, seed: g.seed, size: g.size, count: g.count, directionCount: g.directionCount, id: g.id });
     const payload: SearchPuzzle = { language: 'en', cells: surface.cells as string[][], theme: g.theme, list: bank.list, message: null,

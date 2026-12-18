@@ -56,8 +56,11 @@ import {
   type NativeSampleKey,
   type NativeTonePlayer,
 } from "../src/library/labs/soundSynth";
-import { javascriptStrings, listString } from "../scripts/words/artifact-views.mjs";
-import { wordTokens } from "../scripts/words/density.mjs";
+import { exportedTree } from "./helpers/exported-tree";
+
+// The private word scanner, which the public export leaves out. Only the word-list case below uses it.
+const { javascriptStrings, listString } = (exportedTree ? {} : await import("../scripts/words/artifact-views.mjs")) as typeof import("../scripts/words/artifact-views.mjs");
+const { wordTokens } = (exportedTree ? {} : await import("../scripts/words/density.mjs")) as typeof import("../scripts/words/density.mjs");
 
 describe("Discovery Labs registry, search, permissions, and navigation", () => {
   it("registers all 6 unique Discovery Labs with valid canonical destinations and collection permissions", () => {
@@ -399,7 +402,7 @@ describe("R1-03, R2-01 & R1-08 regression checks: calibrated native pitch and wo
     expect(created.get(lowDrumPlan.sampleKey)?.removes).toBe(1);
   });
 
-  it("keeps Discovery Lab engines and registry free of plain English word-list arrays/maps that trip blocked-source-list", () => {
+  it.skipIf(exportedTree)("keeps Discovery Lab engines and registry free of plain English word-list arrays/maps that trip blocked-source-list", () => {
     const checkedFiles = [
       "src/library/labs/colorLightEngine.ts",
       "src/library/labs/soundRhythmEngine.ts",

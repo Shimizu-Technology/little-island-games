@@ -18,6 +18,7 @@ import { pickEntity, prepareHits, shapeDistance } from "../src/home/runtime/pick
 import { carriedCentre, carryLift } from "../src/home/runtime/carry";
 import { labFixtures } from "../src/home/runtime/lab";
 import { withPortions } from "../src/home/runtime/portions";
+import { exportedTree } from "./helpers/exported-tree";
 
 vi.mock("react-native-svg", () => ({
   default: "svg",
@@ -320,14 +321,15 @@ describe("HC-03 companion anchors", () => {
     expect(a.mouth.x).toBeCloseTo(mouth[0] - 75);
     expect(a.mouth.y).toBeCloseTo(mouth[1] - 117);
   });
-  it("the provisional note is gone from the scene contract", () => {
+  // docs/ is left out of the public export.
+  it.skipIf(exportedTree)("the provisional note is gone from the scene contract", () => {
     expect(readFileSync("docs/ISLAND_HOME_3.md", "utf8")).not.toMatch(/provisional/);
   });
 });
 
 describe("HM-SP constants in the contract match the code", () => {
-  const doc = readFileSync("docs/ISLAND_HOME_3.md", "utf8");
-  it("records the face zone and hand magnet numbers", () => {
+  it.skipIf(exportedTree)("records the face zone and hand magnet numbers", () => {
+    const doc = readFileSync("docs/ISLAND_HOME_3.md", "utf8");
     expect(doc).toContain(`Face zone: radius max(${faceZone.minPt} pt, ${faceZone.headFactor} × head radius)`);
     expect(doc).toContain(`Hand magnet: clamp(${handMagnet.minPt}, ${handMagnet.heightFactor} × h, ${handMagnet.maxPt}) pt`);
     expect(magnetRadius("hand", 180, 0.5) * 0.5).toBe(handMagnet.minPt);

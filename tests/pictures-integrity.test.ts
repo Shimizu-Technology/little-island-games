@@ -4,10 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // Build-time JS for the picture dictionary; no path from the app's dependency graph.
-import { checkDictionary, checkPicture, dictionaryReachable } from "../scripts/art/pictures/check.mjs";
-import { renderPicture, renderPlan, rowFailures } from "../scripts/art/pictures/render-check.mjs";
 import { svg, path, line, circle, group, P } from "../scripts/art/pictures/style.mjs";
 import { createPictureLoader, pictureIndex } from "../src/content/pictures";
+import { exportedTree } from "./helpers/exported-tree";
+
+// The dictionary and render checkers need the private word tools, which the public export leaves out. The loader case still runs there.
+const { checkDictionary, checkPicture, dictionaryReachable } = (exportedTree ? {} : await import("../scripts/art/pictures/check.mjs")) as typeof import("../scripts/art/pictures/check.mjs");
+const { renderPicture, renderPlan, rowFailures } = (exportedTree ? {} : await import("../scripts/art/pictures/render-check.mjs")) as typeof import("../scripts/art/pictures/render-check.mjs");
+const describeChecker = describe.skipIf(exportedTree);
 
 // Regressions from the W4 code review (review-code/REVIEW.md findings 1–5).
 const shape = circle(60, 60, 35, P.sky);
@@ -31,7 +35,7 @@ describe("picture loader integrity (finding 1)", () => {
   });
 });
 
-describe("W1 membership is read from the queues, not from allowlist.json (finding 2)", () => {
+describeChecker("W1 membership is read from the queues, not from allowlist.json (finding 2)", () => {
   const allow = JSON.parse(readFileSync("content/pictures/allowlist.json", "utf8")).words as Record<string, { wordId: string; queue: string; readerLevel: string }>;
   // Synthetic W1-shaped records: fixture data only, never the private queues.
   const record = (word: string, readerLevel = allow[word]?.readerLevel ?? "Little") => ({
@@ -88,7 +92,7 @@ describe("W1 membership is read from the queues, not from allowlist.json (findin
   });
 });
 
-describe("invalid geometry fails the static and render checks (finding 3)", () => {
+describeChecker("invalid geometry fails the static and render checks (finding 3)", () => {
   const bad: [string, string[]][] = [
     ["not path data", [path("THIS IS NOT PATH DATA", P.gold)]],
     ["a missing argument", [path("M10 10L20", P.gold)]],
@@ -119,7 +123,7 @@ describe("invalid geometry fails the static and render checks (finding 3)", () =
   });
 });
 
-describe("stroke width is checked on both principal scales (finding 4)", () => {
+describeChecker("stroke width is checked on both principal scales (finding 4)", () => {
   it("rejects anisotropic scaling and shear of an ink outline", () => {
     expect(problemsOf([group({ t: "scale(2 0.5)" }, path("M10 10H50V50Z", P.gold))])).toMatch(/outline weight/);
     expect(problemsOf([group({ t: "matrix(1 0 1 1 0 0)" }, path("M10 10H50V50Z", P.gold))])).toMatch(/outline weight/);
@@ -132,7 +136,7 @@ describe("stroke width is checked on both principal scales (finding 4)", () => {
   });
 });
 
-describe("the spill check sees geometry beyond any padding (finding 5)", () => {
+describeChecker("the spill check sees geometry beyond any padding (finding 5)", () => {
   const far = svg([shape, circle(500, 500, 20, P.gold)]);
 
   it("static check rejects a disconnected far-off component", () => {
@@ -157,7 +161,7 @@ describe("the spill check sees geometry beyond any padding (finding 5)", () => {
 });
 
 // Regressions from the W4 code review, round 2 (review-code/REVIEW-2.md findings 1–3).
-describe("round 2: comments in an import still count as importing the dictionary", () => {
+describeChecker("round 2: comments in an import still count as importing the dictionary", () => {
   it("finds an import with a block or line comment before the module string", () => {
     const root = mkdtempSync(join(tmpdir(), "pictures-reach2-"));
     try {
@@ -173,7 +177,7 @@ describe("round 2: comments in an import still count as importing the dictionary
   });
 });
 
-describe("round 2: separators follow the SVG comma-wsp grammar", () => {
+describeChecker("round 2: separators follow the SVG comma-wsp grammar", () => {
   const big = path("M20 20H100V100H20Z", P.gold);
   const bad: [string, string[]][] = [
     ["a repeated comma between coordinates", [path("M10,,10H110V110H10Z", P.gold)]],
@@ -196,7 +200,7 @@ describe("round 2: separators follow the SVG comma-wsp grammar", () => {
   });
 });
 
-describe("round 2: a negative stroke width is refused", () => {
+describeChecker("round 2: a negative stroke width is refused", () => {
   it("rejects a coloured stroke with a negative width", () => {
     expect(problemsOf(['<circle cx="300" cy="60" r="5" fill="none" stroke="#F0C86D" stroke-width="-700"/>'])).toMatch(/negative/);
   });

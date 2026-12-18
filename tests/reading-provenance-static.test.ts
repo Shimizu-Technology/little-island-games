@@ -18,6 +18,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { engines } from "../src/learn/engines";
 import { growthTracks, readingGrowth } from "../src/learn/growth/content";
 import { INHERITED_SOURCE_DIGESTS } from "../src/learn/reading/provenance";
+import { exportedTree } from "./helpers/exported-tree";
 import { appFiles, closure, edgesOf, renderers } from "./helpers/import-graph";
 import { inheritedSourceFile } from "./helpers/inherited-sources";
 import { files, reachable, resolveAll } from "./helpers/reading-clock";
@@ -364,12 +365,13 @@ const BOUNDARY: { file: string; clause: string; mutant?: string; equivalent?: st
 ];
 describe("R5-3: every freeze and brand clause is a mutant or a documented equivalent", () => {
   const CLAUSE = /Object\.freeze\(|deepFreeze\(|\bbrand(?:<[A-Za-z]+>)?\(|known\.add\(|made\.add\(/g;
-  const mutation = readFileSync("scripts/words/mutation.mjs", "utf8");
+  // The public export leaves this private list of mutants out; every other check of the clauses still runs there.
+  const mutation = exportedTree ? undefined : readFileSync("scripts/words/mutation.mjs", "utf8");
   it("each listed clause occurs once, and is a named app mutant or has a reason", () => {
     for (const b of BOUNDARY) {
       expect(readFileSync(b.file, "utf8").split(b.clause).length, b.clause).toBe(2);
       expect(!!b.mutant !== !!b.equivalent, b.clause).toBe(true);
-      if (b.mutant) expect(mutation, b.mutant).toContain(`'${b.mutant}'`);
+      if (b.mutant && mutation !== undefined) expect(mutation, b.mutant).toContain(`'${b.mutant}'`);
       if (b.equivalent) expect(b.equivalent.length, b.clause).toBeGreaterThan(40);
     }
   });

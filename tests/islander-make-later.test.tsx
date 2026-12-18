@@ -24,6 +24,7 @@ import { islanderPromptDue, personFor } from '../src/personalization/model';
 import { encodeSave } from '../src/state/profiles';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { parseSave, type Save } from '../src/state/validation';
+import { exportedTree } from './helpers/exported-tree';
 
 const db = vi.hoisted(() => ({ raw: null as string | null, preserved: [] as string[], writes: 0 }));
 vi.mock('../src/state/storage', () => ({
@@ -242,7 +243,8 @@ const PREVIOUS = 'd6385dc2';
 type PreviousRules = { parseSave: (raw: string) => { settings: Record<string, unknown> }; encodeSave: (save: unknown) => string };
 // This tree's own `.git` (a folder in a clone, a file in a worktree): an exported tree unpacked under some other
 // repository must skip, not climb to that repository's history.
-const inGit = existsSync('.git');
+// A public repository made from an exported tree has its own `.git`, but never this commit.
+const inGit = existsSync('.git') && !exportedTree;
 
 describe.skipIf(!inGit)('a save written after "Make it later", read by the 4.0.0 (21) build\'s own parseSave and encodeSave', () => {
   let previous: PreviousRules, folder: string | undefined;

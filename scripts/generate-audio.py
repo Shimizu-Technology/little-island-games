@@ -52,10 +52,12 @@ for learn_file in sorted((ROOT/"scripts/learn").glob("*.json")):
     speech.update(learn_map)
 speech.update(json.loads((ROOT/"scripts/quality-audio.json").read_text()))
 
-# Validate the complete input before writing any asset or mapping.
-subprocess.run(['node', str(ROOT/'scripts/words/generated-admission.mjs'), 'speech'],
-               input=json.dumps(list(speech)), text=True, check=True, cwd=ROOT,
-               stdout=subprocess.DEVNULL)
+# Validate the complete input before writing any asset or mapping. The public export leaves the private word
+# check out; where scripts/words exists, a missing or failing check still stops here.
+if (ROOT/'scripts/words').exists():
+    subprocess.run(['node', str(ROOT/'scripts/words/generated-admission.mjs'), 'speech'],
+                   input=json.dumps(list(speech)), text=True, check=True, cwd=ROOT,
+                   stdout=subprocess.DEVNULL)
 OUT.mkdir(parents=True,exist_ok=True)
 
 if args.manifest:

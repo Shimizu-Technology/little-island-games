@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 // Build-time JS for the picture dictionary; no path from the app's dependency graph.
-import { checkDictionary, checkPicture, parseSvg } from "../scripts/art/pictures/check.mjs";
 import { svg, path, line, P } from "../scripts/art/pictures/style.mjs";
 import { createPictureLoader, pictureById, pictureForWord, pictureIndex, picturesInCategory } from "../src/content/pictures";
 import { pictureAssets } from "../src/content/pictures/assets.generated";
+import { exportedTree } from "./helpers/exported-tree";
+
+// The dictionary checker needs the private word tools, which the public export leaves out. The loader cases still run there.
+const { checkDictionary, checkPicture, parseSvg } = (exportedTree ? {} : await import("../scripts/art/pictures/check.mjs")) as typeof import("../scripts/art/pictures/check.mjs");
 
 const good = svg([path("M10 10H110V110Z", P.coral)]);
 
-describe("island picture dictionary files", () => {
+describe.skipIf(exportedTree)("island picture dictionary files", () => {
   it("passes every static style-guide check, with fresh generated files and W1 allowlist records", () => {
     const { problems, count, totalBytes } = checkDictionary();
     expect(problems).toEqual([]);
