@@ -3,7 +3,7 @@
  * the spec says, and keeps today's stars (spec-beach-ball: "Testing Decisions", main seam).
  */
 import { describe, expect, it } from "vitest";
-import { SERVE_WAIT_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/beach-ball/play/constants";
+import { PADDLE_Y, SERVE_WAIT_TICKS, TICKS_PER_SECOND, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
 import {
   beachPlayEngine,
   beachPlayResult,
@@ -13,7 +13,7 @@ import {
   type BeachPlayInput,
   type BeachPlayState,
 } from "../src/arcade/games/beach-ball/play/engine";
-import { play, rally, send, settled, start, tick, type Options, type Script } from "./helpers/beach-play";
+import { play, rally, send, settled, start, tick, type Options, type Script, type Seen } from "./helpers/beach-play";
 
 /**
  * A recorded match: a simple player bot, frame by frame at 60 Hz, that tracks the ball, sometimes
@@ -49,6 +49,64 @@ function record(o: Options, seconds: number): Script {
   return script;
 }
 
+/** Where a ball now moving toward `seat` crosses that seat's paddle line, folded off the side walls. */
+function landing(x: number, y: number, vx: number, vy: number, seat: 0 | 1) {
+  const line = PADDLE_Y[seat] + (seat === 0 ? -24 : 24),
+    span = WALL_HI - WALL_LO,
+    u = (((x + (vx * (line - y)) / vy - WALL_LO) % (2 * span)) + 2 * span) % (2 * span);
+  return WALL_LO + (u > span ? 2 * span - u : u);
+}
+
+/**
+ * A sparse match: inputs come only every 0.95 s to 1.75 s, so a frame-slicing pattern takes its long
+ * steps while the ball is live. At each input time every paddle aims where the ball coming toward it
+ * will cross its line, and some aims are thrown wide so goals are scored as well. It also returns
+ * how many wall bounces the match had, counted tick by tick.
+ */
+function sparse(o: Options, seconds: number) {
+  let s = start(o),
+    r = (o.seed ?? 7) * 104729 + 3,
+    at = 0;
+  const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647;
+  const script: Script = [];
+  const add = (input: BeachPlayInput) => {
+    script.push([at / TICKS_PER_SECOND, input]);
+    s = beachPlayStep(s, input, 0);
+  };
+  const ids: [number, number] = [1, 2],
+    seen = { walls: 0 };
+  let next = 10;
+  while (at < seconds * TICKS_PER_SECOND && s.phase === "play") {
+    const b = s.balls[0];
+    for (const seat of [0, 1] as const) {
+      const toward = b.wait === 0 && (seat === 0 ? b.vy > 0 : b.vy < 0),
+        wide = rnd() < 0.25 ? (rnd() < 0.5 ? -130 : 130) : 0,
+        // Meeting the ball off the paddle's middle angles the return, so it banks off the walls.
+        bend = (rnd() < 0.5 ? -1 : 1) * (15 + rnd() * 20),
+        x = (toward ? landing(b.x, b.y, b.vx, b.vy, seat) : 180) + wide + bend;
+      if (seat === 1 && o.mode !== "together") add({ type: "bibi", x });
+      else if (seat === 0 || o.mode === "together") {
+        const y = seat === 0 ? 540 : 60;
+        if (!s.paddles[seat].finger) add({ type: "down", id: ids[seat], x, y });
+        else if (rnd() < 0.1) {
+          add({ type: "up", id: ids[seat] });
+          ids[seat] = next++;
+          add({ type: "down", id: ids[seat], x, y });
+        } else add({ type: "move", id: ids[seat], x, y });
+      }
+    }
+    // Gaps are whole ticks, and the recording runs tick by tick, so it can count every wall bounce.
+    const gap = Math.round((0.95 + rnd() * 0.8) * TICKS_PER_SECOND);
+    for (let n = 0; n < gap && s.phase === "play"; n++) {
+      const was = s.event;
+      s = beachPlayStep(s, { type: "tick" }, 1 / TICKS_PER_SECOND);
+      if (s.event > was && s.cue === "wall") seen.walls++;
+    }
+    at += gap;
+  }
+  return { script, end: at / TICKS_PER_SECOND + 1.3, walls: seen.walls };
+}
+
 const PATTERNS: Record<string, number[]> = {
   "60 Hz": [1 / 60],
   "120 Hz": [1 / 120],
@@ -73,6 +131,33 @@ describe("the same seed and touches give the same match", () => {
       expect(first.hits).toBeGreaterThan(3);
       expect(first.event).toBeGreaterThan(10);
       for (const [name, s] of runs) {
+        expect(settled(s), name).toEqual(settled(first));
+        expect(beachPlayResult(s), name).toEqual(beachPlayResult(first));
+      }
+    });
+
+  for (const o of [
+    { mode: "solo", seed: 21 },
+    { mode: "solo", seed: 22, helper: true, strength: "zippy", level: "w5-2" },
+    { mode: "together", seed: 23, level: "w4-1" },
+  ] as Options[])
+    it(`with long steps during live rallies (${o.mode}, seed ${o.seed}${o.helper ? ", Helper" : ""})`, () => {
+      const m = sparse(o, 60);
+      // Every gap between input times is longer than 0.9 s.
+      const times = [...new Set(m.script.map(([at]) => at))];
+      for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThan(0.9);
+      expect(m.walls).toBeGreaterThan(5);
+      const runs = Object.entries(PATTERNS).map(([name, pattern]) => {
+        const seen: Seen = { longestLive: 0 };
+        return [name, play(start(o), m.script, m.end, pattern, seen), seen] as const;
+      });
+      const [, first] = runs[0];
+      // The match had rallies, paddle saves and goals, whichever way time was sliced.
+      expect(first.hits).toBeGreaterThan(5);
+      expect(first.points[0] + first.points[1]).toBeGreaterThan(2);
+      for (const [name, s, seen] of runs) {
+        // Each pattern took its own longest step while a ball was live.
+        expect(seen.longestLive, name).toBeCloseTo(Math.max(...PATTERNS[name]), 9);
         expect(settled(s), name).toEqual(settled(first));
         expect(beachPlayResult(s), name).toEqual(beachPlayResult(first));
       }

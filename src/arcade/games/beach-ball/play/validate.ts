@@ -93,6 +93,10 @@ function validMatch(s: BeachPlayState): boolean {
   // Every hit is worth 10 and every point the child (or either player in a two-player match) wins is worth 100.
   const goals = s.mode === "together" ? p0 + p1 : p0;
   if (s.score !== Math.min(MAX_SCORE, s.hits * HIT_POINTS + goals * GOAL_POINTS)) return false;
+  // A finished match stops at the first tick that settles it. With one ball the winner then has at most
+  // the target, or one more than the loser after a tie at the target; each extra ball in play can add
+  // one more point on that same tick.
+  if (court.target !== null && Math.max(p0, p1) > Math.max(court.target, Math.min(p0, p1) + 1) + court.balls - 1) return false;
   // One ball's rally is part of the match's hits.
   if (s.ballRally > s.hits) return false;
   // Every hit, wall, point and ending raised a cue; "ready" is the cue before any other.
@@ -100,6 +104,8 @@ function validMatch(s: BeachPlayState): boolean {
   if (s.event < s.hits + p0 + p1 + (s.phase === "play" ? 0 : 1)) return false;
   const cue = s.cue;
   if (!(cue === "ready" || cue === "paddle" || cue === "wall" || cue === "point" || cue === "clear" || cue === "over" || cue === "finish")) return false;
+  // A paddle cue follows a hit and a point cue follows a point.
+  if ((cue === "paddle" && s.hits === 0) || (cue === "point" && p0 + p1 === 0)) return false;
   // The ending's cue is the last one.
   const ending = s.phase === "cleared" ? "clear" : s.phase === "over" ? "over" : s.phase === "stopped" ? "finish" : null;
   if (ending !== null ? cue !== ending : cue === "clear" || cue === "over" || cue === "finish") return false;

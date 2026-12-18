@@ -129,11 +129,16 @@ export function sweptCapsule(x0: number, y0: number, x1: number, y1: number, cen
   return first <= 1 ? first : null;
 }
 
-/** The fraction of a move from x0 to x1 at which the ball's centre reaches a side wall, or null. */
+/**
+ * The fraction of a move from x0 to x1 at which the ball's centre reaches a side wall, or null.
+ * Touching a wall counts as hitting it (`x ≤ 14` or `x ≥ 346`), so a ball that ends a move exactly on
+ * a wall bounces on that move. A ball that starts within float error outside a wall hits it at 0,
+ * never at a negative fraction.
+ */
 export function wallTime(x0: number, x1: number): number | null {
   "worklet";
-  if (x1 < WALL_LO && x1 < x0) return (WALL_LO - x0) / (x1 - x0);
-  if (x1 > WALL_HI && x1 > x0) return (WALL_HI - x0) / (x1 - x0);
+  if (x1 <= WALL_LO && x1 < x0) return clamp((WALL_LO - x0) / (x1 - x0), 0, 1);
+  if (x1 >= WALL_HI && x1 > x0) return clamp((WALL_HI - x0) / (x1 - x0), 0, 1);
   return null;
 }
 

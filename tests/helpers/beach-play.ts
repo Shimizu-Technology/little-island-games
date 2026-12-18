@@ -41,11 +41,15 @@ export const send = (s: BeachPlayState, ...inputs: BeachPlayInput[]) => inputs.r
 /** Inputs at given times, in seconds from the start. */
 export type Script = [number, BeachPlayInput][];
 
+/** What a run of `play` saw: its longest step taken while a ball was in play. */
+export type Seen = { longestLive: number };
+
 /**
  * Plays a script to `until` seconds, cutting time into steps from `pattern` in turn, and ending each
- * step early at the next input. Every state on the way is checked.
+ * step early at the next input. Every state on the way is checked. When `seen` is given, it records
+ * the longest step that started with the match running and a ball in play.
  */
-export function play(s: BeachPlayState, script: Script, until: number, pattern: readonly number[]) {
+export function play(s: BeachPlayState, script: Script, until: number, pattern: readonly number[], seen?: Seen) {
   let now = 0,
     k = 0,
     next = 0;
@@ -53,6 +57,7 @@ export function play(s: BeachPlayState, script: Script, until: number, pattern: 
   const runTo = (t: number) => {
     while (t - now > 1e-12) {
       const d = Math.min(pattern[k++ % pattern.length], t - now);
+      if (seen && s.phase === "play" && s.balls.some((b) => b.wait === 0)) seen.longestLive = Math.max(seen.longestLive, d);
       s = beachPlayStep(s, { type: "tick" }, d);
       now += d;
       if (!validBeachPlay(s)) throw new Error(`unreachable state at ${now}`);

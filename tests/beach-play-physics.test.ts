@@ -4,10 +4,10 @@
  * "Anti-wall-slide guarantee"; Testing Decisions items 1, 5 and 6).
  */
 import { describe, expect, it } from "vitest";
-import { HELPER_CAP, PADDLE_Y, SERVE_WAIT_TICKS, TICK, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
+import { HELPER_CAP, SERVE_WAIT_TICKS, TICK, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
 import { stepPaddle } from "../src/arcade/games/beach-ball/play/controls";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
-import { contactOffset, flickOf, humanReturn, returned, returnSine, sweptCapsule, wallBounce } from "../src/arcade/games/beach-ball/play/physics";
+import { contactOffset, flickOf, humanReturn, returned, returnSine, sweptCapsule, wallBounce, wallTime } from "../src/arcade/games/beach-ball/play/physics";
 import { rally, send, start, tick } from "./helpers/beach-play";
 
 const idle = { x: 180, pvx: 0, finger: null, glide: false };
@@ -232,6 +232,36 @@ describe("side walls", () => {
     expect(s.balls[0].vx).toBe(-300);
   });
 
+  it("count a ball that ends a tick exactly on a wall as a hit on that tick", () => {
+    // 0.5 u to the wall at 250 u/s is exactly one 1/500 s tick, so the ball ends the tick touching it.
+    const was = rally({ x: 14.5, y: 300, vx: -250, vy: 250 });
+    const s = tick(was);
+    expect(s.balls[0].x).toBe(WALL_LO + 0.5);
+    expect(s.balls[0].vx).toBe(250);
+    expect(s.cue).toBe("wall");
+    expect(s.event).toBe(was.event + 1);
+    const right = tick(rally({ x: 345.5, y: 300, vx: 250, vy: -250 }));
+    expect(right.balls[0].x).toBe(WALL_HI - 0.5);
+    expect(right.balls[0].vx).toBe(-250);
+    expect(right.cue).toBe("wall");
+  });
+
+  it("never time a wall hit before the move starts or after it ends", () => {
+    expect(wallTime(14.5, 14)).toBe(1);
+    expect(wallTime(346 - 0.5, 346)).toBe(1);
+    // A start within float error outside the wall hits at once, not at a negative time.
+    expect(wallTime(WALL_LO - 1e-12, WALL_LO - 1)).toBe(0);
+    expect(wallTime(WALL_HI + 1e-12, WALL_HI + 1)).toBe(0);
+    // Moving away from a wall, or sitting on it, is no hit.
+    expect(wallTime(WALL_LO, WALL_LO + 1)).toBeNull();
+    expect(wallTime(WALL_LO, WALL_LO)).toBeNull();
+    expect(wallTime(WALL_HI, WALL_HI - 1)).toBeNull();
+    // A ball sitting on a wall and heading into it bounces at once and moves inward for the whole tick.
+    const s = tick(rally({ x: WALL_LO, y: 300, vx: -250, vy: 250 }));
+    expect(s.balls[0].x).toBeCloseTo(WALL_LO + 0.5 + 250 * TICK, 9);
+    expect(s.cue).toBe("wall");
+  });
+
   it("enforce an inward 24 u/s, 110 u/s along the court (92 with Helper), and 0.85 of the serve speed", () => {
     expect(wallBounce(-1, -5, 300, 240, false)).toEqual({ x: 14.5, vx: 24, vy: 300 });
     expect(wallBounce(1, 5, -300, 240, false)).toEqual({ x: 345.5, vx: -24, vy: -300 });
@@ -290,6 +320,5 @@ describe("side walls", () => {
       expect(v).toBeGreaterThanOrEqual(0.85 * serve - 1e-9);
       expect(v).toBeLessThanOrEqual((helper ? 378 : 450) + 1e-9);
     }
-    expect(PADDLE_Y[0]).toBe(535);
   });
 });
