@@ -185,6 +185,39 @@ describe('the board', () => {
     expect(runtime.state!.queue).toEqual(['right']);
   });
 
+  it('puts the count\'s arrow well ahead of an Islander held late in a step up, never on them (PR #297 review N-2)', async () => {
+    const { paradeView } = await import('../src/arcade/games/rail-parade/parade/engine');
+    const { drawnHead } = await import('../src/arcade/games/rail-parade/play/moments');
+    const { colToX, rowToZ, projectPoint } = await import('../src/arcade/games/rail-parade/three');
+    await mount();
+    swipe(0, -18);
+    // Walk on until the Islander is most of the way into a square.
+    for (let i = 0; i < 120; i++) {
+      const s = await frame();
+      if (s.move && s.move.elapsed / s.move.ms > 0.6) break;
+    }
+    const moving = runtime.state!;
+    expect(moving.direction).toBe('up');
+    expect(moving.move!.elapsed / moving.move!.ms).toBeGreaterThan(0.6);
+    await update({ active: false });
+    await frame();
+    await update({ active: true });
+    await act(async () => { surface().down(2, 10, 10); surface().up(2); });
+    await frame();
+    expect(text(byId('parade-heading'))).toBe('↑');
+    const v = paradeView(runtime.state!);
+    const { railFraming } = await import('../src/arcade/games/rail-parade/three/camera');
+    const framing = railFraming({ width: 390, height: 844, cols: v.cols, rows: v.rows, arrows: false, learning: false });
+    const k = 390 / framing.width, at = drawnHead(v, { col: 0, row: 0 });
+    const px = (col: number, row: number) => { const p = projectPoint(framing, colToX(v.cols, col), 0, rowToZ(v.rows, row)); return { x: p.x * k, y: p.y * k }; };
+    const islander = px(at.col, at.row), square = px(at.col, at.row).y - px(at.col, at.row - 1).y;
+    const style = (byId('parade-heading').props.style as { left: number; top: number }[])[1], arrow = { x: style.left + 22, y: style.top + 22 };
+    // Straight up the screen, between 1.25 and 1.5 squares ahead of where the Islander is drawn.
+    expect(Math.abs(arrow.x - islander.x)).toBeLessThan(0.5);
+    expect((islander.y - arrow.y) / square).toBeGreaterThanOrEqual(1.25);
+    expect((islander.y - arrow.y) / square).toBeLessThanOrEqual(1.5);
+  });
+
   it('keeps an idle wait waiting after Pause, with no "Tap to go"', async () => {
     await mount();
     await frames(0.2);

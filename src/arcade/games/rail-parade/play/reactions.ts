@@ -1,36 +1,194 @@
 /**
- * Reactions and effects: what the garden does when something happens (spec: Bumps, Pickups,
- * Sound, Haptics). For now each engine cue plays one of today's Rail Parade sounds; the bonk,
- * hop ripple, stars, nest celebration and their own sounds and haptics belong to p1.06, which owns
- * this file and builds its 3D effects into the stage through `ParadeReactions`.
+ * Reactions and effects: what the garden does and sounds like when something happens (spec:
+ * Bumps, Pickups, anticipation and growth, Cozy nest, Sound, Haptics, Reduce Motion).
+ *
+ * `paradeSounds` names the sounds for each cue; the board hands them to the arcade's own player,
+ * which follows the sound setting and goes quiet on Pause. `ParadeReactions` lays the little
+ * moments over the walk: the Islander's lean toward a pickup, the bonk and recoil, the blink (or
+ * steady outline) while protected, Rilla perking up, the hop ripple and the effects in `fx.ts`.
+ * The engine has already decided where everyone stands, so all of it sits on top and never holds
+ * up control.
  */
 import type { Scene } from 'three';
-import type { ParadeCue, ParadeState } from '../parade/engine';
+import { Vector3 } from 'three';
+import type { Direction } from '../../grid/rules';
+import type { ParadeCue, ParadeState, ParadeView } from '../parade/engine';
+import { colToX, rowToZ } from '../three/frame';
+import type { RailGarden } from '../three/GardenWorld';
+import { MomentFx } from './fx';
+import { blinkHidden, bonkShift, bonkSquash, DIZZY_FROM, ParadeMoments, steadyOutline } from './moments';
+import { SteadyOutline } from './outline';
 
-/** One of today's tones for a cue, and whether it buzzes; null plays nothing. */
-export function paradeTone(cue: ParadeCue): { tone: string; haptic: boolean } | null {
-  switch (cue) {
+export { NEST_BEAT } from './moments';
+
+/**
+ * Every sound the round can ask for: the engine's cues, Rilla's cheer, and Clever Chicks' wrong
+ * tile and soft fence stop (played by the learning garden when it is built in 3D).
+ */
+export type ParadeSound = ParadeCue | 'cheer' | 'wrong' | 'fence';
+export type ParadePlay = { key: string; haptic: boolean };
+
+/**
+ * The sounds for one cue, each with no wait before it. `heading` is the way the parade now goes:
+ * the turn swoosh is a little higher going up and lower going down. Haptics follow the spec: a
+ * light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest and a soft thud on a
+ * bump; nothing on a soft stop, a wrong tile or a cheer.
+ */
+export function paradeSounds(sound: ParadeSound, heading: Direction): ParadePlay[] {
+  switch (sound) {
     case 'go':
     case 'turn':
     case 'save':
-      return { tone: 'rail-step', haptic: false };
+      return [{ key: `rail-swoosh-${heading}`, haptic: true }];
     case 'mango':
-      return { tone: 'rail-chirp', haptic: true };
+      return [{ key: 'rail-mango', haptic: true }, { key: 'rail-chick', haptic: false }];
     case 'nest':
-      return { tone: 'rail-nest', haptic: true };
+      return [{ key: 'rail-cozy', haptic: true }];
     case 'bump':
-      return { tone: 'shell-0', haptic: true };
+      return [{ key: 'rail-bonk', haptic: true }];
+    case 'soft':
+    case 'fence':
+      return [{ key: 'rail-rustle', haptic: false }];
+    case 'wrong':
+      return [{ key: 'rail-boop', haptic: false }];
+    case 'cheer':
+      return [{ key: 'rail-cheer', haptic: false }];
     default:
-      return null;
+      return [];
   }
 }
 
-/** Seconds the nest's warm celebration plays before the result card (spec: Cozy nest, ~0.35 s). */
-export const NEST_BEAT = 0.35;
+/** Forward lean of the Islander's body at a pickup's door, in radians. */
+export const LEAN = 0.32;
+/** Rilla perking up: her chin lifts this much, she stands this much taller, and turns toward the pickup by up to this. */
+export const PERK_TILT = 0.22;
+export const PERK_STRETCH = 0.1;
+export const PERK_LOOK = 0.7;
+/** At the recoil Rilla gives way by this share of the Islander's step back. */
+const RILLA_GIVE = 0.45;
+/** Height above the Islander's head where the dizzy stars circle. */
+const DIZZY_ABOVE = 0.32;
 
-/** The 3D effects over the parade, built with the stage and disposed with it. Empty until p1.06. */
+/** Shortest signed angle from a to b. */
+function angleTo(a: number, b: number) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/** The 3D effects over the parade, built with the stage and disposed with it. */
 export class ParadeReactions {
-  constructor(readonly scene: Scene) {}
-  update(_s: ParadeState, _dt: number, _reduced: boolean) {}
-  dispose() {}
+  readonly moments = new ParadeMoments();
+  readonly fx: MomentFx;
+  readonly outline: SteadyOutline;
+  private readonly _v = new Vector3();
+  private readonly at = { x: 0, y: 0, z: 0 };
+  private readonly to = { x: 0, y: 0, z: 0 };
+
+  constructor(
+    readonly scene: Scene,
+    private readonly garden: RailGarden,
+  ) {
+    this.fx = new MomentFx(scene, garden.materials);
+    this.outline = new SteadyOutline(garden.materials.ink);
+  }
+
+  /** Before the garden is laid out: the moments' clocks, and each place's hop in the line. */
+  update(s: ParadeState, v: ParadeView, dt: number, reduced: boolean) {
+    const mo = this.moments, lift = this.garden.lift;
+    mo.update(s, v, dt, reduced);
+    const n = Math.min(v.body.length + 1, lift.length);
+    for (let i = 0; i < lift.length; i++) lift[i] = i < n ? mo.lift(i, reduced) : 0;
+  }
+
+  /** After the garden is laid out: what the moments do to the Islander and Rilla, and the effects. */
+  pose(s: ParadeState, v: ParadeView, reduced: boolean) {
+    const g = this.garden, rig = g.islander, root = rig.root, rilla = g.rilla, mo = this.moments, fx = this.fx;
+    const X = (col: number) => colToX(v.cols, col), Z = (row: number) => rowToZ(v.rows, row);
+    const shown = v.body.length > 0;
+    fx.begin();
+
+    // Leaning in toward the mango or the nest.
+    rig.spine.rotation.x = -LEAN * mo.approach;
+
+    // The bonk: a press and a recoil along the way the Islander met it, with a squash.
+    const bonk = mo.bonk, impact = s.impact;
+    if (bonk && impact && shown) {
+      const head = v.body[0],
+        dc = Math.sign(impact.col - head.col),
+        dr = Math.sign(impact.row - head.row),
+        shift = bonkShift(bonk.age, reduced),
+        squash = bonkSquash(bonk.age, reduced);
+      root.position.x += dc * shift;
+      root.position.z += dr * shift;
+      root.scale.y *= squash;
+      if (squash !== 1) {
+        root.scale.x /= Math.sqrt(squash);
+        root.scale.z /= Math.sqrt(squash);
+      }
+      // The last heart: a dizzy wobble under the stars.
+      if (bonk.final && !reduced && bonk.age >= DIZZY_FROM) root.rotation.y += 0.22 * Math.sin((bonk.age - DIZZY_FROM) * Math.PI * 2 * 1.6);
+      const back = Math.min(0, shift) * RILLA_GIVE;
+      rilla.position.x += dc * back;
+      rilla.position.z += dr * back;
+      const at = this.at;
+      at.x = X(head.col + dc * 0.5);
+      at.y = 0.55;
+      at.z = Z(head.row + dr * 0.5);
+      fx.bonk(at, bonk.age, reduced);
+    }
+
+    // Protected: a blink, or a steady outline with Reduce Motion.
+    root.visible = shown && !blinkHidden(s, reduced);
+    this.outline.show(root, shown && steadyOutline(s, reduced));
+
+    // Rilla perks up and looks toward the pickup.
+    const a = mo.approach;
+    rilla.scale.set(1, 1 + PERK_STRETCH * a, 1);
+    if (a > 0 && v.pickup && v.body.length > 1) {
+      rilla.position.y += 0.03 * a;
+      rilla.rotation.x += PERK_TILT * a;
+      const want = Math.atan2(-(v.pickup.col - (rilla.position.x + (v.cols - 1) / 2)), -(v.pickup.row - (rilla.position.z + (v.rows - 1) / 2)));
+      rilla.rotation.y += Math.max(-PERK_LOOK, Math.min(PERK_LOOK, angleTo(rilla.rotation.y, want))) * a;
+    }
+
+    root.updateMatrixWorld(true);
+    rilla.updateMatrixWorld(true);
+
+    if (bonk?.final && shown) {
+      rig.head.getWorldPosition(this._v);
+      this.at.x = this._v.x;
+      this.at.y = this._v.y + DIZZY_ABOVE;
+      this.at.z = this._v.z;
+      fx.dizzy(this.at, bonk.age, reduced);
+    }
+
+    // The mango zips from where it lay into the Islander's hand.
+    const pick = mo.pickup;
+    if (pick && shown) {
+      rig.foreR.getWorldPosition(this._v);
+      this.at.x = X(pick.col);
+      this.at.y = 0.2;
+      this.at.z = Z(pick.row);
+      this.to.x = this._v.x;
+      this.to.y = this._v.y - 0.12;
+      this.to.z = this._v.z;
+      fx.catch(this.at, this.to, pick.age, reduced);
+    }
+
+    // The nest's warm celebration, under the Islander standing on it.
+    if (mo.nest !== null && shown) {
+      this.at.x = X(v.body[0].col);
+      this.at.y = 0;
+      this.at.z = Z(v.body[0].row);
+      fx.nest(this.at, mo.nest, reduced);
+    }
+    fx.end();
+  }
+
+  dispose() {
+    this.outline.dispose();
+    this.fx.dispose();
+  }
 }
