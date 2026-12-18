@@ -55,6 +55,16 @@ export const ARROW_AHEAD = 1.35;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
+ * The GL buffer's size in points. GLStage reports pixels (2× on an iPad, 3× on most phones), while
+ * `width` and `height` are the board's points. The ratio comes from the areas, so a buffer that has not
+ * caught up with a turn yet (still the old way round) keeps its own shape and is framed for it.
+ */
+export function framePoints(w: number, h: number, width: number, height: number): { width: number; height: number } {
+  const scale = width > 0 && height > 0 && w > 0 && h > 0 ? Math.sqrt((w * h) / (width * height)) : 1;
+  return { width: w / scale, height: h / scale };
+}
+
+/**
  * World 1 and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
  * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
  * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
@@ -99,13 +109,16 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     run.hold();
   }, [run, width, height]);
 
+  // The GL surface reports its buffer in pixels; the garden's framing (the pad's band, the top bar)
+  // is in points, as the pad and everything else React draws is.
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
     const s = run.state;
-    stage.update(s, dt, w, h, reduced, run.cheers, arrows);
+    const p = framePoints(w, h, width, height);
+    stage.update(s, dt, p.width, p.height, reduced, run.cheers, arrows);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && live(s) && !s.hold);
-  }, [run, stage, reduced, meter, arrows]);
+  }, [run, stage, reduced, meter, arrows, width, height]);
 
   // The round's result is fixed as soon as the engine reports it, before the ending's beat.
   useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);

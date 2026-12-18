@@ -87,7 +87,7 @@ vi.mock('../src/arcade/games/rail-parade/play/Surface', () => ({
   },
 }));
 
-const { ParadeBoard } = await import('../src/arcade/games/rail-parade/play/Board');
+const { ParadeBoard, framePoints } = await import('../src/arcade/games/rail-parade/play/Board');
 const { RailPauseExtra } = await import('../src/arcade/games/rail-parade/play/PauseExtra');
 const { CrossingPauseExtra } = await import('../src/arcade/games/crab-crossing/play/PauseExtra');
 const { crossingLevel } = await import('../src/arcade/games/crab-crossing/crossing/levels');
@@ -100,15 +100,20 @@ const { surfaceAction } = await import('../src/arcade/games/rail-parade/play/tou
 const { START_WORDS } = await import('../src/arcade/games/rail-parade/play/voice');
 const { railLevel } = await import('../src/arcade/games/rail-parade/engine');
 const choose = await import('../src/arcade/games/rail-parade/play/choose');
+const { BOTTOM_REACH, SIDE_REACH } = await import('../src/arcade/games/rail-parade/three/camera');
+const { PAD_HEIGHT, PAD_WIDTH } = await import('../src/arcade/games/rail-parade/play/Arrows');
 
 const FRAME = 1 / 60;
 const W1 = paradeLevel('w1-1')!;
 let size = { width: 390, height: 844 };
+/** The screen's pixels per point: the GL surface reports its buffer in pixels, as a real device's does. */
+let dpr = 3;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { os: 'ios', gl: null, state: null, arrows: [], framing: null, reduced: [], surface: [], keys: [], reader: false, readerListeners: [], said: [], settings: {}, written: [], reduceMotion: false, clock: 0 });
   size = { width: 390, height: 844 };
+  dpr = 3;
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
 });
 afterEach(async () => {
@@ -130,10 +135,10 @@ async function update(p: Props = {}) {
   props = { ...props, ...p };
   await act(async () => tree!.update(board()));
 }
-/** One drawn frame of `dt` seconds (0 while paused, as the GL surface draws). */
+/** One drawn frame of `dt` seconds (0 while paused, as the GL surface draws), its buffer in pixels. */
 async function frame(dt = FRAME) {
   const gl = runtime.gl!;
-  await act(async () => gl.onFrame({} as never, size.width, size.height, gl.active ? dt : 0));
+  await act(async () => gl.onFrame({} as never, size.width * dpr, size.height * dpr, gl.active ? dt : 0));
   return runtime.state!;
 }
 /** Frames until the round's clock reads `ms` exactly, at most a second apiece. */
@@ -301,6 +306,65 @@ describe('the "Show arrows" switch', () => {
   });
 });
 
+describe('the pad, on a real screen\'s pixels', () => {
+  type Box = { left: number; top: number; right: number; bottom: number };
+  /** Where the pad really sits, in points, read from the board's own pad. */
+  function padBox(): Box {
+    const [pad] = find('parade-arrows');
+    expect(pad, 'the arrow pad').toBeDefined();
+    const style = Object.assign({}, ...(pad.props.style as object[])) as { bottom: number; right: number };
+    const right = size.width - style.right, bottom = size.height - style.bottom;
+    return { left: right - PAD_WIDTH, top: bottom - PAD_HEIGHT, right, bottom };
+  }
+  /** The garden as drawn, in points: its playable squares, then the fence down the sides and along the bottom. */
+  function gardenBoxes(): { squares: Box; fence: Box } {
+    const f = runtime.framing!, k = size.width / f.width, b = f.board;
+    const squares = { left: b.x * k, top: b.y * k, right: (b.x + b.w) * k, bottom: (b.y + b.h) * k };
+    const side = SIDE_REACH * f.cell * k, below = BOTTOM_REACH * f.cell * k;
+    return { squares, fence: { left: squares.left - side, top: squares.top, right: squares.right + side, bottom: squares.bottom + below } };
+  }
+  const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  const SCREENS = [
+    { name: 'iPad 10.9" portrait', width: 820, height: 1180, dpr: 2 },
+    { name: 'iPad 10.9" landscape', width: 1180, height: 820, dpr: 2 },
+    { name: 'iPad mini portrait', width: 744, height: 1133, dpr: 2 },
+    { name: 'iPad mini landscape', width: 1133, height: 744, dpr: 2 },
+    { name: 'compact phone portrait', width: 375, height: 812, dpr: 3 },
+    { name: 'small phone portrait', width: 375, height: 667, dpr: 2 },
+    { name: 'phone landscape', width: 844, height: 390, dpr: 3 },
+  ];
+  it.each(SCREENS)('keeps every playable square and the fence clear of the pad: $name at $dpr×', async (screen) => {
+    runtime.settings = { railArrows: true };
+    size = { width: screen.width, height: screen.height };
+    dpr = screen.dpr;
+    for (const level of [W1, 'endless' as const]) {
+      await mount({ level });
+      await frame();
+      // The garden is framed in the board's points, not the buffer's pixels.
+      expect(runtime.framing!.width).toBeCloseTo(screen.width, 6);
+      expect(runtime.framing!.height).toBeCloseTo(screen.height, 6);
+      const pad = padBox(), { squares, fence } = gardenBoxes(), what = `${screen.name} ${level === 'endless' ? 'Endless' : 'World 1'}`;
+      expect(overlaps(squares, pad), `${what}: squares ${JSON.stringify(squares)} pad ${JSON.stringify(pad)}`).toBe(false);
+      expect(overlaps(fence, pad), `${what}: fence ${JSON.stringify(fence)} pad ${JSON.stringify(pad)}`).toBe(false);
+      // The whole fence is on screen.
+      expect(fence.left).toBeGreaterThanOrEqual(0);
+      expect(fence.right).toBeLessThanOrEqual(screen.width);
+      expect(fence.bottom).toBeLessThanOrEqual(screen.height);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('frames a buffer that has not caught up with a turn yet by its own shape', () => {
+    // An iPad turned to portrait, its buffer still landscape for a frame or two.
+    expect(framePoints(1180 * 2, 820 * 2, 820, 1180)).toEqual({ width: 1180, height: 820 });
+    expect(framePoints(375 * 3, 812 * 3, 375, 812)).toEqual({ width: 375, height: 812 });
+    // Not yet measured: left as it is.
+    expect(framePoints(780, 1688, 0, 0)).toEqual({ width: 780, height: 1688 });
+  });
+});
+
 describe('with a screen reader', () => {
   it('shows the pad though the setting hides it, writes nothing, and hides it again when the reader stops', async () => {
     await mount();
@@ -435,6 +499,7 @@ describe('on an iPad, turned mid-parade', () => {
     const calls = offline();
     ready(o.way);
     size = o.from;
+    dpr = 2;
     const onResult = vi.fn();
     await mount({ level: o.level === 'endless' ? 'endless' : paradeLevel(o.level)!, onResult });
     const { inputs } = o.level === 'endless' ? endlessInputs() : { inputs: levelInputs(o.level) };
