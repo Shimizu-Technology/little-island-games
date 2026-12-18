@@ -35,16 +35,26 @@ vi.mock('../src/arcade/kit3d/GLStage', () => ({
     return null;
   },
 }));
-vi.mock('../src/arcade/games/rail-parade/play/scene', () => ({
-  ParadeStage: class {
-    record = { disposed: false, dt: [] as number[] };
-    garden = { framing: null, sky: { timeOfDay: 'day', weather: 'clear' }, setAtmosphere() {} };
-    constructor() { runtime.stages.push(this.record); }
-    update(s: ParadeState, dt: number) { runtime.state = s; this.record.dt.push(dt); }
-    render() {}
-    dispose() { this.record.disposed = true; }
-  },
-}));
+vi.mock('../src/arcade/games/rail-parade/play/scene', async () => {
+  // The garden's real framing, so the heading arrow is placed as on a device.
+  const { railFraming } = await vi.importActual<typeof import('../src/arcade/games/rail-parade/three/camera')>('../src/arcade/games/rail-parade/three/camera');
+  const { paradeView } = await vi.importActual<typeof import('../src/arcade/games/rail-parade/parade/engine')>('../src/arcade/games/rail-parade/parade/engine');
+  return {
+    ParadeStage: class {
+      record = { disposed: false, dt: [] as number[] };
+      garden = { framing: null as null | ReturnType<typeof railFraming>, sky: { timeOfDay: 'day', weather: 'clear' }, setAtmosphere() {} };
+      constructor() { runtime.stages.push(this.record); }
+      update(s: ParadeState, dt: number, w: number, h: number) {
+        runtime.state = s;
+        this.record.dt.push(dt);
+        const v = paradeView(s);
+        this.garden.framing = railFraming({ width: w, height: h, cols: v.cols, rows: v.rows, arrows: false, learning: v.learning });
+      }
+      render() {}
+      dispose() { this.record.disposed = true; }
+    },
+  };
+});
 vi.mock('../src/arcade/games/rail-parade/play/Surface', () => ({
   ParadeSurface: (p: ParadeSurfaceProps) => {
     runtime.surface.push(p);
@@ -150,13 +160,29 @@ describe('the board', () => {
     expect(runtime.stages[0].dt.slice(-10)).toEqual(Array(10).fill(0));
     await update({ active: true });
     expect(has('parade-tap-to-go')).toBe(true);
+    expect(has('parade-heading')).toBe(false);
     await act(async () => { surface().down(2, 10, 10); surface().up(2); });
     await frame();
     expect(has('parade-tap-to-go')).toBe(false);
     expect(text(byId('parade-count'))).toBe('3');
+    // The arrow shows the way the parade is going, on the board, ahead of the Islander.
+    expect(text(byId('parade-heading'))).toBe('↑');
+    const at = (byId('parade-heading').props.style as { left: number; top: number }[])[1];
+    expect(at.left).toBeGreaterThan(0);
+    expect(at.left).toBeLessThan(390);
+    expect(at.top).toBeGreaterThan(0);
+    expect(at.top).toBeLessThan(844);
+    // A swipe during the count changes it.
+    swipe(18, 0);
+    await frame();
+    expect(text(byId('parade-heading'))).toBe('→');
+    const turned = (byId('parade-heading').props.style as { left: number; top: number }[])[1];
+    expect(turned.left).toBeGreaterThan(at.left);
     await frames(1.6);
     expect(has('parade-count')).toBe(false);
+    expect(has('parade-heading')).toBe(false);
     expect(runtime.state!.hold).toBeNull();
+    expect(runtime.state!.queue).toEqual(['right']);
   });
 
   it('keeps an idle wait waiting after Pause, with no "Tap to go"', async () => {

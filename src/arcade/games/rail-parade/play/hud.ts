@@ -55,9 +55,8 @@ export function hudChanged(hud: ParadeHud, s: ParadeState): boolean {
     hud.waiting !== (s.phase === 'wait') ||
     hud.hold !== (s.hold?.stage ?? null) ||
     hud.count !== countOf(s) ||
-    hud.heading !== headingOf(s) ||
-    hud.head.col !== s.body[0].col ||
-    hud.head.row !== s.body[0].row ||
-    hud.over !== !live(s)
+    hud.over !== !live(s) ||
+    // The heading arrow shows only during the count, so straight steps alone never re-render.
+    (s.hold?.stage === 'count' && (hud.heading !== headingOf(s) || hud.head.col !== s.body[0].col || hud.head.row !== s.body[0].row))
   );
 }

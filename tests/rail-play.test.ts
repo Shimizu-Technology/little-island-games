@@ -218,6 +218,30 @@ describe('the round', () => {
     expect(run.state.hold?.pending).toBeNull();
   });
 
+  it('lets go of a finger held through a turn of the screen: lifting it is not the tap on "Tap to go"', () => {
+    const { run } = round();
+    run.turn('up');
+    frames(run, 0.3);
+    // A finger is down, and a turn waits for the next frame, when the screen turns.
+    run.touchDown(1, 200, 400);
+    run.turn('left');
+    run.hold();
+    expect(run.state.hold?.stage).toBe('held');
+    run.touchUp(1);
+    run.step(FRAME);
+    expect(run.state.hold).toEqual({ stage: 'held', left: 0, pending: null });
+    // Drifting the same finger across the swipe distance is not a swipe either.
+    run.touchMove(1, 200 - SWIPE_PX * 2, 400);
+    run.touchUp(1);
+    frames(run, 0.5);
+    expect(run.state.hold?.stage).toBe('held');
+    // A fresh tap still starts the count.
+    run.touchDown(2, 50, 50);
+    run.touchUp(2);
+    run.step(FRAME);
+    expect(run.state.hold?.stage).toBe('count');
+  });
+
   it('ends at once when Helper goes off on the Pause sheet after three hits, with no beat', () => {
     const { run, configure, ends, done } = round(W1, true);
     for (let i = 0; i < 3; i++) bump(run);
@@ -285,6 +309,23 @@ describe('the round', () => {
     expect(level.ends).toHaveLength(0);
   });
 
+  it('chirps for a chick gathered on a square where the parade turns at once', () => {
+    // World 1's first mango sits three squares straight ahead; a turn queued for that square
+    // decides the next step on the same tick the chick joins.
+    const { run, cues } = round();
+    run.turn('right');
+    run.step(FRAME);
+    expect(run.state.phase).toBe('step');
+    for (let i = 0; i < 60 * 10 && run.state.collected === 0; i++) {
+      if (run.state.body[0].col === 6 && !run.state.queue.length) run.turn('up');
+      run.step(FRAME);
+    }
+    expect(run.state.collected).toBe(1);
+    // The engine's last word on that tick was the turn, yet the chirp still played.
+    expect(run.state.cue).toBe('turn');
+    expect(cues.slice(-2)).toEqual(['mango', 'turn']);
+  });
+
   it('keeps every state it makes valid, and plays today\'s sounds for its cues', () => {
     const { run, cues } = round(W1, true);
     bump(run);
@@ -308,6 +349,22 @@ describe('the HUD', () => {
     const { run, huds } = round();
     bump(run);
     expect(huds.at(-1)).toMatchObject({ hearts: 2, waiting: true });
+  });
+
+  it('stays quiet on plain steps: React hears nothing while the parade only walks on', () => {
+    const { run, huds } = round();
+    run.turn('down');
+    run.step(FRAME);
+    const shown = (s: ParadeState) => [s.collected, s.score, s.lives.hearts, s.lives.maxHearts, s.phase === 'wait', s.hold?.stage ?? null, s.phase === 'over'].join();
+    let squares = 0;
+    for (let i = 0; i < 60 * 3 && run.state.phase === 'step'; i++) {
+      const before = shown(run.state), heard = huds.length, head = run.state.body[0];
+      run.step(FRAME);
+      if (run.state.body[0] !== head) squares++;
+      if (shown(run.state) === before) expect(huds.length, `frame ${i}`).toBe(heard);
+    }
+    // The parade walked on, square by square, with no new HUD.
+    expect(squares).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -386,6 +443,67 @@ describe('the stage', () => {
     const at = { x: root.position.x, z: root.position.z, yaw: root.rotation.y, rx: rilla.position.x, rz: rilla.position.z };
     for (let i = 0; i < 30; i++) { run.step(0); update(stage, run.state, 0); }
     expect({ x: root.position.x, z: root.position.z, yaw: root.rotation.y, rx: rilla.position.x, rz: rilla.position.z }).toEqual(at);
+    stage.dispose();
+  });
+
+  it('keeps the garden still on "Tap to go" and through the count, though those frames run', () => {
+    const level = paradeLevel('w1-5')!;
+    const { run } = round(level);
+    const stage = new ParadeStage({ world: 'w1', look: defaultLook, outfit: 'island' });
+    run.turn('up');
+    for (let i = 0; i < 20; i++) { run.step(FRAME); update(stage, run.state); }
+    // Swiped mid-step: the Islander is still easing round when the screen turns.
+    run.turn('right');
+    for (let i = 0; i < 60 && run.state.direction !== 'right'; i++) { run.step(FRAME); update(stage, run.state); }
+    run.step(FRAME); update(stage, run.state);
+    run.hold();
+    const g = stage.garden as unknown as { snakeHead: Object3D; mango: Object3D };
+    const root = stage.garden.islander.root;
+    const pose = () => ({
+      x: root.position.x, z: root.position.z, yaw: root.rotation.y,
+      snake: [g.snakeHead.position.x, g.snakeHead.position.z, g.snakeHead.rotation.y],
+      mango: [g.mango.position.x, g.mango.position.y, g.mango.position.z, g.mango.rotation.y],
+    });
+    update(stage, run.state);
+    expect(g.snakeHead.visible).toBe(true);
+    expect(g.mango.visible).toBe(true);
+    const at = pose();
+    // "Tap to go": live frames, a still garden.
+    for (let i = 0; i < 30; i++) { run.step(FRAME); update(stage, run.state); }
+    expect(run.state.hold?.stage).toBe('held');
+    expect(pose()).toEqual(at);
+    // The count: live frames, a still garden, until it ends.
+    run.go();
+    for (let i = 0; i < 60 * 3 && run.state.hold; i++) {
+      run.step(FRAME);
+      if (run.state.hold) { update(stage, run.state); expect(pose(), `count frame ${i}`).toEqual(at); }
+    }
+    expect(run.state.hold).toBeNull();
+    // Play again: the garden moves on.
+    for (let i = 0; i < 10; i++) { run.step(FRAME); update(stage, run.state); }
+    expect(pose()).not.toEqual(at);
+    stage.dispose();
+  });
+
+  it('starts the walk afresh on a regroup, even one right next to where the bump was', () => {
+    const { run } = round();
+    const stage = new ParadeStage({ world: 'w1', look: defaultLook, outfit: 'island' });
+    const restart = vi.spyOn(stage.garden, 'restart');
+    // Down to the bottom row and into the fence, beside the square the line regroups on.
+    run.turn('down');
+    for (let i = 0; i < 60 * 10 && run.state.phase !== 'bonk'; i++) { run.step(FRAME); update(stage, run.state); }
+    expect(run.state.phase).toBe('bonk');
+    const bumped = run.state.body[0];
+    expect(restart).not.toHaveBeenCalled();
+    for (let i = 0; i < 60 * 3 && run.state.phase === 'bonk'; i++) { run.step(FRAME); update(stage, run.state); }
+    expect(run.state.cue).toBe('regroup');
+    const regrouped = run.state.body[0];
+    // One square apart: a jump the head alone cannot tell from a step.
+    expect(Math.abs(bumped.col - regrouped.col) + Math.abs(bumped.row - regrouped.row)).toBeLessThanOrEqual(1);
+    expect(restart).toHaveBeenCalledTimes(1);
+    // Once only: the next frames are play as usual.
+    for (let i = 0; i < 10; i++) { run.step(FRAME); update(stage, run.state); }
+    expect(restart).toHaveBeenCalledTimes(1);
     stage.dispose();
   });
 
