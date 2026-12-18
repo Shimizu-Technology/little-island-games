@@ -3,7 +3,7 @@
  * Fairness, Endless, Fruit). Pure: scripts/arcade/prove-flight.ts searches and saves, and the
  * tests replay what was saved through the real engine.
  */
-import { encodeSteps, fly, replay, SHAKY_PATTERNS, type Engine, type FlyOptions, type Step } from "./bot";
+import { encodeSteps, expectationFor, fly, replay, SHAKY_PATTERNS, type Engine, type FlyOptions, type Step } from "./bot";
 import {
   courseFor,
   generateCourse,
@@ -40,10 +40,14 @@ export const STRETCH_TRAILS = 4;
 /** How many times trails may move to other gaps before a seed is rejected. */
 export const TRAIL_ROUNDS = 8;
 
-/** The real engine over a course, with the view the bot sees. */
+/**
+ * The real engine over a course, with the view the bot sees, and what the course's world teaches
+ * about its moving openings (a level's world, from its first tree's recipe; Endless and World 1 keep
+ * the expectation they were proved with).
+ */
 export function engineOn(course: Course, level: FlightLevel | null) {
   const e = flightIn(course, level);
-  return { ...e, engine: { step: e.step, reduce: e.reduce, view: e.view } as Engine };
+  return { ...e, engine: { step: e.step, reduce: e.reduce, view: e.view, expect: expectationFor(level ? level.recipe : course.recipe(0)) } as Engine };
 }
 /** Trees cleared: the body is wholly past the tree. */
 export const clearX = (t: CourseTree) => t.x + t.width / 2 + BODY_RX;

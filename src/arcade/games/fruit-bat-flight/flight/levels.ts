@@ -2,9 +2,10 @@
  * The flight's level table (spec-fruit-bat: "Trees, openings and pace", "What makes each world
  * different", Endless, Goals). The card, the goals and the engine read these same numbers.
  *
- * Drift, breathing, gusts and the tailwind are data on a recipe, so Worlds 2 to 6 join the table
- * later (p2.05) as more entries with no engine change. Only World 1 and Endless are filled in here.
- * Number Canopy (p2.10) will set `counting`; no counting level is served by this engine yet.
+ * Drift, breathing, gusts and the tailwind are data on a recipe, so every world is an entry here
+ * with no engine change (p2.05). Each world adds its own idea and keeps the moving openings and
+ * wind of the worlds before it. Number Canopy (p2.10) will set `counting`; no counting level is
+ * served by this engine yet.
  */
 import { flightLevel as oldLevel } from "../../scrolling/content";
 import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
@@ -36,6 +37,13 @@ export type FlightRecipe = {
   readonly gust: GustPlan | null;
   /** A pulse of the forward speed by `amp` of it, repeating every `period` seconds. */
   readonly tailwind: { readonly amp: number; readonly period: number } | null;
+  /**
+   * How a seed's changes in height are drawn (course.ts). Absent: each one at random, as World 1 and
+   * Endless were proved. "even": every size from none to twice the typical change once, in a seeded
+   * order, so every seed has the typical change and its biggest. "turns": the same sizes, and each
+   * opening turns back from the way the one before went (Moonlit Palms: one high, one low).
+   */
+  readonly heights?: "even" | "turns";
 };
 export type FlightLevel = ArcadeLevel & {
   /** 0 for W1-1 up to 47 for W6-8: where the level sits on the difficulty curve. */
@@ -92,7 +100,41 @@ function still(ends: typeof LEVEL_ENDS | typeof ENDLESS_ENDS, t: number): Flight
 
 /** Sunset Forest: wide, still openings. */
 export const sunsetForest = (step: number): FlightRecipe => still(LEVEL_ENDS, curve(step));
-const RECIPES: Partial<Record<WorldId, (step: number) => FlightRecipe>> = { w1: sunsetForest };
+
+/** Firefly Grove's slow drift, kept by Trade Wind Ridge: 0.02 to 0.03 H each way. */
+export const SLOW_DRIFT = { amp: [0.02, 0.03] as const, speed: 0.04 };
+/** Rainforest Falls' faster drift, kept by Dawn Canopy: 0.03 to 0.04 H each way. */
+export const FAST_DRIFT = { amp: [0.03, 0.04] as const, speed: 0.055 };
+/** Rainforest Falls' breathing, kept by Dawn Canopy: 0.01 H wider and narrower. */
+export const BREATHE = { amp: 0.01, speed: 0.03 };
+/** Gusts in the levels: the same plan as Endless's, a gust at most 8.7 s after the one before. */
+export const LEVEL_GUST: GustPlan = { strength: 0.08, calm: [3, 5], warn: 1.2, blow: [1.5, 2.5] };
+/** Dawn Canopy's tailwind pulse: 2% of the speed at W6-1, rising evenly to 3.5% at W6-8. */
+export const TAILWIND = { amp: [0.02, 0.035] as const, period: 6 };
+
+/** Moonlit Palms: openings take turns, one high and one low. */
+export const moonlitPalms = (step: number): FlightRecipe => ({ ...still(LEVEL_ENDS, curve(step)), heights: "turns" });
+/** Firefly Grove: openings drift slowly up and down. */
+export const fireflyGrove = (step: number): FlightRecipe => ({ ...still(LEVEL_ENDS, curve(step)), heights: "even", drift: SLOW_DRIFT });
+/** Trade Wind Ridge: gusts push up or down, and the openings still drift. */
+export const tradeWindRidge = (step: number): FlightRecipe => ({ ...fireflyGrove(step), gust: LEVEL_GUST });
+/** Rainforest Falls: openings breathe wider and narrower and drift faster, with gusts. */
+export const rainforestFalls = (step: number): FlightRecipe => ({ ...tradeWindRidge(step), drift: FAST_DRIFT, breathe: BREATHE });
+/** Dawn Canopy: a gentle tailwind pulse, with everything Rainforest Falls has. */
+export const dawnCanopy = (step: number): FlightRecipe => {
+  const index = step - 5 * LEVELS_PER_WORLD;
+  return { ...rainforestFalls(step), tailwind: { amp: lerp(TAILWIND.amp[0], TAILWIND.amp[1], index / (LEVELS_PER_WORLD - 1)), period: TAILWIND.period } };
+};
+const RECIPES: Partial<Record<WorldId, (step: number) => FlightRecipe>> = {
+  w1: sunsetForest,
+  w2: moonlitPalms,
+  w3: fireflyGrove,
+  w4: tradeWindRidge,
+  w5: rainforestFalls,
+  w6: dawnCanopy,
+};
+/** The flying worlds, in order. */
+export const FLYING_WORLDS = ["w1", "w2", "w3", "w4", "w5", "w6"] as const satisfies readonly WorldId[];
 
 export const flightGoals = (target: number, fruitGoal: number) =>
   [`Pass ${target} palms`, "Clear with at most one hit", `No hits · collect ${fruitGoal} golden fruit`] as const;
@@ -110,7 +152,8 @@ function makeLevel(id: LevelId): FlightLevel | null {
   return { id, world, index, name, step, target, fruitGoal, goals: flightGoals(target, fruitGoal), recipe: recipe(step), counting: false, rulesVersion: 1, seeds };
 }
 
-export const flightLevels: readonly FlightLevel[] = Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`w1-${i + 1}`)!);
+/** W1-1 to W6-8 in order: World 1's levels keep their places, so their proof candidates never move. */
+export const flightLevels: readonly FlightLevel[] = FLYING_WORLDS.flatMap((w) => Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}`)!));
 export const flightLevel = (id: LevelId): FlightLevel | undefined => flightLevels.find((l) => l.id === id);
 /** The seed a round plays. Only a proved seed is ever served, Endless too; with none the round cannot start. */
 export function flightSeed(level: FlightLevel | "endless", entropy: number): number {
@@ -162,6 +205,6 @@ export function validRecipe(r: FlightRecipe): boolean {
     (!r.breathe || (r.breathe.amp > 0 && r.breathe.speed > 0)) &&
     edgeSpeed(r) <= MOVE_MAX + 1e-12 &&
     (!r.gust || (r.gust.strength > 0 && r.gust.strength <= GUST_MAX && r.gust.warn >= 1 && range(r.gust.calm) && range(r.gust.blow) && r.gust.calm[1] + r.gust.warn + r.gust.blow[1] <= 10)) &&
-    (!r.tailwind || (r.tailwind.amp >= 0.02 && r.tailwind.amp <= 0.035 && r.tailwind.period > 0))
+    (!r.tailwind || (r.tailwind.amp >= 0.02 && r.tailwind.amp <= 0.035 + 1e-12 && r.tailwind.period > 0))
   );
 }

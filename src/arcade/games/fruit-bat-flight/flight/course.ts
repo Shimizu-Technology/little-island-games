@@ -125,6 +125,41 @@ function drawTree(r: FlightRecipe, prev: CourseTree | undefined, next: () => num
 }
 
 /**
+ * The sizes of a seed's `n` changes in height for a recipe with `heights` (levels.ts): every size
+ * from none to twice the typical change once, evenly spaced, in an order shuffled from the seed.
+ * Their mean is the typical change, so every seed has it, not just the average of many.
+ */
+export function evenSizes(r: FlightRecipe, n: number, seed: number): number[] {
+  const next = rng((seed >>> 0) ^ 0x5e7e),
+    sizes = Array.from({ length: n }, (_, k) => Math.min(r.biggest, (2 * r.typical * (k + 0.5)) / n));
+  for (let k = n - 1; k > 0; k--) {
+    const j = Math.floor(next() * (k + 1));
+    [sizes[k], sizes[j]] = [sizes[j], sizes[k]];
+  }
+  return sizes;
+}
+/**
+ * One tree for a recipe with `heights`: its change in height is `size`. "turns" goes the other way
+ * from the change before; "even" picks a way at random. Either turns back from an edge, and where
+ * neither way fits, it goes as far as it can toward the side with more room.
+ */
+function drawWorldTree(r: FlightRecipe, prev: CourseTree | undefined, before: CourseTree | undefined, next: () => number, x: number, size: number): CourseTree {
+  const width = TRUNK_MIN + next() * (TRUNK_MAX - TRUNK_MIN),
+    driftAmp = r.drift ? r.drift.amp[0] + next() * (r.drift.amp[1] - r.drift.amp[0]) : 0,
+    drift = r.drift ? waveOf(driftAmp, r.drift.speed, next() * 2 * Math.PI) : null,
+    breathe = r.breathe ? waveOf(r.breathe.amp, r.breathe.speed, next() * 2 * Math.PI) : null,
+    lo = MID_LO + driftAmp,
+    hi = MID_HI - driftAmp,
+    from = prev ? prev.mid : 0.5,
+    was = prev ? prev.mid - (before ? before.mid : 0.5) : 0,
+    coin = next() < 0.5 ? -1 : 1;
+  let sign = r.heights === "turns" && was !== 0 ? (was > 0 ? -1 : 1) : coin;
+  if (from + sign * size > hi || from + sign * size < lo) sign = -sign;
+  const mid = from + sign * size > hi || from + sign * size < lo ? (hi - from > from - lo ? hi : lo) : from + sign * size;
+  return { x, width, mid, open: r.open, drift, breathe };
+}
+
+/**
  * A course laid out lazily from a recipe per tree. Trees are drawn from one seeded stream in order
  * and trails from another, so the trails never change a tree. `trailYs`, when given, places each
  * trail's fruit at those heights (a path the bot flew); otherwise trails run straight between middles.
@@ -133,14 +168,17 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
   const trees: CourseTree[] = [],
     trails: (readonly TrailPoint[] | null)[] = [],
     nextTree = rng(seed ^ 0x7ee5),
-    plan = trailPlan(seed);
+    plan = trailPlan(seed),
+    // A level whose heights are drawn evenly knows its sizes from the start (World 1 and Endless draw each at random).
+    even = total !== null && recipeAt(0).heights ? evenSizes(recipeAt(0), total, seed) : null;
   const grow = (i: number) => {
     if (!Number.isInteger(i) || i < 0 || (total !== null && i >= total)) throw new Error(`no tree ${i} in this course`);
     while (trees.length <= i) {
       const k = trees.length,
         r = recipeAt(k),
-        prev = trees[k - 1];
-      trees.push(drawTree(r, prev, nextTree, prev ? prev.x + r.spacing : FIRST_TREE_SECONDS * r.speed));
+        prev = trees[k - 1],
+        x = prev ? prev.x + r.spacing : FIRST_TREE_SECONDS * r.speed;
+      trees.push(even && r.heights ? drawWorldTree(r, prev, trees[k - 2], nextTree, x, even[k]) : drawTree(r, prev, nextTree, x));
     }
     return trees[i];
   };
