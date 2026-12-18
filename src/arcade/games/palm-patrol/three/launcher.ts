@@ -5,7 +5,7 @@ import { GROVE_ACTORS as A } from './look';
 
 /**
  * Coco, the wooden coconut launcher and woven basket the Islander pushes along the beach. The four
- * star unlocks are four launcher and basket designs (Leon's Q1): Coco is never a character and never
+ * star unlocks are four launcher and basket designs (the family's answer to Q1): Coco is never a character and never
  * covers the Islander. Units are logical units; the origin is the sand under the cart's middle, the
  * barrel points up toward the canopy (-z) and the handles face the Islander (+z).
  */
