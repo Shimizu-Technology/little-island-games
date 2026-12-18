@@ -126,9 +126,11 @@ describe("with PALM_3D empty, as it ships", () => {
     for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(oldTitle(game));
   });
 
-  it("has a row only for games with their own words, and Palm Patrol's row is empty", () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["lagoon-run", "palm-patrol"]);
+  it("has a row only for games with their own words, and Palm Patrol's and Fruit Bat Flight's rows are empty", () => {
+    expect(Object.keys(closetWords).sort()).toEqual(["fruit-bat-flight", "lagoon-run", "palm-patrol"]);
     expect(closetWords["palm-patrol"]!()).toBeUndefined();
+    // Fruit Bat Flight's Gliders words come only at its step 2 (tests/flight-gliders.test.tsx).
+    expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
   });
 });
