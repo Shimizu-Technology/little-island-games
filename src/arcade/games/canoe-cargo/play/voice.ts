@@ -22,7 +22,7 @@ import { isVoyage, voyageSum } from '../cargo/pace';
 import { COLS } from '../cargo/tuning';
 import { cargoRowPreview } from '../cargo/voyage';
 import type { CargoCue, CargoResult } from './controller';
-import { rowsLabel, sailCallout, TIDE_ROOM } from './words';
+import { cardBundle, rowsLabel, sailCallout, TIDE_ROOM } from './words';
 
 /** What a screen reader's custom actions on the play area do: the same five moves as the optional buttons. */
 export type CargoAction = 'left' | 'right' | 'rotate' | 'drop' | 'hold';
@@ -91,7 +91,8 @@ export function clearWords(c: { rows: number; canoes: number; combo: number; sum
 /** The Deck swap: what the Deck now holds, and the bundle now in play with its place. */
 export function deckWords(s: CargoState): string {
   const voyage = isVoyage(s.level);
-  const held = s.held ? `Deck holds the ${bundles[s.held.bundle].name}.` : '';
+  // In Number Voyage the tucked bundle's parcel value is said, as the Deck card shows and names it.
+  const held = s.held ? `Deck holds the ${cardBundle(bundles[s.held.bundle].name, voyage ? s.held.value : null)}.` : '';
   return `${held} Now: ${bundleWords(s.piece, voyage)} ${placeWords(s)}`.trim();
 }
 

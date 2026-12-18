@@ -25,7 +25,7 @@ export type CargoSurfaceProps = {
   flick: () => void;
   tap: () => void;
   lift: () => void;
-  /** One of the screen reader's custom actions on the play area. */
+  /** One of the screen reader's custom actions on the play area. They are offered only while `active` is true and this is given. */
   act?: (action: CargoAction) => void;
 };
 
@@ -72,8 +72,8 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, feel = ST
   return <GestureDetector gesture={gesture}>
     <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label}
       onAccessibilityTap={() => { begin(); tap(); lift(); }}
-      accessibilityActions={act ? CARGO_ACTIONS : undefined}
-      onAccessibilityAction={act ? (e) => { const name = e.nativeEvent.actionName; if (isAction(name)) act(name); } : undefined}
+      accessibilityActions={active && act ? CARGO_ACTIONS : undefined}
+      onAccessibilityAction={active && act ? (e) => { const name = e.nativeEvent.actionName; if (isAction(name)) act(name); } : undefined}
       style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0, ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}) }}/>
   </GestureDetector>;
 });

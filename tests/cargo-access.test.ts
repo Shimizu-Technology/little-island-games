@@ -35,10 +35,11 @@ import {
   PROMPT,
   promptWidth,
   textWidth,
+  wrapLines,
   type HudPill,
 } from '../src/arcade/games/canoe-cargo/play/layout';
 import { harborFrame, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
-import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HINT, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
+import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import { bundleWords, CARGO_ACTIONS, columnOf, HIGH_WORDS, REPEAT_SECONDS, SETTLE_SECONDS } from '../src/arcade/games/canoe-cargo/play/voice';
 import { harborFraming, type HarborFraming, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { holdOf, idx } from './helpers/cargo';
@@ -183,7 +184,9 @@ describe('VoiceOver in Number Voyage (story 32)', () => {
     const first = run.state.piece, next = run.state.next[0];
     run.deck();
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain(`Deck holds the ${bundles[first.bundle].name}.`);
+    // The tucked bundle's parcel value is said, the same words the Deck card's own label uses.
+    expect(said[0]).toContain(`Deck holds the ${bundles[first.bundle].name}, parcels of ${first.value}.`);
+    expect(said[0]).toContain(`Deck holds the ${cardBundle(bundles[first.bundle].name, first.value)}.`);
     expect(said[0]).toContain(`Now: ${bundleWords(next, true)}`);
     expect(said[0]).toContain(`Column ${columnOf(run.state)} of 9.`);
   });
@@ -441,6 +444,25 @@ describe('larger text, up to 2×', () => {
     expect(grown).toBeGreaterThan(wrapped);
   });
 
+  it('wraps the hint and the prompt word by word, never in fewer lines than their width alone needs', () => {
+    const size = 14, w = (t: string) => textWidth(t, size);
+    // Two words that fit one line together stay on it, and one point narrower the second moves down.
+    expect(wrapLines('Lift left', size, w('Lift left'))).toBe(1);
+    expect(wrapLines('Lift left', size, w('Lift left') - 1)).toBe(2);
+    // Three words where only one fits each line take three lines, where the width alone would count two.
+    const room = w('Lift') * 1.9;
+    expect(Math.ceil(w('Lift Lift Lift') / room)).toBe(2);
+    expect(wrapLines('Lift Lift Lift', size, room)).toBe(3);
+    // A word wider than the box on its own breaks across as many lines as it fills.
+    expect(wrapLines('Outrigger', size, w('Outrigger') / 2)).toBe(2);
+    for (const f of framings()) {
+      const hint = hintPlace(f), inner = hint.width - 2 * HINT_TEXT.padX, big = HINT_TEXT.size * HINT_TEXT.scale;
+      expect(wrapLines(CARGO_HINT, big, inner), label(f)).toBeGreaterThanOrEqual(Math.ceil(textWidth(CARGO_HINT, big) / inner));
+      const p = promptWidth(f) - 2 * PROMPT.padX, text = PROMPT.text * PROMPT.scale;
+      for (const t of [RESCUE_CONTINUE, PAUSE_CONTINUE]) expect(wrapLines(t, text, p), label(f)).toBeGreaterThanOrEqual(Math.ceil(textWidth(t, text) / p));
+    }
+  });
+
   it('keeps the first-bundle hint in its room and clear of Finish, or inside the hold\'s empty bottom', () => {
     for (const f of framings()) {
       const hint = hintPlace(f), h = hintHeight(CARGO_HINT, hint.width);
@@ -468,12 +490,11 @@ describe('larger text, up to 2×', () => {
         expect(f.width / 2 - w / 2, label(f)).toBeGreaterThanOrEqual(leftDock);
         expect(f.width / 2 + w / 2, label(f)).toBeLessThanOrEqual(rightDock);
       }
-      // The tallest prompt: "Tide makes room!", the button, and the rescue's longer line, all at their largest.
+      // The tallest prompt: "Tide makes room!", the button, and the longer of the two lines under it, wrapped word by word, all at their largest.
       const line = Math.round(PROMPT.text * PROMPT.line) * PROMPT.scale;
-      const lines = Math.ceil(textWidth(RESCUE_CONTINUE, PROMPT.text * PROMPT.scale) / inner);
+      const lines = Math.max(wrapLines(RESCUE_CONTINUE, PROMPT.text * PROMPT.scale, inner), wrapLines(PAUSE_CONTINUE, PROMPT.text * PROMPT.scale, inner));
       const tall = 2 * PROMPT.padY + PROMPT.title * PROMPT.titleScale * 1.25 + PROMPT.gap + Math.max(PROMPT.goMin, PROMPT.go * PROMPT.scale * 1.3) + PROMPT.gap + lines * line;
       expect(tall, label(f)).toBeLessThanOrEqual(f.height - 48);
-      expect(textWidth(PAUSE_CONTINUE, PROMPT.text * PROMPT.scale), label(f)).toBeGreaterThan(0);
     }
   });
 

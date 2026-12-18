@@ -311,7 +311,9 @@ describe('VoiceOver in the six worlds and Free Play', () => {
       frames(Math.ceil(SETTLE_SECONDS / FRAME) + 1);
       expect(runtime.said, id).toEqual([expect.stringMatching(/^Turned\. Column \d of 9\.$/)]);
       act(() => surface().act!('hold'));
-      expect(runtime.said.at(-1), id).toMatch(/Deck holds the .+\. Now: .+ Column \d of 9\./);
+      // Outside Number Voyage parcels carry no value, so the Deck names only the bundle.
+      expect(runtime.said.at(-1), id).toMatch(/Deck holds the [^,]+\. Now: .+ Column \d of 9\./);
+      expect(runtime.said.at(-1), id).not.toContain('parcels of');
       // Two rows at once: a mast over a two-row well.
       const r = run(), board = holdOf('########.', '########.');
       r.state = { ...r.state, board, high: highWater(board), piece: { ...r.state.piece, bundle: MAST, turn: 1 }, row: 0, col: 6, phase: 'play' };
@@ -667,5 +669,48 @@ describe('Reduce Motion on the board', () => {
       frames(1, 0.04);
       expect(byId('cargo3d-count-number')[0].props.style).toBeUndefined();
     }
+  });
+});
+
+describe('VoiceOver\'s custom moves while the round cannot take a move', () => {
+  const MOVES = ['left', 'right', 'rotate', 'drop', 'hold'] as const;
+  /** Sends every move through a handler the reader may still hold, and checks the round and the voice stay as they were. */
+  function nothingChanges(stale: (a: CargoAction) => void, when: string) {
+    const before = structuredClone(run().state), heard = runtime.said.length;
+    for (const a of MOVES) act(() => stale(a));
+    expect(run().state, when).toEqual(before);
+    expect(runtime.said.length, when).toBe(heard);
+  }
+
+  it('offers none and changes nothing during Pause, the 3, 2, 1 count and the ending, and keeps them while Continue waits', async () => {
+    runtime.reader = true;
+    const { update } = await mount({ level: level('w3-5') });
+    frames(20);
+    expect(surface().act).toBeTypeOf('function');
+    const stale = surface().act!;
+
+    update({ active: false });
+    expect(surface().active).toBe(false);
+    expect(surface().act).toBeUndefined();
+    nothingChanges(stale, 'paused');
+
+    // Back from the sheet, Continue waits, and a custom move there only wakes the round, as a touch does.
+    update({ active: true });
+    expect(byId('cargo3d-continue')).toHaveLength(1);
+    expect(surface().act).toBeTypeOf('function');
+    act(() => surface().act!('left'));
+    expect(byId('cargo3d-count')).toHaveLength(1);
+    expect(surface().active).toBe(true);
+    expect(surface().act).toBeUndefined();
+    nothingChanges(stale, 'counting');
+
+    frames(Math.ceil(COUNT_MS / 1000 / FRAME) + 2);
+    expect(surface().act).toBeTypeOf('function');
+    playOut('voice', { until: () => run().currentHud.ending });
+    frames(1);
+    expect(run().currentHud.ending).toBe(true);
+    expect(surface().active).toBe(false);
+    expect(surface().act).toBeUndefined();
+    nothingChanges(stale, 'ending');
   });
 });

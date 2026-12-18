@@ -237,11 +237,31 @@ export function hudFit(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>, pills
   return { scale, rows, height: rows * hudPillHeight(scale) + (rows - 1) * HUD.rowGap };
 }
 
+/**
+ * The lines `text` takes at `size` points in a box `width` wide, wrapped word by word as the text view wraps it:
+ * a word that does not fit after the last one starts a new line, and a word wider than the box on its own breaks
+ * across as many lines as it fills.
+ */
+export function wrapLines(text: string, size: number, width: number): number {
+  const room = Math.max(1, width), space = GLYPH_EM.space * size;
+  let lines = 0, used = 0;
+  for (const word of text.split(' ').filter(Boolean)) {
+    const w = textWidth(word, size);
+    if (lines > 0 && used + space + w <= room + 1e-6) {
+      used += space + w;
+      continue;
+    }
+    const filled = Math.max(1, Math.ceil(w / room));
+    lines += filled;
+    used = w - (filled - 1) * room;
+  }
+  return Math.max(1, lines);
+}
+
 /** The first-bundle hint's text: its size, line, padding and the most it grows (Board.tsx). */
 export const HINT_TEXT = { size: 14, line: 17, padX: 10, padY: 5, scale: 1.2 } as const;
 /** The hint's lines in a pill `width` wide at its largest text. */
-export const hintLines = (text: string, width: number) =>
-  Math.max(1, Math.ceil(textWidth(text, HINT_TEXT.size * HINT_TEXT.scale) / Math.max(1, width - 2 * HINT_TEXT.padX)));
+export const hintLines = (text: string, width: number) => wrapLines(text, HINT_TEXT.size * HINT_TEXT.scale, width - 2 * HINT_TEXT.padX);
 /** The hint pill's height at its largest text. */
 export const hintHeight = (text: string, width: number) => hintLines(text, width) * HINT_TEXT.line * HINT_TEXT.scale + 2 * HINT_TEXT.padY;
 

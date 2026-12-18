@@ -203,6 +203,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     tap: () => run.tap(),
     lift: () => run.lift(),
     // A screen reader's custom action is one move, as one press of a button is; waiting for Continue, it only wakes.
+    // The surface offers none during the 3, 2, 1 count or the ending, and the round itself ignores a move sent then.
     act: (action: CargoAction) => {
       if (wakeable(run.state)) run.wake();
       else if (action === 'hold') run.deck();
@@ -232,6 +233,9 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     return () => clearTimeout(later);
   }, [pauseWait]);
   const playing = active && !hud.ending;
+  // VoiceOver's custom moves are offered only while a move can count, or while Continue waits for them to wake the
+  // round: none while paused, during the 3, 2, 1 count, or while the round ends, so the reader does not list them then.
+  const moving = playing && hud.count === null;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
   const hint = hintPlace(framing), finish = finishPlace(framing);
@@ -247,7 +251,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const hearts = <Text maxFontSizeMultiplier={barScale} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
-    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch}/>
+    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch} act={moving ? touch.act : undefined}/>
     {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
     <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { left: room.x, width: room.width, height: room.height }]}>
       {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
