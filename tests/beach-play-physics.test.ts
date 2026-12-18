@@ -4,7 +4,7 @@
  * "Anti-wall-slide guarantee"; Testing Decisions items 1, 5 and 6).
  */
 import { describe, expect, it } from "vitest";
-import { HELPER_CAP, SERVE_WAIT_TICKS, TICK, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
+import { BREATH_TICKS, HELPER_CAP, TICK, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
 import { stepPaddle } from "../src/arcade/games/beach-ball/play/controls";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
 import { contactOffset, flickOf, humanReturn, returned, returnSine, sweptCapsule, wallBounce, wallTime } from "../src/arcade/games/beach-ball/play/physics";
@@ -210,7 +210,7 @@ describe("goals", () => {
     }
     expect(last.balls[0].y).toBeGreaterThanOrEqual(-14);
     expect(last.balls[0].y + last.balls[0].vy * TICK).toBeLessThan(-14);
-    expect(s.balls[0]).toMatchObject({ x: 180, y: 300, wait: SERVE_WAIT_TICKS, rally: 0 });
+    expect(s.balls[0]).toMatchObject({ x: 180, y: 300, wait: BREATH_TICKS, rally: 0, goals: 1, point: { seat: 0, x: 60 } });
     expect(s.balls[0].vy).toBeLessThan(0);
     expect(s.cue).toBe("point");
     s = rally({ x: 60, y: 560, vx: 0, vy: 300 });
@@ -282,8 +282,9 @@ describe("side walls", () => {
     let walls = 0;
     for (const helper of [false, true])
       for (const seed of [3, 11, 29]) {
-        // Shots off the paddle ends, so the ball meets the walls often.
-        let s = send(start({ level: "w6-8", helper, seed }), { type: "down", id: 1, x: 180, y: 520 });
+        // Shots off the paddle ends, so the ball meets the walls often. World 2's last level is the
+        // fastest one-ball court in this slice, so every wall cue belongs to the ball being checked.
+        let s = send(start({ level: "w2-8", helper, seed }), { type: "down", id: 1, x: 180, y: 520 });
         for (let i = 0; i < 10000; i++) {
           const b = s.balls[0];
           if (b.wait === 0 && b.vy > 0) s = send(s, { type: "move", id: 1, x: b.x + (rnd() < 0.5 ? -42 : 42), y: 520 });
