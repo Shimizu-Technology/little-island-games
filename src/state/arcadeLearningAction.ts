@@ -1,5 +1,5 @@
 import type { Save } from './validation';
-import { recordLearning } from '../learn/learners';
+import { familyLearners, recordLearning } from '../learn/learners';
 import { validPracticeSettings, type PracticeSettings } from '../practice/types';
 import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from '../arcade/types';
 
@@ -27,7 +27,8 @@ export function applyArcadeLearning(save: Save, credit: ArcadeLearningCredit, fi
   // The accepted finish is also in the saved arcade progress: the round is finished and the level holds stars.
   const people = save.arcade?.people, person = people && Object.hasOwn(people, owner) ? people[owner] : undefined;
   if (!person || !person.rounds.includes(round) || !person.games[game]?.stars[level]) return save;
-  const learner = save.learning?.people.find(p => p.id === owner);
+  // A save from before learners existed reads as the family learner, as recordLearning itself does.
+  const learner = (save.learning ?? familyLearners()).people.find(p => p.id === owner);
   const item = `${round}:${arcadeLearningItem}`;
   if (!learner || Object.values(learner.notes).some(note => note.items.includes(item))) return save;
   const math = skill.startsWith('num.');

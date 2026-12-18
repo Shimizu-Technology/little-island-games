@@ -16,6 +16,7 @@ import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import type { ArcadeResult } from "../src/arcade/types";
 import { StoreProvider, useStore } from "../src/state/Store";
+import { applyArcadeLearning } from "../src/state/arcadeLearningAction";
 import { emptySave, parseSave, type Save } from "../src/state/validation";
 import { encodeSave } from "../src/state/profiles";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -154,7 +155,9 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  // Fixed but never repeating, so two rounds started in the same millisecond still get different ids.
+  let draw = 0;
+  vi.spyOn(Math, "random").mockImplementation(() => (draw = (draw + 0.618034) % 1));
   latest.save = null; latest.store = null; saves.finishes = []; board.end = null; board.report = null;
   // A child on their own profile, with Helper off.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
@@ -261,6 +264,9 @@ describe("one credit per round", () => {
     let replay = true;
     await act(async () => { replay = latest.store!.recordArcadeLearning({ game: "crab-crossing", level: "learn-1", round, skill: "num.number-line", helped: false, config: { enabled: true, subject: "math", limit: 10, operation: "mixed" } }, latest.store!.epoch); });
     expect(replay).toBe(false);
+    // The same round under another stage would land in a second note: it is refused too.
+    await act(async () => { replay = latest.store!.recordArcadeLearning({ game: "crab-crossing", level: "learn-1", round, skill: "num.number-line", helped: false, config: { enabled: true, subject: "math", limit: 20, operation: "mixed" } }, latest.store!.epoch); });
+    expect(replay).toBe(false);
     expect(tester(latest.save!).notes).toEqual(tester(once).notes);
     expect(tester(latest.save!).notes[NOTE]).toMatchObject({ independent: 1, items: [`${round}:arcade-level`] });
   });
@@ -276,6 +282,24 @@ describe("one credit per round", () => {
     await act(async () => { late = latest.store!.recordArcadeLearning({ game: "crab-crossing", level: "learn-1", round: first, skill: "num.number-line", helped: false, config: { enabled: true, subject: "math", limit: 10, operation: "mixed" } }, latest.store!.epoch); });
     expect(late).toBe(false);
     expect(tester(latest.save!).notes[NOTE]).toEqual(note);
+  });
+});
+
+describe("applyArcadeLearning on its own", () => {
+  it("credits a round once across notes, even when handed the same accepted finish again", async () => {
+    await openCrossing(); await pick("learn-1"); await startRound(); await finish(cleared);
+    const save = latest.save!, round = saves.finishes[0].round, epoch = latest.store!.epoch;
+    const finished = { epoch, owner: "tester", game: "crab-crossing", level: "learn-1", round, cleared: true } as const;
+    const again = { game: "crab-crossing", level: "learn-1", round, skill: "num.number-line", helped: false, config: { enabled: true, subject: "math", limit: 20, operation: "mixed" } } as const;
+    // The store already credited this round under the easy stage; a medium-stage credit for it adds nothing.
+    expect(applyArcadeLearning(save, again, finished, epoch, epoch)).toBe(save);
+  });
+
+  it("reads a save with no learners yet as the family learner", () => {
+    const save = { ...emptySave(), learning: undefined, arcade: { version: 1, people: { family: { rounds: ["r1"], games: { "crab-crossing": { stars: { "learn-1": 2 } } } } } } } as unknown as Save;
+    const finished = { epoch: 0, owner: "family", game: "crab-crossing", level: "learn-1", round: "r1", cleared: true } as const;
+    const next = applyArcadeLearning(save, { game: "crab-crossing", level: "learn-1", round: "r1", skill: "num.number-line", helped: true, config: { enabled: true, subject: "math", limit: 10, operation: "mixed" } }, finished, 0, 0);
+    expect(next.learning?.people[0].notes[NOTE]).toMatchObject({ helped: 1, items: ["r1:arcade-level"] });
   });
 });
 
