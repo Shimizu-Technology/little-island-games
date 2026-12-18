@@ -46,7 +46,7 @@ import { useArcadeAudio } from "./audio";
 import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./breakClock";
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
-import { arcadePlays } from "./plays";
+import { arcadePlays, type ArcadeFixedResult } from "./plays";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
 import { allLevelIds, type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
 
@@ -172,9 +172,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const together = !!play.familyMatch && mode === "together";
   const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]] };
   const helperUsed = useRef(person.helper);
-  // The round whose play has ended, and the Helper its board had then. From that moment the result is fixed:
-  // a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
-  const [ended, setEnded] = useState<{ round: string; helper: boolean } | null>(null);
+  // The round whose play has ended, the Helper its board had then, and the result the board fixed, if it passed one.
+  // From that moment the result is fixed: a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
+  // The ref holds the same value at once, so a save in the same moment as `onEnd` reads the fixed result.
+  const [ended, setEndedState] = useState<{ round: string; helper: boolean; fixed?: ArcadeFixedResult } | null>(null), endedNow = useRef(ended);
+  const setEnded = useCallback((next: typeof ended) => { endedNow.current = next; setEndedState(next); }, []);
   const startAfterTeach = useRef(false), credited = useRef(""), [reminder, setReminder] = useState(false), scroll = useRef<ScrollView>(null);
   const [finishError, setFinishError] = useState(""), [invalidResult,setInvalidResult]=useState(false);
   const failedResult = useRef<{ result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null } | null>(null);
@@ -192,7 +194,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setSheet(current => current === "settings" ? current : null);
     setSavedReef(undefined); setChestOffer(null); setEnded(null);
     setName(owner.id === "family" ? "Family" : owner.name);
-  }, [identity, owner.id, owner.name]);
+  }, [identity, owner.id, owner.name, setEnded]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
   function closeChest() { setSheet(null); setChestOffer(null); }
   const active = foreground && playing && !paused && !sheet && !finishError, sound = useArcadeAudio(game.id, store.save.settings, store.save.arcade?.music ?? false, foreground && !paused, !!sheet);
@@ -251,15 +253,21 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   }
   const helperNow = useRef(person.helper);
   useLayoutEffect(() => { helperNow.current = person.helper; }, [person.helper]);
-  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: helperNow.current }), [round, setEnded]);
+  const onEnd = useCallback((fixed?: ArcadeFixedResult) => {
+    if (endedNow.current?.round !== round) setEnded({ round, helper: helperNow.current, ...(fixed ? { fixed } : {}) });
+  }, [round, setEnded]);
   function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together)); }
-  const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
-    if (lastIdentity.current !== `${expected.learner}:${expected.epoch}` || !level || !round || liveRound.current!==round || credited.current === round) return;
-    if (!terminalBelongs(liveRound.current,round,next)) { setInvalidResult(true); failedResult.current=null; setPaused(true); setFinishError("This result could not be checked. Return to the level map to start another round. Your earned progress is kept."); return; }
+  // Every save of a round's result passes through `saveRound`, and `credited` lets it save each round at most once.
+  // It answers true when the round's result is saved, by this call or an earlier one. When the save fails, it says so
+  // on the Pause sheet and keeps the round open, so the child can try again or choose to return to the map.
+  const saveRound = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
+    if (lastIdentity.current !== `${expected.learner}:${expected.epoch}` || !level || !round || liveRound.current!==round) return false;
+    if (credited.current === round) return true;
+    if (!terminalBelongs(liveRound.current,round,next)) { setInvalidResult(true); failedResult.current=null; setPaused(true); setFinishError("This result could not be checked. Return to the level map to start another round. Your earned progress is kept."); return false; }
     setInvalidResult(false);
     if (!arcade({ type: "finish", game: game.id, level: level === "endless" ? level : level.id, stars: next.cleared ? next.stars : 0, score: next.score, round, name: together ? match.names.join(" & ").slice(0, 24) : name, ...(launchDare.current !== null ? { dare: launchDare.current, helped: helped || helperUsed.current } : {}), ...(next.facts ? { facts: next.facts } : {}) }, expected)) {
       failedResult.current = { result: next, helped, winner }; setPaused(true);
-      setFinishError("Your result could not be saved. Keep this round open and try again, or return to your map."); return;
+      setFinishError("Your result could not be saved. Keep this round open and try again, or return to your map."); return false;
     }
     credited.current = round; failedResult.current = null; setFinishError('');
     if (together && winner != null) setMatch(previous => settle(previous, winner));
@@ -270,11 +278,29 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         store.recordWarmup([{ skill, helped: assisted }], config, round, expected.epoch); store.notePractice(skill, assisted, expected.epoch);
       }
     }
-    if (game.id !== "fruit-bat-flight" || next.outcome === "stopped") sound.tone(next.cleared ? "clear" : "shell-0");
-    setReminder(arcadeBreakDue(store.save.arcade?.breakMinutes ?? 0)); setResult(next); setPlaying(false); setPaused(false); toTop();
+    return true;
     // Store entry points are stable; these snapshots deliberately bind a result to this exact owned round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arcade, game.id, level, round, name, expected, together, match.names, play]);
+  // The result the board fixed at `onEnd`, when it passed one, is what every path saves and what the card shows.
+  const fixedResult = useCallback(() => endedNow.current?.round === round ? endedNow.current.fixed : undefined, [round]);
+  const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
+    const kept = fixedResult() ?? { result: next, helped, winner };
+    if (!saveRound(kept.result, kept.helped, kept.winner)) return;
+    if (game.id !== "fruit-bat-flight" || kept.result.outcome === "stopped") sound.tone(kept.result.cleared ? "clear" : "shell-0");
+    setReminder(arcadeBreakDue(store.save.arcade?.breakMinutes ?? 0)); setResult(kept.result); setPlaying(false); setPaused(false); toTop();
+    // The sound and break settings are read fresh when the card opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveRound, fixedResult, game.id]);
+  // Leaving to the map or going to the background during the beat saves the fixed result before the screen leaves it.
+  // It answers true when nothing of the round is left unsaved.
+  const saveFixed = useCallback(() => {
+    const kept = fixedResult();
+    return !kept || saveRound(kept.result, kept.helped, kept.winner);
+  }, [fixedResult, saveRound]);
+  // A phone may close the app while it waits in the background, so the fixed result is saved as it goes there.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- The save writes the store as the app leaves the screen; state changes only to show a failed save or the two-player tally.
+  useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, saveFixed]);
   const isLearning = !!level && level !== "endless" && level.world === "learn", levels = play.levels;
   const nextId = level && level !== "endless" ? allLevelIds[allLevelIds.indexOf(level.id) + 1] : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);
@@ -795,12 +821,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
       <ToggleRow label="Helper" detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
-      <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); setEnded(null); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
+      <Button quiet onPress={() => { if (!finishError && !saveFixed()) return; failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); setEnded(null); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
     </Sheet>
 
     <Sheet overGame visible={sheet === "leave"} title="Back to the map?" onClose={() => setSheet(null)}>
       <Copy style={{ color: SHELL_MUTED }}>{person.session?.round === round ? "Your reef is saved. Continue this round from the map next time." : "This round will start fresh next time. Your earned stars and stickers are saved."}</Copy>
-      <Button onPress={() => { setSheet(null); setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
+      <Button onPress={() => { setSheet(null); if (!finishError && !saveFixed()) return; setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>
 
