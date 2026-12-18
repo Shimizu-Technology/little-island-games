@@ -63,10 +63,12 @@ const NEW_MATH_TEACH = 'Your glider waits by three rings. Tap the ring with the 
 
 const teachProps = (level: ArcadeLevel | 'endless' | undefined) =>
   ({ learning: level !== undefined && level !== 'endless' && level.world === 'learn', together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true, level }) as const;
+/** The element a game's lesson draws for a level (every entry here is a plain function component). */
+const drawTeach = (Teach: unknown, level: ArcadeLevel | 'endless' | undefined) => (Teach as (p: unknown) => El)(teachProps(level));
 /** What one level shows and says, as the screen asks for it (ArcadeScreen: teach, onHear, start). */
 function lessonOf(m: Loaded, level: ArcadeLevel | 'endless') {
   const learning = level !== 'endless' && level.world === 'learn';
-  const el = m.play.Teach!(teachProps(level) as never) as unknown as El;
+  const el = drawTeach(m.play.Teach, level);
   return {
     speech: m.play.speech(learning, false, level),
     together: m.play.speech(learning, true, level),
@@ -132,7 +134,7 @@ describe('the lesson, its words and the intro follow each world\'s switch', () =
         expect(m.play.speech(learning, true, undefined)).toBe(learning ? TODAY_MATH : TODAY_INTRO);
         expect(m.play.speech(learning)).toBe(learning ? TODAY_MATH : TODAY_INTRO);
         expect(m.play.teachingDetail!(learning, false, undefined)).toBe(learning ? TODAY_MATH_TEACH : TODAY_TEACH);
-        const el = m.play.Teach!(teachProps(undefined) as never) as unknown as El;
+        const el = drawTeach(m.play.Teach, undefined);
         expect(el.type).toBe(m.Rehearsal);
       }
     }
@@ -147,7 +149,7 @@ describe('the lesson, its words and the intro follow each world\'s switch', () =
         expect(m.run.teachingDetail!(learning, false, level)).toBe(learning
           ? 'The run slows down for numbers. A wrong lane just comes around again.'
           : 'Swipe left or right to change lanes, up to jump bamboo hurdles, down to roll under palm awnings. Climb the ramps and run along the tram roofs.');
-        const el = m.run.Teach!(teachProps(level) as never) as unknown as El;
+        const el = drawTeach(m.run.Teach, level);
         expect(el.type).toBe(m.Rehearsal);
         expect(el.props).toEqual({ game: 'lagoon-run', learning, onTone: expect.any(Function) });
       }

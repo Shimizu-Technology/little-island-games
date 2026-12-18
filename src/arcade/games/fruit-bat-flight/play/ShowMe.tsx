@@ -25,14 +25,14 @@ const TAP_SIZE = 56;
 const PAPER = '#FFFDF8';
 
 type Round = FlightLessonRound | CanopyLessonRound;
-type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; tapped: number };
+type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>): Showing {
   // Sunset Forest's scenery for both, as the boards draw them in this build.
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({ world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}) });
-  return { round, stage, rest: 0, covered: false, tapped: 0 };
+  return { round, stage, rest: 0, covered: false };
 }
 
 /**
@@ -56,6 +56,8 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const box = useRef({ width: 1, height: 1 });
   const onLayout = useCallback((e: LayoutChangeEvent) => { box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }, []);
   const showing = useRef<Showing | null>(null);
+  /** The taps already shown, for the round on screen. */
+  const shown = useRef<{ round: Round | null; taps: number }>({ round: null, taps: 0 });
   const rings = useRef<Mutable<FlightRingsExtra>>({ x: 0, numbers: [0, 0, 0], heights: [0, 0, 0], chosen: null, result: null });
   const ringResult = useRef<{ index: 0 | 1 | 2; right: boolean; clock: number }>({ index: 0, right: true, clock: 0 });
   const point = useRef({ screenX: 0, screenY: 0 });
@@ -137,10 +139,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     // A finished showing holds its last pose: the forest gets no time while it rests.
     draw(s, reduced || s.round.done ? 0 : dt, w, h);
     s.stage.render(renderer);
-    if (s.round.tapped > s.tapped) {
-      s.tapped = s.round.tapped;
-      showTap(s);
-    }
+    const before = shown.current.round === s.round ? shown.current.taps : 0;
+    if (s.round.tapped > before) showTap(s);
+    shown.current = { round: s.round, taps: s.round.tapped };
   }, [learning, look, reduced, fade, draw, showTap]);
 
   const tapScale = tapGrow.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.4] });
