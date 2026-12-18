@@ -305,9 +305,13 @@ export function groveReduce(before: GroveState, input: GroveInput): GroveState {
       if (s.phase !== "play" || !s.finger || s.finger.id !== input.id || !finiteX(input.x)) return s;
       const next = copy(s);
       next.finger = { id: input.id, x: input.x };
-      // A glide this finger started follows it; a glide to a picked beetle is not pulled away.
+      // A glide this finger started follows it, on from where the Islander is now; a glide to a picked beetle is
+      // not pulled away.
       if (next.glide) {
-        if (next.glide.finger === input.id) next.glide.to = clampRail(input.x);
+        if (next.glide.finger === input.id) {
+          next.glide.from = next.launcher;
+          next.glide.to = clampRail(input.x);
+        }
       } else next.launcher = clampRail(input.x);
       return next;
     }
@@ -318,29 +322,8 @@ export function groveReduce(before: GroveState, input: GroveInput): GroveState {
   return s;
 }
 
-/** One tick of play or of the clearing beat. */
-function tickOnce(level: GroveLevel, s: GroveState) {
-  if (s.phase === "clearing") {
-    s.beat--;
-    if (s.beat <= 0) {
-      s.beat = 0;
-      s.phase = "cleared";
-    }
-    return;
-  }
-  s.tick++;
-  s.timer++;
-  if (s.glide) {
-    s.glide.left--;
-    const g = s.glide;
-    const t = 1 - g.left / GLIDE_TICKS,
-      ease = t * t * (3 - 2 * t);
-    s.launcher = g.left <= 0 ? g.to : g.from + (g.to - g.from) * ease;
-    if (g.left <= 0) {
-      s.glide = null;
-      if (g.toss) toss(s);
-    }
-  }
+/** A climbing husk meets the beetle in its column (netting the right one, bouncing off a wrong one) or leaves the top. */
+function moveHusk(s: GroveState) {
   const h = s.husk;
   if (h && !h.back) {
     h.y -= HUSK_STEP;
@@ -366,6 +349,33 @@ function tickOnce(level: GroveLevel, s: GroveState) {
   } else if (h && h.back) {
     h.y += BOUNCE_STEP;
     if (h.y >= HUSK_START_Y) s.husk = null;
+  }
+}
+
+/** One tick of play or of the clearing beat. */
+function tickOnce(level: GroveLevel, s: GroveState) {
+  if (s.phase === "clearing") {
+    s.beat--;
+    if (s.beat <= 0) {
+      s.beat = 0;
+      s.phase = "cleared";
+    }
+    return;
+  }
+  s.tick++;
+  s.timer++;
+  // The husk in flight moves first, so a husk tossed at the end of a glide starts this tick at the launch height.
+  moveHusk(s);
+  if (s.glide) {
+    s.glide.left--;
+    const g = s.glide;
+    const t = 1 - g.left / GLIDE_TICKS,
+      ease = t * t * (3 - 2 * t);
+    s.launcher = g.left <= 0 ? g.to : g.from + (g.to - g.from) * ease;
+    if (g.left <= 0) {
+      s.glide = null;
+      if (g.toss) toss(s);
+    }
   }
   if (s.stage === "enter" && s.timer >= ENTER_TICKS) {
     s.stage = "ask";
