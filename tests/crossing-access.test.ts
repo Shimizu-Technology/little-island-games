@@ -989,6 +989,8 @@ describe('the full by-ear sweep (npm run prove:crossing-access)', () => {
     expect(Object.keys(stamp.result.cases)).toEqual(SWEEP_CASES.map((c) => c.name));
     expect(SWEEP_CASES).toHaveLength(47);
     expect(sweepTotalsProblems(stamp.result.cases)).toEqual([]);
+    // A lane case that asked nothing proved nothing.
+    for (const [name, seen] of Object.entries(stamp.result.cases)) if (name.startsWith('lane ')) expect(seen.asked, name).toBeGreaterThan(0);
     const hashes = sourceHashes(),
       path = 'src/arcade/games/crab-crossing/play/voice.ts';
     expect({ ...hashes, [path]: '0'.repeat(64) }).not.toEqual(stamp.sources);

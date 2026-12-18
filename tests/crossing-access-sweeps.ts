@@ -502,10 +502,13 @@ const BELLS: SweepCase[] = LANDINGS.map(([id, seed, row, tick]): SweepCase => ({
 export const safeAtEveryReply = (s: CrossingState, dir: Direction) => REPLY_TIMES.every((r) => moveAt(s, r, dir) === null);
 /**
  * On any lane with something straight ahead, never a way that is hit while another is safe: the
- * first two seeds of five levels, every lane before a blocker, every half second over 8 s. Across
- * them all, more than 100 moments are asked.
+ * first two seeds of five levels, every road or tram track (below row 60) before a blocker, every
+ * 30 ticks over 8 s. Every case must ask: one that asks nothing proves nothing, so it fails. Worlds
+ * 4 and 6 have no such lane on any seed (an open row always comes before World 4's clumps, and
+ * World 6's sandbars are bare), so they can't be used here. Both seeds of W3-5 and of W5-3 ask on
+ * roads and on tram tracks.
  */
-const LANES: SweepCase[] = (['w1-1', 'w1-4', 'w1-5', 'w4-1', 'w4-4'] as const).flatMap((id) =>
+const LANES: SweepCase[] = (['w1-1', 'w1-4', 'w1-5', 'w3-5', 'w5-3'] as const).flatMap((id) =>
   crossingLevel(id)!.seeds.slice(0, 2).map((seed): SweepCase => ({
     name: `lane ${id} ${seed}`,
     prove: () => {
@@ -534,6 +537,7 @@ const LANES: SweepCase[] = (['w1-1', 'w1-4', 'w1-5', 'w4-1', 'w4-4'] as const).f
           }
         }
       }
+      if (!asked) bad.push(`lane ${id} ${seed}: asked 0 moments, so it proves nothing: choose a level and seed with a blocker straight ahead of a lane`);
       return { problems: bad, seen: { asked } };
     },
   })),
