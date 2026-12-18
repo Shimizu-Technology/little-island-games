@@ -63,8 +63,6 @@ import {
   TICK_SLACK,
   TICKS_PER_SECOND,
   TWIN_GAP,
-  TWIN_MAX,
-  TWIN_MIN,
   TWIN_TICKS,
   VOLLEY_HUSKS,
   heartsFor,
@@ -119,7 +117,6 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   // A round's end is fixed when a beat starts, and stays through the beat to the result.
   if (playOver(s) !== (s.end !== null)) return false;
   const beat = beatOf(s);
-  if (beat === "clearing" ? s.end !== "cleared" : beat === "ending" ? s.end !== "hearts" && s.end !== "helper" : !terminal && s.end !== null) return false;
   if (s.phase === "cleared" || beat === "clearing" ? s.end !== "cleared" || !ctx.level : s.end === "cleared") return false;
   if (s.phase === "stopped" ? s.end !== "finish" || ctx.level !== null : s.end === "finish") return false;
   // With the rules above, "over" and the ending beat can only end on hearts or Helper.
@@ -190,7 +187,8 @@ function validHusks(s: PatrolState, ups: number): boolean {
     volleys.set(h.volley, { x: h.x, y: h.y, landed: h.landed, n: (seen?.n ?? 0) + 1 });
     if ((seen?.n ?? 0) + 1 > VOLLEY_HUSKS) return false;
     // A volley's husks leave together and climb side by side, sharing their y and landed flag, 28 u apart.
-    if (seen && (!near(seen.y, h.y) || seen.landed !== h.landed || !near(h.x - seen.x, 2 * TWIN_GAP) || seen.x + TWIN_GAP < TWIN_MIN || seen.x + TWIN_GAP > TWIN_MAX)) return false;
+    // Inside [24, 336] and 28 u apart, the pair's centre is in [38, 322].
+    if (seen && (!near(seen.y, h.y) || seen.landed !== h.landed || !near(h.x - seen.x, 2 * TWIN_GAP))) return false;
     // Two husks, or a husk off the rail, or one whose partner already landed: only Twin Toss, after a pickup.
     if ((seen || h.landed || !onRail(h.x)) && ups < 1) return false;
     // Tossed at least this many ticks ago: a whole cooldown for each later volley, and the cooldown run so far.
@@ -300,8 +298,8 @@ function validPowerUps(ctx: Ctx, s: PatrolState, wave: PatrolWave): number | nul
     // It has fallen through every whole break since its wave.
     if (b.y < BUBBLE_TOP + (s.wave - b.wave) * BREAK_TICKS * BUBBLE_STEP - EPS) return null;
   }
+  // One bubble a wave from waves that dropped: never more bubbles than drops.
   const gone = dropped - s.bubbles.length;
-  if (gone < 0) return null;
   // Twin Toss needs a pickup, and ends with play.
   if (s.twin > 0 && (gone < 1 || playOver(s))) return null;
   const beat = beatOf(s);

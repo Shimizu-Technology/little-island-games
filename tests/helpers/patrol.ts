@@ -86,6 +86,8 @@ export type PilotOptions = {
   /** Recorded inputs with the tick they were given at. */
   record?: { tick: number; input: PatrolInput }[];
   frame?: number;
+  /** Slide under a power-up bubble once it is this low (y), to catch it; default never. */
+  catchFrom?: number;
 };
 /** Plays with one finger: holds it down under the beetle it aims for and lifts when nothing lines up. */
 export function pilot(e: Engine, s: PatrolState, opts: PilotOptions = {}) {
@@ -100,9 +102,10 @@ export function pilot(e: Engine, s: PatrolState, opts: PilotOptions = {}) {
   for (let f = 0; f < frames && !ended(s); f++) {
     if (s.phase === "ready") give({ type: "down", id: FINGER, x: s.launcher });
     else if (s.phase === "play") {
-      const aim = opts.waitEntry && s.stage === "entry" ? null : aimFor(e, s),
+      const bubble = opts.catchFrom === undefined ? undefined : s.bubbles.find((b) => b.y >= opts.catchFrom!);
+      const aim = bubble ? { x: bubble.x, id: -1 } : opts.waitEntry && s.stage === "entry" ? null : aimFor(e, s),
         paced = opts.pace === undefined || s.tick - lastShot >= opts.pace * TICKS_PER_SECOND;
-      if (aim && paced) {
+      if (aim && (paced || bubble)) {
         if (!s.finger) give({ type: "down", id: FINGER, x: s.launcher });
         if (s.finger && Math.abs(s.finger.x - aim.x) > 0.5) give({ type: "move", id: FINGER, x: aim.x });
       } else if (s.finger) give({ type: "up", id: FINGER });
@@ -120,11 +123,13 @@ export function pilot(e: Engine, s: PatrolState, opts: PilotOptions = {}) {
 
 /** Inputs at given ticks, with the time between them cut into steps by `cut`. */
 export function replay(e: Engine, s: PatrolState, inputs: readonly { tick: number; input: PatrolInput }[], cut: (seconds: number) => number[], until: number) {
+  const running = () => ["play", "count", "clearing", "ending"].includes(s.phase);
   const to = (target: number) => {
-    while (s.tick < target && (s.phase === "play" || s.phase === "count")) {
-      const before = s.tick + s.count;
+    while (s.tick < target && running()) {
+      const before = `${s.tick}:${s.count}:${s.beat}`;
+      // A beat holds the play clock, so its time is cut the same way as the play left to `target`.
       for (const dt of cut((target - s.tick) / TICKS_PER_SECOND)) s = e.step(s, tick, dt);
-      if (s.tick + s.count === before) break;
+      if (`${s.tick}:${s.count}:${s.beat}` === before) break;
     }
   };
   for (const { tick: at, input } of inputs) {
