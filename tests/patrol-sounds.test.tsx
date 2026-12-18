@@ -70,7 +70,8 @@ function toneTable(text: string): string[] {
 
 describe('Palm Patrol 3D sounds in the arcade player', () => {
   it('keeps the arcade\'s old tone table unchanged: every key and file before PP1.09 is still there, in order, and only palm- keys are new', () => {
-    // These are the tone tables of src/arcade/audio.ts as PP1.06 merged them (343dc007), keyed by each tone and its file.
+    // These are the tone tables of src/arcade/audio.ts on program/4.0 before PP1.09 (after Rail Parade's 3D sounds,
+    // #305, merged), keyed by each tone and its file.
     const before = [
       'wall -> ../../assets/audio/tap.wav', 'bump -> ../../assets/arcade/shell-0.wav', 'coral -> ../../assets/arcade/coral.wav',
       'clear -> ../../assets/arcade/clear.wav', 'sticker -> ../../assets/arcade/sticker.wav',
@@ -83,7 +84,8 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
       'lagoon-power -> runEffects.power', 'lagoon-thump -> runEffects.hit', 'run-near -> runEffects.near', 'run-edge -> ../../assets/audio/tap.wav',
       'crab-hop -> ../../assets/arcade/kit/hop.wav', 'crab-goal -> ../../assets/arcade/crab-sfx/goal.wav',
       ...['land', 'blocked', 'car-pass', 'car-bump', 'tram-bell', 'tram-pass', 'tram-bump', 'splash', 'milestone'].map(f => `crossing-${f} -> ../../assets/arcade/crossing-sfx/${f}.wav`),
-      ...['step', 'chirp', 'nest'].map(f => `rail-${f} -> ../../assets/arcade/rail-sfx/${f}.wav`),
+      ...['step', 'chirp', 'nest', 'mango', 'chick', 'cozy', 'swoosh-up', 'swoosh-right', 'swoosh-down', 'swoosh-left', 'bonk', 'boop', 'rustle', 'cheer']
+        .map(f => `rail-${f} -> ../../assets/arcade/rail-sfx/${f}.wav`),
       'reef -> ../../assets/arcade/kit/reef-loop.wav', 'song -> ../../assets/arcade/kit/song-loop.wav',
     ];
     const now = toneTable(source('src/arcade/audio.ts'));

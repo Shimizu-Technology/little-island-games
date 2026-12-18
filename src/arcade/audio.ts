@@ -8,6 +8,7 @@ import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
+import { RAIL_3D } from "./games/rail-parade/play/choose";
 import { PALM_3D } from "./games/palm-patrol/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
@@ -54,6 +55,24 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
 };
 /**
+ * The 3D garden's own sounds (scripts/art/rail-premium-sounds.mjs), loaded only while a world plays
+ * the 3D parade (RAIL_3D), so the 2D board pays nothing for them. One voice each: every clip is
+ * short, and the same turn swoosh comes again at most every second step.
+ */
+const rail3DTones: Record<string, () => AudioSource> = {
+  "rail-mango": () => require("../../assets/arcade/rail-sfx/mango.wav"),
+  "rail-chick": () => require("../../assets/arcade/rail-sfx/chick.wav"),
+  "rail-cozy": () => require("../../assets/arcade/rail-sfx/cozy.wav"),
+  "rail-swoosh-up": () => require("../../assets/arcade/rail-sfx/swoosh-up.wav"),
+  "rail-swoosh-right": () => require("../../assets/arcade/rail-sfx/swoosh-right.wav"),
+  "rail-swoosh-down": () => require("../../assets/arcade/rail-sfx/swoosh-down.wav"),
+  "rail-swoosh-left": () => require("../../assets/arcade/rail-sfx/swoosh-left.wav"),
+  "rail-bonk": () => require("../../assets/arcade/rail-sfx/bonk.wav"),
+  "rail-boop": () => require("../../assets/arcade/rail-sfx/boop.wav"),
+  "rail-rustle": () => require("../../assets/arcade/rail-sfx/rustle.wav"),
+  "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
+};
+/**
  * Palm Patrol's 3D grove sounds (scripts/art/palm-premium-sounds.mjs), loaded only while a world plays the
  * 3D grove (PALM_3D), so today's 2D board loads nothing new. The toss and the net come back fastest, so each
  * has two voices; every other cue has one.
@@ -95,7 +114,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
-      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones)
       : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
