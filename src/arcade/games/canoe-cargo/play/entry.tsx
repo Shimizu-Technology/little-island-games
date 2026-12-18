@@ -37,6 +37,8 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     helperDetail: (learning, level) => (level !== undefined && playsCargo3D(level, on)
       ? cargoHelperFor(level, on)
       : typeof todayHelper === 'function' ? todayHelper(learning, level) : todayHelper ?? CARGO_HELPER_2D),
+    // Free Play shows its own Helper line only while it plays the 3D hold, whose Helper that line describes.
+    ...(playsCargo3D('endless', on) ? { helperDetailInFreePlay: true as const } : {}),
     // A world the switch plays in 3D shows its own note on the level map; every other keeps today's.
     worldNote: (world) => cargoWorldNote(world, on) ?? todayNote?.(world),
     // A Number Voyage level credits its new sum's skill only once "learn" is switched on and the level

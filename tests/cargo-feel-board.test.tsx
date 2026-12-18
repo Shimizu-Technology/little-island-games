@@ -18,7 +18,7 @@ const runtime = vi.hoisted(() => ({
   surface: null as null | Touch,
   reduced: false,
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ AccessibilityInfo: {}, View: 'View', Platform: { OS: 'ios' } }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));

@@ -21,7 +21,7 @@ const runtime = vi.hoisted(() => ({
   surface: null as null | Surface,
   listeners: new Map<string, Set<(e: Key) => void>>(),
 }));
-vi.mock('react-native', () => ({ View: 'View', Pressable: 'Pressable', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native', () => ({ AccessibilityInfo: {}, View: 'View', Pressable: 'Pressable', Platform: { get OS() { return runtime.os; } } }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
