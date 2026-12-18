@@ -66,15 +66,15 @@ describe("the court", () => {
   });
 });
 
-describe("the first slice's courts", () => {
+describe("the stand-in courts", () => {
   it("serves at the spec's level speeds and keeps today's point targets", () => {
-    expect(courtFor("w1-1", "solo")).toEqual({ target: 5, serve: 240, countBy: 1, balls: 1 });
+    expect(courtFor("w1-1", "solo")).toEqual({ target: 5, serve: 240, countBy: 1, balls: 1, pool: false });
     expect(courtFor("w1-8", "solo").serve).toBe(254);
     expect(courtFor("w2-1", "solo").serve).toBe(256);
-    expect(courtFor("w4-1", "solo")).toEqual({ target: 7, serve: 288, countBy: 1, balls: 1 });
+    expect(courtFor("w4-1", "solo")).toEqual({ target: 7, serve: 288, countBy: 1, balls: 2, pool: true });
     expect(courtFor("w6-8", "solo").serve).toBe(334);
-    expect(courtFor("learn-1", "solo")).toEqual({ target: 5, serve: 210, countBy: 2, balls: 1 });
-    expect(courtFor("learn-8", "solo")).toEqual({ target: 5, serve: 231, countBy: 5, balls: 1 });
+    expect(courtFor("learn-1", "solo")).toEqual({ target: 5, serve: 210, countBy: 2, balls: 1, pool: false });
+    expect(courtFor("learn-8", "solo")).toEqual({ target: 5, serve: 231, countBy: 5, balls: 1, pool: false });
     expect(courtFor("endless", "solo").target).toBeNull();
     expect(courtFor("endless", "together").target).toBe(7);
   });
