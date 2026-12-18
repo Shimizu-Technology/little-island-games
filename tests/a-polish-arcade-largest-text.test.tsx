@@ -1,12 +1,12 @@
 /** A-polish: Arcade at the largest text size. Map title never breaks mid-word, the start card keeps its choices scrollable
- * above a compact Start dock, and Crab's HUD starts below the measured header. */
+ * above a compact Start dock. Crab Crossing's HUD at this size is checked in tests/crossing-board.test.tsx. */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, expect, it, vi } from 'vitest';
 import { wordWidth } from '../src/components/wordFit';
 import { arcadeGames } from '../src/arcade/registry';
 import { emptyArcadeLearner } from '../src/arcade/progress';
-import { createCrab, crabLevel, crabLevels } from '../src/arcade/games/crab-crossing/engine';
+import { allCrossingLevels, crossingLevel } from '../src/arcade/games/crab-crossing/crossing/levels';
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 const viewport=vi.hoisted(()=>({width:393,height:852,fontScale:3.12}));
 const db=vi.hoisted(()=>({raw:null as string|null}));
@@ -42,13 +42,12 @@ vi.mock('../src/arcade/Teaching',()=>({Teaching:()=>null}));
 vi.mock('../src/arcade/audio',()=>({useArcadeAudio:()=>({say(){},tone(){}})}));
 vi.mock('../src/arcade/breakClock',()=>({markArcadePlaying(){},arcadeBreakDue:()=>false,acknowledgeArcadeBreak(){}}));
 vi.mock('../src/arcade/loop',()=>({useArcadeForeground:()=>true,useArcadeLoop:({initial}:{initial:unknown})=>({snapshot:initial,dispatch(){},state:{current:initial},budget:{}})}));
-vi.mock('../src/arcade/plays',async()=>{const {crabLevel:level,crabLevels:levels}=await import('../src/arcade/games/crab-crossing/engine');return {arcadePlays:{'crab-crossing':{level,levels,speech:()=>'',goal:()=>'Look, hop, ride.',Board:()=>null,Scene:()=>null}}};});
+vi.mock('../src/arcade/plays',async()=>{const {crossingLevel:level,allCrossingLevels:levels}=await import('../src/arcade/games/crab-crossing/crossing/levels');return {arcadePlays:{'crab-crossing':{level,levels,speech:()=>'',goal:()=>'Look, hop, ride.',Board:()=>null,Scene:()=>null}}};});
 vi.mock('../src/arcade/Sprite',()=>({ArcadeSprite:'ArcadeSprite'}));
 vi.mock('../src/arcade/LivesHud',()=>({HeartsHud:()=>null,HitReaction:({children}:{children:React.ReactNode})=>children}));
 vi.mock('../src/arcade/games/grid/Feedback',()=>({GridFeedback:()=>null}));
 vi.mock('../src/arcade/games/grid/Art',()=>({GridHero:()=>null,GridObject:()=>null}));
 vi.mock('../src/arcade/games/grid/Controls',()=>({GridBudget:()=>null,Shake:({children}:{children:React.ReactNode})=>children,useGridInput:()=>({}),useGridTouch:()=>({handlers:{},touching:false})}));
-vi.mock('../src/arcade/games/crab-crossing/CrabArt',()=>({CrabLane:()=>null,CrabVehicle:()=>null}));
 
 // iPhone 15 at the largest accessibility size (AX5): text grows about 3.12x.
 const LARGEST=3.12;
@@ -61,7 +60,7 @@ it.each([[393,852],[320,568],[852,393]])('level map title wraps only between wor
   Object.assign(viewport,{width,height});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   const {LevelMap}=await import('../src/arcade/LevelMap');
   for(const game of arcadeGames){
-    await act(async()=>{root=TestRenderer.create(<LevelMap game={game} person={emptyArcadeLearner()} levels={crabLevels} onLevel={()=>{}} onOutfits={()=>{}} onChest={()=>{}} active={false}/>);});
+    await act(async()=>{root=TestRenderer.create(<LevelMap game={game} person={emptyArcadeLearner()} levels={allCrossingLevels} onLevel={()=>{}} onOutfits={()=>{}} onChest={()=>{}} active={false}/>);});
     const title=root!.root.findAll(n=>String(n.type)==='Heading'&&textOf(n)===game.name)[0];
     // The title column sits beside the 110-pt hero inside 16-pt page padding.
     expect(fits(title,width-32-116),`${game.name} at ${width}`).toBe(true);
@@ -93,7 +92,7 @@ it('start card: Start sits in a compact dock below a scrolling card that holds t
   const start=dock.findAll(n=>String(n.type)==='Button')[0];
   expect(textOf(start)).toBe('Show me & play');expect(start.props.maxFontSizeMultiplier).toBe(2);
   // The card's level name and its world/level line never break a word.
-  const name=root!.root.find(n=>String(n.type)==='Heading'&&textOf(n)===crabLevel('w2-2').name);
+  const name=root!.root.find(n=>String(n.type)==='Heading'&&textOf(n)===crossingLevel('w2-2')!.name);
   expect(fits(name,Math.min(480,393-32)-50)).toBe(true);
   // A decorative title like the header: it stops at 2x so the goals, Helper and Dare stay close.
   expect(name.props.maxFontSizeMultiplier).toBeLessThanOrEqual(2);
@@ -113,20 +112,4 @@ it('start card: Start sits in a compact dock below a scrolling card that holds t
   Object.assign(viewport,{width:852,height:393});
   await act(async()=>{root!.update(<StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>);});
   expect(root!.root.find(n=>String(n.type)==='View'&&n.props.testID==='arcade-start-card').props.style.maxWidth).toBe(640);
-});
-
-it.each([0,62,171])('Crab HUD starts below the measured header (%s pt) with HUD text capped like Lagoon',async(overlayTop)=>{
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
-  const {CrabBoard}=await import('../src/arcade/games/crab-crossing/View');
-  await act(async()=>{root=TestRenderer.create(<CrabBoard initial={createCrab(crabLevel('w2-2'),7,false)} active={false} helper={false} outfit={'classic' as never} onResult={()=>{}} onTone={()=>{}} size={393} height={700} wide={false} debug={false} overlayTop={overlayTop}/>);});
-  // The HUD is the absolutely placed group around the burrow count.
-  let hud=root!.root.find(n=>String(n.type)==='Text'&&textOf(n).startsWith('BURROWS'));
-  while(!(String(hud.type)==='View'&&hud.props.style?.position==='absolute'))hud=hud.parent!;
-  expect(hud.props.style.position).toBe('absolute');expect(hud.props.style.top).toBeGreaterThanOrEqual(overlayTop+4);
-  for(const t of hud.findAll(n=>String(n.type)==='Text'))expect(t.props.maxFontSizeMultiplier,textOf(t)).toBeLessThanOrEqual(1.5);
-  const hint=root!.root.find(n=>String(n.type)==='Copy'&&textOf(n)==='Tap to hop · swipe to steer');
-  expect(hint.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
-  // The hint never runs under the arrow keys at the bottom right.
-  const hintBox=root!.root.find(n=>String(n.type)==='View'&&n.props.testID==='crab-hint');
-  expect(hintBox.props.style.right).toBeGreaterThanOrEqual(10+44*3+4*2);
 });

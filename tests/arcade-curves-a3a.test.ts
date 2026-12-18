@@ -1,19 +1,19 @@
 /**
- * A3a Arcade curves (AR-02 Shell Song, AR-03 Rail Parade, AR-04 Crab Crossing, AR-05 Palm Patrol).
+ * A3a Arcade curves (AR-02 Shell Song, AR-03 Rail Parade, AR-05 Palm Patrol), and Crab Crossing's curve on the boundary table.
+ * Crab Crossing's own seeds, proofs and world rules are held by tests/crossing-levels.test.ts and tests/crossing-proofs.test.ts.
  * Continuity itself is enforced by the AR-00 boundary table (tests/arcade-boundaries.test.ts); these
  * tests hold each row's own acceptance: witnesses for every scored seed, Helper off and on at 60 Hz.
  */
 import { describe, expect, it } from "vitest";
 import { createSong, noteDuration, songLevel, songLevels, songMotifUnits, songResult, songStep, songTransition, SONG_PHRASE_STEP } from "../src/arcade/games/shell-song/engine";
 import { createRail, railLevel, railLevels, railScoredSeed, railTick } from "../src/arcade/games/rail-parade/engine";
-import { crabLanes, crabLevel, crabLevels, crabPace, crabScoredSeed, crabStep, crabTransition, createCrab, supported, validCrab, type CrabState } from "../src/arcade/games/crab-crossing/engine";
+import { allCrossingLevels, crossingSeed } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { createPalm, palmLevel, palmLevels, palmStep, palmTransition, palmWorkload, validPalm, PALM_BURST_LIMIT, PALM_SAFE_ROW, PALM_WAVE_BREAK, type PalmLevel, type PalmState } from "../src/arcade/games/palm-patrol/engine";
 import { boundaryTables, easings } from "../src/arcade/boundaries";
 import { allLevelIds, type ArcadeId, type LevelId } from "../src/arcade/types";
 import { arcadeTransition, emptyArcade, validArcade, type ArcadeSave } from "../src/arcade/progress";
 import { readFileSync } from "node:fs";
-import { crabWitness, pilotRun, railWitness } from "./helpers/arcade-pilots";
-import { crossings, firstLanding, landsAt } from "./helpers/crab-support";
+import { pilotRun, railWitness } from "./helpers/arcade-pilots";
 import { certified as railCertified } from "../src/arcade/games/rail-parade/certified";
 import { certified as palmCertified } from "../src/arcade/games/palm-patrol/certified";
 import { palmDamaged, palmOverlaps, palmParsFromReplays, palmProbe, palmReplay, PALM_SEEDS, type PalmPilot } from "./helpers/palm-replay";
@@ -99,8 +99,8 @@ describe("AR-03 Rail Parade: tick continuity and a certified scored seed pool", 
   });
 });
 
-describe("AR-04 Crab Crossing: speed continuity, certified hop budgets, reachable support", () => {
-  it("never slows lanes at a world entry, and keeps the authored top speed", () => {
+describe("Crab Crossing: the curve never eases, and scored levels play only proved seeds", () => {
+  it("never eases distance or rest share level to level, nor lane speed or hazard runs world to world", () => {
     const r = rows("crab-crossing");
     for (let i = 1; i < r.length; i++) {
       expect(r[i].values.distance!).toBeGreaterThanOrEqual(r[i - 1].values.distance!);
@@ -111,80 +111,14 @@ describe("AR-04 Crab Crossing: speed continuity, certified hop budgets, reachabl
       const worldMax = ["w1", "w2", "w3", "w4", "w5", "w6"].map(w => Math.max(...r.filter(row => row.level.startsWith(`${w}-`)).map(row => row.values[metric]!)));
       for (let i = 1; i < worldMax.length; i++) expect(worldMax[i], `${metric} w${i + 1} vs w${i}`).toBeGreaterThanOrEqual(worldMax[i - 1]);
     }
-    // The old 2D board still plays Worlds 2 to 6 until p1.13: its lane speeds and periods must never ease.
-    const oldRows = crabLevels.filter(l => l.world !== "learn").map(l => {
-      const s = createCrab(l, 42, false), last = { ...s, crossed: l.target - 1, furthest: 0 }, moving = crabLanes(s).filter(v => v.speed !== 0);
-      const fastest = Math.max(...moving.map(v => Math.abs(v.speed))), period = Math.min(...moving.map(v => v.spacing / Math.abs(v.speed)));
-      return { id: l.id, speed: fastest * crabPace(s), speedPeak: fastest * crabPace(last), period: period / crabPace(s), periodPeak: period / crabPace(last) };
-    });
-    for (let i = 1; i < oldRows.length; i++) {
-      expect(oldRows[i].speed, `${oldRows[i].id} speed`).toBeGreaterThanOrEqual(oldRows[i - 1].speed - 1e-9);
-      expect(oldRows[i].speedPeak, `${oldRows[i].id} speedPeak`).toBeGreaterThanOrEqual(oldRows[i - 1].speedPeak - 1e-9);
-      expect(oldRows[i].period, `${oldRows[i].id} period`).toBeLessThanOrEqual(oldRows[i - 1].period + 1e-9);
-      expect(oldRows[i].periodPeak, `${oldRows[i].id} periodPeak`).toBeLessThanOrEqual(oldRows[i - 1].periodPeak + 1e-9);
+  });
+  it("plays scored levels only from their eight proved seeds and leaves Endless and Number Lagoon free", () => {
+    for (const l of allCrossingLevels.filter(l => !l.counting)) {
+      expect(l.seeds, l.id).toHaveLength(8);
+      for (const entropy of [0, 5, 0xffffffff]) expect(l.seeds).toContain(crossingSeed(l, entropy));
     }
-    expect(crabLevel("w6-8").speed).toBeCloseTo(2.815, 6);
-    expect(crabLevel("w4-1").speed).toBeCloseTo(crabLevel("w3-8").speed, 6);
-  });
-  it("plays scored levels only from the certified traffic phases and leaves Endless free", () => {
-    for (const l of crabLevels) { expect(new Set(l.seeds.map(s => s % 100)).size).toBe(8); for (const entropy of [0, 5, 0xffffffff]) expect(l.seeds).toContain(crabScoredSeed(l, entropy)); }
-    expect(crabScoredSeed("endless", 4242)).toBe(4242);
-  });
-  it.each(crabLevels.map(l => [l.id] as const))("%s: every pooled phase crosses with no bump within its hop budget, Helper off and on", id => {
-    const l = crabLevel(id);
-    for (const seed of l.seeds) for (const helper of [false, true]) {
-      const run = crabWitness(l, seed, helper);
-      expect(run.helper).toBe(helper);
-      expect(run.result?.cleared, `${id} phase ${seed} helper ${helper}`).toBe(true);
-      expect(run.bumps).toBe(0);
-      // The budget counts hops only. Waiting on the sand or a deck is free.
-      expect(run.hops).toBeLessThanOrEqual(l.par);
-      expect(run.result?.stars).toBe(3);
-    }
-  });
-  it("alternates water lane directions, so a reversed log never drifts alongside the turtles", () => {
-    for (const id of ["w1-1", "w4-1", "w6-8"] as const) {
-      const water = crabLanes(createCrab(crabLevel(id), 0)).filter(l => l.row <= 4 && l.speed !== 0).sort((a, b) => b.row - a.row);
-      expect(Math.sign(water[0].speed)).toBe(-Math.sign(water[1].speed));
-    }
-  });
-  // Paces: Helper on at the start (0.8), Helper off at the start (1) and at the last burrow (1.15), and Endless at its cap.
-  it.each(crabLevels.filter(l => l.world !== "learn").map(l => [l.id] as const))("%s: every water lane has reachable support under real hop time and drift", id => {
-    for (const pace of [0.8, 1, 1.15]) for (const c of crossings(crabLevel(id), pace)) {
-      // A crab that lands more than one tile from the edge its deck drifts toward always has a way up within 3 s.
-      expect(c.stranded.filter(s => s.tilesToEdge > 1), `${id} row ${c.row} pace ${pace}`).toEqual([]);
-      expect(c.worstWait).toBeLessThanOrEqual(3);
-    }
-  });
-  it("gives Endless the same reachable support at its fastest pace", () => {
-    for (const c of crossings("endless", 1.6 * 1.15)) { expect(c.stranded.filter(s => s.tilesToEdge > 1)).toEqual([]); expect(c.worstWait).toBeLessThanOrEqual(3); }
-  });
-  it("matches the engine at an edge platform: the model's landing frames are the engine's", () => {
-    // W4-1's reversed log carries the crab left. Stand on it close to the left edge.
-    const level = crabLevel("w4-1"), lanes = crabLanes(createCrab(level, 0)), log = lanes.find(l => l.kind === "log")!, turtle = lanes.find(l => l.kind === "turtle")!;
-    expect(log.speed).toBeLessThan(0);
-    const start = (x: number, travel: number): CrabState => ({ ...createCrab(level, 0), x, y: 4, travel, furthest: 4 });
-    const pace = crabPace(start(1, 0));
-    let tau = 0, x = 0, first = -1;
-    search: for (tau = 0; tau < 20; tau += 0.05) for (x = 0.8; x <= 1.6; x += 0.1) if (supported(log, x, tau) && (first = firstLanding(log, turtle, pace, tau, x)) > 0 && landsAt(log, turtle, pace, tau, x, first)) break search;
-    expect(first).toBeGreaterThan(0);
-    const hopAfter = (frames: number) => {
-      let s = start(x, tau);
-      expect(validCrab(s)).toBe(true);
-      for (let f = 0; f < frames; f++) s = crabStep(s, tick, 1 / 60);
-      s = crabTransition(s, { type: "hop", direction: "up" });
-      for (let f = 0; f < 12 && s.hop; f++) s = crabStep(s, tick, 1 / 60);
-      return s;
-    };
-    // The first frame the model allows lands on a turtle; a frame it forbids splashes.
-    expect(hopAfter(first)).toMatchObject({ y: 3, bumps: 0 });
-    const early = Array.from({ length: first }, (_, f) => f).find(f => !landsAt(log, turtle, pace, tau, x, f))!;
-    expect(hopAfter(early)).toMatchObject({ bumps: 1, impact: { kind: "splash" } });
-    // Waiting instead rides the log off the edge at the time the model gives.
-    let wait = start(x, tau);
-    while (wait.bumps === 0) wait = crabStep(wait, tick, 1 / 60);
-    expect(wait.impact.kind).toBe("splash");
-    expect(Math.abs(wait.time - x / (-log.speed * pace))).toBeLessThanOrEqual(1 / 60 + 1e-9);
+    expect(crossingSeed("endless", 4242)).toBe(4242);
+    for (const l of allCrossingLevels.filter(l => l.counting)) expect(crossingSeed(l, 4242)).toBe(4242);
   });
 });
 
@@ -484,7 +418,9 @@ describe("A3a dares and saves", () => {
     }
   });
   it("versions every changed descriptor, so a round says which curve it played", () => {
-    for (const l of [...songLevels, ...railLevels, ...crabLevels, ...palmLevels]) expect(l.rulesVersion, l.id).toBe(2);
+    for (const l of [...songLevels, ...railLevels, ...palmLevels]) expect(l.rulesVersion, l.id).toBe(2);
+    // Crab Crossing's levels are version 3: the 3D crossing with distance, rest share and shell goals.
+    for (const l of allCrossingLevels) expect(l.rulesVersion, l.id).toBe(3);
     expect(createSong(songLevel("w6-1"), 3).level).toMatchObject({ rulesVersion: 2 });
     expect(createRail(railLevel("w2-1"), railLevel("w2-1").seeds[0]).level).toMatchObject({ rulesVersion: 2 });
     expect(railTick(createRail(railLevel("w4-1"), 1))).toBeCloseTo(railLevel("w4-1").tick, 9);

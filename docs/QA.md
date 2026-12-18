@@ -123,6 +123,24 @@ Agent-executed affected-flow QA on `feat/run-ramp`, based on `bab60fa`; offline 
 - Not run: simulators/native builds and physical family devices, as scoped for this worker. Public-release gates remain unchanged. Independent final-code review belongs to the parent task; this worker did not delegate or open a PR.
 
 
+## Crab Crossing in 3D (program 4.0, phase 1 gate)
+
+The 3D crossing is the only Crab Crossing: all six worlds, Number Lagoon and Endless. The old 2D board, its art and its tests are gone. The game is described in [ARCADE_GAMES.md](ARCADE_GAMES.md#crab-crossing). These journeys and checks make up the phase gate. Motion and frame rate count only on a device, because the simulator draws just the first 3D frame.
+
+Before installing the gate build on the phone with old stars, save a backup from Settings and take three screenshots: the top of the Crab Crossing screen (total stars), the Free play card (best score) and Kiko's closet. Journey 5 compares against them, and the backup is the way back.
+
+| Journey | Device and user | Expected outcome | Status |
+| --- | --- | --- | --- |
+| 1. First hop | iPhone; a child of six or seven on a profile that has never played Crab Crossing; W1-1 | The lesson shows what to do without reading. Their own Islander stands on the sand with Kiko behind, crouches on touch, hops on release and crosses the first road. The fourth tap after opening the game is the first hop, with no adult help | Not run |
+| 2. A real run | iPhone and the family iPad; Endless with an unused player name | Stop near row 20 and tap Finish; play again with that name and hop past the mark at its best row. About two minutes of fast tapping drops no taps, moves smoothly, always rings the tram first, reacts differently to a car, a tram and a splash, and plays again with one tap after the last heart. One screenshot of the Pause frame meter on the iPad: at most 1% of frames slower than 33 ms | Not run |
+| 3. Stopping to think | iPhone; stop on a rest strip for 30 s | The view settles and waits, the bird appears with "Hop!", and no heart is lost | Not run |
+| 4. Counting | iPad; Number Lagoon level 3, "Count on by 2", one wrong stone on purpose | A gentle bounce back, the same three stones, no heart lost, a finish at the last number, and two stars | Not run |
+| 5. Nothing lost, and a dare | The phone with old stars; then W2-2 with its dare and Helper on (W5-3's dare, or a new learner, if it's already earned) | At least the same total stars, the same or better best score, every outfit still on Kiko while the Islander keeps their own look, and a result that says the dare was done | Not run |
+
+Checks the lead runs before the gate: VoiceOver through W1-1 and one Number Lagoon level; Reduce Motion through one hit and one tram; the arrows hidden and shown; keyboard and touch on the web build; the iPad in portrait and landscape, turned mid-run; and a save from 3.0.0. Status: not run.
+
+Automated coverage (`npm test`): the engine, levels and proofs (`tests/crossing-rules`, `-levels`, `-proofs`, `-edges`, `-validate`), the world, camera and scene (`tests/crossing-world-*`, `-scenery`, `-colours`), the board and lesson (`tests/crossing-board`, `-first-hop`, `-lesson*`, `-play*`), hits, Kiko and pictures (`tests/crossing-hits*`, `-kiko*`), Number Lagoon (`tests/crossing-numbers*`), dares and saves (`tests/crossing-dares`, `-progress`, with real saves from 3.0.0 (28) and 4.0.0 (21) in `tests/fixtures/crossing-saves/`), and the boundary table (`tests/arcade-boundaries`).
+
 ## Native family-preview build path (Library 3.0)
 
 The Library catalog, asset, speech and vector maps (`src/library/{catalog,assets,speech,vectors}.generated.*`) are committed in **default** mode: 0 reviewed items and the 50 legacy Explore topics. Xcode and EAS bundle whatever is on disk, so a native build made straight from a clean checkout silently ships the legacy catalog. (Build 7 of the combined 3.0 QA did exactly that.) Use the committed path:
