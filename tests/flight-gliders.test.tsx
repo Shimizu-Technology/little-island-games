@@ -438,9 +438,8 @@ describe("the gliders at step 2", () => {
       return words;
     };
     const today = await lexicon("empty"), step2 = await lexicon("all on");
-    // No word leaves the list (that would refuse a child's saved word game). Any word that joins comes from other worlds' own words (#192), not from here.
-    expect([...today].filter(w => !step2.has(w))).toEqual([]);
-    console.log("joins the word list at step 2:", [...step2].filter(w => !today.has(w)));
+    // No word leaves the list (that would refuse a child's saved word game) and none joins it; tests/flight-lexicon.test.ts pins the list itself.
+    expect([...step2].sort()).toEqual([...today].sort());
     for (const word of FLIGHT_TAGLINE.toUpperCase().split(/[^A-Z]+/).filter(w => w.length >= 3)) expect(today.has(word), word).toBe(true);
   });
 

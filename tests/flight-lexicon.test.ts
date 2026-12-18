@@ -17,13 +17,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const ALL = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const sevenOfEight = ALL.map((off) => [`all but ${off}`, ALL.filter((mode) => mode !== off)] as const);
 
-/** SHA-256 of the sorted words, one to a line, as program/4.0's own files give them with the switch empty. */
+/** SHA-256 of the sorted words, one to a line, as program/4.0's own files give them with the switch empty: the
+ * list as it ships, which every state of Fruit Bat's switch must keep. With World 1 on, program/4.0 itself let
+ * GOLDEN in, from the golden fruit dares' words (#343, issue #192); the frozen dares closed that.
+ */
 const PROGRAM_4_WORDS = { count: 1894, sha256: '001b6ad5036673f5076bf7d234c23f72f528de700376d9fb38b181c2786aa3e7' };
-/** The same from program/4.0's own files with World 1 on: GOLDEN joins, from the golden fruit dare's words (#343). */
-const PROGRAM_4_WORDS_W1 = { count: 1895, sha256: '126fd119c28c568d37bf2ad14c1b1a4b92df14e2385c3b934f576548df85ef38' };
 
 afterEach(() => {
   vi.doUnmock('../src/arcade/games/fruit-bat-flight/play/whole');
+  vi.doUnmock('../src/arcade/dares');
   vi.resetModules();
 });
 
@@ -43,11 +45,26 @@ const pin = (list: ReadonlySet<string>) => ({ count: list.size, sha256: createHa
 
 describe("the word games' list", () => {
   it.each([
-    ['empty', [], PROGRAM_4_WORDS],
-    ['mixed', ['w2', 'w3', 'w5', 'w6', 'learn', 'endless'], PROGRAM_4_WORDS],
-    ['step 2, every mode on', ALL, PROGRAM_4_WORDS_W1],
-  ] as const)("is program/4.0's, word for word: %s", async (_, on, want) => {
-    expect(pin(await words(on))).toEqual(want);
+    ['empty', []],
+    ['checkpoint', ['w1', 'endless']],
+    ['mixed', ['w2', 'w3', 'w5', 'w6', 'learn', 'endless']],
+    ['step 2, every mode on', ALL],
+    ...sevenOfEight,
+  ] as (readonly [string, readonly string[]])[])("is program/4.0's, word for word: %s", async (_, on) => {
+    const list = await words(on);
+    expect(list.has('GOLDEN')).toBe(false);
+    expect(pin(list)).toEqual(PROGRAM_4_WORDS);
+  });
+
+  it("reads both dares' words from their own frozen copies, whatever the card shows", async () => {
+    vi.doMock('../src/arcade/dares', async (load) => {
+      const dares = await load<typeof import('../src/arcade/dares')>();
+      return { ...dares, arcadeDares: dares.arcadeDares.map((d) => (d.game === 'fruit-bat-flight' ? { ...d, title: 'Zigzag', detail: 'Zigzag quokkas.' } : d)) };
+    });
+    const list = await words([]);
+    expect((await import('../src/arcade/dares')).arcadeDares.filter((d) => d.title === 'Zigzag').map((d) => [d.slot, d.level])).toEqual([[4048, 'w1-6'], [4049, 'w4-4']]);
+    expect(list.has('QUOKKAS')).toBe(false);
+    expect(pin(list)).toEqual(PROGRAM_4_WORDS);
   });
 
   it("reads today's tagline from its own frozen copy, whatever the shelf shows", async () => {

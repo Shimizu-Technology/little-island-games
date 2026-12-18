@@ -48,6 +48,15 @@ const FROZEN_DETAILS: Readonly<Record<string, string>> = {
 const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
   'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
 };
+/**
+ * Fruit Bat Flight's two dares (src/arcade/dares.ts, slots 4048 and 4049) as their title and detail read when
+ * children found words in them. The new flight's say "golden fruit", and GOLDEN was never in the list, so the
+ * list reads these copies whatever the game's switch says.
+ */
+const FROZEN_DARES: Readonly<Record<number, readonly [title: string, detail: string]>> = {
+  4048: ['Collect 15 fruit', 'Fly through the fruit. Bumps are fine.'],
+  4049: ['Collect 28 fruit', 'Fly through the fruit in the gusts. Bumps are fine.'],
+};
 let lexicon: ReadonlySet<string> | undefined;
 let trie: TrieNode | undefined;
 /** Existing human-facing Library, Explore, game help, Word Rescue, science and maths prose only.
@@ -132,7 +141,8 @@ export function getWordLexicon(): ReadonlySet<string> {
     // Crab Crossing's two dares change their words with the board that plays their level. A saved round is
     // checked against this list, so a word must not come or go with them. They add none of their own.
     if (dare.game === 'crab-crossing') continue;
-    prose(dare.title); prose(dare.detail);
+    const [title, detail] = FROZEN_DARES[dare.slot] ?? [dare.title, dare.detail];
+    prose(title); prose(detail);
   }
   for (const habitat of HABITATS) {
     prose(habitat.animal); prose(habitat.home); prose(habitat.why);
