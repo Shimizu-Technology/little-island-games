@@ -21,9 +21,11 @@ function twoPlayer() {
 }
 const solo = () => send(rally({ x: 150, y: 200, vx: -40, vy: -260 }, { strength: "steady" }), { type: "bibi", x: 100 }, { type: "down", id: 3, x: 150, y: 520 });
 const waiting = () => start({ helper: true, level: "w2-4" });
+/** Plays past the winning point and through the 1.60 s celebration. */
+const finish = (s: BeachPlayState) => [0.5, 1, 1].reduce((t, d) => beachPlayStep(t, { type: "tick" }, d), s);
 const won = () => {
   const s = rally({ x: 60, y: 40, vx: 0, vy: -300 }, {}, { points: [4, 1], tick: 20 * SERVE_WAIT_TICKS, score: 400, event: 5, cue: "point" });
-  const end = beachPlayStep(send(s, { type: "bibi", x: 300 }), { type: "tick" }, 0.5);
+  const end = finish(send(s, { type: "bibi", x: 300 }));
   expect(end.phase).toBe("cleared");
   return end;
 };
@@ -79,7 +81,7 @@ const BREAKS: Break[] = [
   ["a random state out of range", waiting, (v) => (v.rng = 2 ** 32)],
   ["Helper not a boolean", waiting, (v) => (v.helper = 1)],
   ["Helper on but never counted as helped", waiting, (v) => (v.helped = false)],
-  ["an unknown phase", won, (v) => ((v.phase = "celebrate"), (v.cue = "point"))],
+  ["an unknown phase", won, (v) => ((v.phase = "party"), (v.cue = "point"))],
   ["a tick past the limit", waiting, (v) => (v.tick = 10 ** 9)],
   ["fractional hits", solo, (v) => (v.hits = 0.5)],
   ["a negative rally", solo, (v) => (v.ballRally = -1)],
@@ -97,11 +99,11 @@ const BREAKS: Break[] = [
   ["a won match still playing", solo, (v) => ((v.points = [5, 0]), (v.score += 500), (v.tick = 10 * SERVE_WAIT_TICKS), (v.event += 5))],
   ["a winner while playing", solo, (v) => (v.winner = 0)],
   ["a winner that did not win", won, (v) => (v.winner = 1)],
-  ["an ended match no one won", won, (v) => ((v.points = [3, 1]), (v.score = 300))],
-  ["a solo match cleared by Bibi", won, (v) => ((v.points = [1, 5]), (v.winner = 1), (v.score = 100))],
-  ["a two-player match over", () => beachPlayStep(rally({ x: 60, y: 560, vx: 0, vy: 300 }, { mode: "together" }, { points: [0, 4], tick: 20 * SERVE_WAIT_TICKS, score: 400, event: 4, cue: "point" }), { type: "tick" }, 0.5), (v) => ((v.phase = "over"), (v.cue = "over"))],
-  ["a finished match that overshot its target", won, (v) => ((v.points = [7, 1]), (v.score += 200), (v.event += 2))],
-  ["a finished match that overshot a tie at its target", () => beachPlayStep(rally({ x: 60, y: 560, vx: 0, vy: 300 }, { mode: "together" }, { points: [5, 5], tick: 30 * SERVE_WAIT_TICKS, score: 1000, event: 10, cue: "point" }), { type: "tick" }, 0.5), (v) => ((v.points = [5, 8]), (v.score += 200), (v.event += 2))],
+  ["an ended match no one won", won, (v) => ((v.points = [3, 1]), (v.score = 300), (v.balls[0].goals = 4))],
+  ["a solo match cleared by Bibi", won, (v) => ((v.points = [1, 5]), (v.winner = 1), (v.score = 100), (v.balls[0].point.seat = 1), (v.balls[0].vy *= -1))],
+  ["a two-player match over", () => finish(rally({ x: 60, y: 560, vx: 0, vy: 300 }, { mode: "together" }, { points: [0, 4], tick: 20 * SERVE_WAIT_TICKS, score: 400, event: 4, cue: "point" })), (v) => ((v.phase = "over"), (v.cue = "over"))],
+  ["a finished match that overshot its target", won, (v) => ((v.points = [7, 1]), (v.score += 200), (v.event += 2), (v.balls[0].goals += 2))],
+  ["a finished match that overshot a tie at its target", () => finish(rally({ x: 60, y: 560, vx: 0, vy: 300 }, { mode: "together" }, { points: [5, 5], tick: 30 * SERVE_WAIT_TICKS, score: 1000, event: 10, cue: "point" })), (v) => ((v.points = [5, 8]), (v.score += 200), (v.event += 2), (v.balls[0].goals += 2))],
   ["Finish on a level", stopped, (v) => (v.level = "w1-1")],
   ["a score the hits and points do not add up to", solo, (v) => (v.score += 10)],
   ["a ball rally longer than all the hits", solo, (v) => (v.ballRally = v.hits + 1)],

@@ -4,6 +4,8 @@
  */
 import { validLevelId } from "../../../types";
 import {
+  BREATH_TICKS,
+  COUNT_TICKS,
   GOAL_BOTTOM,
   GOAL_POINTS,
   GOAL_TOP,
@@ -13,11 +15,10 @@ import {
   MAX_SIN,
   MAX_TICKS,
   MID_X,
-  MID_Y,
   PADDLE_W,
+  PARTY_TICKS,
   PVX_MAX,
   SERVE_SPREAD,
-  SERVE_WAIT_TICKS,
   TICK,
   TICK_SLACK,
   TICKS_PER_SECOND,
@@ -28,7 +29,7 @@ import {
   railMin,
 } from "./constants";
 import type { Paddle, Seat } from "./controls";
-import { serveSpeed } from "./court";
+import { serveSpeed, serveSpot } from "./court";
 import { minVy, speedCap } from "./physics";
 import {
   BALL_KEYS,
@@ -38,8 +39,16 @@ import {
   fingerId,
   isBibi,
   KEYS,
+  live,
+  longestWait,
+  matchPoint,
+  openingToward,
+  openingWait,
   PADDLE_KEYS,
   paddleWidth,
+  POINT_KEYS,
+  winCue,
+  won as wonPhase,
   wonBy,
   type Ball,
   type BeachPlayState,
@@ -64,19 +73,36 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!whole(v.seed, 0xffffffff) || !whole(v.rng, 0xffffffff)) return false;
   // Helper on means Helper was on this match.
   if (typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
-  if (!(v.phase === "play" || v.phase === "cleared" || v.phase === "over" || v.phase === "stopped")) return false;
+  if (!(v.phase === "play" || v.phase === "celebrate" || v.phase === "cleared" || v.phase === "over" || v.phase === "stopped")) return false;
+  if (!(v.hold === "none" || v.hold === "paused" || v.hold === "tap" || v.hold === "count")) return false;
+  // A solo match always opens toward the child.
+  if (!(v.opening === 0 || v.opening === 1) || (v.mode === "solo" && v.opening !== 0)) return false;
+  if (!whole(v.count, COUNT_TICKS) || !whole(v.party, PARTY_TICKS)) return false;
   if (!whole(v.tick, MAX_TICKS) || !whole(v.hits) || !whole(v.ballRally) || !whole(v.score) || !whole(v.event)) return false;
   if (!Array.isArray(v.points) || v.points.length !== 2 || !v.points.every((n) => whole(n))) return false;
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
   if (!exact(v.bibi, BIBI_KEYS)) return false;
   const s = v as BeachPlayState;
-  return validClock(s) && validMatch(s) && validPaddles(s) && validBalls(s);
+  return validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBalls(s);
 }
 
-/** Leftover time is under one tick and is only kept while the match runs. */
+/** Leftover time is under one tick and is only kept while the match or its celebration runs. */
 function validClock(s: BeachPlayState): boolean {
   if (!num(s.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, TICK) || s.carry >= TICK) return false;
-  return s.carry === 0 || s.phase === "play";
+  return s.carry === 0 || s.phase === "play" || s.phase === "celebrate";
+}
+
+/** The celebration and the pause holds each run only where they can. */
+function validHold(s: BeachPlayState): boolean {
+  // The celebration clock runs exactly while celebrating, and the count exactly while counting.
+  if ((s.phase === "celebrate") !== (s.party > 0)) return false;
+  if ((s.hold === "count") !== (s.count > 0)) return false;
+  // Only a running match or its celebration can be paused, and nothing is held once the result is final.
+  if (s.hold !== "none" && s.phase !== "play" && s.phase !== "celebrate") return false;
+  // Coming back to a celebration finishes it, so only a live rally waits for a tap and counts down.
+  if ((s.hold === "tap" || s.hold === "count") && (s.phase !== "play" || !s.balls.some(live))) return false;
+  // A pause lets go of every finger, and none can take a paddle until play runs again.
+  return s.hold === "none" || (s.paddles[0].finger === null && s.paddles[1].finger === null);
 }
 
 /** The score, the winner, the phase and the cue tell one story. */
@@ -84,10 +110,12 @@ function validMatch(s: BeachPlayState): boolean {
   const court = courtOf(s),
     won = wonBy(s.points, court.target),
     [p0, p1] = s.points;
-  // A match that has been won has ended, and only a won match ends cleared or over.
+  // A match that has been won celebrates and then ends, and only a won match celebrates or ends cleared or over.
   if (s.phase === "play" || s.phase === "stopped" ? won !== null || s.winner !== null : won === null || s.winner !== won) return false;
   if (s.phase === "cleared" && s.mode === "solo" && s.winner !== 0) return false;
   if (s.phase === "over" && (s.mode !== "solo" || s.winner !== 1)) return false;
+  // The winning point stopped every ball on the tick it landed, so its ball's breath has not begun.
+  if (wonPhase(s.phase) && !s.balls.some((b) => b.wait === BREATH_TICKS && b.point !== null && b.point.seat === s.winner)) return false;
   // Only Free Play has Finish.
   if (s.phase === "stopped" && s.level !== "endless") return false;
   // Every hit is worth 10 and every point the child (or either player in a two-player match) wins is worth 100.
@@ -103,11 +131,13 @@ function validMatch(s: BeachPlayState): boolean {
   if ((s.event === 0) !== (s.cue === "ready")) return false;
   if (s.event < s.hits + p0 + p1 + (s.phase === "play" ? 0 : 1)) return false;
   const cue = s.cue;
-  if (!(cue === "ready" || cue === "paddle" || cue === "wall" || cue === "point" || cue === "clear" || cue === "over" || cue === "finish")) return false;
+  if (!(cue === "ready" || cue === "paddle" || cue === "wall" || cue === "point" || cue === "match" || cue === "clear" || cue === "over" || cue === "finish")) return false;
   // A paddle cue follows a hit and a point cue follows a point.
   if ((cue === "paddle" && s.hits === 0) || (cue === "point" && p0 + p1 === 0)) return false;
-  // The ending's cue is the last one.
-  const ending = s.phase === "cleared" ? "clear" : s.phase === "over" ? "over" : s.phase === "stopped" ? "finish" : null;
+  // The Match point cue follows a point that left a side at match point.
+  if (cue === "match" && (p0 + p1 === 0 || !matchPoint(s.points, court.target))) return false;
+  // The ending's cue is the last one; a won match raises it when its celebration starts.
+  const ending = wonPhase(s.phase) && s.winner !== null ? winCue(s, s.winner) : s.phase === "stopped" ? "finish" : null;
   if (ending !== null ? cue !== ending : cue === "clear" || cue === "over" || cue === "finish") return false;
   return true;
 }
@@ -128,7 +158,7 @@ function validPaddles(s: BeachPlayState): boolean {
   if (!validPaddle(s, 0, s.paddles[0]) || !validPaddle(s, 1, s.paddles[1])) return false;
   const [a, b] = s.paddles;
   if (a.finger && b.finger && a.finger.id === b.finger.id) return false;
-  // A match that has ended holds no fingers.
+  // A match that has been won or stopped holds no fingers.
   if (s.phase !== "play" && (a.finger || b.finger)) return false;
   // Bibi stands on her own rail, and in a two-player match she is not there at all.
   if (!num(s.bibi.aim, railMin(PADDLE_W), railMax(PADDLE_W))) return false;
@@ -136,19 +166,29 @@ function validPaddles(s: BeachPlayState): boolean {
   return s.bibi.aim === MID_X;
 }
 
-function validBall(s: BeachPlayState, v: unknown): v is Ball {
+function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   if (!exact(v, BALL_KEYS)) return false;
   if (![v.x, v.y, v.vx, v.vy].every((n) => num(n))) return false;
-  if (!whole(v.wait, SERVE_WAIT_TICKS) || !whole(v.rally) || (v.rally as number) > s.ballRally) return false;
+  const court = courtOf(s);
+  if (!whole(v.wait, longestWait(court.balls)) || !whole(v.rally) || (v.rally as number) > s.ballRally || !whole(v.goals)) return false;
   const b = v as Ball,
     speed = Math.hypot(b.vx, b.vy);
   // Every ball is served at the court's speed for this Helper setting.
-  if (Math.abs(b.serve - serveSpeed(courtOf(s), s.helper)) > EPS) return false;
+  if (Math.abs(b.serve - serveSpeed(court, s.helper)) > EPS) return false;
   if (b.vy === 0 || speed > speedCap(s.helper) + EPS) return false;
+  // A ball carries its last point only through that point's breath.
+  if ((b.point !== null) !== (b.wait > 0 && b.goals > 0)) return false;
+  if (b.point !== null && (!exact(b.point, POINT_KEYS) || !(b.point.seat === 0 || b.point.seat === 1) || !num(b.point.x, WALL_LO, WALL_HI))) return false;
   if (b.wait > 0) {
-    // A waiting ball sits on the serve spot at its serve speed, with no hits yet.
-    if (b.x !== MID_X || b.y !== MID_Y || b.rally !== 0 || Math.abs(speed - b.serve) > EPS) return false;
-    return Math.abs(b.vx) <= (SERVE_SPREAD / 2) * b.serve + EPS;
+    // A waiting ball sits on its own serve spot at its serve speed, with no hits yet.
+    const [x, y] = serveSpot(court, index);
+    if (b.x !== x || b.y !== y || b.rally !== 0 || Math.abs(speed - b.serve) > EPS) return false;
+    if (Math.abs(b.vx) > (SERVE_SPREAD / 2) * b.serve + EPS) return false;
+    // A breath lasts 1.80 s and serves toward the side that conceded. The opening drop-in serves
+    // Ball 1 toward the opening seat and Ball 2, 0.60 s later, the other way.
+    const toward = b.point !== null ? 1 - b.point.seat : openingToward(s.opening, index),
+      longest = b.point !== null ? BREATH_TICKS : openingWait(index);
+    return b.wait <= longest && (toward === 0 ? b.vy > 0 : b.vy < 0);
   }
   // A moving ball stays between the side walls and has not passed a goal line.
   if (!num(b.x, WALL_LO - EPS, WALL_HI + EPS) || !num(b.y, GOAL_TOP - EPS, GOAL_BOTTOM + EPS)) return false;
@@ -160,8 +200,13 @@ function validBall(s: BeachPlayState, v: unknown): v is Ball {
 /** The court's balls, each one possible. */
 function validBalls(s: BeachPlayState): boolean {
   if (s.balls.length !== courtOf(s).balls) return false;
-  if (!s.balls.every((b) => validBall(s, b))) return false;
-  // Every point, and the serve of every ball now moving, followed a whole serve wait.
-  const served = s.points[0] + s.points[1];
-  return s.balls.every((b) => s.tick >= served * SERVE_WAIT_TICKS + (b.wait > 0 ? SERVE_WAIT_TICKS - b.wait : SERVE_WAIT_TICKS));
+  if (!s.balls.every((b, i) => validBall(s, i, b))) return false;
+  // Every point was ended by exactly one ball.
+  if (s.balls.reduce((n, b) => n + b.goals, 0) !== s.points[0] + s.points[1]) return false;
+  return s.balls.every((b, i) => {
+    // During the opening drop-in, the clock and the ball's wait add up to its whole opening wait.
+    if (b.wait > 0 && b.point === null) return s.tick + b.wait === openingWait(i);
+    // Each of this ball's points took at least a tick of play after its serve, then a whole breath.
+    return s.tick + b.wait >= openingWait(i) + b.goals * (BREATH_TICKS + 1);
+  });
 }
