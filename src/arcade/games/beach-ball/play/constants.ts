@@ -1,0 +1,112 @@
+/**
+ * Beach Ball's court in logical units (u) and seconds (spec-beach-ball: "One set of measurements"
+ * and "Controls, touch ownership, and return physics"). Every device plays this same court.
+ *
+ * x grows to the right and y grows down the screen. Seat 0 (the child, or Player 1) defends the
+ * bottom end near y = 600, and Seat 1 (Bibi, or Player 2) defends the top end near y = 0.
+ *
+ * Time runs in whole ticks of 1/500 s, so a match depends only on the total time and the inputs,
+ * never on how the caller cuts that time into steps. 500 is the smallest rate at which every timer
+ * the spec names is a whole number of ticks, Helper's longer reaction delays included.
+ */
+export const TICKS_PER_SECOND = 500;
+export const TICK = 1 / TICKS_PER_SECOND;
+/**
+ * Two float sums of the same total time may differ in their last bits, so a total this close below
+ * a whole tick counts as that tick. The signed remainder is kept, so no time is lost.
+ */
+export const TICK_SLACK = 1e-7;
+/** The longest step taken at once. A hidden app pauses instead of catching up. */
+export const MAX_STEP_SECONDS = 1;
+export const ticksOf = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND);
+
+/** The court is 360 u wide and 600 u tall, with its middle line at y = 300. */
+export const W = 360;
+export const H = 600;
+export const MID_X = W / 2;
+export const MID_Y = H / 2;
+
+/** The beach ball's radius is 14 u, so it is 28 u across. */
+export const R = 14;
+
+/** A paddle is 86 u wide, or 116 u with Helper on. Bibi's paddle is always 86 u. */
+export const PADDLE_W = 86;
+export const HELPER_PADDLE_W = 116;
+/** A paddle is a capsule 20 u thick with 10 u round caps. */
+export const PADDLE_T = 20;
+export const CAP_R = PADDLE_T / 2;
+/** The paddle centres, indexed by seat. */
+export const PADDLE_Y = [535, 65] as const;
+/** The paddles' front faces, indexed by seat. */
+export const FACE_Y = [PADDLE_Y[0] - CAP_R, PADDLE_Y[1] + CAP_R] as const;
+/** The planes the ball's centre touches the front faces on, indexed by seat. */
+export const CONTACT_Y = [FACE_Y[0] - R, FACE_Y[1] + R] as const;
+/** The ball travels 422 u between the two contact planes. */
+export const SPAN = CONTACT_Y[0] - CONTACT_Y[1];
+/** A cap's radius plus the ball's radius: the distance at which the ball touches a paddle. */
+export const CAP_REACH = CAP_R + R;
+
+/** The lowest and highest centre x a paddle of this width may take on its rail. */
+export const railMin = (width: number) => width / 2;
+export const railMax = (width: number) => W - width / 2;
+
+/** A ball scores once its centre is past an end line by its radius. Seat 0 scores at the top. */
+export const GOAL_TOP = -R;
+export const GOAL_BOTTOM = H + R;
+
+/** The ball's centre touches a side wall at these x values. */
+export const WALL_LO = R;
+export const WALL_HI = W - R;
+/** After a wall hit the ball steps this far inside the wall. */
+export const WALL_INSET = 0.5;
+/** After a wall hit the ball moves inward at least this fast. */
+export const MIN_WALL_VX = 24;
+/** After a wall hit the ball moves along the court at least this fast, or slower with Helper on. */
+export const MIN_VY = 110;
+export const HELPER_MIN_VY = 92;
+/** After a wall hit the ball keeps at least this share of its serve speed. */
+export const WALL_SPEED_FLOOR = 0.85;
+
+/** Seat ownership: a touch at or below this line claims Seat 0, a touch above it claims Seat 1. */
+export const SEAT_LINE = MID_Y;
+/** A touch this near the paddle centre tracks 1:1 at once. */
+export const NEAR_TOUCH = 48;
+/** A touch further away glides the paddle there at this speed, locking 1:1 once this near. */
+export const GLIDE_SPEED = 1080;
+export const LOCK = 18;
+/** The smoothed paddle velocity stays within this, and decays at this rate when the paddle is still. */
+export const PVX_MAX = 600;
+export const PVX_DECAY = 20;
+
+/** Below this paddle speed a return is a still block; above it, a flick. */
+export const FLICK_DEADZONE = 40;
+/** A flick reaches full strength this far above the dead zone (at 600 u/s). */
+export const FLICK_RANGE = PVX_MAX - FLICK_DEADZONE;
+/** How much the contact offset and the flick bend the return. */
+export const OFFSET_BEND = 0.72;
+export const FLICK_BEND = 0.3;
+/** The sine of the widest return, 55.1° from straight along the court. */
+export const MAX_SIN = 0.82;
+/** A still block returns at the incoming speed; a flick at 1.04× rising to 1.22×. */
+export const BLOCK_RETURN = 1;
+export const FLICK_RETURN = 1.04;
+export const FLICK_BOOST = 0.18;
+
+/** No ball goes faster than this, or 0.84 of it with Helper on (378 u/s). */
+export const BEACH_CAP = 450;
+export const HELPER_SPEED = 0.84;
+export const HELPER_CAP = BEACH_CAP * HELPER_SPEED;
+
+/** Bibi's return speed by strength, in the order Gentle, Steady, Zippy. Her paddle never flicks. */
+export const BIBI_RETURN = [1, 1.04, 1.08] as const;
+
+/** A served ball waits this long on the serve spot before it moves (BB1.02 adds the point breath). */
+export const SERVE_WAIT_TICKS = ticksOf(0.8);
+/** A serve's sideways share of its speed is at most half of this. */
+export const SERVE_SPREAD = 1.05;
+
+export const MAX_SCORE = 99999999;
+export const HIT_POINTS = 10;
+export const GOAL_POINTS = 100;
+/** A match ends by itself long before this; it bounds the tick counter. */
+export const MAX_TICKS = ticksOf(60 * 60);
