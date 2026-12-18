@@ -38,7 +38,7 @@ describe("real flights the validator used to refuse", () => {
   // Found by search on Endless made of proved stretches: hover in the tree before, then a tap this many ticks after leaving it.
   for (const [tree, taps] of [
     [60, [52]],
-    [62, [38]],
+    [61, [114]],
   ] as const)
     it(`protection lasts until clear of a brushed tree's whole width, even floating free inside its opening (Endless seed 1, tree ${tree})`, () => {
       const trunk = courseFor("endless", 1).tree(tree),

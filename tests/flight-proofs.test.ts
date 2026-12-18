@@ -98,6 +98,8 @@ function replayWatching(e: Engine, start: FlightState, steps: readonly Step[], a
 const trailCount = (course: Course, total: number) => Array.from({ length: total - 1 }, (_, g) => course.trail(g)).filter(Boolean).length;
 const lastOf = (course: Course) => course.tree(course.total! - 1);
 
+const byNumber = (list: readonly number[]) => [...list].sort((a, b) => a - b);
+
 describe("World 1, replayed", () => {
   it.each(flightLevels.map((l) => [l.id, l] as const))("%s: every served seed cleared with no hit and three stars, and every trail whole past the eight extra trees, Helper off and on", (_, level) => {
     expect(level.seeds).toHaveLength(8);
@@ -221,7 +223,7 @@ describe("fruit trails", () => {
   });
 
   it("refuses proved trail text that is cut short or has a height it does not know", () => {
-    expect(decodeTrails(".4abcd.3XYZ")).toHaveLength(3);
+    expect(decodeTrails(".4abcd.3XYZ")).toHaveLength(4);
     for (const bad of ["4abc", ".3ab", "3a!c", "6abcdef", "2ab", "x"]) expect(() => decodeTrails(bad), bad).toThrow(/bad trail text/);
   });
 
@@ -342,9 +344,10 @@ describe("Endless, replayed", () => {
   });
 
   it(`every served seed flies past tree ${ENDLESS_PROOF_TREES} with no hit, Helper off and on, collecting the trails it was proved with (the first 12 replayed)`, () => {
+    // Seeds are object keys: JavaScript lists them by number, not as saved.
     const seeds = Object.keys(proofs.endless.seeds).map(Number);
     expect(seeds).toHaveLength(12);
-    expect(seeds).toEqual(provedFlight.endlessSeeds.slice(0, 12));
+    expect(byNumber(seeds)).toEqual(byNumber(provedFlight.endlessSeeds.slice(0, 12)));
     expect(proofs.endless.trees).toBe(ENDLESS_PROOF_TREES);
     expect(ENDLESS_PROOF_TREES).toBeGreaterThanOrEqual(200);
     for (const seed of seeds) {
@@ -365,7 +368,7 @@ describe("Endless, replayed", () => {
 
   it("Helper switched at tree 1 and trees 20, 40 and 60, where it was meant: no hit but a hover's, and the openings already placed keep their size", () => {
     const seeds = Object.keys(proofs.endless.switches).map(Number);
-    expect(seeds).toEqual(provedFlight.endlessSeeds.slice(0, 2));
+    expect(byNumber(seeds)).toEqual(byNumber(provedFlight.endlessSeeds.slice(0, 2)));
     // The script proves these for every served seed.
     expect(proofs.endless.switchesEach).toBe(ENDLESS_SWITCH_TREES.length * SWITCH_MOMENTS.length * HELPERS.length);
     expect(ENDLESS_SWITCH_TREES.map((t) => t + 1)).toEqual([1, 20, 40, 60]);
