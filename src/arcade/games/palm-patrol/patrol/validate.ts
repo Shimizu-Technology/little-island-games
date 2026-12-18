@@ -128,7 +128,8 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   if ((s.phase === "ready" || s.phase === "count") && s.stage !== "entry" && s.stage !== "fight") return false;
   // Hearts: hits taken always count, whichever way Helper was switched.
   if (lives.maxHearts !== heartsFor(s.helper) || lives.invulnerable !== 0 || lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
-  if (lives.hit > heartsFor(s.helped)) return false;
+  // No more hits than hearts (5 if Helper was ever on) follows from the three rules below: more would end on hearts
+  // with hits past the hearts, or on Helper without it or past five.
   if ((lives.hearts === 0) !== (s.end === "hearts" || s.end === "helper")) return false;
   if (s.end === "hearts" && lives.hit !== lives.maxHearts) return false;
   if (s.end === "helper" && (s.helper || !s.helped || lives.hit >= heartsFor(true))) return false;

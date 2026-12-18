@@ -502,10 +502,10 @@ describe("damaged states", () => {
     // Twin Toss husks.
     ["a husk pair before any pickup", (s) => s.husks.length === 1 && !caughtOne(s) && s.husks[0].x < 300 && s.level === "w1-8", (s) => Object.assign(s, { husks: [s.husks[0], { ...s.husks[0], x: s.husks[0].x + 28 }] })],
     ["a husk off the rail without Twin Toss", (s) => s.husks.length === 1 && s.level === "w1-8", (s) => Object.assign(s, { husks: [{ ...s.husks[0], x: 25 }] })],
-    ["a husk past 336", (s) => pair(s) >= 0, (s) => {
-      const i = pair(s);
-      s.husks = each(s.husks, i);
-      s.husks[i].x = 337;
+    ["a pair past 336", (s) => pair(s) >= 0, (s) => {
+      // Both husks of the pair moved right together, still 28 u apart.
+      const v = s.husks[pair(s)].volley;
+      s.husks = s.husks.map((h) => (h.volley === v ? { ...h, x: h.x - s.husks[pair(s)].x + 338 } : h));
     }],
     ["a pair whose husks don't share their y", (s) => pair(s) >= 0, (s) => {
       const i = pair(s);
@@ -522,7 +522,11 @@ describe("damaged states", () => {
       s.husks = each(s.husks, i);
       s.husks[i].x += 1;
     }],
-    ["three husks in a volley", (s) => pair(s) >= 0, (s) => Object.assign(s, { husks: [...s.husks, { ...s.husks[pair(s)] }] })],
+    ["three husks in a volley", (s) => pair(s) >= 0 && s.husks[pair(s)].x <= 300, (s) => {
+      // A third husk 28 u on, in step with the pair.
+      const i = pair(s);
+      s.husks = [...s.husks.slice(0, i + 1), { ...s.husks[i], x: s.husks[i].x + 28 }, ...s.husks.slice(i + 1)];
+    }],
     ["more hits than landed volleys without Twin Toss", (s) => s.level === "w1-8" && s.landed > 1 && s.husks.length === 0 && s.phase === "play", (s) => Object.assign(s, { landed: s.landed - 1 })],
   ];
 
