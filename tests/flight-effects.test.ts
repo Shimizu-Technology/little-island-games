@@ -109,6 +109,13 @@ describe('a tree hit', () => {
       first ??= pose;
       expect(pose).toEqual(first);
       expect(sky()).toBe(light);
+      // No flash: nothing the effects draw, on any frame, comes near the screen's size (each piece is smaller than the glider).
+      world.effects.root.traverse(o => {
+        const m = o as InstancedMesh;
+        if (!m.isMesh || !m.visible) return;
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        expect(m.geometry.boundingSphere!.radius * Math.max(m.scale.x, m.scale.y), m.name).toBeLessThan(1.5);
+      });
       if (bumped >= 0) {
         if (pool(world, 'hit').visible) burst++;
         if (world.rider.root.rotation.z !== 0) wobbled++;
@@ -119,13 +126,6 @@ describe('a tree hit', () => {
     expect(wobbled).toBeGreaterThan(10);
     expect(run.state.phase).toBe('hover');
     expect(run.currentHud.tapToFly).toBe(true);
-    // Nothing the effects draw comes near the screen's size: each piece is smaller than a fruit trail's gap.
-    world.effects.root.traverse(o => {
-      const m = o as InstancedMesh;
-      if (!m.isMesh || !m.visible) return;
-      m.geometry.computeBoundingSphere();
-      expect(m.geometry.boundingSphere!.radius * Math.max(m.scale.x, m.scale.y), m.name).toBeLessThan(1.5);
-    });
     stage.dispose();
   });
 
