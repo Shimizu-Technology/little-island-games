@@ -47,8 +47,8 @@ export type BeachSky = {
 /** Colours that never change with the sky. */
 export const BEACH_ACTORS = {
   /** Beach ball gores: coral, lagoon teal and ocean blue, with sun-gold pole caps. */
-  ballCoral: '#D63A45',
-  ballTeal: '#0B7F88',
+  ballCoral: '#C22D3B',
+  ballTeal: '#08717A',
   ballBlue: '#2955C2',
   ballCap: '#F4B42A',
   ballSeam: '#FFF6E6',

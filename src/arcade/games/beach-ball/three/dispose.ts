@@ -31,11 +31,14 @@ export function gpuResourcesOf(root: Object3D): GpuResources {
 
 /**
  * Free everything under `root`, recursively, plus the geometries and materials the caller kept outside
- * the graph. Each resource is freed exactly once, however many meshes share it.
+ * the graph. Each resource is freed exactly once, however many meshes share it, and geometry listed in
+ * `freedAlready` is left alone.
  */
-export function disposeBeach(root: Object3D, extraGeometries: Iterable<BufferGeometry> = [], extraMaterials: Iterable<Material> = []): void {
+export function disposeBeach(root: Object3D, extraGeometries: Iterable<BufferGeometry> = [], extraMaterials: Iterable<Material> = [], freedAlready: ReadonlySet<BufferGeometry> = new Set()): void {
   const { geometries, materials, textures, instanced } = gpuResourcesOf(root);
   for (const g of extraGeometries) geometries.add(g);
+  // Geometry another owner has just freed (an Islander rig's own) is never freed twice.
+  for (const g of freedAlready) geometries.delete(g);
   for (const m of extraMaterials) {
     materials.add(m);
     for (const t of texturesOf(m)) textures.add(t);

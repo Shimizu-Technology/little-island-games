@@ -68,14 +68,14 @@ export function poseBeachIslander(rig: IslanderRig, input: StanceInput): StanceR
 
   // A ready crouch leaning toward the paddle, rising to stand tall in a celebration.
   rig.body.position.set(0, hop, 0);
-  rig.body.rotation.set(lerp(-0.36, clap ? -0.08 : 0.02, c), 0, 0);
+  rig.body.rotation.set(lerp(-0.2, clap ? -0.08 : 0.02, c), 0, 0);
   rig.hips.rotation.set(0, 0, 0);
   rig.spine.rotation.set(lerp(-0.12, 0.04, c) + breathe, dir * 0.42 * s * (1 - c), 0);
-  rig.head.rotation.set(lerp(0.42, clap ? 0.2 : 0.3, c), 0, 0);
+  rig.head.rotation.set(lerp(0.12, clap ? 0.2 : 0.3, c), 0, 0);
 
   // Hands on the paddle's back edge, swept toward the hit side in a swing.
   const sweep = dir * 0.95 * s;
-  let lx = lerp(0.98, 0.98 + 0.35, s), lz = -0.32 + sweep;
+  let lx = lerp(0.95, 0.95 + 0.35, s), lz = -0.32 + sweep;
   let rx = lx, rz = 0.32 + sweep;
   let fore = 0.32;
   if (c > 0) {
@@ -83,7 +83,8 @@ export function poseBeachIslander(rig: IslanderRig, input: StanceInput): StanceR
       // Arms forward at chest height, hands meeting and parting in kind claps.
       const beat = rm ? 0.5 : 0.5 + 0.5 * Math.sin(ct * 14);
       lx = lerp(lx, 1.3, c); rx = lerp(rx, 1.3, c);
-      lz = lerp(lz, -0.06 - 0.3 * beat, c); rz = lerp(rz, 0.06 + 0.3 * beat, c);
+      // Each arm turns inward far enough for the hands to meet in front of the chest at the beat.
+      lz = lerp(lz, 0.46 - 0.5 * beat, c); rz = lerp(rz, -0.46 + 0.5 * beat, c);
       fore = lerp(fore, 0.5, c);
     } else {
       // Both arms thrown up high.
@@ -99,9 +100,9 @@ export function poseBeachIslander(rig: IslanderRig, input: StanceInput): StanceR
 
   // Knees bent in the crouch, straightening to stand for the celebration.
   const bend = 1 - c;
-  rig.thighL.rotation.set(0.5 * bend, 0, -0.08);
-  rig.shinL.rotation.set(-0.62 * bend, 0, 0);
-  rig.thighR.rotation.set(0.5 * bend, 0, 0.08);
-  rig.shinR.rotation.set(-0.62 * bend, 0, 0);
+  rig.thighL.rotation.set(0.6 * bend, 0, -0.08);
+  rig.shinL.rotation.set(-0.8 * bend, 0, 0);
+  rig.thighR.rotation.set(0.6 * bend, 0, 0.08);
+  rig.shinR.rotation.set(-0.8 * bend, 0, 0);
   return { swing: s, celebrate: c, hop };
 }

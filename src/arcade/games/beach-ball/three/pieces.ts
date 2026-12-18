@@ -335,7 +335,8 @@ function railLog(cx: number, outward: number): BufferGeometry[] {
   for (const y of RAIL_POSTS) {
     // A short post just outside the log, and a woven lashing tying the log to it.
     parts.push(cyl(3.2, 3.6, 15, [cx + outward * (RAIL_R + 3.2), 7.5, y], A.railGrain, 8));
-    parts.push(paint(new TorusGeometry(RAIL_R + 0.3, 0.9, 6, 16).translate(cx, RAIL_R, y), A.railLashing));
+    // The lashing sinks a little into the log, so it reaches at most 0.5 u past the wall.
+    parts.push(paint(new TorusGeometry(RAIL_R - 0.4, 0.9, 6, 16).translate(cx, RAIL_R, y), A.railLashing));
   }
   for (let i = 0; i < 7; i++) {
     const y = RAIL_Y0 + 30 + hash01(Math.round(cx) * 31 + i) * (len - 60);
@@ -462,9 +463,9 @@ export function wallFlareGeometry(): BufferGeometry {
 /** A surf splash: a crown of droplets round a foamy centre, about 24 u across. */
 export function surfSplashGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [ball(1, [0, 1, 0], A.splashDeep, 10, [7, 1.2, 7])];
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2, r = 9 + (i % 3) * 1.6;
-    parts.push(ball(i % 2 ? 2.2 : 1.6, [Math.sin(a) * r, 3 + (i % 3), Math.cos(a) * r], i % 2 ? A.splash : A.splashDeep, 6));
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, r = 9 + (i % 2) * 1.6;
+    parts.push(ball(i % 2 ? 2.2 : 1.6, [Math.sin(a) * r, 3 + (i % 2), Math.cos(a) * r], i % 2 ? A.splash : A.splashDeep, 6));
   }
   return merge(parts);
 }

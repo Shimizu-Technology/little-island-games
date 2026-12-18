@@ -129,6 +129,24 @@ function star(r: number, at: [number, number, number], colour: string, turn = 0)
   return paint(g, colour);
 }
 
+/**
+ * Two driftwood grip knobs rise from the paddle's back half, where the Islander's hands hold it. They
+ * sit inside the capsule's outline, so from straight above they never widen the drawn paddle.
+ */
+export const GRIP_X = 15.5;
+export const GRIP_Z = 7;
+export const GRIP_TOP = 33;
+const GRIP_R = 2.6, KNOB_R = 3.2;
+function gripParts(d: PaddleDesign, width: number): BufferGeometry[] {
+  const parts: BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const x = side * GRIP_X, base = paddleTopAt(x, width) - 2, h = GRIP_TOP - KNOB_R - base;
+    parts.push(paint(new CylinderGeometry(GRIP_R, GRIP_R + 0.6, h, 8).translate(x, base + h / 2, GRIP_Z), d.woodDeep));
+    parts.push(ball(KNOB_R, [x, GRIP_TOP - KNOB_R, GRIP_Z], d.wood, 8));
+  }
+  return parts;
+}
+
 /** The seat's emblem on the paddle's top: Seat 0's Lagoon teal circle, Seat 1's Coral diamond. */
 export const EMBLEM_R = 6;
 function emblemParts(seat: 0 | 1, width: number): BufferGeometry[] {
@@ -150,7 +168,7 @@ export type PaddleModel = {
 /** One paddle for a seat, design and width. The caller owns and frees both geometries. */
 export function paddleGeometry(design: PaddleDesign, seat: 0 | 1, width: number): PaddleModel {
   const inner = width / 2 - PADDLE_CAP_R;
-  const parts: BufferGeometry[] = [bodyGeometry(design, width), ...emblemParts(seat, width)];
+  const parts: BufferGeometry[] = [bodyGeometry(design, width), ...emblemParts(seat, width), ...gripParts(design, width)];
   const glow: BufferGeometry[] = [];
   const along = (t: number) => t * inner;
   switch (design.id) {

@@ -69,8 +69,9 @@ export function ballCues(altitude: number, reducedMotion: boolean): BallCues {
     lift,
     shadowScale: 1 - (1 - SHADOW_APEX_SCALE) * lift,
     shadowOpacity: SHADOW_OPACITY * (1 - (1 - SHADOW_APEX_SOFTEN) * lift),
-    offsetX: SUN_DIR[0] * shift,
-    offsetY: SUN_DIR[1] * shift,
+    // Adding zero turns a negative zero at contact into a plain zero.
+    offsetX: SUN_DIR[0] * shift + 0,
+    offsetY: SUN_DIR[1] * shift + 0,
     scale: 1 + (APEX_SCALE - 1) * lift,
   };
 }

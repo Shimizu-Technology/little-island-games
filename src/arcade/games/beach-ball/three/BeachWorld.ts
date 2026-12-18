@@ -159,6 +159,8 @@ type SeatRig = {
   rig: IslanderRig;
   /** How far in front of the rig's root its hands rest in the hold pose (u). */
   reach: number;
+  /** The rig's own geometry, which only `rig.dispose()` frees. */
+  own: Set<BufferGeometry>;
 };
 
 /**
@@ -347,7 +349,9 @@ export class BeachWorld {
     rig.root.updateMatrixWorld(true);
     const hand = (fore: Group) => new Vector3(0, -0.28, 0).applyMatrix4(fore.matrixWorld);
     const l = hand(rig.foreL), r = hand(rig.foreR);
-    return { rig, reach: -(l.z + r.z) / 2 };
+    const own = new Set<BufferGeometry>();
+    rig.root.traverse(o => { const m = o as Mesh; if (m.isMesh) own.add(m.geometry); });
+    return { rig, reach: -(l.z + r.z) / 2, own };
   }
 
   /** Swap in a seat's new look, built fresh. The old rig frees only its own geometry. */
@@ -562,17 +566,19 @@ export class BeachWorld {
 
   /**
    * Free every geometry, instance buffer, material and texture, recursively, each exactly once. Each
-   * Islander frees only its own rig geometry first; the materials it shares are this world's own set.
+   * Islander frees only its own rig geometry; the materials it shares are this world's own set.
    */
   dispose(): void {
+    // Each rig frees its own geometry; anything else hung on a rig is freed with the scene below.
+    const rigOwn = new Set<BufferGeometry>();
     for (const held of this.seatRigs) {
       if (!held) continue;
-      this.scene.remove(held.rig.root);
       held.rig.dispose();
+      for (const g of held.own) rigOwn.add(g);
     }
     this.seatRigs[0] = this.seatRigs[1] = null;
     const { geometries, materials } = this.ownedResources();
-    disposeBeach(this.scene, geometries, materials);
+    disposeBeach(this.scene, geometries, materials, rigOwn);
     this.fixedGeometries.length = 0;
     this.sceneryGeometries = [];
     this.weatherGeometry = null;
