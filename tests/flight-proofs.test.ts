@@ -13,6 +13,7 @@ import {
   encodeTrails,
   joinReach,
   midAt,
+  openAt,
   provedTrails,
   stretchFirst,
   stretchLayout,
@@ -31,6 +32,7 @@ import {
   caseKey,
   clearX,
   collectsTrails,
+  crossingBand,
   ENDLESS_PROOF_TREES,
   ENDLESS_SWITCH_TREES,
   engineOn,
@@ -47,7 +49,7 @@ import {
   trailsOf,
   TRAIL_SHARE_RANGE,
 } from "../src/arcade/games/fruit-bat-flight/flight/prove";
-import { BOTTOM, EXTRA_TREES, TICKS_PER_SECOND, TOP } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
+import { BODY_RX, BODY_RY, BOTTOM, EXTRA_TREES, TICKS_PER_SECOND, TOP } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
 import type { FlightProofs } from "../scripts/arcade/prove-flight";
 
 const proofs: FlightProofs = JSON.parse(readFileSync(new URL("./fixtures/flight-proofs.json", import.meta.url), "utf8"));
@@ -100,7 +102,7 @@ const lastOf = (course: Course) => course.tree(course.total! - 1);
 
 const byNumber = (list: readonly number[]) => [...list].sort((a, b) => a - b);
 
-describe("World 1, replayed", () => {
+describe("every level, replayed", () => {
   it.each(flightLevels.map((l) => [l.id, l] as const))("%s: every served seed cleared with no hit and three stars, and every trail whole past the eight extra trees, Helper off and on", (_, level) => {
     expect(level.seeds).toHaveLength(8);
     for (const seed of level.seeds) {
@@ -208,7 +210,7 @@ describe("fruit trails", () => {
     }
   }
 
-  it("World 1: 3 to 5 small fruit in about half the gaps, never inside a tree (and the roam above flew through every one)", () => {
+  it("every level: 3 to 5 small fruit in about half the gaps, never inside a tree (and the roam above flew through every one)", () => {
     for (const level of flightLevels)
       for (const seed of level.seeds) {
         const course = courseFor(level, seed),
@@ -237,8 +239,46 @@ describe("fruit trails", () => {
         }
       }
     };
-    for (const level of flightLevels) for (const seed of level.seeds) check(courseFor(level, seed), level.target + EXTRA_TREES - 1);
+    for (const level of flightLevels.filter((l) => l.world === "w1")) for (const seed of level.seeds) check(courseFor(level, seed), level.target + EXTRA_TREES - 1);
     for (const seed of provedFlight.endlessSeeds) check(courseFor("endless", seed), 200);
+  });
+
+  it("Worlds 2 to 6: every trail ends inside the band the body fits through the next opening as it is passed", () => {
+    let trails = 0;
+    for (const level of flightLevels.filter((l) => l.world !== "w1"))
+      for (const seed of level.seeds) {
+        const course = courseFor(level, seed);
+        for (let g = 0; g + 1 < course.total!; g++) {
+          const trail = course.trail(g);
+          if (!trail) continue;
+          trails++;
+          const [lo, hi] = crossingBand(course.tree(g + 1)),
+            last = trail[trail.length - 1];
+          expect(last.y, `${level.id}:${seed} gap ${g}`).toBeGreaterThanOrEqual(lo - 1e-12);
+          expect(last.y, `${level.id}:${seed} gap ${g}`).toBeLessThanOrEqual(hi + 1e-12);
+        }
+      }
+    expect(trails).toBeGreaterThan(40 * 8 * 5);
+  });
+
+  it("the band as an opening is passed holds the body all the way past the trunk, sampled finer than the band", () => {
+    for (const level of flightLevels.filter((l) => l.recipe.drift))
+      for (const seed of level.seeds.slice(0, 2)) {
+        const course = courseFor(level, seed);
+        for (let i = 0; i < course.total!; i++) {
+          const t = course.tree(i),
+            [lo, hi] = crossingBand(t),
+            zone = t.width / 2 + BODY_RX;
+          expect(hi - lo).toBeGreaterThan(0);
+          for (let k = 0; k <= 1000; k++) {
+            const x = t.x - zone + (2 * zone * k) / 1000,
+              mid = midAt(t, 0, x),
+              open = openAt(t, t.open, 0, x);
+            expect(lo - BODY_RY).toBeGreaterThanOrEqual(mid - open / 2 - 1e-12);
+            expect(hi + BODY_RY).toBeLessThanOrEqual(mid + open / 2 + 1e-12);
+          }
+        }
+      }
   });
 
   it("Endless: only inside stretches, at least four in each, never in a join's gap or inside a tree", () => {
@@ -412,12 +452,16 @@ describe("pausing changes nothing in a saved flight", () => {
   };
   const canonical = (s: FlightState) => JSON.stringify({ ...s, carry: Math.round(s.carry * 1e6) });
 
-  it("paused and resumed at any moment, then given the same taps, it ends exactly as if never paused (World 1 and Endless)", () => {
+  it("paused and resumed at any moment, then given the same taps, it ends exactly as if never paused (World 1, Dawn Canopy and Endless)", () => {
     const level = flightLevels[7],
       seed = proofs.samples[level.id].seed,
+      // Dawn Canopy's last level: drift, breathing, gusts laid by place and the tailwind on the clock.
+      dawn = flightLevels[47],
+      dawnSeed = proofs.samples[dawn.id].seed,
       endless = Number(Object.keys(proofs.endless.seeds)[0]),
       flights = [
         { e: engineOn(courseFor(level, seed), level), seed, helper: false, steps: pick(proofs.levels[level.id][seed].clear, false), stride: 23 },
+        { e: engineOn(courseFor(dawn, dawnSeed), dawn), seed: dawnSeed, helper: true, steps: pick(proofs.levels[dawn.id][dawnSeed].clear, true), stride: 97 },
         { e: engineOn(courseFor("endless", endless), null), seed: endless, helper: true, steps: pick(proofs.endless.seeds[endless], true), stride: 211 },
       ];
     for (const { e, seed: flightSeedOf, helper, steps, stride } of flights) {

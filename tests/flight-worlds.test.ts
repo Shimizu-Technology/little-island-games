@@ -179,12 +179,18 @@ describe("openings, spacing, speed and height change run evenly from W1-1 to W6-
 });
 
 describe("openings never under 27% of the playfield, and never moving too fast (sampled finer than a tick)", () => {
-  /** The opening's two edges at `t` seconds of flying. */
-  const edges = (tree: CourseTree, open: number, t: number) => {
-    const mid = midAt(tree, t, 0),
-      size = openAt(tree, open, t, 0);
-    return [mid - size / 2, mid + size / 2, size, mid];
+  /**
+   * An opening at phase `tau` of its waves: seconds of flying for one that moves on the clock, or
+   * for one that moves by place (`pace`), the Islander `tau` seconds of pace away from its tree.
+   */
+  const at = (tree: CourseTree, open: number, tau: number) => {
+    const x = tree.pace ? tree.x + tau * tree.pace : 0,
+      mid = midAt(tree, tau, x),
+      size = openAt(tree, open, tau, x);
+    return { lo: mid - size / 2, hi: mid + size / 2, size, mid };
   };
+  /** How much faster than its phase an opening really moves: by place, at the fastest the tailwind flies. */
+  const rate = (level: FlightLevel, tree: CourseTree) => (tree.pace ? (level.recipe.speed * (1 + (level.recipe.tailwind?.amp ?? 0))) / tree.pace : 1);
 
   it("at every moment, moving or breathing, Helper off and on, with its middle between 25% and 75% of H", () => {
     let narrowest = Infinity;
@@ -193,13 +199,13 @@ describe("openings never under 27% of the playfield, and never moving too fast (
         // Its size, over a whole breath, at a tenth of a tick.
         for (let t = 0; t <= (tree.breathe?.period ?? DT); t += FINE)
           for (const helper of [false, true]) {
-            const size = openAt(tree, tree.open + (helper ? HELPER_OPEN : 0), t, 0);
+            const { size } = at(tree, tree.open + (helper ? HELPER_OPEN : 0), t);
             expect(size).toBeGreaterThanOrEqual(OPEN_MIN - 1e-12);
             if (!helper) narrowest = Math.min(narrowest, size);
           }
         // Its middle, over a whole drift, at half a tick.
         for (let t = 0; t <= (tree.drift?.period ?? DT); t += DT / 2) {
-          const mid = midAt(tree, t, 0);
+          const { mid } = at(tree, tree.open, t);
           expect(mid).toBeGreaterThanOrEqual(MID_LO - 1e-12);
           expect(mid).toBeLessThanOrEqual(MID_HI + 1e-12);
         }
@@ -208,20 +214,26 @@ describe("openings never under 27% of the playfield, and never moving too fast (
     expect(narrowest).toBeCloseTo(0.27, 6);
   });
 
-  it("an edge never moves faster than 0.08 H/s", () => {
+  it("an edge never moves faster than 0.08 H/s, at the fastest the glider flies", () => {
     let fastest = 0;
     for (const level of flightLevels)
       for (const { tree } of servedTrees(level)) {
         if (!tree.drift && !tree.breathe) continue;
-        const span = Math.max(tree.drift?.period ?? 0, tree.breathe?.period ?? 0);
+        const span = Math.max(tree.drift?.period ?? 0, tree.breathe?.period ?? 0),
+          k = rate(level, tree);
         for (let t = 0; t <= span; t += DT / 2) {
-          const a = edges(tree, tree.open, t),
-            b = edges(tree, tree.open, t + FINE);
-          for (const side of [0, 1]) fastest = Math.max(fastest, Math.abs(b[side] - a[side]) / FINE);
+          const a = at(tree, tree.open, t),
+            b = at(tree, tree.open, t + FINE);
+          fastest = Math.max(fastest, (Math.abs(b.lo - a.lo) / FINE) * k, (Math.abs(b.hi - a.hi) / FINE) * k);
         }
       }
     expect(fastest).toBeGreaterThan(0.05);
     expect(fastest).toBeLessThanOrEqual(MOVE_MAX);
+  });
+
+  it("Worlds 3 to 6 move their openings by the Islander's place, so a level plays the same every time", () => {
+    for (const level of flightLevels.filter((l) => l.recipe.drift))
+      for (const { tree } of servedTrees(level)) expect(tree.pace).toBe(level.recipe.speed);
   });
 });
 
