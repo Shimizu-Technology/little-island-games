@@ -14,6 +14,9 @@ describe('export privacy guard', () => {
       address('a', '@', 'notexample', '.com'),
       address('a', '@', 'example.invalid', '.evil.com'),
       address('a', '@', '2x.png', 's.com'),
+      // An allowed match earlier on the line must not hide a real address after it.
+      `require('./icon${address('@', '2x.png')}') // ${address('someone', '@', 'mail-host', '.com')}`,
+      `${address('fixture', '@', 'example.invalid')} and ${address('someone', '@', 'mail-host', '.com')}`,
     ]) {
       expect(hasEmail(text)).toBe(true);
       expect(scan(text)).toThrow(/Privacy guard failed/);
