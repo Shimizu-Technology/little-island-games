@@ -138,15 +138,31 @@ export function PalmCompanionArt({ size, outfit, happy, alone }: { size: number;
   </View>;
 }
 
+/**
+ * The shelf picture's palm frond, in its 100 by 100 box. The stem is a curve from `start` through `bend`
+ * to `end`, and each leaflet hangs from a point on it at a tilt (x, y and degrees). Everything stays well
+ * inside the icon tile's rounded corners at every size (tests/game-icon-shelf.test.tsx checks the points).
+ */
+export const FROND_SHAPE = {
+  stem: { start: [86, 12], bend: [66, 9], end: [44, 24], width: 3 },
+  leaflets: [[82, 11, 22], [74, 11, 32], [65, 13, 42], [57, 16, 50], [49, 20, 58]],
+  /** Each leaflet runs this far from its stem point, and bulges this far either side of its middle. */
+  leafletLength: 22,
+  leafletBulge: 4,
+  /** The sand under the picture is an ellipse at (cx, cy) with these radii. */
+  sand: { cx: 50, cy: 91, rx: 44, ry: 8 },
+} as const;
+
 /** A palm frond arching in from the top right: a curved stem with leaflets hanging from it. */
-function Frond() {
-  return <Svg width="100%" height="100%" viewBox="0 0 100 100" accessible={false}>
-    <Ellipse cx={50} cy={92} rx={46} ry={9} fill={SAND} />
-    <Path d="M102 6Q68 2 44 22" fill="none" stroke={FROND_STEM} strokeWidth={3} strokeLinecap="round" />
-    {[[92, 6, 18], [82, 6, 28], [72, 8, 38], [62, 12, 48], [53, 16, 58]].map(([x, y, a]) =>
+function Frond({ size }: { size: number }) {
+  const { stem, leaflets, leafletLength: l, leafletBulge: b, sand } = FROND_SHAPE;
+  return <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
+    <Ellipse cx={sand.cx} cy={sand.cy} rx={sand.rx} ry={sand.ry} fill={SAND} />
+    <Path d={`M${stem.start[0]} ${stem.start[1]}Q${stem.bend[0]} ${stem.bend[1]} ${stem.end[0]} ${stem.end[1]}`} fill="none" stroke={FROND_STEM} strokeWidth={stem.width} strokeLinecap="round" />
+    {leaflets.map(([x, y, a]) =>
       <G key={x} transform={`translate(${x} ${y}) rotate(${a})`}>
-        <Path d="M0 0Q4 10 0 22Q-4 10 0 0Z" fill={FROND} stroke={INK} strokeWidth={1.2} strokeLinejoin="round" />
-        <Path d="M0 2Q2 10 0 18" fill="none" stroke={FROND_LIGHT} strokeWidth={1.4} strokeLinecap="round" />
+        <Path d={`M0 0Q${b} ${l / 2} 0 ${l}Q${-b} ${l / 2} 0 0Z`} fill={FROND} stroke={INK} strokeWidth={1.2} strokeLinejoin="round" />
+        <Path d={`M0 2Q${b / 2} ${l / 2} 0 ${l - 4}`} fill="none" stroke={FROND_LIGHT} strokeWidth={1.4} strokeLinecap="round" />
       </G>)}
   </Svg>;
 }
@@ -158,7 +174,7 @@ function Frond() {
 export function PalmShelfArt({ size }: { size: number }) {
   const look = useIslanderLook();
   return <View testID="palm-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
-    <View style={{ position: 'absolute', left: 0, top: 0, width: size, height: size }}><Frond /></View>
+    <View style={{ position: 'absolute', left: 0, top: 0, width: size, height: size }}><Frond size={size} /></View>
     <View style={{ position: 'absolute', left: size * 0.06, top: size * 0.14 }}>
       <Islander view="front" pose="idle" look={look} size={size * 0.68} />
     </View>

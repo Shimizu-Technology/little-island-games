@@ -402,7 +402,9 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
       const want = level !== 'endless' && level.world === 'w1' ? PATROL_TEACHING : learning ? TODAY_TEACHING.learning : TODAY_TEACHING.play;
       expect(mixed.teachingDetail!(learning, together, level), tag).toBe(want);
     }
-    expect(PATROL_TEACHING).toBe('Slide anywhere to move your Islander. Tap to toss.');
+    expect(PATROL_TEACHING).toBe('Slide anywhere to move your Islander. Hold to toss.');
+    // The words under Show me never contradict the goal line above them.
+    expect(PATROL_GOAL).toMatch(/Hold to toss/);
   });
 });
 

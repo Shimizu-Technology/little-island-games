@@ -9,10 +9,11 @@ import type { PatrolResult } from '../patrol/engine';
 export const PATROL_GOAL = 'Slide your Islander. Hold to toss nets at the beetles!';
 /**
  * The words under "Show me" for a level that plays the 3D grove. They tell the child to move their own
- * Islander, never Coco, which is the launcher the Islander uses (spec decision Q1). These are the interim
- * words until PP1.15 replaces them with the final lesson's teaching text.
+ * Islander, never Coco, which is the launcher the Islander uses (spec decision Q1), and to hold to toss,
+ * as the goal line above them says (spec decision Q3). These are the interim words until PP1.15 replaces
+ * them with the final lesson's teaching text.
  */
-export const PATROL_TEACHING = 'Slide anywhere to move your Islander. Tap to toss.';
+export const PATROL_TEACHING = 'Slide anywhere to move your Islander. Hold to toss.';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
 /** What a screen reader hears on the grove itself. */

@@ -322,7 +322,7 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(launchers(card)).toEqual(["palm-launcher-art-starlight"]);
     expect(card.findAllByType(Image)).toHaveLength(0);
     expect(textOf(card)).not.toMatch(/\bCoco\b/);
-    expect(await showMeWords()).toBe("Slide anywhere to move your Islander. Tap to toss.");
+    expect(await showMeWords()).toBe("Slide anywhere to move your Islander. Hold to toss.");
 
     const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
     await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
