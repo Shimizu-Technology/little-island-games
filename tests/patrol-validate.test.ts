@@ -83,6 +83,16 @@ function powerUpRounds(keep: (name: string, e: Engine, s: PatrolState) => void) 
       keep("quick level back", quickLevel, quickLevel.reduce(paused, { type: "resume" }));
     }
   }
+  {
+    // The quick level played into its last wave, then left alone a while.
+    let s = quickLevel.create(3);
+    while (!(s.wave === 2 && s.stage === "fight") && !ended(s)) s = s.wave === 2 ? quickLevel.step(s.finger ? quickLevel.reduce(s, { type: "up", id: s.finger.id }) : s, tick, TICK) : pilot(quickLevel, s, { maxSeconds: 0.05, frame: TICK, waitEntry: true });
+    if (s.finger) s = quickLevel.reduce(s, { type: "up", id: s.finger.id });
+    for (let i = 0; i < 100; i++) {
+      s = quickLevel.step(s, tick, TICK * 5);
+      keep("quick level idle", quickLevel, s);
+    }
+  }
   for (const helper of [false, true]) {
     // Left alone from Wave 4 until the hearts are gone (Helper switched off after three, with Helper).
     let s = fromFour.create(6, helper);
@@ -334,6 +344,9 @@ describe("damaged states", () => {
     ["a break after the last wave", (s, e) => e === short && s.stage === "break" && s.beetles.length === 0 && s.husks.length === 0 && s.cooldown < FIRE_TICKS && s.shots < Math.floor((s.tick + FIRE_TICKS - 1) / FIRE_TICKS), (s) =>
       Object.assign(s, { wave: 2, caught: s.caught + 1, score: (s.caught + 1) * 40, shots: s.shots + 1, landed: s.landed + 1, event: s.event + 2 })],
     ["a wave past the level's last", (s) => s.level === "w1-8" && playing(s), (s) => Object.assign(s, { wave: 3 })],
+    // The quick level's last wave relabelled Wave 3 (its course repeats the last wave), with every count made to agree.
+    ["a wave past the level's last, counts and all", (s, e) => e === quickLevel && s.wave === 2 && s.stage === "fight" && living(s).length === 1 && s.husks.length === 0 && s.cooldown < FIRE_TICKS && s.shots < Math.floor((s.tick + FIRE_TICKS - 1) / FIRE_TICKS) && playing(s), (s) =>
+      Object.assign(s, { wave: 3, caught: s.caught + 1, score: (s.caught + 1) * 40, shots: s.shots + 1, landed: s.landed + 1, event: s.event + 2 })],
     ["Helper's entry without Helper", (s) => !s.helped && s.stage === "entry", (s) => Object.assign(s, { entryTotal: 540 })],
     ["an entry that is over", (s) => s.stage === "entry" && s.entry > 0, (s) => Object.assign(s, { entry: s.entryTotal })],
     ["a fight before the entry ends", (s) => s.stage === "fight" && s.wave === 1, (s) => Object.assign(s, { entry: 10 })],
