@@ -159,13 +159,13 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   const learning = level !== 'endless' && level.world === 'learn';
   const label = useMemo(() => surfaceLabel(endless, learning), [endless, learning]);
   // Clever Chicks' short line after a wrong tile or an unfold shows for a moment, afresh for each.
-  const [note, setNote] = useState<string | null>(null);
+  const [expired, setExpired] = useState(-1);
   useEffect(() => {
-    setNote(hud.note);
     if (!hud.note) return;
-    const t = setTimeout(() => setNote(null), NOTE_MS);
+    const at = hud.event, t = setTimeout(() => setExpired(at), NOTE_MS);
     return () => clearTimeout(t);
   }, [hud.note, hud.event]);
+  const note = hud.note && expired !== hud.event ? hud.note : null;
   // The heading arrow sits ahead of the Islander as the garden draws them, even held mid-step.
   const f = stage.garden.framing, cols = level === 'endless' ? 12 : level.cols, rows = level === 'endless' ? 16 : level.rows;
   const counting = hud.hold === 'count' && !ending;

@@ -8,9 +8,8 @@
 import { describe, expect, it } from 'vitest';
 import { paradeView, type ParadeCue, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import { TEACHING_MANGO, paradeLevel } from '../src/arcade/games/rail-parade/parade/levels';
-import { START_LENGTH } from '../src/arcade/games/rail-parade/parade/tuning';
+import { LEARN_STEP_MS, START_LENGTH } from '../src/arcade/games/rail-parade/parade/tuning';
 import { ParadeLessonRound, RAIL_LEARN_LESSON, RAIL_LESSON, type ParadeLessonScript } from '../src/arcade/games/rail-parade/play/lesson';
-import { LEARN_STEP_MS } from '../src/arcade/games/rail-parade/parade/tuning';
 
 /** Plays a lesson frame by frame, as the sheet does, keeping every cue. */
 function watch(lesson: ParadeLessonScript, frames: (i: number) => number = () => 1 / 60) {
