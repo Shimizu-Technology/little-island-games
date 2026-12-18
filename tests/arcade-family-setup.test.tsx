@@ -19,10 +19,11 @@ import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
 import { starterPerson } from '../src/personalization/model';
 import { StoreProvider, useStore } from '../src/state/Store';
-import { emptySave } from '../src/state/validation';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+import { emptyArcade } from '../src/arcade/progress';
 import type { ArcadeGame } from '../src/arcade/types';
 
-const beach = vi.hoisted(() => ({ on: false }));
+const beach = vi.hoisted(() => ({ on: false, worlds: ['w1'] as string[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
@@ -40,6 +41,9 @@ vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
 vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
+// The dare picker draws a native switch, so the test picks the first dare with a plain button instead.
+vi.mock('../src/arcade/DareCard', async importOriginal => ({ ...await importOriginal<typeof import('../src/arcade/DareCard')>(),
+  DareChoice: ({ dares, onSelect }: { dares: readonly { slot: number }[]; onSelect: (slot: number) => void }) => <button onClick={() => onSelect(dares[0].slot)}>Choose dare</button> }));
 vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
 vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
@@ -78,10 +82,10 @@ vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// Beach Ball's 3D switch is empty on this branch. The flag turns on its first world, so the opt-in can be seen on.
+// Beach Ball's 3D switch is empty on this branch. The flag turns on its first world (or the worlds a test names), so the opt-in can be seen on.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  return { ...actual, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? level !== 'endless' && level.world === 'w1' : actual.playsBeach3D(level) };
+  return { ...actual, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? level !== 'endless' && beach.worlds.includes(level.world) : actual.playsBeach3D(level) };
 });
 // The real play table with every board drawn as a host element that keeps its props, plus a stand-in two-player
 // game, not a real game's code, whose play entry leaves `familyLearners` out.
@@ -124,7 +128,7 @@ async function render(element: React.ReactElement) {
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; beach.on = false; db.raw = null;
+  root = undefined; beach.on = false; beach.worlds = ['w1']; db.raw = null;
   vi.unstubAllGlobals();
 });
 
@@ -392,6 +396,52 @@ describe('the arcade screen', () => {
     expect(picked(r)).toEqual([]);
     expect(input(r.root, 'Player 2 name').props.value).toBe([...LONG].slice(0, 16).join(''));
     expect((await start(r)).partner).toEqual(coral);
+  });
+
+  it('never writes to the picked learner’s saved record through a finished round and Play again', async () => {
+    beach.on = true; beach.worlds = ['w1', 'w2'];
+    const saved = [learner('family', 'Family practice'), learner('tester', 'Tester'), learner('reef-kid', 'Reef Kid')];
+    db.raw = JSON.stringify({ ...emptySave(), arcade: { ...emptyArcade(), unlockAll: true }, learning: { active: 'tester', people: saved },
+      personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(saved.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'reef-kid' ? kidALook : p.id === 'tester' ? testerLook : defaultLook }])) } });
+    // A learner's record is their slice of every per-learner store in the save. The family-wide remembered names
+    // (`players`) are left out, because today's two-player game already remembers every typed name there.
+    const slice = (save: Save, id: string) => {
+      const name = save.learning?.people.find(p => p.id === id)?.name;
+      return JSON.stringify({
+        learner: save.learning?.people.find(p => p.id === id), arcade: save.arcade?.people[id], bests: save.arcade?.scores.filter(s => s.name === name),
+        personalization: save.personalization?.people[id], profile: save.profiles?.people[id], cove: save.cove?.people[id],
+        challenge: id === save.learning?.active ? save.challenge : undefined, library: save.library?.profiles[id],
+        bridges: save.settings.learningBridges?.[id], comfort: save.settings.learningComfort?.[id],
+        rounds: Object.entries(save.roundOwners?.rounds ?? {}).filter(([, r]) => r.owner === id),
+        learn: Object.entries(save.learn ?? {}).filter(([, r]) => (r?.learner ?? 'family') === id),
+      });
+    };
+    const r = await render(<StoreProvider><Probe/><ArcadeGameScreen game={beachGame}/></StoreProvider>);
+    await choose(r, 'w2-1');
+    // A dare is chosen first. Dares are personal marks, so the screen launches none in a two-player match.
+    await act(async () => { r.root.findAllByType('button').find(n => n.children.includes('Choose dare'))!.props.onClick(); });
+    await act(async () => { chip(r.root, '2 players').props.onPress(); });
+    await act(async () => { chip(r.root, 'Reef Kid').props.onPress(); });
+    const before = parseSave(db.raw!);
+    expect(before.learning?.people.map(p => p.id)).toEqual(['family', 'tester', 'reef-kid']);
+    const finish = async (winner: 0 | 1) => {
+      const family = board(r)!.props.family;
+      expect(family.partner).toEqual({ learner: 'reef-kid', look: kidALook });
+      await act(async () => { board(r)!.props.onResult({ cleared: true, outcome: 'cleared', stars: 3, score: 610, detail: 'Won 5 to 0', facts: { rally: 9 } }, false, winner); });
+      expect(board(r)).toBeUndefined();
+    };
+    await start(r);
+    await finish(0);
+    await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && n.props.children === 'Play again')[0].props.onPress(); });
+    await finish(1);
+    const after = parseSave(db.raw!);
+    // The rounds really saved, to the active learner only.
+    expect(after.arcade?.people.tester).toBeDefined();
+    expect(slice(after, 'tester')).not.toBe(slice(before, 'tester'));
+    expect(JSON.stringify(after.arcade?.people.tester)).toContain('"w2-1"');
+    // The picked learner's record is byte-identical, and the round never touched their arcade, rounds or practice.
+    expect(slice(after, 'reef-kid')).toBe(slice(before, 'reef-kid'));
+    expect(after.arcade?.people['reef-kid']).toBeUndefined();
   });
 
   it('finds a typed full 24-character name, and leaves solo rounds as today', async () => {
