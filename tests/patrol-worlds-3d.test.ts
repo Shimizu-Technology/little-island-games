@@ -23,7 +23,7 @@ import { viewIn } from '../src/arcade/games/palm-patrol/patrol/view';
 import { groveFrameOf, PatrolStage, type StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import { sceneryAt, sceneryCycle, WAVES_PER_WORLD, worldForWave, type SceneryBlend, type SceneryWorld } from '../src/arcade/games/palm-patrol/play/scenery';
 import { gpuResourcesOf, texturesOf } from '../src/arcade/games/palm-patrol/three/dispose';
-import type { GroveBeetle, GroveSceneFrame } from '../src/arcade/games/palm-patrol/three/frame';
+import type { GroveBeetle, GroveBurst, GroveSceneFrame } from '../src/arcade/games/palm-patrol/three/frame';
 import { GroveWorld } from '../src/arcade/games/palm-patrol/three/GroveWorld';
 import { COCONUT_COVE, GROVE_ACTORS, resolveGroveLook, type GroveWorldId } from '../src/arcade/games/palm-patrol/three/look';
 import { COS_EL, SHIELD_XS, SHIELD_Y, SIN_EL } from '../src/arcade/games/palm-patrol/three/view';
@@ -324,25 +324,62 @@ function heaviestLook(): IslanderLook {
   pick('accessory', accessories);
   return look;
 }
-/** The spec's maximum load: 15 beetles (armored, a Crown, three warning to dive), 12 husks, 3 power-ups, 3 shields. */
-function maxLoad(): Pick<GroveSceneFrame, 'beetles' | 'husks' | 'powerUps' | 'shields' | 'twinToss' | 'breezeShield' | 'swoopGlow'> {
+/**
+ * The spec's maximum load: 15 beetles (armored, a Crown, three warning to dive), 12 husks, 3 power-ups and 3
+ * shields, with PP1.09's effects at their true peak on top. Twin Toss can net 6 beetles inside one net's
+ * 0.45 s, so 6 are netted (the Crown among them), each with its own ring and hit sparkle. Three armored
+ * beetles are cracked with their pip bars, a beetle of every kind flashes, and the Crown's confetti, both
+ * catch sparkles, a rustle on every leaf shield, the dip and the dizzy ending stars all run at once.
+ */
+function maxLoad(): Pick<GroveSceneFrame, 'beetles' | 'husks' | 'powerUps' | 'shields' | 'twinToss' | 'breezeShield' | 'swoopGlow' | 'bursts' | 'islander'> {
   const beetles: GroveBeetle[] = [];
-  for (let i = 0; i < 14; i++) beetles.push({ x: 76 + (i % 5) * 52, y: 93 + Math.floor(i / 5) * 56, kind: i % 3 === 0 ? 'armored' : 'standard', telegraph: i < 3 ? 0.4 : undefined });
-  beetles.push({ x: 180, y: 77, kind: 'crown' });
+  let armored = 0;
+  for (let i = 0; i < 14; i++) {
+    const kind = i % 3 === 0 ? 'armored' : 'standard';
+    const cracked = kind === 'armored' && armored++ < 3;
+    beetles.push({
+      x: 76 + (i % 5) * 52, y: 93 + Math.floor(i / 5) * 56, kind, telegraph: i < 3 ? 0.4 : undefined,
+      flash: i % 2 === 0,
+      ...(cracked ? { cracked: true, pips: { on: 1, of: 2 } } : {}),
+      ...(i % 3 === 1 && i < 14 ? { netted: 0.2 + (i % 4) * 0.1 } : {}),
+    });
+  }
+  beetles.push({ x: 180, y: 77, kind: 'crown', flash: true, netted: 0.3 });
+  const bursts: GroveBurst[] = [];
+  beetles.forEach((b, i) => {
+    if (b.netted === undefined) return;
+    bursts.push({ kind: 'ring', x: b.x, y: b.y, t: 0.1, seed: i }, { kind: 'hit', x: b.x, y: b.y, t: 0.05, seed: 40 + i });
+  });
+  bursts.push(
+    { kind: 'confetti', x: 180, y: 77, t: 0.2, seed: 90 },
+    { kind: 'catch-twin', x: 150, y: 560, t: 0.1, seed: 91 },
+    { kind: 'catch-repair', x: 210, y: 560, t: 0.1, seed: 92 },
+    ...[0, 1, 2].map(k => ({ kind: 'rustle' as const, x: 60 + k * 120, y: 500, t: 0.1, seed: 93 + k })),
+  );
   return {
     beetles,
     husks: Array.from({ length: 12 }, (_, i) => ({ x: 24 + i * 28, y: 120 + i * 30 })),
     powerUps: [{ x: 60, y: 300, kind: 'twin-toss' }, { x: 180, y: 360, kind: 'leaf-repair' }, { x: 300, y: 420, kind: 'twin-toss' }],
-    shields: [{ wear: 3 }, { wear: 2 }, { wear: 1 }],
+    shields: [{ wear: 3, rustle: 0.4 }, { wear: 2, rustle: 0.3 }, { wear: 1, rustle: 0.2 }],
     twinToss: true,
     breezeShield: true,
     swoopGlow: 'both',
+    bursts,
+    islander: { x: 180, cheer: { reason: 'power-up', t: 0.5 }, dip: 0.5, sit: 0.5 },
   };
 }
 
 describe('budget and GPU memory, world by world', () => {
   it('stays within 120 draw calls and 120,000 triangles at maximum load in every world and every ease, on every screen', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The load itself: 6 netted (with 6 rings and 6 hits), 3 cracked with pips, a flash on every kind, every burst kind.
+    const load = maxLoad();
+    expect(load.beetles).toHaveLength(15);
+    expect(load.beetles.filter(b => b.netted !== undefined)).toHaveLength(6);
+    expect(load.beetles.filter(b => b.cracked && b.pips)).toHaveLength(3);
+    expect(new Set(load.beetles.filter(b => b.flash).map(b => b.kind))).toEqual(new Set(['standard', 'armored', 'crown']));
+    expect(new Set(load.bursts!.map(b => b.kind))).toEqual(new Set(['hit', 'ring', 'confetti', 'catch-twin', 'catch-repair', 'rustle']));
+    expect(load.bursts!.filter(b => b.kind === 'ring')).toHaveLength(6);
     const look = heaviestLook();
     const peaks: Record<string, { drawCalls: number; triangles: number }> = {};
     // Each ease is measured a quarter of the way in (the old world's pieces still standing) and three quarters (the next world's).
@@ -353,11 +390,11 @@ describe('budget and GPU memory, world by world', () => {
         for (const launcher of outfitIds) {
           const world = new GroveWorld(look, { launcher, atmosphere, world: s.from, worlds: [s.from, s.to] });
           for (const d of DEVICES) {
-            world.update(frame(d, { ...maxLoad(), islander: { x: 180, cheer: { reason: 'power-up', t: 0.5 } }, launcher, atmosphere, reducedMotion: false, clock: 6, scenery: s }));
+            world.update(frame(d, { ...maxLoad(), launcher, atmosphere, reducedMotion: false, clock: 6, scenery: s }));
             const st = world.measureFrameStats();
             if (!peaks[key] || st.drawCalls > peaks[key].drawCalls || st.triangles > peaks[key].triangles) peaks[key] = { drawCalls: Math.max(st.drawCalls, peaks[key]?.drawCalls ?? 0), triangles: Math.max(st.triangles, peaks[key]?.triangles ?? 0) };
-            expect(st.drawCalls, `${key} ${d.label} ${launcher} draw calls`).toBeLessThanOrEqual(120);
-            expect(st.triangles, `${key} ${d.label} ${launcher} triangles`).toBeLessThanOrEqual(120_000);
+            expect.soft(st.drawCalls, `${key} ${d.label} ${launcher} draw calls`).toBeLessThanOrEqual(120);
+            expect.soft(st.triangles, `${key} ${d.label} ${launcher} triangles`).toBeLessThanOrEqual(120_000);
           }
           world.dispose();
         }
@@ -535,6 +572,10 @@ describe('every wave shape, dive and shield gap drawn where the rules put it', (
           grove.update(groveFrameOf(v, stageAt({ scenery: { from: world, to: world, t: 0 } })) as GroveSceneFrame);
           const drawn = drawnBeetles(grove), wave = course.wave(s.wave);
           r.samples++;
+          // Exactly one drawn beetle for every beetle of each kind the rules have, so no miss hides behind a near neighbour.
+          for (const kind of ['standard', 'armored', 'crown'] as const) {
+            expect(drawn[kind].length, `${id} tick ${s.tick} ${kind} count`).toBe(v.beetles.filter(b => (b.kind === 'beetle' ? 'standard' : b.kind) === kind).length);
+          }
           for (const b of v.beetles) {
             if (b.mode === 'net') continue;
             const kind = b.kind === 'beetle' ? 'standard' : b.kind;
@@ -559,6 +600,15 @@ describe('every wave shape, dive and shield gap drawn where the rules put it', (
             const boxes = Array.from({ length: slots.count }, (_, i) => drawnBox(grove, slots, i));
             expect(boxes.some(b => Math.abs(b.cx - SHIELD_XS[gap]) <= 3 && Math.abs(b.cy - SHIELD_Y) <= 3), `${id} gap ${gap}`).toBe(true);
             expect(v.shields[gap].gap).toBe(true);
+            expect(slots.count, `${id} one empty slot`).toBe(1);
+            // The other two leaf shields stand fresh in their own places.
+            const fresh = inside(grove).shields[3].lit.mesh;
+            for (const i of [0, 1, 2].filter(k => k !== gap)) {
+              expect(v.shields[i].gap, `${id} shield ${i}`).toBeFalsy();
+              expect(v.shields[i].bumps, `${id} shield ${i}`).toBe(3);
+              const drawnAt = Array.from({ length: fresh.count }, (_, k) => drawnBox(grove, fresh, k));
+              expect(drawnAt.some(b => Math.abs(b.cx - SHIELD_XS[i]) <= 3 && Math.abs(b.cy - SHIELD_Y) <= 3), `${id} shield ${i} drawn fresh`).toBe(true);
+            }
             gapChecked = true;
           }
         },

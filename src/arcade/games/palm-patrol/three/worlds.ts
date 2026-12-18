@@ -79,8 +79,8 @@ const MOONLIT_DAY: GroveSky = {
 /** Breadfruit Ridge: golden upland sand over red limestone soil, a teal sea and deep broad-leaf greens. */
 const RIDGE_DAY: GroveSky = {
   background: '#7CC9B5',
-  sand: '#F7E3B0',
-  sandRipple: '#EAD096',
+  sand: '#F9DDA2',
+  sandRipple: '#ECCB8A',
   groveFloor: '#B98A5A',
   wetSand: '#D8B07A',
   foam: '#FFF6E6',

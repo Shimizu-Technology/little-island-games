@@ -1,5 +1,5 @@
-import { BufferGeometry, CircleGeometry, Float32BufferAttribute } from 'three';
-import { ball, box, cone, cyl, merge, paint } from '../../../kit3d/paint';
+import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute } from 'three';
+import { ball, box, cone, cyl, merge } from '../../../kit3d/paint';
 import type { GroveWorldId } from './look';
 import { hash01, SHORE_Y } from './pieces';
 
@@ -81,11 +81,12 @@ function sides(seed: number, ys: readonly number[], size: [number, number]): Pro
 function flatDisc(segments: number, centre: string, rim: string): BufferGeometry {
   const g = new CircleGeometry(1, segments).rotateX(-Math.PI / 2).toNonIndexed();
   const p = g.getAttribute('position'), cols = new Float32Array(p.count * 3);
-  const a = paint(new BufferGeometry().setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3)), centre).getAttribute('color');
-  const b = paint(new BufferGeometry().setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3)), rim).getAttribute('color');
+  const a = new Color(centre), b = new Color(rim);
   for (let i = 0; i < p.count; i++) {
     const r = Math.min(1, Math.hypot(p.getX(i), p.getZ(i)));
-    for (let c = 0; c < 3; c++) cols[i * 3 + c] = (a.array[c] as number) * (1 - r) + (b.array[c] as number) * r;
+    cols[i * 3] = a.r * (1 - r) + b.r * r;
+    cols[i * 3 + 1] = a.g * (1 - r) + b.g * r;
+    cols[i * 3 + 2] = a.b * (1 - r) + b.b * r;
   }
   g.setAttribute('color', new Float32BufferAttribute(cols, 3));
   if (g.getAttribute('uv')) g.deleteAttribute('uv');
@@ -100,11 +101,12 @@ function flatDisc(segments: number, centre: string, rim: string): BufferGeometry
 export function proaGeometry(): BufferGeometry {
   const hull = '#6B4226', float = '#8A5E36', wood = '#A87C4C', sail = '#FFF1D6', stripe = '#D9623B';
   const parts: BufferGeometry[] = [
-    ball(1, [0, 4, 0], hull, 10, [32, 5, 6.5]),
+    ball(1, [0, 4, 0], hull, 8, [32, 5, 6.5]),
     box(50, 1.4, 5, [0, 8.2, 0], wood),
     ball(1, [0, 3, -24], float, 8, [20, 3, 3]),
-    box(2, 1.6, 26, [-11, 7, -12], wood),
-    box(2, 1.6, 26, [11, 7, -12], wood),
+    // Each boom is built along x and turned a quarter turn, so the box stays one piece along its length.
+    box(26, 1.6, 2, [-11, 7, -12], wood, [0, Math.PI / 2, 0]),
+    box(26, 1.6, 2, [11, 7, -12], wood, [0, Math.PI / 2, 0]),
     cyl(1.1, 1.4, 42, [0, 29, 0], wood, 5),
   ];
   // The crab-claw sail: two thin leaves of cloth leaning apart from the mast's foot, with a stripe on each.
@@ -119,8 +121,8 @@ export function proaGeometry(): BufferGeometry {
 export function duneGrassGeometry(): BufferGeometry {
   const tones = ['#A9CC5E', '#D4DC86', '#7FB04A'];
   const parts: BufferGeometry[] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2, r = 3 + (i % 3) * 1.5, h = 14 + (i % 3) * 5;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2, r = 3 + (i % 3) * 1.5, h = 14 + (i % 3) * 5;
     parts.push(cone(1.6, h, [Math.cos(a) * r, h / 2, Math.sin(a) * r], tones[i % 3], 4, [0, 0, -0.35 - (i % 2) * 0.15]));
   }
   return merge(parts);
@@ -136,10 +138,10 @@ export const LANTERN_AT: V3 = [7, 30, 0];
 /** A bamboo lantern post with a woven lantern hanging from its crossbar (the light itself is its own piece). */
 export function lanternPostGeometry(): BufferGeometry {
   const bamboo = '#A08850', node = '#7A6436', cage = '#7A5A30';
-  const parts: BufferGeometry[] = [cyl(1.5, 1.9, 38, [0, 19, 0], bamboo, 6), box(12, 1.6, 1.6, [4, 36, 0], bamboo)];
-  for (const y of [12, 26]) parts.push(cyl(2.1, 2.1, 1, [0, y, 0], node, 6));
-  // The lantern's woven cage around the light: a top and a bottom cap and four ribs.
-  parts.push(cyl(2.6, 3.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] + 4.6, 0], cage, 6), cyl(3.6, 2.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] - 4.6, 0], cage, 6));
+  const parts: BufferGeometry[] = [cyl(1.5, 1.9, 38, [0, 19, 0], bamboo, 5), box(12, 1.6, 1.6, [4, 36, 0], bamboo)];
+  for (const y of [12, 26]) parts.push(cyl(2.1, 2.1, 1, [0, y, 0], node, 5));
+  // The lantern's woven cage around the light: a top and a bottom cap and three ribs.
+  parts.push(cyl(2.6, 3.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] + 4.6, 0], cage, 5), cyl(3.6, 2.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] - 4.6, 0], cage, 5));
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.4;
     parts.push(box(0.9, 9, 0.9, [LANTERN_AT[0] + Math.cos(a) * 4.4, LANTERN_AT[1], Math.sin(a) * 4.4], cage));
@@ -172,13 +174,13 @@ export function breadfruitTreeGeometry(): BufferGeometry {
   const bark = '#6E5034', leafDeep = '#2F7A3A', leaf = '#3F8F44', leafLight = '#6CBF55', fruit = '#A8D45A';
   const parts: BufferGeometry[] = [cyl(4.2, 6.4, 56, [0, 28, 0], bark, 6)];
   const dome: [number, number, number, number, string][] = [
-    [0, 70, 0, 23, leaf], [-17, 62, 4, 16, leafDeep], [17, 62, -3, 16, leafDeep], [0, 82, 2, 14, leafLight],
+    [0, 72, 0, 24, leaf], [-17, 62, 4, 16, leafDeep], [17, 62, -3, 16, leafDeep],
   ];
-  for (const [x, y, z, r, c] of dome) parts.push(ball(r, [x, y, z], c, 5, [1, 0.78, 1]));
+  for (const [x, y, z, r, c] of dome) parts.push(ball(r, [x, y, z], c, 4, [1, 0.78, 1]));
   // Big lobed leaves lying over the dome's edge.
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.4;
-    parts.push(ball(1, [Math.cos(a) * 24, 60, Math.sin(a) * 24], i % 2 ? leafLight : leaf, 4, [9, 1.8, 5]).rotateY(-a));
+    parts.push(box(18, 1.6, 8, [0, 0, 0], i % 2 ? leafLight : leaf).rotateZ(-0.18).rotateY(-a).translate(Math.cos(a) * 24, 60, Math.sin(a) * 24));
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.3;
@@ -190,7 +192,7 @@ export function breadfruitTreeGeometry(): BufferGeometry {
 /** A cluster of pale limestone rocks from the ridge, with moss on their tops. */
 export function limestoneGeometry(): BufferGeometry {
   return merge([
-    ball(1, [0, 6, 0], '#D9D1BD', 5, [13, 9, 10]),
+    ball(1, [0, 6, 0], '#D9D1BD', 4, [13, 9, 10]),
     ball(1, [12, 4, 5], '#BEB39A', 4, [8, 6, 7]),
     ball(1, [-2, 13.5, -1], '#7FA05A', 4, [7, 2, 5]),
   ]);
@@ -207,7 +209,7 @@ export function taroGeometry(): BufferGeometry {
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + 0.2, h = 18 + (i % 3) * 5, r = 9;
     parts.push(cyl(0.9, 1.3, h, [Math.cos(a) * 3, h / 2, Math.sin(a) * 3], stalk, 4, [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35]));
-    parts.push(ball(1, [0, 0, 0], i % 2 ? leafLight : leaf, 4, [11, 1.6, 8]).rotateZ(0.35).rotateY(-a).translate(Math.cos(a) * r, h + 1, Math.sin(a) * r));
+    parts.push(flatDisc(8, i % 2 ? leafLight : leaf, leaf).scale(11, 1, 8).rotateZ(0.35).rotateY(-a).translate(Math.cos(a) * r, h + 1, Math.sin(a) * r));
   }
   parts.push(cyl(0.9, 1.1, 16, [0, 8, 0], stalk, 4), cone(3.2, 13, [0, 21, 0], ginger, 5));
   return merge(parts);
@@ -215,9 +217,9 @@ export function taroGeometry(): BufferGeometry {
 
 /** A rain puddle lying on the sand: pale sky-blue water with a bright rim and a raindrop's ring. */
 export function puddleGeometry(): BufferGeometry {
-  const ring = flatDisc(16, '#E6F6FA', '#E6F6FA').scale(0.34, 1, 0.34).translate(0.25, 0.05, -0.1);
-  const inner = flatDisc(16, '#BFE0E8', '#BFE0E8').scale(0.28, 1, 0.28).translate(0.25, 0.08, -0.1);
-  return merge([flatDisc(20, '#A9D4E2', '#E2F2F6'), ring, inner]);
+  const ring = flatDisc(10, '#E6F6FA', '#E6F6FA').scale(0.34, 1, 0.34).translate(0.25, 0.05, -0.1);
+  const inner = flatDisc(10, '#BFE0E8', '#BFE0E8').scale(0.28, 1, 0.28).translate(0.25, 0.08, -0.1);
+  return merge([flatDisc(12, '#A9D4E2', '#E2F2F6'), ring, inner]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -271,18 +273,18 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w3':
       return [
         kind({ name: 'lanternPost', material: 'lit', build: lanternPostGeometry, reach: 40,
-          places: () => [...row(31, -960, 1320, 132, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 150, shore, shoreJitter, [0.72, 0.78]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...row(31, -960, 1320, 165, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 185, shore, shoreJitter, [0.72, 0.78]), ...sides(33, [90, 430], [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
         kind({ name: 'lanternLight', material: 'glow', build: lanternLightGeometry, reach: 40, motion: 'flicker', renderOrder: 1,
-          places: () => [...row(31, -960, 1320, 132, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 150, shore, shoreJitter, [0.72, 0.78]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...row(31, -960, 1320, 165, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 185, shore, shoreJitter, [0.72, 0.78]), ...sides(33, [90, 430], [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
         kind({ name: 'moonPath', material: 'glow', build: moonPathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];
     case 'w4':
       return [
         kind({ name: 'breadfruit', material: 'lit', build: breadfruitTreeGeometry, reach: 95, motion: 'sway',
-          places: () => [...row(41, -922, 1282, 230, canopyTop + 22, 10, [1, 1.2]), ...sides(42, [250], [1, 1.15])] }),
+          places: () => [...row(41, -922, 1282, 280, canopyTop + 22, 10, [1, 1.2]), ...sides(42, [250], [1, 1.15])] }),
         kind({ name: 'limestone', material: 'lit', build: limestoneGeometry, reach: 26,
-          places: () => [...row(43, -900, 1260, 280, canopyFront - 4, 3, [0.9, 1.2]), ...row(44, -900, 1260, 170, shore, shoreJitter, [0.5, 0.65]), ...sides(45, SIDE_YS, [1, 1.4])] }),
+          places: () => [...row(44, -900, 1260, 220, shore, shoreJitter, [0.5, 0.65]), ...sides(45, [90, 430], [1, 1.4])] }),
       ];
     case 'w5':
       return [
