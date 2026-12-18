@@ -25,8 +25,8 @@ export const BURST_PIECES: Readonly<Record<BurstKind, number>> = { hit: 5, ring:
 export type BurstParticle = { piece: BurstPiece; dx: number; dy: number; size: number; spin: number };
 
 const easeOut = (u: number) => 1 - (1 - u) * (1 - u);
-/** Grows in over the first tenth of a burst and shrinks away over its last third. */
-const life = (u: number) => Math.min(1, u / .1, (1 - u) / .33);
+/** Pops in at 40% size on its first frame, is full size within a tenth of the burst, and shrinks away over its last third. */
+const life = (u: number) => Math.min(1, .4 + 6 * u, (1 - u) / .33);
 
 /**
  * Piece `i` of a burst `t` seconds after it started, written into `out`; false once the burst is over or for
