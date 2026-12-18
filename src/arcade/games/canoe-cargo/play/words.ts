@@ -2,7 +2,7 @@
  * The 3D game's own words (spec: "Everything around the game"): its goal lines, Helper words, the
  * first-bundle hint and the Continue prompt. Today's 2D board keeps its own words in plays.tsx.
  */
-import { CARGO_3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
+import { CARGO_3D, playsCargo3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
 
 /** Helper on the start card and Pause sheet for the 3D worlds and Free Play. */
 export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. Same stars.';
@@ -29,10 +29,11 @@ export function surfaceLabel(endless: boolean): string {
 export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.';
 
 /**
- * Helper's words for the start card and Pause sheet. The shared screen asks with "is this Number
- * Voyage?" only, never the level, so the 3D words show on every timed world and Free Play as soon as
- * any of them plays in 3D, and today's words otherwise.
+ * Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D,
+ * today's words otherwise. The shared screen asks only "is this Number Voyage?" (ArcadePlay.helperDetail
+ * takes no level), so the entry cannot use this yet: it keeps today's words everywhere until the shared
+ * type passes the level, and this is the one line that then goes in.
  */
-export function cargoHelperDetail(learning: boolean, on: Cargo3DSwitch = CARGO_3D): string {
-  return !learning && [...on].some((w) => w !== 'learn') ? CARGO_HELPER : CARGO_HELPER_2D;
+export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
+  return playsCargo3D(level, on) ? CARGO_HELPER : CARGO_HELPER_2D;
 }

@@ -12,7 +12,7 @@ import { COLS, CLEAR_MS, BREATH_MS, END_MS, RESCUE_MS, SPAWN_COL } from '../src/
 import { cargo3DLevel, cargoScoredSeed, CARGO_3D, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun, type CargoCue, type CargoHud, type CargoResult } from '../src/arcade/games/canoe-cargo/play/controller';
 import { FLICK_DISTANCE, readDrag } from '../src/arcade/games/canoe-cargo/play/gesture';
-import { holdOf, idx, parcel, position } from './helpers/cargo';
+import { holdOf, idx, parcel } from './helpers/cargo';
 
 const ON = new Set(['w1', 'endless'] as const);
 const W1 = (n: number) => cargo3DLevel(cargoLevel(`w1-${n}` as const), ON)!;
