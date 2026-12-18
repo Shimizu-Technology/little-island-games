@@ -66,28 +66,28 @@ export function poseBeachIslander(rig: IslanderRig, input: StanceInput): StanceR
   const breathe = rm ? 0 : Math.sin(input.clock * 2.4) * 0.018;
   const hop = rm || clap || c <= 0 ? 0 : Math.abs(Math.sin(ct * 8)) * 0.16 * c;
 
-  // A ready crouch leaning toward the paddle, rising to stand tall in a celebration.
+  // The body leans toward the paddle in a ready crouch and rises to stand tall in a celebration.
   rig.body.position.set(0, hop, 0);
   rig.body.rotation.set(lerp(-0.2, clap ? -0.08 : 0.02, c), 0, 0);
   rig.hips.rotation.set(0, 0, 0);
   rig.spine.rotation.set(lerp(-0.12, 0.04, c) + breathe, dir * 0.42 * s * (1 - c), 0);
   rig.head.rotation.set(lerp(0.12, clap ? 0.2 : 0.3, c), 0, 0);
 
-  // Hands on the paddle's back edge, swept toward the hit side in a swing.
+  // The hands rest on the paddle's back edge and sweep toward the hit side in a swing.
   const sweep = dir * 0.95 * s;
   let lx = lerp(0.95, 0.95 + 0.35, s), lz = -0.32 + sweep;
   let rx = lx, rz = 0.32 + sweep;
   let fore = 0.32;
   if (c > 0) {
     if (clap) {
-      // Arms forward at chest height, hands meeting and parting in kind claps.
+      // The arms reach forward at chest height, and the hands meet and part in kind claps.
       const beat = rm ? 0.5 : 0.5 + 0.5 * Math.sin(ct * 14);
       lx = lerp(lx, 1.3, c); rx = lerp(rx, 1.3, c);
       // Each arm turns inward far enough for the hands to meet in front of the chest at the beat.
       lz = lerp(lz, 0.46 - 0.5 * beat, c); rz = lerp(rz, -0.46 + 0.5 * beat, c);
       fore = lerp(fore, 0.5, c);
     } else {
-      // Both arms thrown up high.
+      // Both arms are thrown up high.
       lx = lerp(lx, 0.2, c); rx = lerp(rx, 0.2, c);
       lz = lerp(lz, -2.55, c); rz = lerp(rz, 2.55, c);
       fore = lerp(fore, 0.25, c);
@@ -98,7 +98,7 @@ export function poseBeachIslander(rig: IslanderRig, input: StanceInput): StanceR
   rig.foreL.rotation.set(fore, 0, 0);
   rig.foreR.rotation.set(fore, 0, 0);
 
-  // Knees bent in the crouch, straightening to stand for the celebration.
+  // The knees bend in the crouch and straighten to stand for the celebration.
   const bend = 1 - c;
   rig.thighL.rotation.set(0.6 * bend, 0, -0.08);
   rig.shinL.rotation.set(-0.8 * bend, 0, 0);

@@ -1,7 +1,8 @@
-import { CapsuleGeometry, Color, CylinderGeometry, Float32BufferAttribute, TorusGeometry, type BufferGeometry } from 'three';
+import { CapsuleGeometry, CylinderGeometry, TorusGeometry, type BufferGeometry } from 'three';
 import { ball, merge, paint } from '../../../kit3d/paint';
 import type { OutfitId } from '../../../progress';
 import { BEACH_ACTORS as A } from './look';
+import { paintFaces } from './pieces';
 import { PADDLE_CAP_R, PADDLE_W_HELPER, PADDLE_W_NORMAL } from './view';
 
 /**
@@ -30,13 +31,13 @@ export type PaddleDesign = {
 };
 
 export const PADDLE_DESIGNS: Record<PaddleDesignId, PaddleDesign> = {
-  // Woven driftwood: honey-brown wood lashed with woven coir cord.
+  // Woven driftwood is honey-brown wood lashed with woven coir cord.
   island: { id: 'island', name: 'Island paddle', wood: '#7A5535', woodDeep: '#5E4029', grain: '#93704B', trim: '#C9A66B', trimDeep: '#8F6A3C', accent: '#5DB147' },
-  // Sun-straw trim: braided straw bands at both ends, tied with a coral ribbon.
+  // Sun-straw trim puts braided straw bands at both ends, tied with a coral ribbon.
   sunhat: { id: 'sunhat', name: 'Sun-hat paddle', wood: '#80592F', woodDeep: '#61421F', grain: '#9C7444', trim: '#E9C77B', trimDeep: '#C9A14F', accent: '#FF7A66' },
-  // Sea-glass and compass trim: silver-grey driftwood set with sea-glass beads and a brass compass ring.
+  // Sea-glass and compass trim is silver-grey driftwood set with sea-glass beads and a brass compass ring.
   explorer: { id: 'explorer', name: 'Explorer paddle', wood: '#6E6252', woodDeep: '#544A3E', grain: '#8A7E6C', trim: '#D8A845', trimDeep: '#A77E2C', accent: '#8FD9C8' },
-  // Glowing star-shell trim: night-blue driftwood set with glowing star shells.
+  // Glowing star-shell trim is night-blue driftwood set with glowing star shells.
   starlight: { id: 'starlight', name: 'Starlight paddle', wood: '#3F3A72', woodDeep: '#2C2858', grain: '#5A54A0', trim: '#FFE27A', trimDeep: '#E0B94A', accent: '#9FE6FF' },
 };
 
@@ -52,8 +53,6 @@ export const PADDLE_WIDTHS: readonly [number, number] = [PADDLE_W_NORMAL, PADDLE
 /** The paddle body's height off the sand, and how far its middle bows up (the curve of the driftwood). */
 export const PADDLE_HEIGHT = 17;
 export const PADDLE_BOW = 1.6;
-/** Trims may reach this far past the 10 u capsule outline, seen from above. */
-export const TRIM_REACH = 0.8;
 
 const BODY_SQUASH = PADDLE_HEIGHT / (2 * PADDLE_CAP_R);
 
@@ -73,21 +72,6 @@ function bow(g: BufferGeometry, width: number): BufferGeometry {
   p.needsUpdate = true;
   g.computeVertexNormals();
   return g;
-}
-
-/** Paint each triangle by its centre, so stripes and weaves stay crisp. */
-function paintFaces(g: BufferGeometry, colour: (x: number, y: number, z: number, face: number) => string): BufferGeometry {
-  const geo = g.index ? g.toNonIndexed() : g;
-  const p = geo.getAttribute('position'), cols = new Float32Array(p.count * 3), c = new Color();
-  for (let f = 0; f < p.count / 3; f++) {
-    let x = 0, y = 0, z = 0;
-    for (let k = 0; k < 3; k++) { x += p.getX(f * 3 + k); y += p.getY(f * 3 + k); z += p.getZ(f * 3 + k); }
-    c.set(colour(x / 3, y / 3, z / 3, f));
-    for (let k = 0; k < 3; k++) { cols[(f * 3 + k) * 3] = c.r; cols[(f * 3 + k) * 3 + 1] = c.g; cols[(f * 3 + k) * 3 + 2] = c.b; }
-  }
-  geo.setAttribute('color', new Float32BufferAttribute(cols, 3));
-  if (geo.getAttribute('uv')) geo.deleteAttribute('uv');
-  return geo;
 }
 
 /** The driftwood capsule: weathered grain along its length on top, a darker underside. */
@@ -173,25 +157,25 @@ export function paddleGeometry(design: PaddleDesign, seat: 0 | 1, width: number)
   const along = (t: number) => t * inner;
   switch (design.id) {
     case 'island': {
-      // Woven coir lashings near both caps and either side of the emblem, in a two-tone weave.
+      // Woven coir lashings sit near both caps and either side of the emblem, in a two-tone weave.
       for (const t of [-0.78, -0.3, 0.3, 0.78]) parts.push(wrap(along(t), width, 0.8, f => ((f >> 2) % 2 ? design.trim : design.trimDeep)));
-      // A little green leaf tucked into each outer lashing.
+      // A little green leaf is tucked into each outer lashing.
       for (const t of [-0.78, 0.78]) parts.push(ball(1, [along(t), paddleTopAt(along(t), width) + 0.6, 0], design.accent, 6, [4, 0.6, 1.6]));
       break;
     }
     case 'sunhat': {
-      // Wide braided straw bands next to both caps, each tied with a coral ribbon band.
+      // Wide braided straw bands sit next to both caps, each tied with a coral ribbon band.
       for (const t of [-0.82, -0.68, 0.68, 0.82]) parts.push(wrap(along(t), width, 0.8, f => ((f >> 1) % 3 ? design.trim : design.trimDeep)));
       for (const t of [-0.75, 0.75]) parts.push(wrap(along(t), width, 0.7, () => design.accent));
       break;
     }
     case 'explorer': {
-      // A brass compass ring round the emblem, its four points, and sea-glass beads along the ridge.
+      // A brass compass ring circles the emblem with four outward points, and sea-glass beads line the ridge.
       const top = paddleTopAt(0, width);
       parts.push(paint(new TorusGeometry(EMBLEM_R + 2.4, 0.7, 6, 24).rotateX(Math.PI / 2).translate(0, top + 0.4, 0), design.trim));
       for (let k = 0; k < 4; k++) {
         const a = (k * Math.PI) / 2;
-        parts.push(paint(new CylinderGeometry(0, 1.3, 2.2, 4).rotateX(Math.PI / 2).rotateY(-a).translate(Math.sin(a) * (EMBLEM_R + 3.6), top + 0.5, Math.cos(a) * Math.min(EMBLEM_R + 3.2, 8.6)), design.trimDeep));
+        parts.push(paint(new CylinderGeometry(0, 1.3, 2.2, 4).rotateX(Math.PI / 2).rotateY(a).translate(Math.sin(a) * (EMBLEM_R + 3.6), top + 0.5, Math.cos(a) * Math.min(EMBLEM_R + 3.2, 8.6)), design.trimDeep));
       }
       const glass = [design.accent, '#9ED8F0', '#B7E3B0'];
       for (const t of [-0.85, -0.62, -0.4, 0.4, 0.62, 0.85]) {
@@ -201,7 +185,7 @@ export function paddleGeometry(design: PaddleDesign, seat: 0 | 1, width: number)
       break;
     }
     case 'starlight': {
-      // Glowing star shells along the ridge and a pale glowing rim on each cap.
+      // Glowing star shells line the ridge, and a pale glowing rim circles each cap.
       for (const t of [-0.8, -0.45, 0.45, 0.8]) {
         const x = along(t);
         glow.push(star(4.2, [x, paddleTopAt(x, width) + 0.3, 0], Math.abs(t) > 0.6 ? design.trim : design.accent, t * 2));

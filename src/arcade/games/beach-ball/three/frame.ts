@@ -30,8 +30,11 @@ export type BeachBallFrame = {
   readonly alt?: number;
   /** The ball's rolling spin (radians). It is ignored under Reduce Motion. */
   readonly spin?: number;
-  /** Recent logical centres, newest first, for the ribbon trail. Empty or absent draws no trail. */
-  readonly trail?: readonly { readonly x: number; readonly y: number }[];
+  /**
+   * Recent logical centres, newest first, for the ribbon trail. Empty or absent draws no trail.
+   * Each sample may carry its own height; without one it takes the bounce arc's height at its y.
+   */
+  readonly trail?: readonly { readonly x: number; readonly y: number; readonly alt?: number }[];
 };
 
 /** One placed effect piece. A later ticket decides when each shows; the beach only draws it. */

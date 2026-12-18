@@ -75,15 +75,13 @@ export const BEACH_ACTORS = {
   turtleRim: '#3F5A26',
   turtleSkin: '#A8C67C',
   turtleEye: '#2B3A1E',
-  /** The shrinking drop-in ring, a deep lagoon blue. */
-  dropRing: '#0A6577',
+  /** The shrinking drop-in ring, a deep lagoon blue dark enough to read 3:1 unlit on every lit sand. */
+  dropRing: '#075566',
   /** Wall flare, surf splash, water-star confetti and wind streaks. */
   wallFlare: '#FFF1B0',
   splash: '#E8FBFF',
   splashDeep: '#8FE3EA',
   confettiStar: '#FFD95A',
-  confettiShell: '#FF9C8A',
-  confettiSea: '#7FE0E6',
   windStreak: '#FFFFFF',
 } as const;
 

@@ -23,9 +23,9 @@ import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { beachFraming, type BeachFraming, type BeachMode } from '../play/framing';
 import { finish, makeBatch, push, reset, type Batch } from './batches';
-import { ballCues, bounceAltitude } from './cues';
+import { ballCues, bounceAltitude, type BallCues } from './cues';
 import { disposeBeach } from './dispose';
-import type { BeachEffectKind, BeachSceneFrame, BeachSeatFrame } from './frame';
+import type { BeachBallFrame, BeachEffectKind, BeachSceneFrame, BeachSeatFrame } from './frame';
 import { BEACH_WEATHER_COLOURS, resolveBeachLook, type ResolvedBeachLook } from './look';
 import { paddleDesignFor, paddleGeometry, PADDLE_WIDTHS, type PaddleDesignId } from './paddle';
 import {
@@ -52,6 +52,7 @@ import {
   snowGeometry,
   surfSplashGeometry,
   trailGeometry,
+  TRAIL_POINTS,
   wallFlareGeometry,
   windStreakGeometry,
   writeTrail,
@@ -77,6 +78,8 @@ export const INK = 0.8;
 export const SHADOW_LIFT = 0.35;
 /** Each Islander's hands rest this far behind the paddle's back edge (u). */
 export const HAND_GAP = 1;
+/** The heel and toe points on each shin's sole, in rig units, that must stay on the sand. */
+const SOLE_TOES = [0.09, -0.18] as const;
 /** The most balls the beach draws at once. */
 export const BALL_SLOTS = 2;
 /** Weather drifts this high above the sand (u), above every Islander. */
@@ -153,6 +156,8 @@ type BallSlot = {
   readonly shadow: Mesh;
   readonly shadowMat: MeshBasicMaterial;
   readonly trail: Mesh;
+  /** The trail's drawn points, reused every frame. */
+  readonly points: { x: number; y: number }[];
 };
 
 type SeatRig = {
@@ -174,7 +179,7 @@ export class BeachWorld {
   private framingNow: BeachFraming = beachFraming(390, 844, { top: 47, bottom: 34 }, 'solo');
   private look: ResolvedBeachLook;
 
-  // Extra materials the kit set does not have: the always-on-top ball, and soft see-through pieces.
+  // These are extra materials the kit set does not have: the always-on-top ball, and soft see-through pieces.
   private readonly ballLit = new MeshLambertMaterial({ vertexColors: true, depthTest: false });
   private readonly ballInk = new MeshBasicMaterial({ color: '#2E211B', side: BackSide, depthTest: false });
   private readonly trailMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide });
@@ -194,7 +199,7 @@ export class BeachWorld {
   /** The current weather piece, rebuilt when the weather changes. */
   private weatherGeometry: BufferGeometry | null = null;
 
-  // Scenery.
+  // These meshes draw the scenery.
   private readonly sand = new Mesh(this.empty);
   private readonly lagoon = new Mesh(this.empty);
   private readonly dressing = new Mesh(this.empty);
@@ -204,16 +209,18 @@ export class BeachWorld {
   private ripples!: Batch;
   private weather!: Batch;
   private readonly palms = beachPalms();
+  /** A scratch point for finding the soles each frame. */
+  private readonly sole = new Vector3();
 
-  // The tide-pool float ring and the napping sea turtle.
+  // This group holds the tide-pool float ring and the napping sea turtle.
   private readonly ring = new Group();
 
-  // Actors.
+  // These hold the actors: balls, paddles and the Islanders holding them.
   private readonly balls: BallSlot[] = [];
   private readonly paddles: [SeatPaddle, SeatPaddle];
   private readonly seatRigs: [SeatRig | null, SeatRig | null] = [null, null];
 
-  // Effect pools, hidden until a later ticket places pieces.
+  // The effect pools stay hidden until a later ticket places pieces.
   private readonly effects: Record<BeachEffectKind, Batch>;
 
   constructor(seat0: IslanderLook, seat1: IslanderLook | null, options: BeachWorldOptions = {}) {
@@ -235,7 +242,7 @@ export class BeachWorld {
     this.ripples = makeBatch('ripple', this.scene, this.empty, this.fadeMat, BEACH_POOLS.ripples, -2);
     this.weather = makeBatch('weather', this.scene, this.empty, m.glow, BEACH_POOLS.weather, 4);
 
-    // The float ring round the tide pool, and the turtle napping inside it.
+    // The float ring circles the tide pool, and the turtle naps inside it.
     const ringGeo = own(floatRingGeometry()), turtleGeo = own(seaTurtleGeometry());
     this.ring.name = 'floatRing';
     this.ring.add(new Mesh(ringGeo, m.lit), new Mesh(own(inflate(ringGeo, INK)), m.ink));
@@ -247,17 +254,18 @@ export class BeachWorld {
     this.ring.visible = false;
     this.scene.add(this.ring);
 
-    // Two paddles, each with its seat's emblem.
+    // Each seat gets a paddle carrying its seat's emblem.
     const designs = options.designs ?? [];
     this.paddles = [this.makePaddle(0, designs[0] ?? 'island'), this.makePaddle(1, seat1 ? designs[1] ?? 'island' : 'island')];
 
-    // Two ball slots: ink, ball, trail and its own shadow, so each shadow softens on its own.
+    // Each of the two ball slots has ink, a ball, a trail and its own shadow, so each shadow softens on its own.
     const ballGeo = own(beachBallGeometry()), ballInkGeo = own(inflate(ballGeo, INK)), shadowGeo = own(ballShadowGeometry());
     for (let i = 0; i < BALL_SLOTS; i++) {
       const group = new Group();
       const lit = new Mesh(ballGeo, this.ballLit), ink = new Mesh(ballInkGeo, this.ballInk);
-      ink.renderOrder = 10;
-      lit.renderOrder = 11;
+      // Each slot draws its ink then its ball, above every earlier slot, so two balls never mix.
+      ink.renderOrder = 10 + 2 * i;
+      lit.renderOrder = 11 + 2 * i;
       group.add(ink, lit);
       const shadowMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
       this.extraMaterials.push(shadowMat);
@@ -268,10 +276,10 @@ export class BeachWorld {
       trail.frustumCulled = false;
       group.visible = shadow.visible = trail.visible = false;
       this.scene.add(group, shadow, trail);
-      this.balls.push({ group, lit, ink, shadow, shadowMat, trail });
+      this.balls.push({ group, lit, ink, shadow, shadowMat, trail, points: Array.from({ length: TRAIL_POINTS }, () => ({ x: 0, y: 0 })) });
     }
 
-    // Effect meshes, built once, placed by a later ticket.
+    // The effect meshes are built once here, and a later ticket places them.
     this.effects = {
       'drop-ring': makeBatch('dropRing', this.scene, own(dropRingGeometry()), this.fadeMat, BEACH_POOLS.dropRing, 2),
       'wall-flare': makeBatch('wallFlare', this.scene, own(wallFlareGeometry()), this.fadeMat, BEACH_POOLS.wallFlare, 2),
@@ -417,7 +425,7 @@ export class BeachWorld {
 
     this.placeScenery(f, clock, rm);
 
-    // The float ring and the turtle napping inside it.
+    // The float ring shows only when the frame asks for it, and the turtle breathes inside it.
     this.ring.visible = !!frame.ring;
     if (frame.ring) {
       this.ring.position.set(Number.isFinite(frame.ring.x) ? frame.ring.x : RING_HOME_X, 0, RING_Y);
@@ -425,10 +433,10 @@ export class BeachWorld {
       turtle.scale.set(1, rm ? 1 : 1 + 0.035 * Math.sin(clock * 1.3), 1);
     }
 
-    // Paddles and the Islanders holding them.
+    // Each seat places its paddle and the Islander holding it.
     for (const seat of [0, 1] as const) this.placeSeat(seat, frame.seats[seat], clock, rm);
 
-    // Balls: each drawn over its locked shadow, with its height cues.
+    // Each ball is drawn over its locked shadow, with its height cues.
     for (let i = 0; i < this.balls.length; i++) {
       const slot = this.balls[i], b = frame.balls[i];
       const on = !!b && Number.isFinite(b.x) && Number.isFinite(b.y);
@@ -442,13 +450,10 @@ export class BeachWorld {
       slot.shadow.position.set(b.x, SHADOW_LIFT, b.y);
       slot.shadow.scale.set(BALL_R * cue.shadowScale, 1, BALL_R * cue.shadowScale);
       slot.shadowMat.opacity = cue.shadowOpacity;
-      if (!rm && b.trail && b.trail.length >= 2) {
-        const head = { x: b.x + cue.offsetX, y: b.y + cue.offsetY };
-        slot.trail.visible = writeTrail(slot.trail.geometry, [head, ...b.trail], BALL_R + 1) > 0;
-      }
+      if (!rm && b.trail && b.trail.length >= 1) slot.trail.visible = writeTrail(slot.trail.geometry, slot.points, BALL_R + 1, this.trailPoints(slot, b, cue)) > 0;
     }
 
-    // Effect pieces, exactly as the caller placed them.
+    // Effect pieces are drawn exactly where the caller placed them.
     for (const pool of Object.values(this.effects)) reset(pool);
     for (const e of frame.effects ?? []) {
       const pool = this.effects[e.kind];
@@ -456,6 +461,29 @@ export class BeachWorld {
       push(pool, e.x, e.alt ?? 0, e.y, 0, e.turn ?? 0, 0, e.scale ?? 1);
     }
     for (const pool of Object.values(this.effects)) finish(pool);
+  }
+
+  /**
+   * The trail's points, newest first: the drawn ball, then each sample shifted by its own height cue,
+   * so the ribbon follows the ball as drawn. A sample that lands on the point before it is skipped.
+   * It writes them into the slot's reused points and returns how many it wrote.
+   */
+  private trailPoints(slot: BallSlot, b: BeachBallFrame, cue: BallCues): number {
+    const out = slot.points;
+    out[0].x = b.x + cue.offsetX;
+    out[0].y = b.y + cue.offsetY;
+    let n = 1;
+    for (const sample of b.trail ?? []) {
+      if (n >= out.length) break;
+      if (!Number.isFinite(sample.x) || !Number.isFinite(sample.y)) continue;
+      const c = ballCues(sample.alt ?? bounceAltitude(sample.y), false);
+      const x = sample.x + c.offsetX, y = sample.y + c.offsetY;
+      if (Math.hypot(x - out[n - 1].x, y - out[n - 1].y) < 1e-6) continue;
+      out[n].x = x;
+      out[n].y = y;
+      n++;
+    }
+    return n;
   }
 
   private placeSeat(seat: 0 | 1, s: BeachSeatFrame | undefined, clock: number, rm: boolean): void {
@@ -480,7 +508,7 @@ export class BeachWorld {
     rig.root.updateMatrixWorld(true);
     let lowest = Infinity;
     for (const shin of [rig.shinL, rig.shinR]) {
-      for (const toe of [0.09, -0.18]) lowest = Math.min(lowest, new Vector3(0, -0.445, toe).applyMatrix4(shin.matrixWorld).y);
+      for (const toe of SOLE_TOES) lowest = Math.min(lowest, this.sole.set(0, -0.445, toe).applyMatrix4(shin.matrixWorld).y);
     }
     const lift = -(lowest - pose.hop * ISLANDER_SCALE);
     rig.root.position.y = lift;
@@ -502,7 +530,7 @@ export class BeachWorld {
     finish(this.trunks);
     finish(this.crowns);
 
-    // Soft tide ripples spreading on the lagoon at both ends, held still under Reduce Motion.
+    // Soft tide ripples spread on the lagoon at both ends, and they hold still under Reduce Motion.
     reset(this.ripples);
     for (let i = 0; i < BEACH_POOLS.ripples; i++) {
       const end = i % 2, x = 30 + hash01(i * 11 + 1) * (COURT_W - 60), d = 20 + hash01(i * 11 + 2) * 40;
@@ -513,7 +541,7 @@ export class BeachWorld {
     }
     finish(this.ripples);
 
-    // Weather drifting high above everything, across the whole screen.
+    // Weather drifts high above everything, across the whole screen.
     reset(this.weather);
     const w = this.look.atmosphere.weather;
     if (w !== 'clear') {

@@ -75,7 +75,7 @@ function paintAlpha(g: BufferGeometry, color: string, alpha: (x: number, y: numb
 /** A flat shape lying on the sand, from a shape in the XY plane. */
 const flat = (g: BufferGeometry) => g.rotateX(-Math.PI / 2);
 
-// The beach ball and its cues.
+// This section builds the beach ball and its cues.
 
 /** Six gores (coral, teal, blue, twice over) round an axis along x, with sun-gold pole caps and cream seams. */
 export const BALL_GORES = [A.ballCoral, A.ballTeal, A.ballBlue, A.ballCoral, A.ballTeal, A.ballBlue] as const;
@@ -143,18 +143,23 @@ export function trailGeometry(): BufferGeometry {
  * Lay the ribbon along trail points (court units, newest first, starting at the ball's drawn centre)
  * at height `y`. Returns how many segments it drew; the draw range covers only those.
  */
-export function writeTrail(g: BufferGeometry, points: readonly { readonly x: number; readonly y: number }[], y: number): number {
+export function writeTrail(g: BufferGeometry, points: readonly { readonly x: number; readonly y: number }[], y: number, count = points.length): number {
   const pos = g.getAttribute('position') as Float32BufferAttribute;
-  const n = Math.min(TRAIL_POINTS, points.length);
+  const n = Math.min(TRAIL_POINTS, count, points.length);
   if (n < 2) { g.setDrawRange(0, 0); return 0; }
+  // A point with no length of its own reuses the tangent before it; the first falls back to the first real step.
+  let tx = 0, tz = -1;
+  for (let i = 1; i < n; i++) {
+    const sx = points[i].x - points[i - 1].x, sz = points[i].y - points[i - 1].y, sl = Math.hypot(sx, sz);
+    if (sl > 1e-9) { tx = sx / sl; tz = sz / sl; break; }
+  }
   for (let i = 0; i < n; i++) {
     const p = points[i], q = points[Math.min(n - 1, i + 1)], o = points[Math.max(0, i - 1)];
-    let dx = q.x - o.x, dz = q.y - o.y;
-    const len = Math.hypot(dx, dz) || 1;
-    dx /= len; dz /= len;
+    const dx = q.x - o.x, dz = q.y - o.y, len = Math.hypot(dx, dz);
+    if (len > 1e-9) { tx = dx / len; tz = dz / len; }
     const half = BALL_R * TRAIL_WIDTH * (1 - i / (TRAIL_POINTS - 1));
-    pos.setXYZ(i * 2, p.x - dz * half, y, p.y + dx * half);
-    pos.setXYZ(i * 2 + 1, p.x + dz * half, y, p.y - dx * half);
+    pos.setXYZ(i * 2, p.x - tz * half, y, p.y + tx * half);
+    pos.setXYZ(i * 2 + 1, p.x + tz * half, y, p.y - tx * half);
   }
   pos.needsUpdate = true;
   g.setDrawRange(0, (n - 1) * 6);
@@ -162,7 +167,7 @@ export function writeTrail(g: BufferGeometry, points: readonly { readonly x: num
   return n - 1;
 }
 
-// The protective tide-pool float ring and the napping sea turtle.
+// This section builds the protective tide-pool float ring and the napping sea turtle.
 
 /** The float ring's tube: its outer edge is exactly 30 u from the centre, its inner edge 19 u. */
 export const RING_TUBE = 5.5;
@@ -205,7 +210,7 @@ export function seaTurtleGeometry(): BufferGeometry {
   parts.push(ball(1, [0, 3.6, -11.6], A.turtleSkin, 10, [3.4, 2.6, 3.6]));
   parts.push(box(1.4, 0.4, 0.5, [-1.4, 5.9, -13.2], A.turtleEye, [0, 0.2, 0]));
   parts.push(box(1.4, 0.4, 0.5, [1.4, 5.9, -13.2], A.turtleEye, [0, -0.2, 0]));
-  // Four flippers tucked against the shell, and a little tail.
+  // Four flippers tuck against the shell, beside a little tail.
   for (const [x, z, turn] of [[-8.8, -5.6, 0.6], [8.8, -5.6, -0.6], [-7.6, 7.4, -0.5], [7.6, 7.4, 0.5]] as const) {
     parts.push(ball(1, [0, 0, 0], A.turtleSkin, 8, [4.2, 1.1, 2.2]).rotateY(turn).translate(x, 2.4, z));
   }
@@ -213,7 +218,7 @@ export function seaTurtleGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-// The Sunny Sands scenery.
+// This section builds the Sunny Sands scenery.
 
 /** The lagoon spans this much of the court plane: wider and taller than any phone or iPad shows. */
 export const GROUND_X0 = -1700;
@@ -254,12 +259,12 @@ export function sandGeometry(sky: BeachSky): BufferGeometry {
     ground(SAND_X0, 0, 0, COURT_H, 22, 40, 0, (x, z) => mixHex(sky.sideSand, sky.wetSand, wet(x, z))),
     ground(COURT_W, SAND_X1, 0, COURT_H, 22, 40, 0, (x, z) => mixHex(sky.sideSand, sky.wetSand, wet(x, z))),
   ];
-  // Soft wind ripples across the court, one tone off the sand so the ball always reads over them.
+  // Soft wind ripples cross the court, one tone off the sand so the ball always reads over them.
   for (let i = 0; i < 46; i++) {
     const x = 18 + hash01(i * 3 + 1) * (COURT_W - 36), y = 60 + hash01(i * 3 + 2) * (COURT_H - 120);
     parts.push(paint(flat(new CircleGeometry(1, 10)).scale(10 + hash01(i * 3) * 14, 1, 1.6).translate(x, 0.15, y), sky.sandRipple));
   }
-  // Tide ripple marks in the wet sand at both ends, running across the sandbar.
+  // Tide ripple marks run across the wet sand at both ends of the sandbar.
   for (let k = 0; k < 2; k++) {
     for (let i = 0; i < 3; i++) {
       const y = k === 0 ? 8 + i * 8 : COURT_H - 8 - i * 8;
@@ -279,7 +284,7 @@ export function sandGeometry(sky: BeachSky): BufferGeometry {
  */
 export function lagoonGeometry(sky: BeachSky): BufferGeometry {
   const depth = (d: number) => d < 46 ? mixHex(sky.shallows, sky.lagoon, d / 46) : mixHex(sky.lagoon, sky.lagoonDeep, (d - 46) / 160);
-  // Extra rows and columns along the sandbar's edges so the shallows' gradient follows them closely.
+  // Extra rows and columns run along the sandbar's edges so the shallows' gradient follows them closely.
   const xs = [GROUND_X0, SAND_X0 - 400, SAND_X0 - 200, SAND_X0 - 120, SAND_X0 - 60, SAND_X0 - 20, SAND_X0, SAND_X1, SAND_X1 + 20, SAND_X1 + 60, SAND_X1 + 120, SAND_X1 + 200, SAND_X1 + 400, GROUND_X1];
   const ys = [GROUND_Y0, -400, -200, -120, -60, -20, 0, COURT_H, COURT_H + 20, COURT_H + 60, COURT_H + 120, COURT_H + 200, COURT_H + 400, GROUND_Y1];
   const pos: number[] = [];
@@ -293,21 +298,21 @@ export function lagoonGeometry(sky: BeachSky): BufferGeometry {
   grid.setAttribute('position', new Float32BufferAttribute(pos, 3));
   grid.computeVertexNormals();
   const parts: BufferGeometry[] = [paintVertices(grid, (x, z) => depth(fromSand(x, z)))];
-  // A wavy foam line just past each goal line, across the sandbar's width.
+  // A wavy foam line runs just past each goal line, across the sandbar's width.
   for (const [y, s] of [[-3, -1], [COURT_H + 3, 1]] as const) {
     const foam = flat(new PlaneGeometry(SAND_X1 - SAND_X0 + 12, 5, 180, 1));
     const p = foam.getAttribute('position');
     for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + s * (1 + Math.sin(p.getX(i) / 24) * 1.5));
     parts.push(paint(foam.translate((SAND_X0 + SAND_X1) / 2, 0.3, y), sky.foam));
   }
-  // The same foam along the sandbar's two far sides.
+  // The same foam runs along the sandbar's two far sides.
   for (const [x, s] of [[SAND_X0 - 3, -1], [SAND_X1 + 3, 1]] as const) {
     const foam = flat(new PlaneGeometry(5, COURT_H + 12, 1, 60));
     const p = foam.getAttribute('position');
     for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + s * (1 + Math.sin(p.getZ(i) / 24) * 1.5));
     parts.push(paint(foam.translate(x, 0.3, COURT_H / 2), sky.foam));
   }
-  // Sunlit glints scattered on the water beyond both ends.
+  // Sunlit glints are scattered on the water beyond both ends.
   for (let i = 0; i < 90; i++) {
     const x = SAND_X0 - 200 + hash01(i * 5 + 11) * (SAND_X1 - SAND_X0 + 400);
     const d = 22 + hash01(i * 5 + 12) * 380, y = i % 2 ? -d : COURT_H + d;
@@ -333,7 +338,7 @@ function railLog(cx: number, outward: number): BufferGeometry[] {
     return grain > 0.95 ? A.railLight : grain < -0.9 ? A.railGrain : A.rail;
   })];
   for (const y of RAIL_POSTS) {
-    // A short post just outside the log, and a woven lashing tying the log to it.
+    // A short post stands just outside the log, and a woven lashing ties the log to it.
     parts.push(cyl(3.2, 3.6, 15, [cx + outward * (RAIL_R + 3.2), 7.5, y], A.railGrain, 8));
     // The lashing sinks a little into the log, so it reaches at most 0.5 u past the wall.
     parts.push(paint(new TorusGeometry(RAIL_R - 0.4, 0.9, 6, 16).translate(cx, RAIL_R, y), A.railLashing));
@@ -412,7 +417,8 @@ export function palmCrownGeometry(sky: BeachSky): BufferGeometry {
       for (const side of [-1, 1]) {
         const m0 = point(t0, 0), m1 = point(t1, 0), e0 = point(t0, side), e1 = point(t1, side);
         const c = i % 2 ? ca : cb;
-        if (side > 0) { tri(m0, m1, e0, c); tri(e0, m1, e1, c); } else { tri(m0, e0, m1, c); tri(e0, e1, m1, c); }
+        // Each triangle winds counter-clockwise seen from above, so it faces the straight-down camera.
+        if (side > 0) { tri(m0, e0, m1, c); tri(e0, e1, m1, c); } else { tri(m0, m1, e0, c); tri(e0, m1, e1, c); }
       }
     }
     const g = new BufferGeometry();
@@ -447,7 +453,7 @@ export function fireflyGeometry(color: string): BufferGeometry {
   return merge([ball(2.2, [0, 0, 0], color, 5)]);
 }
 
-// Effect meshes, built once here and choreographed by a later ticket.
+// This section builds the effect meshes once; a later ticket choreographs them.
 
 /** The shrinking drop-in ring at radius 1 ball (14 u): a later ticket scales it from 3x to 1x. */
 export function dropRingGeometry(): BufferGeometry {

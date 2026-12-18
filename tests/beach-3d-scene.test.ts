@@ -7,9 +7,40 @@ import { outfitIds } from '../src/arcade/progress';
 import { courtToScreen, type BeachMode } from '../src/arcade/games/beach-ball/play/framing';
 import {
   alignmentError,
+  ballCues,
+  ballShadowGeometry,
+  beachBallGeometry,
+  bounceAltitude,
+  confettiStarGeometry,
+  dropRingGeometry,
+  fireflyGeometry,
+  floatRingGeometry,
+  lagoonGeometry,
+  leafGeometry,
+  paddleDesignFor,
+  paddleGeometry,
+  PADDLE_WIDTHS,
+  palmCrownGeometry,
+  palmTrunkGeometry,
+  PALM_REACH,
+  railsGeometry,
+  rainGeometry,
+  rippleGeometry,
+  sandGeometry,
+  seaTurtleGeometry,
+  sideDressingGeometry,
+  snowGeometry,
+  SUNNY_SANDS,
+  surfSplashGeometry,
+  trailGeometry,
+  TRAIL_WIDTH,
+  wallFlareGeometry,
+  windStreakGeometry,
+  writeTrail,
   BALL_R,
   BALL_SLOTS,
   BEACH_ACTORS,
+  BEACH_WEATHER_COLOURS,
   BeachWorld,
   centreError,
   COURT_CLEAR,
@@ -92,6 +123,27 @@ function drawnRig(world: BeachWorld, root: Object3D, skip: Object3D): DrawnBound
 }
 
 const triangles = (g: BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+
+/**
+ * How much of a geometry faces the straight-down camera, as projected areas seen from above. A face whose
+ * (b - a) x (c - a) points up is drawn; one pointing down is culled. A closed solid shows equal areas both ways,
+ * so a piece is wound for the camera when nothing faces down beyond what its solids hide underneath.
+ */
+function facing(g: BufferGeometry, only: (face: number, colour: string | null) => boolean = () => true): { up: number; down: number; worst: number } {
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), idx = g.getIndex();
+  const range = g.drawRange, start = idx ? range.start : 0;
+  const n = idx ? Math.min(idx.count, range.start + range.count) : p.count;
+  let up = 0, down = 0, worst = Infinity;
+  for (let k = start, face = 0; k + 2 < n; k += 3, face++) {
+    const [a, b, d] = idx ? [idx.getX(k), idx.getX(k + 1), idx.getX(k + 2)] : [k, k + 1, k + 2];
+    if (!only(face, c ? hexOf([c.getX(a), c.getY(a), c.getZ(a)]) : null)) continue;
+    const ax = p.getX(b) - p.getX(a), az = p.getZ(b) - p.getZ(a), bx = p.getX(d) - p.getX(a), bz = p.getZ(d) - p.getZ(a);
+    const y = (az * bx - ax * bz) / 2;
+    if (y > 0) up += y; else down -= y;
+    worst = Math.min(worst, y);
+  }
+  return { up, down, worst };
+}
 
 /** The tones of a geometry the straight-down camera sees most of: upward faces weighted by their area from above. */
 function topTones(g: BufferGeometry): { hex: string; share: number; rgb: Rgb }[] {
@@ -222,6 +274,65 @@ describe('Beach Ball 3D: full-bleed Sunny Sands', () => {
     expect(ripples(1, false)).not.toEqual(ripples(1.7, false));
     world.dispose();
   });
+
+  it('winds every piece the camera sees from above toward it, so nothing is culled away', () => {
+    const pieces: [string, BufferGeometry][] = [];
+    for (const [time, sky] of Object.entries(SUNNY_SANDS.skies)) {
+      pieces.push([`${time} sand`, sandGeometry(sky)], [`${time} lagoon`, lagoonGeometry(sky)], [`${time} side dressing`, sideDressingGeometry(sky)]);
+      pieces.push([`${time} palm trunk`, palmTrunkGeometry(sky)], [`${time} palm crown`, palmCrownGeometry(sky)], [`${time} ripple`, rippleGeometry(sky)]);
+    }
+    pieces.push(['rails', railsGeometry()], ['float ring', floatRingGeometry()], ['turtle', seaTurtleGeometry()]);
+    pieces.push(['ball', beachBallGeometry()], ['ball shadow', ballShadowGeometry()]);
+    const trail = trailGeometry();
+    writeTrail(trail, Array.from({ length: TRAIL_POINTS }, (_, i) => ({ x: 180 - i * 3, y: 300 - i * 9 })), BALL_R + 1);
+    pieces.push(['trail moving down the court', trail]);
+    const back = trailGeometry();
+    writeTrail(back, Array.from({ length: TRAIL_POINTS }, (_, i) => ({ x: 180 + i * 3, y: 300 + i * 9 })), BALL_R + 1);
+    pieces.push(['trail moving up the court', back]);
+    for (const design of PADDLE_DESIGN_IDS) {
+      for (const seat of [0, 1] as const) {
+        for (const width of PADDLE_WIDTHS) {
+          const { body, glow } = paddleGeometry(paddleDesignFor(design), seat, width);
+          pieces.push([`${design} paddle seat ${seat} ${width} u`, body]);
+          if (glow) pieces.push([`${design} paddle glow seat ${seat} ${width} u`, glow]);
+        }
+      }
+    }
+    pieces.push(['drop ring', dropRingGeometry()], ['wall flare', wallFlareGeometry()], ['surf splash', surfSplashGeometry()], ['confetti', confettiStarGeometry()], ['wind streak', windStreakGeometry()]);
+    for (const [kind, colour] of Object.entries(BEACH_WEATHER_COLOURS)) {
+      pieces.push([kind, kind === 'rain' ? rainGeometry(colour) : kind === 'snow' ? snowGeometry(colour) : kind === 'leaves' ? leafGeometry(colour) : fireflyGeometry(colour)]);
+    }
+    for (const [name, g] of pieces) {
+      const { up, down } = facing(g);
+      expect(up, `${name} shows the camera something`).toBeGreaterThan(0);
+      // A flipped sheet adds area facing down that nothing facing up matches.
+      expect(down, `${name} faces down`).toBeLessThanOrEqual(up * 1.001 + 1e-6);
+      g.dispose();
+    }
+  });
+
+  it('turns every palm frond up toward the camera, so a straight-down ray finds a frond, not only coconuts', () => {
+    const ray = new Raycaster();
+    for (const [time, sky] of Object.entries(SUNNY_SANDS.skies)) {
+      const g = palmCrownGeometry(sky);
+      const coconut = hexOf(rgb(sky.coconut));
+      // No frond triangle faces down; edge slivers that are flat from above have no area either way.
+      const fronds = facing(g, (_face, colour) => colour !== coconut);
+      expect(fronds.up, `${time} fronds`).toBeGreaterThan(0);
+      expect(fronds.worst, `${time} worst frond`).toBeGreaterThanOrEqual(0);
+      // The crown's material culls back faces, as the scene's lit material does.
+      const crown = new Mesh(g, new MeshBasicMaterial());
+      crown.updateMatrixWorld(true);
+      for (let f = 0; f < 7; f++) {
+        const a = (f / 7) * Math.PI * 2 + 0.3, r = PALM_REACH * 0.5;
+        ray.set(new Vector3(Math.cos(a) * r, 500, Math.sin(a) * r), new Vector3(0, -1, 0));
+        const hit = ray.intersectObject(crown, false)[0];
+        expect(hit, `${time} frond ${f}`).toBeDefined();
+      }
+      (crown.material as Material).dispose();
+      g.dispose();
+    }
+  });
 });
 
 describe('Beach Ball 3D: drawn where the rules count', () => {
@@ -292,6 +403,11 @@ describe('Beach Ball 3D: drawn where the rules count', () => {
     const w = inside(world);
     const balls = rallyBalls();
     world.update(frame(BEACH_DEVICES[1], { balls, reducedMotion: false }));
+    // Each slot draws its ink then its ball, wholly above the slot before it, and every trail stays under every ball.
+    for (let i = 0; i < BALL_SLOTS; i++) {
+      expect([w.balls[i].ink.renderOrder, w.balls[i].lit.renderOrder]).toEqual([10 + 2 * i, 11 + 2 * i]);
+      expect(w.balls[i].trail.renderOrder).toBeLessThan(w.balls[0].ink.renderOrder);
+    }
     for (let i = 0; i < 2; i++) {
       expect(w.balls[i].trail.visible).toBe(true);
       const b = drawn(world, w.balls[i].trail);
@@ -306,6 +422,58 @@ describe('Beach Ball 3D: drawn where the rules count', () => {
     world.update(frame(BEACH_DEVICES[1], { balls: [{ x: 100, y: 200 }], reducedMotion: false }));
     expect(w.balls[0].trail.visible).toBe(false);
     world.dispose();
+  });
+
+  it('keeps the ribbon trail full width at the ball, even when its newest sample repeats the ball at contact', () => {
+    const world = new BeachWorld(defaultLook, null);
+    const w = inside(world);
+    // The newest sample sits exactly on the ball, as a rules tick that has not moved yet gives.
+    const trail = Array.from({ length: TRAIL_POINTS }, (_, i) => ({ x: 180 - i * 3, y: 511 - i * 9 }));
+    world.update(frame(BEACH_DEVICES[1], { balls: [{ x: 180, y: 511, trail }], reducedMotion: false }));
+    const pos = w.balls[0].trail.geometry.getAttribute('position');
+    const width = (i: number) => Math.hypot(pos.getX(2 * i) - pos.getX(2 * i + 1), pos.getZ(2 * i) - pos.getZ(2 * i + 1));
+    expect(width(0)).toBeCloseTo(2 * BALL_R * TRAIL_WIDTH, 3);
+    for (let i = 0; i < w.balls[0].trail.geometry.drawRange.count / 6; i++) expect(width(i), `point ${i}`).toBeGreaterThan(0);
+    world.dispose();
+  });
+
+  it('bends the ribbon trail no more than the drawn ball itself turns, at the top of the arc and at contact', () => {
+    const world = new BeachWorld(defaultLook, null);
+    const w = inside(world);
+    const drawnAt = (x: number, y: number) => { const c = ballCues(bounceAltitude(y), false); return { x: x + c.offsetX, y: y + c.offsetY }; };
+    const angle = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) => {
+      const t0 = Math.atan2(b.y - a.y, b.x - a.x), t1 = Math.atan2(c.y - b.y, c.x - b.x);
+      return Math.abs(Math.atan2(Math.sin(t1 - t0), Math.cos(t1 - t0)));
+    };
+    for (const [x, y, dy] of [[180, 300, 9], [180, 300, -9], [180, 511, 9], [180, 89, -9]] as const) {
+      for (const repeat of [false, true]) {
+        // Samples go back along the ball's path, newest first; some feeds repeat the ball as the newest sample.
+        const trail = Array.from({ length: TRAIL_POINTS }, (_, i) => ({ x: x - (i + (repeat ? 0 : 1)) * 3, y: y - (i + (repeat ? 0 : 1)) * dy }));
+        world.update(frame(BEACH_DEVICES[1], { balls: [{ x, y, trail }], reducedMotion: false }));
+        const pos = w.balls[0].trail.geometry.getAttribute('position');
+        const mid = (i: number) => ({ x: (pos.getX(2 * i) + pos.getX(2 * i + 1)) / 2, y: (pos.getZ(2 * i) + pos.getZ(2 * i + 1)) / 2 });
+        const own = angle(drawnAt(x, y), drawnAt(x - 3, y - dy), drawnAt(x - 6, y - 2 * dy));
+        const bend = angle(mid(0), mid(1), mid(2));
+        expect(bend, `y ${y} dy ${dy} repeat ${repeat}`).toBeLessThanOrEqual(own + 1e-3);
+        // The ribbon starts on the ball as drawn.
+        expect(mid(0).x).toBeCloseTo(w.balls[0].group.position.x, 4);
+        expect(mid(0).y).toBeCloseTo(w.balls[0].group.position.z, 4);
+      }
+    }
+    world.dispose();
+  });
+
+  it('reuses the tangent before a point with no length of its own, so a stalled trail never pinches', () => {
+    const g = trailGeometry();
+    const points = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 9 }, { x: 0, y: 9 }, { x: 0, y: 9 }, { x: 0, y: 18 }];
+    expect(writeTrail(g, points, 1)).toBe(points.length - 1);
+    const pos = g.getAttribute('position');
+    for (let i = 0; i < points.length; i++) {
+      const width = Math.hypot(pos.getX(2 * i) - pos.getX(2 * i + 1), pos.getZ(2 * i) - pos.getZ(2 * i + 1));
+      expect(width, `point ${i}`).toBeGreaterThan(0);
+      expect(Number.isFinite(pos.getX(2 * i)) && Number.isFinite(pos.getZ(2 * i))).toBe(true);
+    }
+    g.dispose();
   });
 
   it('rings the tide pool at exactly 30 u, with the napping turtle well inside, never reached by a drawn ball', () => {
@@ -384,12 +552,12 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
         for (const x of [43, 180, 317]) {
           world.update(frame(BEACH_DEVICES[1], { seats: [{ x }, { x }], mode: 'together' }));
           world.scene.updateMatrixWorld(true);
-          // Facing: Seat 0 up the court (-z), Seat 1 down it (+z).
+          // Seat 0 faces up the court (-z), and Seat 1 faces down it (+z).
           const forward = new Vector3(0, 0, -1).transformDirection(rig.root.matrixWorld);
           expect(forward.z, `${JSON.stringify(look)} seat ${seat}`).toBeCloseTo(seat === 0 ? -1 : 1, 6);
           const b = drawnRig(world, rig.root, rig.shadow);
           expect(Math.abs((b.minX + b.maxX) / 2 - x), 'centred on the paddle').toBeLessThanOrEqual(3);
-          // Behind the paddle: never over its front half, and inside the court.
+          // The Islander stands behind the paddle: never over its front half, and inside the court.
           if (seat === 0) { expect(b.minY).toBeGreaterThanOrEqual(PADDLE_Y[0]); expect(b.maxY).toBeLessThanOrEqual(600); }
           else { expect(b.maxY).toBeLessThanOrEqual(PADDLE_Y[1]); expect(b.minY).toBeGreaterThanOrEqual(0); }
           for (const fore of [rig.foreL, rig.foreR]) {
@@ -401,7 +569,7 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
             expect(Math.abs(hand.y - GRIP_TOP), 'hand on the grip').toBeLessThan(6);
             expect(Math.abs(Math.abs(hand.x - x) - GRIP_X), 'hand over a grip').toBeLessThan(3);
           }
-          // Feet on the sand.
+          // The feet stay on the sand.
           let lowest = Infinity;
           rig.root.traverse(o => {
             const m = o as Mesh;
@@ -445,7 +613,7 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
         }
         const label = `${JSON.stringify(look)} seat ${seat}`;
         expect(seen.get(rig.head) ?? 0, `${label} head from above`).toBeGreaterThan(20);
-        // Shoulders: the torso and the tops of both arms, where the sleeves sit (long hair can cover the back).
+        // The shoulders show: the torso and the tops of both arms, where the sleeves sit (long hair can cover the back).
         expect((seen.get(rig.spine) ?? 0) + (seen.get(rig.armL) ?? 0) + (seen.get(rig.armR) ?? 0), `${label} shoulders from above`).toBeGreaterThan(8);
         expect(seen.get(rig.armL) ?? 0, `${label} left arm from above`).toBeGreaterThan(0);
         expect(seen.get(rig.armR) ?? 0, `${label} right arm from above`).toBeGreaterThan(0);
@@ -496,7 +664,7 @@ describe('Beach Ball 3D: Islanders at their paddles', () => {
     world.scene.updateMatrixWorld(true);
     expect(hand(rig.foreL).y).toBeGreaterThan(head().y);
     expect(hand(rig.foreR).y).toBeGreaterThan(head().y);
-    // Claps: at the beat the hands meet, a moment later they part.
+    // In a clap the hands meet at the beat and part a moment later.
     const gap = (t: number) => {
       world.update(frame(BEACH_DEVICES[1], { seats: [{ x: 180, celebrate: { kind: 'clap', t } }, { x: 180 }], mode: 'together', reducedMotion: false }));
       world.scene.updateMatrixWorld(true);
@@ -570,22 +738,24 @@ describe('Beach Ball 3D: every Home sky and weather', () => {
           report[`${timeOfDay}/${weather} ${name}`] = Math.round(c * 100) / 100;
           expect(c, `${name} on ${timeOfDay} ${weather} sand`).toBeGreaterThanOrEqual(3);
         };
-        // The ball: every gore the camera sees, and its ink line.
+        // The ball's checks cover every gore the camera sees, and its ink line.
         for (const t of topTones(w.balls[0].lit.geometry).filter(t => t.share > 0.1)) check(`ball ${t.hex}`, t.rgb);
         check('ink outline', rgb(`#${world.materials.ink.color.getHexString()}`), null);
-        // Each paddle design's body, as the camera sees most of it.
+        // Each paddle design's body is checked in the tone the camera sees most of.
         for (const design of PADDLE_DESIGN_IDS) {
           world.update(frame(BEACH_DEVICES[1], { atmosphere, seats: [{ x: 180, design }, { x: 180 }] }));
           const t = topTones(w.paddles[0].lit.geometry)[0];
           check(`${design} paddle ${t.hex}`, t.rgb);
         }
-        // The side rails' main tone.
+        // The side rails' main tone is checked too.
         const rail = topTones(w.rails.lit.geometry)[0];
         check(`rail ${rail.hex}`, rail.rgb);
-        // The drop-in ring is see-through: its colour laid over the sand at its own alpha.
-        const ring = world.effectPools['drop-ring'].mesh.geometry.getAttribute('color');
+        // The drop-in ring is drawn unlit (a basic material), so its own colour is laid over the lit sand at its own alpha.
+        const pool = world.effectPools['drop-ring'].mesh;
+        expect((pool.material as Material).type).toBe('MeshBasicMaterial');
+        const ring = pool.geometry.getAttribute('color');
         const alpha = ring.getW(0);
-        const c = contrast(laid(lit(BEACH_ACTORS.dropRing, light), sand, alpha), sand);
+        const c = contrast(laid(rgb(BEACH_ACTORS.dropRing), sand, alpha), sand);
         report[`${timeOfDay}/${weather} drop ring`] = Math.round(c * 100) / 100;
         expect(c, `drop ring on ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
       }
@@ -606,7 +776,7 @@ describe('Beach Ball 3D: budget and disposal', () => {
         const world = new BeachWorld(look, look, { atmosphere, designs: [design, design] });
         for (const d of BEACH_DEVICES) {
           for (const withEffects of [false, true]) {
-            // Every effect pool filled to capacity leaves room for the later effects ticket.
+            // Filling every effect pool to capacity still leaves room for the later effects ticket.
             const effects = withEffects
               ? (Object.entries(world.effectPools) as [BeachEffectKind, { capacity: number }][]).flatMap(([kind, pool]) => Array.from({ length: pool.capacity }, (_, i) => ({ kind, x: 20 + (i * 37) % 320, y: 40 + (i * 53) % 520 })))
               : [];
@@ -635,7 +805,7 @@ describe('Beach Ball 3D: budget and disposal', () => {
   it('frees every geometry, material and texture it made, recursively, each exactly once', () => {
     const world = new BeachWorld(defaultLook, defaultLook, { designs: ['starlight', 'explorer'], atmosphere: { timeOfDay: 'night', weather: 'snow' } });
     world.update(frame(BEACH_DEVICES[3], { mode: 'together', ring: { x: 180 }, balls: rallyBalls(), reducedMotion: false, seats: [{ x: 100, helper: true, design: 'starlight' }, { x: 260, design: 'explorer' }] }));
-    // A textured piece nested deep in the graph proves textures are freed too.
+    // A textured piece nested deep in the graph proves that textures are freed too.
     const texture = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     const holder = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: texture }));
     world.rig(1)!.head.add(holder);
@@ -668,7 +838,7 @@ describe('Beach Ball 3D: budget and disposal', () => {
     const oldRig = new Set<BufferGeometry>();
     a.rig(1)!.root.traverse(o => { const m = o as Mesh; if (m.isMesh) oldRig.add(m.geometry); });
     a.setSeatLook(1, { ...defaultLook, hairStyle: 'afro-puffs', hat: 'captain-cap' });
-    // Exactly the old rig's own geometry is freed: no material, no paddle, no other rig.
+    // Only the old rig's own geometry is freed: no material, no paddle and no other rig.
     expect([...wa.freed].every(r => oldRig.has(r as BufferGeometry))).toBe(true);
     expect([...oldRig].every(g => wa.freed.has(g))).toBe(true);
     expect(wa.freed.has(a.materials.lit) || wa.freed.has(a.materials.ink) || wa.freed.has(a.materials.shadow)).toBe(false);

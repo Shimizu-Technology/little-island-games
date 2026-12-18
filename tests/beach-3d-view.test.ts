@@ -82,7 +82,7 @@ describe('Beach Ball camera: fixed, straight down, full bleed', () => {
         }
       }
     }
-    // Float rounding in three's matrices only: far inside the 1 u alignment tolerance.
+    // The only error is float rounding in three's matrices, far inside the 1 u alignment tolerance.
     expect(worst).toBeLessThan(1e-3);
     console.log('worst camera round trip (u):', worst);
   });

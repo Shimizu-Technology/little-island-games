@@ -23,8 +23,7 @@ export const CAMERA_FAR = 4000;
 /** Paddle widths: 86 u normally, 116 u with Helper on. Bibi's paddle is always 86 u. */
 export const PADDLE_W_NORMAL = 86;
 export const PADDLE_W_HELPER = 116;
-/** The paddle is a 20 u thick capsule with 10 u round caps. */
-export const PADDLE_THICK = 20;
+/** The paddle is a 20 u thick capsule, so its round caps have a 10 u radius. */
 export const PADDLE_CAP_R = 10;
 /** Each paddle's front contact face (Seat 0 at y = 525 u, Seat 1 at y = 75 u). */
 export const PADDLE_FRONT_Y: readonly [number, number] = [PADDLE_Y[0] - PADDLE_CAP_R, PADDLE_Y[1] + PADDLE_CAP_R];
@@ -168,6 +167,3 @@ export function alignmentError(drawn: DrawnBounds, shape: ShapeBox): number {
 export function centreError(drawn: DrawnBounds, x: number, y: number): number {
   return Math.max(Math.abs((drawn.minX + drawn.maxX) / 2 - x), Math.abs((drawn.minY + drawn.maxY) / 2 - y));
 }
-
-/** True when a drawn outline agrees with a collision shape within the 1 u tolerance. */
-export const aligned = (drawn: DrawnBounds, shape: ShapeBox) => alignmentError(drawn, shape) <= ALIGN_TOLERANCE_U;
