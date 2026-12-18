@@ -13,9 +13,9 @@ vi.mock("../src/arcade/games/rail-parade/engine", async original => {
     },
   };
 });
-vi.mock("../src/arcade/games/palm-patrol/engine", async original => {
-  const m = await original<typeof import("../src/arcade/games/palm-patrol/engine")>();
-  return { ...m, palmMarchSpeed: (s: Parameters<typeof m.palmMarchSpeed>[0]) => m.palmMarchSpeed(s) * (mutate.palm && s.level !== "endless" && s.level.id === "w2-1" ? 0.5 : 1) };
+vi.mock("../src/arcade/games/palm-patrol/patrol/engine", async original => {
+  const m = await original<typeof import("../src/arcade/games/palm-patrol/patrol/engine")>();
+  return { ...m, patrolSwaySpeed: (s: Parameters<typeof m.patrolSwaySpeed>[0]) => m.patrolSwaySpeed(s) * (mutate.palm && s.level === "w2-1" ? 0.5 : 1) };
 });
 vi.mock("../src/arcade/games/canoe-cargo/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/canoe-cargo/engine")>();
@@ -55,9 +55,10 @@ describe("AR-00 boundary validator reads runtime curves", () => {
     mutate.railPeak = true;
     expect(boundaryIssues(restBeats, buildBoundaryTables())).toEqual(["Unexplained easing: rail-parade w2-2 → w2-3 tickPeak 0.1618 → 0.3167"]);
   });
-  it("fails an engine change that makes a reviewed easing bigger", () => {
+  it("fails a Palm Patrol sway eased inside the patrol engine", () => {
+    // Palm Patrol's sway never eases, so halving W2-1's runtime sway is an easing no note names.
     mutate.palm = true;
-    expect(boundaryIssues(restBeats, buildBoundaryTables())).toContain("Easing larger than reviewed: palm-patrol w1-8 → w2-1 speed 47.7 → 23 eases 51.8%, reviewed up to 4.9%");
+    expect(boundaryIssues(restBeats, buildBoundaryTables())).toContain("Unexplained easing: palm-patrol w1-8 → w2-1 sway 35.5 → 18");
   });
   it("fails a spawn cadence eased inside the engine", () => {
     mutate.cargo = true;
