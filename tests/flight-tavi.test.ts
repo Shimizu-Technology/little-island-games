@@ -31,7 +31,12 @@ import {
 } from '../src/arcade/games/fruit-bat-flight/three';
 import type { FlightCheerReason } from '../src/arcade/games/fruit-bat-flight/three/companion';
 import { ISLANDER_OVAL_W } from '../src/arcade/games/fruit-bat-flight/three/view';
-import { createTaviSlot, GLIDER_LENGTH, RIDER_BOX, TAVI_REACH, TAVI_SIZE } from '../src/arcade/games/fruit-bat-flight/three/tavi';
+import { hitWobble } from '../src/arcade/games/fruit-bat-flight/three/effects';
+import { poseFlightRider } from '../src/arcade/games/fruit-bat-flight/three/glider';
+import {
+  CHEER_SECONDS, createTaviSlot, GLIDER_LENGTH, RIDER_BOX, TAVI_REACH, TAVI_SIZE, taviCentre, taviClear, taviHome, taviKeepOut, taviPlace, taviSide,
+  type TaviBox, type TaviPlace,
+} from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { wantsTap } from './helpers/flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -185,7 +190,7 @@ describe('where Tavi flies', () => {
         for (const reduced of [false, true]) {
           const stage = new FlightStage({ world: 'w1', look: defaultLook });
           stage.setClearTop(size.clear);
-          let frames = 0, shown = 0, above = 0, nearest = Infinity, widest = 0, checked = 0;
+          let frames = 0, shown = 0, gone = 0, above = 0, nearest = Infinity, widest = 0, checked = 0;
           for (const { run } of flight(level, 60 * (level === 'endless' ? 75 : 40), level === 'endless' ? 4 : null)) {
             const v = run.view();
             stage.update(v, FRAME, size.w, size.h, reduced, undefined, run.moments, run.cheers);
@@ -225,9 +230,12 @@ describe('where Tavi flies', () => {
             expect(rb.max.x - rider.worldX).toBeLessThanOrEqual(RIDER_BOX.front);
             expect(rb.min.y - rider.worldY).toBeGreaterThanOrEqual(-RIDER_BOX.below);
             expect(rb.max.y - rider.worldY).toBeLessThanOrEqual(RIDER_BOX.above);
-            // On the screen, under the header, and above the Islander, most of the time.
-            const top = 1 - 2 * stage.world.currentView.playfieldTopScreenY;
-            if (tr.x0 >= -1 && tr.y1 <= top + 1e-9) shown++;
+            // Always under the header and above the playfield's bottom; inside the left edge and above the Islander most of the time.
+            const view = stage.world.currentView;
+            expect(tr.y1, `${where}: pokes into the header`).toBeLessThanOrEqual(1 - 2 * view.playfieldTopScreenY + 1e-9);
+            expect(tr.y0, `${where}: pokes below the playfield`).toBeGreaterThanOrEqual(1 - 2 * view.playfieldBottomScreenY - 1e-9);
+            if (tr.x0 >= -1) shown++;
+            if (tr.x1 < -1) gone++;
             if (tavi.position.y > rider.worldY) above++;
           }
           stage.dispose();
@@ -236,7 +244,7 @@ describe('where Tavi flies', () => {
           expect(above / frames, `${size.label}: above`).toBeGreaterThanOrEqual(0.75);
           expect(checked).toBeGreaterThan(frames);
           report[`${size.label} ${level === 'endless' ? 'Endless' : 'W1-1'}${reduced ? ' RM' : ''}`] =
-            `nearest ${nearest.toFixed(2)}, on screen ${((100 * shown) / frames).toFixed(1)}%, above ${((100 * above) / frames).toFixed(0)}%`;
+            `nearest ${nearest.toFixed(2)}, on screen ${((100 * shown) / frames).toFixed(1)}%, wholly past the left edge ${((100 * gone) / frames).toFixed(1)}%, above ${((100 * above) / frames).toFixed(0)}%`;
         }
       }
     }
@@ -273,6 +281,10 @@ describe('where Tavi flies', () => {
           rb.setFromObject(world.rider.root);
           screenRect(tb, camera, tr);
           const where = `${size.label} ${level.id} frame ${i}`;
+          // Never up into the header or the HUD, even where no clear place keeps him inside the left edge, nor below the playfield.
+          const view = world.currentView;
+          expect(tr.y1, `${where}: pokes into the header`).toBeLessThanOrEqual(1 - 2 * view.playfieldTopScreenY + 1e-9);
+          expect(tr.y0, `${where}: pokes below the playfield`).toBeGreaterThanOrEqual(1 - 2 * view.playfieldBottomScreenY - 1e-9);
           for (const ring of world.rings.root.children) {
             if (!ring.visible) continue;
             kb.setFromObject(ring);
@@ -290,6 +302,86 @@ describe('where Tavi flies', () => {
       stage.dispose();
     }
     expect(rings).toBeGreaterThan(1000);
+  });
+
+  it("always finds a clear place inside the playfield while the Islander flies through Number Canopy's rings, however little shows behind them", () => {
+    const keepOut: TaviBox[] = [], place: TaviPlace = { deg: 0, r: 0 }, home: TaviPlace = { deg: 0, r: 0 }, at = { x: 0, y: 0 };
+    let checked = 0;
+    for (const behind of [1.4, 1.65, 4]) for (let riderY = 1; riderY <= 9; riderY += 0.25) for (let ahead = -0.18; ahead <= 0.5; ahead += 0.02) {
+      const x = 2, side = taviSide(riderY, 'above', behind);
+      const rings: FlightRingsExtra = { x: x + ahead, numbers: [1, 2, 3], heights: [0.2, 0.5, 0.8], chosen: null, result: null };
+      taviHome(behind, side, home);
+      taviKeepOut(null, [], x, x * WORLD_H, riderY, keepOut, rings);
+      expect(taviPlace(x * WORLD_H, riderY, home, home, keepOut, x * WORLD_H - behind, place)).toBe(place);
+      taviCentre(x * WORLD_H, riderY, place.deg, at, place.r);
+      const where = `behind ${behind}, rider ${riderY}, rings ${ahead.toFixed(2)} ahead`;
+      expect(taviClear(at.x, at.y, keepOut), `${where}: clear`).toBe(true);
+      expect(at.y + TAVI_REACH, `${where}: under the header`).toBeLessThanOrEqual(WORLD_H);
+      expect(at.y - TAVI_REACH, `${where}: above the bottom`).toBeGreaterThanOrEqual(0);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(3000);
+  });
+
+  it('keeps every look a child can choose inside the box he stays clear of, at every nose angle and at the peak of a hit wobble', () => {
+    // Past the steepest lift and dive, and a turn a little over the most a hit gives either way (three/effects.ts).
+    const wobble = 0.22;
+    let peak = 0;
+    for (let age = 0; age < 2; age += 1 / 240) peak = Math.max(peak, Math.abs(hitWobble(age)));
+    expect(peak).toBeGreaterThan(0.15);
+    expect(peak).toBeLessThanOrEqual(wobble);
+    const looks: IslanderLook[] = [
+      defaultLook,
+      heaviestLook(),
+      ...outfits.map(outfit => ({ ...defaultLook, outfit })),
+      ...hairStyles.map(hairStyle => ({ ...defaultLook, hairStyle })),
+      ...hats.map(hat => ({ ...defaultLook, hat })),
+      ...accessories.map(accessory => ({ ...defaultLook, accessory })),
+    ];
+    const materials = createMaterials({ curved: false }), box = new Box3();
+    const most = { back: 0, front: 0, below: 0, above: 0 };
+    for (const look of looks) {
+      const rig = buildFlightRider(look, materials);
+      for (const noseDeg of [-30, -15, 0, 10, 20]) for (const turn of [-wobble, 0, wobble]) for (const secondsSinceLift of [0.125, 1]) for (const clock of [0.3, 0.9]) {
+        poseFlightRider(rig, { worldX: 0, worldY: 0, secondsSinceLift, hovering: false, noseDeg, clock, reducedMotion: false });
+        rig.root.rotation.z += turn;
+        rig.gliderMount.rotation.x += turn * 0.6;
+        rig.root.updateMatrixWorld(true);
+        box.setFromObject(rig.root);
+        most.back = Math.max(most.back, -box.min.x);
+        most.front = Math.max(most.front, box.max.x);
+        most.below = Math.max(most.below, -box.min.y);
+        most.above = Math.max(most.above, box.max.y);
+        rig.gliderMount.rotation.x -= turn * 0.6;
+      }
+      rig.dispose();
+    }
+    materials.dispose();
+    console.log('the rider box, measured', most);
+    for (const side of ['back', 'front', 'below', 'above'] as const) expect(most[side], side).toBeLessThanOrEqual(RIDER_BOX[side]);
+  });
+
+  it('forgets the last flight\'s cheer when the clock goes back: no cheer carries over, and a new one at the same moment still plays', () => {
+    const world = new FlightWorld('w1', defaultLook, { companion: createTaviSlot });
+    const size = (clock: number, cheer: number | null) => {
+      world.update({
+        islander: { x: 1, y: 0.5, secondsSinceLift: 1, hovering: false, protected: false },
+        trees: [], fruit: [], width: 844, height: 390, clock, reducedMotion: false,
+        companion: { cheer: cheer === null ? null : { clock: cheer, reason: 'ten-trees' }, next: null },
+      }, 1 / 60);
+      return world.companion.root.scale.x;
+    };
+    const middle = CHEER_SECONDS / 2;
+    expect(size(4, 4)).toBeCloseTo(TAVI_SIZE, 5);
+    expect(size(4 + middle, 4)).toBeGreaterThan(TAVI_SIZE * 1.07);
+    // A new flight on the same scene, with no cheer yet: none from the last flight plays when its moment comes round again.
+    expect(size(0.1, null)).toBe(TAVI_SIZE);
+    expect(size(4 + middle, null)).toBe(TAVI_SIZE);
+    // And a cheer at the very clock the last flight's had is a new cheer.
+    expect(size(0.1, null)).toBe(TAVI_SIZE);
+    size(4, 4);
+    expect(size(4 + middle, 4)).toBeGreaterThan(TAVI_SIZE * 1.07);
+    world.dispose();
   });
 
   it('wears no hat: his model is his body and two wings, and nothing in it is named for a hat', () => {

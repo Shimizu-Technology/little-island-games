@@ -29,8 +29,12 @@ export const GLIDER_LENGTH = 2.12;
 export const TAVI_SIZE = 0.8;
 /** Tavi's home distance from the Islander's drawn centre (world units): more than a glider length, bob and all. */
 export const TAVI_RADIUS = 2.4;
-/** Further places he may take to keep clear (world units added to the radius). */
-const FURTHER = [0, 0.5, 1, 1.5] as const;
+/**
+ * Further places he may take to keep clear (world units added to the radius). The last reaches behind
+ * Number Canopy's rings while the Islander flies through them: 0.3 for the Islander's back edge, a
+ * ring's 3 across and Tavi's own 0.74, so 4.04 behind.
+ */
+const FURTHER = [0, 0.5, 1, 1.5, 2] as const;
 /** Every part of Tavi, flapping, bobbing aside, and cheering, stays within this square around his centre. */
 export const TAVI_REACH = 0.62;
 /** Behind the rider's plane, so trunks, fruit and the Islander always draw in front of him. */
@@ -44,9 +48,9 @@ const EDGE_ROOM = 0.1;
 export const TAVI_CLEARANCE = 0.12;
 /**
  * The Islander and their glider as drawn, around the drawn centre (world units), ink, nose turns and
- * wobble included, measured across real flights (tests/flight-tavi.test.ts).
+ * wobble included, measured across every look a child can choose (tests/flight-tavi.test.ts).
  */
-export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.6 } as const;
+export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.62 } as const;
 /** A Number Canopy ring as drawn, from its centre (world units): rim, ink and its grow, glow and pop included. */
 const RING_REACH = 1.5 * RING_OUTER_H * WORLD_H;
 /** A cheer lasts this long (seconds). */
@@ -63,6 +67,15 @@ export function taviCentre(riderX: number, riderY: number, deg: number, out: { x
   out.x = riderX - r * Math.sin(rad(deg));
   out.y = riderY + r * Math.cos(rad(deg));
   return out;
+}
+
+/** Fills `out[i]`, making it only the first time: this runs every frame. */
+function put(out: TaviBox[], i: number, minX: number, maxX: number, minY: number, maxY: number): void {
+  const b = out[i] ?? (out[i] = { minX: 0, maxX: 0, minY: 0, maxY: 0 });
+  b.minX = minX;
+  b.maxX = maxX;
+  b.minY = minY;
+  b.maxY = maxY;
 }
 
 /**
@@ -82,28 +95,20 @@ export function taviKeepOut(
   rings?: FlightRingsExtra | null,
 ): TaviBox[] {
   let n = 0;
-  const put = (minX: number, maxX: number, minY: number, maxY: number) => {
-    const b = out[n] ?? (out[n] = { minX: 0, maxX: 0, minY: 0, maxY: 0 });
-    b.minX = minX;
-    b.maxX = maxX;
-    b.minY = minY;
-    b.maxY = maxY;
-    n++;
-  };
-  put(riderX - RIDER_BOX.back, riderX + RIDER_BOX.front, riderY - RIDER_BOX.below, riderY + RIDER_BOX.above);
+  put(out, n++, riderX - RIDER_BOX.back, riderX + RIDER_BOX.front, riderY - RIDER_BOX.below, riderY + RIDER_BOX.above);
   if (next) {
     const half = next.width * 0.5 * WORLD_H,
       x = next.x * WORLD_H;
-    put(x - half, x + half, (next.openingY - next.openingHeight / 2) * WORLD_H, (next.openingY + next.openingHeight / 2) * WORLD_H);
+    put(out, n++, x - half, x + half, (next.openingY - next.openingHeight / 2) * WORLD_H, (next.openingY + next.openingHeight / 2) * WORLD_H);
   }
   const back = riderFlightX - ISLANDER_OVAL_W / 2;
   for (const f of fruit) {
     if (f.taken || f.fading || f.x < back) continue;
     // A drawn fruit, ink and bob included, fits in this square (the golden mango is the larger).
     const r = f.kind === 'golden' ? 0.4 : 0.3;
-    put(f.x * WORLD_H - r, f.x * WORLD_H + r, f.y * WORLD_H - r, f.y * WORLD_H + r);
+    put(out, n++, f.x * WORLD_H - r, f.x * WORLD_H + r, f.y * WORLD_H - r, f.y * WORLD_H + r);
   }
-  if (rings && rings.x * WORLD_H + RING_REACH >= back * WORLD_H) for (const h of rings.heights) put(rings.x * WORLD_H - RING_REACH, rings.x * WORLD_H + RING_REACH, h * WORLD_H - RING_REACH, h * WORLD_H + RING_REACH);
+  if (rings && rings.x * WORLD_H + RING_REACH >= back * WORLD_H) for (const h of rings.heights) put(out, n++, rings.x * WORLD_H - RING_REACH, rings.x * WORLD_H + RING_REACH, h * WORLD_H - RING_REACH, h * WORLD_H + RING_REACH);
   out.length = n;
   return out;
 }
@@ -150,10 +155,22 @@ export function taviSide(riderY: number, was: 'above' | 'below', behind: number)
   return riderY + homeRise(back, 'above') + TAVI_REACH <= WORLD_H - EDGE_ROOM - 0.4 || !fitsBelow ? 'above' : 'below';
 }
 
+/** What a place that leaves the playfield (up into the header, or below it) or the screen's left edge costs. The playfield comes first. */
+const OUT_OF_BAND = 200;
+const PAST_LEFT = 100;
+/** Within the playfield's height: under the header and above the bottom. */
+const inBand = (p: { y: number }) => p.y - TAVI_REACH >= EDGE_ROOM && p.y + TAVI_REACH <= WORLD_H - EDGE_ROOM;
+/** Inside the screen's left edge. */
+const insideLeft = (p: { x: number }, leftEdge: number) => p.x - TAVI_REACH >= leftEdge + EDGE_ROOM;
+/** Scratch places for `taviPlace`, which runs every frame and must make nothing. */
+const _c = { x: 0, y: 0 },
+  _h = { x: 0, y: 0 },
+  _n = { x: 0, y: 0 };
+
 /**
  * Where Tavi should be: `home` when it covers nothing and shows, else the place that covers nothing
- * nearest to where he is now (`now`), leaning toward home, keeping to the screen and the playfield
- * when he can. `leftEdge` is the screen's left edge (world x). Far straight behind always covers
+ * nearest to where he is now (`now`), leaning toward home, keeping to the playfield and the screen
+ * when he can. When he can't do both, he slips past the left edge rather than up into the header. `leftEdge` is the screen's left edge (world x). Far straight behind always covers
  * nothing, so there is always an answer. `out` is filled and returned.
  */
 export function taviPlace(
@@ -165,12 +182,10 @@ export function taviPlace(
   leftEdge: number,
   out: TaviPlace = { deg: 0, r: 0 },
 ): TaviPlace {
-  const c = { x: 0, y: 0 },
-    h = taviCentre(riderX, riderY, home.deg, { x: 0, y: 0 }, home.r),
-    n = taviCentre(riderX, riderY, now.deg, { x: 0, y: 0 }, now.r);
-  const shows = (p: { x: number; y: number }) =>
-    p.x - TAVI_REACH >= leftEdge + EDGE_ROOM && p.y - TAVI_REACH >= EDGE_ROOM && p.y + TAVI_REACH <= WORLD_H - EDGE_ROOM;
-  if (taviClear(h.x, h.y, keepOut) && shows(h)) {
+  const c = _c,
+    h = taviCentre(riderX, riderY, home.deg, _h, home.r),
+    n = taviCentre(riderX, riderY, now.deg, _n, now.r);
+  if (taviClear(h.x, h.y, keepOut) && inBand(h) && insideLeft(h, leftEdge)) {
     out.deg = home.deg;
     out.r = home.r;
     return out;
@@ -182,7 +197,7 @@ export function taviPlace(
     for (let deg = LEAST_DEG; deg <= 180 - LEAST_DEG; deg += 2) {
       taviCentre(riderX, riderY, deg, c, TAVI_RADIUS + more);
       if (!taviClear(c.x, c.y, keepOut)) continue;
-      const cost = Math.hypot(c.x - n.x, c.y - n.y) + 0.5 * Math.hypot(c.x - h.x, c.y - h.y) + (shows(c) ? 0 : 100);
+      const cost = Math.hypot(c.x - n.x, c.y - n.y) + 0.5 * Math.hypot(c.x - h.x, c.y - h.y) + (inBand(c) ? 0 : OUT_OF_BAND) + (insideLeft(c, leftEdge) ? 0 : PAST_LEFT);
       if (cost < best) {
         best = cost;
         out.deg = deg;
@@ -307,7 +322,11 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
     update(ctx) {
       const { frame, rider, step, view } = ctx;
       const extra: FlightCompanionExtra | undefined = ctx.extra;
-      if (placed && frame.clock < lastClock) placed = false;
+      // The clock went back: a new flight on the same scene. He starts from home, and the old flight's cheer is over.
+      if (placed && frame.clock < lastClock) {
+        placed = false;
+        cheerStart = cheerClock = null;
+      }
       lastClock = frame.clock;
       // A new cheer begins when its clock is new.
       if (extra?.cheer && extra.cheer.clock !== cheerClock) {
