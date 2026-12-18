@@ -17,8 +17,6 @@ vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null 
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: function Scenery() { return null; } }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: function Rehearsal() { return null; } }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: function ScrollBoard() { return null; } }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/Board', () => ({ FlightBoard3D: function FlightBoard3D() { return null; } }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/PauseMeter', () => ({ FlightPauseMeter: function FlightPauseMeter() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
@@ -51,8 +49,9 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
     meter: await import('../src/arcade/games/fruit-bat-flight/play/meter'),
     dares: await import('../src/arcade/dares'),
     ScrollBoard: (await import('../src/arcade/games/scrolling/Board')).ScrollBoard,
-    FlightBoard3D: (await import('../src/arcade/games/fruit-bat-flight/play/Board')).FlightBoard3D,
-    FlightPauseMeter: (await import('../src/arcade/games/fruit-bat-flight/play/PauseMeter')).FlightPauseMeter,
+    // The table holds light stand-ins that load the board and the meter on first use (play/entry.tsx).
+    FlightBoard3D: (await import('../src/arcade/games/fruit-bat-flight/play/entry')).FlightBoard3D,
+    FlightPauseMeter: (await import('../src/arcade/games/fruit-bat-flight/play/entry')).FlightPauseMeter,
     Rehearsal: (await import('../src/arcade/games/scrolling/Teaching')).Rehearsal,
   };
 }
@@ -128,8 +127,9 @@ describe('with the switch empty, as it ships', () => {
 
   it('adds nothing on the Pause sheet and leaves the shared screen as today for every old level', async () => {
     const m = await withWorlds();
-    // Its own meter, which draws nothing for a level the switch leaves off (tests/flight-play-board.test.tsx).
+    // Its own meter, which draws nothing for a level the switch leaves off, without even loading.
     expect(m.play.PauseExtra).toBe(m.FlightPauseMeter);
+    for (const level of [...m.play.levels, 'endless' as const]) expect(m.FlightPauseMeter({ level }), typeof level === 'string' ? level : level.id).toBeNull();
     expect(m.play.onMap).toBe(m.meter.resetFlightTally);
     const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
     // The screen changes only for a level the switch plays: edge to edge, the slim landscape header, and the words.
