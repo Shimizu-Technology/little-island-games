@@ -8,7 +8,7 @@ import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
-import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
+import { ARCADE_CONTROLS_BAR, ArcadeGameScreen, arcadeOverlayTop } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
@@ -18,6 +18,9 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
 const rail = vi.hoisted(() => ({ on: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+// The test game's choices: its header mode, whether its board draws its own Pause, and what its board's
+// control in the middle of the top bar has been tapped.
+const testGame = vi.hoisted(() => ({ mode: undefined as string | undefined, boardPause: false, views: [] as unknown[], finishTaps: 0, lagoonMode: undefined as string | undefined }));
 
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
@@ -82,8 +85,18 @@ vi.mock('../src/arcade/games/rail-parade/play/choose', async importOriginal => {
 });
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
+  const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
   const board = (props: object) => React.createElement('audit-board', props);
-  return { ...actual, arcadePlays: Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board, Scene: undefined, PauseExtra: undefined, goal: () => 'Goal' }])) };
+  // A test game, not a real game's code: its board draws a control in the middle of the top bar, and its own
+  // Pause when the test asks for one.
+  const testBoard = (props: { onPause?: () => void }) => React.createElement('audit-board', props,
+    React.createElement('PressableScale', { testID: 'board-finish', accessibilityRole: 'button', accessibilityLabel: 'Finish', onPress: () => { testGame.finishTaps++; }, style: { position: 'absolute', top: 2, left: 150, width: 90, height: 44 } }),
+    testGame.boardPause ? React.createElement('PressableScale', { testID: 'board-pause', accessibilityRole: 'button', accessibilityLabel: 'Pause', onPress: props.onPause }) : null);
+  const testPlay = {
+    level: reefLevel, levels: reefLevels, speech: () => '', goal: () => 'Goal', clearedTitle: 'Done', learningSkill: () => null, Board: testBoard,
+    headerMode: (_level: unknown, view: unknown) => { testGame.views.push(view); return testGame.mode; },
+  };
+  return { ...actual, arcadePlays: { ...Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board, Scene: undefined, PauseExtra: undefined, goal: () => 'Goal', ...(play.headerMode && { headerMode: (level: never, view: never) => (id === 'lagoon-run' && testGame.lagoonMode) || play.headerMode!(level, view) }) }])), 'header-test': testPlay } };
 });
 
 const LARGEST = 3.12;
@@ -106,6 +119,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined; rail.on = false;
+  Object.assign(testGame, { mode: undefined, boardPause: false, views: [], finishTaps: 0, lagoonMode: undefined });
+  Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
 
@@ -153,4 +168,143 @@ describe('every 3D off switch as it is: each header renders exactly as before th
       expect(await record(arcadeGames.find(g => g.id === 'rail-parade')!, stage)).toMatchSnapshot();
     });
   }
+});
+
+const testCove = { ...arcadeGames.find(g => g.id === 'reef-builder')!, id: 'header-test', name: 'Test Cove' } as unknown as ArcadeGame;
+const flat = (style: unknown) => Object.assign({}, ...[style].flat(9).filter(Boolean)) as Record<string, unknown>;
+const headerOf = (r: TestRenderer.ReactTestRenderer) => r.root.findAll(n => n.props.testID === 'arcade-header' && String(n.type) === 'View')[0] as ReactTestInstance | undefined;
+const hosts = (node: ReactTestInstance, ...types: string[]) => node.findAll(n => types.includes(String(n.type)));
+const labelled = (node: ReactTestInstance, label: string) => node.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0];
+const buttonText = (r: TestRenderer.ReactTestRenderer, text: string) => r.root.findAll(n => String(n.type) === 'Button' && n.props.children === text)[0] as ReactTestInstance | undefined;
+const scales = [['default text', 1], ['largest text', LARGEST]] as const;
+
+async function playTestGame(mode: string | undefined, fontScale = 1) {
+  testGame.mode = mode; viewport.fontScale = fontScale;
+  return mount(testCove, 'w1-1');
+}
+
+describe('header modes, with a test game entry', () => {
+  it('asks the entry with the round\'s level, the window size and the number of players', async () => {
+    await playTestGame(undefined);
+    expect(testGame.views).toContainEqual({ width: 390, height: 844, players: 1 });
+  });
+
+  it('no mode keeps the header above the board, as for every game without one', async () => {
+    const r = await playTestGame(undefined), header = headerOf(r)!;
+    expect(flat(header.props.style).position).toBeUndefined();
+    expect(header.props.onLayout).toBeUndefined();
+    expect(board(r)!.props.overlayTop).toBe(0);
+  });
+
+  for (const [label, scale] of scales) it(`"overlay": the see-through header over the board, title included, at its measured height (${label})`, async () => {
+    const r = await playTestGame('overlay', scale), header = headerOf(r)!;
+    expect(flat(header.props.style)).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, backgroundColor: '#173D4AAA', paddingVertical: 8 });
+    expect(hosts(header, 'Heading').map(h => h.props.children)).toEqual(['Test Cove']);
+    expect(hosts(header, 'Copy').map(h => h.props.children)).toEqual(['Little Lagoon · Level\u00a01']);
+    // Largest text: every line in the header stops growing at 2x.
+    for (const text of hosts(header, 'Heading', 'Copy', 'Button')) expect(text.props.maxFontSizeMultiplier).toBe(2);
+    for (const height of [171.2, 60]) {
+      await act(async () => { header.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } }); });
+      expect(board(r)!.props.overlayTop).toBe(Math.ceil(height));
+    }
+  });
+
+  for (const [label, scale] of scales) it(`"controls": only Back and Pause, exactly 48 pt below the top safe area (${label})`, async () => {
+    const r = await playTestGame('controls', scale), header = headerOf(r)!;
+    const style = flat(header.props.style);
+    // The route keeps this screen below the top safe area, so the bar's top is the safe area's edge.
+    expect(style).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, height: ARCADE_CONTROLS_BAR, paddingTop: 0 });
+    expect(ARCADE_CONTROLS_BAR).toBe(48);
+    expect(style.backgroundColor).toBeUndefined();
+    expect(header.props.onLayout).toBeUndefined();
+    // No title, no subtitle and no other text: nothing in the bar grows with the text size.
+    expect(hosts(header, 'Heading', 'Copy', 'Button')).toHaveLength(0);
+    const buttons = hosts(header, 'PressableScale');
+    expect(buttons.map(b => b.props.accessibilityLabel)).toEqual(['Map', 'Pause']);
+    for (const b of buttons) expect(flat(b.props.style)).toMatchObject({ width: 44, height: 44, minWidth: 44, minHeight: 44 });
+    expect(board(r)!.props.overlayTop).toBe(48);
+  });
+
+  it('"controls": a control the board draws in the middle of the bar still gets taps', async () => {
+    const r = await playTestGame('controls'), header = headerOf(r)!;
+    // Only Back and Pause catch touches. The bar and its middle let touches through to the board below.
+    expect(header.props.pointerEvents).toBe('box-none');
+    const middle = header.findAll(n => n.props.testID === 'arcade-header-middle' && String(n.type) === 'View')[0];
+    expect(middle.props.pointerEvents).toBe('box-none');
+    expect(flat(middle.props.style).flex).toBe(1);
+    const inButton = (n: ReactTestInstance) => { for (let p: ReactTestInstance | null = n.parent; p && p !== header; p = p.parent) if (String(p.type) === 'PressableScale') return true; return false; };
+    for (const view of hosts(header, 'View').filter(v => !inButton(v))) expect(view.props.pointerEvents, view.props.testID).toBe('box-none');
+    // The board's control sits between Back (14 to 58 pt) and Pause (332 to 376 pt), inside the bar's 48 pt.
+    const finish = r.root.findAll(n => n.props.testID === 'board-finish')[0];
+    const at = flat(finish.props.style) as { top: number; left: number; width: number; height: number };
+    expect(at.left).toBeGreaterThanOrEqual(58); expect(at.left + at.width).toBeLessThanOrEqual(332); expect(at.top + at.height).toBeLessThanOrEqual(48);
+    await act(async () => { finish.props.onPress(); });
+    expect(testGame.finishTaps).toBe(1);
+  });
+
+  it('"controls": where the route draws edge to edge, the bar adds the top safe area itself', async () => {
+    testGame.lagoonMode = 'controls';
+    const r = await mount(arcadeGames.find(g => g.id === 'lagoon-run')!, 'w1-1'), header = headerOf(r)!;
+    expect(flat(header.props.style)).toMatchObject({ height: 47 + 48, paddingTop: 47 });
+    expect(board(r)!.props.overlayTop).toBe(47 + 48);
+  });
+
+  for (const [label, scale] of scales) it(`"side": the header moves into the side margins and the board keeps the full height (${label})`, async () => {
+    Object.assign(viewport, { width: 844, height: 390 });
+    const r = await playTestGame('side', scale), header = headerOf(r)!;
+    expect(flat(header.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 10, flexDirection: 'row', justifyContent: 'space-between' });
+    expect(header.props.pointerEvents).toBe('box-none');
+    expect(header.props.onLayout).toBeUndefined();
+    const side = header.findAll(n => n.props.testID === 'arcade-header-side' && String(n.type) === 'View')[0];
+    expect(flat(side.props.style).maxWidth).toBe(200);
+    expect(labelled(side, 'Map')).toBeDefined();
+    expect(hosts(side, 'Heading').map(h => h.props.children)).toEqual(['Test Cove']);
+    expect(hosts(side, 'Copy').map(h => h.props.children)).toEqual(['Little Lagoon · Level\u00a01']);
+    // Largest text: every line in the header stops growing at 2x.
+    for (const text of hosts(header, 'Heading', 'Copy', 'Button')) expect(text.props.maxFontSizeMultiplier).toBe(2);
+    expect(labelled(header, 'Pause')).toBeDefined();
+    expect(board(r)!.props.overlayTop).toBe(0);
+    expect(testGame.views).toContainEqual({ width: 844, height: 390, players: 1 });
+  });
+
+  it('"hidden": no header, and the board keeps the full height', async () => {
+    testGame.boardPause = true;
+    const r = await playTestGame('hidden');
+    expect(headerOf(r)).toBeUndefined();
+    expect(board(r)!.props.overlayTop).toBe(0);
+    expect(r.root.findAll(n => String(n.type) === 'Heading' && n.props.children === 'Test Cove')).toHaveLength(0);
+  });
+
+  for (const mode of [undefined, 'overlay', 'controls', 'side', 'hidden']) it(`Pause, How to play and the map stay reachable in ${mode ? `"${mode}"` : 'no mode'}`, async () => {
+    testGame.boardPause = mode === 'hidden';
+    const r = await playTestGame(mode);
+    // In "hidden" the board's own Pause is the way in; otherwise the header's.
+    const pause = mode === 'hidden' ? r.root.findAll(n => n.props.testID === 'board-pause')[0] : labelled(headerOf(r)!, 'Pause');
+    expect(pause.props.accessibilityRole).toBe('button');
+    expect(pause.props.accessibilityLabel).toBe('Pause');
+    expect(buttonText(r, 'Resume play')).toBeUndefined();
+    await act(async () => { pause.props.onPress(); });
+    expect(buttonText(r, 'Resume play')).toBeDefined();
+    expect(buttonText(r, 'Back to level map')).toBeDefined();
+    await act(async () => { buttonText(r, 'How to play')!.props.onPress(); });
+    expect(r.root.findAllByType('button').some(n => n.children.includes('Teach play'))).toBe(true);
+  });
+
+  for (const mode of [undefined, 'overlay', 'controls', 'side', 'hidden']) it(`the board's onPause opens the same Pause sheet as the header's Pause in ${mode ? `"${mode}"` : 'no mode'}`, async () => {
+    const r = await playTestGame(mode);
+    const onPause = board(r)!.props.onPause as () => void;
+    if (mode !== 'hidden') expect(labelled(headerOf(r)!, 'Pause').props.onPress).toBe(onPause);
+    await act(async () => { onPause(); });
+    expect(buttonText(r, 'Resume play')).toBeDefined();
+  });
+
+  it('writes the height contract down: where the board frames from in each mode', () => {
+    for (const topSafe of [0, 47]) {
+      expect(arcadeOverlayTop('overlay', 172, topSafe)).toBe(172);
+      expect(arcadeOverlayTop('controls', 172, topSafe)).toBe(topSafe + 48);
+      expect(arcadeOverlayTop('side', 172, topSafe)).toBe(0);
+      expect(arcadeOverlayTop('hidden', 172, topSafe)).toBe(0);
+      expect(arcadeOverlayTop(undefined, 172, topSafe)).toBe(0);
+    }
+  });
 });

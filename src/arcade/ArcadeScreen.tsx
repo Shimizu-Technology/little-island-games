@@ -179,7 +179,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const comfort = learningComfort(store.save, owner.id), marked = (slot: number) => dareMarked(store.save, owner.id, slot);
   const [level, setLevel] = useState<ArcadeLevel | "endless" | null>(null), [playing, setPlaying] = useState(false), [paused, setPaused] = useState(false);
   // The header's Pause button and a board's own Pause (`onPause`) open the same Pause sheet.
-  const pause = useCallback(() => setPaused(true), []);
+  const pause = () => setPaused(true);
   const [sheet, setSheet] = useState<"book" | "outfits" | "settings" | "teach" | "chest" | "leave" | null>(null), [result, setResult] = useState<ArcadeResult | null>(null);
   const [savedReef, setSavedReef] = useState<ReefState | undefined>(undefined);
   const [round, setRound] = useState(""), [seed, setSeed] = useState(1), [name, setName] = useState(owner.id === "family" ? store.save.players?.[0] ?? "Family" : owner.name);
