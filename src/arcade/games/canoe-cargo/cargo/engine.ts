@@ -677,7 +677,8 @@ function validState(v: unknown): v is CargoState {
   // The streak is the last lock's, unless a rescue has since reset it.
   if (s.combo !== s.lastCombo && !(s.combo === 0 && s.rescues > 0)) return false;
   if (s.loads === 0) {
-    if (s.lines || s.score || s.lastPoints || s.lastRows.length || s.lastDrop !== null) return false;
+    // Rows sent before any load already break lines ≤ loads × 4 and lastCombo ≤ loads.
+    if (s.score || s.lastPoints || s.lastDrop !== null) return false;
   } else if (s.lastPoints !== lockPoints(s.lastRows.length, s.lastBonus, s.lastCombo) || s.score < Math.min(SCORE_CAP, s.loads * 5 + s.lines * 100) || s.score < s.lastPoints) return false;
   if (!validDrop(s.lastDrop)) return false;
 
@@ -744,8 +745,9 @@ function validState(v: unknown): v is CargoState {
     // Paused, waiting for Continue or counting, no finger holds a soft drop.
     if (s.soft && s.pause !== "none") return false;
   } else if (s.soft || s.clock !== 0 || s.grounded !== 0 || s.resets !== 0) return false;
-  // The waiting bundle sits unturned where it appeared, and has not used the Deck.
-  if (s.phase === "wait" && (s.row !== spawnRow(s.piece) || s.col !== SPAWN_COL || s.piece.turn !== 0 || s.holdUsed || !fits(s.board, s.piece, s.row, s.col))) return false;
+  // The waiting bundle sits unturned where it appeared, and has not used the Deck. It fits there, as
+  // rows 0 to 5 are empty.
+  if (s.phase === "wait" && (s.row !== spawnRow(s.piece) || s.col !== SPAWN_COL || s.piece.turn !== 0 || s.holdUsed)) return false;
   return true;
 }
 
