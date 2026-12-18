@@ -154,7 +154,8 @@ The `arcadePlays` table is exhaustive over `ArcadeId`. Each Board adapts the exi
 
 - `Scene` optionally supplies world scenery through `PlayScene`. Its measured width/height belong to the actual canvas, including map cards. Map, start and results use the same scene. Keep circles and heroes at a uniform aspect ratio even when landscape scenery fills a wide screen.
 - `Teach` optionally supplies a demo or rehearsal, with `teachingDetail` and `goal` supplying visible instructions. The shared frame owns the sheet, narration replay and coached completion. Scrolling rehearsals still derive their trajectories from the pure engines; grid demos keep their step demonstration.
-- Every Board renders in the measured arena below the shared top bar, outside ScrollView. The frame owns the pause button; a Board may draw its compact gameplay HUD. `fullBleed(level)` (optional) says a level's round draws out past the safe areas to the screen's edges, as Lagoon Run's route does: the screen gives up the route's safe-area space, keeps the header's Back and Pause inside it, and passes the insets to the Board as `overlayInsets`.
+- `fullBleed` renders a Board in the measured space below the shared top bar, outside ScrollView. Use it for swipe/drag and real-time arenas. The frame owns the only pause button; a Board may draw its compact gameplay HUD.
+- `edgeToEdge(level)` (optional) says a level's round draws out past the safe areas to the screen's edges, as Lagoon Run's route does: the screen gives up the route's safe-area space, keeps the header's Back and Pause inside it, and passes the insets to the Board as `overlayInsets`.
 - `learningSkill(level)` returns `{ skill, config }` or `null`. The config preserves each previous screen's subject, operation and range. Scrolling levels 5–8 use limit 20; earlier levels and the other screens keep limit 10. Palm retains its existing within-20 skills and limit-10 practice config. Beach Ball's shared counting earns no independent math credit; its optional chest records practice. A result is credited only after Store accepts its learner/epoch/round; assistance stays latched if Helper was used during play.
 - `familyMatch` enables the shared Beach Ball setup: solo strengths, two names, simultaneous paddles and an in-session match tally. Names are remembered through the existing Store method. No match or game state is added to saves.
 - `worldNote` preserves contextual map copy, including storm trails from World 3 level 5 in the scrolling games.
@@ -252,7 +253,7 @@ The UI loop now requires `select(state)`, a worklet returning only compact seria
 
 ### Measured arena and worlds
 
-While playing, every game is outside ScrollView in `arcade-arena`, measured below the shared header and within the route's SafeAreaView. Maps, setup, results and sheets remain scrollable. Cargo and Reef receive measured width/height; neither sizes its board from the window. Their board/control budgets use the available arena, including CSS/native safe areas.
+While playing, every game is outside ScrollView in `arcade-arena`, measured below the shared header and within the route's SafeAreaView. Maps, setup, results and sheets remain scrollable. Cargo and Reef now declare `fullBleed: true` and receive measured width/height; neither sizes its board from the window. Their board/control budgets use the available arena, including CSS/native safe areas.
 
 `worlds.ts` exhaustively covers `WorldId` in day/night palettes, motifs and shared array indices. Scene, action, scrolling and grid helpers no longer alias worlds 4–6 to earlier-world palettes. Adding a WorldId requires updating the typed maps. Distinct colours supplement shape/labels, never replace them.
 

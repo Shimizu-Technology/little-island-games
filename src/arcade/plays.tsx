@@ -111,13 +111,14 @@ export type ArcadePlay = {
    */
   teachingDetail?: (learning: boolean, together: boolean, level?: ArcadeLevel | "endless") => string;
   goal?: (level: ArcadeLevel | "endless", together: boolean) => string;
+  fullBleed?: boolean;
   /**
    * True for a level whose round draws out past the safe areas to the screen's edges, behind the header, as
    * Lagoon Run's route does. While it plays, the shared screen gives up the safe-area space the arcade route keeps,
    * keeps the header's Back and Pause inside it, and passes the insets to the board (`overlayInsets`) so the board
    * keeps its own HUD inside them. Leaving it out, or returning false, keeps the round inside the safe areas.
    */
-  fullBleed?: (level: ArcadeLevel | "endless") => boolean;
+  edgeToEdge?: (level: ArcadeLevel | "endless") => boolean;
   familyMatch?: boolean;
   worldNote?: (world: ArcadeLevel["world"]) => string | undefined;
   /**
@@ -164,6 +165,7 @@ const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trail
  */
 export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   "reef-builder": {
+    fullBleed: true,
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels,
     level: reefLevel,
@@ -174,6 +176,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
   },
   "shell-song": {
+    fullBleed: true,
     levels: songLevels,
     level: songLevel,
     speech: learning => (learning ? "arcade-song-word" : "arcade-song-intro"),
@@ -183,6 +186,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
   "canoe-cargo": {
+    fullBleed: true,
     helperDetail: "Slower falling and fewer tide rows. Same stars.",
     Scene: p => <CargoScene world={p.world}/>,
     levels: cargoLevels,
@@ -201,11 +205,11 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
     levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
-    clearedTitle: flightClearedTitle, helperDetail: flightHelperDetail,
+    clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
     // The 3D flight draws behind the header to the screen's edges: in portrait under the see-through header, and in
     // landscape under only Back and Pause, so the highest openings are never covered at any text size.
-    fullBleed: level => playsFlight3D(level),
+    edgeToEdge: level => playsFlight3D(level),
     headerMode: (level, { width, height }) => playsFlight3D(level) ? (width > height ? "controls" : "overlay") : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
@@ -227,7 +231,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     level: runLevel,
     speech: learning => learning ? "arcade-run-math" : "arcade-run-intro",
     // Lagoon draws no storm trails (LG-S3 decision): no note advertises them.
-    clearedTitle: "What a run!",
+    clearedTitle: "What a run!", fullBleed: true,
     // The run draws under the see-through header, and its HUD starts below the header's measured height.
     headerMode: () => "overlay",
     goal: level => level !== "endless" && level.world === "learn" ? "Run into the answer lane." : "Swipe to steer. Jump up. Duck down.",
@@ -241,7 +245,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // A world switched on in play/choose.ts plays the 3D parade with its own cards, goals and rules; every other keeps today's.
     levels: railLevels.map(l => rail3DLevel(l) ?? l), level: id => { const l = railLevel(id); return rail3DLevel(l) ?? l; },
     speech: learning => `arcade-rail-${learning ? "learn" : "intro"}`,
-    clearedTitle: "Parade party!",
+    clearedTitle: "Parade party!", fullBleed: true,
     // The 3D levels draw under the header; the old 2D levels keep the header above them.
     headerMode: level => playsRail3D(level) ? "overlay" : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
@@ -265,7 +269,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
     levels: allCrossingLevels, level: id => crossingLevel(id)!,
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
-    clearedTitle: "Home by the sea!",
+    clearedTitle: "Home by the sea!", fullBleed: true,
     // Every crossing draws under the see-through header, and its HUD starts below the header's measured height.
     headerMode: () => "overlay",
     // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
@@ -287,7 +291,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   "palm-patrol": {
     levels: palmLevels, level: palmLevel,
     speech: learning => learning ? "arcade-palm-math" : "arcade-palm-intro",
-    clearedTitle: "Happy palms!",
+    clearedTitle: "Happy palms!", fullBleed: true,
     goal: level => actionInstruction(true, level !== "endless" && level.world === "learn"),
     Scene: p => <ActionScene palm {...p}/>,
     Teach: p => <Demo palm learning={p.learning}/>,
@@ -299,7 +303,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     helperDetail: "A bigger paddle and a slower ball. Same stars.",
     levels: beachLevels, level: beachLevel,
     speech: (learning, together) => together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro",
-    clearedTitle: "What a splash!", familyMatch: true,
+    clearedTitle: "What a splash!", fullBleed: true, familyMatch: true,
     goal: (level, together) => actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
     Teach: p => <Demo palm={false} learning={p.learning}/>,

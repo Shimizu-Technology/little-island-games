@@ -1,6 +1,6 @@
 /**
  * The shared screen around Fruit Bat's 3D flight (p1.04), with the real play table: the screen knows no game,
- * and Fruit Bat opts in through its own entry (plays.tsx). A switched-on level draws edge to edge (`fullBleed`)
+ * and Fruit Bat opts in through its own entry (plays.tsx). A switched-on level draws edge to edge (`edgeToEdge`)
  * behind the see-through header in portrait and behind only Back and Pause in landscape (`headerMode`), with
  * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, as it ships,
  * the screen shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen.

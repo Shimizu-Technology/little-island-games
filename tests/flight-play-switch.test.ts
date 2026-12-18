@@ -109,7 +109,7 @@ describe('with the switch empty, as it ships', () => {
     // Today's header above the board, inside the safe areas, everywhere.
     for (const level of [...m.play.levels, 'endless' as const]) {
       for (const view of [{ width: 390, height: 844, players: 1 as const }, { width: 844, height: 390, players: 1 as const }]) expect(m.play.headerMode!(level, view)).toBeUndefined();
-      expect(m.play.fullBleed!(level)).toBe(false);
+      expect(m.play.edgeToEdge!(level)).toBe(false);
     }
   });
 
@@ -177,12 +177,12 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     expect(m.play.worldNote!('w3')).toBe('Storm trails from level 5');
     // Edge to edge behind the header: see-through in portrait, only Back and Pause in landscape.
     for (const level of [m.play.level('w1-1'), m.play.level('w1-8'), 'endless' as const]) {
-      expect(m.play.fullBleed!(level)).toBe(true);
+      expect(m.play.edgeToEdge!(level)).toBe(true);
       expect(m.play.headerMode!(level, { width: 390, height: 844, players: 1 })).toBe('overlay');
       expect(m.play.headerMode!(level, { width: 844, height: 390, players: 1 })).toBe('controls');
     }
     for (const id of ['w2-1', 'w6-8', 'learn-1'] as const) {
-      expect(m.play.fullBleed!(m.play.level(id)), id).toBe(false);
+      expect(m.play.edgeToEdge!(m.play.level(id)), id).toBe(false);
       expect(m.play.headerMode!(m.play.level(id), { width: 844, height: 390, players: 1 }), id).toBeUndefined();
     }
   });
@@ -232,7 +232,7 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
   it('keeps a world off until its own name is in the set', async () => {
     const m = await withWorlds('endless');
     expect(m.play.level('w1-3')).toBe(m.old.flightLevel('w1-3'));
-    expect(m.play.fullBleed!(m.play.level('w1-3'))).toBe(false);
+    expect(m.play.edgeToEdge!(m.play.level('w1-3'))).toBe(false);
     expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.FlightBoard3D);
     oldBoard(m, m.play.level('w1-1'));
   });
@@ -246,7 +246,7 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
       expect(m.choose.playsFlight3D(level), world).toBe(false);
       expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
       expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
-      expect(m.play.fullBleed!(level), world).toBe(false);
+      expect(m.play.edgeToEdge!(level), world).toBe(false);
     }
   });
 });

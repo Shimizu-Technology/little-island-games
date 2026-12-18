@@ -312,11 +312,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const overlaid = headerMode === "overlay", headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
-  // A full-bleed round (the game's `fullBleed`) reaches out past the safe areas, as Lagoon Run's route does.
-  const fullBleed = playing && !!level && !!play.fullBleed?.(level), edgeChrome = lagoonChrome || fullBleed;
+  // An edge-to-edge round (the game's `edgeToEdge`) reaches out past the safe areas, as Lagoon Run's route does.
+  const edgeToEdge = playing && !!level && !!play.edgeToEdge?.(level), edgeChrome = lagoonChrome || edgeToEdge;
   // Lagoon Run's route draws edge to edge (src/app/arcade.tsx), so this screen keeps it clear of the safe areas
-  // itself, as it does a full-bleed round. Every other game's route already keeps this screen inside them.
-  const topSafe = lagoonGame || fullBleed ? insets.top : 0, leftSafe = lagoonGame || fullBleed ? insets.left : 0, rightSafe = lagoonGame || fullBleed ? insets.right : 0;
+  // itself, as it does an edge-to-edge round. Every other game's route already keeps this screen inside them.
+  const topSafe = lagoonGame || edgeToEdge ? insets.top : 0, leftSafe = lagoonGame || edgeToEdge ? insets.left : 0, rightSafe = lagoonGame || edgeToEdge ? insets.right : 0;
   // Back and Pause in "controls" and "side" sit over the scene with no dark bar behind them, so they keep the
   // shell border. Only the "side" column's text sits on a dark fill, so it uses the light ink.
   const darkOverlayHeader = overlaid || lagoonChrome, lightInk = darkOverlayHeader || headerMode === "side";
@@ -408,7 +408,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
   return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
-  }, fullBleed && {
+  }, edgeToEdge && {
     marginTop: -insets.top, marginBottom: -insets.bottom, marginLeft: -insets.left, marginRight: -insets.right,
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}

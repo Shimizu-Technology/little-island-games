@@ -2,7 +2,8 @@
  * Cards and words for the new flight (spec: "Everything around the game", Goals, Endless). Level
  * names and star goals come from the level itself (flight/levels.ts, "golden fruit" on the card);
  * this file holds the lines around them. Each follows its world's switch (choose.ts): for a world
- * still on the old flight every function here gives null, and today's words stay.
+ * still on the old flight, the functions taking a level give today's words, and the play entry asks for
+ * the rest only on a switched-on world, so nothing a child sees changes.
  *
  * Not here yet: the Show me lesson, its detail text and the recorded intros (p2.12, issue #196), and
  * the pictures (p2.09, issue #193). Until those land, every world keeps today's.
