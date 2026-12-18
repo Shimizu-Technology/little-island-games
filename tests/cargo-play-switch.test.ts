@@ -25,6 +25,7 @@ import { recordPracticeNote } from '../src/practice/notes';
 import { applyWarmup } from '../src/state/warmupAction';
 import { emptySave, type Save } from '../src/state/validation';
 import {
+  CARGO_FREE_PLAY_HELPER,
   CARGO_HELPER,
   CARGO_HELPER_2D,
   CARGO_SPEECH,
@@ -209,9 +210,12 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     for (const on of [['w1'], ['endless'], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
       const { play } = switched(...on);
       const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
-      expect(keys.filter((k) => play[k] !== today[k])).toEqual(SWAPPED);
-      // Scene, clearedTitle, fullBleed, learningSkill and the rest.
-      for (const key of keys.filter((k) => !SWAPPED.includes(k))) expect(play[key], key).toBe(today[key]);
+      // Free Play in 3D also asks the shared screen to show its own Free Play Helper line (CC1.15).
+      const swapped = on.includes('endless') ? [...SWAPPED, 'helperDetailInFreePlay'].sort() : SWAPPED;
+      expect(keys.filter((k) => play[k] !== today[k])).toEqual(swapped);
+      // speech, startSpeech, helperDetail, Scene, Teach, teachingDetail, learningSkill and the rest.
+      for (const key of keys.filter((k) => !swapped.includes(k))) expect(play[key], key).toBe(today[key]);
+      expect(play.helperDetailInFreePlay, on.join()).toBe(on.includes('endless') ? true : undefined);
     }
   });
 
@@ -250,8 +254,9 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     }
     // Asked with no level (an older caller), the words are today's.
     expect(helperOf(play, false)).toBe(CARGO_HELPER_2D);
-    // With Free Play on too, Free Play gets the 3D words.
-    expect(helperOf(switched('w1', 'endless').play, false, 'endless')).toBe(CARGO_HELPER);
+    // With Free Play on too, Free Play gets the 3D Helper's own Free Play words, which promise no stars (CC1.15).
+    expect(helperOf(switched('w1', 'endless').play, false, 'endless')).toBe(CARGO_FREE_PLAY_HELPER);
+    expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/Same stars/);
     // The same choice, straight from the words module.
     const on = new Set<WorldId | 'endless'>(['w1', 'endless']);
     expect(cargoHelperFor(old.cargoLevel('w1-1'), on)).toBe(CARGO_HELPER);
@@ -309,22 +314,27 @@ describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () =
     }
   });
 
-  it('(b) speaks the 3D intros while an arcade world or Free Play is on, and Number Voyage\'s only while Number Voyage is', () => {
-    const cases: [(WorldId | 'endless')[], boolean, boolean][] = [
-      [['w1'], true, false], [['w6'], true, false], [['endless'], true, false], [['learn'], false, true], [['w1', 'learn', 'endless'], true, true],
-    ];
-    for (const [on, arcade, voyage] of cases) {
+  it('(b) speaks each level\'s own lines: the 3D lines for a level that plays in 3D, Number Voyage\'s for its 3D levels, and today\'s for every other level and for no level', () => {
+    for (const on of [['w1'], ['w6'], ['endless'], ['learn'], ['w1', 'learn'], ['w1', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
       const { play } = switched(...on), name = on.join('+');
+      for (const level of [...play.levels, 'endless' as const]) {
+        const three = on.includes(level === 'endless' ? 'endless' : level.world);
+        const voyage = level !== 'endless' && level.world === 'learn', id = `${name} ${level === 'endless' ? level : level.id}`;
+        // The screen passes the level as the third argument to both, as it does for the start line (#360).
+        const start = play.startSpeech as (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => string;
+        for (const together of [false, true]) {
+          expect(play.speech(voyage, together, level), id).toBe(three ? (voyage ? VOYAGE_SPEECH : CARGO_SPEECH) : voyage ? 'arcade-cargo-sum' : 'arcade-cargo-intro');
+          expect(start(voyage, together, level), id).toBe(three ? (voyage ? VOYAGE_START_SPEECH : CARGO_START_SPEECH) : voyage ? 'arcade-cargo-sum-goal' : 'arcade-cargo-goal');
+        }
+        expect(speechLines, id).toHaveProperty(play.speech(voyage, false, level));
+        expect(speechLines, id).toHaveProperty(start(voyage, false, level));
+      }
+      // With no level, as an entry that asks with two arguments does, the lines are today's.
       for (const together of [false, true]) {
-        expect(play.speech(false, together), name).toBe(arcade ? CARGO_SPEECH : 'arcade-cargo-intro');
-        expect(play.speech(true, together), name).toBe(voyage ? VOYAGE_SPEECH : 'arcade-cargo-sum');
+        expect([false, true].map((learning) => play.speech(learning, together)), name).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
+        expect([false, true].map((learning) => play.speech(learning, together, undefined)), name).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
       }
-      expect(play.startSpeech!(false), name).toBe(arcade ? CARGO_START_SPEECH : 'arcade-cargo-goal');
-      expect(play.startSpeech!(true), name).toBe(voyage ? VOYAGE_START_SPEECH : 'arcade-cargo-sum-goal');
-      for (const learning of [false, true]) {
-        expect(speechLines, name).toHaveProperty(play.speech(learning));
-        expect(speechLines, name).toHaveProperty(play.startSpeech!(learning));
-      }
+      expect([false, true].map((learning) => play.startSpeech!(learning)), name).toEqual(['arcade-cargo-goal', 'arcade-cargo-sum-goal']);
     }
   });
 });

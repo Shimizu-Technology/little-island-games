@@ -14,6 +14,7 @@ import type { Interaction } from "./useInteraction";
 import { Tool } from "./HomeTool";
 import { UndoGonePicture } from "./UndoNote";
 import { RESTORE_QUESTION, type RestoreCost } from "../useHomeStore";
+import { SHEET_ORIENTATIONS } from "../../ui/orientations";
 import { theme } from "../../ui/theme";
 
 const categoryNames: Record<string, string> = {
@@ -321,7 +322,7 @@ export function DesignTools({
         )}
       </View>
       {/* Decorate's More secondary sheet keeps Tidy up tucked out of reach of stray taps. */}
-      <Modal visible={moreOpen} transparent onRequestClose={() => setMoreOpen(false)} animationType="none">
+      <Modal visible={moreOpen} transparent onRequestClose={() => setMoreOpen(false)} animationType="none" supportedOrientations={SHEET_ORIENTATIONS}>
         <View style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: theme.colors.scrim }}>
           <View
             testID="decorate-more-sheet"
@@ -374,7 +375,7 @@ export function DesignTools({
           </View>
         </View>
       </Modal>
-      <Modal visible={confirm} transparent onRequestClose={() => setConfirm(false)} animationType="none">
+      <Modal visible={confirm} transparent onRequestClose={() => setConfirm(false)} animationType="none" supportedOrientations={SHEET_ORIENTATIONS}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.scrim }}>
           {cost === "no-undo" || cost === "drops-older" ? (
           // F3: Undo can't keep all of this restore. Say so first, in a picture and words; never refuse silently.

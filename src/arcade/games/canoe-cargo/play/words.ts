@@ -6,8 +6,13 @@ import { isVoyage, voyageSum } from '../cargo/pace';
 import type { CargoRowPreview } from '../cargo/voyage';
 import { CARGO_3D, playsCargo3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
 
-/** Helper on the start card and Pause sheet for the 3D worlds and Free Play. */
+/** Helper on the start card and Pause sheet for the 3D worlds. */
 export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. Same stars.';
+/**
+ * Helper on Free Play's card and Pause sheet while Free Play plays in 3D. It does the same as in the
+ * worlds, but Free Play has no level stars, so it never promises the same ones.
+ */
+export const CARGO_FREE_PLAY_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. No level stars in free play.';
 /** Helper on the start card and Pause sheet for Number Voyage in 3D: the golden shimmer on a helpful spot. */
 export const VOYAGE_HELPER = 'Highlights a helpful spot. Same stars.';
 /** The words over the hold when a full hold in Number Voyage washes its top rows away. */
@@ -119,5 +124,6 @@ export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.'
 /** Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D, today's words otherwise. */
 export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
   if (!playsCargo3D(level, on)) return CARGO_HELPER_2D;
-  return level !== 'endless' && isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
+  if (level === 'endless') return CARGO_FREE_PLAY_HELPER;
+  return isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
 }

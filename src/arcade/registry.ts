@@ -1,4 +1,5 @@
 import { type ArcadeGame, type ArcadeId, type ArcadeWorld } from "./types";
+import { withFlightWholeGame } from "./games/fruit-bat-flight/play/whole";
 export const reefWorlds: readonly ArcadeWorld[] = [
   { id: "w1", name: "Little Lagoon", detail: "Make room for the first little fish.", stars: 0 },
   { id: "w2", name: "Coral Gardens", detail: "Turn corners. Open new channels.", stars: 12 },
@@ -84,7 +85,8 @@ export const beachWorlds: readonly ArcadeWorld[] = [
 export const arcadeGames: readonly ArcadeGame[] = [
   { id: "palm-patrol", name: "Palm Patrol", tagline: "Coconut tosses. Dizzy beetles. Happy palms!", color: "#28684B", surface: "#DBEABD", subject: "math", twoPlayer: false, worlds: palmWorlds, hero: "Coco the grove keeper" },
   { id: "beach-ball", name: "Beach Ball", tagline: "One beach. Two buddies. A whole lot of splash.", color: "#24667E", surface: "#FFE3B5", subject: "math", twoPlayer: true, worlds: beachWorlds, hero: "Bibi the beach ball" },
-  { id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: "Little wings. A glowing forest adventure.", color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: flightWorlds, hero: "Tavi the fruit bat" },
+  // Today's tagline and hero line; the whole new game's own take over only at step 2 of its off switch (play/whole.ts).
+  withFlightWholeGame({ id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: "Little wings. A glowing forest adventure.", color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: flightWorlds, hero: "Tavi the fruit bat" }),
   { id: "lagoon-run", name: "Lagoon Run", tagline: "A shell trail, a sea breeze, and you.", color: "#326C83", surface: "#D9ECEB", subject: "math", twoPlayer: false, worlds: runWorlds, hero: "Your Islander, the lagoon runner" },
   { id: "rail-parade", name: "Rail Parade", tagline: "Tiny chicks. One grand island parade.", color: "#365D45", surface: "#DBEAC3", subject: "reading", twoPlayer: false, worlds: railWorlds, hero: "Rilla the Guam rail" },
   { id: "crab-crossing", name: "Crab Crossing", tagline: "A little hop. A big coastal adventure.", color: "#27637B", surface: "#D6EBEB", subject: "math", twoPlayer: false, worlds: crabWorlds, hero: "Kiko the land crab" },

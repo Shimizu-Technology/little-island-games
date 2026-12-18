@@ -3,8 +3,8 @@
  * exactly as it plays now. A level whose world is in `on` plays the 3D hold with its own card, goal
  * line, Helper words, learning skill (Number Voyage), world note, harbors, board, header,
  * Pause-sheet controls, "Show me" lesson and its words, and pictures (the child's Islander with Poko,
- * `heroWithIslander`), and while any world is on the 3D game's spoken lines play (see `speech`); every other
- * world, Number Voyage and Free Play keep all of today's, field by field and level by level.
+ * `heroWithIslander`), and spoken lines; every other world, Number Voyage and Free Play keep all of today's,
+ * field by field and level by level.
  * With the switch empty, as it ships, the entry is today's own object, unchanged.
  *
  * Nothing here or in what it imports runs at load: the 3D board, meter and lesson load lazily (lazy.tsx and
@@ -49,13 +49,16 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     ...today,
     levels: today.levels.map(own),
     level: (id) => own(today.level(id)),
-    // The 3D intros have their own keys, so today's 2D intros keep their words and their recorded clips. Number
-    // Voyage's lines are the 3D ones only while Number Voyage is on, and the arcade's only while a world or Free
-    // Play is on. `speech` and `startSpeech` are asked with no level, so while only some worlds are on, the worlds
-    // still in 2D hear the 3D lines too. That trade-off is accepted while the switch is partial, as Palm Patrol's
-    // was (#355), and the shared speech type stays as it is.
-    speech: (learning, together) => (spoken3D(learning, on) ? (learning ? VOYAGE_SPEECH : CARGO_SPEECH) : today.speech(learning, together)),
-    startSpeech: (learning) => (spoken3D(learning, on) ? (learning ? VOYAGE_START_SPEECH : CARGO_START_SPEECH) : (today.startSpeech ?? today.speech)(learning)),
+    // The 3D intros have their own keys, so today's 2D intros keep their words and their recorded clips. The screen
+    // passes the level (#360), so each level hears the lines of the game it plays: a level that plays in 3D hears the
+    // 3D lines, Number Voyage's own for a Number Voyage level, and every other level, or no level, hears today's.
+    speech: (learning, together, level) => (level !== undefined && playsCargo3D(level, on)
+      ? (isVoyageLevel(level) ? VOYAGE_SPEECH : CARGO_SPEECH)
+      : today.speech(learning, together, level)),
+    // The screen asks for the start line the same way, with the level as the third argument, so it is read here too.
+    startSpeech: (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => (level !== undefined && playsCargo3D(level, on)
+      ? (isVoyageLevel(level) ? VOYAGE_START_SPEECH : CARGO_START_SPEECH)
+      : (today.startSpeech ?? today.speech)(learning, together, level)),
     // "Show me": a 3D level has its own lesson, played by the real round (play/lesson.ts), with its own words under
     // it. Every other level keeps the screen's built-in lesson (today's CargoTeaching, which draws its own words
     // and buttons), because `ownLesson` says false for it. With no level given, today's words stay.
@@ -71,6 +74,8 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     helperDetail: (learning, level) => (level !== undefined && playsCargo3D(level, on)
       ? cargoHelperFor(level, on)
       : typeof todayHelper === 'function' ? todayHelper(learning, level) : todayHelper ?? CARGO_HELPER_2D),
+    // Free Play shows its own Helper line only while it plays the 3D hold, whose Helper that line describes.
+    ...(playsCargo3D('endless', on) ? { helperDetailInFreePlay: true as const } : {}),
     // A world the switch plays in 3D shows its own note on the level map; every other keeps today's.
     worldNote: (world) => cargoWorldNote(world, on) ?? todayNote?.(world),
     // A Number Voyage level credits its new sum's skill only once "learn" is switched on and the level
@@ -107,6 +112,3 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     },
   };
 }
-
-/** The 3D spoken lines play for Number Voyage while it is on, and for the arcade while any world or Free Play is. */
-const spoken3D = (learning: boolean, on: Cargo3DSwitch) => (learning ? on.has('learn') : [...on].some((world) => world !== 'learn'));

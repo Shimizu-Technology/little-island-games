@@ -4,6 +4,11 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { panStart, panStep, panTap, STANDARD_DRAG, TAP_MS, TAP_SLOP } from './gesture';
+import { CARGO_ACTIONS, type CargoAction } from './voice';
+
+export type { CargoAction };
+
+const isAction = (name: string): name is CargoAction => CARGO_ACTIONS.some((a) => a.name === name);
 
 export type CargoSurfaceProps = {
   active: boolean;
@@ -20,6 +25,8 @@ export type CargoSurfaceProps = {
   flick: () => void;
   tap: () => void;
   lift: () => void;
+  /** One of the screen reader's custom actions on the play area. They are offered only while `active` is true and this is given. */
+  act?: (action: CargoAction) => void;
 };
 
 /**
@@ -29,7 +36,7 @@ export type CargoSurfaceProps = {
  * flick or a tap across to the round. The Deck card and Finish sit above this surface, so they keep
  * their own touches.
  */
-export const CargoSurface = memo(function CargoSurface({ active, cell, feel = STANDARD_DRAG, label, top, begin, slide, pull, flick, tap, lift }: CargoSurfaceProps) {
+export const CargoSurface = memo(function CargoSurface({ active, cell, feel = STANDARD_DRAG, label, top, begin, slide, pull, flick, tap, lift, act }: CargoSurfaceProps) {
   const touch = useSharedValue(panStart(0));
   // No pointer limit: a second finger does not cancel the first one's drag; panStep ignores it.
   const pan = useMemo(() => Gesture.Pan().enabled(active).minDistance(0).shouldCancelWhenOutside(false)
@@ -65,6 +72,8 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, feel = ST
   return <GestureDetector gesture={gesture}>
     <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label}
       onAccessibilityTap={() => { begin(); tap(); lift(); }}
+      accessibilityActions={active && act ? CARGO_ACTIONS : undefined}
+      onAccessibilityAction={active && act ? (e) => { const name = e.nativeEvent.actionName; if (isAction(name)) act(name); } : undefined}
       style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0, ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}) }}/>
   </GestureDetector>;
 });

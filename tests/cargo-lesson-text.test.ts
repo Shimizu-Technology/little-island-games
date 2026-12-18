@@ -88,8 +88,11 @@ const typeName = (t: El['type']) => (typeof t === 'string' ? t : typeof t === 's
 /** Everything the screen asks of one game's lesson, words, Helper line and intro, for every level and none. */
 function surfaceOf(play: Play) {
   const out: unknown[] = [play.speech(false), play.speech(true), play.speech(false, true), play.startSpeech?.(false), play.startSpeech?.(true)];
+  const start = play.startSpeech as undefined | ((learning: boolean, together?: boolean, level?: Level) => string);
   for (const level of [undefined, ...play.levels, 'endless' as const]) {
     for (const learning of [false, true]) for (const together of [false, true]) {
+      // The intro and start line, asked with the level as the screen asks (#360).
+      out.push([name(level), learning, together, play.speech(learning, together, level), start?.(learning, together, level) ?? null]);
       // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
       const lesson = [true, false].map((active) => {
         const el = play.Teach ? (play.Teach as (p: object) => El | null)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
@@ -109,11 +112,19 @@ function surfaceOf(play: Play) {
 const others = (m: Loaded) => Object.fromEntries(m.games.filter((g) => g.id !== 'canoe-cargo').map((g) => [g.id, surfaceOf(m.plays[g.id])]));
 
 describe('the spoken lines', () => {
-  it('speak today\'s keys with the switch empty, and the 3D keys for what the switch plays', async () => {
+  it('speak today\'s keys with the switch empty, and with it on, the 3D keys for each level that plays in 3D', async () => {
     const off = (await withWorlds()).play;
     expect([off.speech(false), off.speech(true), off.startSpeech!(false), off.startSpeech!(true)]).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum', 'arcade-cargo-goal', 'arcade-cargo-sum-goal']);
     const on = (await withWorlds('w1', 'learn', 'endless')).play;
-    expect([on.speech(false), on.speech(true), on.startSpeech!(false), on.startSpeech!(true)]).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-sum-3d', 'arcade-cargo-goal-3d', 'arcade-cargo-sum-goal-3d']);
+    const start = on.startSpeech as (learning: boolean, together?: boolean, level?: Level) => string;
+    const lines = (level: Level) => [on.speech(learningOf(level), false, level), start(learningOf(level), false, level)];
+    // A level that plays in 3D hears the 3D lines, Number Voyage its own; World 2 still plays today's game and hears today's.
+    expect(lines(on.level('w1-1'))).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
+    expect(lines('endless')).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
+    expect(lines(on.level('learn-1'))).toEqual(['arcade-cargo-sum-3d', 'arcade-cargo-sum-goal-3d']);
+    expect(lines(on.level('w2-1'))).toEqual(['arcade-cargo-intro', 'arcade-cargo-goal']);
+    // With no level, the lines are today's.
+    expect([on.speech(false), on.speech(true), on.startSpeech!(false), on.startSpeech!(true)]).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum', 'arcade-cargo-goal', 'arcade-cargo-sum-goal']);
   });
 
   it('keep today\'s four lines and their recorded clips in both voices exactly as they are, for the 2D game', () => {

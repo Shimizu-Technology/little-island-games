@@ -263,6 +263,8 @@ describe('Journey 1: from opening Canoe Cargo on a fresh profile, the fourth tap
     await press(button(/I’m ready · let’s play/, shown.sheet));
     taps++;
     expect(surfaces()).not.toContain('cargo-lesson-gl');
+    // The round starts with the 3D game's own start line, chosen for this level.
+    expect(sound.said).toEqual(['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
     await settle(() => surfaces().includes('cargo3d-gl'));
     await wait(SHEET_MS);
     expect(openSheet()).toHaveLength(0);
@@ -329,9 +331,12 @@ describe('condition (c), Canoe\'s part: a mixed switch on the real screen', () =
     expect(words).toContain(learning ? 'Make the sum. Sail twice!' : 'Pack it. Drop it. Sail!');
     expect(words).not.toContain(CARGO_TEACHING);
     expect(words).not.toContain(VOYAGE_TEACHING);
-    // Its "Play" still starts today's 2D round, with no 3D board.
+    // It speaks today's intro for this level, though World 1 plays in 3D: the screen passes the level (#360).
+    expect(sound.said).toEqual([learning ? 'arcade-cargo-sum' : 'arcade-cargo-intro']);
+    // Its "Play" still starts today's 2D round, with today's start line and no 3D board.
     await press(button(/play/i, shown.sheet));
     await wait(SHEET_MS);
     expect(byTestID('cargo3d-board')).toHaveLength(0);
+    expect(sound.said).toEqual(learning ? ['arcade-cargo-sum', 'arcade-cargo-sum-goal'] : ['arcade-cargo-intro', 'arcade-cargo-goal']);
   });
 });

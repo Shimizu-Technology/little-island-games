@@ -140,7 +140,11 @@
     "audio/arcade-crab-learn.m4a": "5b48aa148e911e03859ac50d4b47b2164bed48bac76f83df1b1dccfb460f607e",
     "audio/arcade-flight-intro.m4a": "9f036db6d4e1d72e94569aa5014be0c5879eee2152a8dabf6597d996f788f9ec",
     "audio/arcade-flight-math.m4a": "a2e1936919e3a02354e7617fa1c70a4b8d96a91a4e385423f40c169dbd9c7bb3",
+    "audio/arcade-flight3d-intro.m4a": "ca60c09f2da2af8e0a59fe2a5d7fda10ffaafe1cbdad7e7c4a0db1ac8a8e9212",
+    "audio/arcade-flight3d-math.m4a": "d77369f797965d1ace48b6b6bb58a6f6594dfc792b2d96393e1cc8a3e003f0a1",
+    "audio/arcade-palm-intro-3d.m4a": "f0e9eb6981289b435df6fc58df7c7358be55f997396a933c7ea3c6640550bfee",
     "audio/arcade-palm-intro.m4a": "ea4522ee252aa1e9d639f15c79a54f15a9aad0813ed3b30200db557310fc154f",
+    "audio/arcade-palm-math-3d.m4a": "b2cc9bc380ee64b83baf90ef4aa4ae2ad1e596fbf7037ddcb78deacce727545b",
     "audio/arcade-palm-math.m4a": "0c93b01fa3bd1323feaa9e3856ebcfd810a527cb574c8bb4a95eaeed4341e4ad",
     "audio/arcade-phoneme-a.m4a": "84945def369b5af9fae8c08c756192148f04acdf318ae06ed7d054155d541681",
     "audio/arcade-phoneme-b.m4a": "8d576f1712fa3728921b414309de6fa845b1ac4959851d4ed96010089546e703",
@@ -371,7 +375,11 @@
     "audio/calm/arcade-crab-learn.m4a": "e39d8f14e83e76713d93aab92635ac1543935249d001298f77c292ea4fe0f85d",
     "audio/calm/arcade-flight-intro.m4a": "25a33668015dc46d9b94e6e0087954b1493ea52c258fa809b2ce1c6abf81d238",
     "audio/calm/arcade-flight-math.m4a": "3aad15c3c4ec089ab0da6c7ef43552108041bc94d562f841817ba1e2af4d7b86",
+    "audio/calm/arcade-flight3d-intro.m4a": "2e5566e8e75d20a69327564e0ffc7712778d218772b71771937820a69e3bd4b8",
+    "audio/calm/arcade-flight3d-math.m4a": "a82a35a65e6d26d34bcd0f81bea40d7bed3efce81bf1890ce5f6cd4fa135bfe1",
+    "audio/calm/arcade-palm-intro-3d.m4a": "e2267ffb5d083cab714c19ec6f0f3b04195f5d112b7a07d5b98c088b36a3f0cb",
     "audio/calm/arcade-palm-intro.m4a": "dd2701358eb501bc64a14a148041599567ab54a80e09a72ab44b77978ce6af2d",
+    "audio/calm/arcade-palm-math-3d.m4a": "c10b04ed262d4c60240282d27f2ec840f845b88e48ed64aa816df7fa09b532a8",
     "audio/calm/arcade-palm-math.m4a": "12d5aa0fcca647b41d1cf1a72fa83846817154b232e54faadb9640a5acf7753b",
     "audio/calm/arcade-phoneme-a.m4a": "21f4c3508c75c2067a1cc3b98ca16de7cd8345627c9cd353bcf9c83614aed524",
     "audio/calm/arcade-phoneme-b.m4a": "fb9efbf4dd1f24d63b115d89167c79b5b1cabd9de20d1b9f6fa3667e74655f07",
@@ -7174,15 +7182,15 @@
     "runtime": "kokoro-onnx 0.6.1 / MIT",
     "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    "scriptManifestSHA256": "6b7570e9d851e958acd24783144b47770e520da785ef2b4c00b4cc989f3c2c2d",
+    "scriptManifestSHA256": "2a46dd9c942287360a7ba7d4c1e0488f5dc53e5b8e90ba34634698df289df412",
     "voices": {
       "warm": "af_heart",
       "calm": "af_bella"
     },
-    "keysPerVoice": 3522,
+    "keysPerVoice": 3526,
     "secondsByVoice": {
-      "warm": 15465.14,
-      "calm": 15721.89
+      "warm": 15490.0,
+      "calm": 15747.64
     },
     "networkPlayback": false,
     "normalization": "-20 LUFS, -3 dBTP, LRA7; 24kHz mono AAC48k",

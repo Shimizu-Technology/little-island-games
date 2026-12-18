@@ -17,6 +17,8 @@ import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FLIGHT_ENDLESS_HELPER } from '../src/arcade/games/fruit-bat-flight/play/words';
 import { withPalm3D } from '../src/arcade/games/palm-patrol/play/entry';
 import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/words';
+import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
+import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import type { ArcadeGame, ArcadeId, WorldId } from '../src/arcade/types';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
@@ -202,6 +204,35 @@ describe('Palm Patrol with a test\'s own switch (PP1.14; the exported set stays 
   for (const set of [[], ['w1'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn']] as (WorldId | 'endless')[][]) {
     it(`keeps the screen's own Free Play line when the switch leaves Endless on today's board (${set.join(' ') || 'empty'})`, async () => {
       arcadePlays[id] = set.length ? switched(set) : withPalm3D(original, new Set());
+      if (!set.length) expect(arcadePlays[id]).toBe(original);
+      const s = await freePlayHelper(game(id));
+      expect(s.card, 'card').toEqual([SCREEN_LINE]);
+      expect(s.pause, 'Pause sheet').toEqual([SCREEN_LINE]);
+    });
+  }
+});
+
+describe('Canoe Cargo with a test\'s own switch (CC1.15; the exported set stays empty)', () => {
+  const id: ArcadeId = 'canoe-cargo';
+  const original: ArcadePlay = arcadePlays[id];
+  afterEach(() => { arcadePlays[id] = original; });
+  // The switched entry, keeping this file's stand-in board and no Pause meter, so no 3D board loads in Node.
+  const switched = (set: (WorldId | 'endless')[]) => ({ ...withCargo3D(original, new Set(set)), Board: original.Board, PauseExtra: undefined });
+
+  for (const set of [['endless'], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
+    it(`shows the 3D hold's Free Play Helper line, with no stars promised, while Endless plays in 3D (${set.join(' ')})`, async () => {
+      arcadePlays[id] = switched(set);
+      const s = await freePlayHelper(game(id));
+      expect(s.card, 'card').toEqual([CARGO_FREE_PLAY_HELPER]);
+      expect(s.pause, 'Pause sheet').toEqual([CARGO_FREE_PLAY_HELPER]);
+      expect(CARGO_FREE_PLAY_HELPER).toMatch(/no level stars/i);
+      expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
+    });
+  }
+
+  for (const set of [[], ['w1'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn']] as (WorldId | 'endless')[][]) {
+    it(`keeps the screen's own Free Play line when the switch leaves Endless on today's board (${set.join(' ') || 'empty'})`, async () => {
+      arcadePlays[id] = set.length ? switched(set) : withCargo3D(original, new Set());
       if (!set.length) expect(arcadePlays[id]).toBe(original);
       const s = await freePlayHelper(game(id));
       expect(s.card, 'card').toEqual([SCREEN_LINE]);
