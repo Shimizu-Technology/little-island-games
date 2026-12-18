@@ -17,6 +17,7 @@ import {
   type LearnSubjectId,
 } from "../art/illustrated";
 import type { ShelfId } from "../learn/home";
+import { arcadeShelfArt } from "../arcade/shelfArt";
 
 // Original activity silhouettes. Keep one 100-unit canvas and a 3-unit outline:
 // tiny shelf tiles and large lobby tiles must tell the same story.
@@ -166,10 +167,12 @@ export function GameIcon({ id, size = 74, bare = false }: { id: IconId; size?: n
     </View>;
   }
   if (hasArcadeArt(id)) {
+    // An arcade game may draw its own still picture here (src/arcade/shelfArt.tsx); the stickers keep the illustrated one.
+    const own = arcadeShelfArt(id, size * 0.92);
     return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, flexShrink: 0, borderRadius: size / 4, borderWidth: 1, borderColor: "#3D2B2433",
         backgroundColor: surface ?? cream, alignItems: "center", justifyContent: "center" }}>
-      <ArcadeArt id={id} size={size * 0.92}/>
+      {own ?? <ArcadeArt id={id} size={size * 0.92}/>}
     </View>;
   }
   const Art = !surface && learnIds.includes(id as LearnId) ? additionalArt[id as LearnId] : undefined;

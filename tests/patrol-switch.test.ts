@@ -58,7 +58,7 @@ const { PalmBoard } = await import('../src/arcade/action/Playfield');
 const { PatrolBoard } = await import('../src/arcade/games/palm-patrol/play/Board');
 const { PalmPauseMeter } = await import('../src/arcade/games/palm-patrol/play/PauseMeter');
 const { resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
-const { PATROL_GOAL } = await import('../src/arcade/games/palm-patrol/play/words');
+const { PATROL_GOAL, PATROL_TEACHING } = await import('../src/arcade/games/palm-patrol/play/words');
 const { groveFraming } = await import('../src/arcade/games/palm-patrol/three/view');
 const { patrolTones } = await import('../src/arcade/games/palm-patrol/play/reactions');
 const { Scene: ActionScene } = await import('../src/arcade/action/Art');
@@ -146,16 +146,39 @@ function expectTodayWords(entry: Entry, switched = false) {
     expect(teach.type).toBe(Demo);
     expect(teach.props).toEqual({ palm: true, learning });
   }
-  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
+  for (const k of ['startSpeech', 'helperDetail', 'islanderAlone', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
   if (!switched) expect(entry.worldNote).toBeUndefined();
   for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(entry.worldNote?.(world), world).toBeUndefined();
+  // Today's entry has no pictures of the Islander; a switched entry asks each world (see the mixed-switch tests).
+  if (!switched) expect(entry.heroWithIslander).toBeUndefined();
 }
 
 describe('with PALM_3D empty, as it ships', () => {
   it('ships with no world switched on', () => {
     expect([...choose.PALM_3D]).toEqual([]);
-    const src = readFileSync('src/arcade/games/palm-patrol/play/choose.ts', 'utf8');
-    expect(src).toMatch(/export const PALM_3D: PalmSwitch = new Set\(\);/);
+    const src = readFileSync('src/arcade/games/palm-patrol/play/switch.ts', 'utf8');
+    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\);/);
+  });
+
+  it('keeps the switch in play/switch.ts, which imports nothing, and choose.ts re-exports that very set', async () => {
+    const file = 'src/arcade/games/palm-patrol/play/switch.ts';
+    const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const loads: string[] = [];
+    const visit = (n: ts.Node): void => {
+      if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n)) && !ts.isExportAssignment(n)) loads.push(n.getText());
+      if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require'))) loads.push(n.getText());
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(loads).toEqual([]);
+    const { PALM_3D } = await import('../src/arcade/games/palm-patrol/play/switch');
+    expect(choose.PALM_3D).toBe(PALM_3D);
+    // Shared modules read the switch from switch.ts, never from choose.ts, which pulls in the levels and seeds.
+    for (const shared of ['src/arcade/audio.ts', 'src/arcade/presentation.ts', 'src/arcade/shelfArt.tsx']) {
+      const text = readFileSync(shared, 'utf8');
+      expect(text, shared).toMatch(/from ["']\.\/games\/palm-patrol\/play\/switch["']/);
+      expect(text, shared).not.toMatch(/palm-patrol\/play\/choose/);
+    }
   });
 
   it('keeps the entry itself, every level, name, card, goal and the old engine', () => {
@@ -310,6 +333,19 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
     vi.unstubAllGlobals();
   });
 
+  it('pictures the Islander with Coco\'s launcher, and teaches with the Islander, for World 1 and Endless', () => {
+    for (const world of ['w1', 'endless'] as const) expect(on.heroWithIslander!(world), world).toBe(true);
+    for (const world of ['w2', 'w6', 'learn'] as const) expect(on.heroWithIslander!(world), world).toBe(false);
+    expect(on.teachingDetail!(false, false, on.level('w1-1'))).toBe(PATROL_TEACHING);
+    expect(on.teachingDetail!(false, false, 'endless')).toBe(PATROL_TEACHING);
+    expect(on.teachingDetail!(false, false, on.level('w2-1'))).toBe(TODAY_TEACHING.play);
+    expect(on.teachingDetail!(true, false, on.level('learn-1'))).toBe(TODAY_TEACHING.learning);
+    // Nothing a 3D level shows says "move Coco": Coco is the launcher, and the Islander is the one moving.
+    for (const level of [on.level('w1-1'), 'endless' as const]) {
+      for (const words of [on.goal!(level, false), on.teachingDetail!(false, false, level)]) expect(words).not.toMatch(/Coco/);
+    }
+  });
+
   it('keeps a world off until its own name is in the set', () => {
     const endlessOnly = withPalm3D(today, new Set<WorldId | 'endless'>(['endless']));
     expect(endlessOnly.level('w1-3')).toBe(old.palmLevel('w1-3'));
@@ -333,7 +369,7 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
 describe('with one world on (World 1 alone): every swapped field decides per level', () => {
   const W1_ONLY = new Set<WorldId | 'endless'>(['w1']);
   const mixed = withPalm3D(today, W1_ONLY);
-  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap', 'worldNote'];
+  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'heroWithIslander', 'level', 'levels', 'onMap', 'teachingDetail', 'worldNote'];
 
   it('passes every other field through as today\'s own, and adds only fields ArcadePlay already has', () => {
     const fields = arcadePlayFields();
@@ -363,6 +399,19 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
 
   it('keeps today\'s card, goal, header, board and Pause sheet for every other world, Number Grove and Free Play', () => {
     for (const level of [...today.levels.filter(l => l.world !== 'w1'), 'endless' as const]) expectTodayFor(mixed, level);
+  });
+
+  it('pictures the Islander with Coco\'s launcher, and says "move your Islander" under Show me, only for World 1', () => {
+    expect(mixed.heroWithIslander!('w1')).toBe(true);
+    for (const world of ['w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const) expect(mixed.heroWithIslander!(world), world).toBe(false);
+    for (const level of [...today.levels, 'endless' as const]) for (const learning of [false, true]) for (const together of [false, true]) {
+      const tag = level === 'endless' ? level : level.id;
+      const want = level !== 'endless' && level.world === 'w1' ? PATROL_TEACHING : learning ? TODAY_TEACHING.learning : TODAY_TEACHING.play;
+      expect(mixed.teachingDetail!(learning, together, level), tag).toBe(want);
+    }
+    expect(PATROL_TEACHING).toBe('Slide anywhere to move your Islander. Hold to toss.');
+    // The words under Show me never contradict the goal line above them.
+    expect(PATROL_GOAL).toMatch(/Hold to toss/);
   });
 });
 
@@ -440,7 +489,12 @@ describe('with a test\'s own set holding Number Grove (PP1.13; the exported set 
     const fields = arcadePlayFields();
     for (const k of Object.keys(on)) expect(fields.has(k), k).toBe(true);
     const changed = Object.keys(on).filter(k => on[k as keyof Entry] !== today[k as keyof Entry]).sort();
-    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap', 'worldNote']);
+    // PP1.13's Number Grove fields, and PP1.10's pictures and Show me words, which every switched entry carries.
+    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'teachingDetail', 'worldNote']);
+    // Number Grove's pictures show the Islander with Coco's launcher, and its Show me words stay today's.
+    expect(on.heroWithIslander!('learn')).toBe(true);
+    for (const world of ['w1', 'w6', 'endless'] as const) expect(on.heroWithIslander!(world), world).toBe(false);
+    for (const learning of [false, true]) expect(on.teachingDetail!(learning, false, on.level('learn-3'))).toBe(learning ? TODAY_TEACHING.learning : TODAY_TEACHING.play);
     // Number Grove's world note on the level map stays today's, word for word.
     for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(on.worldNote?.(world), world).toBe(today.worldNote?.(world));
     for (const k of fields) if (!changed.includes(k)) expect(on[k as keyof Entry], k).toBe(today[k as keyof Entry]);
