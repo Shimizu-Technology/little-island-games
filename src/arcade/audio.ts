@@ -52,6 +52,18 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-step": () => require("../../assets/arcade/rail-sfx/step.wav"),
   "rail-chirp": () => require("../../assets/arcade/rail-sfx/chirp.wav"),
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
+  // The 3D garden's own sounds (scripts/art/rail-premium-sounds.mjs).
+  "rail-mango": () => require("../../assets/arcade/rail-sfx/mango.wav"),
+  "rail-chick": () => require("../../assets/arcade/rail-sfx/chick.wav"),
+  "rail-cozy": () => require("../../assets/arcade/rail-sfx/cozy.wav"),
+  "rail-swoosh-up": () => require("../../assets/arcade/rail-sfx/swoosh-up.wav"),
+  "rail-swoosh-right": () => require("../../assets/arcade/rail-sfx/swoosh-right.wav"),
+  "rail-swoosh-down": () => require("../../assets/arcade/rail-sfx/swoosh-down.wav"),
+  "rail-swoosh-left": () => require("../../assets/arcade/rail-sfx/swoosh-left.wav"),
+  "rail-bonk": () => require("../../assets/arcade/rail-sfx/bonk.wav"),
+  "rail-boop": () => require("../../assets/arcade/rail-sfx/boop.wav"),
+  "rail-rustle": () => require("../../assets/arcade/rail-sfx/rustle.wav"),
+  "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
 };
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
@@ -83,7 +95,8 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
+        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key)
+        || key.startsWith('rail-swoosh-');
       // Short clips that come again and again: the next never waits for the last to rewind.
       const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);

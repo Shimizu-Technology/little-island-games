@@ -38,4 +38,7 @@ export const arcadeFeel: Record<string, Feel> = {
   'lagoon-power': 'success', 'run-near': 'warning', 'run-edge': 'warning',
   'clear': 'success', 'sticker': 'success', 'checkpoint': 'success', 'star': 'success',
   'rail-step': 'tap', 'rail-chirp': 'tap', 'rail-nest': 'success', 'coral': 'heavy', 'bump': 'heavy',
+  // The 3D garden: a light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest, a soft thud on a bump.
+  'rail-swoosh-up': 'select', 'rail-swoosh-right': 'select', 'rail-swoosh-down': 'select', 'rail-swoosh-left': 'select',
+  'rail-mango': 'tap', 'rail-cozy': 'success', 'rail-bonk': 'soft',
 };
