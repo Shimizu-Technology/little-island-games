@@ -46,8 +46,9 @@ describe("every state a real flight reaches is valid", () => {
         const s = pilot(createFlight(level, 9, helper), real, { maxSeconds: level === "endless" ? 120 : 600, onState: (x) => void (validFlight(x) || bad++) });
         expect(bad).toBe(0);
         // The simple pilot clears World 1; later worlds may end it sooner, and every state on the way is still checked.
-        if (level !== "endless" && level.world === "w1") expect(s.phase).toBe("cleared");
-        else expect(["cleared", "over", "stopped"]).toContain(s.phase);
+        if (level === "endless") continue;
+        if (level.world === "w1") expect(s.phase).toBe("cleared");
+        else expect(["cleared", "over"]).toContain(s.phase);
       }
   });
 

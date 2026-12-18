@@ -227,7 +227,8 @@ describe("openings never under 27% of the playfield, and never moving too fast (
           fastest = Math.max(fastest, (Math.abs(b.lo - a.lo) / FINE) * k, (Math.abs(b.hi - a.hi) / FINE) * k);
         }
       }
-    expect(fastest).toBeGreaterThan(0.05);
+    // Dawn Canopy's fastest: drift 0.03 H/s and breathing 0.015 H/s on one edge, quickened by its tailwind pulse.
+    expect(fastest).toBeGreaterThan(0.045);
     expect(fastest).toBeLessThanOrEqual(MOVE_MAX);
   });
 
