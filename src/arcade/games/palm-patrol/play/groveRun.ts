@@ -251,7 +251,8 @@ export class GroveRun {
     const before = this.state;
     this.state = next;
     this.view = groveView(next);
-    if (next.event !== before.event) for (const m of groveMoments(before, next)) this.onMoment(m, next);
+    // A new fact's prompt can arrive on a tick that raises no cue, so a changed prompt is read for its moment too.
+    if (next.event !== before.event || next.prompt !== before.prompt) for (const m of groveMoments(before, next)) this.onMoment(m, next);
     this.publish();
   }
   private publish() {
