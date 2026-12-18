@@ -8,6 +8,7 @@ import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
+import { RAIL_3D } from "./games/rail-parade/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -52,7 +53,13 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-step": () => require("../../assets/arcade/rail-sfx/step.wav"),
   "rail-chirp": () => require("../../assets/arcade/rail-sfx/chirp.wav"),
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
-  // The 3D garden's own sounds (scripts/art/rail-premium-sounds.mjs).
+};
+/**
+ * The 3D garden's own sounds (scripts/art/rail-premium-sounds.mjs), loaded only while a world plays
+ * the 3D parade (RAIL_3D), so the 2D board pays nothing for them. One voice each: every clip is
+ * short, and the same turn swoosh comes again at most every second step.
+ */
+const rail3DTones: Record<string, () => AudioSource> = {
   "rail-mango": () => require("../../assets/arcade/rail-sfx/mango.wav"),
   "rail-chick": () => require("../../assets/arcade/rail-sfx/chick.wav"),
   "rail-cozy": () => require("../../assets/arcade/rail-sfx/cozy.wav"),
@@ -87,7 +94,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
-      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones : {};
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones) : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
@@ -95,8 +102,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key)
-        || key.startsWith('rail-swoosh-');
+        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
       const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
