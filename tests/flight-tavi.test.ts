@@ -15,6 +15,9 @@ import { flightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels'
 import { cheerFor, flightEndlessBest } from '../src/arcade/games/fruit-bat-flight/play/cheers';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
+import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
+import { canopyLevels, RINGS } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
+import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import {
   buildFlightRider,
   createFlightEffectsSlot,
@@ -27,6 +30,7 @@ import {
   type FlightTreeData,
 } from '../src/arcade/games/fruit-bat-flight/three';
 import type { FlightCheerReason } from '../src/arcade/games/fruit-bat-flight/three/companion';
+import { ISLANDER_OVAL_W } from '../src/arcade/games/fruit-bat-flight/three/view';
 import { createTaviSlot, GLIDER_LENGTH, RIDER_BOX, TAVI_REACH, TAVI_SIZE } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { wantsTap } from './helpers/flight';
 
@@ -237,6 +241,55 @@ describe('where Tavi flies', () => {
       }
     }
     console.log('glider length', glider.toFixed(2), 'reach', reach, report);
+  });
+
+  it("keeps clear of Number Canopy's answer rings, and of the Islander, through a real round at every size", () => {
+    const glider = gliderLength();
+    const tb = new Box3(), rb = new Box3(), kb = new Box3(), tr: Rect = { x0: 0, x1: 0, y0: 0, y1: 0 }, kr: Rect = { ...tr };
+    let rings = 0;
+    for (const size of SIZES) {
+      // As CanopyBoard.tsx builds and feeds it: the same stage, with the rings slot.
+      const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot });
+      stage.setClearTop(size.clear);
+      for (const level of [canopyLevels[0], canopyLevels[7]]) {
+        const run = new CanopyRun(level, 7, false);
+        run.configure({ active: true, helper: false, onHud: () => {}, onCue: () => {}, onEnd: () => {} });
+        const record = { x: 0, numbers: [0, 0, 0] as [number, number, number], heights: [0, 0, 0] as [number, number, number], chosen: null as FlightRingsExtra['chosen'], result: null as FlightRingsExtra['result'] };
+        for (let i = 0; i < 60 * 90 && run.view().phase !== 'cleared'; i++) {
+          // A child who mostly picks the right ring, and now and then a wrong one (it pops).
+          const now = run.view();
+          if (now.chosen === null) {
+            const right = RINGS.find(k => now.question.choices[k] === now.question.answer)!;
+            run.ring(i % 7 === 0 ? RINGS[(right + 1) % 3] : right);
+          }
+          run.tick(FRAME);
+          const v = run.view();
+          Object.assign(record, { x: v.rings.x, numbers: v.rings.numbers, heights: v.rings.heights, chosen: v.chosen, result: v.result ? { index: v.result.index, right: v.result.right, clock: v.result.seconds } : null });
+          stage.setRings(record);
+          stage.update(run.stage(v), FRAME, size.w, size.h, false, undefined, []);
+          const world = stage.world, tavi = world.companion.root, rider = world.riderPlacementNow, camera = world.camera;
+          world.scene.updateMatrixWorld(true);
+          tb.setFromObject(tavi);
+          rb.setFromObject(world.rider.root);
+          screenRect(tb, camera, tr);
+          const where = `${size.label} ${level.id} frame ${i}`;
+          for (const ring of world.rings.root.children) {
+            if (!ring.visible) continue;
+            kb.setFromObject(ring);
+            // A ring the Islander has flown past is done with (its glow fades behind them), as fruit is.
+            if (kb.isEmpty() || kb.max.x < rider.worldX - (ISLANDER_OVAL_W / 2) * WORLD_H) continue;
+            expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers a ring`).toBe(false);
+            rings++;
+          }
+          expect(tavi.position.x, `${where}: behind`).toBeLessThan(rider.worldX);
+          expect(Math.hypot(tavi.position.x - rider.worldX, tavi.position.y - rider.worldY), `${where}: a glider length away`).toBeGreaterThanOrEqual(glider);
+          expect(boxesMeet(tb, rb), `${where}: touches the Islander`).toBe(false);
+        }
+        expect(run.view().phase, `${size.label} ${level.id}`).toBe('cleared');
+      }
+      stage.dispose();
+    }
+    expect(rings).toBeGreaterThan(1000);
   });
 
   it('wears no hat: his model is his body and two wings, and nothing in it is named for a hat', () => {

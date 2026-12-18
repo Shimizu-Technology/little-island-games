@@ -159,12 +159,17 @@ export const CC109_PEAK = {
   spray: Array.from({ length: 32 }, (_, i) => ({ row: (i * 5) % 14 - 2, col: i % 9, size: 1.2 })),
 } satisfies Partial<HarborSceneFrame>;
 
-/** The spec's maximum load: a full hold plus a bundle in the ceiling rows, its landing light, four canoes, the drop column, high water and the rescue wave. */
+/**
+ * The spec's maximum load: a full hold plus a bundle in the ceiling rows, its landing light, four canoes,
+ * the drop column, high water and the rescue wave. Every parcel shows a 3, Number Voyage's heaviest
+ * numeral, and Helper's golden shimmer lights a four-cell spot; both are drawn in Number Voyage only.
+ */
 export function maxLoad(board: readonly HarborCell[], kind: CargoKind): Partial<HarborSceneFrame> {
   return {
-    board, clock: 6, reducedMotion: false,
-    active: [{ row: -3, col: 3, kind, value: 2 }, { row: -2, col: 3, kind, value: 2 }, { row: -1, col: 3, kind, value: 1 }, { row: -1, col: 4, kind, value: 3 }],
+    board: board.map(c => ({ ...c, value: 3 })), clock: 6, reducedMotion: false,
+    active: [{ row: -3, col: 3, kind, value: 3 }, { row: -2, col: 3, kind, value: 3 }, { row: -1, col: 3, kind, value: 3 }, { row: -1, col: 4, kind, value: 3 }],
     landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
+    hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
     canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
     dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
     highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },

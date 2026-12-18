@@ -10,7 +10,7 @@ import { certified } from "../src/arcade/games/rail-parade/certified";
 import { railLevel, railLevels } from "../src/arcade/games/rail-parade/engine";
 import { createParade, graceMsFor } from "../src/arcade/games/rail-parade/parade/engine";
 import { FOUR, inside, isHedge, openSquares, stepMsFor, toward, type ParadeGarden } from "../src/arcade/games/rail-parade/parade/garden";
-import { ENDLESS_GARDEN, PARADE_WORLDS, paradeLevel, paradeLevels, type ParadeLevel } from "../src/arcade/games/rail-parade/parade/levels";
+import { ENDLESS_GARDEN, PARADE_WORLDS, paradeLevel, paradeLevels, type ParadeLevel, learnLevels } from "../src/arcade/games/rail-parade/parade/levels";
 import { proved } from "../src/arcade/games/rail-parade/parade/proved";
 import { layoutProblems, SEEDS_PER_LEVEL } from "../src/arcade/games/rail-parade/parade/prove";
 
@@ -174,8 +174,9 @@ describe("layout rules", () => {
 
 describe("proved seeds kept apart", () => {
   it("every new level serves only its own proved pool, in Rail Parade's new pool file", () => {
-    expect(Object.keys(proved.levels).sort()).toEqual(paradeLevels.map((l) => l.id).sort());
-    for (const l of paradeLevels) {
+    // The 48 arcade levels and Clever Chicks' eight (p1.10), each with its own pool.
+    expect(Object.keys(proved.levels).sort()).toEqual([...paradeLevels, ...learnLevels].map((l) => l.id).sort());
+    for (const l of [...paradeLevels, ...learnLevels]) {
       expect(l.seeds, l.id).toBe(proved.levels[l.id]);
       expect(new Set(l.seeds).size, l.id).toBe(SEEDS_PER_LEVEL);
     }

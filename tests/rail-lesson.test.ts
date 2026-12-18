@@ -8,8 +8,8 @@
 import { describe, expect, it } from 'vitest';
 import { paradeView, type ParadeCue, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import { TEACHING_MANGO, paradeLevel } from '../src/arcade/games/rail-parade/parade/levels';
-import { START_LENGTH } from '../src/arcade/games/rail-parade/parade/tuning';
-import { ParadeLessonRound, RAIL_LESSON, type ParadeLessonScript } from '../src/arcade/games/rail-parade/play/lesson';
+import { LEARN_STEP_MS, START_LENGTH } from '../src/arcade/games/rail-parade/parade/tuning';
+import { ParadeLessonRound, RAIL_LEARN_LESSON, RAIL_LESSON, type ParadeLessonScript } from '../src/arcade/games/rail-parade/play/lesson';
 
 /** Plays a lesson frame by frame, as the sheet does, keeping every cue. */
 function watch(lesson: ParadeLessonScript, frames: (i: number) => number = () => 1 / 60) {
@@ -154,5 +154,51 @@ describe('the Rail Parade lesson', () => {
     // Without the swipe up, the parade walks on into the fence and bumps.
     const none = everyTick({ ...RAIL_LESSON, swipes: [start] });
     expect(none.some(s => s.lives.hit > 0)).toBe(true);
+  });
+});
+
+/**
+ * p1.10 (issue #219): Clever Chicks' "Show me" is one untimed swipe onto the next tile, on a seed
+ * learn-1 serves, driven by the real engine: the garden waits, one swipe glides one square and the
+ * garden waits again, then one more swipe steps onto the 1 and a chick joins, with no wrong tile.
+ */
+describe("Clever Chicks' lesson", () => {
+  const level = paradeLevel(RAIL_LEARN_LESSON.level)!;
+
+  it('is learn-1 in the 10 by 10 garden, played with a seed the level serves', () => {
+    expect(level).toMatchObject({ id: 'learn-1', world: 'learn', cols: 10, rows: 10, snake: null });
+    expect(level.seeds).toContain(RAIL_LEARN_LESSON.seed);
+  });
+
+  it('waits, glides one square, waits again, then one swipe steps onto the next tile', () => {
+    const states = everyTick(RAIL_LEARN_LESSON),
+      [first, second] = RAIL_LEARN_LESSON.swipes,
+      start = states[0],
+      target = start.learn!.target!;
+    expect(target).toEqual({ col: start.body[0].col, row: start.body[0].row + 2 });
+    expect(paradeView(start).tiles.find((t) => t.kind === 'target')?.label).toBe('1');
+    // Nothing moves before the first swipe, nor between the glide's end and the second swipe.
+    for (const s of states) {
+      if (s.time < first[0]) expect(s.body).toEqual(start.body);
+      if (s.time >= first[0] + LEARN_STEP_MS && s.time < second[0]) expect(s).toMatchObject({ phase: 'wait', collected: 0 });
+    }
+    const between = states.find((s) => s.time === second[0] - 1)!;
+    expect(between.body[0]).toEqual({ col: start.body[0].col, row: start.body[0].row + 1 });
+    const after = states.find((s) => s.time === second[0] + LEARN_STEP_MS)!;
+    expect(after.body[0]).toEqual(target);
+    expect(after).toMatchObject({ phase: 'wait', collected: 1, learn: { wrong: 0 } });
+    expect(after.body).toHaveLength(START_LENGTH + 1);
+    // No wrong tile and no soft stop on any tick.
+    for (const s of states) expect(s.learn!.wrong).toBe(0);
+    expect(moments(RAIL_LEARN_LESSON).map((m) => m.cue)).not.toContain('stop');
+    // The still shows the tile gathered.
+    const still = states.find((s) => s.time === RAIL_LEARN_LESSON.still)!;
+    expect(still.collected).toBe(1);
+  });
+
+  it('plays the same with any frames', () => {
+    const a = watch(RAIL_LEARN_LESSON), b = watch(RAIL_LEARN_LESSON, (i) => (i % 3 ? 1 / 30 : 1 / 7));
+    expect(a.round.state.body).toEqual(b.round.state.body);
+    expect(a.cues).toEqual(b.cues);
   });
 });

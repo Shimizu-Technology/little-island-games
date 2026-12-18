@@ -114,6 +114,7 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderD
 // The app's own list of games and Fruit Bat Flight's own entry; only the boards and moving scenery are stand-ins.
 vi.mock("../src/arcade/games/fruit-bat-flight/play/entry", () => ({
   FlightBoard3D: (props: Record<string, unknown>) => React.createElement("mock-flight", props),
+  CanopyBoard3D: (props: Record<string, unknown>) => React.createElement("mock-canopy", props),
   FlightPauseMeter: () => null,
   resetFlightTally: () => {},
 }));

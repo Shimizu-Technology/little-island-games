@@ -22,7 +22,9 @@ import {
   type CargoPiece,
   type CargoState,
 } from '../cargo/engine';
+import { isVoyage, voyageSum } from '../cargo/pace';
 import { COUNT_MS, SPAWN_COL } from '../cargo/tuning';
+import { cargoHint, cargoRowPreview, type CargoRowPreview } from '../cargo/voyage';
 import { touchDown, touchInputs, type CargoGesture, type CargoTouch } from '../cargo/touch';
 import type { Cargo3DLevel } from './choose';
 import { CargoEffects, CHEER_EVERY_ROWS, type CargoCallout } from './effects';
@@ -78,6 +80,15 @@ export type CargoHud = {
   readonly callout: CargoCallout | null;
   /** How far the current 3, 2, 1 number has slid into place, 0..1 in eighths (1 when no count runs). */
   readonly countIn: number;
+  /** Number Voyage's target sum, or null in every other world. */
+  readonly sum: number | null;
+  /**
+   * Number Voyage's live row sums, read from the rules' own `cargoRowPreview`: the rows the bundle
+   * completes where it would land (up to 4), or else the rows it touches. Empty in every other world.
+   */
+  readonly rows: readonly CargoRowPreview[];
+  /** Number Voyage's "Tide makes room!" wave is washing the top rows, or the bundle waits for Continue after it. */
+  readonly wave: boolean;
 };
 /** Each number of the 3, 2, 1 count slides into place over this long (ms). */
 export const COUNT_SLIDE_MS = 160;
@@ -89,6 +100,7 @@ export const ending = (s: Pick<CargoState, 'phase'>) => s.phase === 'settle' || 
 
 export function hudOf(s: CargoState, target: number | null, passedBest: boolean, callout: CargoCallout | null = null): CargoHud {
   const tick = COUNT_MS / 3;
+  const voyage = isVoyage(s.level);
   return {
     canoes: s.canoes,
     target,
@@ -106,12 +118,18 @@ export function hudOf(s: CargoState, target: number | null, passedBest: boolean,
     high: s.high,
     callout,
     countIn: s.pause === 'count' ? Math.floor(Math.min(1, (s.countdown % tick) / COUNT_SLIDE_MS) * 8) / 8 : 1,
+    sum: voyage ? voyageSum(s.level) : null,
+    rows: voyage ? cargoRowPreview(s) : NO_ROWS,
+    wave: voyage && (s.phase === 'rescue' || (s.phase === 'wait' && s.pause === 'none')),
   };
 }
+const NO_ROWS: readonly CargoRowPreview[] = [];
+/** One string for the rows a HUD shows, so an unchanged readout never redraws. */
+const rowsKey = (rows: readonly CargoRowPreview[]) => rows.map((r) => `${r.row}:${r.sum}:${r.missing}:${r.canoes}`).join('|');
 const sameHud = (a: CargoHud, b: CargoHud) =>
   a.canoes === b.canoes && a.score === b.score && a.hearts === b.hearts && a.max === b.max && a.loads === b.loads && a.next === b.next && a.held === b.held &&
   a.holdUsed === b.holdUsed && a.waiting === b.waiting && a.count === b.count && a.ending === b.ending && a.passedBest === b.passedBest && a.high === b.high &&
-  a.callout?.key === b.callout?.key && a.countIn === b.countIn;
+  a.callout?.key === b.callout?.key && a.countIn === b.countIn && a.wave === b.wave && rowsKey(a.rows) === rowsKey(b.rows);
 
 /** The cues between two states of the round, in the order a child would notice them. */
 export function cuesBetween(a: CargoState, b: CargoState): CargoCue[] {
@@ -221,6 +239,26 @@ export class CargoRun {
   get currentHud() {
     return this.hud;
   }
+  /**
+   * Helper's hint in Number Voyage: the hold cells of the spot `cargoHint` chooses, from the rules'
+   * own engine, or null when Helper is off, outside Number Voyage, or with no bundle to place. The
+   * hint is worked out once for each bundle (and again if the Deck swaps it or Helper turns on), so
+   * it stays put while the child steers and costs no frame time after that.
+   */
+  get hintCells(): readonly { row: number; col: number }[] | null {
+    const s = this.state;
+    if (!isVoyage(s.level) || !s.helper || s.pause !== 'none' || (s.phase !== 'play' && s.phase !== 'wait')) return null;
+    const key = `${s.token}|${s.loads}|${s.held?.bundle ?? -1}`;
+    if (this.hintKey !== key || this.hintBoard !== s.board) {
+      this.hintKey = key;
+      this.hintBoard = s.board;
+      this.hintNow = cargoHint(s)?.cells.map(([row, col]) => ({ row, col })) ?? null;
+    }
+    return this.hintNow;
+  }
+  private hintKey = '';
+  private hintBoard: CargoState['board'] | null = null;
+  private hintNow: readonly { row: number; col: number }[] | null = null;
   configure(o: CargoRunOptions) {
     this.onHud = o.onHud ?? (() => {});
     this.onCue = o.onCue ?? (() => {});

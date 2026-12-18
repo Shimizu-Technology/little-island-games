@@ -18,6 +18,7 @@ import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, 
 import { createTaviSlot } from '../three/tavi';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTreeData, FlightWindData } from '../three/frame';
+import type { FlightRingsExtra } from '../three/rings';
 import type { FlightMoment } from './moments';
 import { frozenPhase, movingPhase } from './phases';
 
@@ -51,6 +52,7 @@ export class FlightStage {
   private clearTop = 0;
   private wantClear = 0;
   private drawn = false;
+  private rings: FlightRingsExtra | undefined = undefined;
 
   constructor({ world, look, atmosphere, ...slots }: FlightStageOptions) {
     this.world = new FlightWorld(world, look, { atmosphere, effects: createFlightEffectsSlot, companion: createTaviSlot, ...slots });
@@ -80,6 +82,10 @@ export class FlightStage {
   }
   get currentClearTop() {
     return this.clearTop;
+  }
+  /** Number Canopy's rings for the next frames (p2.10), or undefined for none. The flying worlds never set them. */
+  setRings(rings: FlightRingsExtra | undefined) {
+    this.rings = rings;
   }
 
   /**
@@ -145,6 +151,7 @@ export class FlightStage {
     f.clock = this.clock;
     f.reducedMotion = reduced;
     if (atmosphere) f.atmosphere = atmosphere;
+    f.rings = this.rings;
     this.world.update(f, step);
   }
 

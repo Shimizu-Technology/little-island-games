@@ -8,12 +8,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createParade } from "../src/arcade/games/rail-parade/parade/engine";
-import { ENDLESS_GARDEN, endlessSeeds, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
+import { ENDLESS_GARDEN, endlessSeeds, learnLevels, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
 import { ENDLESS_SEEDS, endlessSeedProblems, HELPERS, layoutProblems, SEEDS_PER_LEVEL } from "../src/arcade/games/rail-parade/parade/prove";
 import { PARADE_PROOF_SOURCES, paradeSourceHashes, repoPath, STAMP_FILE, type ParadeStamp } from "../scripts/arcade/parade-stamp";
 
 describe("gardens", () => {
-  it.each([...paradeLevels.map((l) => [l.id, l] as const), ["endless", ENDLESS_GARDEN] as const])("%s keeps the layout rules", (_, g) => {
+  it.each([...paradeLevels.map((l) => [l.id, l] as const), ...learnLevels.map((l) => [l.id, l] as const), ["endless", ENDLESS_GARDEN] as const])("%s keeps the layout rules", (_, g) => {
     expect(layoutProblems(g)).toEqual([]);
   });
 });
@@ -43,6 +43,16 @@ describe("the full proof's stamp", () => {
     expect(stamp.result.endless.seeds).toBe(ENDLESS_SEEDS);
   });
 
+  it("covers Clever Chicks' eight pools: the bot's runs and the no-trap proof of every served seed", () => {
+    expect(Object.keys(stamp.result.learn).sort()).toEqual(learnLevels.map((l) => l.id).sort());
+    for (const l of learnLevels) {
+      expect(stamp.result.learn[l.id].seeds, l.id).toBe(SEEDS_PER_LEVEL);
+      // Every seed walks many resting states; unfolds are reached on every level.
+      expect(stamp.result.learn[l.id].states, l.id).toBeGreaterThan(SEEDS_PER_LEVEL * 1000);
+      expect(stamp.result.learn[l.id].unfolds, l.id).toBeGreaterThan(0);
+    }
+  });
+
   it("goes stale when a proved source changes", () => {
     const hashes = paradeSourceHashes(),
       path = PARADE_PROOF_SOURCES.find((p) => p.endsWith("/bot.ts"))!;
@@ -60,11 +70,12 @@ describe("Endless seeds proved again, a sample", () => {
 
 describe("serving", () => {
   it("serves only proved seeds", () => {
-    for (const level of [...paradeLevels, "endless" as const]) {
+    for (const level of [...paradeLevels, ...learnLevels, "endless" as const]) {
       const pool = level === "endless" ? endlessSeeds : level.seeds;
       for (let entropy = 0; entropy < 40; entropy++) expect(pool).toContain(paradeServedSeed(level, entropy));
     }
     expect(() => createParade(paradeLevels[0], 12345)).toThrow(/not proved/);
+    expect(() => createParade(learnLevels[0], 12345)).toThrow(/not proved/);
     expect(() => createParade("endless", 12345)).toThrow(/not proved/);
   });
 });

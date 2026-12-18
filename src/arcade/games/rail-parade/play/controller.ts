@@ -9,18 +9,19 @@
  * waiting (spec: Pausing).
  */
 import type { Direction } from '../../grid/rules';
-import { paradeBumps, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import { paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
 import type { ParadeLevel } from '../parade/levels';
 import { SwipeGesture } from './gesture';
 import { hudChanged, hudOf, type ParadeHud } from './hud';
 import { paradeCheer } from './cheers';
 import { NEST_BEAT } from './moments';
 import type { ParadeSound } from './reactions';
-import { ParadeAnnouncer, resultWords } from './voice';
+import { LearnAnnouncer, learnResultWords, ParadeAnnouncer, resultWords } from './voice';
 
 const TICK: ParadeInput = { type: 'tick' };
 
-export type ParadeEnding = { result: ParadeResult; collected: number; bumps: number };
+/** How a round ended: the engine's result, chicks or answers gathered, bumps, and in Clever Chicks the wrong tiles (null elsewhere). */
+export type ParadeEnding = { result: ParadeResult; collected: number; bumps: number; wrong: number | null };
 
 export class ParadeRun {
   state: ParadeState;
@@ -36,7 +37,7 @@ export class ParadeRun {
   onDone: () => void = () => {};
   /** Speaks to a screen reader; null while none is on, and then nothing is worked out or said. */
   onSay: ((words: string) => void) | null = null;
-  private readonly announcer: ParadeAnnouncer;
+  private readonly announcer: ParadeAnnouncer | LearnAnnouncer;
   private readonly endless: boolean;
   private readonly gesture = new SwipeGesture();
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
@@ -56,7 +57,7 @@ export class ParadeRun {
     this.target = level === 'endless' ? null : level.target;
     this.best = level === 'endless' ? best : null;
     this.hud = hudOf(this.state, this.target);
-    this.announcer = new ParadeAnnouncer(this.target);
+    this.announcer = this.state.learn ? new LearnAnnouncer() : new ParadeAnnouncer(this.target);
     this.endless = level === 'endless';
   }
   get currentHud() {
@@ -139,9 +140,10 @@ export class ParadeRun {
     waiting.length = 0;
     const event = this.state.event, collected = this.state.collected;
     this.state = paradeStep(this.state, TICK, dt);
-    // A chick gathered on a square where the parade turns or meets a wall still chirps.
+    // A chick gathered on a square where the parade turns or meets a wall (or a tile gathered just
+    // before the parade makes room) still chirps.
     const cue = this.state.cue;
-    if (this.state.collected > collected && cue !== 'mango' && cue !== 'nest') this.onSound('mango');
+    if (this.state.collected > collected && cue !== 'mango' && cue !== 'tile' && cue !== 'nest') this.onSound(this.state.learn ? 'tile' : 'mango');
     if (this.state.event !== event) this.onSound(cue);
     if (paradeCheer(before, this.state, this.target === null, this.best)) {
       this.cheers++;
@@ -176,8 +178,8 @@ export class ParadeRun {
       this.ended = true;
       // The out-of-hearts bonk has already played in the engine; the nest's warm moment plays here.
       this.beat = result.end === 'nest' ? NEST_BEAT : 0;
-      this.onEnd({ result, collected: s.collected, bumps: paradeBumps(s) });
-      this.onSay?.(resultWords(result, s.collected, this.endless));
+      this.onEnd({ result, collected: s.collected, bumps: paradeBumps(s), wrong: s.learn ? s.learn.wrong : null });
+      this.onSay?.(s.learn ? learnResultWords(result, s.learn.wrong, paradeGarden(s).learn!.word) : resultWords(result, s.collected, this.endless));
     }
   }
   private finishBeat() {

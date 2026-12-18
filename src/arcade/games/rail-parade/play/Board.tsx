@@ -7,6 +7,7 @@ import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
+import { PictureObject } from '../../../../learn/art/Objects';
 import { useStore } from '../../../../state/Store';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
@@ -52,6 +53,8 @@ const ARROW: Record<Direction, string> = { up: '↑', right: '→', down: '↓',
 const STEP: Record<Direction, [number, number]> = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
 /** The count's heading arrow sits this many squares ahead of where the Islander is drawn (PR #297 review N-2). */
 export const ARROW_AHEAD = 1.35;
+/** How long Clever Chicks' short line ("Find 4 first", "Let's make room!") shows, in ms. */
+export const NOTE_MS = 1600;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
@@ -126,7 +129,7 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   useEffect(() => {
     if (!ending || !done || !active || delivered.current) return;
     delivered.current = true;
-    onResult(paradeTerminal(ending.result, ending.collected, ending.bumps), ending.result.helped);
+    onResult(paradeTerminal(ending.result, ending.collected, ending.bumps, ending.wrong), ending.result.helped);
   }, [ending, done, active, onResult]);
 
   useEffect(() => {
@@ -153,7 +156,16 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   }), [run]);
 
   const endless = level === 'endless';
-  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  const learning = level !== 'endless' && level.world === 'learn';
+  const label = useMemo(() => surfaceLabel(endless, learning), [endless, learning]);
+  // Clever Chicks' short line after a wrong tile or an unfold shows for a moment, afresh for each.
+  const [expired, setExpired] = useState(-1);
+  useEffect(() => {
+    if (!hud.note) return;
+    const at = hud.event, t = setTimeout(() => setExpired(at), NOTE_MS);
+    return () => clearTimeout(t);
+  }, [hud.note, hud.event]);
+  const note = hud.note && expired !== hud.event ? hud.note : null;
   // The heading arrow sits ahead of the Islander as the garden draws them, even held mid-step.
   const f = stage.garden.framing, cols = level === 'endless' ? 12 : level.cols, rows = level === 'endless' ? 16 : level.rows;
   const counting = hud.hold === 'count' && !ending;
@@ -168,19 +180,35 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     <GLStage onFrame={frame} active={active} testID="parade-gl"/>
     <ParadeSurface active={running} label={label} turn={turn} go={go} {...touch}/>
     <View pointerEvents="none" testID="parade-hud" style={[styles.bar, { top: overlayTop + 6 }]}>
-      <View style={styles.pill} testID="parade-chicks" accessible accessibilityLabel={hud.target === null ? `${hud.collected} chicks` : `${hud.collected} of ${hud.target} chicks`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{chicks}</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>CHICKS</Text>
-      </View>
-      {/* No live region: the announcement says the hearts once, on every platform. */}
-      <View style={styles.pill} testID="parade-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
-      </View>
+      {hud.learning ? <>
+        <View style={styles.pill} testID="parade-next" accessible accessibilityLabel={hud.learning.next ? `Next: ${hud.learning.next}` : 'All found'}>
+          <Text maxFontSizeMultiplier={1.3} style={styles.small}>NEXT</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.learning.next ?? '✓'}</Text>
+        </View>
+        {/* Spelling: the word's picture and its letter slots, in Rail Parade's own bar under the shared header. */}
+        {hud.learning.word ? <View style={styles.word} testID="parade-word" accessible accessibilityLabel={`Spelling ${hud.learning.word}: ${hud.learning.slots.map(c => (c === '_' ? 'blank' : c)).join(', ')}`}>
+          <PictureObject name={hud.learning.word} size={34}/>
+          <Text maxFontSizeMultiplier={1.3} style={styles.slots} testID="parade-slots">{hud.learning.slots.join(' ')}</Text>
+        </View> : null}
+      </> : <>
+        <View style={styles.pill} testID="parade-chicks" accessible accessibilityLabel={hud.target === null ? `${hud.collected} chicks` : `${hud.collected} of ${hud.target} chicks`}>
+          <Text maxFontSizeMultiplier={1.3} style={styles.big}>{chicks}</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.small}>CHICKS</Text>
+        </View>
+        {/* No live region: the announcement says the hearts once, on every platform. */}
+        <View style={styles.pill} testID="parade-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>
+          <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
+        </View>
+      </>}
       <View style={styles.pill} testID="parade-score" accessible accessibilityLabel={`Score ${hud.score}`}>
         <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
         <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
       </View>
     </View>
+    {/* The screen reader hears these from the round's own words; here they are for the eyes. */}
+    {note && !ending ? <View pointerEvents="none" style={[styles.noteBox, { top: overlayTop + 58 }]} testID="parade-note" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Text maxFontSizeMultiplier={1.4} style={styles.note}>{note}</Text>
+    </View> : null}
     {hud.hold === 'held' && !ending ? <View pointerEvents="none" style={styles.center} testID="parade-tap-to-go" accessibilityLiveRegion="polite">
       <Text maxFontSizeMultiplier={1.6} style={styles.callout}>Tap to go</Text>
     </View> : null}
@@ -194,7 +222,7 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     {arrows ? <ParadeArrows active={running} landscape={width > height} onTurn={turn}/> : null}
     <View pointerEvents="box-none" style={arrows && width <= height ? [styles.corner, styles.cornerBeside] : styles.corner}>
       {hud.waiting && !hud.hold && !ending ? <View pointerEvents="none" testID="parade-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Text maxFontSizeMultiplier={1.4} style={styles.hint}>Swipe to go</Text>
+        <Text maxFontSizeMultiplier={1.4} style={styles.hint}>{learning ? 'Swipe to step' : 'Swipe to go'}</Text>
       </View> : null}
       {endless && !ending ? <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button> : null}
     </View>
@@ -218,5 +246,9 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   corner: { position: 'absolute', left: 10, bottom: 12, right: 10, gap: 8, alignItems: 'flex-start' },
   // In portrait the pad sits at the bottom right: the hint and Finish keep to its left.
   cornerBeside: { right: 10 + PAD_WIDTH + 10 },
+  word: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 14, backgroundColor: '#FFEDC6' },
+  slots: { color: '#384B4C', fontSize: 20, fontWeight: '900', letterSpacing: 2 },
+  noteBox: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  note: { color: '#FFF8E8', fontSize: 18, fontWeight: '900', backgroundColor: 'rgba(16,47,57,.82)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, overflow: 'hidden' },
   hint: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
 };

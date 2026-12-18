@@ -5,6 +5,7 @@ import { savedScrollPosition } from "../src/library/scrollPosition";
 import { collectionEmptyMessage } from "../src/library/availability";
 import { newLibraryChild, validLibraryChild } from "../src/library/state";
 import items from "../content/library/items.json";
+import { libraryKeeps } from "./helpers/library-export";
 const read=(path:string)=>readFileSync(path,"utf8");
 const hash=(text:string)=>createHash("sha256").update(text).digest("hex");
 it("Q4 clamps native bounce, lower-edge overscroll, short content, nonfinite offsets and the save bound",()=>{
@@ -39,7 +40,7 @@ describe("Q8 chrome scaling contract; reading remains uncapped",()=>{
     }
   });
 });
-it.each(["habitats","migration"])("Art %s matches its accessible description and exact file hash without changing approved reading text",id=>{
+it.each(["habitats","migration"].filter(libraryKeeps))("Art %s matches its accessible description and exact file hash without changing approved reading text",id=>{
   const item=items.find(i=>i.id===id)!;const art=read(item.image.path);
   expect(art).toContain(`>${item.image.alt}</title>`);expect(hash(art)).toBe(item.image.sha256);
   expect(art).toContain('<rect width="320" height="196" rx="22" fill="#E7F1DD"/>');

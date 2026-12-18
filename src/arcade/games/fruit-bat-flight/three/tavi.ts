@@ -2,7 +2,7 @@
  * Tavi the Mariana fruit bat in the forest (spec: Tavi; p2.09, issue #193). He flies a little behind
  * and above the Islander, his centre more than a glider length from theirs, and never touches them. He
  * moves aside so he never covers the next opening, its golden fruit or a trail the child can still
- * collect, on every screen size. He can't be hit and changes nothing in the game: he only reads the
+ * collect, nor, in Number Canopy, an answer ring, on every screen size. He can't be hit and changes nothing in the game: he only reads the
  * frame he is given, and the rules never see him. He wears no hat.
  *
  * Where he sits: a place around the Islander, given as an angle from straight above them, turning
@@ -19,6 +19,7 @@ import { ExtrudeGeometry, Group, Shape, type BufferGeometry } from 'three';
 import { ball, cone, merge, outlined, paint, type SceneMaterials } from '../../../kit3d/paint';
 import type { FlightCompanionExtra, FlightCompanionSlot, FlightNextOpening } from './companion';
 import type { FlightFruitData } from './frame';
+import { RING_OUTER_H, type FlightRingsExtra } from './rings';
 import { TAVI_COLOURS as C } from './taviLook';
 import { ISLANDER_OVAL_W, WORLD_H } from './view';
 
@@ -46,6 +47,8 @@ export const TAVI_CLEARANCE = 0.12;
  * wobble included, measured across real flights (tests/flight-tavi.test.ts).
  */
 export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.6 } as const;
+/** A Number Canopy ring as drawn, from its centre (world units): rim, ink and its grow, glow and pop included. */
+const RING_REACH = 1.5 * RING_OUTER_H * WORLD_H;
 /** A cheer lasts this long (seconds). */
 export const CHEER_SECONDS = 0.9;
 
@@ -64,8 +67,9 @@ export function taviCentre(riderX: number, riderY: number, deg: number, out: { x
 
 /**
  * What Tavi must never cover, in world units: the Islander and glider, the next opening (its whole
- * height, tree width wide), its golden fruit, and every fruit still to collect, at or ahead of the
- * Islander's back edge. Fruit already behind the Islander can't be collected and isn't listed.
+ * height, tree width wide), its golden fruit, every fruit still to collect, at or ahead of the
+ * Islander's back edge, and Number Canopy's answer rings until the Islander has flown past them.
+ * Fruit and rings already behind the Islander's back edge are done with and aren't listed.
  * `riderFlightX` is the rules' x (H); `riderX`, `riderY` the drawn centre (world). `out` is filled and returned.
  */
 export function taviKeepOut(
@@ -75,6 +79,7 @@ export function taviKeepOut(
   riderX: number,
   riderY: number,
   out: TaviBox[],
+  rings?: FlightRingsExtra | null,
 ): TaviBox[] {
   let n = 0;
   const put = (minX: number, maxX: number, minY: number, maxY: number) => {
@@ -98,6 +103,7 @@ export function taviKeepOut(
     const r = f.kind === 'golden' ? 0.4 : 0.3;
     put(f.x * WORLD_H - r, f.x * WORLD_H + r, f.y * WORLD_H - r, f.y * WORLD_H + r);
   }
+  if (rings && rings.x * WORLD_H + RING_REACH >= back * WORLD_H) for (const h of rings.heights) put(rings.x * WORLD_H - RING_REACH, rings.x * WORLD_H + RING_REACH, h * WORLD_H - RING_REACH, h * WORLD_H + RING_REACH);
   out.length = n;
   return out;
 }
@@ -311,7 +317,7 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
       const behind = view.behindH * WORLD_H;
       side = taviSide(rider.worldY, placed ? side : 'above', behind);
       taviHome(behind, side, home);
-      taviKeepOut(extra?.next, frame.fruit, rider.x, rider.worldX, rider.worldY, keepOut);
+      taviKeepOut(extra?.next, frame.fruit, rider.x, rider.worldX, rider.worldY, keepOut, frame.rings);
       taviPlace(rider.worldX, rider.worldY, home, placed ? now : home, keepOut, rider.worldX - behind, want);
       if (!placed) {
         now.deg = want.deg;

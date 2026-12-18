@@ -12,6 +12,7 @@
  * and Endless are listed (`flightWholeGame`). There is still one set to turn on.
  */
 import { worldIds, type ArcadeLevel, type WorldId } from '../../../types';
+import { canopyLevel, type CanopyLevel } from '../flight/canopy';
 import { flightLevel, type FlightLevel } from '../flight/levels';
 import { FLIGHT_3D as SWITCH, flightWholeGame } from './switch';
 
@@ -23,9 +24,13 @@ export const FLIGHT_EVERY_MODE: readonly (WorldId | 'endless')[] = [...worldIds,
 /** Step 2 of the off switch: every mode is in FLIGHT_3D (play/switch.ts). */
 export { flightWholeGame };
 
-/** The new game's own level for this one, or null when the old 2D flight plays it. */
+/** The new game's own level for this one, or null when the old 2D flight plays it. Number Canopy has its own (canopy3DLevel). */
 export function flight3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): FlightLevel | null {
-  return FLIGHT_3D.has(level.world) ? flightLevel(level.id) ?? null : null;
+  return level.world !== 'learn' && FLIGHT_3D.has(level.world) ? flightLevel(level.id) ?? null : null;
+}
+/** Number Canopy's new level (p2.10: choose a ring) once 'learn' is in the set, or null when today's math world plays it. */
+export function canopy3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): CanopyLevel | null {
+  return level.world === 'learn' && FLIGHT_3D.has('learn') ? canopyLevel(level.id) ?? null : null;
 }
 export const playsFlight3D = (level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless') =>
-  level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null;
+  level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null || canopy3DLevel(level) !== null;
