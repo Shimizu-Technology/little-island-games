@@ -102,7 +102,7 @@ describe("hard drop", () => {
     expect(dropped.lastDrop).toEqual({ cells: [[0, 3], [1, 3], [2, 3], [3, 3]], distance: 10 });
     for (let r = 10; r < 14; r++) expect(dropped.board[r * 9 + 3]).not.toBeNull();
     // The next bundle appears after the 150 ms breath, its top parcels on row 0.
-    expect([dropped.phase, dropped.token]).toEqual(["are", s.token]);
+    expect([dropped.phase, dropped.token]).toEqual(["breath", s.token]);
     const next = land(dropped);
     expect([next.tick - s.tick, next.row, next.token]).toEqual([150, spawnRow(next.piece), s.token + 1]);
   });

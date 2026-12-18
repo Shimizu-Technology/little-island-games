@@ -65,7 +65,7 @@ describe("every reachable state is valid", () => {
     expect(seen.lines).toBeGreaterThan(50);
     for (const k of ["multi", "refused", "capped", "rescues", "tides", "buffered", "counts", "high", "cleared", "finished"] as const) expect(seen[k], k).toBeGreaterThan(0);
     expect(seen.swaps).toBeGreaterThan(20);
-    for (const phase of ["play", "are", "clear", "rescue", "wait", "settle", "over"]) expect([...phases].some((p) => p.startsWith(`${phase}/`)), phase).toBe(true);
+    for (const phase of ["play", "breath", "clear", "rescue", "wait", "settle", "over"]) expect([...phases].some((p) => p.startsWith(`${phase}/`)), phase).toBe(true);
     for (const pause of ["paused", "continue", "count"]) expect([...phases].some((p) => p.endsWith(`/${pause}`)), pause).toBe(true);
   });
 });
@@ -259,8 +259,8 @@ describe("damaged states are refused", () => {
     ["a clear beat past 340 ms", clearing, put(clearing, { beat: 340 })],
     ["a rescue past 0.70 s", rescue, put(rescue, { beat: 700 })],
     ["a settle past 1.0 s", settling, put(settling, { beat: 1000 })],
-    ["a breath after a send", clearing, put(clearing, { phase: "are" })],
-    ["a breath before any load", breath, put(fresh, { phase: "are", beat: 20, token: 0 })],
+    ["a breath after a send", clearing, put(clearing, { phase: "breath" })],
+    ["a breath before any load", breath, put(fresh, { phase: "breath", beat: 20, token: 0 })],
     ["a clear beat with nothing sent", breath, put(breath, { phase: "clear" })],
     ["the target sent but still sailing on", sailing, put(sailing, { phase: "play", beat: 0 })],
     ["a level cleared short of its target", won, put(won, { canoes: 3, lines: 3 })],

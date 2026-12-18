@@ -117,7 +117,7 @@ describe("a full hold", () => {
     let s = position({ board, piece: { bundle: TWIN, turn: 0 }, row: 13, col: 0 });
     expect(validCargo3D(s)).toBe(true);
     s = press(s, { type: "drop" });
-    expect(s.phase).toBe("are");
+    expect(s.phase).toBe("breath");
     s = land(s);
     expect([s.phase, s.hearts, s.rescues, s.token]).toEqual(["rescue", 2, 1, 1]);
     expect(validCargo3D(s)).toBe(true);

@@ -43,7 +43,7 @@ describe("a rising tide row", () => {
   it("comes after the cadence's loads and rises when the breath ends, pushing the hold up one row", () => {
     const start = oneShort(10, false, holdOf("....#....")),
       s = press(start, { type: "drop" });
-    expect([s.phase, s.tidePending, s.sinceTide, s.tides]).toEqual(["are", true, 0, 0]);
+    expect([s.phase, s.tidePending, s.sinceTide, s.tides]).toEqual(["breath", true, 0, 0]);
     expect(validCargo3D(s)).toBe(true);
     // The landed bundle and the parcel under it still sit on the keel row until the breath ends.
     expect(rowText(s.board, 13)).toBe("##..#....");

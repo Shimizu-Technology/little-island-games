@@ -62,7 +62,7 @@ describe("a full hold", () => {
   it("cause 3: a next bundle with no room to appear starts a Big Wave Rescue when the breath ends, and is the one that waits after it", () => {
     const s = noRoom(),
       waiting = s.next[0];
-    expect(s.phase).toBe("are");
+    expect(s.phase).toBe("breath");
     const r = land(s);
     expect([r.phase, r.hearts, r.rescues, r.token]).toEqual(["rescue", 2, 1, s.token]);
     const w = run(r, RESCUE_MS);

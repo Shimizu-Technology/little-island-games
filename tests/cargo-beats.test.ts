@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cargoReduce, cargoStep, spawnRow, validCargo3D, type CargoInput, type CargoPiece, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
-import { ARE_MS, CLEAR_MS, CLEAR_SETTLE_MS, COLLAPSE_MS, FLASH_MS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
+import { BREATH_MS, CLEAR_MS, CLEAR_SETTLE_MS, COLLAPSE_MS, FLASH_MS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
 import { dropUpright, holdOf, land, msUntil, position, press, run } from "./helpers/cargo";
 
 const TWIN = 0,
@@ -14,14 +14,14 @@ const flat = (): CargoState => ({ ...position({ piece: { bundle: TWIN, turn: 0 }
 describe("the breath after a lock that sends nothing", () => {
   it("waits 150 ms before the next bundle appears", () => {
     const s = press(flat(), { type: "drop" });
-    expect([s.phase, s.beat, s.loads, s.token]).toEqual(["are", 0, 1, 1]);
+    expect([s.phase, s.beat, s.loads, s.token]).toEqual(["breath", 0, 1, 1]);
     expect(validCargo3D(s)).toBe(true);
-    expect(ARE_MS).toBe(150);
-    const before = run(s, ARE_MS - 1);
-    expect([before.phase, before.beat, before.token]).toEqual(["are", ARE_MS - 1, 1]);
+    expect(BREATH_MS).toBe(150);
+    const before = run(s, BREATH_MS - 1);
+    expect([before.phase, before.beat, before.token]).toEqual(["breath", BREATH_MS - 1, 1]);
     const after = run(before, 1);
     expect([after.phase, after.beat, after.token, after.row, after.col]).toEqual(["play", 0, 2, spawnRow(after.piece), 3]);
-    expect(msToSpawn(s)).toBe(ARE_MS);
+    expect(msToSpawn(s)).toBe(BREATH_MS);
   });
 
   it("starts the lock delay, gravity and restarts afresh on the new bundle", () => {
@@ -61,7 +61,7 @@ describe("the one-action buffer", () => {
     expect(s.buffer).toBe("rotate");
     expect(validCargo3D(s)).toBe(true);
     const { ms, state } = msUntil(s, (x) => x.phase === "play");
-    expect(ms).toBe(s.phase === "are" ? ARE_MS : CLEAR_MS);
+    expect(ms).toBe(s.phase === "breath" ? BREATH_MS : CLEAR_MS);
     expect([state.piece.turn, state.buffer, state.tick - s.tick]).toEqual([1, null, ms]);
     expect(validCargo3D(state)).toBe(true);
   });

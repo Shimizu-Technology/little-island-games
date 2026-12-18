@@ -49,7 +49,7 @@ export function run(s: CargoState, ms: number): CargoState {
 }
 /** Run a breath or clear beat out, 1 ms at a time, until the next bundle is in play (or the round moves elsewhere). */
 export function land(s: CargoState): CargoState {
-  while (s.phase === "are" || s.phase === "clear") s = cargoStep(s, { type: "tick" }, 0.001);
+  while (s.phase === "breath" || s.phase === "clear") s = cargoStep(s, { type: "tick" }, 0.001);
   return s;
 }
 /** Hard-drop the active bundle and run its beat out. */

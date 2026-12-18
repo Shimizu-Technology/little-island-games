@@ -45,7 +45,7 @@ export const NEXT_LEVEL = 2;
 export const NEXT_ENDLESS = 3;
 
 /** The breath between a lock that sends nothing and the next bundle: 150 ms. */
-export const ARE_MS = 150;
+export const BREATH_MS = 150;
 /** The clear beat is the same 340 ms for 1 to 4 rows: a 220 ms gold sail-flash, a 60 ms collapse and a 60 ms settle. */
 export const FLASH_MS = 220;
 export const COLLAPSE_MS = 60;

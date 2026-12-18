@@ -32,7 +32,7 @@ export type CargoGesture =
 
 type TouchView = Pick<CargoState, "token" | "phase" | "pause">;
 /** A breath or clear beat, unpaused: a tap there turns the next bundle on its first frame. */
-const beatOpen = (s: TouchView) => s.pause === "none" && (s.phase === "are" || s.phase === "clear");
+const beatOpen = (s: TouchView) => s.pause === "none" && (s.phase === "breath" || s.phase === "clear");
 /**
  * A touch that begins while the round is paused, counting, waiting for Continue, rescuing or ending
  * sends nothing at all: the screen uses it only to wake the round, so it never turns, slides or

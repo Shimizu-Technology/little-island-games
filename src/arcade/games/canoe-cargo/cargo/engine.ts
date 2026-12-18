@@ -8,7 +8,7 @@
  * so how the caller cuts time into steps never changes the round.
  *
  * The round moves through these phases. In `play` a bundle falls, rests and locks. A lock that
- * sends nothing starts the 150 ms `are` breath, and a lock that sends rows starts the 340 ms `clear`
+ * sends nothing starts the 150 ms `breath`, and a lock that sends rows starts the 340 ms `clear`
  * beat; during either one a single turn, slide or Deck press waits in the buffer for the next
  * bundle. When a beat ends, a pending tide row rises and then the next bundle appears. A full hold
  * with a heart to spare starts the 0.70 s `rescue`, after which the next bundle waits in `wait`
@@ -23,7 +23,7 @@ import { bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type CargoKind, t
 import { nextRandom } from "../../../types";
 import { cargoTarget, fallMs, isVoyage, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
 import {
-  ARE_MS,
+  BREATH_MS,
   CEILING,
   CLEAR_MS,
   CLOCK_PER_TICK,
@@ -58,7 +58,7 @@ export { bundleCells, bundles, type CargoKind, type CargoPiece, type Cell };
 
 export type CargoParcel = { kind: CargoKind; value: number; stuck: boolean };
 /** The round's phases, in the order the header comment describes them; the last three end the round. */
-export type CargoPhase = "play" | "are" | "clear" | "rescue" | "wait" | "settle" | "sail" | "over" | "cleared" | "finished";
+export type CargoPhase = "play" | "breath" | "clear" | "rescue" | "wait" | "settle" | "sail" | "over" | "cleared" | "finished";
 /**
  * Pause beside the phase. `paused` freezes everything. Back from a pause mid-play, mid-breath or
  * mid-clear, `continue` holds until the child chooses Continue, then `count` runs the 1.5 s 3, 2, 1
@@ -151,20 +151,20 @@ const KEYS = [
   "lastPoints", "bump", "lastDrop", "lastCombo", "pause", "beat", "countdown", "buffer", "hearts", "rescues", "sinceTide", "tidePending",
   "tides", "gap", "high",
 ];
-const PHASES: readonly CargoPhase[] = ["play", "are", "clear", "rescue", "wait", "settle", "sail", "over", "cleared", "finished"];
+const PHASES: readonly CargoPhase[] = ["play", "breath", "clear", "rescue", "wait", "settle", "sail", "over", "cleared", "finished"];
 const PAUSES: readonly CargoPause[] = ["none", "paused", "continue", "count"];
 const BUFFERED: readonly CargoBuffered[] = ["left", "right", "rotate", "hold"];
 /** The round has ended. */
 export const cargoDone = (s: Pick<CargoState, "phase">) => s.phase === "over" || s.phase === "cleared" || s.phase === "finished";
 /** A breath or clear beat: the phases that keep one action for the next bundle. */
-const beating = (phase: CargoPhase) => phase === "are" || phase === "clear";
+const beating = (phase: CargoPhase) => phase === "breath" || phase === "clear";
 /** The win or loss beat before the round ends: play input does nothing. */
 const ending = (phase: CargoPhase) => phase === "settle" || phase === "sail";
 /** Time moves the round on: not paused, not waiting for Continue, not over. */
 export const cargoRunning = (s: Pick<CargoState, "phase" | "pause">) =>
   s.pause === "count" || (s.pause === "none" && s.phase !== "wait" && !cargoDone(s));
 /** Beat lengths by phase. */
-const beatMs = (phase: CargoPhase) => (phase === "are" ? ARE_MS : phase === "clear" ? CLEAR_MS : phase === "rescue" ? RESCUE_MS : END_MS);
+const beatMs = (phase: CargoPhase) => (phase === "breath" ? BREATH_MS : phase === "clear" ? CLEAR_MS : phase === "rescue" ? RESCUE_MS : END_MS);
 /** Hearts a round starts with, or 0 in Number Voyage. */
 export const maxHearts = (s: Pick<CargoState, "level" | "helper">) => (isVoyage(s.level) ? 0 : s.helper ? HELPER_HEARTS : HEARTS);
 /** A settled parcel is in the top rows. */
@@ -415,7 +415,7 @@ function lock(s: CargoState, drop: CargoDrop | null) {
   // Sending the target wins even if this lock also left a parcel above the rim.
   if (target !== null && s.canoes >= target) begin(s, "sail");
   else if (after.slice(0, CEILING * COLS).some(Boolean)) fill(s);
-  else begin(s, rows.length ? "clear" : "are");
+  else begin(s, rows.length ? "clear" : "breath");
 }
 
 /** A successful move or turn. Only one made while resting restarts the lock delay, at most MAX_LOCK_RESETS times a bundle. */
@@ -689,7 +689,7 @@ function validState(v: unknown): v is CargoState {
     sent = target !== null && s.canoes >= target;
   if (!int(s.beat, 0, END_MS - 1) || !int(s.countdown, 0, COUNT_MS - 1)) return false;
   if (live || done ? s.beat !== 0 : s.beat >= beatMs(s.phase)) return false;
-  if (s.phase === "are" && (s.lastRows.length > 0 || s.loads === 0)) return false;
+  if (s.phase === "breath" && (s.lastRows.length > 0 || s.loads === 0)) return false;
   if (s.phase === "clear" && s.lastRows.length === 0) return false;
   // The target is won only through the sail beat; nothing ends the round in Number Voyage, and only Endless finishes.
   if (sent !== (s.phase === "sail" || s.phase === "cleared")) return false;
