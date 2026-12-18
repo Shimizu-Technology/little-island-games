@@ -4,8 +4,8 @@
  * - Rail Parade: eight seeds per level whose route witness clears with no bump; par is the longest
  *   witnessed route with an 8% margin, rounded up to 5 steps.
  * - Crab Crossing: eight bot-proved seeds per crossing level (W1–W6) with no bump and three stars,
- *   Helper off and on; hop limits are retired (written to crossing/proved.ts and crossing-proofs.json
- *   by prove-crossing.ts; the old 2D certified.ts stays untouched until p1.13).
+ *   Helper off and on, with no hop limits (written to crossing/proved.ts and crossing-proofs.json by
+ *   prove-crossing.ts).
  * - Palm Patrol: aim and time pars from the steady replay pace over eight seeds (see palm-replay.ts).
  * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays every pooled seed again.
  */
@@ -48,7 +48,7 @@ if (want("rail-parade")) {
 }
 
 if (want("crab-crossing")) {
-  // Writes the bot-proved crossing seeds for all 48 levels (no hop limits); old certified.ts stays until p1.13.
+  // Writes the bot-proved crossing seeds for all 48 levels (no hop limits).
   proveCrossing("levels");
 }
 
