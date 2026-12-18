@@ -43,7 +43,7 @@ vi.mock('../src/arcade/games/palm-patrol/play/GroveBoard', () => ({ NumberGroveB
 
 const { arcadePlays } = await import('../src/arcade/plays');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
-const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D, NumberGroveBoard3D } = await import('../src/arcade/games/palm-patrol/play/entry');
+const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D, NumberGroveBoard3D, PalmLesson3D } = await import('../src/arcade/games/palm-patrol/play/entry');
 const grove3D = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { groveLevel, groveLevels } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
 const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
@@ -58,7 +58,7 @@ const { PalmBoard } = await import('../src/arcade/action/Playfield');
 const { PatrolBoard } = await import('../src/arcade/games/palm-patrol/play/Board');
 const { PalmPauseMeter } = await import('../src/arcade/games/palm-patrol/play/PauseMeter');
 const { resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
-const { PATROL_FREE_PLAY_HELPER, PATROL_GOAL, PATROL_HELPER, PATROL_TEACHING } = await import('../src/arcade/games/palm-patrol/play/words');
+const { GROVE_SPEECH, GROVE_TEACHING, PATROL_FREE_PLAY_HELPER, PATROL_GOAL, PATROL_HELPER, PATROL_SPEECH, PATROL_TEACHING } = await import('../src/arcade/games/palm-patrol/play/words');
 const { groveFraming } = await import('../src/arcade/games/palm-patrol/three/view');
 const { patrolTones } = await import('../src/arcade/games/palm-patrol/play/reactions');
 const { Scene: ActionScene } = await import('../src/arcade/action/Art');
@@ -127,13 +127,18 @@ function expectTodayFor(entry: Entry, level: (typeof today.levels)[number] | 'en
   }
   todayBoard(entry, level === 'endless' ? level : entry.level(level.id));
 }
-/** The fields that are the same for every level. A switched entry may add a world note that keeps today's note (none). */
 /** True when a switched entry plays this level on a 3D board (its own level object differs from today's). */
 const playsPalm3DFor = (entry: Entry, level: { id: string }) => entry.level(level.id as never) !== old.palmLevel(level.id as never);
+/**
+ * The fields that are the same for every level. A switched entry may add a world note that keeps today's note (none),
+ * and speaks the 3D intros for what it switches on (see the mixed-switch tests).
+ */
 function expectTodayWords(entry: Entry, switched = false) {
-  expect(entry.speech(false)).toBe('arcade-palm-intro');
-  expect(entry.speech(true)).toBe('arcade-palm-math');
-  expect(entry.speech(false, true)).toBe('arcade-palm-intro');
+  if (!switched) {
+    expect(entry.speech(false)).toBe('arcade-palm-intro');
+    expect(entry.speech(true)).toBe('arcade-palm-math');
+    expect(entry.speech(false, true)).toBe('arcade-palm-intro');
+  }
   expect(entry.clearedTitle).toBe('Happy palms!');
   expect(entry.fullBleed).toBe(true);
   for (const together of [false, true]) {
@@ -378,8 +383,9 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
 describe('with one world on (World 1 alone): every swapped field decides per level', () => {
   const W1_ONLY = new Set<WorldId | 'endless'>(['w1']);
   const mixed = withPalm3D(today, W1_ONLY);
-  // PP1.14 adds Helper's own line for the 3D grove, so a switched entry carries `helperDetail` too.
-  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'teachingDetail', 'worldNote'];
+  // PP1.14 adds Helper's own line for the 3D grove, so a switched entry carries `helperDetail` too, and PP1.15 the
+  // real lesson under Show me (`Teach`) and the 3D spoken intros (`speech`).
+  const SWAPPED = ['Board', 'PauseExtra', 'Teach', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'speech', 'teachingDetail', 'worldNote'];
 
   it('passes every other field through as today\'s own, and adds only fields ArcadePlay already has', () => {
     const fields = arcadePlayFields();
@@ -421,9 +427,55 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
       const want = level !== 'endless' && level.world === 'w1' ? PATROL_TEACHING : learning ? TODAY_TEACHING.learning : TODAY_TEACHING.play;
       expect(mixed.teachingDetail!(learning, together, level), tag).toBe(want);
     }
-    expect(PATROL_TEACHING).toBe('Slide anywhere to move your Islander. Hold to toss.');
+    // PP1.15's final words: the thumb on the sand below the Islander, hold to toss, the leaf shields and the gentle net.
+    expect(PATROL_TEACHING).toMatch(/thumb on the sand below your Islander and slide/);
+    expect(PATROL_TEACHING).toMatch(/Hold to keep tossing/);
+    expect(PATROL_TEACHING).toMatch(/Leaf shields bounce diving beetles/);
+    expect(PATROL_TEACHING).toMatch(/wrapped gently/);
+    expect(PATROL_TEACHING).not.toMatch(/Coco|Tap to toss/);
     // The words under Show me never contradict the goal line above them.
     expect(PATROL_GOAL).toMatch(/Hold to toss/);
+  });
+
+  it('(b) plays the real 3D lesson under Show me only for World 1, and today\'s lesson for every other level and with no level', () => {
+    for (const level of [...today.levels, 'endless' as const]) for (const learning of [false, true]) {
+      const tag = level === 'endless' ? level : level.id, el = call(mixed.Teach, { learning, together: false, goal: '', onTone: () => {}, outfit: 'starlight', active: false, level });
+      if (level !== 'endless' && level.world === 'w1') expect(lazy3D(el, PalmLesson3D).props, tag).toEqual({ learning: false, outfit: 'starlight', active: false });
+      else {
+        expect(el.type, tag).toBe(Demo);
+        expect(el.props, tag).toEqual({ palm: true, learning });
+      }
+    }
+    // The shared screen always passes the level; with none, today's lesson stays.
+    expect(call(mixed.Teach, { learning: false }).type).toBe(Demo);
+  });
+});
+
+describe('the spoken intros under a mixed switch (PP1.15 review round 1)', () => {
+  const sets: [string, (WorldId | 'endless')[], string, string][] = [
+    ['World 1 alone', ['w1'], PATROL_SPEECH, 'arcade-palm-math'],
+    ['World 6 alone', ['w6'], PATROL_SPEECH, 'arcade-palm-math'],
+    ['Endless alone', ['endless'], PATROL_SPEECH, 'arcade-palm-math'],
+    ['Number Grove alone', ['learn'], 'arcade-palm-intro', GROVE_SPEECH],
+    ['World 1, Number Grove and Endless', ['w1', 'learn', 'endless'], PATROL_SPEECH, GROVE_SPEECH],
+  ];
+
+  it('(a) keeps today\'s own intros, on today\'s own entry, with the switch empty', () => {
+    const off = withPalm3D(today, new Set());
+    expect(off).toBe(today);
+    expect(off.speech).toBe(today.speech);
+    expect([off.speech(false), off.speech(true), off.speech(false, true)]).toEqual(['arcade-palm-intro', 'arcade-palm-math', 'arcade-palm-intro']);
+  });
+
+  it('(b) speaks the arcade\'s 3D intro while any arcade world or Endless is on, and Number Grove\'s only while Number Grove is', () => {
+    expect([PATROL_SPEECH, GROVE_SPEECH]).toEqual(['arcade-palm-intro-3d', 'arcade-palm-math-3d']);
+    for (const [tag, worlds, intro, math] of sets) {
+      const entry = withPalm3D(today, new Set(worlds));
+      expect(entry.speech(false), tag).toBe(intro);
+      expect(entry.speech(false, true), tag).toBe(intro);
+      expect(entry.speech(true), tag).toBe(math);
+      expect(entry.speech(true, true), tag).toBe(math);
+    }
   });
 });
 
@@ -502,11 +554,16 @@ describe('with a test\'s own set holding Number Grove (PP1.13; the exported set 
     for (const k of Object.keys(on)) expect(fields.has(k), k).toBe(true);
     const changed = Object.keys(on).filter(k => on[k as keyof Entry] !== today[k as keyof Entry]).sort();
     // PP1.13's Number Grove fields, and PP1.10's pictures and Show me words, which every switched entry carries.
-    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'teachingDetail', 'worldNote']);
-    // Number Grove's pictures show the Islander with Coco's launcher, and its Show me words stay today's.
+    expect(changed).toEqual(['Board', 'PauseExtra', 'Teach', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'speech', 'teachingDetail', 'worldNote']);
+    // Number Grove's pictures show the Islander with Coco's launcher, and its Show me plays the direct-tap lesson
+    // with PP1.15's words under it.
     expect(on.heroWithIslander!('learn')).toBe(true);
     for (const world of ['w1', 'w6', 'endless'] as const) expect(on.heroWithIslander!(world), world).toBe(false);
-    for (const learning of [false, true]) expect(on.teachingDetail!(learning, false, on.level('learn-3'))).toBe(learning ? TODAY_TEACHING.learning : TODAY_TEACHING.play);
+    for (const learning of [false, true]) expect(on.teachingDetail!(learning, false, on.level('learn-3'))).toBe(GROVE_TEACHING);
+    expect(lazy3D(call(on.Teach, { learning: true, outfit: 'island', active: true, level: on.level('learn-3') }), PalmLesson3D).props).toEqual({ learning: true, outfit: 'island', active: true });
+    for (const level of [on.level('w1-1'), 'endless' as const]) expect(call(on.Teach, { learning: false, level }).type).toBe(Demo);
+    expect(GROVE_TEACHING).toMatch(/Tap the beetle wearing the answer/);
+    expect(GROVE_TEACHING).not.toMatch(/\bCoco\b|dive|second/i);
     // Number Grove's world note on the level map stays today's, word for word.
     for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(on.worldNote?.(world), world).toBe(today.worldNote?.(world));
     for (const k of fields) if (!changed.includes(k)) expect(on[k as keyof Entry], k).toBe(today[k as keyof Entry]);
