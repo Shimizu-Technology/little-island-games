@@ -71,7 +71,7 @@ const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'help
 /** ArcadePlay fields Canoe Cargo has never set. */
 const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /** The fields withCargo3D swaps when a world is on, each deciding by level. */
-const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap', 'worldNote'];
+const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'worldNote'];
 
 /** Helper's words as the shared screen asks for them: Number Voyage or not, and the level. */
 const helperOf = (play: ArcadePlay, learning: boolean, level?: ArcadeLevel | 'endless') =>
@@ -242,6 +242,14 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     expect(playsCargo3D('endless', on)).toBe(true);
     expect(playsCargo3D(old.cargoLevel('w1-1'), on)).toBe(false);
     expect(play.level('w1-1')).toBe(old.cargoLevel('w1-1'));
+  });
+
+  it('pictures the Islander with Poko (heroWithIslander) for exactly the worlds that play the 3D hold, decided world by world', () => {
+    const worlds = [...new Set(today.levels.map((l) => l.world)), 'endless' as const];
+    for (const on of [['w1'], ['endless'], ['learn'], ['w1', 'endless'], ['w3', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
+      const { play } = switched(...on);
+      for (const world of worlds) expect(play.heroWithIslander!(world), `${on.join('+')} ${world}`).toBe(on.includes(world));
+    }
   });
 });
 

@@ -220,6 +220,10 @@ describe("the arcade medallion's imports", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/palm-patrol/play/pictures.tsx");
   });
 
+  it("finds Canoe Cargo's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/canoe-cargo/play/pictures.tsx");
+  });
+
   it("let a companion picture import only React, react-native, react-native-svg, the Islander and constants", () => {
     expect(refusedImports()).toEqual([]);
   });

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "settings": {
+    "sound": true,
+    "help": true
+  },
+  "sessions": {},
+  "recent": null,
+  "wordGames": {
+    "version": 1,
+    "people": {
+      "family": {
+        "word-hunt": {
+          "version": 1,
+          "id": "word-hunt-4064-5-chill",
+          "revision": 8,
+          "round": 0,
+          "seed": 4064,
+          "game": "word-hunt",
+          "size": 5,
+          "mode": "chill",
+          "tiles": [
+            "C",
+            "A",
+            "N",
+            "O",
+            "E",
+            "T",
+            "H",
+            "R",
+            "E",
+            "S",
+            "P",
+            "I",
+            "E",
+            "C",
+            "E",
+            "T",
+            "W",
+            "O",
+            "N",
+            "D",
+            "S",
+            "E",
+            "N",
+            "D",
+            "A"
+          ],
+          "selection": [],
+          "order": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24
+          ],
+          "found": [
+            [
+              "CANOES",
+              "ONCE",
+              "ONE",
+              "TWO",
+              "THREE",
+              "SEND",
+              "WITH",
+              "PIECE"
+            ],
+            []
+          ],
+          "player": 0,
+          "phase": "paused",
+          "remainingMs": 80000,
+          "best": 0,
+          "result": null
+        }
+      }
+    },
+    "recent": {
+      "family": "word-hunt"
+    }
+  }
+}
