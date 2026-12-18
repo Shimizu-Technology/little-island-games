@@ -8,7 +8,7 @@ import { palmConfig, palmLevel as todayLevel, type PalmState } from "../src/arca
 import { patrolEngine, patrolResult, patrolStars, type PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
 import { diveStep, diveTicks, swayStep } from "../src/arcade/games/palm-patrol/patrol/grove";
 import { courseFor, endlessDives, fixedCourse, netsOf, patrolLevels, type Course } from "../src/arcade/games/palm-patrol/patrol/levels";
-import { BURST_TICKS, COUNT_TICKS, ENTRY_TICKS, HELPER_ENTRY_TICKS, PALM_Y, TELEGRAPH_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/palm-patrol/patrol/tuning";
+import { BURST_TICKS, COUNT_TICKS, END_BEAT_TICKS, ENTRY_TICKS, HELPER_ENTRY_TICKS, PALM_Y, TELEGRAPH_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/palm-patrol/patrol/tuning";
 import { TAP_TO_CONTINUE, viewIn } from "../src/arcade/games/palm-patrol/patrol/view";
 import { clone, ended, FINGER, over, pilot, plainWave, real, start, tick, ticks, TICK, view, W1 } from "./helpers/patrol";
 
@@ -109,7 +109,10 @@ describe("Helper mid-round", () => {
     let t = e.reduce(s, { type: "helper", value: true });
     t = { ...t, lives: { ...t.lives, hearts: 2, hit: 3 } };
     t = e.reduce(t, { type: "helper", value: false });
-    expect([t.phase, t.end, t.lives.hearts]).toEqual(["over", "helper", 0]);
+    // The 1.0 s ending beat, then the result.
+    expect([t.phase, t.end, t.lives.hearts, t.beat]).toEqual(["ending", "helper", 0, END_BEAT_TICKS]);
+    t = e.step(t, tick, 1);
+    expect([t.phase, t.end]).toEqual(["over", "helper"]);
     expect(patrolResult(t)).toMatchObject({ outcome: "game-over", stars: 0, helped: true, end: "helper" });
   });
 

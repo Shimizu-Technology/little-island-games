@@ -67,6 +67,9 @@ describe("every reachable state", () => {
     let s = later.create(2, true);
     while (s.lives.hit < 3) s = later.step(s, tick, TICK);
     s = later.reduce(s, { type: "helper", value: false });
+    expect([s.phase, s.end]).toEqual(["ending", "helper"]);
+    expect(later.validate(s)).toBe(true);
+    s = later.step(s, tick, 1);
     expect([s.phase, s.end]).toEqual(["over", "helper"]);
     expect(later.validate(s)).toBe(true);
   });

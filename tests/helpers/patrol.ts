@@ -42,7 +42,7 @@ export function ticks(e: Engine, s: PatrolState, n: number) {
 
 /** A plain wave for arranged tests: rows of standard beetles, dives as given. */
 export function plainWave(counts: number[], extra: Partial<PatrolWave> = {}): PatrolWave {
-  return { formation: "standard", slots: rowsLayout(counts), entry: { from: "top", sides: "both" }, sway: 40, stepDown: 12, dives: null, ...extra };
+  return { formation: "standard", slots: rowsLayout(counts), entry: { from: "top", sides: "both" }, sway: 40, stepDown: 12, dives: null, drop: null, ...extra };
 }
 
 /** Where the pilot wants the Islander, and the beetle it aims for, or null. */

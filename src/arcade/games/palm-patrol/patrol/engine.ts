@@ -5,14 +5,17 @@
  * `step` and is simulated in whole ticks of 1/300 s, so how the caller cuts time into steps never
  * changes the round.
  *
- * Power-ups, the clear and ending beats and the same-frame rules around them come in PP1.03; the
- * state leaves room for them (`back`, `end`, a husk's volley, the breeze's kind).
+ * Power-ups (Twin Toss, Leaf Repair), the 0.6 s clear beat and the 1.0 s ending beat follow
+ * spec-palm-patrol "Power-ups", "Hit, capture" and "Pausing and Helper mid-round". Within a tick the
+ * order settles every same-frame question: a heart is lost before a bubble is caught, so a pickup on
+ * the tick of the last heart is ignored; a pickup on any other tick still counts.
  */
 import { configureLives, createLives } from "../../../lives";
 import { nextRandom, type ArcadeEngine } from "../../../types";
 import { aimSlope, diveStep, diveTicks, diveX, entryAt, marchCap, rxOf, ryOf, slotAt, swayBounds, swayStep, telegraphAt, telegraphSide } from "./grove";
-import { courseFor, hpOf, type Course, type PatrolLevel, type PatrolWave } from "./levels";
+import { courseFor, droppedIn, hpOf, type Course, type PatrolLevel, type PatrolWave } from "./levels";
 import {
+  BUBBLE_STEP,
   ctxOf,
   fingerId,
   entryTicksFor,
@@ -27,12 +30,14 @@ import {
   SPRINT_STEP,
   startShields,
   telegraphTicksFor,
+  beatOf,
   TERMINAL,
   volleysInFlight,
   type Beetle,
   type BeetleMode,
   type Ctx,
   type Husk,
+  type PatrolBeat,
   type PatrolCue,
   type PatrolEnd,
   type PatrolInput,
@@ -43,7 +48,12 @@ import {
   BREAK_TICKS,
   BREATHER_TICKS,
   BURST_TICKS,
+  CATCH_BOTTOM,
+  CATCH_REACH,
+  CATCH_TOP,
+  CLEAR_BEAT_TICKS,
   COUNT_TICKS,
+  END_BEAT_TICKS,
   FIRE_TICKS,
   FLOOR_TOP,
   HEART_BREEZE_TICKS,
@@ -61,13 +71,18 @@ import {
   PALM_Y,
   RAIL_MAX,
   RAIL_MIN,
+  REPAIR_BREEZE_TICKS,
+  SHIELD_BUMPS,
   SHIELD_REACH,
   SHIELD_X,
   SHIELD_Y,
   START_BREEZE_TICKS,
   TICK_SLACK,
   TICKS_PER_SECOND,
-  VOLLEY_HUSKS,
+  TWIN_GAP,
+  TWIN_MAX,
+  TWIN_MIN,
+  TWIN_TICKS,
   ZONE_Y,
 } from "./tuning";
 import { validState } from "./validate";
@@ -140,6 +155,9 @@ export function createPatrolIn(course: Course, level: PatrolLevel | "endless", s
     beetles: [],
     shields: startShields(course.shieldGap),
     breeze: { kind: "start", left: START_BREEZE_TICKS },
+    bubbles: [],
+    twin: 0,
+    beat: 0,
     lives: createLives(helper),
     shots: 0,
     landed: 0,
@@ -254,8 +272,21 @@ function moveBeetles(wave: PatrolWave, s: PatrolState) {
   s.beetles = out;
 }
 
+/**
+ * The wave's power-up drops from the beetle just netted, if it is the wave's drop beetle (its third,
+ * from Endless Wave 4): Leaf Repair while any active leaf shield is below 3, otherwise Twin Toss.
+ */
+function drop(ctx: Ctx, wave: PatrolWave, s: PatrolState, from: Beetle) {
+  const netted = wave.slots.length - s.beetles.filter(living).length;
+  if (wave.drop === null || netted !== wave.drop || !droppedIn(ctx.course, s.wave, netted)) return;
+  const gap = ctx.course.shieldGap,
+    worn = s.shields.some((n, i) => i !== gap && n < SHIELD_BUMPS);
+  s.bubbles = [...s.bubbles, { kind: worn ? "repair" : "twin", wave: s.wave, x: clampRail(from.x), y: from.y }];
+  emit(s, "drop");
+}
+
 /** Husks climb; each checks its swept path and hits the beetle nearest the Islander. */
-function moveHusks(wave: PatrolWave, s: PatrolState) {
+function moveHusks(ctx: Ctx, wave: PatrolWave, s: PatrolState) {
   const out: Husk[] = [];
   for (const h of s.husks) {
     const oldY = h.y;
@@ -281,6 +312,7 @@ function moveHusks(wave: PatrolWave, s: PatrolState) {
         s.caught++;
         s.score = patrolScore(s.caught);
         emit(s, "net");
+        drop(ctx, wave, s, hit);
       } else emit(s, "bonk");
       continue;
     }
@@ -325,7 +357,44 @@ function defend(wave: PatrolWave, s: PatrolState) {
   s.breeze = { kind: "heart", left: HEART_BREEZE_TICKS };
   regroup(s);
   emit(s, "heart");
-  if (s.lives.hearts === 0) finish(s, "over", "hearts", "over");
+  if (s.lives.hearts === 0) beginBeat(s, "ending", "hearts");
+}
+
+/** Bubbles fall straight down in every stage (breaks and breathers too); past the catch band they are gone. */
+function moveBubbles(s: PatrolState) {
+  if (!s.bubbles.length) return;
+  s.bubbles = s.bubbles.map((b) => ({ ...b, y: b.y + BUBBLE_STEP })).filter((b) => b.y <= CATCH_BOTTOM);
+}
+
+/** The Islander catches any bubble in the band within 40 u of the launcher (0 points). */
+function catchBubbles(ctx: Ctx, s: PatrolState) {
+  for (const b of s.bubbles) {
+    if (b.y < CATCH_TOP || Math.abs(b.x - s.launcher) > CATCH_REACH) continue;
+    s.bubbles = s.bubbles.filter((o) => o !== b);
+    if (b.kind === "twin") {
+      // A second catch starts the 8 s again.
+      s.twin = TWIN_TICKS;
+      emit(s, "twin");
+    } else {
+      repair(ctx, s);
+      emit(s, "repair");
+    }
+  }
+}
+
+/**
+ * Leaf Repair: +1 bump to the most damaged active shield (an emptied one too, never a shield gap; the
+ * nearest the Islander on a tie), or, with every active shield full, a 3.0 s breeze shield.
+ */
+function repair(ctx: Ctx, s: PatrolState) {
+  const gap = ctx.course.shieldGap;
+  let best = -1;
+  for (let i = 0; i < s.shields.length; i++) {
+    if (i === gap || s.shields[i] >= SHIELD_BUMPS) continue;
+    if (best < 0 || s.shields[i] < s.shields[best] || (s.shields[i] === s.shields[best] && Math.abs(SHIELD_X[i] - s.launcher) < Math.abs(SHIELD_X[best] - s.launcher))) best = i;
+  }
+  if (best >= 0) s.shields = s.shields.map((n, i) => (i === best ? n + 1 : n));
+  else s.breeze = { kind: "repair", left: REPAIR_BREEZE_TICKS };
 }
 
 function pickDive(wave: PatrolWave, s: PatrolState) {
@@ -352,8 +421,11 @@ function pickDive(wave: PatrolWave, s: PatrolState) {
 function fire(s: PatrolState) {
   if (s.stage !== "entry" && s.stage !== "fight") return;
   if (s.cooldown > 0 || s.target !== null || (!s.finger && !s.buffered)) return;
-  if (volleysInFlight(s.husks) >= MAX_VOLLEYS || s.husks.length + VOLLEY_HUSKS > MAX_HUSKS) return;
-  s.husks = [...s.husks, { x: s.launcher, y: HUSK_START_Y, volley: s.shots, landed: false }];
+  // Twin Toss: two parallel husks 28 u apart, both inside [24, 336] even at the beach edges.
+  const pair = s.twin > 0,
+    xs = pair ? [-TWIN_GAP, TWIN_GAP].map((d) => Math.max(TWIN_MIN, Math.min(TWIN_MAX, s.launcher)) + d) : [s.launcher];
+  if (volleysInFlight(s.husks) >= MAX_VOLLEYS || s.husks.length + xs.length > MAX_HUSKS) return;
+  s.husks = [...s.husks, ...xs.map((x) => ({ x, y: HUSK_START_Y, volley: s.shots, landed: false }))];
   s.shots++;
   s.cooldown = FIRE_TICKS;
   s.buffered = false;
@@ -366,7 +438,11 @@ function advanceStage(ctx: Ctx, s: PatrolState) {
     s.beetles = s.beetles.map((b) => (b.mode === "enter" ? still(b, "slot") : b));
   }
   if (s.stage !== "break" && !s.beetles.some(living)) {
-    if (ctx.course.waves !== null && s.wave >= ctx.course.waves) return finish(s, "cleared", "cleared", "clear");
+    if (ctx.course.waves !== null && s.wave >= ctx.course.waves) {
+      // A bubble still falling glides to the Islander in a 0.6 s clear beat; otherwise the level clears at once.
+      if (s.bubbles.length) return beginBeat(s, "clearing", "cleared");
+      return finish(s, "cleared", "cleared", "clear");
+    }
     s.stage = "break";
     s.wait = BREAK_TICKS;
     s.burst = 0;
@@ -405,13 +481,18 @@ function playTick(ctx: Ctx, s: PatrolState) {
     s.burst++;
     if (wave.dives) s.diveClock = Math.min(s.diveClock + 1, diveTicks(wave.dives.every, true));
   } else s.wait--;
+  // Twin Toss runs only in active play: it waits out breaks and breathers.
+  if (s.twin > 0 && (s.stage === "entry" || s.stage === "fight")) s.twin--;
   moveIslander(s);
   if (s.cooldown > 0) s.cooldown--;
   if (s.stage === "fight") sway(wave, s);
   moveBeetles(wave, s);
-  moveHusks(wave, s);
+  moveBubbles(s);
+  moveHusks(ctx, wave, s);
   defend(wave, s);
+  // The last heart ends play before any pickup on the same tick: nothing can revive the round.
   if (s.phase !== "play") return;
+  catchBubbles(ctx, s);
   // Protection never runs out while a beetle still overlaps the palms.
   if (s.breeze && s.breeze.left === 0 && !s.beetles.some((b) => living(b) && b.y >= ZONE_Y)) s.breeze = null;
   if (s.stage === "fight") pickDive(wave, s);
@@ -420,7 +501,11 @@ function playTick(ctx: Ctx, s: PatrolState) {
 }
 
 function tickOnce(ctx: Ctx, s: PatrolState) {
-  if (s.phase === "count") {
+  if (s.phase === "clearing" || s.phase === "ending") {
+    // A beat only runs its own clock: nothing moves, scores or is picked up.
+    s.beat--;
+    if (s.beat <= 0) endBeat(s);
+  } else if (s.phase === "count") {
     s.count--;
     if (s.count <= 0) {
       s.count = 0;
@@ -429,16 +514,46 @@ function tickOnce(ctx: Ctx, s: PatrolState) {
   } else if (s.phase === "play" && s.tick < MAX_TICKS) playTick(ctx, s);
 }
 
-function finish(s: PatrolState, phase: "cleared" | "over" | "stopped", end: PatrolEnd, cue: PatrolCue) {
-  s.phase = phase;
+/** Play stops: nothing held, and any Twin Toss ends with no effect. */
+function stopPlay(s: PatrolState, end: PatrolEnd) {
   s.end = end;
   s.back = null;
   s.count = 0;
-  s.carry = 0;
   s.finger = null;
   s.target = null;
   s.buffered = false;
-  emit(s, cue);
+  s.twin = 0;
+}
+
+function finish(s: PatrolState, phase: "cleared" | "over" | "stopped", end: PatrolEnd, cue: PatrolCue | null) {
+  stopPlay(s, end);
+  s.phase = phase;
+  s.carry = 0;
+  s.beat = 0;
+  // Bubbles still falling fade (Finish) or have popped at the Islander (the clear beat): none is saved.
+  s.bubbles = [];
+  if (cue) emit(s, cue);
+}
+
+/**
+ * A beat starts, and the round's result is fixed with it (`end`, `helped`, the counts): the beat ignores
+ * play input and Helper. The ending beat fades falling bubbles at once; the clear beat lets them glide.
+ * Started while paused (Helper switched off in the Pause sheet), it waits paused and finishes on return.
+ */
+function beginBeat(s: PatrolState, beat: PatrolBeat, end: PatrolEnd) {
+  const paused = s.phase === "paused";
+  stopPlay(s, end);
+  s.phase = paused ? "paused" : beat;
+  s.back = paused ? beat : null;
+  s.beat = beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS;
+  if (beat === "ending") s.bubbles = [];
+  emit(s, beat === "clearing" ? "clear" : "over");
+}
+function endBeat(s: PatrolState) {
+  const beat = s.phase === "paused" ? s.back : s.phase;
+  // The clear beat ends as the gliding bubbles pop at the Islander; the ending beat's cue played when it began.
+  if (beat === "clearing") finish(s, "cleared", "cleared", "pop");
+  else finish(s, "over", s.end!, null);
 }
 
 /** Puts a finger down: near the Islander it tracks 1:1 at once; further away the Islander sprints there. */
@@ -455,6 +570,17 @@ function touchDown(s: PatrolState, id: number, x: number, tap: boolean) {
 
 function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
   if (TERMINAL.includes(s.phase) || !input || typeof input !== "object") return s;
+  const beat = beatOf(s);
+  if (beat) {
+    // A beat ignores touches, Helper and Finish. Pause freezes it; coming back finishes it at once, with no count.
+    if (input.type === "pause" && s.phase === beat) return { ...s, phase: "paused", back: beat, carry: 0 };
+    if (input.type === "resume" && s.phase === "paused") {
+      const next = { ...s, phase: beat };
+      endBeat(next);
+      return next;
+    }
+    return s;
+  }
   switch (input.type) {
     case "down": {
       if (!Number.isFinite(input.x) || !fingerId(input.id)) return s;
@@ -499,7 +625,7 @@ function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
       // Hits already taken still count: switching Helper off after three or more ends the round.
       const lives = configureLives(s.lives, input.value),
         next: PatrolState = { ...s, helper: input.value, helped: s.helped || input.value, lives };
-      if (lives.hearts === 0) finish(next, "over", "helper", "over");
+      if (lives.hearts === 0) beginBeat(next, "ending", "helper");
       return next;
     }
     case "finish": {
@@ -520,20 +646,24 @@ const copy = (s: PatrolState): PatrolState => ({
   shields: [...s.shields],
   finger: s.finger && { ...s.finger },
   breeze: s.breeze && { ...s.breeze },
+  bubbles: s.bubbles.map((b) => ({ ...b })),
   lives: { ...s.lives },
 });
+/** Phases a step simulates: play, the count and the two beats. */
+const running = (s: PatrolState) => s.phase === "play" || s.phase === "count" || s.phase === "clearing" || s.phase === "ending";
 
 function stepIn(ctx: Ctx, s: PatrolState, input: PatrolInput, dt: number): PatrolState {
   if (!input || input.type !== "tick") return reduceIn(ctx, s, input);
-  if ((s.phase !== "play" && s.phase !== "count") || !Number.isFinite(dt) || dt <= 0) return s;
+  if (!running(s) || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
     // The remainder is kept with its sign, so no time is ever thrown away.
     ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next = copy(s);
   next.carry = total - ticks / TICKS_PER_SECOND;
-  for (let i = 0; i < ticks && (next.phase === "play" || next.phase === "count") && next.tick < MAX_TICKS; i++) tickOnce(ctx, next);
+  // A beat runs even at the six-hour cap, so a round can always end.
+  for (let i = 0; i < ticks && running(next) && (next.tick < MAX_TICKS || next.beat > 0); i++) tickOnce(ctx, next);
   // Time after the round stopped running is not kept.
-  if (next.phase !== "play" && next.phase !== "count") next.carry = 0;
+  if (!running(next)) next.carry = 0;
   return next;
 }
 

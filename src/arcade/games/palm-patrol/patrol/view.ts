@@ -4,8 +4,8 @@
  */
 import { arcProgress, bobAt, glowAt, streamsOf } from "./grove";
 import { hpOf, type BeetleKind, type Course } from "./levels";
-import { ctxOf, patrolAim, TERMINAL, type BeetleMode, type PatrolEnd, type PatrolPhase, type PatrolStage, type PatrolState } from "./engine";
-import { COUNT_TICKS, RAIL_Y, SHIELD_BUMPS, SHIELD_X, TICKS_PER_SECOND } from "./tuning";
+import { beatOf, ctxOf, patrolAim, TERMINAL, type BeetleMode, type PatrolBeat, type PatrolEnd, type PatrolPhase, type PatrolStage, type PatrolState, type PowerUp } from "./engine";
+import { CLEAR_BEAT_TICKS, COUNT_TICKS, END_BEAT_TICKS, RAIL_Y, SHIELD_BUMPS, SHIELD_X, TICKS_PER_SECOND } from "./tuning";
 
 export const BREATHER_NOTICE = "The beetles rest a moment";
 export const CROWN_NOTICE = "Here comes the Crown Beetle!";
@@ -41,7 +41,13 @@ export type PatrolView = {
   husks: { x: number; y: number }[];
   shields: { x: number; bumps: number; max: number; gap: boolean }[];
   /** The glowing teal breeze shield over the palms, and its seconds left (0 while it waits for the palms to clear). */
-  breeze: { kind: "start" | "heart"; seconds: number } | null;
+  breeze: { kind: "start" | "heart" | "repair"; seconds: number } | null;
+  /** Falling power-up bubbles; in the clear beat each glides straight from where it was to the Islander. */
+  bubbles: { kind: PowerUp; x: number; y: number }[];
+  /** Seconds of Twin Toss left (a second net barrel on the launcher), or null. */
+  twin: number | null;
+  /** The clear or ending beat and how far through it is (0 to 1), frozen while paused. */
+  beat: { kind: PatrolBeat; progress: number } | null;
   /** The warm side-canopy glow before side arcs. */
   glow: { left: boolean; right: boolean };
   /** "Here comes the Crown Beetle!" during the break before a Crown wave. */
@@ -66,11 +72,14 @@ export type PatrolView = {
 
 export const patrolView = (s: PatrolState) => viewIn(ctxOf(s).course, s);
 export function viewIn(course: Course, s: PatrolState): PatrolView {
+  const beat = beatOf(s),
+    progress = beat ? 1 - s.beat / (beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS) : 0,
+    glide = (from: number, to: number) => (beat === "clearing" ? from + (to - from) * progress : from);
   const wave = course.wave(s.wave),
     p = s.entry / s.entryTotal,
     streams = streamsOf(wave);
-  // Once the round has ended (cleared, over or Finish), no glow, banner, breather or notice stays up.
-  const live = !TERMINAL.includes(s.phase);
+  // Once play is over (a beat, cleared, over or Finish), no glow, banner, breather or notice stays up.
+  const live = !TERMINAL.includes(s.phase) && !beat;
   const crownBanner = live && s.stage === "break" && (course.waves === null || s.wave < course.waves) && course.wave(s.wave + 1).slots.some((x) => x.kind === "crown");
   return {
     phase: s.phase,
@@ -98,6 +107,9 @@ export function viewIn(course: Course, s: PatrolState): PatrolView {
     husks: s.husks.map((h) => ({ x: h.x, y: h.y })),
     shields: s.shields.map((bumps, i) => ({ x: SHIELD_X[i], bumps, max: SHIELD_BUMPS, gap: i === course.shieldGap })),
     breeze: s.breeze && { kind: s.breeze.kind, seconds: s.breeze.left / TICKS_PER_SECOND },
+    bubbles: s.bubbles.map((b) => ({ kind: b.kind, x: glide(b.x, s.launcher), y: glide(b.y, RAIL_Y) })),
+    twin: s.twin > 0 ? s.twin / TICKS_PER_SECOND : null,
+    beat: beat && { kind: beat, progress },
     glow: live && s.stage === "entry" ? glowAt(wave, p) : { left: false, right: false },
     crownBanner,
     breather: live && s.stage === "breather",

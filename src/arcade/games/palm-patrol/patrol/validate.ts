@@ -6,8 +6,12 @@ import { validLives } from "../../../lives";
 import { validLevelId } from "../../../types";
 import { exact, integer } from "../../grid/rules";
 import {
+  BEATS,
+  beatOf,
   BEETLE_KEYS,
+  BUBBLE_STEP,
   fingerId,
+  playOver,
   ctxOf,
   HUSK_STEP,
   KEYS,
@@ -24,19 +28,25 @@ import {
   type PatrolState,
 } from "./state";
 import { diveTicks, diveX, entryAt, marchCap, slotAt, swayBounds, telegraphAt } from "./grove";
-import { hpOf, patrolLevel, totalsBefore, type PatrolWave } from "./levels";
+import { droppedIn, hpOf, patrolLevel, totalsBefore, type PatrolWave } from "./levels";
 import {
   AIM_SLOPE_MAX,
   BREAK_TICKS,
   BREATHER_TICKS,
+  BUBBLE_TOP,
   BURST_TICKS,
+  CATCH_BOTTOM,
+  CLEAR_BEAT_TICKS,
   COUNT_TICKS,
+  END_BEAT_TICKS,
   ENTRY_TICKS,
   FIRE_TICKS,
   FLOOR_TOP,
   HEART_BREEZE_TICKS,
   HELPER_ENTRY_TICKS,
   HELPER_TELEGRAPH_TICKS,
+  HUSK_MAX,
+  HUSK_MIN,
   HUSK_START_Y,
   HUSK_TOP,
   LOCK,
@@ -46,21 +56,28 @@ import {
   PALM_Y,
   RAIL_MAX,
   RAIL_MIN,
+  REPAIR_BREEZE_TICKS,
   SHIELD_BUMPS,
   START_BREEZE_TICKS,
   TELEGRAPH_TICKS,
   TICK_SLACK,
   TICKS_PER_SECOND,
+  TWIN_GAP,
+  TWIN_MAX,
+  TWIN_MIN,
+  TWIN_TICKS,
   VOLLEY_HUSKS,
   heartsFor,
   ZONE_Y,
 } from "./tuning";
 
-const PHASES: readonly PatrolPhase[] = ["play", "paused", "ready", "count", "cleared", "over", "stopped"];
+const PHASES: readonly PatrolPhase[] = ["play", "paused", "ready", "count", "clearing", "ending", "cleared", "over", "stopped"];
 const STAGES: readonly PatrolStage[] = ["entry", "fight", "breather", "break"];
 const ENDS: readonly PatrolEnd[] = ["cleared", "hearts", "helper", "finish"];
 const MODES: readonly BeetleMode[] = ["enter", "slot", "tele", "dive", "return", "net"];
-const CUES: readonly PatrolCue[] = ["ready", "toss", "net", "bonk", "shield", "blow", "heart", "dive", "breather", "resume", "wave", "clear", "over", "finish"];
+const CUES: readonly PatrolCue[] = [
+  "ready", "toss", "net", "bonk", "shield", "blow", "heart", "dive", "breather", "resume", "wave", "clear", "over", "finish", "drop", "twin", "repair", "pop",
+];
 const EPS = 1e-6;
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 const near = (a: number, b: number) => Math.abs(a - b) <= EPS;
@@ -75,8 +92,9 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   const ctx = given ?? ctxOf(v as Pick<PatrolState, "level" | "seed">);
   if (typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
   if (!PHASES.includes(v.phase as PatrolPhase) || !STAGES.includes(v.stage as PatrolStage) || !CUES.includes(v.cue as PatrolCue)) return false;
-  if (!(v.back === null || v.back === "play") || !(v.end === null || ENDS.includes(v.end as PatrolEnd))) return false;
+  if (!(v.back === null || v.back === "play" || BEATS.includes(v.back as PatrolPhase)) || !(v.end === null || ENDS.includes(v.end as PatrolEnd))) return false;
   if (!integer(v.tick, MAX_TICKS) || !integer(v.count, COUNT_TICKS) || !integer(v.event) || !integer(v.rng, 0xffffffff)) return false;
+  if (!integer(v.twin, TWIN_TICKS) || !integer(v.beat, END_BEAT_TICKS) || !Array.isArray(v.bubbles)) return false;
   if (!num(v.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
   if (![v.wave, v.entry, v.entryTotal, v.burst, v.wait, v.form, v.diveClock, v.cooldown, v.shots, v.landed, v.caught, v.score].every((n) => integer(n))) return false;
   if (!num(v.marchX, -400, 400) || !num(v.marchY, 0, 400) || !(v.marchDir === 1 || v.marchDir === -1)) return false;
@@ -87,8 +105,10 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   // Every wave after the first follows a whole break, so the tick bounds the wave (Endless has no last wave).
   if ((s.wave - 1) * BREAK_TICKS > s.tick) return false;
   const wave = ctx.course.wave(s.wave);
-  // Beetles first: the clocks measure the formation by the beetles' ids.
-  return validPhase(ctx, s) && validBeetles(s, wave) && validClocks(ctx, s, wave) && validTouch(s) && validHusks(s) && validCounts(ctx, s, wave) && validDefense(ctx, s);
+  // Beetles first: the clocks measure the formation by the beetles' ids. Pickups so far bound the husks and breeze.
+  if (!validPhase(ctx, s) || !validBeetles(s, wave) || !validClocks(ctx, s, wave) || !validTouch(s)) return false;
+  const ups = validPowerUps(ctx, s, wave);
+  return ups !== null && validHusks(s, ups) && validCounts(ctx, s, wave, ups) && validDefense(ctx, s, ups);
 }
 
 /** The phase, why the round ended, the hearts and the cue tell one story. */
@@ -96,11 +116,16 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   const terminal = TERMINAL.includes(s.phase),
     lives = s.lives;
   if ((s.phase === "paused") !== (s.back !== null)) return false;
-  if (terminal !== (s.end !== null)) return false;
-  if (s.phase === "cleared" ? s.end !== "cleared" || !ctx.level : s.end === "cleared") return false;
+  // A round's end is fixed when a beat starts, and stays through the beat to the result.
+  if (playOver(s) !== (s.end !== null)) return false;
+  const beat = beatOf(s);
+  if (beat === "clearing" ? s.end !== "cleared" : beat === "ending" ? s.end !== "hearts" && s.end !== "helper" : !terminal && s.end !== null) return false;
+  if (s.phase === "cleared" || beat === "clearing" ? s.end !== "cleared" || !ctx.level : s.end === "cleared") return false;
   if (s.phase === "stopped" ? s.end !== "finish" || ctx.level !== null : s.end === "finish") return false;
-  // With the three rules above, "over" can only end on hearts or Helper.
-  if (s.carry !== 0 && s.phase !== "play" && s.phase !== "count") return false;
+  // With the rules above, "over" and the ending beat can only end on hearts or Helper.
+  if (s.carry !== 0 && s.phase !== "play" && s.phase !== "count" && !BEATS.includes(s.phase)) return false;
+  // A beat's clock runs only in that beat: 0.6 s to clear, 1.0 s to end.
+  if (beat ? s.beat < 1 || s.beat > (beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS) : s.beat !== 0) return false;
   if ((s.count > 0) !== (s.phase === "count")) return false;
   // "Tap to continue" and its count come back to the middle of a wave, never a break or breather.
   if ((s.phase === "ready" || s.phase === "count") && s.stage !== "entry" && s.stage !== "fight") return false;
@@ -124,8 +149,8 @@ function validClocks(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
   if (s.form > s.tick || s.entry > s.form || s.burst > s.form) return false;
   // The burst clock starts the moment the entry begins.
   if (stage === "entry" && (s.form !== s.entry || s.burst !== s.entry)) return false;
-  // A heart lost on the very tick the burst runs out ends the round before the breather opens.
-  if (stage === "fight" ? s.burst > BURST_TICKS || (s.burst === BURST_TICKS && !TERMINAL.includes(s.phase)) : s.burst !== 0 && stage !== "entry") return false;
+  // A heart lost (or the level cleared) on the very tick the burst runs out ends play before the breather opens.
+  if (stage === "fight" ? s.burst > BURST_TICKS || (s.burst === BURST_TICKS && !playOver(s)) : s.burst !== 0 && stage !== "entry") return false;
   const waits = stage === "breather" ? BREATHER_TICKS : stage === "break" ? BREAK_TICKS : 0;
   if (waits ? s.wait < 1 || s.wait > waits : s.wait !== 0) return false;
   // No sway or step-down during an entry; a breather keeps the start height.
@@ -151,18 +176,23 @@ function validTouch(s: PatrolState): boolean {
   return s.cooldown <= FIRE_TICKS && !(s.cooldown > 0 && s.shots === 0);
 }
 
-/** Husks: at most 5 volleys and 12 husks, climbing in the order they were tossed. */
-function validHusks(s: PatrolState): boolean {
+/**
+ * Husks: at most 5 volleys and 12 husks, climbing in the order they were tossed. A Twin Toss volley is
+ * two husks 28 u apart, around a centre in [38, 322], climbing side by side.
+ */
+function validHusks(s: PatrolState, ups: number): boolean {
   const { husks } = s;
-  const volleys = new Map<number, { y: number; landed: boolean; n: number }>();
+  const volleys = new Map<number, { x: number; y: number; landed: boolean; n: number }>();
   for (const h of husks) {
-    if (!exact(h, ["x", "y", "volley", "landed"]) || !onRail(h.x) || !num(h.y, HUSK_TOP, HUSK_START_Y) || h.y <= HUSK_TOP || typeof h.landed !== "boolean") return false;
+    if (!exact(h, ["x", "y", "volley", "landed"]) || !num(h.x, HUSK_MIN, HUSK_MAX) || !num(h.y, HUSK_TOP, HUSK_START_Y) || h.y <= HUSK_TOP || typeof h.landed !== "boolean") return false;
     if (!integer(h.volley) || h.volley >= s.shots) return false;
-    // PP1.03 (two-husk volleys): a volley's husks also share their y and landed flag.
     const seen = volleys.get(h.volley);
-    volleys.set(h.volley, { y: h.y, landed: h.landed, n: (seen?.n ?? 0) + 1 });
-    // A volley's husks leave together; one can only already have landed if it had a partner.
-    if ((seen?.n ?? 0) + 1 > VOLLEY_HUSKS || (h.landed && VOLLEY_HUSKS === 1)) return false;
+    volleys.set(h.volley, { x: h.x, y: h.y, landed: h.landed, n: (seen?.n ?? 0) + 1 });
+    if ((seen?.n ?? 0) + 1 > VOLLEY_HUSKS) return false;
+    // A volley's husks leave together and climb side by side, sharing their y and landed flag, 28 u apart.
+    if (seen && (!near(seen.y, h.y) || seen.landed !== h.landed || !near(h.x - seen.x, 2 * TWIN_GAP) || seen.x + TWIN_GAP < TWIN_MIN || seen.x + TWIN_GAP > TWIN_MAX)) return false;
+    // Two husks, or a husk off the rail, or one whose partner already landed: only Twin Toss, after a pickup.
+    if ((seen || h.landed || !onRail(h.x)) && ups < 1) return false;
     // Tossed at least this many ticks ago: a whole cooldown for each later volley, and the cooldown run so far.
     const age = (s.shots - 1 - h.volley) * FIRE_TICKS + (FIRE_TICKS - s.cooldown);
     if (h.y > HUSK_START_Y - age * HUSK_STEP + EPS) return false;
@@ -233,7 +263,7 @@ function validBeetle(s: PatrolState, wave: PatrolWave, b: Beetle): boolean {
 }
 
 /** What was netted, landed and scored adds up across the waves. */
-function validCounts(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
+function validCounts(ctx: Ctx, s: PatrolState, wave: PatrolWave, ups: number): boolean {
   const before = totalsBefore(ctx.course, s.wave),
     beetles = before.beetles;
   let hits = before.nets;
@@ -245,21 +275,53 @@ function validCounts(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
     hits += hpOf(slot.kind) - (b ? b.hp : 0);
   });
   if (s.caught !== beetles + netted || s.score !== patrolScore(s.caught)) return false;
-  // Every hit came from a landed volley, and a volley lands once however many husks it holds.
-  if (hits < s.landed || hits > s.landed * VOLLEY_HUSKS) return false;
-  if (s.phase === "cleared" && s.beetles.some(living)) return false;
+  // Every hit came from a landed volley, and a volley lands once however many husks it holds (two only with Twin Toss).
+  if (hits < s.landed || hits > s.landed * (ups > 0 ? VOLLEY_HUSKS : 1)) return false;
+  if ((s.phase === "cleared" || beatOf(s) === "clearing") && s.beetles.some(living)) return false;
   return true;
 }
 
+/** Beetles netted in the wave on the board (all of them during a break). */
+const nettedIn = (s: PatrolState, wave: PatrolWave) => wave.slots.length - s.beetles.filter(living).length;
+
+/**
+ * Power-up bubbles, Twin Toss and the beats' clean-up. Returns how many bubbles have left the sky
+ * (caught, or fallen past the Islander), which bounds what a pickup can have done, or null if refused.
+ */
+function validPowerUps(ctx: Ctx, s: PatrolState, wave: PatrolWave): number | null {
+  const dropped = totalsBefore(ctx.course, s.wave).drops + Number(droppedIn(ctx.course, s.wave, nettedIn(s, wave)));
+  let last = 0;
+  for (const b of s.bubbles) {
+    if (!exact(b, ["kind", "wave", "x", "y"]) || (b.kind !== "twin" && b.kind !== "repair") || !onRail(b.x) || !num(b.y, BUBBLE_TOP, CATCH_BOTTOM)) return null;
+    // One bubble a wave, oldest first, from a wave that has dropped: only a wave with another after it, on its drop beetle.
+    if (!integer(b.wave, s.wave) || b.wave <= last) return null;
+    last = b.wave;
+    if (b.wave === s.wave ? !droppedIn(ctx.course, b.wave, nettedIn(s, wave)) : !droppedIn(ctx.course, b.wave, ctx.course.wave(b.wave).slots.length)) return null;
+    // It has fallen through every whole break since its wave.
+    if (b.y < BUBBLE_TOP + (s.wave - b.wave) * BREAK_TICKS * BUBBLE_STEP - EPS) return null;
+  }
+  const gone = dropped - s.bubbles.length;
+  if (gone < 0) return null;
+  // Twin Toss needs a pickup, and ends with play.
+  if (s.twin > 0 && (gone < 1 || playOver(s))) return null;
+  const beat = beatOf(s);
+  // Bubbles fade on Finish and the last heart; they glide in a clear beat, which only runs for them.
+  if ((TERMINAL.includes(s.phase) || beat === "ending") && s.bubbles.length) return null;
+  if (beat === "clearing" && !s.bubbles.length) return null;
+  return gone;
+}
+
 /** Leaf shields, the breeze shield and the palms. */
-function validDefense(ctx: Ctx, s: PatrolState): boolean {
+function validDefense(ctx: Ctx, s: PatrolState, ups: number): boolean {
   const gap = ctx.course.shieldGap;
   if (s.shields.length !== 3 || !s.shields.every((n, i) => integer(n, SHIELD_BUMPS) && (i !== gap || n === 0))) return false;
   const b = s.breeze,
     hit = s.lives.hit;
   if (b !== null) {
     if (!exact(b, ["kind", "left"]) || !integer(b.left)) return false;
-    if (b.kind === "start" ? hit !== 0 || b.left !== Math.max(0, START_BREEZE_TICKS - s.tick) : b.kind !== "heart" || hit === 0 || b.left > HEART_BREEZE_TICKS) return false;
+    if (b.kind === "start" ? hit !== 0 || b.left !== Math.max(0, START_BREEZE_TICKS - s.tick) : b.kind === "heart" ? hit === 0 || b.left > HEART_BREEZE_TICKS : b.kind !== "repair") return false;
+    // Leaf Repair's 3.0 s shield needs a pickup.
+    if (b.kind === "repair" && (ups < 1 || b.left > REPAIR_BREEZE_TICKS)) return false;
     // A spent breeze shield holds while any beetle still overlaps the palms.
     if (b.left === 0 && !s.beetles.some((x) => living(x) && x.y >= ZONE_Y)) return false;
   } else if (hit === 0 && s.tick < START_BREEZE_TICKS) return false;
