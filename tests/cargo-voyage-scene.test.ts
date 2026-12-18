@@ -8,10 +8,11 @@
  * inside the frame budget.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
+import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
-import { defaultLook } from '../src/islander/look';
-import { cargoKinds, cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
+import { outfitIds } from '../src/arcade/progress';
+import { cargoKinds, cargoLevel, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
 import type { LevelId } from '../src/arcade/types';
 import { cargoResult, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { cargoHint } from '../src/arcade/games/canoe-cargo/cargo/voyage';
@@ -24,7 +25,10 @@ import {
   COMMODITY_COLOURS,
   DIGIT_HEIGHT,
   HARBOR_ACTORS,
+  HARBOR_POOLS,
   HarborWorld,
+  HINT_FILL_ALPHA,
+  hintCellGeometry,
   HOLD_COLS,
   HOLD_ROWS,
   screenToGrid,
@@ -39,6 +43,7 @@ const DEVICES = [
   { label: '375x667', w: 375, h: 667, insets: { top: 20, bottom: 0, left: 0, right: 0 } },
   { label: '390x844', w: 390, h: 844, insets: { top: 47, bottom: 34, left: 0, right: 0 } },
   { label: '430x932', w: 430, h: 932, insets: { top: 59, bottom: 34, left: 0, right: 0 } },
+  { label: '744x1133', w: 744, h: 1133, insets: { top: 24, bottom: 20, left: 0, right: 0 } },
   { label: '1133x744', w: 1133, h: 744, insets: { top: 24, bottom: 20, left: 0, right: 0 } },
   { label: '844x390', w: 844, h: 390, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
   { label: '667x375', w: 667, h: 375, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
@@ -99,6 +104,38 @@ const coloursOf = (mesh: InstancedMesh): Rgb[] => {
   return [...seen.values()];
 };
 
+const triangles = (g: BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+
+/** The heaviest Islander a child can choose, one category at a time, counted in the harbor's own rig. */
+function heaviestLook(): IslanderLook {
+  const count = (look: IslanderLook) => {
+    const world = new HarborWorld(look);
+    let t = 0;
+    world.rig.root.traverse(o => { const m = o as Mesh; if (m.isMesh) t += triangles(m.geometry); });
+    world.dispose();
+    return t;
+  };
+  let look: IslanderLook = { ...defaultLook };
+  const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
+    let best = options[0], most = -1;
+    for (const option of options) { const t = count({ ...look, [key]: option }); if (t > most) { most = t; best = option; } }
+    look = { ...look, [key]: best };
+  };
+  pick('hairStyle', hairStyles); pick('hat', hats); pick('outfit', outfits); pick('accessory', accessories);
+  pick('top', tops); pick('bottom', bottoms); pick('build', builds); pick('shoes', shoes);
+  pick('brows', brows); pick('lashes', lashes); pick('freckles', freckles); pick('cheeks', cheeks);
+  return look;
+}
+
+/** The commodity whose parcel model has the most triangles. */
+function heaviestKind(): CargoKind {
+  const world = new HarborWorld(defaultLook);
+  const parcels = (world as unknown as { parcels: Record<CargoKind, { lit: Batch }> }).parcels;
+  const kind = [...cargoKinds].sort((a, b) => triangles(parcels[b].lit.mesh.geometry) - triangles(parcels[a].lit.mesh.geometry))[0];
+  world.dispose();
+  return kind;
+}
+
 const ON = new Set(['learn'] as const);
 const voyageLevel = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;
 const view = (d: Device, showButtons = false): CargoView => ({ width: d.w, height: d.h, overlayTop: 48, mode: 'number-voyage', showButtons });
@@ -116,8 +153,8 @@ describe('Number Voyage numerals on the 3D parcels', () => {
         want.forEach((c, i) => {
           const b = drawnBox(world, w.digits[n - 1].mesh, i), g = screenToGrid(f, b.cx, b.cy);
           // A numeral's box centre is its strokes' centre; every numeral is drawn on a box centred on the cell.
-          expect(Math.abs(g.row - c.row), `${d.label} ${n} row ${c.row}`).toBeLessThan(0.08);
-          expect(Math.abs(g.col - c.col), `${d.label} ${n} col ${c.col}`).toBeLessThan(0.08);
+          expect(Math.abs(g.row - c.row), `${d.label} ${n} row ${c.row}`).toBeLessThan(0.02);
+          expect(Math.abs(g.col - c.col), `${d.label} ${n} col ${c.col}`).toBeLessThan(0.02);
         });
       }
       // Each numeral rides on its own badge: the same place, lift and stretch.
@@ -137,7 +174,7 @@ describe('Number Voyage numerals on the 3D parcels', () => {
 
   it('stands each numeral at least 8.5 pt tall on the smallest cell anywhere (21 pt), inside its badge', () => {
     const world = new HarborWorld(defaultLook), w = inside(world);
-    world.update(frame(DEVICES[5], { board: [{ row: 6, col: 4, kind: 'crate', value: 1 }, { row: 7, col: 4, kind: 'crate', value: 2 }, { row: 8, col: 4, kind: 'crate', value: 3 }] }));
+    world.update(frame(DEVICES[6], { board: [{ row: 6, col: 4, kind: 'crate', value: 1 }, { row: 7, col: 4, kind: 'crate', value: 2 }, { row: 8, col: 4, kind: 'crate', value: 3 }] }));
     expect(world.framing.cell.toFixed(1)).toBe('21.0');
     const badge = drawnBox(world, w.badges.mesh, 0);
     for (const n of [1, 2, 3]) {
@@ -182,6 +219,11 @@ describe('Number Voyage numerals on the 3D parcels', () => {
         const c = COMMODITY_COLOURS[kind];
         floor.rimOnParcelBody = Math.min(floor.rimOnParcelBody, contrast(rim, lit(c.body, light)));
         for (const tone of [c.body, c.light, c.dark, c.accent]) floor.badgeOnParcel = Math.min(floor.badgeOnParcel, Math.max(contrast(rim, lit(tone, light)), contrast(disc, lit(tone, light))));
+      }
+      // Every Number Voyage level opens with a row of numbered stuck crates: driftwood planks bound with rope.
+      floor.rimOnParcelBody = Math.min(floor.rimOnParcelBody, contrast(rim, lit(HARBOR_ACTORS.driftwood, light)));
+      for (const tone of [HARBOR_ACTORS.driftwood, HARBOR_ACTORS.driftwoodLight, HARBOR_ACTORS.driftwoodDark, HARBOR_ACTORS.rope]) {
+        floor.badgeOnParcel = Math.min(floor.badgeOnParcel, Math.max(contrast(rim, lit(tone, light)), contrast(disc, lit(tone, light))));
       }
       for (const plank of [lit('#2A1C14', light), lit('#33231A', light)]) floor.discOnHold = Math.min(floor.discOnHold, contrast(disc, plank));
     }
@@ -369,30 +411,58 @@ describe('the Islander and Poko on the dock in Number Voyage', () => {
   });
 });
 
-describe('the Number Voyage frame budget', () => {
-  it('stays within 120 draw calls and 120,000 triangles with a full numbered hold, the shimmer and every effect at its peak', () => {
-    const peak = { drawCalls: 0, triangles: 0, at: '' };
-    for (const atmosphere of [{ timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }] as Atmosphere[]) {
-      const world = new HarborWorld(defaultLook, { atmosphere, outfit: 'starlight' });
-      for (const d of DEVICES) for (const showButtons of [false, true]) {
-        world.update(frame(d, {
-          board: numberedHold(), showButtons, atmosphere, outfit: 'starlight', clock: 6, reducedMotion: false,
-          active: [{ row: -3, col: 3, kind: 'fish', value: 2 }, { row: -2, col: 3, kind: 'fish', value: 2 }, { row: -1, col: 3, kind: 'fish', value: 1 }, { row: -1, col: 4, kind: 'fish', value: 3 }],
-          landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
-          hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
-          canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
-          dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
-          highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
-          flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 }, lanternGlow: 1, spotlight: 1, amber: 0.8, hull: 0.05, poko: { cheer: 1 },
-          spray: Array.from({ length: 28 }, (_, i) => ({ row: (i * 5) % 14, col: i % 9, size: 1 })),
-        }));
-        const st = world.measureFrameStats(), at = `${d.label} ${showButtons ? 'buttons' : ''} ${atmosphere.weather}`;
-        if (st.drawCalls > peak.drawCalls || st.triangles > peak.triangles) Object.assign(peak, { drawCalls: Math.max(peak.drawCalls, st.drawCalls), triangles: Math.max(peak.triangles, st.triangles), at });
-        expect(st.drawCalls, at).toBeLessThanOrEqual(120);
-        expect(st.triangles, at).toBeLessThanOrEqual(120_000);
-      }
-      world.dispose();
+describe('Helper\'s golden shimmer in a cell', () => {
+  it('keeps the whole fill inside the ring evenly faint, edge vertices included, and the ring and sparkles solid', () => {
+    const g = hintCellGeometry(), pos = g.getAttribute('position'), col = g.getAttribute('color');
+    expect(col.itemSize).toBe(4);
+    let fill = 0, solid = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const a = col.getW(i);
+      if (pos.getZ(i) < -0.001) { fill++; expect(a, `fill vertex ${i}`).toBeCloseTo(HINT_FILL_ALPHA, 5); }
+      else { solid++; expect(a, `ring or sparkle vertex ${i}`).toBe(1); }
     }
-    console.log('Number Voyage peak at maximum load:', peak);
+    expect(fill).toBeGreaterThan(0);
+    expect(solid).toBeGreaterThan(0);
+    g.dispose();
+  });
+});
+
+describe('the Number Voyage frame budget', () => {
+  it('stays within 120 draw calls and 120,000 triangles at its true peak: every parcel a 3, the shimmer, every effect, the heaviest Islander, on every screen', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const look = heaviestLook();
+    // The heaviest commodity fills the hold, and every parcel shows a 3, the numeral with the most strokes.
+    const heaviest = heaviestKind();
+    const board = numberedHold().map(c => ({ ...c, kind: heaviest, value: 3 }));
+    const peak = { drawCalls: 0, triangles: 0, at: '' };
+    for (const atmosphere of [{ timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
+      for (const outfit of outfitIds) {
+        const world = new HarborWorld(look, { atmosphere, outfit });
+        for (const d of DEVICES) for (const showButtons of [false, true]) {
+          world.update(frame(d, {
+            board, showButtons, atmosphere, outfit, clock: 6, reducedMotion: false,
+            active: [{ row: -3, col: 3, kind: heaviest, value: 3 }, { row: -2, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
+            landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
+            hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
+            canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
+            dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
+            highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
+            flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 }, lanternGlow: 1, spotlight: 1, amber: 0.8, hull: 0.05, poko: { cheer: 1 },
+            spray: Array.from({ length: HARBOR_POOLS.spray }, (_, i) => ({ row: (i * 5) % 14, col: i % 9, size: 1 })),
+          }));
+          const st = world.measureFrameStats(), at = `${d.label}${showButtons ? ' buttons' : ''} ${atmosphere.timeOfDay} ${atmosphere.weather} ${outfit}`;
+          if (st.triangles > peak.triangles) Object.assign(peak, { triangles: st.triangles, at });
+          peak.drawCalls = Math.max(peak.drawCalls, st.drawCalls);
+          expect(inside(world).digits[2].mesh.count, at).toBe(board.length + 4);
+          expect(inside(world).hint.mesh.count, at).toBe(4);
+          expect(st.drawCalls, at).toBeLessThanOrEqual(120);
+          expect(st.triangles, at).toBeLessThanOrEqual(120_000);
+        }
+        world.dispose();
+      }
+    }
+    console.log('Number Voyage true peak at maximum load:', { look, heaviest, ...peak });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

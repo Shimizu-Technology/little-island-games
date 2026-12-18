@@ -68,6 +68,8 @@ const { voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace')
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const words = await import('../src/arcade/games/canoe-cargo/play/words');
 const { sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
+const Cards = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/Cards')>('../src/arcade/games/canoe-cargo/play/Cards');
+const { bundles } = await import('../src/arcade/games/canoe-cargo/cargo/bundles');
 
 const ON = new Set(['learn'] as const);
 const LEARN = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;
@@ -110,9 +112,9 @@ const run = () => runtime.run!;
 const clockless = (s: CargoRun['state']) => ({ ...s, tick: 0, carry: 0 });
 /** Every row the sums show, in order. */
 const shownRows = () => byId('cargo3d-sums')[0]?.findAll((n) => (n.props.testID === 'cargo3d-sum-row' || n.props.testID === 'cargo3d-sum-match') && typeof n.type === 'string') ?? [];
-function key(code: string) {
-  const e = { type: 'keydown', code, key: code === 'Space' ? ' ' : code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {} };
-  act(() => { for (const f of [...(runtime.listeners.get('keydown') ?? [])]) f(e); });
+function key(code: string, type: 'keydown' | 'keyup' = 'keydown') {
+  const e = { type, code, key: code === 'Space' ? ' ' : code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {} };
+  act(() => { for (const f of [...(runtime.listeners.get(type) ?? [])]) f(e); });
 }
 /** Lands every bundle where it appears until the hold fills and Number Voyage's wave comes. */
 function fillTheHold() {
@@ -205,6 +207,10 @@ describe('the Number Voyage board', () => {
     expect(card.x).toBeGreaterThan(framing.hold.x + framing.hold.width);
     expect(byId('cargo3d-sum-target')[0].props.style).toEqual(expect.arrayContaining([expect.objectContaining({ left: target.x, top: target.y })]));
     expect(textOf(byId('cargo3d-sum-target')[0])).toBe('Make 9');
+    // The sum shows once: the dock's pill, and not the top bar's too, for the eye and for VoiceOver. Still no hearts.
+    expect(byId('cargo3d-sum')).toEqual([]);
+    expect(byId('cargo3d-hearts')).toEqual([]);
+    expect(tree!.root.findAll((n) => n.props.accessibilityLabel === 'Make rows that add up to 9' && typeof n.type === 'string')).toHaveLength(1);
     // The hold keeps Normal play's size: the card takes nothing from it.
     expect(framing.hold).toEqual(harborFraming(LANDSCAPE.width, LANDSCAPE.height, { top: 0, bottom: 0, left: 0, right: 0 }, 48, true, 'normal').hold);
   });
@@ -224,6 +230,87 @@ describe('the Number Voyage board', () => {
     expect(byId('cargo3d-count')).toEqual([]);
     expect(clockless(run().state)).toEqual(clockless(before));
     expect(runtime.views.at(-1)).toMatchObject({ ...LANDSCAPE, mode: 'number-voyage' });
+  });
+
+  it('lets go of every held button and key when the device turns, though the round itself never freezes', () => {
+    runtime.os = 'web';
+    const props = mount({ showButtons: true });
+    frames(2);
+    const buttons = () => tree!.root.findAll((n) => typeof n.props.down === 'function' && typeof n.props.step === 'function')[0];
+    // A finger on Left and the Down key both held.
+    const col = run().state.col;
+    act(() => buttons().props.down('left', 'left'));
+    expect(run().state.col).toBe(col - 1);
+    key('ArrowDown');
+    expect(run().state.soft).toBe(true);
+    act(() => tree!.update(<CargoBoard3D {...props} {...LANDSCAPE}/>));
+    frames(1);
+    expect(run().state.pause).toBe('none');
+    // Both are let go: soft drop is off, and each press starts afresh, as a new press does.
+    expect(run().state.soft).toBe(false);
+    act(() => buttons().props.down('left', 'left'));
+    expect(run().state.col).toBe(col - 2);
+    key('ArrowDown');
+    expect(run().state.soft).toBe(true);
+    key('ArrowDown', 'keyup');
+    act(() => buttons().props.up('left'));
+    expect(run().state.soft).toBe(false);
+  });
+});
+
+describe('the Deck and Next cards in Number Voyage', () => {
+  /** A root with props of its own, so the renderer's searches can start from it. */
+  const Host = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+  it('asks the cards to show values in Number Voyage only', () => {
+    mount();
+    frames(2);
+    for (const type of ['DeckCard', 'NextCard']) expect(tree!.root.findAll((n) => (n.type as unknown) === type)[0].props.numbered, type).toBe(true);
+    act(() => tree?.unmount());
+    mount({ level: cargo3DLevel(cargoLevel('w1-1'), new Set(['w1'] as const))! });
+    frames(2);
+    for (const type of ['DeckCard', 'NextCard']) expect(tree!.root.findAll((n) => (n.type as unknown) === type)[0].props.numbered, type).toBe(false);
+  });
+
+  it('draws each coming and tucked bundle\'s value on a badge on its parcels, readable on the smallest card, and says it to VoiceOver', () => {
+    const rect = { x: 0, y: 0, width: 64, height: 60 };
+    const next = [{ bundle: 0, turn: 0, kind: 'crate' as const, value: 3 }, { bundle: 5, turn: 0, kind: 'fish' as const, value: 1 }];
+    const held = { bundle: 2, turn: 0, kind: 'taro' as const, value: 2 };
+    for (const cell of [8, 16]) {
+      act(() => { tree = create(<Host>
+        <Cards.NextCard rect={rect} next={next} cell={cell} numbered/>
+        <Cards.DeckCard rect={rect} held={held} used={false} cell={cell} disabled={false} onPress={() => {}} numbered/>
+      </Host>); });
+      const values = byId('cargo3d-mini-value');
+      expect(values.map(textOf)).toEqual(['3', '1', '2']);
+      for (const v of values) {
+        const font = (v.findAll((c) => (c.type as unknown) === 'Text')[0].props.style as { fontSize: number }).fontSize;
+        expect(font, `cell ${cell}`).toBeGreaterThanOrEqual(10);
+      }
+      expect(byId('cargo3d-next')[0].props.accessibilityLabel).toBe(`Next: ${bundles[0].name}, parcels of 3, then ${bundles[5].name}, parcels of 1`);
+      expect(byId('cargo3d-deck')[0].props.accessibilityLabel).toBe(`Deck holds the ${bundles[2].name}, parcels of 2, tap to swap`);
+      act(() => tree?.unmount());
+    }
+    // Every badge sits on one of its bundle's own parcels, whatever the shape.
+    for (let b = 0; b < bundles.length; b++) {
+      act(() => { tree = create(<Cards.MiniBundle piece={{ bundle: b, turn: 0, kind: 'crate', value: 2 }} cell={12} numbered/>); });
+      const badge = byId('cargo3d-mini-value')[0].props.style as { left: number; top: number; width: number };
+      const centre = { x: badge.left + badge.width / 2, y: badge.top + badge.width / 2 };
+      const tiles = tree!.root.findAll((n) => typeof n.type === 'string' && n.props.style?.backgroundColor && n.props.testID === undefined);
+      expect(tiles.some((t) => { const st = t.props.style; return centre.x > st.left && centre.x < st.left + 12 && centre.y > st.top && centre.y < st.top + 12; }), bundles[b].name).toBe(true);
+      act(() => tree?.unmount());
+    }
+  });
+
+  it('keeps the cards unnumbered outside Number Voyage, on screen and for VoiceOver', () => {
+    const rect = { x: 0, y: 0, width: 64, height: 60 };
+    const piece = { bundle: 0, turn: 0, kind: 'crate' as const, value: 3 };
+    act(() => { tree = create(<Host>
+      <Cards.NextCard rect={rect} next={[piece]} cell={12}/>
+      <Cards.DeckCard rect={rect} held={piece} used cell={12} disabled={false} onPress={() => {}}/>
+    </Host>); });
+    expect(byId('cargo3d-mini-value')).toEqual([]);
+    expect(byId('cargo3d-next')[0].props.accessibilityLabel).toBe(`Next: ${bundles[0].name}`);
+    expect(byId('cargo3d-deck')[0].props.accessibilityLabel).toBe(`Deck holds the ${bundles[0].name}, used until this bundle lands`);
   });
 });
 
@@ -265,6 +352,31 @@ describe('"Tide makes room!" and Continue', () => {
     expect(run().state.loads).toBe(waiting.loads);
     expect(run().state.piece.turn).toBe(waiting.piece.turn);
     expect(byId('cargo3d-continue-rescue')).toEqual([]);
+  });
+
+  it('moves VoiceOver to Continue after a Big Wave Rescue in World 1 too, naming the hearts left, one or more', () => {
+    const level = cargo3DLevel(cargoLevel('w1-1'), new Set(['w1'] as const))!;
+    mount({ level });
+    frames(2);
+    const said: string[] = [];
+    for (let rescue = 1; rescue <= 2; rescue++) {
+      runtime.focus = [];
+      for (let i = 0; i < 400 && run().state.rescues < rescue; i++) {
+        act(() => run().press('drop'));
+        frames(12);
+      }
+      expect(run().state.rescues).toBe(rescue);
+      for (let i = 0; i < 600 && run().currentHud.waiting !== 'rescue'; i++) frames(1);
+      expect(run().currentHud.waiting).toBe('rescue');
+      expect(byId('cargo3d-tide')).toEqual([]);
+      const go = byId('cargo3d-continue')[0];
+      expect(go.props.accessibilityLabel).toBe(words.continueLabel('rescue', false, run().currentHud.hearts));
+      said.push(go.props.accessibilityLabel);
+      expect(runtime.focus).toEqual([CONTINUE_NODE]);
+      act(() => { run().wake(); });
+      for (let i = 0; i < 400 && run().currentHud.count !== null; i++) frames(1);
+    }
+    expect(said).toEqual(['Continue. Big Wave Rescue. 2 hearts left.', 'Continue. Big Wave Rescue. 1 heart left.']);
   });
 
   it('wakes on Space or Enter on the web without landing the bundle', () => {

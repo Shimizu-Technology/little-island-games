@@ -14,6 +14,8 @@ import { SUM_LINE_HEIGHT, SUM_TEXT_PAD, SUM_TEXT_SCALE, sumLayout } from './layo
 import { rowsLabel, rowWords, rowWordsShort, sumGoalLine } from './words';
 
 const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
+/** The sum card's border. Its rows are placed inside that border, so they are moved back by it to sit where the layout put them. */
+const CARD_BORDER = 1;
 
 export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows: readonly CargoRowPreview[]; sum: number }) {
   const layout = sumLayout(framing, rows.length);
@@ -23,7 +25,9 @@ export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows
   return <View pointerEvents="none" testID="cargo3d-sums" accessible accessibilityLabel={rowsLabel(rows, sum)} accessibilityLiveRegion="polite"
     style={card ? [at(card), styles.card] : at(layout.area)}>
     {(rows.length ? rows : [null]).slice(0, 4).map((r, i) => {
-      const slot = layout.slots[i], place = card ? { ...slot.rect, x: slot.rect.x - card.x, y: slot.rect.y - card.y } : { ...slot.rect, x: slot.rect.x - layout.area.x, y: slot.rect.y - layout.area.y };
+      const slot = layout.slots[i], place = card
+        ? { ...slot.rect, x: slot.rect.x - card.x - CARD_BORDER, y: slot.rect.y - card.y - CARD_BORDER }
+        : { ...slot.rect, x: slot.rect.x - layout.area.x, y: slot.rect.y - layout.area.y };
       const words = r ? (slot.short ? rowWordsShort(r, sum) : rowWords(r, sum)) : sumGoalLine(sum);
       return <View key={i} testID={r?.match ? 'cargo3d-sum-match' : 'cargo3d-sum-row'} style={[at(place), styles.row, r?.match ? styles.match : r?.complete ? styles.miss : null]}>
         <Text maxFontSizeMultiplier={SUM_TEXT_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
@@ -34,7 +38,7 @@ export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows
 }
 
 const styles: Record<string, ViewStyle & TextStyle> = {
-  card: { borderRadius: 12, backgroundColor: 'rgba(16,47,57,.72)', borderWidth: 1, borderColor: 'rgba(247,205,131,.8)' },
+  card: { borderRadius: 12, backgroundColor: 'rgba(16,47,57,.72)', borderWidth: CARD_BORDER, borderColor: 'rgba(247,205,131,.8)' },
   row: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: SUM_TEXT_PAD, borderRadius: 10, backgroundColor: 'rgba(16,47,57,.82)', overflow: 'hidden' },
   // A full row that makes the sum: warm gold, dark words. A full row that misses: a muted rim.
   match: { backgroundColor: '#FFD15C', borderWidth: 1, borderColor: '#FFF4C7' },

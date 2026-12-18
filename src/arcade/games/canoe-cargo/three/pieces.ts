@@ -204,6 +204,8 @@ export const HINT_Z = LANTERN_Z + 0.03;
 /** These are the sizes of the Helper shimmer in a cell: a warm ring around the cell and two small sparkles. */
 export const HINT_OUTER = 0.94;
 export const HINT_INNER = 0.66;
+/** This is how see-through the shimmer's fill is, so the hold still shows through it. */
+export const HINT_FILL_ALPHA = 0.28;
 
 /**
  * This is one cell of Helper's golden lantern shimmer in Number Voyage. It is a soft gold ring around
@@ -222,8 +224,9 @@ export function hintCellGeometry(): BufferGeometry {
     return paint(new ShapeGeometry(star, 1).translate(0, 0, 0.004), HARBOR_ACTORS.hintCore);
   };
   const g = merge([band, fill, sparkle(0.33, 0.33, 0.16), sparkle(-0.3, -0.31, 0.11)]);
-  // The ring and sparkles are solid; the fill inside the ring stays faint so the hold behind it still shows.
-  return withAlpha(g, (x, y, z) => (z < -0.001 && Math.abs(x) < HINT_INNER / 2 && Math.abs(y) < HINT_INNER / 2 ? 0.28 : 1));
+  // The ring and sparkles are solid. The fill is the only part behind the ring, and every one of its
+  // vertices, its edge included, stays faint so the hold behind it still shows evenly.
+  return withAlpha(g, (_x, _y, z) => (z < -0.001 ? HINT_FILL_ALPHA : 1));
 }
 
 /** This gives a geometry an alpha for each vertex, which is a function of its position. */

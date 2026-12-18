@@ -221,17 +221,17 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
         <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
         <Text maxFontSizeMultiplier={1.2} style={styles.small}>CANOES</Text>
       </View>}
-      {/* Number Voyage has no hearts: its sum takes their place. */}
-      {voyage ? <View style={styles.pill} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
+      {/* Number Voyage has no hearts. In portrait its sum takes their place; in landscape the right dock's own pill shows it. */}
+      {voyage ? framing.orientation === 'portrait' ? <View style={styles.pill} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
         <Text maxFontSizeMultiplier={1.2} style={styles.small}>MAKE</Text>
         <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${hud.sum}`}</Text>
-      </View> : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>}
+      </View> : null : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>}
       <View style={styles.pill} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
         <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`★ ${hud.score}`}</Text>
       </View>
     </View>
-    <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
-    <NextCard rect={next.rect} next={hud.next} cell={mini}/>
+    <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()} numbered={voyage}/>
+    <NextCard rect={next.rect} next={hud.next} cell={mini} numbered={voyage}/>
     {voyage && hud.sum !== null && !hud.ending ? <>
       <SumTarget framing={framing} sum={hud.sum}/>
       <CargoSums framing={framing} rows={hud.rows} sum={hud.sum}/>

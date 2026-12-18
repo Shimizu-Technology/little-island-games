@@ -12,6 +12,8 @@ export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and
 export const VOYAGE_HELPER = 'Highlights a helpful spot. Same stars.';
 /** The words over the hold when a full hold in Number Voyage washes its top rows away. */
 export const TIDE_ROOM = 'Tide makes room!';
+/** A Deck or Next card names its bundle, and in Number Voyage the value every one of its parcels carries. */
+export const cardBundle = (name: string, value: number | null) => (value === null ? name : `${name}, parcels of ${value}`);
 
 /** The quiet hint under the hold, until the first bundle lands. */
 export const CARGO_HINT = 'Tap to turn · drag to slide · flick down to land';
