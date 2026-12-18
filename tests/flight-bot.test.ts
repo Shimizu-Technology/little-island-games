@@ -19,7 +19,11 @@ const SHAKE = 0.05 * TICKS_PER_SECOND;
 /** How far ahead the smallest screen shows (the flight view's REQUIRED_AHEAD_H): body, 1.5 s at top pace, a third of the widest trunk. */
 const SMALLEST_SIGHT = 0.03 + 0.28 * 1.035 * 1.5 + 0.09 / 3;
 
-/** Flies and notes, for each wall tick, the state the harness showed the bot. */
+/**
+ * Flies and notes, for each wall tick, the state after it: `states[w]` is what the world looks like
+ * as wall tick w + 1 begins, the first moment a change made by tick w can be seen. A tap at wall
+ * tick `due` lands as that tick begins, so it may react to it only if due >= w + 1 + 0.35 s.
+ */
 function flown(engine: Engine, start: FlightState, stop?: (s: FlightState) => boolean) {
   const states: FlightState[] = [],
     run = fly(engine, start, { stop, watch: (s) => states.push(s) });
@@ -39,7 +43,9 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
     expect(SIGHT_AHEAD).toBeCloseTo(SMALLEST_SIGHT, 12);
   });
 
-  it.each([600, 1500, 2600])("taps the same until 0.35 s after what it is shown changes (openings drawn higher from flying tick %i)", (from) => {
+  // Many moments, so that some change lands where a tap one tick too soon would show it.
+  const FROM = Array.from({ length: 24 }, (_, k) => 300 + k * 113);
+  it.each(FROM)("taps the same until 0.35 s after what it is shown changes (openings drawn higher from flying tick %i)", (from) => {
     const level = flightLevel("w1-3")!,
       seed = level.seeds[0],
       e = engineOn(courseFor(level, seed), level),
@@ -54,7 +60,7 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
       other = flown(shifted, e.create(seed, false)),
       w = firstWall(plain.states, other.states, (s) => s.time >= from);
     expect(w).toBeLessThan(Infinity);
-    expect(before(other.decided, w + LATE)).toEqual(before(plain.decided, w + LATE));
+    expect(before(other.decided, w + 1 + LATE)).toEqual(before(plain.decided, w + 1 + LATE));
     // It does react, once it has seen the change.
     expect(other.decided).not.toEqual(plain.decided);
   });
@@ -73,23 +79,34 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
         edge = course.tree(k).x - course.tree(k).width / 2,
         w = firstWall(plain.states, other.states, (s) => s.x + SMALLEST_SIGHT >= edge);
       expect(w).toBeLessThan(Infinity);
-      expect(before(other.decided, w + LATE), `tree ${k}`).toEqual(before(plain.decided, w + LATE));
+      expect(before(other.decided, w + 1 + LATE), `tree ${k}`).toEqual(before(plain.decided, w + 1 + LATE));
       expect(other.decided).not.toEqual(plain.decided);
     }
   });
 
-  it("taps the same, with other winds to come, until a gust's streaks show (Endless past tree 40)", () => {
+  it("taps the same, with other winds to come, until a gust's streaks show, then reacts (Endless past tree 40)", () => {
     const seed = provedFlight.endlessSeeds[0],
-      e = engineOn(courseFor("endless", seed), null),
+      course = courseFor("endless", seed),
+      // The same trees, with every gust laid 0.3 H later and blowing the other way.
+      other: Course = {
+        ...course,
+        wind: (x) => {
+          const w = course.wind!(x - 0.3);
+          return w && { ...w, from: w.from + 0.3, to: w.to + 0.3, dir: w.mode === "calm" ? w.dir : w.dir === 1 ? -1 : 1 };
+        },
+      },
+      a = engineOn(course, null),
+      b = engineOn(other, null),
       stop = (s: FlightState) => s.passed >= 50,
-      // The wind's schedule comes from the flight's seed; the trees stay the same.
-      plain = flown(e.engine, e.create(seed, false), stop),
-      other = flown(e.engine, e.create(seed ^ 0x2545f491, false), stop),
-      shows = (s: FlightState) => e.engine.view(s).wind !== null,
-      w = firstWall(plain.states, other.states, shows);
-    expect(w).toBeLessThan(Infinity);
-    expect(plain.states.findIndex(shows)).not.toBe(other.states.findIndex(shows));
-    expect(before(other.decided, w + LATE)).toEqual(before(plain.decided, w + LATE));
+      plain = flown(a.engine, a.create(seed, false), stop),
+      moved = flown(b.engine, b.create(seed, false), stop),
+      shows = (e: Engine) => (s: FlightState) => e.view(s).wind?.state === "coming",
+      w = Math.min(plain.states.findIndex(shows(a.engine)), moved.states.findIndex(shows(b.engine)));
+    expect(w).toBeGreaterThan(0);
+    expect(plain.states.findIndex(shows(a.engine))).not.toBe(moved.states.findIndex(shows(b.engine)));
+    expect(before(moved.decided, w + 1 + LATE)).toEqual(before(plain.decided, w + 1 + LATE));
+    // It does react, once it has seen the streaks.
+    expect(moved.decided).not.toEqual(plain.decided);
   });
 });
 

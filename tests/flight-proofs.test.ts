@@ -9,35 +9,42 @@ import { describe, expect, it } from "vitest";
 import { decodeSteps, replay, type Engine, type Step } from "../src/arcade/games/fruit-bat-flight/flight/bot";
 import {
   courseFor,
+  encodeTrails,
   joinReach,
+  midAt,
   provedTrails,
   stretchFirst,
   stretchLayout,
   stretchLibrary,
   stretchTrees,
+  stretchWind,
   STRETCH_STEPS,
+  trailBand,
   TRAIL_CLEAR,
   type Course,
 } from "../src/arcade/games/fruit-bat-flight/flight/course";
-import { flightStars, validFlight, type FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
+import { flightStars, validFlight, type FlightInput, type FlightPhase, type FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import { endlessStep, flightLevels, flightSeed, type FlightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../src/arcade/games/fruit-bat-flight/flight/proved";
 import {
-  caseSeed,
+  caseKey,
   clearX,
+  collectsTrails,
   ENDLESS_PROOF_TREES,
   ENDLESS_SWITCH_TREES,
   engineOn,
-  entryKey,
   keepsOpenings,
   levelSwitchTrees,
-  stretchEntries,
+  stretchCases,
   stretchProblems,
+  stretchSwitchTree,
   stretchWorld,
+  STRETCH_TRAILS,
   SWITCH_MOMENTS,
+  switchedAt,
   switchKey,
+  trailsOf,
   TRAIL_SHARE_RANGE,
-  type StretchEntry,
 } from "../src/arcade/games/fruit-bat-flight/flight/prove";
 import { BOTTOM, EXTRA_TREES, TICKS_PER_SECOND, TOP } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
 import type { FlightProofs } from "../scripts/arcade/prove-flight";
@@ -45,10 +52,35 @@ import type { FlightProofs } from "../scripts/arcade/prove-flight";
 const proofs: FlightProofs = JSON.parse(readFileSync(new URL("./fixtures/flight-proofs.json", import.meta.url), "utf8"));
 const HELPERS = [false, true] as const;
 const pick = (pair: { off: string; on: string }, helper: boolean) => decodeSteps(helper ? pair.on : pair.off);
-/** Four taps a second at most, on the flying clock: for runs with no pause and no hover (a hover stops that clock, not the child's). */
-function fourASecond(steps: readonly Step[]) {
-  const taps = steps.filter((s) => s.input === "tap").map((s) => s.time);
-  taps.slice(1).forEach((t, k) => expect(t - taps[k]).toBeGreaterThanOrEqual(TICKS_PER_SECOND / 4));
+const inputOf = (step: Step): FlightInput =>
+  step.input === "tap" ? { type: "tap" } : step.input === "on" || step.input === "off" ? { type: "helper", value: step.input === "on" } : { type: step.input };
+/** The phase each saved input was made in, replaying them as `replay` does. */
+function phasesOf(e: Engine, start: FlightState, steps: readonly Step[]): FlightPhase[] {
+  const out: FlightPhase[] = [];
+  let s = start;
+  for (const step of steps) {
+    while ((s.phase === "fly" && s.time < step.time) || s.phase === "count") s = e.step(s, { type: "tick" }, 1 / TICKS_PER_SECOND);
+    out.push(s.phase);
+    s = e.reduce(s, inputOf(step));
+  }
+  return out;
+}
+/**
+ * Four taps a second at most. A replay knows only the flying clock, which stops in a hover, a pause
+ * and its count; so every two taps with nothing but flying between them are checked: from a tap made
+ * flying, or the one that left a hover or the start, to the next tap, made flying. (The bot's own
+ * test checks the wall clock live, stops included.) Returns how many pairs it checked.
+ */
+function fourASecond(e: Engine, start: FlightState, steps: readonly Step[]) {
+  const phases = phasesOf(e, start, steps);
+  let checked = 0;
+  for (let a = 0; a + 1 < steps.length; a++) {
+    const b = a + 1;
+    if (steps[a].input !== "tap" || !["fly", "start", "hover"].includes(phases[a]) || steps[b].input !== "tap" || phases[b] !== "fly") continue;
+    expect(steps[b].time - steps[a].time, `taps at ${steps[a].time} and ${steps[b].time}`).toBeGreaterThanOrEqual(TICKS_PER_SECOND / 4);
+    checked++;
+  }
+  return checked;
 }
 /** After the saved steps, flies on without a tap until `until` holds, as the proof did. */
 function finish(e: Engine, s: FlightState, until: (s: FlightState) => boolean) {
@@ -75,13 +107,13 @@ describe("World 1, replayed", () => {
       for (const helper of HELPERS) {
         const e = engineOn(course, level),
           clear = pick(saved.clear, helper);
-        fourASecond(clear);
+        expect(fourASecond(e.engine, e.create(seed, helper), clear)).toBeGreaterThan(level.target);
         const s = replay(e.engine, e.create(seed, helper), clear, 3, (x) => expect(validFlight(x)).toBe(true));
         expect([s.phase, s.lives.hit, flightStars(s, level)], `${level.id}:${seed} helper ${helper}`).toEqual(["cleared", 0, 3]);
         // The roam: the level does not end it; on past the eight extras, no hit, every trail whole.
         const r = engineOn(course, null),
           roam = pick(saved.roam, helper);
-        fourASecond(roam);
+        expect(fourASecond(r.engine, r.create(seed, helper), roam)).toBeGreaterThan(level.target);
         const last = lastOf(course),
           { s: end, see } = replayWatching(r.engine, r.create(seed, helper), roam, 0);
         const past = finish(r.engine, end, (x) => {
@@ -111,7 +143,8 @@ describe("World 1, replayed", () => {
       shaky.forEach((text, p) => {
         const steps = decodeSteps(text),
           s = replay(e.engine, e.create(seed, helper), steps);
-        if (s.lives.hit === 0) fourASecond(steps);
+        // Every run, a hit's hover included.
+        expect(fourASecond(e.engine, e.create(seed, helper), steps), `pattern ${p}`).toBeGreaterThan(level.target / 2);
         expect(s.phase).toBe("cleared");
         expect(s.lives.hit, `pattern ${p}`).toBe((helper ? proofs.levels[level.id][seed].shaky.on : proofs.levels[level.id][seed].shaky.off)[p]);
       });
@@ -121,6 +154,7 @@ describe("World 1, replayed", () => {
         last = lastOf(course);
       expect(hovers).toHaveLength(total);
       hovers.forEach((text, tree) => {
+        expect(fourASecond(r.engine, r.create(seed, helper), decodeSteps(text)), `hover ${tree}`).toBeGreaterThan(0);
         const { s, whole, see } = replayWatching(r.engine, r.create(seed, helper), decodeSteps(text), 0),
           past = finish(r.engine, s, (x) => {
             see(x);
@@ -141,6 +175,8 @@ describe("World 1, replayed", () => {
             steps = decodeSteps(sample.switches[switchKey(tree, moment, from)]),
             s = replay(e.engine, start, steps);
           expect(steps.some((x) => x.input === (from ? "off" : "on"))).toBe(true);
+          // Switched at that tree, at that moment, once.
+          expect(switchedAt(e.engine, start, steps, course, tree, moment), switchKey(tree, moment, from)).toBe(true);
           expect([s.phase, s.lives.hit], switchKey(tree, moment, from)).toEqual(["cleared", moment === "hover" ? 1 : 0]);
           expect(keepsOpenings(e.engine, start, steps, course), switchKey(tree, moment, from)).toBe(true);
         }
@@ -183,10 +219,33 @@ describe("fruit trails", () => {
       }
   });
 
-  it("Endless: only inside stretches, never inside a tree", () => {
-    for (const seed of provedFlight.endlessSeeds.slice(0, 20)) {
+  it("World 1 and Endless: every fruit inside the band the body fits through the next opening, wherever it drifts", () => {
+    const check = (course: Course, gaps: number) => {
+      for (let g = 0; g < gaps; g++) {
+        const [lo, hi] = trailBand(course.tree(g + 1));
+        for (const f of course.trail(g) ?? []) {
+          expect(f.y, `gap ${g}`).toBeGreaterThanOrEqual(lo - 1e-12);
+          expect(f.y, `gap ${g}`).toBeLessThanOrEqual(hi + 1e-12);
+        }
+      }
+    };
+    for (const level of flightLevels) for (const seed of level.seeds) check(courseFor(level, seed), level.target + EXTRA_TREES - 1);
+    for (const seed of provedFlight.endlessSeeds) check(courseFor("endless", seed), 200);
+  });
+
+  it("Endless: only inside stretches, at least four in each, never in a join's gap or inside a tree", () => {
+    for (const seed of provedFlight.endlessSeeds) {
       const course = courseFor("endless", seed);
-      for (let g = 0; g < 80; g++) if (course.trail(g)) fruitClear(course, g);
+      let first = 0;
+      for (let block = 0; first < 200; block++) {
+        const n = stretchTrees(Math.min(block, STRETCH_STEPS - 1)),
+          inside = Array.from({ length: n - 1 }, (_, g) => course.trail(first + g)).filter(Boolean).length;
+        expect(inside, `Endless ${seed} stretch at tree ${first + 1}`).toBeGreaterThanOrEqual(STRETCH_TRAILS);
+        // The gap from a stretch's last tree to the next one's first is a join's: no trail.
+        expect(course.trail(first + n - 1), `Endless ${seed} join after tree ${first + n}`).toBe(null);
+        for (let g = first; g < first + n - 1; g++) if (course.trail(g)) fruitClear(course, g);
+        first += n;
+      }
     }
   });
 });
@@ -206,79 +265,104 @@ describe("Endless, replayed", () => {
     }
   });
 
-  it("every stretch: proved from every entry and hover (one of each replayed, Helper off and on)", () => {
-    const fromEach = new Set<string>();
+  it("every stretch: proved in every case, its trails as proved, and an entry, a hover and a switch of each replayed", () => {
+    const kinds = new Set<string>();
     for (let step = 0; step < STRETCH_STEPS; step++)
       for (const { seed, trails } of stretchLibrary(step)) {
         const saved = proofs.stretches[`${step}:${seed}`],
-          entries = stretchEntries(step);
+          n = stretchTrees(step),
+          cases = stretchCases(step);
         expect(saved, `${step}:${seed}`).toBeDefined();
-        expect(saved.entries).toBe(entries.length);
-        for (const helper of HELPERS) {
-          const entry: StretchEntry = { prev: saved.entry.prev, height: saved.entry.height, how: saved.entry.how, lead: saved.entry.lead, helper },
-            k = entries.findIndex((x) => entryKey(x) === entryKey(entry));
-          expect(k, entryKey(entry)).toBeGreaterThanOrEqual(0);
-          fromEach.add(`${step}:${saved.entry.how}:${saved.entry.height}`);
-          const { course, join } = stretchWorld(step, seed, trails, entry),
+        expect(saved.cases).toBe(cases.length);
+        // The trails served are the trails proved, in at least four of the stretch's gaps.
+        expect(encodeTrails(trails), `${step}:${seed} trails`).toBe(saved.trails);
+        expect(trails).toHaveLength(n - 1);
+        expect(trails.filter(Boolean).length).toBeGreaterThanOrEqual(STRETCH_TRAILS);
+        expect(saved.runs.length).toBe(stretchSwitchTree(step) === null ? 2 : 3);
+        for (const { c, steps: text } of saved.runs) {
+          const key = `${step}:${seed} ${caseKey(c)}`;
+          expect(cases.map(caseKey), key).toContain(caseKey(c));
+          kinds.add(`${c.kind}:${c.entry.how}:${c.entry.height}:${c.entry.helper}`);
+          const { course, join } = stretchWorld(step, seed, trails, c.entry),
             e = engineOn(course, null),
+            start = e.create(seed, c.entry.helper),
+            steps = decodeSteps(text),
             last = lastOf(course),
-            steps = pick(saved.entry, helper),
-            s = finish(e.engine, replay(e.engine, e.create(caseSeed(seed, k), helper), steps, 0), (x) => x.x >= clearX(last));
-          expect([s.lives.hit, s.x >= clearX(last)], `${step}:${seed} ${entryKey(entry)}`).toEqual([entry.how === "hover" ? 1 : 0, true]);
-          if (entry.how === "hover") expect(s.hit).toBe(0);
-          // A hover in one of its trees, then on to its end.
-          const hover = stretchWorld(step, seed, trails, { prev: step === 0 ? null : step - 1, height: 0, lead: 0 }),
-            h = engineOn(hover.course, null),
-            tree = saved.hover.tree,
-            end = finish(h.engine, replay(h.engine, h.create(caseSeed(seed, 1000 + tree), helper), pick(saved.hover, helper), 0), (x) => x.x >= clearX(lastOf(hover.course)));
-          expect([end.lives.hit, end.hit], `${step}:${seed} hover ${tree}`).toEqual([1, hover.join + tree]);
-          expect(join).toBe(step === 0 ? 0 : 1);
+            { s, whole, see } = replayWatching(e.engine, start, steps, 0),
+            end = finish(e.engine, s, (x) => {
+              see(x);
+              return x.x >= clearX(last);
+            });
+          const crash = c.kind === "entry" ? (c.entry.how === "hover" ? 0 : null) : c.kind === "hover" || c.moment === "hover" ? join + c.tree : null;
+          // Cleared the stretch's last tree, with no hit but the one meant.
+          expect([end.lives.hit, end.hit, end.x >= clearX(last)], key).toEqual(crash === null ? [0, null, true] : [1, crash, true]);
+          expect(fourASecond(e.engine, start, steps), key).toBeGreaterThan(0);
+          // The trails it had to collect, collected whole: all of them flown through, the line after a hover's tree.
+          if (collectsTrails(c)) for (const g of trailsOf(c, trails)) expect(whole.has(join + g), `${key} trail ${g}`).toBe(true);
+          if (c.kind === "switch") {
+            expect(switchedAt(e.engine, start, steps, course, join + c.tree, c.moment), key).toBe(true);
+            expect(keepsOpenings(e.engine, start, steps, course), key).toBe(true);
+          }
         }
       }
-    expect(fromEach.size).toBeGreaterThan(10);
+    // Spread over the library: every kind of case, Helper off and on.
+    for (const kind of ["entry", "hover", "switch"]) for (const helper of HELPERS) expect([...kinds].some((k) => k.startsWith(`${kind}:`) && k.endsWith(`:${helper}`)), `${kind} ${helper}`).toBe(true);
   });
 
-  it("serves only seeds made of library stretches, with a new stretch at every step", () => {
+  it("serves only seeds made of library stretches, each with its own drift and wind wherever it sits, a new stretch at every step", () => {
     expect(provedFlight.endlessSeeds).toHaveLength(proofs.endless.served);
     expect(proofs.endless.served).toBe(200);
     for (const seed of provedFlight.endlessSeeds.slice(0, 30)) {
       const course = courseFor("endless", seed);
       let i = 0;
-      for (let block = 0; i < 90; block++) {
+      for (let block = 0; i < 200; block++) {
         const step = Math.min(block, STRETCH_STEPS - 1),
           n = stretchTrees(step);
         // Trees are counted from 1: the first stretch is trees 1 to 9, and a new one starts at tree 10, 20, ... 60, 70.
         expect(i + 1).toBe(block < STRETCH_STEPS ? stretchFirst(step) : stretchFirst(STRETCH_STEPS - 1) + (block - STRETCH_STEPS + 1) * n);
         expect(endlessStep(i + 1)).toBe(step);
         const x0 = course.tree(i).x,
-          shape = (t: { x: number; width: number; mid: number; open: number; drift: unknown }, at: number) => JSON.stringify([+(t.x - at).toFixed(9), t.width, t.mid, t.open, t.drift]),
+          shape = (t: { x: number; width: number; mid: number; open: number; drift: unknown; pace?: number }, at: number) => JSON.stringify([+(t.x - at).toFixed(9), t.width, t.mid, t.open, t.drift, t.pace]),
           drawn = Array.from({ length: n }, (_, k) => shape(course.tree(i + k), x0)).join(),
-          match = stretchLibrary(step).some(({ seed: s }) => stretchLayout(step, s).map((t) => shape(t, 0)).join() === drawn);
-        expect(match, `Endless ${seed} tree ${i + 1}`).toBe(true);
+          chosen = stretchLibrary(step).find(({ seed: s }) => stretchLayout(step, s).map((t) => shape(t, 0)).join() === drawn);
+        expect(chosen, `Endless ${seed} tree ${i + 1}`).toBeDefined();
+        // Where the Islander is in the stretch decides where each opening is and what the wind does, not when.
+        for (let k = 0; k < n; k++)
+          for (const dx of [-0.4, -0.1, 0, 0.13, 0.3]) expect(midAt(course.tree(i + k), 12345.678 * (k + 1), x0 + stretchLayout(step, chosen!.seed)[k].x + dx)).toBeCloseTo(midAt(stretchLayout(step, chosen!.seed)[k], 0, stretchLayout(step, chosen!.seed)[k].x + dx), 12);
+        for (const w of stretchWind(step, chosen!.seed)) for (const u of [0.01, 0.5, 0.99]) expect(course.wind!(x0 + w.from + u * (w.to - w.from))).toEqual({ ...w, from: x0 + w.from, to: x0 + w.to });
         i += n;
       }
     }
   });
 
-  it(`the first served seeds fly past tree ${ENDLESS_PROOF_TREES} with no hit, Helper off and on (the script flies all 200)`, () => {
+  it(`every served seed flies past tree ${ENDLESS_PROOF_TREES} with no hit, Helper off and on, collecting the trails it was proved with (the first 12 replayed)`, () => {
     const seeds = Object.keys(proofs.endless.seeds).map(Number);
     expect(seeds).toHaveLength(12);
+    expect(seeds).toEqual(provedFlight.endlessSeeds.slice(0, 12));
     expect(proofs.endless.trees).toBe(ENDLESS_PROOF_TREES);
+    expect(ENDLESS_PROOF_TREES).toBeGreaterThanOrEqual(200);
     for (const seed of seeds) {
-      expect(provedFlight.endlessSeeds).toContain(seed);
       for (const helper of HELPERS) {
         const e = engineOn(courseFor("endless", seed), null),
-          steps = pick(proofs.endless.seeds[seed], helper);
-        fourASecond(steps);
-        const s = finish(e.engine, replay(e.engine, e.create(seed, helper), steps, 0), (x) => x.passed >= ENDLESS_PROOF_TREES);
+          start = e.create(seed, helper),
+          saved = proofs.endless.seeds[seed],
+          steps = pick(saved, helper);
+        expect(fourASecond(e.engine, start, steps)).toBeGreaterThan(ENDLESS_PROOF_TREES);
+        const s = finish(e.engine, replay(e.engine, start, steps, 0), (x) => x.passed >= ENDLESS_PROOF_TREES);
         expect([s.lives.hit, s.passed >= ENDLESS_PROOF_TREES], `Endless ${seed} helper ${helper}`).toEqual([0, true]);
+        // Trails moved, dropped or added change what the saved flight collects.
+        expect(s.trails, `Endless ${seed} trails`).toBe(helper ? saved.trails.on : saved.trails.off);
+        expect(s.trails).toBeGreaterThan(40);
       }
     }
   });
 
-  it("Helper switched near the start and at trees 20, 40 and 60: no hit but a hover's, and the openings already placed keep their size", () => {
+  it("Helper switched at tree 1 and trees 20, 40 and 60, where it was meant: no hit but a hover's, and the openings already placed keep their size", () => {
     const seeds = Object.keys(proofs.endless.switches).map(Number);
-    expect(seeds).toHaveLength(2);
+    expect(seeds).toEqual(provedFlight.endlessSeeds.slice(0, 2));
+    // The script proves these for every served seed.
+    expect(proofs.endless.switchesEach).toBe(ENDLESS_SWITCH_TREES.length * SWITCH_MOMENTS.length * HELPERS.length);
+    expect(ENDLESS_SWITCH_TREES.map((t) => t + 1)).toEqual([1, 20, 40, 60]);
     for (const seed of seeds) {
       const course = courseFor("endless", seed);
       for (const tree of ENDLESS_SWITCH_TREES)
@@ -290,6 +374,7 @@ describe("Endless, replayed", () => {
               steps = decodeSteps(proofs.endless.switches[seed][key]),
               s = finish(e.engine, replay(e.engine, start, steps, 0), (x) => x.passed >= tree + 13);
             expect(steps.some((x) => x.input === (from ? "off" : "on")), key).toBe(true);
+            expect(switchedAt(e.engine, start, steps, course, tree, moment), `${seed} ${key}`).toBe(true);
             expect([s.lives.hit, s.passed >= tree + 13], `${seed} ${key}`).toEqual([moment === "hover" ? 1 : 0, true]);
             expect(keepsOpenings(e.engine, start, steps, course), `${seed} ${key}`).toBe(true);
           }
