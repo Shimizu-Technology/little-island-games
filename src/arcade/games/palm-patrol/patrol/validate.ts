@@ -111,8 +111,7 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
 
 /** The phase, why the round ended, the hearts and the cue tell one story. */
 function validPhase(ctx: Ctx, s: PatrolState): boolean {
-  const terminal = TERMINAL.includes(s.phase),
-    lives = s.lives;
+  const lives = s.lives;
   if ((s.phase === "paused") !== (s.back !== null)) return false;
   // A round's end is fixed when a beat starts, and stays through the beat to the result.
   if (playOver(s) !== (s.end !== null)) return false;
