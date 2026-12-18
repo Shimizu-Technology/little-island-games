@@ -2,6 +2,8 @@
  * The flight as drawn: the engine's view in, one 3D frame out. It joins the rules (flight/) to the
  * forest (three/). Tavi, effects and the rings come in through FlightWorld's slots, each from its own
  * module (three/companion.ts, three/effects.ts, three/rings.ts), so their tickets change only those.
+ * The effects slot is the flight's own (p2.08): a frame's moments (play/moments.ts) start its hit
+ * burst and soft touches.
  * The frame loop calls `update` and `render`; nothing here touches React. No allocation per frame
  * beyond the engine's own view: the frame and its tree and fruit records are reused.
  */
@@ -10,17 +12,21 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import type { FlightView as RulesView } from '../flight/engine';
+import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTreeData, FlightWindData } from '../three/frame';
+import type { FlightMoment } from './moments';
 import { frozenPhase, movingPhase } from './phases';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'wind'> & {
+type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'wind' | 'effects'> & {
   islander: Mutable<FlightSceneFrame['islander']>;
   trees: Mutable<FlightTreeData>[];
   fruit: Mutable<FlightFruitData>[];
   wind: Mutable<FlightWindData> | null;
+  effects: { hit: FlightHitEvent | null; collected: FlightCollectEvent[]; soft: FlightSoftTouchEvent | null };
 };
+const SOFT: Partial<Record<FlightMoment['cue'], FlightSoftTouchEvent['kind']>> = { cloud: 'cloud', leaves: 'leaves', land: 'landing' };
 
 export type FlightStageOptions = {
   /** The scenery: a level's own world; Endless stays Sunset Forest in this build. */
@@ -41,12 +47,13 @@ export class FlightStage {
   private drawn = false;
 
   constructor({ world, look, atmosphere, ...slots }: FlightStageOptions) {
-    this.world = new FlightWorld(world, look, { atmosphere, ...slots });
+    this.world = new FlightWorld(world, look, { atmosphere, effects: createFlightEffectsSlot, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],
       fruit: [],
       wind: null,
+      effects: { hit: null, collected: [], soft: null },
       width: 1,
       height: 1,
       clearTop: 0,
@@ -72,10 +79,11 @@ export class FlightStage {
    * Lay out one frame. While the flight is frozen (paused, "Tap to fly", the 3, 2, 1 count) the forest
    * takes no time either, so clouds, fruit, wind and weather stay exactly where they are.
    */
-  update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere) {
+  update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere, moments: readonly FlightMoment[] = []) {
     const f = this.frame;
     const step = frozenPhase(v.phase) ? 0 : dt;
     this.clock += step;
+    this.take(moments);
     if (!this.drawn || !movingPhase(v.phase)) this.clearTop = this.wantClear;
     this.drawn = true;
     const isl = f.islander;
@@ -121,6 +129,23 @@ export class FlightStage {
     f.reducedMotion = reduced;
     if (atmosphere) f.atmosphere = atmosphere;
     this.world.update(f, step);
+  }
+
+  /**
+   * What this frame's moments start: the latest hit and soft touch stay in the frame, stamped with the
+   * scene clock, so the effects slot starts each once. Golden and trail fruit are listed for this frame only.
+   */
+  private take(moments: readonly FlightMoment[]) {
+    const e = this.frame.effects;
+    e.collected.length = 0;
+    for (const m of moments) {
+      if (m.cue === 'bump') e.hit = { clock: this.clock, x: m.x, y: m.y, treeX: m.treeX ?? m.x } satisfies FlightHitEvent;
+      else if (m.cue === 'golden' || m.cue === 'trail') e.collected.push({ clock: this.clock, x: m.x, y: m.y, kind: m.cue, inLine: m.inLine });
+      else {
+        const kind = SOFT[m.cue];
+        if (kind) e.soft = { clock: this.clock, kind, x: m.x, y: m.y };
+      }
+    }
   }
 
   render(renderer: WebGLRenderer) {

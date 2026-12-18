@@ -676,6 +676,9 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
                 canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
                 dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
+                // CC1.09's effects, all at once: a Full Voyage's gold flash, lantern glow, spotlight and spray, the hull moving and Poko cheering.
+                flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 }, lanternGlow: 1, spotlight: 1, amber: 0.8, hull: 0.05, poko: { cheer: 1 },
+                spray: Array.from({ length: 28 }, (_, i) => ({ row: (i * 5) % 14, col: i % 9, size: 1 })),
               }));
               const st = world.measureFrameStats();
               const key = d.label, at = `${key} ${mode}${showButtons ? ' buttons' : ''} ${label} ${atmosphere.weather} ${outfit}`;

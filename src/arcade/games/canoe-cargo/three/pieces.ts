@@ -177,6 +177,53 @@ export function rescueFoamGeometry(): BufferGeometry {
 }
 
 /**
+ * This is the gold sail-flash on a full row. It runs from x = 0 to x = 1 and is centred on y = 0, so
+ * the world scales it across the row as the gold wave runs and stretches it to the row's height.
+ */
+export function sailFlashGeometry(): BufferGeometry {
+  const a = HARBOR_ACTORS;
+  const band = paint(new PlaneGeometry(1, 0.94, 4, 1).translate(0.5, 0, 0), a.sailFlash);
+  const core = paint(new PlaneGeometry(1, 0.36, 4, 1).translate(0.5, 0, 0.003), a.sailFlashCore);
+  return merge([band, core]);
+}
+
+/**
+ * This is the warm lantern glow after three rows: a soft band of lantern light up each wall of the
+ * hold, brightest against the wall and fading outward. It is centred on the hold.
+ */
+export function lanternGlowGeometry(): BufferGeometry {
+  const h = HOLD_ROWS * ROW_STRETCH + RIM_HEIGHT, wall = HOLD_COLS / 2 + WALL_THICK / 2;
+  const strips = [-1, 1].map(side => paint(new PlaneGeometry(1.4, h, 6, 1).translate(side * (wall + 0.3), 0, 0), HARBOR_ACTORS.lantern));
+  return withAlpha(merge(strips), (x) => 0.7 * Math.max(0, 1 - Math.abs(Math.abs(x) - wall) / 0.9));
+}
+
+/**
+ * This is the sunset spotlight on a Full Voyage: a soft beam that comes down from above the hold and
+ * widens to cover it. Its bottom is at y = 0 and it is `height` tall.
+ */
+export function spotlightGeometry(height: number): BufferGeometry {
+  const bottom = HOLD_COLS + 1.2, top = 3.2;
+  const g = paint(new PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0), HARBOR_ACTORS.sunset);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const v = pos.getY(i);
+    pos.setXY(i, pos.getX(i) * (bottom + (top - bottom) * v), v * height);
+  }
+  const core = paint(new PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0.004), HARBOR_ACTORS.sunsetCore);
+  const cp = core.getAttribute('position');
+  for (let i = 0; i < cp.count; i++) {
+    const v = cp.getY(i);
+    cp.setXY(i, cp.getX(i) * 0.45 * (bottom + (top - bottom) * v), v * height);
+  }
+  return withAlpha(merge([g, core]), (_x, y) => 0.42 * Math.sin(Math.PI * Math.min(1, Math.max(0, y / height))) + 0.08);
+}
+
+/** This is one drop of sea-foam spray: a small bright bead with a paler highlight. */
+export function sprayDropGeometry(): BufferGeometry {
+  return merge([ball(0.15, [0, 0, 0], HARBOR_ACTORS.rescueFoam, 6), ball(0.06, [0.05, 0.05, 0.1], HARBOR_ACTORS.rescueSpray, 4)]);
+}
+
+/**
  * This is a sailing canoe with its outrigger and our own sail. It is about 2.4 cells long, it sails
  * along x, and its waterline is at y = 0. It returns the body, which has an ink outline, and the sail,
  * which has no ink so that it reads as cloth.
@@ -192,6 +239,9 @@ export function sailingCanoeGeometry(): { body: BufferGeometry; sail: BufferGeom
     box(0.05, 0.05, 0.8, [-0.45, 0.24, 0.38], t.canoeTrim),
     box(0.05, 0.05, 0.8, [0.45, 0.24, 0.38], t.canoeTrim),
     cyl(0.03, 0.035, 1.5, [0.05, 1.0, -0.02], t.canoeTrim, 6),
+    // Its load: a rattan crate and a taro sack sailing home on the deck.
+    box(0.34, 0.26, 0.26, [-0.5, 0.42, 0], COMMODITY_COLOURS.crate.body),
+    box(0.3, 0.22, 0.24, [0.48, 0.4, 0], COMMODITY_COLOURS.taro.body),
   ]);
   const claw = new Shape();
   claw.moveTo(0.05, 0.3); claw.quadraticCurveTo(-0.5, 1.0, -0.42, 1.78); claw.quadraticCurveTo(0.0, 1.2, 0.1, 1.75); claw.quadraticCurveTo(0.75, 1.0, 0.05, 0.3);

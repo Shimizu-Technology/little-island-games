@@ -51,7 +51,7 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "web": "expo start --web --port 43820",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "export:web": "npm run library:validate && npm run library:index && expo export --platform web --max-workers 2 && node scripts/offline-web.mjs",

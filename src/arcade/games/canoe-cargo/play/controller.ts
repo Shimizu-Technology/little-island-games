@@ -22,10 +22,10 @@ import {
   type CargoPiece,
   type CargoState,
 } from '../cargo/engine';
-import { COUNT_MS } from '../cargo/tuning';
+import { COUNT_MS, SPAWN_COL } from '../cargo/tuning';
 import { touchDown, touchInputs, type CargoGesture, type CargoTouch } from '../cargo/touch';
 import type { Cargo3DLevel } from './choose';
-import { CargoEffects } from './effects';
+import { CargoEffects, CHEER_EVERY_ROWS, type CargoCallout } from './effects';
 
 const TICK: CargoInput = { type: 'tick' };
 /** How fast the Islander's lean and lift settle back (per second). */
@@ -34,12 +34,13 @@ const LIFT_SETTLE = 3.2;
 
 export type CargoResult = NonNullable<ReturnType<typeof cargoResult>>;
 
-/** Things worth a sound, a voice line or (later) a celebration. */
+/** Things worth a sound, a haptic, a voice line or a celebration. */
 export type CargoCue =
   | { kind: 'slide' }
   | { kind: 'turn' }
   | { kind: 'bump' }
-  | { kind: 'lock'; dropped: boolean }
+  /** A bundle locked: `dropped` by a hard drop, and the rows it sent (the clear cue that follows carries the celebration). */
+  | { kind: 'lock'; dropped: boolean; rows: number }
   | { kind: 'clear'; rows: number; combo: number }
   | { kind: 'deck' }
   | { kind: 'high' }
@@ -48,7 +49,9 @@ export type CargoCue =
   | { kind: 'count' }
   | { kind: 'sail' }
   | { kind: 'settle' }
-  | { kind: 'passed-best' };
+  | { kind: 'passed-best' }
+  /** Poko cheers: two or more rows at once, every 10 rows in Free Play, a level sailed, or the chosen name's best passed. */
+  | { kind: 'cheer' };
 
 /** What the HUD, the dock cards and the prompts show. */
 export type CargoHud = {
@@ -71,14 +74,21 @@ export type CargoHud = {
   /** Free Play passed the chosen name's saved best this round. */
   readonly passedBest: boolean;
   readonly high: boolean;
+  /** "Double Sail!" and the rest, and the "Streak ×N" badge, while they show after a clear. */
+  readonly callout: CargoCallout | null;
+  /** How far the current 3, 2, 1 number has slid into place, 0..1 in eighths (1 when no count runs). */
+  readonly countIn: number;
 };
+/** Each number of the 3, 2, 1 count slides into place over this long (ms). */
+export const COUNT_SLIDE_MS = 160;
 
 /** The round waits for Continue. */
 export const wakeable = (s: Pick<CargoState, 'pause' | 'phase'>) => s.pause === 'continue' || (s.pause === 'none' && s.phase === 'wait');
 /** The win or loss beat has begun, or the round is over. */
 export const ending = (s: Pick<CargoState, 'phase'>) => s.phase === 'settle' || s.phase === 'sail' || cargoDone(s);
 
-export function hudOf(s: CargoState, target: number | null, passedBest: boolean): CargoHud {
+export function hudOf(s: CargoState, target: number | null, passedBest: boolean, callout: CargoCallout | null = null): CargoHud {
+  const tick = COUNT_MS / 3;
   return {
     canoes: s.canoes,
     target,
@@ -94,31 +104,70 @@ export function hudOf(s: CargoState, target: number | null, passedBest: boolean)
     ending: ending(s),
     passedBest,
     high: s.high,
+    callout,
+    countIn: s.pause === 'count' ? Math.floor(Math.min(1, (s.countdown % tick) / COUNT_SLIDE_MS) * 8) / 8 : 1,
   };
 }
 const sameHud = (a: CargoHud, b: CargoHud) =>
   a.canoes === b.canoes && a.score === b.score && a.hearts === b.hearts && a.max === b.max && a.loads === b.loads && a.next === b.next && a.held === b.held &&
-  a.holdUsed === b.holdUsed && a.waiting === b.waiting && a.count === b.count && a.ending === b.ending && a.passedBest === b.passedBest && a.high === b.high;
+  a.holdUsed === b.holdUsed && a.waiting === b.waiting && a.count === b.count && a.ending === b.ending && a.passedBest === b.passedBest && a.high === b.high &&
+  a.callout?.key === b.callout?.key && a.countIn === b.countIn;
 
 /** The cues between two states of the round, in the order a child would notice them. */
 export function cuesBetween(a: CargoState, b: CargoState): CargoCue[] {
   const out: CargoCue[] = [];
   if (b.bump > a.bump) out.push({ kind: 'bump' });
   if (b.token === a.token && b.loads === a.loads) {
-    if (b.col !== a.col) out.push({ kind: 'slide' });
+    // A turn that nudges the bundle off a wall or the stack also moves its column: that is still one turn, never a slide as well.
     if (b.piece.turn !== a.piece.turn) out.push({ kind: 'turn' });
+    else if (b.col !== a.col) out.push({ kind: 'slide' });
   }
+  const handed = handedOver(a, b);
+  if (handed) out.push(handed);
   if (b.loads > a.loads) {
-    out.push({ kind: 'lock', dropped: b.lastDrop !== null && b.lastDrop !== a.lastDrop });
+    out.push({ kind: 'lock', dropped: b.lastDrop !== null && b.lastDrop !== a.lastDrop, rows: b.lastRows.length });
     if (b.lastRows.length) out.push({ kind: 'clear', rows: b.lastRows.length, combo: b.lastCombo });
   }
-  if (b.holdUsed && !a.holdUsed && b.token !== a.token) out.push({ kind: 'deck' });
+  if (!beatEnded(a, b) && b.holdUsed && !a.holdUsed && b.token !== a.token) out.push({ kind: 'deck' });
   if (b.high && !a.high) out.push({ kind: 'high' });
   if (b.rescues > a.rescues) out.push({ kind: 'rescue', hearts: b.hearts });
   if (a.pause === 'continue' && b.pause === 'count') out.push({ kind: 'count' });
   if (b.phase === 'sail' && a.phase !== 'sail') out.push({ kind: 'sail' });
   if (b.phase === 'settle' && a.phase !== 'settle') out.push({ kind: 'settle' });
   return out;
+}
+
+/** A breath or clear beat handed over to a fresh bundle in play between two states. */
+const beatEnded = (a: CargoState, b: CargoState) => (a.phase === 'breath' || a.phase === 'clear') && b.phase === 'play' && b.token > a.token;
+
+/**
+ * The cue for the one action kept through a breath or clear beat, which the rules run on the new
+ * bundle's first frame. That frame also brings the new bundle, so the action is read from the buffer
+ * the beat held rather than from the bundle's own change: a kept turn, slide or Deck swap that went
+ * through is heard like any other, and one the rules refused is heard only as its bump.
+ */
+export function handedOver(a: CargoState, b: CargoState): CargoCue | null {
+  if (!beatEnded(a, b) || !a.buffer || b.bump !== a.bump) return null;
+  switch (a.buffer) {
+    case 'rotate':
+      return b.piece.turn !== 0 ? { kind: 'turn' } : null;
+    case 'left':
+    case 'right':
+      return b.col !== SPAWN_COL ? { kind: 'slide' } : null;
+    case 'hold':
+      return b.holdUsed ? { kind: 'deck' } : null;
+  }
+}
+
+/**
+ * Poko cheers between two states (spec: "Islander, Poko and star unlocks"): a bundle sending two or
+ * more rows, every 10th row sent in Free Play, and a level sailing. Passing the chosen name's best is
+ * the run's own to tell, because only it knows that best.
+ */
+export function cheersBetween(a: CargoState, b: CargoState): boolean {
+  if (b.loads > a.loads && b.lastRows.length >= 2) return true;
+  if (b.level === 'endless' && Math.floor(b.lines / CHEER_EVERY_ROWS) > Math.floor(a.lines / CHEER_EVERY_ROWS)) return true;
+  return b.phase === 'sail' && a.phase !== 'sail';
 }
 
 export type CargoRunOptions = {
@@ -299,16 +348,24 @@ export class CargoRun {
     if (next === was) return;
     this.state = next;
     for (const cue of cuesBetween(was, next)) {
-      if (cue.kind === 'slide') this.pose.steer = next.col > was.col ? 1 : -1;
+      // A slide kept through a beat moves the new bundle from where it appeared.
+      if (cue.kind === 'slide') this.pose.steer = next.col > (next.token === was.token ? was.col : SPAWN_COL) ? 1 : -1;
       if (cue.kind === 'lock') this.pose.lift = 1;
       this.cue(cue);
     }
     this.effects.note(was, next, this.time);
+    let cheer = cheersBetween(was, next);
     if (this.best !== null && !this.passed && next.score > this.best) {
       this.passed = true;
       this.cue({ kind: 'passed-best' });
+      cheer = true;
     }
-    const hud = hudOf(next, this.target, this.passed);
+    // One cheer however many reasons a frame brings, so Poko's call never doubles up.
+    if (cheer) {
+      this.effects.cheer(this.time);
+      this.cue({ kind: 'cheer' });
+    }
+    const hud = hudOf(next, this.target, this.passed, this.effects.callout(this.time));
     if (!sameHud(hud, this.hud)) {
       this.hud = hud;
       this.onHud(hud);

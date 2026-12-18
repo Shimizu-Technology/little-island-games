@@ -23,9 +23,9 @@ import { handleCargoKey } from './keys';
 import { finishPlace, hintPlace, miniCell } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
-import { cargoTone } from './sounds';
+import { cargoSounds } from './sounds';
 import { CargoSurface } from './Surface';
-import { CARGO_HINT, PAUSE_CONTINUE, RESCUE_CONTINUE, surfaceLabel } from './words';
+import { CARGO_HINT, PAUSE_CONTINUE, RESCUE_CONTINUE, streakBadge, surfaceLabel } from './words';
 
 export type CargoBoardProps = {
   level: Cargo3DLevel | 'endless';
@@ -47,7 +47,7 @@ export type CargoBoardProps = {
   /** The board's size in points. */
   width: number;
   height: number;
-  /** Later tickets (Poko's cheer) listen here; the board plays its own tones either way. */
+  /** Every cue of the round as it happens; the board plays its own sounds and haptics either way. */
   onCue?: (cue: CargoCue) => void;
   /** The saved "Show buttons" setting: the optional five-button bar (portrait) or cluster (landscape). Off when omitted. */
   showButtons?: boolean;
@@ -58,6 +58,14 @@ export type CargoBoardProps = {
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** How many of the callout's points fit across the hold for its longest words, "Full Voyage!", to stay on one line. */
+const CALLOUT_FIT = 8;
+/**
+ * The callout's size in points: 30, or 34 for a Full Voyage, until the hold is too narrow for that. A
+ * 667 by 375 phone held sideways has a hold about 198 points wide, so the words shrink to 24 points
+ * there and stay on one line; the Text's own fit-to-width keeps larger system text on one line too.
+ */
+export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voyage ? 34 : 30, Math.floor(holdWidth / CALLOUT_FIT));
 /** The header bar's Back and Pause: 44 pt each inside 14 pt of padding, plus a gap. */
 const BAR_SIDE = 14 + 44 + 8;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -83,9 +91,9 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const [hud, setHud] = useState(() => run.currentHud);
   const [ended, setEnded] = useState<CargoResult | null>(null);
   const [done, setDone] = useState<CargoResult | null>(null);
+  // Every cue plays on the frame the rules report it; two cues on one frame each play their own sound.
   const cue = useCallback((c: CargoCue) => {
-    const t = cargoTone(c);
-    if (t) onTone(t.tone, t.haptic);
+    for (const t of cargoSounds(c)) onTone(t.tone, t.haptic);
     onCue?.(c);
   }, [onTone, onCue]);
   useLayoutEffect(() => {
@@ -188,6 +196,9 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
   const hint = hintPlace(framing), finish = finishPlace(framing);
+  const callout = hud.callout && !hud.ending ? hud.callout : null;
+  // Each number of the 3, 2, 1 count slides down into place; under Reduce Motion it ticks in place.
+  const slide = reduced ? null : { opacity: 0.35 + 0.65 * hud.countIn, transform: [{ translateY: -28 * (1 - hud.countIn) }] };
   const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
@@ -220,7 +231,17 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       </View>
     </View> : null}
     {hud.count !== null && !hud.ending ? <View pointerEvents="none" style={styles.center} testID="cargo3d-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
-      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+      <View testID="cargo3d-count-number" style={slide ?? undefined}>
+        <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+      </View>
+    </View> : null}
+    {/* The celebration words and streak badge float over the top of the hold and never take a touch. */}
+    {callout ? <View pointerEvents="none" testID="cargo3d-callout" accessibilityLiveRegion="polite"
+      accessibilityLabel={[callout.text, callout.streak ? streakBadge(callout.streak) : null].filter(Boolean).join('. ')}
+      style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
+      {callout.text ? <Text testID="cargo3d-callout-text" maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit
+        style={[styles.calloutText, callout.rows >= 4 ? styles.voyage : null, { fontSize: calloutSize(framing.hold.width, callout.rows >= 4) }]}>{callout.text}</Text> : null}
+      {callout.streak ? <Text testID="cargo3d-streak" maxFontSizeMultiplier={1.3} style={styles.streak}>{streakBadge(callout.streak)}</Text> : null}
     </View> : null}
     {endless && !hud.ending ? <View pointerEvents="box-none" testID="cargo3d-finish"
       style={finish ? { position: 'absolute', left: finish.x, top: finish.y, width: finish.width } : null}>
@@ -245,5 +266,9 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   promptText: { color: '#FFF8E8', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   go: { minHeight: 48, minWidth: 160, paddingHorizontal: 24, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
   goText: { color: '#173D4A', fontSize: 20, fontWeight: '900' },
+  callout: { position: 'absolute', alignItems: 'center', gap: 6 },
+  calloutText: { color: '#FFE08A', fontSize: 30, fontWeight: '900', textAlign: 'center', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 } },
+  voyage: { color: '#FFC89A', fontSize: 34 },
+  streak: { color: '#173D4A', fontSize: 15, fontWeight: '900', backgroundColor: '#FFD15C', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
 };

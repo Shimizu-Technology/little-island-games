@@ -70,7 +70,8 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
   useLayoutEffect(() => {
     run.configure({
       active, helper, onHud: setHud, onEnd: setEnding,
-      onSound: cue => { const t = flightTone(cue); if (t) onTone(t.tone, t.haptic); },
+      // Every cue, each on its own: two on one frame both play.
+      onSound: (cue, moment) => { const t = flightTone(cue, moment.inLine); if (t) onTone(t.tone, t.haptic); },
     });
   }, [run, active, helper, onTone]);
 
@@ -90,7 +91,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
-    stage.update(run.view(), dt, w, h, reduced, sky.current);
+    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);

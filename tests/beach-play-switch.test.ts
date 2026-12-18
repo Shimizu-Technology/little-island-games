@@ -79,7 +79,8 @@ describe("with BEACH_3D empty, as it ships", () => {
     expect(play.goal!("endless", false)).toBe("goal false false false");
     expect(play.teachingDetail!(false, false)).toBe("You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.");
     expect(play.teachingDetail!(false, true)).toBe("Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!");
-    expect(play.learningSkill(beachLevel("learn-1"))).toBeNull();
+    // Counting Coast is exposure only: no level of it records practice credit.
+    for (let k = 1; k <= 8; k++) expect(play.learningSkill(beachLevel(`learn-${k}` as "learn-1")), `learn-${k}`).toBeNull();
     const scene = (play.Scene as (p: object) => El)({ world: "w1" });
     expect(scene.type).toBe(Scene);
     expect(scene.props).toMatchObject({ palm: false });
