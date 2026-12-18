@@ -15,7 +15,7 @@ import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useI
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
@@ -248,7 +248,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     helperUsed.current = reefSessionHelped(session);
     setResult(null); setPaused(false); setPlaying(true); setSheet(null); toTop();
   }
-  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: person.helper }), [round, person.helper]);
+  const helperNow = useRef(person.helper);
+  useLayoutEffect(() => { helperNow.current = person.helper; }, [person.helper]);
+  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: helperNow.current }), [round]);
   function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together)); }
   const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
     if (lastIdentity.current !== `${expected.learner}:${expected.epoch}` || !level || !round || liveRound.current!==round || credited.current === round) return;
