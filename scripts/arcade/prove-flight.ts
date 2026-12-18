@@ -3,35 +3,37 @@
  *   npm run flight:prove -- levels [w1-1 ...]   World 1 level seeds: a clean clear with three stars, every trail whole,
  *                                               ten shaky patterns, a hover in every tree, Helper switched at 12 places,
  *                                               Helper off and on
- *   npm run flight:prove -- stretches [step ...] Endless stretches for each of the seven steps, from every entry and hover
- *   npm run flight:prove -- endless              the Endless seeds served: the first ENDLESS_SEEDS flown past tree 72 with no hit,
- *                                               Helper off and on, and the first SWITCH_SEEDS of them with Helper switched
- *                                               near the start and at trees 20, 40 and 60; a seed that fails is never served
+ *   npm run flight:prove -- stretches [step ...] Endless stretches for each of the seven steps: every entry, a hover in every
+ *                                               tree from every entry, and Helper switched at trees 1, 20, 40 and 60
+ *   npm run flight:prove -- endless              the Endless seeds served: the first ENDLESS_SEEDS flown past tree 200 with no hit
+ *                                               and every trail whole, Helper off and on, and every one of them with Helper
+ *                                               switched at trees 1, 20, 40 and 60; a seed that fails is never served
  *   npm run flight:prove -- all                  all three, in that order
  * Writes src/arcade/games/fruit-bat-flight/flight/proved.ts and tests/fixtures/flight-proofs.json. Proving runs on
- * every core (worker threads); the files depend only on the code, so running it again gives the same files.
+ * every core (worker threads, FLIGHT_PROVE_THREADS to choose how many); the files depend only on the code, never on
+ * the number of threads, so running it again gives the same files.
  * The fixture keeps every run the tests replay; tests/flight-proofs.test.ts replays them through the real engine.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { encodeTrails, STRETCH_STEPS, stretchTrees } from "../../src/arcade/games/fruit-bat-flight/flight/course";
+import { encodeTrails, STRETCH_STEPS } from "../../src/arcade/games/fruit-bat-flight/flight/course";
 import { flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../../src/arcade/games/fruit-bat-flight/flight/proved";
 import {
+  caseKey,
   ENDLESS_PROOF_TREES,
   ENDLESS_SWITCH_TREES,
-  entryKey,
   HELPERS,
   proveEndlessSeed,
   proveEndlessSwitch,
   proveLevelSeed,
   proveStretch,
-  stretchEntries,
+  stretchCases,
   SWITCH_MOMENTS,
   switchKey,
-  type StretchEntry,
+  type StretchCase,
 } from "../../src/arcade/games/fruit-bat-flight/flight/prove";
 
 const PROVED = "src/arcade/games/fruit-bat-flight/flight/proved.ts";
@@ -44,9 +46,16 @@ export const ENDLESS_SEEDS = 200;
 /** Endless candidates tried at most: more rejected than this many in ten means the stretches need work. */
 const ENDLESS_TRIES = 240;
 export const ENDLESS_SAMPLE = 12;
-/** Endless seeds whose Helper switches are proved. */
-export const SWITCH_SEEDS = 2;
+/** Endless seeds whose Helper switches the fixture keeps (the script proves them for every served seed). */
+export const SWITCH_SAMPLE = 2;
 const TRIES = 80;
+/** Plain comparison of keys, the same on every machine and locale: numbers by value, the rest by code unit. */
+export function byKey(a: string, b: string): number {
+  const na = Number(a),
+    nb = Number(b);
+  if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 type Pair = { off: string; on: string };
 export type FlightProofs = {
@@ -55,12 +64,19 @@ export type FlightProofs = {
   levels: Record<string, Record<string, { clear: Pair; roam: Pair; shaky: { off: number[]; on: number[] } }>>;
   /** One seed of each level, every run: the ten shaky patterns, a hover in every tree, the twelve switches both ways. */
   samples: Record<string, { seed: number; shaky: { off: string[]; on: string[] }; hovers: { off: string[]; on: string[] }; switches: Record<string, string> }>;
-  /** Every stretch: how many entries were proved, one entry (spread over the library) and one hover, Helper off and on. */
-  stretches: Record<string, { entries: number; entry: Omit<StretchEntry, "helper"> & Pair; hover: { tree: number } & Pair }>;
-  /** Endless: how many seeds are served and how many candidates were rejected; the first few seeds' runs, and the switch seeds' switches. */
-  endless: { trees: number; served: number; rejected: number; seeds: Record<string, Pair>; switches: Record<string, Record<string, string>> };
+  /**
+   * Every stretch: how many cases were proved, its trails as proved, and a few of its runs (an entry,
+   * a hover and, where Helper is switched, a switch, spread over the library).
+   */
+  stretches: Record<string, { cases: number; trails: string; runs: { c: StretchCase; steps: string }[] }>;
+  /**
+   * Endless: how many seeds are served and how many candidates were rejected, how many switches each
+   * served seed was proved with; the first few seeds' runs and the trails they collected, and the
+   * first switch seeds' switches.
+   */
+  endless: { trees: number; served: number; rejected: number; switchesEach: number; seeds: Record<string, Pair & { trails: number }>; switches: Record<string, Record<string, string>> };
 };
-const blank = (): FlightProofs => ({ version: 1, levels: {}, samples: {}, stretches: {}, endless: { trees: ENDLESS_PROOF_TREES, served: 0, rejected: 0, seeds: {}, switches: {} } });
+const blank = (): FlightProofs => ({ version: 1, levels: {}, samples: {}, stretches: {}, endless: { trees: ENDLESS_PROOF_TREES, served: 0, rejected: 0, switchesEach: 0, seeds: {}, switches: {} } });
 
 /** A reproducible candidate order (an LCG). */
 export function* candidates(start: number): Generator<number> {
@@ -77,10 +93,10 @@ export const ENDLESS_START = 0xe4d1;
 type Task =
   | { kind: "level"; id: string; seed: number }
   | { kind: "stretch"; step: number; seed: number }
-  | { kind: "endless"; seed: number; library: string[][]; switches: boolean };
-type EndlessDone = { ok: boolean; reason: string; seed: number; pair: Pair; switches: Record<string, string> | null };
+  | { kind: "endless"; seed: number; library: string[][] };
+type EndlessDone = { ok: boolean; reason: string; seed: number; pair: Pair; trails: number; switches: Record<string, string> | null };
 type LevelResult = { ok: boolean; reason: string; entry: string; proof: FlightProofs["levels"][string][string]; sample: FlightProofs["samples"][string] };
-type StretchDone = { ok: boolean; reason: string; entry: string; entries: { key: string; off: string; on: string }[]; hovers: { off: string[]; on: string[] } };
+type StretchDone = { ok: boolean; reason: string; entry: string; cases: number; trails: string; runs: { c: StretchCase; steps: string }[] };
 
 function runTask(task: Task): unknown {
   if (task.kind === "level") {
@@ -107,32 +123,29 @@ function runTask(task: Task): unknown {
   if (task.kind === "stretch") {
     const p = proveStretch(task.step, task.seed);
     if (!p.ok) return { ok: false, reason: p.reason };
-    const byKey = new Map(p.entries.map((r) => [entryKey(r.entry), r.run.steps]));
     return {
       ok: true,
       reason: "",
       entry: `${task.seed}:${encodeTrails(p.trails)}`,
-      entries: stretchEntries(task.step)
-        .filter((e) => !e.helper)
-        .map((e) => ({ key: entryKey(e), off: byKey.get(entryKey(e))!, on: byKey.get(entryKey({ ...e, helper: true }))! })),
-      hovers: { off: p.hovers[0].map((r) => r.steps), on: p.hovers[1].map((r) => r.steps) },
+      cases: p.runs.length,
+      trails: encodeTrails(p.trails),
+      runs: p.runs.map((r) => ({ c: r.c, steps: r.run.steps })),
     } satisfies StretchDone;
   }
   // Endless reads the stretch library this run proved.
   (provedFlight as { endless: readonly (readonly string[])[] }).endless = task.library;
   const [off, on] = HELPERS.map((h) => proveEndlessSeed(task.seed, h)),
     pair = { off: off.steps, on: on.steps };
-  if (!off.ok || !on.ok) return { ok: false, reason: `${task.seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`, seed: task.seed, pair, switches: null } satisfies EndlessDone;
-  if (!task.switches) return { ok: true, reason: "", seed: task.seed, pair, switches: null } satisfies EndlessDone;
+  if (!off.ok || !on.ok) return { ok: false, reason: `${task.seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`, seed: task.seed, pair, trails: 0, switches: null } satisfies EndlessDone;
   const switches: Record<string, string> = {};
   for (const tree of ENDLESS_SWITCH_TREES)
     for (const moment of SWITCH_MOMENTS)
       for (const from of HELPERS) {
         const r = proveEndlessSwitch(task.seed, tree, moment, from);
-        if (!r.ok) return { ok: false, reason: `${task.seed} ${switchKey(tree, moment, from)}: ${r.reason}`, seed: task.seed, pair, switches: null } satisfies EndlessDone;
+        if (!r.ok) return { ok: false, reason: `${task.seed} ${switchKey(tree, moment, from)}: ${r.reason}`, seed: task.seed, pair, trails: 0, switches: null } satisfies EndlessDone;
         switches[switchKey(tree, moment, from)] = r.steps;
       }
-  return { ok: true, reason: "", seed: task.seed, pair, switches } satisfies EndlessDone;
+  return { ok: true, reason: "", seed: task.seed, pair, trails: off.trails, switches } satisfies EndlessDone;
 }
 
 /** Workers on every core, kept for the whole run; `run` gives back each task's result in task order. */
@@ -186,12 +199,12 @@ async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number
 }
 
 function save(table: { levels: Record<string, string[]>; endless: string[][]; endlessSeeds: number[] }, proofs: FlightProofs) {
-  const sorted = { version: 1, levels: Object.fromEntries(Object.entries(table.levels).sort(([a], [b]) => a.localeCompare(b))), endless: table.endless, endlessSeeds: table.endlessSeeds };
+  const sorted = { version: 1, levels: Object.fromEntries(Object.entries(table.levels).sort(([a], [b]) => byKey(a, b))), endless: table.endless, endlessSeeds: table.endlessSeeds };
   writeFileSync(
     PROVED,
     `/** Generated by \`npm run flight:prove\` (scripts/arcade/prove-flight.ts). Do not edit by hand. */\nexport const provedFlight: { version: 1; levels: Record<string, readonly string[]>; endless: readonly (readonly string[])[]; endlessSeeds: readonly number[] } = ${JSON.stringify(sorted)};\n`,
   );
-  const order = <V>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })));
+  const order = <V>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => byKey(a, b)));
   writeFileSync(PROOFS, `${JSON.stringify({ ...proofs, levels: order(proofs.levels), samples: order(proofs.samples), stretches: order(proofs.stretches) })}\n`);
 }
 
@@ -228,33 +241,31 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
         const { kept, tried } = await firstPassing<StretchDone>(pool, stretchStart(step), LIBRARY, (seed) => ({ kind: "stretch", step, seed }), `step ${step}`);
         table.endless[step] = kept.map((r) => r.entry);
         for (const key of Object.keys(proofs.stretches)) if (key.startsWith(`${step}:`)) delete proofs.stretches[key];
-        // Keep one entry and one hover of each stretch for the tests, spread over the library.
+        // Keep an entry, a hover and a switch of each stretch for the tests, spread over the library.
         kept.forEach((r, j) => {
-          const pick = r.entries[(j * 5 + step) % r.entries.length],
-            e = stretchEntries(step).find((x) => entryKey(x) === pick.key)!,
-            tree = (j * 3 + step) % stretchTrees(step);
+          const of = (kind: StretchCase["kind"]) => r.runs.filter((x) => x.c.kind === kind),
+            spread = <T>(list: T[], k: number) => (list.length ? [list[(j * k + step) % list.length]] : []);
           proofs.stretches[`${step}:${r.entry.split(":")[0]}`] = {
-            entries: stretchEntries(step).length,
-            entry: { prev: e.prev, height: e.height, how: e.how, lead: e.lead, off: pick.off, on: pick.on },
-            hover: { tree, off: r.hovers.off[tree], on: r.hovers.on[tree] },
+            cases: r.cases,
+            trails: r.trails,
+            runs: [...spread(of("entry"), 5), ...spread(of("hover"), 7), ...spread(of("switch"), 3)],
           };
         });
         // A changed library changes Endless: its seeds must be proved again before any is served.
         proofs.endless = blank().endless;
         table.endlessSeeds = [];
         save(table, proofs);
-        console.log(`step ${step}: proved ${kept.length} of ${tried} (${stretchEntries(step).length} entries and ${2 * stretchTrees(step)} hovers each)`);
+        console.log(`step ${step}: proved ${kept.length} of ${tried} (${stretchCases(step).length} cases each: ${[...new Set(stretchCases(step).map((c) => c.kind))].map((k) => `${stretchCases(step).filter((c) => c.kind === k).length} ${k}`).join(", ")})`);
       }
     } else if (st === "endless") {
-      // Seeds in candidate order; the first SWITCH_SEEDS that pass are also proved with Helper switched.
+      // Seeds in candidate order, every one proved in full; the batches only share out the work.
       const order = candidates(ENDLESS_START),
         served: EndlessDone[] = [];
       let tried = 0;
       while (served.length < ENDLESS_SEEDS) {
         if (tried >= ENDLESS_TRIES) throw new Error(`endless: only ${served.length} seeds proved in ${tried} tries`);
-        const switching = served.filter((r) => r.switches).length,
-          batch = Array.from({ length: Math.min(ENDLESS_TRIES - tried, Math.max(pool.size, ENDLESS_SEEDS - served.length)) }, () => order.next().value as number),
-          results = await pool.run<EndlessDone>(batch.map((seed, k) => ({ kind: "endless", seed, library: table.endless, switches: switching + k < SWITCH_SEEDS })));
+        const batch = Array.from({ length: Math.min(ENDLESS_TRIES - tried, Math.max(pool.size, ENDLESS_SEEDS - served.length)) }, () => order.next().value as number),
+          results = await pool.run<EndlessDone>(batch.map((seed) => ({ kind: "endless", seed, library: table.endless })));
         for (const r of results) {
           tried++;
           if (r.ok) served.push(r);
@@ -262,16 +273,18 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
           if (served.length === ENDLESS_SEEDS) break;
         }
       }
-      if (served.filter((r) => r.switches).length < SWITCH_SEEDS) throw new Error("endless: too few seeds proved with Helper switched");
+      const switchesEach = ENDLESS_SWITCH_TREES.length * SWITCH_MOMENTS.length * HELPERS.length;
+      if (!served.every((r) => r.switches && Object.keys(r.switches).length === switchesEach)) throw new Error("endless: a served seed without every switch");
       table.endlessSeeds = served.map((r) => r.seed);
       proofs.endless = {
         trees: ENDLESS_PROOF_TREES,
         served: served.length,
         rejected: tried - served.length,
-        seeds: Object.fromEntries(served.slice(0, ENDLESS_SAMPLE).map((r) => [r.seed, r.pair])),
-        switches: Object.fromEntries(served.filter((r) => r.switches).map((r) => [r.seed, r.switches!])),
+        switchesEach,
+        seeds: Object.fromEntries(served.slice(0, ENDLESS_SAMPLE).map((r) => [r.seed, { ...r.pair, trails: r.trails }])),
+        switches: Object.fromEntries(served.slice(0, SWITCH_SAMPLE).map((r) => [r.seed, r.switches!])),
       };
-      console.log(`endless: ${served.length} seeds served of ${tried} tried, each past tree ${ENDLESS_PROOF_TREES}; ${SWITCH_SEEDS} with Helper switched`);
+      console.log(`endless: ${served.length} seeds served of ${tried} tried, each past tree ${ENDLESS_PROOF_TREES} and with ${switchesEach} switches`);
     }
     save(table, proofs);
     (provedFlight as { endless: readonly (readonly string[])[] }).endless = table.endless;

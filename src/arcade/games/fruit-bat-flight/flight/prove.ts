@@ -7,31 +7,36 @@ import { encodeSteps, fly, replay, SHAKY_PATTERNS, type Engine, type FlyOptions,
 import {
   courseFor,
   generateCourse,
+  JOIN_PHASE,
   joinReach,
+  midAt,
+  rng,
   stretchLayout,
   stretchRecipe,
   stretchTrees,
-  trailCode,
-  trailHeight,
-  rng,
+  stretchWind,
+  trailBand,
+  trailInBand,
   TRAIL_SHARE,
   trailXs,
+  windIn,
   type Course,
   type CourseTree,
   type TrailPoint,
   type Wave,
+  type WindSpan,
 } from "./course";
 import { flightIn, flightStars, type FlightState } from "./engine";
 import { type FlightLevel, type FlightRecipe } from "./levels";
-import { BODY_RX, BODY_RY, EXTRA_TREES, FIRST_TREE_SECONDS, HELPER_OPEN, LIFT, RISE_PULL, TRUNK_MAX } from "./tuning";
+import { BODY_RX, BODY_RY, DT, EXTRA_TREES, FIRST_TREE_SECONDS, HELPER_OPEN, LIFT, RISE_PULL, TRUNK_MAX } from "./tuning";
 
 export const HELPERS = [false, true] as const;
-/** Endless seeds are flown from the start past this tree: into the second stretch of the last step. */
-export const ENDLESS_PROOF_TREES = 72;
+/** Endless seeds are flown from the start past this tree: far deeper than any child flies. */
+export const ENDLESS_PROOF_TREES = 200;
 /** A level seed's trails must cover about half its gaps. */
 export const TRAIL_SHARE_RANGE = [0.35, 0.65] as const;
-/** A stretch keeps at least this share of its gaps with trails (its join gap has none). */
-export const STRETCH_TRAILS = 0.3;
+/** A stretch keeps a trail in at least this many of its gaps (its join gap has none). */
+export const STRETCH_TRAILS = 4;
 /** How many times trails may move to other gaps before a seed is rejected. */
 export const TRAIL_ROUNDS = 8;
 
@@ -69,7 +74,8 @@ export function pathAt(path: readonly [number, number][], x: number): number | n
 }
 /**
  * Trails along a path the bot flew: half the gaps, picked by a seeded shuffle, 3 to 5 fruit each,
- * evenly across the gap clear of both trunks, at the path's height there.
+ * evenly across the gap clear of both trunks, at the path's height there, kept inside the band the
+ * body fits through the next opening wherever it has drifted (`trailBand`).
  */
 export function placeTrails(
   trees: (i: number) => CourseTree,
@@ -94,7 +100,8 @@ export function placeTrails(
     if (banned.has(g)) continue;
     const ys = trailXs(trees(g), trees(g + 1), counts[g])?.map((x) => pathAt(path, x));
     if (!ys || !ys.every((y) => y !== null)) continue;
-    trails[g] = ys.map((y) => trailHeight(trailCode(y!)));
+    const band = trailBand(trees(g + 1));
+    trails[g] = ys.map((y) => trailInBand(y!, band));
     placed++;
   }
   return trails;
@@ -168,14 +175,34 @@ export const SWITCH_MOMENTS = ["hover", "before", "inside", "after"] as const;
 export type SwitchMoment = (typeof SWITCH_MOMENTS)[number];
 /** Near the start, the middle and the end of a level: trees counted from 0. */
 export const levelSwitchTrees = (level: FlightLevel) => [1, Math.floor(level.target / 2), level.target - 2];
-/** Near the start, tree 20, tree 40 and tree 60 of Endless (counted from 1). */
-export const ENDLESS_SWITCH_TREES = [2, 20, 40, 60].map((n) => n - 1);
+/**
+ * Near the start, tree 20, tree 40 and tree 60 of Endless (counted from 1). "Near the start" is the
+ * first tree, so each switch, and the eight trees that keep their openings, sit in one stretch.
+ */
+export const ENDLESS_SWITCH_TREES = [1, 20, 40, 60].map((n) => n - 1);
 export const switchKey = (tree: number, moment: SwitchMoment, from: boolean) => `${tree}:${moment}:${from ? "on" : "off"}`;
 
-/** Where the harness pauses for a switch at tree `t`: in its hover, or just before, inside or just after it on the bot's flight. */
-function switchWhen(t: CourseTree, index: number, moment: SwitchMoment) {
+/** Where the harness pauses for a switch at tree `index`: in its hover, or just before, inside or just after it on the bot's flight. */
+export function switchWhen(t: CourseTree, index: number, moment: SwitchMoment) {
   return (s: FlightState) =>
     moment === "hover" ? s.phase === "hover" && s.hit === index : s.phase === "fly" && s.x >= (moment === "before" ? nearX(t) - 0.05 : moment === "inside" ? t.x : clearX(t) + 0.02);
+}
+/**
+ * Replays a run with a Helper switch and checks it was made where it was meant to be: the moment
+ * the pause came, that place was just reached (a tick earlier it was not), and only one switch.
+ */
+export function switchedAt(engine: Engine, start: FlightState, steps: readonly Step[], course: Course, index: number, moment: SwitchMoment): boolean {
+  const k = steps.findIndex((x) => x.input === "pause"),
+    when = switchWhen(course.tree(index), index, moment);
+  if (k < 0 || steps.filter((x) => x.input === "pause").length !== 1 || steps.filter((x) => x.input === "on" || x.input === "off").length !== 1) return false;
+  let s = replay(engine, start, steps.slice(0, k), 0),
+    before: FlightState | null = null;
+  while (s.phase === "fly" && s.time < steps[k].time) {
+    before = s;
+    s = engine.step(s, { type: "tick" }, DT);
+  }
+  if (s.time !== steps[k].time || !when(s)) return false;
+  return moment === "hover" || (before !== null && !when(before));
 }
 /**
  * Helper switched at `moment` of tree `index`, starting `from` and switching to the other. The flight
@@ -191,7 +218,7 @@ export function proveSwitch(course: Course, level: FlightLevel | null, seed: num
       stop: level ? undefined : (s) => s.passed >= index + 1 + beyond,
     });
   const hits = moment === "hover" ? 1 : 0,
-    switched = steps.some((s) => s.input === (from ? "off" : "on")),
+    switched = steps.some((s) => s.input === (from ? "off" : "on")) && switchedAt(e.engine, start, steps, course, index, moment),
     kept = keepsOpenings(e.engine, start, steps, course),
     finished = level ? state.phase === "cleared" : state.passed >= index + 1 + beyond;
   return done(state, steps, finished && switched && state.lives.hit === hits && kept, `${state.phase}, ${state.lives.hit} hits, switched ${switched}, kept ${kept}, passed ${state.passed}`);
@@ -285,37 +312,55 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
 export const ENTRY_HEIGHTS = [-1, 0, 1] as const;
 export type EntryHeight = (typeof ENTRY_HEIGHTS)[number];
 /**
- * Seconds added before the stretch, so moving openings and gusts meet the glider at other moments.
- * They run 0.35 s apart over the longest swing an opening has (2π · 0.03 / 0.06 ≈ 3.14 s), so any
- * moment of arrival is within 0.175 s of a proved one, when no opening has moved more than about 0.01 H.
- */
-export const LEAD_GAP = 0.35;
-export const ENTRY_LEADS = Array.from({ length: 9 }, (_, k) => Math.round(k * LEAD_GAP * 100) / 100);
-/**
  * How a stretch is entered. `prev` is the step of the stretch before it (null for the first, which
- * starts from the hover before the first tap); the join tree is that stretch's last tree.
+ * starts from the hover before the first tap); the join tree is that stretch's last tree. Drift and
+ * wind go by place, so how long the flight took to get here changes nothing.
  */
-export type StretchEntry = { prev: number | null; height: EntryHeight; how: "fly" | "hover"; lead: number; helper: boolean };
+export type StretchEntry = { prev: number | null; height: EntryHeight; how: "fly" | "hover"; helper: boolean };
 /** The steps that can come before a stretch at `step`: the step before, and the last step after itself. */
 export const prevSteps = (step: number) => (step === 0 ? [null] : step === 6 ? [5, 6] : [step - 1]);
-/** Every entry a stretch is proved from. Where openings move or wind blows, it is met at every lead. */
+/** Every entry a stretch is proved from: each step before it, each height, flown through or from a hover in the join tree, Helper off and on. */
 export function stretchEntries(step: number): StretchEntry[] {
-  const leads = stretchRecipe(step).drift || stretchRecipe(step).gust ? ENTRY_LEADS : [0];
   return HELPERS.flatMap((helper) =>
     prevSteps(step).flatMap((prev): StretchEntry[] =>
       prev === null
-        ? [{ prev, height: 0 as EntryHeight, how: "fly" as const, lead: 0, helper }]
-        : ENTRY_HEIGHTS.flatMap((height) => [
-            ...leads.map((lead) => ({ prev, height, how: "fly" as const, lead, helper })),
-            { prev, height, how: "hover" as const, lead: 0, helper },
+        ? [{ prev, height: 0, how: "fly", helper }]
+        : ENTRY_HEIGHTS.flatMap((height): StretchEntry[] => [
+            { prev, height, how: "fly", helper },
+            { prev, height, how: "hover", helper },
           ]),
     ),
   );
 }
-export const entryKey = (e: StretchEntry) => `${e.prev ?? "start"}:${e.height}:${e.how}:${e.lead}:${e.helper ? "on" : "off"}`;
+export const entryKey = (e: StretchEntry) => `${e.prev ?? "start"}:${e.height}:${e.how}:${e.helper ? "on" : "off"}`;
+/** The stretch tree a Helper switch is proved at, for the steps where Endless lists one (trees 1, 20, 40 and 60). */
+export const stretchSwitchTree = (step: number) => (step % 2 === 0 ? 0 : null);
 
-/** A course from a list of trees, recipes and trails. */
-function listCourse(trees: readonly CourseTree[], recipes: readonly FlightRecipe[], trails: readonly (readonly TrailPoint[] | null)[]): Course {
+/**
+ * One way through a stretch: an entry (flown through the join tree, or from a hover in it); a hover
+ * in one of its own trees after a flown entry; or Helper switched at one of its trees after a flown
+ * entry, Helper `entry.helper` before the switch.
+ */
+export type StretchCase =
+  | { kind: "entry"; entry: StretchEntry }
+  | { kind: "hover"; entry: StretchEntry; tree: number }
+  | { kind: "switch"; entry: StretchEntry; tree: number; moment: SwitchMoment };
+export const caseKey = (c: StretchCase) =>
+  c.kind === "entry" ? `entry ${entryKey(c.entry)}` : c.kind === "hover" ? `hover ${c.tree} ${entryKey(c.entry)}` : `switch ${c.tree} ${c.moment} ${entryKey(c.entry)}`;
+/** Every case a stretch is proved in: every entry, a hover in every tree from every flown entry, and the switches. */
+export function stretchCases(step: number): StretchCase[] {
+  const entries = stretchEntries(step),
+    flown = entries.filter((e) => e.how === "fly"),
+    at = stretchSwitchTree(step);
+  return [
+    ...entries.map((entry): StretchCase => ({ kind: "entry", entry })),
+    ...flown.flatMap((entry) => Array.from({ length: stretchTrees(step) }, (_, tree): StretchCase => ({ kind: "hover", entry, tree }))),
+    ...(at === null ? [] : flown.flatMap((entry) => SWITCH_MOMENTS.map((moment): StretchCase => ({ kind: "switch", entry, tree: at, moment })))),
+  ];
+}
+
+/** A course from a list of trees, recipes, trails and wind. */
+function listCourse(trees: readonly CourseTree[], recipes: readonly FlightRecipe[], trails: readonly (readonly TrailPoint[] | null)[], wind: readonly WindSpan[]): Course {
   return {
     total: trees.length,
     tree: (i) => {
@@ -324,23 +369,38 @@ function listCourse(trees: readonly CourseTree[], recipes: readonly FlightRecipe
     },
     trail: (i) => trails[i] ?? null,
     recipe: (i) => recipes[Math.max(0, Math.min(recipes.length - 1, i))],
+    // Like Endless, a stretch's world lays its wind by place, even where it has none.
+    wind: (x) => windIn(wind, x),
+  };
+}
+/** The join tree a stretch at a step after `prev` is entered through, at the lowest, middle or highest height a stretch may end at. */
+export function joinTree(prev: number, height: EntryHeight, x: number): CourseTree {
+  const p = stretchRecipe(prev),
+    d = p.drift;
+  return {
+    x,
+    width: TRUNK_MAX,
+    mid: 0.5 + height * joinReach(prev),
+    open: p.open,
+    // A stretch's last opening, where openings drift: the widest swing, at the join's phase (course.ts).
+    drift: d ? ({ amp: d.amp[1], period: (2 * Math.PI * d.amp[1]) / d.speed, phase: JOIN_PHASE } satisfies Wave) : null,
+    breathe: null,
+    ...(d ? { pace: p.speed } : {}),
   };
 }
 /**
- * The world a stretch is proved in: the open sky of a start, the last tree of the stretch before
- * (the join tree, at the lowest, middle or highest height a stretch may end at, and swinging as far
- * as any opening does when that step's openings move), then the stretch at its step, with its own
- * drift and the step's wind.
+ * The world a stretch is proved in: the open sky of a start, or the last tree of the stretch before
+ * (the join tree), then the stretch at its step with its own drift, trails and wind, all laid by place
+ * exactly as Endless lays them.
  */
-export function stretchWorld(step: number, seed: number, trails: readonly (readonly number[] | null)[], entry: Pick<StretchEntry, "prev" | "height" | "lead">): { course: Course; join: number } {
+export function stretchWorld(step: number, seed: number, trails: readonly (readonly number[] | null)[], entry: Pick<StretchEntry, "prev" | "height">): { course: Course; join: number } {
   const r = stretchRecipe(step),
     layout = stretchLayout(step, seed),
     trees: CourseTree[] = [],
     recipes: FlightRecipe[] = [];
   if (entry.prev !== null) {
-    const p = stretchRecipe(entry.prev);
-    trees.push({ x: (FIRST_TREE_SECONDS + entry.lead) * p.speed, width: TRUNK_MAX, mid: 0.5 + entry.height * joinReach(entry.prev), open: p.open, drift: joinDrift(entry), breathe: null });
-    recipes.push(p);
+    trees.push(joinTree(entry.prev, entry.height, FIRST_TREE_SECONDS * stretchRecipe(entry.prev).speed));
+    recipes.push(stretchRecipe(entry.prev));
   }
   const x0 = trees.length ? trees[0].x + r.spacing : FIRST_TREE_SECONDS * r.speed,
     join = trees.length;
@@ -353,64 +413,73 @@ export function stretchWorld(step: number, seed: number, trails: readonly (reado
     const xs = ys && trailXs(trees[join + g], trees[join + g + 1], ys.length);
     if (ys && xs) placed[join + g] = ys.map((y, j) => ({ x: xs[j], y }));
   });
-  return { course: listCourse(trees, recipes, placed), join };
+  const wind = stretchWind(step, seed).map((w) => ({ ...w, from: x0 + w.from, to: x0 + w.to }));
+  return { course: listCourse(trees, recipes, placed, wind), join };
 }
-/** The join tree's swing when the step before has moving openings: the widest, a third of a turn apart for each height. */
-function joinDrift(entry: Pick<StretchEntry, "prev" | "height">): Wave | null {
-  const d = entry.prev === null ? null : stretchRecipe(entry.prev).drift;
-  if (!d) return null;
-  const amp = d.amp[1];
-  return { amp, period: (2 * Math.PI * amp) / d.speed, phase: ((entry.height + 1) * 2 * Math.PI) / 3 };
-}
-/** The flight seed of one entry case: it sets the wind's schedule, so each case meets the gusts differently. */
-export const caseSeed = (seed: number, k: number) => (Math.imul((seed >>> 0) ^ 0x51e7, 0x9e3779b1) + Math.imul(k + 1, 0x85ebca6b)) >>> 0;
 const HALF_LIFT = (LIFT * LIFT) / (4 * RISE_PULL);
-/** The run-up of a flying entry: holds the glider at the lowest, middle or highest band through the join tree's opening. */
+/**
+ * The run-up of a flown entry: holds the glider at the lowest, middle or highest band through the
+ * join tree's opening, as near its lips as a child keeps, wherever the opening has drifted to while
+ * the glider is inside the trunk.
+ */
 function runUp(join: CourseTree, height: EntryHeight) {
-  const edge = join.open / 2 - BODY_RY - 0.02 - (join.drift?.amp ?? 0),
-    floor = height < 0 ? join.mid - edge : height > 0 ? join.mid + edge - 2 * HALF_LIFT : join.mid - HALF_LIFT;
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let x = nearX(join); x <= clearX(join); x += 0.002) {
+    lo = Math.min(lo, midAt(join, 0, x));
+    hi = Math.max(hi, midAt(join, 0, x));
+  }
+  const edge = join.open / 2 - BODY_RY - 0.02,
+    floor = height < 0 ? hi - edge : height > 0 ? lo + edge - 2 * HALF_LIFT : (lo + hi) / 2 - HALF_LIFT;
   return { wants: (s: FlightState) => s.vy <= 0 && s.y <= floor, until: (s: FlightState) => s.x >= clearX(join) };
 }
 
-/** One entry of a stretch: through to the end of its last tree, with no hit but the hover's. `trailsWhole` asks for every trail too. */
-export function proveStretchEntry(
+/** A stretch case's result, with the gaps (from the stretch's first tree) whose trail was collected whole. */
+export type CaseRun = Run & { whole: Set<number> };
+/** The gaps (from a stretch's first tree) whose trails a case collects whole: all of them flown through, the line after a hover's tree. */
+export const trailsOf = (c: StretchCase, trails: readonly (readonly number[] | null)[]) =>
+  trails.flatMap((t, g) => (t && (c.kind === "hover" ? g === c.tree : true) ? [g] : []));
+/**
+ * One case of a stretch, flown to the end of its last tree: no hit but the hover's, a switch made
+ * where it was meant, the openings kept, and (`trailsWhole`) the trails it collects whole (`trailsOf`).
+ */
+export function proveStretchCase(
   step: number,
   seed: number,
   trails: readonly (readonly number[] | null)[],
-  entry: StretchEntry,
-  k: number,
-  opts: { trailsWhole?: boolean; path?: [number, number][] } = {},
-): Run & { whole: Set<number> } {
-  const { course, join } = stretchWorld(step, seed, trails, entry),
+  c: StretchCase,
+  opts: { trailsWhole?: boolean; path?: [number, number][]; watch?: (s: FlightState) => void; trace?: FlyOptions["trace"] } = {},
+): CaseRun {
+  const { course, join } = stretchWorld(step, seed, trails, c.entry),
     e = engineOn(course, null),
     last = course.tree(course.total! - 1),
-    start = e.create(caseSeed(seed, k), entry.helper),
-    joinTree = join ? course.tree(0) : null,
+    start = e.create(seed, c.entry.helper),
+    // The tree flown into on purpose, if any: the join tree for a hover entry.
+    crash = c.kind === "entry" ? (c.entry.how === "hover" ? 0 : null) : c.kind === "hover" || c.moment === "hover" ? join + c.tree : null,
+    switchAt = c.kind === "switch" ? join + c.tree : null,
     watched = trailWatch(),
     { state, steps } = fly(e.engine, start, {
-      watch: watched.watch,
-      crash: entry.how === "hover" ? 0 : null,
-      driver: entry.how === "fly" && joinTree ? runUp(joinTree, entry.height) : null,
+      watch: (s) => {
+        watched.watch(s);
+        opts.watch?.(s);
+      },
+      crash,
+      driver: c.entry.how === "fly" && join ? runUp(course.tree(0), c.entry.height) : null,
+      interrupt: c.kind === "switch" ? { when: switchWhen(course.tree(switchAt!), switchAt!, c.moment), helper: !c.entry.helper } : null,
       stop: (s) => s.x >= clearX(last),
       path: opts.path,
+      trace: opts.trace,
     });
-  const hits = entry.how === "hover" ? 1 : 0,
-    whole = !opts.trailsWhole || state.trails === trailCount(trails),
-    ok = state.lives.hit === hits && state.x >= clearX(last) && whole;
-  return { ...done(state, steps, ok, `${entryKey(entry)}: ${state.lives.hit} hits (tree ${state.hit}), trails ${state.trails}/${trailCount(trails)}, x ${state.x.toFixed(3)}`), whole: new Set([...watched.whole].map((i) => i - join)) };
-}
-/** From a hover in stretch tree `tree` (0 is its first): on to its end with no further hit, the trail after it whole. */
-export function proveStretchHover(step: number, seed: number, trails: readonly (readonly number[] | null)[], tree: number, helper: boolean): Run {
-  const entry: StretchEntry = { prev: step === 0 ? null : step - 1, height: 0, how: "fly", lead: 0, helper },
-    { course, join } = stretchWorld(step, seed, trails, entry),
-    e = engineOn(course, null),
-    last = course.tree(course.total! - 1),
-    index = join + tree,
-    watched = trailWatch(),
-    { state, steps } = fly(e.engine, e.create(caseSeed(seed, 1000 + tree), helper), { crash: index, stop: (s) => s.x >= clearX(last), watch: watched.watch });
-  const trailOk = !trails[tree] || watched.whole.has(index),
-    ok = state.lives.hit === 1 && state.hit === index && state.x >= clearX(last) && trailOk;
-  return done(state, steps, ok, `hover ${tree} helper ${helper}: ${state.lives.hit} hits (tree ${state.hit}), trail after ${trailOk ? "whole" : "not whole"}`);
+  const whole = new Set([...watched.whole].map((i) => i - join)),
+    missed = trailsOf(c, trails).filter((g) => !whole.has(g)),
+    trailsOk = !opts.trailsWhole || !missed.length,
+    switched = c.kind !== "switch" || (switchedAt(e.engine, start, steps, course, switchAt!, c.moment) && keepsOpenings(e.engine, start, steps, course)),
+    hitOk = crash === null ? state.lives.hit === 0 : state.lives.hit === 1 && state.hit === crash,
+    ok = hitOk && state.x >= clearX(last) && trailsOk && switched;
+  return {
+    ...done(state, steps, ok, `${step}:${seed} ${caseKey(c)}: ${state.lives.hit} hits (tree ${state.hit}), trails missed [${missed}], switched ${switched}, x ${state.x.toFixed(3)}`),
+    whole,
+  };
 }
 
 /** The shape every stretch keeps: it starts and ends near the middle (so joins hold), and its gaps keep the step's limits. */
@@ -426,60 +495,65 @@ export function stretchProblems(step: number, seed: number): string[] {
   return out;
 }
 
-export type StretchProof = { ok: boolean; reason: string; trails: (number[] | null)[]; entries: { entry: StretchEntry; run: Run }[]; hovers: Run[][] };
+/**
+ * The cases that must collect a stretch's trails whole: flown through the middle of the join, and a
+ * hover in each tree after it (the line after the hit tree). Trails are reachable without a hit and
+ * after one; every other case only has to fly on with no hit.
+ */
+export const collectsTrails = (c: StretchCase) => c.kind !== "switch" && c.entry.how === "fly" && c.entry.height === 0;
+export type StretchProof = { ok: boolean; reason: string; trails: (number[] | null)[]; runs: { c: StretchCase; run: Run }[] };
+/**
+ * A stretch is proved in every case (`stretchCases`): its trails come from the plain flown entry,
+ * and any trail a case that must collect it misses moves to another gap until none is missed.
+ */
 export function proveStretch(step: number, seed: number): StretchProof {
-  const fail = (reason: string, trails: (number[] | null)[] = []): StretchProof => ({ ok: false, reason, trails, entries: [], hovers: [] });
+  const fail = (reason: string, trails: (number[] | null)[] = []): StretchProof => ({ ok: false, reason, trails, runs: [] });
   const problems = stretchProblems(step, seed);
   if (problems.length) return fail(problems.join(", "));
   const n = stretchTrees(step),
-    entries = stretchEntries(step),
-    plain = entries.findIndex((e) => !e.helper && e.height === 0 && e.how === "fly" && e.lead === 0),
+    cases = stretchCases(step),
+    plain = cases.find((c) => c.kind === "entry" && !c.entry.helper && c.entry.height === 0 && c.entry.how === "fly")!,
     path: [number, number][] = [],
-    first = proveStretchEntry(step, seed, [], entries[plain], plain, { path });
+    first = proveStretchCase(step, seed, [], plain, { path });
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
-  const { course: bare, join } = stretchWorld(step, seed, [], entries[plain]);
+  const { course: bare, join } = stretchWorld(step, seed, [], plain.entry);
   const banned = new Set<number>();
   let trails = placeTrails((i) => bare.tree(join + i), n - 1, seed, path);
   for (let round = 0; round < TRAIL_ROUNDS; round++) {
-    const missed = new Set<number>(),
-      whole = HELPERS.map((helper) => {
-        const k = entries.findIndex((e) => e.helper === helper && e.height === 0 && e.how === "fly" && e.lead === 0);
-        return proveStretchEntry(step, seed, trails, entries[k], k, { trailsWhole: true });
-      });
-    whole.forEach((r) => trails.forEach((t, g) => t && !r.whole.has(g) && missed.add(g)));
-    if (whole.some((r) => r.state.lives.hit > 0)) return fail(whole.map((r) => r.reason).join(" / "), trails);
-    const hovers = HELPERS.map((helper) => Array.from({ length: n }, (_, t) => proveStretchHover(step, seed, trails, t, helper)));
-    hovers.forEach((byTree) => byTree.forEach((r, t) => !r.ok && r.state.lives.hit === 1 && trails[t] && missed.add(t)));
+    if (trailCount(trails) < STRETCH_TRAILS) return fail(`only ${trailCount(trails)} trails`, trails);
+    const runs = cases.map((c) => ({ c, run: proveStretchCase(step, seed, trails, c, { trailsWhole: collectsTrails(c) }) })),
+      missed = new Set<number>();
+    for (const { c, run } of runs) {
+      // A hit where none was meant is the stretch's fault; a trail missed is the trail's.
+      const hitOk = run.state.lives.hit === (c.kind === "hover" || (c.kind === "entry" && c.entry.how === "hover") || (c.kind === "switch" && c.moment === "hover") ? 1 : 0);
+      if (!hitOk || run.state.x < clearX(stretchWorld(step, seed, trails, c.entry).course.tree(join + n - 1))) return fail(run.reason, trails);
+      if (collectsTrails(c)) trailsOf(c, trails).forEach((g) => !run.whole.has(g) && missed.add(g));
+      else if (!run.ok) return fail(run.reason, trails);
+    }
     if (missed.size) {
       missed.forEach((g) => banned.add(g));
       trails = placeTrails((i) => bare.tree(join + i), n - 1, seed, path, banned);
       continue;
     }
-    const badHover = hovers.flat().find((r) => !r.ok);
-    if (badHover) return fail(badHover.reason, trails);
-    if (trailCount(trails) < Math.ceil((n - 1) * STRETCH_TRAILS)) return fail(`only ${trailCount(trails)} trails`, trails);
-    const runs: { entry: StretchEntry; run: Run }[] = [];
-    for (const [k, entry] of entries.entries()) {
-      const run = proveStretchEntry(step, seed, trails, entry, k);
-      if (!run.ok) return fail(run.reason, trails);
-      runs.push({ entry, run });
-    }
-    return { ok: true, reason: "", trails, entries: runs, hovers };
+    const bad = runs.find((r) => !r.run.ok);
+    if (bad) return fail(bad.run.reason, trails);
+    return { ok: true, reason: "", trails, runs };
   }
   return fail("trails never settled", trails);
 }
 
 // Endless seeds, as served.
 
-/** The bot flies an Endless seed from the start past ENDLESS_PROOF_TREES trees with no hit. */
-export function proveEndlessSeed(seed: number, helper: boolean): Run {
+/** The bot flies an Endless seed from the start past ENDLESS_PROOF_TREES trees with no hit. It notes how many trails it collected whole of how many it passed. */
+export function proveEndlessSeed(seed: number, helper: boolean): Run & { trails: number; want: number } {
   const course = courseFor("endless", seed),
     e = engineOn(course, null),
     { state, steps } = fly(e.engine, e.create(seed, helper), { stop: (s) => s.passed >= ENDLESS_PROOF_TREES });
-  return done(state, steps, state.lives.hit === 0 && state.passed >= ENDLESS_PROOF_TREES && !ENDED.includes(state.phase), `${state.lives.hit} hits (tree ${state.hit}), passed ${state.passed}`);
+  const want = trailsBefore(course, ENDLESS_PROOF_TREES),
+    ok = state.lives.hit === 0 && state.passed >= ENDLESS_PROOF_TREES && !ENDED.includes(state.phase);
+  return { ...done(state, steps, ok, `${state.lives.hit} hits (tree ${state.hit}), passed ${state.passed}, trails ${state.trails} of ${want}`), trails: state.trails, want };
 }
-/** Helper switched in Endless, near the start, at trees 20, 40 and 60. */
+/** Helper switched in Endless, at its first tree and at trees 20, 40 and 60. */
 export function proveEndlessSwitch(seed: number, index: number, moment: SwitchMoment, from: boolean): Run {
   return proveSwitch(courseFor("endless", seed), null, seed, index, moment, from);
 }
-

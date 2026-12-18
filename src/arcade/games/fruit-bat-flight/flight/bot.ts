@@ -17,6 +17,7 @@
  */
 import { fall, type FlightInput, type FlightPhase, type FlightState, type FlightView, type TreeMark } from "./engine";
 import { rng } from "./course";
+import { edgeSpeed, endlessRecipe, flightLevels, type FlightRecipe } from "./levels";
 import { BODY_RX, BODY_RY, BOTTOM, COUNT_TICKS, DT, GOLDEN_SHARE, HELPER_PACE, LIFT, RISE_PULL, TICKS_PER_SECOND, TOP, TRAIL_REACH, TRUNK_MAX } from "./tuning";
 
 /** What the bot reacts to is this old: 0.35 s. */
@@ -59,10 +60,12 @@ export type SeenTree = {
   /** For an opening seen moving: where it was last seen, and how many ticks before the plan starts. */
   last?: { mid: number; ago: number };
 };
-/** How far a child expects a moving opening to swing each way: the most the forest does. */
-const EXPECTED_DRIFT = 0.03;
+/** Every recipe the forest flies: the levels, and Endless at its top step (later steps only add moving parts). */
+const RECIPES: readonly FlightRecipe[] = [...flightLevels.map((l) => l.recipe), endlessRecipe(Number.MAX_SAFE_INTEGER)];
+/** How far a child expects a moving opening to swing each way: the most the forest does, drift and breathing together. */
+export const EXPECTED_DRIFT = Math.max(...RECIPES.map((r) => (r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2));
 /** How fast a child expects a moving opening may go, in H/s: a little more than the forest's fastest. */
-const EXPECTED_DRIFT_SPEED = 0.065;
+export const EXPECTED_DRIFT_SPEED = Math.max(...RECIPES.map(edgeSpeed)) + 0.005;
 /**
  * Where a moving opening may be `ticks` after the plan starts: inside its swing, and no further
  * from where it was last seen than it can move since. Its middle and how far it may be from there.
@@ -196,10 +199,11 @@ export class Pilot {
       for (let w = at - DECIDE_TICKS + 1; w < at && still; w++) still = this.sight(w, due)?.phase === "fly";
       if (still) this.speed = (seen.x - before.x) / (DECIDE_TICKS * DT);
     }
-    const since = this.tapsAfter(at);
+    // The moment seen is the start of wall tick `at`: a tap or pause made at `at` or later is not in it yet.
+    const since = this.tapsAfter(at - 1);
     // Hovering, or "Tap to fly": one tap once it has been seen, and none while the last is still unseen.
     if (seen.phase === "start" || seen.phase === "hover" || seen.phase === "ready") {
-      if (since.length || this.pauses.some((p) => p > at)) return false;
+      if (since.length || this.pauses.some((p) => p >= at)) return false;
       this.taps.push({ at: due, kind: seen.phase === "ready" ? "count" : "go" });
       return true;
     }
@@ -217,14 +221,17 @@ export class Pilot {
     return tap;
   }
 
-  /** Where the glider is at `due`: from what was seen at `at`, through the bot's own taps and pauses since. */
+  /**
+   * Where the glider is when the tap at `due` lands: from the moment seen at the start of wall tick
+   * `at`, through the bot's own taps, pauses and ticks at `at` up to `due - 1`.
+   */
   private predict(seen: Sight, at: number, due: number): Model | null {
     const pace = this.speed ?? 0.25 * (seen.helper ? HELPER_PACE : 1);
     let running = seen.phase === "fly",
       resumeAt = Infinity;
     if (seen.phase === "count") {
       let count: OwnTap | undefined;
-      for (let k = this.taps.length - 1; k >= 0 && !count; k--) if (this.taps[k].kind === "count" && this.taps[k].at <= at) count = this.taps[k];
+      for (let k = this.taps.length - 1; k >= 0 && !count; k--) if (this.taps[k].kind === "count" && this.taps[k].at < at) count = this.taps[k];
       if (!count) return null;
       resumeAt = count.at + COUNT_TICKS;
     }
@@ -235,13 +242,13 @@ export class Pilot {
       lifts = new Map<number, number>();
     for (const t of this.tapsAfter(at - SHAKE_TICKS - 1)) {
       if (t.kind !== "fly") continue;
-      if (t.at - SHAKE_TICKS <= at) {
-        if (lastLift < t.at - SHAKE_TICKS) lifts.set(Math.max(at + 1, t.at), 1);
+      if (t.at - SHAKE_TICKS < at) {
+        if (lastLift < t.at - SHAKE_TICKS) lifts.set(Math.max(at, t.at), 1);
       } else lifts.set(t.at, 1);
     }
-    const mine = this.tapsAfter(at).filter((t) => t.kind !== "fly"),
-      pauses = this.pauses.filter((p) => p > at);
-    for (let w = at + 1; w <= due; w++) {
+    const mine = this.tapsAfter(at - 1).filter((t) => t.kind !== "fly"),
+      pauses = this.pauses.filter((p) => p >= at);
+    for (let w = at; w < due; w++) {
       if (w === resumeAt) running = true;
       if (pauses.includes(w)) running = false;
       for (const t of mine)
@@ -298,8 +305,16 @@ export class Pilot {
 
 /** How much a tree past the next one counts in a plan. */
 const LATER_TREES = 0.02;
-/** First-tap moments the bot weighs, in ticks from now; -1 is "no tap at all". */
-const DELAYS = [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 60, 72, 88, 104, 124, 148, 176, -1];
+/**
+ * The most trees past the next one can add to a plan: as much as one step into the next opening's
+ * swing, so a rough guess about a later tree never outweighs a real risk at the next one.
+ */
+const LATER_MOST = 1e5;
+/**
+ * First-tap moments the bot weighs, in ticks from now: every decision moment up to 0.75 s, so the
+ * best moment never slides later between one decision and the next; -1 is "no tap at all".
+ */
+const DELAYS = [...Array.from({ length: 45 }, (_, k) => k * DECIDE_TICKS), -1];
 
 function advance(m: Model, ticks: number) {
   [m.y, m.vy] = fall(m.y, m.vy, m.helper, m.gust, ticks * DT);
@@ -361,6 +376,7 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
     steps = Math.ceil((horizon * TICKS_PER_SECOND) / DECIDE_TICKS),
     got = new Set<SeenFruit>();
   let cost = 0,
+    later = 0,
     last = -Infinity,
     t = 0;
   for (let k = 0; k < steps; k++, t += DECIDE_TICKS) {
@@ -375,25 +391,28 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
     advance(m, DECIDE_TICKS);
     cost += 20 * (m.y - target) ** 2 * DECIDE_TICKS * DT;
     for (const tree of trees) {
-      // The next tree counts in full; later ones, seen for less time, guide but never outweigh it.
-      const weight = tree === near ? 1 : LATER_TREES,
-        crossing = x0 < tree.x && m.x >= tree.x,
+      const crossing = x0 < tree.x && m.x >= tree.x,
         inside = Math.abs(m.x - tree.x) < zoneOf(tree);
       if (!crossing && !inside) continue;
       // A moving opening may be anywhere it can reach by the time the glider gets there.
       const { mid, wobble } = openingAt(tree, t + DECIDE_TICKS);
-      if (crossing && tree.golden && Math.abs(m.y - mid) > GOLDEN_SHARE * tree.open * 0.7) cost += 300 * weight;
-      if (!inside) continue;
-      const room = Math.min(m.y - (mid - tree.open / 2), mid + tree.open / 2 - m.y) - BODY_RY;
-      if (room < 0) cost += 1e7 * weight;
-      // Into the swing of a moving opening: worse than anything but a sure hit, and worse the further in.
-      else if (room < wobble) cost += (1e5 + 3e6 * (wobble - room)) * weight;
-      if (room - wobble < 0.035) cost += 4000 * (0.035 - Math.max(0, room - wobble)) ** 2 * weight;
+      let here = 0;
+      if (crossing && tree.golden && Math.abs(m.y - mid) > GOLDEN_SHARE * tree.open * 0.7) here += 300;
+      if (inside) {
+        const room = Math.min(m.y - (mid - tree.open / 2), mid + tree.open / 2 - m.y) - BODY_RY;
+        if (room < 0) here += 1e7;
+        // Into the swing of a moving opening: worse than anything but a sure hit, and worse the further in.
+        else if (room < wobble) here += 1e5 + 3e6 * (wobble - room);
+        if (room - wobble < 0.035) here += 4000 * (0.035 - Math.max(0, room - wobble)) ** 2;
+      }
+      // The next tree counts in full; later ones, seen for less time, guide but never outweigh it.
+      if (tree === near) cost += here;
+      else later += here * LATER_TREES;
     }
-    if (cost - 60 * trail.length > bound) return Infinity;
+    if (cost + Math.min(later, LATER_MOST) - 60 * trail.length > bound) return Infinity;
     for (const f of trail) if (!got.has(f) && ((f.x - m.x) / (BODY_RX + TRAIL_REACH)) ** 2 + ((f.y - m.y) / (BODY_RY + TRAIL_REACH)) ** 2 <= 0.6) got.add(f);
   }
-  return cost - 60 * got.size;
+  return cost + Math.min(later, LATER_MOST) - 60 * got.size;
 }
 
 // The harness: the real engine, wall tick by wall tick.
@@ -445,6 +464,8 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     driving = !!opts.driver,
     interrupted = false;
   const record = (input: Step["input"]) => steps.push({ time: s.time, input });
+  // The bot is shown each wall tick's moment as it begins, before that tick's pause, tap and step.
+  pilot.see(0, s);
   for (let w = 0; w < max; w++) {
     if (ENDED.includes(s.phase) || (opts.stop && opts.stop(s))) break;
     // The harness's pause, made by the child, so the bot knows of it.
@@ -481,7 +502,7 @@ export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): 
     if (s.phase === "fly" || s.phase === "count" || s.phase === "landing") s = engine.step(s, { type: "tick" }, DT);
     if (opts.path && s.phase === "fly") opts.path.push([s.x, s.y]);
     opts.watch?.(s);
-    pilot.see(w, s);
+    pilot.see(w + 1, s);
     // Decide the tap due SHAKE_TICKS from now; a shaky hand lands it up to that much early or late, never sooner than four a second.
     const at = w + 1 + SHAKE_TICKS;
     if (!driving && pilot.decide(at)) {

@@ -7,7 +7,7 @@
  */
 import { configureLives, createLives, hitLives, validLives, type Lives } from "../../../lives";
 import { nextRandom, validLevelId, type ArcadeEngine, type ArcadeResult, type LevelId } from "../../../types";
-import { courseFor, midAt, openAt, type Course, type CourseTree, type TrailPoint } from "./course";
+import { courseFor, midAt, openAt, type Course, type CourseTree, type TrailPoint, type WindMode } from "./course";
 import { flightLevel, type FlightLevel, type FlightRecipe, type GustPlan } from "./levels";
 import {
   BEHIND,
@@ -60,7 +60,7 @@ export type GoldenMark = "on" | "taken" | "fading";
 export type TrailMark = { got: number; state: "open" | "done" | "faded" };
 /** A tree held in the state, from `first` on: the opening it was placed with, and what happened to it. */
 export type PlacedTree = { open: number; mark: TreeMark; golden: GoldenMark; trail: TrailMark | null };
-export type WindMode = "calm" | "coming" | "blowing";
+export type { WindMode };
 /** +1 pushes up, -1 pushes down. `left` is ticks until the mode changes. */
 export type Wind = { dir: 1 | -1; mode: WindMode; left: number };
 export type FlightCue =
@@ -91,7 +91,10 @@ export type FlightState = {
   end: FlightEnd | null;
   /** Seconds received but not yet simulated, always under one tick. */
   carry: number;
-  /** Ticks of flying. Drift, breathing, wind and the tailwind run on this clock only. */
+  /**
+   * Ticks of flying. Drift, breathing, wind and the tailwind run on this clock only, apart from
+   * a course's own wind and a tree with a pace (Endless), which go by the Islander's place.
+   */
   time: number;
   x: number;
   y: number;
@@ -167,8 +170,8 @@ export function touchesTree(x: number, y: number, tree: CourseTree, open: number
   if (!reachedTree(x, tree) || clearOf(x, tree)) return false;
   const dx = Math.max(tree.x - tree.width / 2 - x, 0, x - tree.x - tree.width / 2) / BODY_RX;
   if (dx >= 1) return false;
-  const mid = midAt(tree, t),
-    half = openAt(tree, open, t) / 2,
+  const mid = midAt(tree, t, x),
+    half = openAt(tree, open, t, x) / 2,
     // Distance up to the trunk below the opening, and down to the trunk above it.
     dy = Math.min(Math.max(0, y - (mid - half)), Math.max(0, mid + half - y)) / BODY_RY;
   return dx * dx + dy * dy < 1;
@@ -327,8 +330,24 @@ function nextWind(wind: Wind | null, seed: number, plan: GustPlan): { wind: Wind
   if (wind?.mode === "coming") return { seed: next, wind: { dir: wind.dir, mode: "blowing", left: within(plan.blow) } };
   return { seed: next, wind: { dir: wind?.dir ?? 1, mode: "calm", left: within(plan.calm) } };
 }
-/** Wind runs on the flying clock, and only where the course has gusts. */
-function windTick(s: FlightState, plan: GustPlan | null) {
+/**
+ * The wind a course lays along itself, at the Islander's place: its mode, its direction, and how
+ * many ticks until it changes at the speed flown now.
+ */
+function windHere(ctx: Ctx, s: Pick<FlightState, "x" | "helper" | "time" | "first" | "trees">): Wind | null {
+  const span = ctx.course.wind!(s.x);
+  if (!span) return null;
+  const speed = speedAt(ctx.course.recipe(approach(ctx, s)), s.helper, seconds(s.time));
+  return { dir: span.dir, mode: span.mode, left: Math.max(1, Math.ceil((span.to - s.x) / (speed * DT) - 1e-9)) };
+}
+/** Wind runs on the flying clock, and only where the course has gusts; a course with its own wind sets it by place. */
+function windTick(ctx: Ctx, s: FlightState, plan: GustPlan | null) {
+  if (ctx.course.wind) {
+    const was = s.wind?.mode;
+    s.wind = windHere(ctx, s);
+    if (s.wind?.mode === "coming" && was !== "coming") emit(s, "gust");
+    return;
+  }
   if (!plan) {
     s.wind = null;
     return;
@@ -381,8 +400,10 @@ function hitTree(ctx: Ctx, s: FlightState, i: number, t: number) {
   if (s.lives.hearts > 0) {
     s.phase = "hover";
     s.x = tree.x;
-    s.y = midAt(tree, t);
+    s.y = midAt(tree, t, s.x);
     s.vy = 0;
+    // Wind laid by place is the wind at the hover's place.
+    if (ctx.course.wind) s.wind = windHere(ctx, s);
   } else {
     s.phase = "landing";
     s.end = "hearts";
@@ -413,7 +434,7 @@ function flyTick(ctx: Ctx, s: FlightState) {
   const edge = restingOn(s.y, s.vy);
   if (edge && edge !== s.edge) emit(s, edge);
   s.edge = edge;
-  windTick(s, recipe.gust);
+  windTick(ctx, s, recipe.gust);
 
   // Fruit trails: every small fruit the body touches is taken; a line counts only when whole.
   for (let k = 0; k < s.trees.length; k++) {
@@ -441,7 +462,7 @@ function flyTick(ctx: Ctx, s: FlightState) {
     const p = s.trees[k],
       tree = ctx.course.tree(s.first + k);
     if (p.mark !== "ahead" || p.golden !== "on" || !(x0 < tree.x && s.x >= tree.x)) continue;
-    if (Math.abs(s.y - midAt(tree, t)) <= GOLDEN_SHARE * openAt(tree, p.open, t)) {
+    if (Math.abs(s.y - midAt(tree, t, s.x)) <= GOLDEN_SHARE * openAt(tree, p.open, t, s.x)) {
       mark(s, s.first + k, { golden: "taken" });
       emit(s, "golden");
     }
@@ -546,6 +567,8 @@ function reduceIn(ctx: Ctx, s: FlightState, input: FlightInput): FlightState {
       // Hits already taken still count: switching Helper off after three or more ends the flight.
       const lives = configureLives(s.lives, input.value),
         next: FlightState = { ...s, helper: input.value, helped: s.helped || input.value, lives };
+      // Wind laid by place changes in as many ticks as the new speed takes to get there.
+      if (ctx.course.wind && s.wind) next.wind = windHere(ctx, next);
       if (lives.hearts > 0) return next;
       finish(next, "over", "helper", "over");
       return next;
@@ -651,8 +674,8 @@ function viewIn(ctx: Ctx, s: FlightState): FlightView {
   s.trees.forEach((p, k) => {
     const i = s.first + k,
       tree = ctx.course.tree(i),
-      mid = midAt(tree, t);
-    trees.push({ index: i, x: tree.x, width: tree.width, mid, open: openAt(tree, p.open, t), mark: p.mark });
+      mid = midAt(tree, t, s.x);
+    trees.push({ index: i, x: tree.x, width: tree.width, mid, open: openAt(tree, p.open, t, s.x), mark: p.mark });
     fruit.push({ x: tree.x, y: mid, kind: "golden", taken: p.golden === "taken", fading: p.golden === "fading" });
     const points = p.trail && ctx.course.trail(i);
     if (p.trail && points)
@@ -817,7 +840,7 @@ function validTrees({ course }: Ctx, s: FlightState): boolean {
   // The last tree that cost a heart.
   if ((s.hit === null) !== (s.lives.hit === 0) || (lastHit === null ? s.hit !== null && s.hit >= first : s.hit !== lastHit)) return false;
   // A hover is in the middle of the hit tree's opening.
-  if (under === "hover" && (s.hit !== firstAhead || x !== course.tree(s.hit).x || !near(y, midAt(course.tree(s.hit), t)) || s.vy !== 0)) return false;
+  if (under === "hover" && (s.hit !== firstAhead || x !== course.tree(s.hit).x || !near(y, midAt(course.tree(s.hit), t, x)) || s.vy !== 0)) return false;
   return (under !== "landing" && s.end !== "hearts") || s.hit === firstAhead;
 }
 
@@ -894,8 +917,15 @@ function validMotion(ctx: Ctx, s: FlightState): boolean {
   return true;
 }
 
-/** Wind blows only where the course has gusts, on the schedule its seed draws. */
+/** Wind blows only where the course has gusts, on the schedule its seed draws, or where the course lays it. */
 function validWind(ctx: Ctx, s: FlightState): boolean {
+  if (ctx.course.wind) {
+    const want = windHere(ctx, s);
+    if (s.windSeed !== firstWindSeed(s.seed) || (!s.wind && s.cue === "gust")) return false;
+    // Before the first tap nothing has blown, and a landing out of hearts keeps the wind it fell in.
+    if (s.time === 0) return s.wind === null;
+    return want === null ? s.wind === null : !!s.wind && s.wind.dir === want.dir && s.wind.mode === want.mode && s.wind.left === want.left;
+  }
   const at = approach(ctx, s),
     here = ctx.course.recipe(at).gust,
     before = at > 0 ? ctx.course.recipe(at - 1) : null;
