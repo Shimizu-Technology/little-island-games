@@ -83,7 +83,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
   }, [run, width, height]);
 
   const sky = useRef(atmosphere);
-  sky.current = atmosphere;
+  useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
     stage.update(run.view(), dt, w, h, reduced, sky.current);
