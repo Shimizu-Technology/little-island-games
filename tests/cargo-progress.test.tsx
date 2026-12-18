@@ -12,7 +12,7 @@ import * as previous from "./fixtures/crossing-saves/previous-rules.mjs";
 import { decodeInputs, realEngine, replay } from "../src/arcade/games/canoe-cargo/cargo/bot";
 import { cargoResult, createCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { provedCargo } from "../src/arcade/games/canoe-cargo/cargo/proved";
-import { arcadeLearner, gameProgress, outfitIds, outfitStars, type ArcadeSave } from "../src/arcade/progress";
+import { arcadeLearner, gameProgress, outfitIds, outfitStars, stickerIds, type ArcadeSave } from "../src/arcade/progress";
 import { applyArcadeAction, dareMarked } from "../src/arcade/saveAction";
 import { starCount, type ArcadeResult, type LevelId } from "../src/arcade/types";
 import { selectLearner } from "../src/learn/learners";
@@ -215,5 +215,21 @@ describe("a save written by the new version, read by the previous version's own 
     expect(previous.validArcade({ ...arcade, people: { ...arcade.people, nova: { ...arcade.people.nova, round: "r" } } })).toBe(false);
     arcade.people.nova.games["canoe-cargo"].rows = 3;
     expect(previous.validArcade(arcade)).toBe(false);
+  });
+});
+
+describe("the moon canoe sticker and the shelf icon", () => {
+  it("stay exactly as they were", () => {
+    const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+    // The sticker and shelf picture, the sticker's id and place in the album, and its name and colours.
+    expect(sha(readFileSync("assets/art/arcade/canoe-cargo.webp"))).toBe("ddd6e834618e77795d699666a0636b5ad8fd8f1bd9d9b475e371754140632354");
+    expect(stickerIds.indexOf("moon-canoe")).toBe(4);
+    const art = readFileSync("src/arcade/Art.tsx", "utf8");
+    expect(art).toContain('"moon-canoe": "Moon canoe"');
+    expect(art).toContain('  "moon-canoe": { game: "canoe-cargo", bg: "#F9EBD2", ring: "#D98E36", ribbon: "#4A66A0", charmBg: "#E8EEFC", charm: "moon" },');
+    // The Home and shelf vector icon draws the same falling blocks over the same canoe, on the same colour.
+    const icon = readFileSync("src/components/GameIcon.tsx", "utf8");
+    expect(icon).toContain('    case "canoe-cargo": return <><Blocks falling/><Path d="M15 85Q28 91 43 85L37 93H22Z" fill="#A77D52" strokeWidth={2}/><Line d="M31 82L25 93" color={coral} width={2}/></>;');
+    expect(icon).toContain('"canoe-cargo": "#F3E0C1"');
   });
 });
