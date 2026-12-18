@@ -167,6 +167,15 @@ export type ArcadePlay = {
    * family exactly as before.
    */
   familyLearners?: (level: ArcadeLevel | "endless") => boolean;
+  /**
+   * Holds a phone upright while this game's screen is open. The shared screen calls it once when the screen opens
+   * (the map, the cards, the sheets and every round) and calls the function it returns once when the screen closes,
+   * however the player leaves. That function gives back the app's default rotation, never a lock of its own. The game
+   * decides whether to lock (phones only, never iPad or the web) and ignores a refused lock or unlock, so a device
+   * that cannot lock keeps rotating and shows nothing. Leaving it out, or returning nothing, leaves rotation as the
+   * app has it, and the screen loads and calls no orientation code for that game.
+   */
+  lockUpright?: () => (() => void) | undefined;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });

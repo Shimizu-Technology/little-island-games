@@ -232,6 +232,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, person.helper]);
   useEffect(() => { arcade({ type: "visit", game: game.id }, expected); }, [arcade, expected, game.id]);
+  // A game may hold the phone upright while its screen is open; closing the screen gives back the app's own rotation.
+  const lockUpright = play.lockUpright;
+  useEffect(() => lockUpright?.(), [lockUpright]);
   // A game's own per-visit state (Crab Crossing's frame meter) starts again on the level map and when the screen goes.
   const onMap = play.onMap;
   useEffect(() => { if (!level) onMap?.(); }, [level, onMap]);
