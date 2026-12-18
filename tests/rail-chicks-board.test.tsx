@@ -234,6 +234,8 @@ describe("Clever Chicks' top bar and feel", () => {
   it('counting levels show the next number and no word', async () => {
     await mount(COUNT);
     await frame();
+    // The GL buffer comes in pixels (3x here); the garden is framed in points, 10 by 10, Clever Chicks' closer view.
+    expect(runtime.framing).toMatchObject({ width: 390, height: 844, cols: 10, rows: 10, learning: true });
     expect(textOf(find('parade-next')[0])).toBe('NEXT2');
     expect(find('parade-word')).toEqual([]);
   });

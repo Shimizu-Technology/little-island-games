@@ -161,6 +161,8 @@ export class ParadeMoments {
     if (this.nudge) this.nudge.age += step;
     const pressed = s.learn?.nudge;
     if (this.event !== null && s.event !== this.event && pressed && (s.cue === 'stop' || s.cue === 'wrong')) this.nudge = { age: 0, dir: pressed.dir };
+    // A new glide or an unfold ends the bounce at once, so none of it rides along.
+    else if (this.nudge && (s.phase === 'step' || (s.event !== this.event && s.cue === 'unfold'))) this.nudge = null;
     this.event = s.event;
     // A round brought back part-way starts with nothing playing.
     if (this.collected !== null && s.collected > this.collected) {

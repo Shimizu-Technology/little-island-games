@@ -63,10 +63,10 @@ export class ParadeStage {
     const v = paradeView(s),
       f = this.frame,
       still = s.hold ? 0 : dt;
-    // A line that regroups starts its walk afresh where it now stands: on the regroup's own cue,
-    // whenever the line gets shorter, and whenever the head jumps more than one square.
+    // A line that regroups or unfolds starts its walk afresh where it now stands: on the regroup's or
+    // the unfold's own cue, whenever the line gets shorter, and whenever the head jumps more than one square.
     const head = v.body[0];
-    const regrouped = s.event !== this.event && (s.cue === 'regroup' || s.cue === 'soft');
+    const regrouped = s.event !== this.event && (s.cue === 'regroup' || s.cue === 'soft' || s.cue === 'unfold');
     if (this.head && head && (regrouped || v.body.length < this.length || !near(this.head, head))) this.garden.restart();
     this.head = head ? { col: head.col, row: head.row } : null;
     this.length = v.body.length;
