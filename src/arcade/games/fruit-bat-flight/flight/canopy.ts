@@ -462,18 +462,21 @@ function validState(v: unknown): v is CanopyState {
   if (q >= target || (s.carry !== 0 && !canopyTicking(s.phase))) return false;
   if (s.clock > 0 && under !== "move" && under !== "wait" && under !== "back") return false;
   if (under !== "move" && s.from !== MID_Y) return false;
-  // Each answer and each wrong ring was chosen first and heard; the clear was heard too.
-  if (s.event < 2 * (s.score + s.wrong) + (under === "cleared" ? 1 : 0)) return false;
   const chosen = s.chosen,
     to = chosen === null ? MID_Y : RING_Y[chosen],
     right = chosen !== null && rightRing(ctx, q, chosen),
-    crossed = right && s.x >= ringX(q);
+    crossed = right && s.x >= ringX(q),
+    // A ring chosen and not yet flown through or popped: its choice was heard too.
+    pending = chosen !== null && under !== "back" && !crossed;
+  // Each answer and each wrong ring was chosen first and heard; the clear was heard too.
+  if (s.event < 2 * (s.score + s.wrong) + (pending ? 1 : 0) + (under === "cleared" ? 1 : 0)) return false;
   // One point for each question answered, and for this one once its right ring is flown through.
   if (s.score !== q + ((under === "through" && crossed) || under === "cleared" ? 1 : 0)) return false;
   switch (under) {
     case "drift":
       // On the way up, at the middle: nothing heard since the last answer, unless a ring was tapped.
-      if (s.x < startX(q) || s.x >= hoverX(q) || s.y !== MID_Y) return false;
+      // No ring can be flown through before the first question's rings are reached.
+      if (s.x < startX(q) || s.x >= hoverX(q) || s.y !== MID_Y || (q === 0 && s.wrong > 0)) return false;
       if (chosen !== null) return s.cue === "choose";
       return q === 0 ? s.cue === "ready" && s.event === 0 : s.cue === "ring-right";
     case "hover":
@@ -484,6 +487,8 @@ function validState(v: unknown): v is CanopyState {
       return chosen !== null && s.x === hoverX(q) && s.clock < WAIT_TICKS && s.y === to && s.cue === "choose";
     case "through":
       if (chosen === null || s.x < hoverX(q) || s.cue !== (crossed ? "ring-right" : "choose")) return false;
+      // The last question's right ring clears the level on the tick it is reached: nothing flies on past it.
+      if (crossed && q === target - 1) return false;
       return right ? s.x < endX(q) && near(s.y, throughY(to, s.x, q)) : s.x < popX(q) && s.y === to;
     case "back": {
       if (chosen === null || right || s.wrong === 0 || s.clock >= BACK_TICKS || s.cue !== "ring-wrong") return false;

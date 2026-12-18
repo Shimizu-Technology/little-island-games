@@ -22,6 +22,7 @@ const runtime = vi.hoisted(() => ({
   rings: undefined as undefined | FlightRingsExtra,
   options: null as null | Record<string, unknown>,
   disposed: 0,
+  clear: [] as number[],
   surface: [] as FlightSurfaceProps[],
 }));
 vi.mock('react-native', () => {
@@ -60,7 +61,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
     FlightStage: class {
       world = { currentView: flightView(390, 844) };
       constructor(o: Record<string, unknown>) { runtime.options = o; }
-      setClearTop() {}
+      setClearTop(v: number) { runtime.clear.push(v); }
       setRings(r: FlightRingsExtra | undefined) { runtime.rings = r && JSON.parse(JSON.stringify(r)); }
       update(v: RulesView, _dt: number, w: number, h: number) {
         runtime.view = { ...v };
@@ -83,6 +84,7 @@ const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICK
 const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
+const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 
 const FRAME = 1 / 60;
 const L1 = canopyLevel('learn-1')!;
@@ -91,7 +93,7 @@ const QS = canopyQuestions(L1.index, SEED, L1.target);
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, surface: [] });
+  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, clear: [], surface: [] });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -129,6 +131,12 @@ const all = (pred: (n: ReactTestInstance) => boolean) => tree!.root.findAll((n) 
 const byId = (id: string) => all((n) => n.props.testID === id)[0];
 const text = (n: ReactTestInstance): string => n.children.map((c) => (typeof c === 'string' ? c : text(c))).join('');
 const ringButton = (i: number) => byId(`canopy3d-ring-${i}`);
+/** The moving box a ring button stands in. */
+const ringBox = (i: number) => {
+  let n: ReactTestInstance | null = ringButton(i);
+  while (n && (n.type as unknown) !== 'AnimatedView') n = n.parent;
+  return n!;
+};
 const press = (i: number) => act(async () => ringButton(i).props.onPressIn());
 const activate = (i: number) => act(async () => ringButton(i).props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
 const tapAway = () => act(async () => runtime.surface.at(-1)!.tap());
@@ -161,8 +169,8 @@ describe('the board', () => {
       const view = flightView(390, 844), r = runtime.rings!, x = runtime.view!.x;
       for (const i of [0, 1, 2]) {
         const p = projectFlightPoint(view, x, r.x, r.heights[i]);
-        const [tx, ty] = (byId(`canopy3d-ring-${i}`).parent!.props.style as Record<string, unknown>[]).flatMap((s) => (s?.transform as { translateX?: { x: number }; translateY?: { y: number } }[]) ?? []);
-        const size = (byId(`canopy3d-ring-${i}`).parent!.props.style as { width?: number }[])[1].width!;
+        const [tx, ty] = (ringBox(i).props.style as Record<string, unknown>[]).flatMap((s) => (s?.transform as { translateX?: { x: number }; translateY?: { y: number } }[]) ?? []);
+        const size = (ringBox(i).props.style as { width?: number }[])[1].width!;
         expect(size).toBeGreaterThanOrEqual(Math.max(48, 2 * RING_RADIUS * view.playfieldFillY * 844));
         expect(Math.abs(tx.translateX!.x + size / 2 - p.screenX * 390), `${when} ${i}`).toBeLessThanOrEqual(1);
         expect(Math.abs(ty.translateY!.y + size / 2 - p.screenY * 844), `${when} ${i}`).toBeLessThanOrEqual(1);
@@ -289,6 +297,25 @@ describe('the board', () => {
     expect(runtime.view!.phase).toBe('hover');
     await frames(0.1);
     expect(runtime.view!.phase).toBe('fly');
+  });
+
+  it('fixes the header\'s clearance before the first frame and keeps it for the board\'s size, so the camera never moves in a round', async () => {
+    await mount({ overlayTop: 100 });
+    // Portrait, before anything is measured: an estimate of the HUD row.
+    expect(runtime.clear).toEqual([(100 + HUD_ROW_ESTIMATE) / 844]);
+    const layout = (y: number, height: number) => act(async () => byId('canopy3d-hud').props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 370, height } } }));
+    // Measured before the first frame: that is the one used.
+    await layout(106, 46);
+    expect(runtime.clear.at(-1)).toBe((106 + 46 + 4) / 844);
+    await frames(0.5);
+    // Measured again later, as a wider sum wraps the row: kept as it was.
+    const sent = runtime.clear.length;
+    await layout(106, 98);
+    await frames(2);
+    expect(runtime.clear).toHaveLength(sent);
+    // A new size (the device turned) sets it afresh.
+    await update({ overlayTop: 100, width: 844, height: 390 });
+    expect(runtime.clear.at(-1)).toBe((100 + 4) / 390);
   });
 
   it('frees the forest when the board goes', async () => {

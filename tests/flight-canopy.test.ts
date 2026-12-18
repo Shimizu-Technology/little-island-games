@@ -397,8 +397,20 @@ describe('validation', () => {
     let wait = until(createCanopy(level('learn-3'), 6), hovering);
     wait = step(until(ring(wait, 0), (x) => x.phase === 'wait'), 0.3);
     const hover = until(createCanopy(level('learn-3'), 6), hovering);
-    expect([done, mid, wait, hover].every(validCanopy)).toBe(true);
+    const drift = step(createCanopy(level('learn-3'), 6), 0.4);
+    const picked = ring(drift, 0);
+    expect([done, mid, wait, hover, drift, picked].every(validCanopy)).toBe(true);
+    expect(drift.phase).toBe('drift');
     const broken: [string, unknown][] = [
+      // Found in review (p1.10): the last right ring clears on the tick it is reached, so nothing flies on past it.
+      ['flying on past the last right ring', { ...done, phase: 'through', cue: 'ring-right' }],
+      ['flying on past the last right ring, further', { ...done, phase: 'through', cue: 'ring-right', event: done.event + 5 }],
+      // A chosen ring was heard.
+      ['a ring chosen on the way up, unheard', { ...drift, chosen: 0, cue: 'choose' }],
+      ['a wait with its choice unheard', { ...wait, event: 0 }],
+      // No ring can be flown through before the first question's rings are reached.
+      ['a wrong ring before the first rings, unheard', { ...picked, wrong: 1, helped: true, event: 0 }],
+      ['a wrong ring before the first rings', { ...picked, wrong: 1, helped: true, event: 3 }],
       ['not a state', null],
       ['an extra field', { ...hover, hearts: 3 }],
       ['a missing field', (({ cue: _c, ...rest }) => rest)(hover)],

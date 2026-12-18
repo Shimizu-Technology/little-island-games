@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -16,6 +16,7 @@ import { projectFlightPoint } from '../three/view';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
 import { canopyKey } from './keys';
+import { RingButton } from './RingButton';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { FlightStage } from './scene';
 import { FlightSurface } from './Surface';
@@ -44,6 +45,9 @@ const RESULT_BEAT = 450;
 const RINGS: readonly RingIndex[] = [0, 1, 2];
 /** A ring button is never smaller than this (points) across, so a small ring is still easy to tap. */
 const MIN_TARGET = 48;
+/** The portrait HUD row's bottom below the header before it is measured: 6 above, the sum pill's row, 4 below. */
+export const HUD_ROW_ESTIMATE = 56;
+const sizeKey = (b: { width: number; height: number }) => `${b.width}x${b.height}`;
 
 /** True while VoiceOver or TalkBack is running (the web has no such signal). */
 function useScreenReader(): boolean {
@@ -115,6 +119,8 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, onResul
   const placed = useRef({ x: [NaN, NaN, NaN], y: [NaN, NaN, NaN], target: MIN_TARGET });
   const box = useRef({ width, height });
   useLayoutEffect(() => { box.current = { width, height }; }, [width, height]);
+  /** The board size the forest was last drawn at: the header's clearance is kept for it. */
+  const drawnSize = useRef<string | null>(null);
   const ringsRecord = useRef<{ -readonly [K in keyof FlightRingsExtra]: FlightRingsExtra[K] }>({ x: 0, numbers: [0, 0, 0], heights: [0, 0, 0], chosen: null, result: null });
   const ringResult = useRef({ index: 0 as RingIndex, right: true, clock: 0 });
   const point = useRef({ screenX: 0, screenY: 0 });
@@ -136,6 +142,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, onResul
     } else r.result = null;
     stage.setRings(r);
     stage.update(run.stage(v), dt, w, h, reduced, sky.current, []);
+    drawnSize.current = sizeKey(box.current);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && run.moving, flightTally());
     // The buttons, in points, from the view the forest was just drawn with.
@@ -179,17 +186,24 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, onResul
   const pick = useCallback((ring: RingIndex) => run.ring(ring), [run]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
+  // The camera never moves up or down in a round (spec: View). Unlike a flight, a round starts moving on its
+  // first frame, so the header's clearance is set before it: in portrait an estimate of the HUD row until the
+  // row is measured, and once a frame of this size is drawn it is kept, so a late or changed measurement (a
+  // wider sum wrapping the row) never moves the camera. A new size (turning the device) sets it afresh.
   const hudBottom = useRef<number | null>(null);
-  useEffect(() => {
-    if (wide) stage.setClearTop((overlayTop + 4) / Math.max(1, height));
-    else if (hudBottom.current !== null) stage.setClearTop(hudBottom.current / Math.max(1, height));
-  }, [stage, wide, overlayTop, height]);
+  const clearTop = useCallback((share: number) => {
+    if (drawnSize.current !== sizeKey(box.current)) stage.setClearTop(share);
+  }, [stage]);
+  useLayoutEffect(() => {
+    if (wide) clearTop((overlayTop + 4) / Math.max(1, height));
+    else clearTop((hudBottom.current ?? overlayTop + HUD_ROW_ESTIMATE) / Math.max(1, height));
+  }, [clearTop, wide, overlayTop, width, height]);
   const onHudLayout = useCallback((e: LayoutChangeEvent) => {
     if (wide) return;
     const { y, height: h } = e.nativeEvent.layout;
     hudBottom.current = y + h + 4;
-    stage.setClearTop(hudBottom.current / Math.max(1, height));
-  }, [stage, wide, height]);
+    clearTop(hudBottom.current / Math.max(1, height));
+  }, [clearTop, wide, height]);
 
   return <View style={styles.fill} testID="canopy3d-board">
     <GLStage onFrame={frame} active={active} testID="canopy3d-gl"/>
@@ -220,19 +234,15 @@ type RingButtonsProps = {
   enabled: boolean;
   pick: (ring: RingIndex) => void;
 };
-const ACTIVATE = [{ name: 'activate', label: 'Choose' }] as const;
 /**
- * The three rings as buttons over the forest. A finger counts as it goes down, as on the forest; a screen
- * reader's activation is the same tap, with the same wait. Above the forest's own surface, so a tap on a
- * ring never also steps.
+ * The three rings as buttons over the forest, each over its drawn ring. Above the forest's own surface,
+ * so a tap on a ring never also steps. Each platform's RingButton picks once per press, as the finger
+ * goes down or as a screen reader activates it, with the same wait as any tap.
  */
 const RingButtons = memo(function RingButtons({ spots, size, numbers, chosen, enabled, pick }: RingButtonsProps) {
   return <>
     {RINGS.map((i) => <Animated.View key={i} style={[styles.ring, { width: size, height: size, borderRadius: size / 2, transform: spots[i].getTranslateTransform() }]}>
-      <Pressable testID={`canopy3d-ring-${i}`} style={styles.ringHit} accessibilityRole="button" accessibilityLabel={ringLabel(i, numbers[i])}
-        accessibilityState={{ selected: chosen === i, disabled: !enabled }} accessibilityActions={[...ACTIVATE]}
-        onAccessibilityAction={(e) => { if (enabled && e.nativeEvent.actionName === 'activate') pick(i); }}
-        onPressIn={() => { if (enabled) pick(i); }}/>
+      <RingButton ring={i} label={ringLabel(i, numbers[i])} selected={chosen === i} enabled={enabled} pick={pick}/>
     </Animated.View>)}
   </>;
 });
@@ -247,5 +257,4 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   sum: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: 20, backgroundColor: '#FFF4DA', borderWidth: 2, borderColor: '#3E2A22' },
   sumText: { color: '#173D3A', fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'] },
   ring: { position: 'absolute', left: 0, top: 0 },
-  ringHit: { flex: 1, borderRadius: 999 },
 };
