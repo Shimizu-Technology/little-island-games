@@ -12,10 +12,11 @@ import { defaultLook } from '../src/islander/look';
 import { PALM_3D } from '../src/arcade/games/palm-patrol/play/choose';
 import { patrolIn, type PatrolState } from '../src/arcade/games/palm-patrol/patrol/engine';
 import { crownGrid, fixedCourse, type Course, type PatrolWave, type Slot } from '../src/arcade/games/palm-patrol/patrol/levels';
-import { CLEAR_BEAT_TICKS, END_BEAT_TICKS, NET_RISE, RAIL_Y, TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning';
+import { CATCH_BOTTOM, CATCH_TOP, CLEAR_BEAT_TICKS, END_BEAT_TICKS, NET_RISE, RAIL_Y, SHIELD_BUMPS, SHIELD_X, TICKS_PER_SECOND, TWIN_TICKS } from '../src/arcade/games/palm-patrol/patrol/tuning';
+import { BUBBLE_STEP } from '../src/arcade/games/palm-patrol/patrol/state';
 import { CROWN_NOTICE, viewIn, type PatrolView } from '../src/arcade/games/palm-patrol/patrol/view';
 import { CLEAR_ARRIVE, CONFETTI_SECONDS, Effects, FLASH_SECONDS, SPARKLE_SECONDS, type StageFx } from '../src/arcade/games/palm-patrol/play/effects';
-import { momentsBetween, type PatrolMoment } from '../src/arcade/games/palm-patrol/play/moments';
+import { caughtBetween, momentsBetween, type PatrolMoment } from '../src/arcade/games/palm-patrol/play/moments';
 import { cheerFor, patrolTone, patrolTones, WRONG_ANSWER } from '../src/arcade/games/palm-patrol/play/reactions';
 import { FLUTTER_TO, groveFrameOf, PatrolStage, type StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import { BURST_SECONDS, burstParticle, type BurstParticle } from '../src/arcade/games/palm-patrol/three/bursts';
@@ -487,6 +488,71 @@ describe('sounds and haptics', () => {
     // A toss and a net on the same frame are both heard, in that order.
     const both = momentsBetween(...arranged((s) => ({ ...s, shots: s.shots + 1, caught: s.caught + 1, event: s.event + 2, cue: 'toss' })));
     expect(both.slice(0, 2)).toEqual(['toss', 'net']);
+  });
+
+  it('hears a leaf shield bounce and a Leaf Repair that mends that same shield on one frame, under a toss: the thud, the fanfare and the rustle once each', () => {
+    const diving = fixedCourse([plainWave([1], { sway: 0, slots: [{ col: -2, row: 2, kind: 'beetle' }], dives: { every: 0.3, speed: 195, max: 1, aimed: false } }), plainWave([1])]);
+    const p = new Played(diving);
+    p.step();
+    p.set({ ...p.s, breeze: null });
+    const total = (x: PatrolState) => x.shields.reduce((n, b) => n + b, 0);
+    // Play on to the frame whose ticks bounce the diver off a leaf shield, and find that tick and that shield.
+    p.until((x) => total(x.e.step(x.s, TICK, FRAME)) < total(x.s), 20);
+    let k = 0, t = p.s;
+    while (total(t) === total(p.s) && k < 10) { t = p.e.step(t, TICK, 1 / TICKS_PER_SECOND); k++; }
+    const i = t.shields.findIndex((n, j) => n < p.s.shields[j]);
+    expect(i).toBeGreaterThanOrEqual(0);
+    // That shield worn to one bump, so the bounce empties it and the repair mends it; a Repair bubble reaching the
+    // catch band on the very tick of the bounce; a finger down so a toss can be the frame's last cue.
+    const worn = p.s.shields.map((n, j) => (j === i ? 1 : n > 0 ? SHIELD_BUMPS : n));
+    const bubble = { kind: 'repair' as const, wave: p.s.wave, x: p.s.launcher, y: CATCH_TOP - (k - 0.5) * BUBBLE_STEP };
+    p.set({ ...p.s, shields: worn, bubbles: [bubble] });
+    p.input({ type: 'down', id: FINGER, x: p.s.launcher });
+    const start = p.s;
+    const tries = Array.from({ length: 80 }, (_, c) => ({ ...start, cooldown: c }));
+    const hard = tries.find((x) => {
+      const next = p.e.step(x, TICK, FRAME);
+      return next.cue === 'toss' && next.shots > x.shots && next.bubbles.length === 0 && next.shields.every((n, j) => n === x.shields[j])
+        && next.beetles.some((b) => b.mode === 'return');
+    });
+    expect(hard, 'a frame where the bounce and the repair cancel on the shield and a toss is the last cue').toBeDefined();
+    // The effects learn the arranged shields first; their own rustle at the arranging is let run out before the frame.
+    p.set(hard!);
+    p.fx.observe(p.v, p.s, p.clock, false);
+    p.clock += 1;
+    p.step();
+    const heard = p.heard.at(-1)!;
+    expect(heard).toEqual(expect.arrayContaining(['toss', 'shield', 'repair']));
+    expect(heard).not.toContain('blow');
+    const tones = heard.map(patrolTone).filter((x) => x !== null);
+    const once = (tone: string) => tones.filter((x) => x.tone === tone);
+    expect(once('palm-shield')).toEqual([{ tone: 'palm-shield', haptic: true }]);
+    expect(once('palm-repair')).toEqual([{ tone: 'palm-repair', haptic: true }]);
+    const felt = tones.filter((x) => x.haptic).map((x) => arcadeFeel[x.tone]);
+    expect(felt.filter((f) => f === 'soft')).toHaveLength(1);
+    expect(felt.filter((f) => f === 'success')).toHaveLength(1);
+    expect(cheerFor('repair')).toBe('power-up');
+    const bursts = p.last!.bursts;
+    expect(bursts.filter((b) => b.kind === 'rustle').map((b) => b.x)).toEqual([SHIELD_X[i]]);
+    expect(bursts.filter((b) => b.kind === 'catch-repair')).toHaveLength(1);
+    expect(p.last!.rustle.map((r, j) => (r === null ? null : j))).toEqual(p.last!.rustle.map((_, j) => (j === i ? i : null)));
+    p.stage.dispose();
+  });
+
+  it('hears a second Twin Toss caught in a break, and never takes a bubble falling off the bottom for a catch', () => {
+    const p = new Played(fixedCourse([plainWave([1], { sway: 0, slots: [{ col: 0, row: 2, kind: 'beetle' }] }), plainWave([1])]));
+    p.step().hold(MID);
+    p.until((x) => x.s.stage === 'break', 5);
+    const twin = { kind: 'twin' as const, wave: p.s.wave, x: p.s.launcher, y: CATCH_TOP + 1 };
+    const falling = { kind: 'repair' as const, wave: p.s.wave - 1, x: p.s.launcher + 120, y: CATCH_BOTTOM - BUBBLE_STEP / 2 };
+    p.set({ ...p.s, twin: TWIN_TICKS, bubbles: [twin, falling] });
+    const before = p.s;
+    p.step();
+    expect(p.s.twin).toBe(TWIN_TICKS);
+    expect(caughtBetween(before, p.s)).toEqual({ twin: 1, repair: 0 });
+    expect(p.heard.at(-1)).toContain('twin');
+    expect(p.heard.at(-1)).not.toContain('repair');
+    p.stage.dispose();
   });
 
   it('plays a distinct palm- sound for every cue in the spec, each felt as the spec says, and none on a wrong Number Grove answer', () => {

@@ -23,7 +23,7 @@ import type { PatrolView } from '../patrol/view';
 import { BURST_SECONDS, type BurstKind } from '../three/bursts';
 import type { GroveBurst } from '../three/frame';
 import { DIP_SECONDS } from '../three/stance';
-import type { PatrolMoment } from './moments';
+import { shieldBounces, type PatrolMoment } from './moments';
 
 /** The white flash lasts two frames at 60 fps. */
 export const FLASH_SECONDS = 0.033;
@@ -62,7 +62,8 @@ export class Effects {
   private hits = new Map<number, number>();
   private bursts: Running[] = [];
   private seen = new Map<number, { hp: number; netted: boolean }>();
-  private shields: number[] | null = null;
+  /** The rules' state at the last frame drawn, to read the leaf shields' bounces from. */
+  private last: PatrolState | null = null;
   private rustles: (number | null)[] = [null, null, null];
   private dipAt: number | null = null;
   private serial = 0;
@@ -77,7 +78,7 @@ export class Effects {
    * Notes what changed since the last frame, at the clock `now` (seconds): hits, nets, the Crown's net, bumps
    * on the leaf shields and the start of the clear beat. A new wave starts the beetles afresh.
    */
-  observe(v: PatrolView, s: Pick<PatrolState, 'bubbles'>, now: number, newWave: boolean) {
+  observe(v: PatrolView, s: PatrolState, now: number, newWave: boolean) {
     if (newWave) {
       this.seen.clear();
       this.hits.clear();
@@ -93,15 +94,16 @@ export class Effects {
       }
       this.seen.set(b.id, { hp: b.hp, netted });
     }
-    const bumps = v.shields.map((x) => x.bumps);
-    if (this.shields) {
-      for (let i = 0; i < bumps.length; i++) {
-        if (bumps[i] >= (this.shields[i] ?? 0)) continue;
+    // The same count of bounces the sounds use (moments.ts), so a shield mended on the frame it was bounced off
+    // still rustles.
+    if (this.last) {
+      shieldBounces(this.last, s).forEach((n, i) => {
+        if (!n) return;
         this.rustles[i] = now;
         this.burst('rustle', SHIELD_X[i], SHIELD_TOP, now);
-      }
+      });
     }
-    this.shields = bumps;
+    this.last = s;
     if (v.beat?.kind === 'clearing') {
       // The rules' own bubbles keep where they were when the beat began; the view glides them in a straight line.
       if (!this.glide) this.glide = { from: s.bubbles.map((b) => ({ kind: b.kind, x: b.x, y: b.y })), popped: false };
@@ -149,5 +151,6 @@ export class Effects {
   clear() {
     this.bursts = [];
     this.hits.clear();
+    this.last = null;
   }
 }
