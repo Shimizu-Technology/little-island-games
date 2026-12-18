@@ -137,8 +137,8 @@ class Pool {
       const age = clock - this.start[k];
       if (age < 0 || age >= b.life) continue;
       const u = age / b.life;
-      // Clouds swell a little then melt; leaves shrink away as they fall.
-      const grow = this.kind === 'cloud' ? Math.sin(Math.PI * Math.min(1, u * 1.15)) * (1 + 0.5 * u) : 1 - u * u;
+      // Clouds puff out, swell a little, then melt; leaves shrink away as they fall.
+      const grow = this.kind === 'cloud' ? Math.sin(Math.PI * (0.15 + 0.85 * u)) * (1 + 0.5 * u) : 1 - u * u;
       const s = d[k * 6 + 5] * grow;
       if (s <= 0.01) continue;
       _pos.set(d[k * 6] + d[k * 6 + 2] * age, d[k * 6 + 1] + d[k * 6 + 3] * age + 0.5 * b.gravity * age * age, 0.6);
