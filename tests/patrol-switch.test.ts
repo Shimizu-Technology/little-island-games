@@ -351,14 +351,16 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
 
 describe('importing the entry starts nothing', () => {
   /**
-   * Every module a file loads at run time (type-only imports excluded), resolved inside the repo; with
-   * `lazy`, also what a `import()` loads later, when a 3D round first shows its board.
+   * Every module the files in `starts` load at run time (type-only imports excluded), resolved inside the
+   * repo, never walking into `skip`; with `lazy`, also what a start's own `import()` loads later, when a 3D
+   * round first shows its board.
    */
-  function graph(start: string, skip?: string, lazy = false) {
-    const seen = new Map<string, ts.SourceFile>(), todo = [resolve(start)];
+  function graph(starts: string[], skip: string[] = [], lazy = false) {
+    const roots = starts.map(f => resolve(f)), skipped = new Set(skip.map(f => resolve(f)));
+    const seen = new Map<string, ts.SourceFile>(), todo = [...roots];
     while (todo.length) {
       const f = todo.pop()!;
-      if (seen.has(f) || f === skip) continue;
+      if (seen.has(f) || skipped.has(f)) continue;
       const sf = ts.createSourceFile(f, readFileSync(f, 'utf8'), ts.ScriptTarget.Latest, true, f.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
       seen.set(f, sf);
       for (const st of sf.statements) {
@@ -371,7 +373,7 @@ describe('importing the entry starts nothing', () => {
         if (file) todo.push(file);
       }
       // Only the entry's own `import()` (the 3D board): other screens' lazy modules load as they do today.
-      if (lazy && f === resolve(start)) {
+      if (lazy && roots.includes(f)) {
         const later = (n: ts.Node): void => {
           if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteral(n.arguments[0])) {
             const base = resolve(dirname(f), n.arguments[0].text);
@@ -385,10 +387,21 @@ describe('importing the entry starts nothing', () => {
     }
     return seen;
   }
-  const ENTRY = resolve('src/arcade/games/palm-patrol/play/entry.tsx');
-  const before = graph('src/arcade/plays.tsx', ENTRY);
-  const withArcade = [...graph(ENTRY).keys()].filter(f => !before.has(f)).map(f => relative(process.cwd(), f));
-  const mine = graph(ENTRY, undefined, true);
+  const PLAYS = 'src/arcade/plays.tsx';
+  /** Run-time imports of `file`, resolved: package names as they are, repo files relative to the repo. */
+  const importsOf = (file: string, sf: ts.SourceFile) => sf.statements
+    .filter((st): st is ts.ImportDeclaration => ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && !st.importClause?.isTypeOnly)
+    .map(st => (st.moduleSpecifier as ts.StringLiteral).text)
+    .map(spec => (spec.startsWith('.') ? relative(process.cwd(), resolve(dirname(file), spec)) : spec));
+  // Every way plays.tsx reaches into the 3D Palm Patrol folder (the switched entry and the header choice) is
+  // walked as Palm Patrol's own, so nothing Palm Patrol loads with the arcade hides in today's graph.
+  const ROOTS = importsOf(PLAYS, graph([PLAYS]).get(resolve(PLAYS))!)
+    .filter(f => f.startsWith('src/arcade/games/palm-patrol/play/'))
+    .map(f => [`${f}.tsx`, `${f}.ts`].find(c => existsSync(c))!);
+  const before = graph([PLAYS], ROOTS);
+  const eager = [...graph(ROOTS).entries()].filter(([f]) => !before.has(f));
+  const withArcade = eager.map(([f]) => relative(process.cwd(), f));
+  const mine = graph(ROOTS, [], true);
   // The platform variants of the touch surface load in place of Surface.tsx in the app.
   for (const f of ['Surface.native.tsx', 'Surface.web.tsx']) mine.set(resolve(`src/arcade/games/palm-patrol/play/${f}`), ts.createSourceFile(f, readFileSync(`src/arcade/games/palm-patrol/play/${f}`, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
   const added = [...mine.entries()].filter(([f]) => !before.has(f));
@@ -396,12 +409,17 @@ describe('importing the entry starts nothing', () => {
   // `React.lazy` makes a component that loads its module the first time it renders, not before.
   const PURE = /^(Set|Map|WeakMap|WeakSet|Vector3|Quaternion|Euler|Matrix4|Color|Math\.\w+|Object\.freeze|ticksOf|emptyTally|memo|React\.lazy|.+\.(map|flatMap|filter))$/;
 
-  it('loads none of the 3D board, three or the GL surface with the arcade: only the switch, words and tallies', () => {
-    expect(withArcade).toContain('src/arcade/games/palm-patrol/play/entry.tsx');
-    for (const f of withArcade) {
-      expect(f).toMatch(/^src\/arcade\/games\/palm-patrol\/play\//);
-      expect(f).not.toMatch(/\/(Board|PauseMeter|scene|Surface|controller)\.tsx?$/);
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/from 'three'|expo-gl|GLStage|expo-constants/);
+  it('loads none of the 3D board, three or the GL surface with the arcade: only the switch, header, levels, words and tallies', () => {
+    expect(ROOTS.sort()).toEqual(['src/arcade/games/palm-patrol/play/entry.tsx', 'src/arcade/games/palm-patrol/play/header.ts']);
+    for (const f of ['play/entry.tsx', 'play/header.ts', 'play/choose.ts', 'play/seeds.ts', 'play/numberGrove.ts', 'three/view.ts', 'patrol/levels.ts', 'patrol/tuning.ts', 'patrol/proved.ts']) {
+      expect(withArcade).toContain(`src/arcade/games/palm-patrol/${f}`);
+    }
+    for (const [file, sf] of eager) {
+      const f = relative(process.cwd(), file);
+      expect(f).toMatch(/^src\/arcade\/games\/palm-patrol\//);
+      expect(f).not.toMatch(/\/(Board|PauseMeter|scene|Surface|controller|GroveWorld|pieces|batches)\.tsx?$/);
+      // A type-only `three` import (the grove's camera type in three/view.ts) loads nothing and is allowed.
+      for (const spec of importsOf(file, sf)) expect(spec, f).not.toMatch(/^(three|expo-gl|expo-constants)(\/|$)|\/(GLStage|Board|PauseMeter|scene|Surface|controller|GroveWorld)$/);
     }
   });
 
@@ -412,6 +430,8 @@ describe('importing the entry starts nothing', () => {
   });
 
   it('loads no sound or asset and starts no engine when the module loads, whatever the switch says', () => {
+    // Everything Palm Patrol loads with the arcade is checked here too, not only what the 3D board loads.
+    for (const f of withArcade) expect(added.map(([a]) => relative(process.cwd(), a))).toContain(f);
     const packages = new Set<string>();
     for (const [f, sf] of added) {
       const name = relative(process.cwd(), f);
