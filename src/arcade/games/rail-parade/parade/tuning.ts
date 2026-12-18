@@ -40,6 +40,21 @@ export const ENDLESS_STEP_DROP = 11;
 export const ENDLESS_STEP_EVERY = 10;
 export const ENDLESS_STEP_COUNT = 6;
 
+/** Clever Chicks' garden (spec: Grid model): 10 by 10. */
+export const LEARN_COLS = 10;
+export const LEARN_ROWS = 10;
+/** One swipe glides one square in 0.12 s, then the garden waits (spec: Clever Chicks glide). */
+export const LEARN_STEP_MS = 120;
+/** A swipe made during a glide waits for its end; one at most. */
+export const LEARN_QUEUE_MAX = 1;
+/** A new right tile lands this many steps (Manhattan) from the Islander, inclusive (spec: Friendly placement). */
+export const TILE_NEAR = 2;
+export const TILE_FAR = 6;
+/** The wrong tile lands at least this many steps from the right tile and from the Islander. */
+export const DECOY_APART = 2;
+/** Rows an unfold tries, middle first (spec: Soft stops and never getting stuck). */
+export const UNFOLD_ROWS: readonly number[] = [7, 6, 8, 5, 4, 3, 2, 1, 9, 0];
+
 /** The planning bot (spec: Fairness): 0.35 s reaction, at most 4 inputs a second. */
 export const REACTION_MS = 350;
 export const INPUT_GAP_MS = 250;

@@ -41,7 +41,8 @@ function fresh(m: Loaded, id: string) {
   const l = m.parade.paradeLevel(id as 'w1-1')!;
   return { tick: l.stepMs / 1000, tickPeak: l.stepMs / 1000, food: l.target, hedges: l.hedges.length, snake: l.snake?.span ?? 0 };
 }
-const SHIPS: (WorldId | 'endless')[][] = [[], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']];
+// p1.10: Clever Chicks switches on with Worlds 2 to 6 (p1.12), so the last mix carries `learn` too.
+const SHIPS: (WorldId | 'endless')[][] = [[], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']];
 
 describe('the difficulty table follows the version each level plays', () => {
   it('with the switch empty, as it ships, every level keeps today\'s numbers', async () => {
@@ -64,6 +65,12 @@ describe('the difficulty table follows the version each level plays', () => {
       const l = m.parade.paradeLevel(h.level)!;
       expect([h.off, h.on], h.level).toEqual([l.stepMs / 1000, round(Math.round(l.stepMs * 1.25) / 1000)]);
     }
+  });
+
+  it('with Clever Chicks on as well, its levels read the new garden: a steady glide, its tiles, no hedges or snake', async () => {
+    const m = await tableWith('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless');
+    for (const r of m.rail.rows) expect(r.values, r.level).toEqual(fresh(m, r.level));
+    for (const r of m.rail.rows.filter((x) => x.level.startsWith('learn-'))) expect(r.values).toMatchObject({ tick: 0.12, tickPeak: 0.12, hedges: 0, snake: 0 });
   });
 
   it.each(SHIPS.map((on) => [on.join(' ') || 'none', on] as const))('never eases, keeps Helper no harder and keeps the counting-to-spelling rest beat, switched on: %s', async (_, on) => {

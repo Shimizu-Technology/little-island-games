@@ -15,7 +15,7 @@ import { MAX_STEP_SECONDS } from '../parade/tuning';
 export type LessonSwipe = readonly [tick: number, dir: Direction];
 export type ParadeLessonScript = {
   /** A real level, played with one of the seeds it serves. */
-  readonly level: 'w1-1';
+  readonly level: 'w1-1' | 'learn-1';
   readonly seed: number;
   readonly swipes: readonly LessonSwipe[];
   /** The garden has played out on this tick; the lesson then starts again. */
@@ -37,6 +37,20 @@ export const RAIL_LESSON: ParadeLessonScript = {
   swipes: [[1000, 'right'], [2577, 'up']],
   end: 3800,
   still: 2710,
+};
+
+/**
+ * Clever Chicks' lesson (spec: Show me): learn-1, as served. The garden waits; one swipe down glides
+ * the Islander a square and stops, and the garden waits again; then one untimed swipe down steps
+ * onto the 1, a chick joins, and the next tiles appear. tests/rail-lesson.test.ts proves it on the
+ * real engine.
+ */
+export const RAIL_LEARN_LESSON: ParadeLessonScript = {
+  level: 'learn-1',
+  seed: 667305797,
+  swipes: [[1000, 'down'], [2200, 'down']],
+  end: 3600,
+  still: 2500,
 };
 
 const TICKS_PER_SECOND = 1000;
