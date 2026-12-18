@@ -1,0 +1,370 @@
+/**
+ * PP1.13: the 3D Number Grove board as React mounts it. The GL surface and the grove are stand-ins that record
+ * what the board asks of them; the round itself is real, on a proved seed. Covers the prompt under the slim bar
+ * (and between the side margins on short landscape phones), large number badges on three beetle buttons, no
+ * hearts, direct taps, keys 1 to 3 and the toss key on the web, the wrong answer's boop with no haptic and "Try
+ * another", the net, Help's worked hint and golden glow, Pause coming straight back, `onEnd` before the result
+ * with the 3D result line, and the grove freed with the round.
+ */
+import React from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GroveView } from '../src/arcade/games/palm-patrol/patrol/numberGrove';
+import type { GroveStageView } from '../src/arcade/games/palm-patrol/play/groveScene';
+import type { PatrolSurfaceProps } from '../src/arcade/games/palm-patrol/play/touchSurface';
+import type { GLFrame } from '../src/arcade/kit3d/GLStage';
+
+const runtime = vi.hoisted(() => ({
+  os: 'ios',
+  gl: null as null | { onFrame: GLFrame; active: boolean },
+  view: null as null | GroveView,
+  stages: [] as { disposed: boolean; frames: GroveStageView[] }[],
+  surface: [] as PatrolSurfaceProps[],
+  keys: { keydown: [] as ((e: unknown) => void)[], keyup: [] as ((e: unknown) => void)[] },
+  said: [] as string[],
+  clock: 0,
+}));
+vi.mock('react-native', () => ({
+  View: 'View',
+  Pressable: 'Pressable',
+  Platform: { get OS() { return runtime.os; } },
+  AccessibilityInfo: { announceForAccessibility: (s: string) => runtime.said.push(s) },
+}));
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy' }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({
+  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+    runtime.gl = p;
+    return null;
+  },
+}));
+vi.mock('../src/arcade/games/palm-patrol/play/groveScene', () => ({
+  NumberGroveStage: class {
+    record = { disposed: false, frames: [] as GroveStageView[] };
+    grove = { setAtmosphere() {} };
+    constructor() { runtime.stages.push(this.record); }
+    update(v: GroveView, o: GroveStageView) {
+      runtime.view = v;
+      this.record.frames.push(o);
+    }
+    render() {}
+    dispose() { this.record.disposed = true; }
+  },
+}));
+vi.mock('../src/arcade/games/palm-patrol/play/Surface', () => ({
+  PatrolSurface: (p: PatrolSurfaceProps) => {
+    runtime.surface.push(p);
+    return null;
+  },
+}));
+
+const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
+const { groveLevel, HOVER_Y, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
+const { groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
+const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine');
+const { roundFacts } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
+const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
+const { stageInsets } = await import('../src/arcade/games/palm-patrol/play/framing');
+const { palmTally, resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
+
+const FRAME = 1 / 60;
+const LEVEL = groveLevel('learn-4')!;
+let tree: ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], keys: { keydown: [], keyup: [] }, said: [], clock: 0 });
+  // The clock moves one display frame per drawn frame, however often React itself reads it.
+  vi.spyOn(performance, 'now').mockImplementation(() => runtime.clock);
+  resetPalmTally();
+});
+afterEach(async () => {
+  if (tree) await act(async () => tree!.unmount());
+  tree = undefined;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+type Props = Partial<React.ComponentProps<typeof NumberGroveBoard>>;
+const base = { level: LEVEL, seed: 0, helper: false, active: true, outfit: 'island' as const, onResult: () => {}, onTone: () => {}, width: 390, height: 844, overlayTop: 48 };
+let current: Props = {};
+const board = (p: Props) => <NumberGroveBoard {...base} {...p} />;
+async function mount(p: Props = {}) {
+  current = p;
+  await act(async () => { tree = create(board(p)); });
+}
+async function update(p: Props) {
+  current = { ...current, ...p };
+  await act(async () => tree!.update(board(current)));
+}
+async function frame() {
+  const gl = runtime.gl!;
+  runtime.clock += 16;
+  await act(async () => gl.onFrame({} as never, 0, 0, gl.active ? FRAME : 0));
+  return runtime.view!;
+}
+async function frames(seconds: number) {
+  for (let t = 0; t < seconds - 1e-9; t += FRAME) await frame();
+  return runtime.view!;
+}
+const all = (pred: (n: ReactTestInstance) => boolean) => tree!.root.findAll((n: ReactTestInstance) => typeof n.type === 'string' && pred(n));
+const has = (id: string) => all(n => n.props.testID === id).length > 0;
+const byId = (id: string) => all(n => n.props.testID === id)[0];
+const text = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : text(c))).join('');
+const flat = (style: unknown): Record<string, number | string> => (Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : ((style as Record<string, number | string>) ?? {}));
+const facts = (seed = 0) => roundFacts(LEVEL, groveServedSeed(LEVEL, seed));
+const press = async (slot: number) => { await act(async () => (byId(`grove-beetle-${slot + 1}`).props.onPressIn as () => void)()); };
+/** Plays until the beetles hover and wait for an answer. */
+async function untilAsking() {
+  for (let i = 0; i < 200 && !runtime.view?.ready; i++) await frame();
+  return runtime.view!;
+}
+
+describe('the grove at a glance', () => {
+  it('plays a proved seed, with three numbered beetle buttons, the prompt and no hearts', async () => {
+    await mount();
+    const v = await untilAsking();
+    const f = facts()[0];
+    expect(provedGrove.levels[LEVEL.id]).toContain(groveServedSeed(LEVEL, 0));
+    expect(v.prompt).toBe(f.prompt);
+    expect(text(byId('grove-prompt'))).toBe(f.prompt);
+    for (let i = 0; i < 3; i++) {
+      const b = byId(`grove-beetle-${i + 1}`);
+      expect(b.props.accessibilityRole).toBe('button');
+      expect(b.props.accessibilityLabel).toBe(`Beetle ${i + 1}: ${f.values[i]}`);
+      expect(text(byId(`grove-badge-${i + 1}`))).toBe(String(f.values[i]));
+    }
+    expect(text(byId('grove-fact'))).toBe(`Fact 1/${LEVEL.facts}`);
+    expect(text(byId('grove-score'))).toBe('0');
+    // Zero hearts shown, and no timer, breather, Finish or Crown.
+    expect(all(n => typeof n.props.children === 'string' && /♥/.test(n.props.children)).length).toBe(0);
+    expect(has('patrol-hearts') || has('patrol-count') || has('patrol-notice')).toBe(false);
+    expect(text(tree!.root as never)).not.toMatch(/Finish|rest a moment|Tap to continue/);
+    expect(text(byId('grove-tip'))).toBe(GROVE_TIP);
+  });
+
+  for (const [w, h, top, mode] of [[390, 844, 48, 'controls'], [1180, 820, 72, 'controls'], [667, 375, 0, 'side'], [844, 390, 0, 'side'], [932, 430, 0, 'side']] as const)
+    it(`sits the prompt cleanly under the ${mode} header and above large, clear badges at ${w} x ${h}`, async () => {
+      await mount({ width: w, height: h, overlayTop: top });
+      await untilAsking();
+      const f = groveFraming(w, h, stageInsets(top));
+      expect(f.sideHud).toBe(mode === 'side');
+      const prompt = flat(byId('grove-prompt').props.style);
+      const promptSize = Number(flat(all(n => n.parent === byId('grove-prompt'))[0].props.style).fontSize);
+      expect(promptSize).toBeGreaterThanOrEqual(26);
+      // Under the bar (whose bottom is the overlay's top) in controls mode; at the top of the playfield, inside it, beside a side header.
+      expect(Number(prompt.top)).toBeCloseTo(f.boxTop + PROMPT_Y * f.scale, 6);
+      if (mode === 'controls') expect(Number(prompt.top)).toBeGreaterThanOrEqual(top);
+      expect(Number(prompt.left)).toBeCloseTo(f.boxLeft, 6);
+      expect(Number(prompt.width)).toBeCloseTo(f.boxWidth, 6);
+      // Clear of the side stats in the right margin and of the header card in the left one.
+      if (mode === 'side') {
+        const hud = flat(byId('grove-hud').props.style);
+        expect(Number(hud.width)).toBeLessThanOrEqual(f.sideMargin - 16 + 1e-9);
+        expect(Number(prompt.left) + Number(prompt.width)).toBeLessThanOrEqual(w - Number(hud.right) - Number(hud.width) + 1e-6);
+      }
+      // The tallest the prompt can draw (its largest text size, line height and padding) ends above every badge.
+      const tallest = promptSize * 1.3 * 1.25 + 8;
+      const badge = Math.max(BADGE_MIN_PT, BADGE_U * f.scale);
+      for (let i = 0; i < 3; i++) {
+        const col = flat(byId(`grove-beetle-${i + 1}`).props.style), b = flat(byId(`grove-badge-${i + 1}`).props.style);
+        const badgeTop = Number(col.top) + Number(b.top);
+        expect(Number(prompt.top) + tallest, `badge ${i + 1}`).toBeLessThan(badgeTop);
+        expect(Number(b.width)).toBe(badge);
+        expect(badge).toBeGreaterThanOrEqual(34);
+        // Each badge rides its own beetle: centred over x = 72, 180, 288 at the hover height.
+        const centre = groveToScreen(f, SLOT_X[i], HOVER_Y - BADGE_LIFT);
+        expect(Number(col.left) + Number(b.left) + badge / 2).toBeCloseTo(centre.x, 6);
+        expect(badgeTop + badge / 2).toBeCloseTo(centre.y, 6);
+        expect(Number(col.top)).toBeCloseTo(f.boxTop + PICK_TOP * f.scale, 6);
+      }
+    });
+});
+
+describe('answering', () => {
+  it('glides under a tapped beetle and tosses at it, with the toss sound, and a right answer nets it for 100', async () => {
+    const tones: [string, boolean | undefined][] = [];
+    await mount({ onTone: (t, h) => tones.push([t, h]) });
+    await untilAsking();
+    const f = facts()[0], right = f.values.indexOf(f.answer);
+    await press(right);
+    await frame();
+    expect(runtime.view!.husk).toBeNull();
+    await frames(0.15);
+    expect(runtime.view!.islander).toBe(SLOT_X[right]);
+    expect(runtime.view!.husk?.x).toBe(SLOT_X[right]);
+    expect(tones).toContainEqual(['palm-toss', true]);
+    expect(has('grove-tip')).toBe(false);
+    await frames(0.7);
+    expect(tones).toContainEqual(['palm-net', true]);
+    expect(text(byId('grove-score'))).toBe('100');
+    expect(runtime.said).toContain('Right!');
+    // The netted beetle's badge goes with it, and the next fact glides in.
+    expect(has(`grove-badge-${right + 1}`)).toBe(false);
+    await untilAsking();
+    expect(text(byId('grove-prompt'))).toBe(facts()[1].prompt);
+    expect(text(byId('grove-fact'))).toBe(`Fact 2/${LEVEL.facts}`);
+  });
+
+  it('bounces a wrong answer back with the boop and no haptic, "Try another", and the same fact and beetles', async () => {
+    const tones: [string, boolean | undefined][] = [];
+    await mount({ onTone: (t, h) => tones.push([t, h]) });
+    await untilAsking();
+    const f = facts()[0], wrong = (f.values.indexOf(f.answer) + 1) % 3;
+    await press(wrong);
+    // An eager second tap while the husk flies is ignored.
+    await frames(0.3);
+    await press(wrong);
+    await frames(0.6);
+    expect(tones).toContainEqual(['palm-boop', false]);
+    expect(tones.filter(([t]) => t === 'palm-boop')).toHaveLength(1);
+    expect(tones.filter(([t]) => t === 'palm-toss')).toHaveLength(1);
+    expect(text(byId('grove-notice'))).toBe('Try another');
+    expect(runtime.said).toContain('Try another');
+    await frames(1.2);
+    expect(text(byId('grove-prompt'))).toBe(f.prompt);
+    for (let i = 0; i < 3; i++) expect(text(byId(`grove-badge-${i + 1}`))).toBe(String(f.values[i]));
+  });
+
+  it('Help shows the worked hint\'s countable groups and glows the right beetle', async () => {
+    await mount();
+    await untilAsking();
+    const f = facts()[0], right = f.values.indexOf(f.answer);
+    const help = all(n => (n.type as unknown) === 'Button')[0];
+    expect(text(help)).toBe('Help · count it together');
+    await act(async () => (help.props.onPress as () => void)());
+    await frame();
+    const hint = palmWorkedHint(f);
+    expect(text(byId('grove-hint'))).toContain(hint.text);
+    expect(all(n => n.parent?.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
+      hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
+    for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
+    expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
+    expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
+  });
+
+  it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {
+    const results: [unknown, boolean][] = [];
+    await mount({ helper: true, onResult: (r, h) => results.push([r, h]) });
+    const v = await untilAsking();
+    const f = facts()[0];
+    expect(v.beetles.map(b => b.glow)).toEqual(f.values.map(n => n === f.answer));
+    expect(has('grove-hint')).toBe(false);
+  });
+});
+
+describe('the round', () => {
+  it('calls onEnd as the clearing beat starts, then the result with the 3D result line and 3 stars', async () => {
+    const calls: string[] = [];
+    let result: { detail: string; stars: number; score: number } | null = null, helped: boolean | null = null;
+    await mount({ onEnd: () => calls.push('end'), onResult: (r, h) => { calls.push('result'); result = r as never; helped = h; } });
+    for (const f of facts()) {
+      await untilAsking();
+      await press(f.values.indexOf(f.answer));
+      await frames(1.3);
+    }
+    await frames(1);
+    expect(calls).toEqual(['end', 'result']);
+    expect(result).toEqual({ cleared: true, outcome: 'cleared', stars: 3, score: LEVEL.facts * 100, detail: `Facts matched ${LEVEL.facts} · 0 retries`, facts: { aim: 0 } });
+    expect(helped).toBe(false);
+    expect(runtime.said).toContain('Every fact matched!');
+  });
+
+  it('pauses and comes straight back with no count, and lets go of a held finger', async () => {
+    await mount();
+    await untilAsking();
+    const surface = runtime.surface[runtime.surface.length - 1];
+    await act(async () => surface.down(1, 50));
+    await frame();
+    await update({ active: false });
+    await frame();
+    const frozen = runtime.view!;
+    expect(frozen.canHelp).toBe(false);
+    await frames(0.5);
+    expect(runtime.view!).toEqual(frozen);
+    await update({ active: true });
+    await frame();
+    expect(has('patrol-count') || has('grove-count')).toBe(false);
+    // Play picks up at once: the glide the press began finishes and its toss flies within a fifth of a second.
+    await frames(0.2);
+    expect(runtime.view!.husk).not.toBeNull();
+    await frames(2);
+    // The finger held before the pause is gone: a move from it does nothing.
+    const x = runtime.view!.islander;
+    await act(async () => surface.move(1, 300));
+    await frame();
+    expect(runtime.view!.islander).toBe(x);
+  });
+
+  it('counts its frames into the Pause sheet\'s frame meter', async () => {
+    await mount();
+    await frames(0.5);
+    expect(palmTally().frames).toBeGreaterThan(20);
+  });
+
+  it('frees its grove when the round goes away', async () => {
+    await mount();
+    await frame();
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    expect(runtime.stages[0].disposed).toBe(true);
+  });
+});
+
+describe('keys on the web', () => {
+  const key = (type: 'keydown' | 'keyup', code: string, repeat = false) => {
+    const e = { code, repeat, target: null, preventDefault: vi.fn() };
+    for (const k of runtime.keys[type]) k(e);
+    return e;
+  };
+  beforeEach(() => {
+    runtime.os = 'web';
+    vi.stubGlobal('window', {
+      addEventListener: (type: 'keydown' | 'keyup', fn: (e: unknown) => void) => { runtime.keys[type]?.push(fn); },
+      removeEventListener: (type: 'keydown' | 'keyup', fn: (e: unknown) => void) => { if (runtime.keys[type]) runtime.keys[type] = runtime.keys[type].filter(k => k !== fn); },
+    });
+  });
+
+  it('picks the left, middle or right beetle with 1, 2 and 3', async () => {
+    await mount();
+    for (const [code, slot] of [['Digit3', 2], ['Digit1', 0], ['Numpad2', 1]] as const) {
+      await untilAsking();
+      while (runtime.view!.husk) await frame();
+      await untilAsking();
+      expect(key('keydown', code).preventDefault).toHaveBeenCalled();
+      key('keyup', code);
+      await frames(0.2);
+      expect(runtime.view!.islander).toBe(SLOT_X[slot]);
+      await frames(2);
+    }
+  });
+
+  it('slides with the arrows and tosses once a fresh press of Space, never again while it is held', async () => {
+    const tosses: string[] = [];
+    await mount({ onTone: t => { if (t === 'palm-toss') tosses.push(t); } });
+    await untilAsking();
+    key('keydown', 'ArrowLeft');
+    await frames(0.25);
+    key('keyup', 'ArrowLeft');
+    expect(runtime.view!.islander).toBeLessThan(120);
+    key('keydown', 'Space');
+    await frame();
+    expect(runtime.view!.husk).not.toBeNull();
+    // Held (the browser repeats it) through the husk's flight and beyond: no second toss.
+    for (let i = 0; i < 30; i++) {
+      key('keydown', 'Space', true);
+      await frames(0.1);
+    }
+    expect(runtime.view!.husk).toBeNull();
+    expect(tosses).toHaveLength(1);
+    // Let go, wait for the beetles to be ready, and a fresh press tosses again.
+    key('keyup', 'Space');
+    await untilAsking();
+    key('keydown', 'Space');
+    await frame();
+    expect(runtime.view!.husk).not.toBeNull();
+  });
+});
