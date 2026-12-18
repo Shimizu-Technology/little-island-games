@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { decodeSteps, replay } from "../src/arcade/games/fruit-bat-flight/flight/bot";
 import { courseFor, midAt, openAt, type Course, type CourseTree } from "../src/arcade/games/fruit-bat-flight/flight/course";
 import { levelDemands } from "../src/arcade/games/fruit-bat-flight/flight/difficulty";
-import type { FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
+import type { FlightInput, FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import { curve, FLYING_WORLDS, flightLevel, flightLevels, LEVEL_ENDS, validRecipe, type FlightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../src/arcade/games/fruit-bat-flight/flight/proved";
 import { engineOn } from "../src/arcade/games/fruit-bat-flight/flight/prove";
@@ -193,25 +193,36 @@ describe("openings never under 27% of the playfield, and never moving too fast (
   const rate = (level: FlightLevel, tree: CourseTree) => (tree.pace ? (level.recipe.speed * (1 + (level.recipe.tailwind?.amp ?? 0))) / tree.pace : 1);
 
   it("at every moment, moving or breathing, Helper off and on, with its middle between 25% and 75% of H", () => {
-    let narrowest = Infinity;
+    // The extremes are gathered sample by sample and checked once, naming the tree that set each.
+    let narrowest = { size: Infinity, at: "" },
+      narrowestOn = { size: Infinity, at: "" },
+      lowest = { mid: Infinity, at: "" },
+      highest = { mid: -Infinity, at: "" },
+      samples = 0;
     for (const level of flightLevels)
-      for (const { tree } of servedTrees(level)) {
-        // Its size, over a whole breath, at a tenth of a tick.
-        for (let t = 0; t <= (tree.breathe?.period ?? DT); t += FINE)
-          for (const helper of [false, true]) {
-            const { size } = at(tree, tree.open + (helper ? HELPER_OPEN : 0), t);
-            expect(size).toBeGreaterThanOrEqual(OPEN_MIN - 1e-12);
-            if (!helper) narrowest = Math.min(narrowest, size);
-          }
+      for (const { seed, i, tree } of servedTrees(level)) {
+        const where = `${level.id}:${seed} tree ${i}`;
+        // Its size, over a whole breath, at a tenth of a tick, Helper off and on.
+        for (let t = 0; t <= (tree.breathe?.period ?? DT); t += FINE, samples++) {
+          const { size } = at(tree, tree.open, t),
+            on = at(tree, tree.open + HELPER_OPEN, t).size;
+          if (size < narrowest.size) narrowest = { size, at: where };
+          if (on < narrowestOn.size) narrowestOn = { size: on, at: where };
+        }
         // Its middle, over a whole drift, at half a tick.
         for (let t = 0; t <= (tree.drift?.period ?? DT); t += DT / 2) {
           const { mid } = at(tree, tree.open, t);
-          expect(mid).toBeGreaterThanOrEqual(MID_LO - 1e-12);
-          expect(mid).toBeLessThanOrEqual(MID_HI + 1e-12);
+          if (mid < lowest.mid) lowest = { mid, at: where };
+          if (mid > highest.mid) highest = { mid, at: where };
         }
       }
+    expect(samples).toBeGreaterThan(1e6);
+    expect(narrowest.size, narrowest.at).toBeGreaterThanOrEqual(OPEN_MIN - 1e-12);
+    expect(narrowestOn.size, narrowestOn.at).toBeGreaterThanOrEqual(OPEN_MIN - 1e-12);
+    expect(lowest.mid, lowest.at).toBeGreaterThanOrEqual(MID_LO - 1e-12);
+    expect(highest.mid, highest.at).toBeLessThanOrEqual(MID_HI + 1e-12);
     // Dawn Canopy's last level breathes down to the limit itself.
-    expect(narrowest).toBeCloseTo(0.27, 6);
+    expect(narrowest.size).toBeCloseTo(0.27, 6);
   });
 
   it("an edge never moves faster than 0.08 H/s, at the fastest the glider flies", () => {
@@ -252,7 +263,7 @@ describe("gusts in the levels that have them, as served", () => {
             prev: FlightState | null = null;
           const gaps: number[] = [],
             warnings: number[] = [];
-          replay(e.engine, e.create(seed, helper), steps, 0, (s) => {
+          const seen = (s: FlightState) => {
             if (start < 0 && s.phase === "fly") start = s.time;
             const was = prev?.wind?.mode,
               now = s.wind?.mode;
@@ -263,7 +274,19 @@ describe("gusts in the levels that have them, as served", () => {
               last = s.time;
             }
             prev = s;
-          });
+          };
+          // Every tick seen: the replay steps up to a second at a time, and the engine flies the same however time is cut.
+          const byTick = {
+            ...e.engine,
+            step: (s: FlightState, input: FlightInput, dt: number) => {
+              for (let k = Math.round(dt * TICKS_PER_SECOND); k > 0; k--) {
+                s = e.engine.step(s, input, DT);
+                seen(s);
+              }
+              return s;
+            },
+          };
+          replay(byTick, e.create(seed, helper), steps, 0, seen);
           // The calm after the last gust, up to the end of the flight, is no longer than 10 s either.
           gaps.push(prev!.time - last);
           expect(gaps.length, `${level.id}:${seed}`).toBeGreaterThan(2);
