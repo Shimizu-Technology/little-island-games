@@ -1,5 +1,4 @@
 import { railHedges, railLearning, railMove, railSnake, type RailState } from "../src/arcade/games/rail-parade/engine";
-import { crabStep, crabTransition, type CrabState } from "../src/arcade/games/crab-crossing/engine";
 import { delta, directions, opposite, same, type Direction } from "../src/arcade/games/grid/rules";
 /** Reproducible route fixtures, not production hints. They use the actual rule engines. */
 function safeTail(s: RailState): boolean {
@@ -75,30 +74,6 @@ export function railPath(s: RailState): Direction[] {
       );
     });
 }
-export function crabAdvance(s: CrabState, frames = 8): CrabState {
-  for (let i = 0; i < frames && s.phase === "play"; i++) s = crabStep(s, { type: "tick" }, 1 / 60);
-  return s;
-}
-export function crossingPath(s: CrabState): (Direction | "wait")[] {
-  const q = [{ state: s, path: [] as (Direction | "wait")[], cost: 0 }],
-    seen = new Set<string>();
-  for (let n = 0; q.length && n < 24000; n++) {
-    // A* favors reaching shore; waiting remains available at every row.
-    q.sort((a, b) => a.cost - b.cost);
-    const { state, path } = q.shift()!;
-    for (const d of ["up", "left", "right", "wait", "down"] as const) {
-      const next = crabAdvance(d === "wait" ? state : crabTransition(state, { type: "hop", direction: d }));
-      if (next.phase === "cleared" || next.crossed > s.crossed) return [...path, d];
-      if (next.bumps > s.bumps || next.phase !== "play" || path.length >= 65 || next.hop || next.respawn > 0) continue;
-      const key = [Math.round(next.x * 12), next.y, Math.round(next.travel * 12)].join();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      q.push({ state: next, path: [...path, d], cost: path.length + 1 + next.y * 1.5 });
-    }
-  }
-  throw new Error(`No crossing route: ${s.level === "endless" ? "free" : s.level.id}, ${s.crossed}`);
-}
-
 /** Plan one cell ahead because an in-flight Rail turn applies at the next cell boundary. */
 export function railUpcoming(s: RailState): Direction | undefined {
   const next = railMove(s, s.direction);

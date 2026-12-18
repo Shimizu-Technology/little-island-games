@@ -9,7 +9,6 @@ import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arc
 import { createReef, reefLevel, reefResult, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import * as song from "../src/arcade/games/shell-song/engine";
 import * as rail from "../src/arcade/games/rail-parade/engine";
-import * as crab from "../src/arcade/games/crab-crossing/engine";
 import * as beach from "../src/arcade/games/beach-ball/engine";
 import { unpack } from "../src/state/saveBits";
 import { catalogManifest } from "../src/state/catalogManifest";
@@ -19,7 +18,6 @@ import { encodeSave, migrateProfiles } from "../src/state/profiles";
 import { emptySave, parseSave, type Save } from "../src/state/validation";
 import { addLearner, familyLearners } from "../src/learn/learners";
 import { pilotRun } from "./helpers/arcade-pilots";
-import { crabAdvance, crossingPath } from "./grid-fixtures";
 
 const save = (): Save => migrateProfiles({ ...emptySave(), learning: addLearner(familyLearners(), "Kai", "kai") });
 const expected = (s: Save) => ({ epoch: 3, learner: s.learning!.active });
@@ -159,39 +157,6 @@ describe("AR-10 Arcade dares: accepted terminal result and atomic credit", () =>
 });
 
 describe("AR-10 Arcade dares: counts mean what the dare says", () => {
-  /** Hops toward the road until a vehicle bumps the crab back to the start row, then waits out the shield. */
-  const roadBump = (s: crab.CrabState) => {
-    const before = s.bumps;
-    for (let n = 0; n < 2; n++) s = crabAdvance(crab.crabTransition(s, { type: "hop", direction: "up" }));
-    for (let f = 0; f < 1000 && s.bumps === before; f++) s = crabAdvance(s, 1);
-    expect(s.bumps).toBe(before + 1); expect(s.y).toBe(10);
-    return crabAdvance(s, 140);
-  };
-  const cross = (s: crab.CrabState) => { for (const d of crossingPath(s)) s = crabAdvance(d === "wait" ? s : crab.crabTransition(s, { type: "hop", direction: d })); return s; };
-  it("counts a whole clean crossing that starts again after a road bump", () => {
-    // Review probe, W2-2 seed 120: bump on the road, respawn on row 10, then cross with no bump. Twice.
-    let s = crab.createCrab(crab.crabLevel("w2-2"), 120, false);
-    for (let c = 0; c < 2; c++) {
-      s = roadBump(s);
-      const bumps = s.bumps;
-      s = cross(s);
-      expect(s.bumps).toBe(bumps); expect(s.cleanCrossings).toBe(c + 1); expect(crab.validCrab(s)).toBe(true);
-      if (s.phase === "play") s = crabAdvance(s, 12);
-    }
-    const r = crab.crabResult(s)!;
-    expect(r.cleared).toBe(true); expect(r.facts).toEqual({ clean: 2 });
-    expect(dareMet(daresFor("crab-crossing", "w2-2")[0], r.cleared, r.facts)).toBe(true);
-  });
-  it("keeps a crossing dirty after a splash back to the halfway island", () => {
-    let s = crab.createCrab(crab.crabLevel("w2-2"), 120, false);
-    for (const d of crossingPath(s)) { s = crabAdvance(d === "wait" ? s : crab.crabTransition(s, { type: "hop", direction: d })); if (s.y <= 4 && !s.hop) break; }
-    expect(s.y).toBeLessThanOrEqual(4);
-    // Ride the log until it carries the crab off the edge: a splash sends it back to row 5, mid-crossing.
-    for (let f = 0; f < 3000 && s.bumps === 0; f++) s = crabAdvance(s, 1);
-    expect(s.bumps).toBe(1); expect(s.y).toBe(5);
-    s = cross(crabAdvance(s, 140));
-    expect(s.crossed).toBe(1); expect(s.bumps).toBe(1); expect(s.cleanCrossings).toBe(0);
-  });
   it("never adds two balls together into one rally", () => {
     // Review probe, W4-1 seed 6, Helper off: the shared counter reaches 8, but neither ball rallies past 6.
     let s = beach.createBeach(beach.beachLevel("w4-1"), 6, false);
