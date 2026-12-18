@@ -507,7 +507,8 @@ export const paradeReduce = (s: ParadeState, input: ParadeInput) => reduceIn(gar
 export const paradeStep = (s: ParadeState, input: ParadeInput, dt: number) => stepIn(gardenOf(s), s, input, dt);
 
 export function paradeStars(s: ParadeState): 0 | 1 | 2 | 3 {
-  if (s.phase !== "cleared" || s.level === "endless") return 0;
+  // Only a garden with a nest can be cleared, so Endless never earns stars.
+  if (s.phase !== "cleared") return 0;
   const bumps = paradeBumps(s);
   return bumps === 0 ? 3 : bumps <= 1 ? 2 : 1;
 }
