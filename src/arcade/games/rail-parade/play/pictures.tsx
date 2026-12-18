@@ -40,7 +40,7 @@ function RillaWear({ outfit }: { outfit: OutfitId }) {
       return <G>
         <Path d="M37 30Q44 28 46 36" fill="none" stroke={WEAR.frame} strokeWidth={2.6} strokeLinecap="round" />
         <Rect x={21} y={27} width={16} height={12} rx={5} fill={WEAR.glass} fillOpacity={0.6} stroke={WEAR.frame} strokeWidth={2.6} />
-        <Path d="M24 30L28 29" stroke="#FFFDF6" strokeWidth={1.8} strokeLinecap="round" />
+        <Path d="M24 30L28 29" stroke={C.eyeWhite} strokeWidth={1.8} strokeLinecap="round" />
         <Path d="M46 38V14Q46 9 51 9" fill="none" stroke={INK} strokeWidth={6} strokeLinecap="round" />
         <Path d="M46 38V14Q46 9 51 9" fill="none" stroke={WEAR.snorkel} strokeWidth={3.4} strokeLinecap="round" />
       </G>;
@@ -122,21 +122,23 @@ export function ChickArt({ size = 40 }: { size?: number }) {
  * Rail Parade's pictures beside the child's Islander, in the spaces Crab Crossing gives Kiko.
  * With `alone` false the picture shows the Islander leading Rilla and a chick; with it true the
  * Islander already stands beside the picture (the result card), so it shows Rilla and her chick.
+ * In the pair Rilla stands just behind the Islander's shoulder and is drawn over them, so the
+ * Islander's hair or hat never hides her face or outfit. Everything stays inside the medallion's
+ * ring with some room to spare, down to the Pause sheet's small picture.
  */
 export function RailCompanionArt({ size, outfit, happy, alone }: { size: number; outfit: OutfitId; happy: boolean; alone: boolean }) {
   const look = useIslanderLook();
   if (alone) {
-    return <View testID="rail-hero-alone" style={{ width: size, height: size }}>
+    return <View testID="rail-hero-alone" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
       <View style={{ position: 'absolute', left: size * 0.66, top: size * 0.58 }}><ChickArt size={size * 0.32} /></View>
       <View style={{ position: 'absolute', left: 0, top: size * 0.14 }}><RillaArt size={size * 0.72} outfit={outfit} cheer={happy} /></View>
     </View>;
   }
-  const tall = size * 0.8;
-  return <View testID="rail-hero-pair" style={{ width: size, height: size }}>
-    <View style={{ position: 'absolute', left: size * 0.7, top: size * 0.64 }}><ChickArt size={size * 0.25} /></View>
-    <View style={{ position: 'absolute', left: size * 0.3, top: size * 0.33 }}><RillaArt size={size * 0.56} outfit={outfit} cheer={happy} /></View>
-    <View style={{ position: 'absolute', left: 0, top: size * 0.08 }}>
-      <Islander view="front" pose={happy ? 'cheer' : 'idle'} look={look} size={tall} />
+  return <View testID="rail-hero-pair" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+    <View style={{ position: 'absolute', left: size * 0.02, top: size * 0.1 }}>
+      <Islander view="front" pose={happy ? 'cheer' : 'idle'} look={look} size={size * 0.74} />
     </View>
+    <View style={{ position: 'absolute', left: size * 0.66, top: size * 0.62 }}><ChickArt size={size * 0.22} /></View>
+    <View style={{ position: 'absolute', left: size * 0.4, top: size * 0.3 }}><RillaArt size={size * 0.5} outfit={outfit} cheer={happy} /></View>
   </View>;
 }
