@@ -26,7 +26,7 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 type Batch = { mesh: InstancedMesh; count: number };
 type Outlined = { lit: Batch; ink: Batch };
 type Inside = {
-  beetles: Outlined; armored: Outlined; crownBeetles: Outlined; husks: Outlined; rims: Batch; drift: Batch; crowns: Batch;
+  beetles: Outlined; armored: Outlined; cracked: Outlined; crownBeetles: Outlined; husks: Outlined; rims: Batch; drift: Batch; crowns: Batch;
   shields: Record<1 | 2 | 3, Outlined>; pieces: Record<string, Batch>; breeze: Mesh; breezeMat: MeshBasicMaterial;
   islander: { body: { position: { y: number } } };
 };
@@ -109,9 +109,15 @@ describe('every Home sky and weather keeps beetles, husks, shields and numbers h
   it('in all six worlds, every Endless ease between two and Number Grove: measured over all', () => {
     const probe = new GroveWorld(defaultLook);
     const p = inside(probe);
-    const bodies: [string, Rgb][] = ([['beetle', p.beetles], ['armored beetle', p.armored], ['Crown Beetle', p.crownBeetles], ['husk', p.husks]] as const)
-      .map(([name, o]) => [name, visibleTones(o.lit.mesh.geometry)[0].rgb as Rgb]);
-    const shields: [string, Rgb][] = ([1, 2, 3] as const).flatMap((wear) => visibleTones(p.shields[wear].lit.mesh.geometry).map((t) => [`leaf shield wear ${wear}`, t.rgb as Rgb] as [string, Rgb]));
+    // Each figure's own visible tones, most visible first: its body fill is the first. The cracked armored beetle is
+    // the armored one after its first hit, warm gold with dark cracks.
+    const tonesOf = (o: Outlined) => visibleTones(o.lit.mesh.geometry).map((t) => t.rgb as Rgb);
+    const figures: { name: string; tones: Rgb[]; fills: Rgb[] }[] = [
+      ...([['beetle', p.beetles], ['armored beetle', p.armored], ['cracked armored beetle', p.cracked], ['Crown Beetle', p.crownBeetles], ['husk', p.husks]] as const)
+        .map(([name, o]) => ({ name, tones: tonesOf(o), fills: tonesOf(o).slice(0, 1) })),
+      // A leaf shield is all leaf: every tone it shows counts as its fill.
+      ...([1, 2, 3] as const).map((wear) => ({ name: `leaf shield wear ${wear}`, tones: tonesOf(p.shields[wear]), fills: tonesOf(p.shields[wear]) })),
+    ];
     const ink = rgb(`#${probe.materials.ink.color.getHexString()}`);
     probe.dispose();
     // The six worlds on their own, each ease Endless makes between one world and the next, and Number Grove's grove.
@@ -133,19 +139,44 @@ describe('every Home sky and weather keeps beetles, husks, shields and numbers h
           insets: { top: PHONE.top, bottom: PHONE.bottom }, clock: 1, reducedMotion: true, atmosphere, ...(k.name === 'Number Grove' ? {} : { scenery: { from: k.from, to: k.to, t: k.t } }) });
         combos++;
         const at = `${k.name} ${timeOfDay}/${weather}`;
-        const a = rgb(resolveGroveLook(atmosphere, groveLookOf(k.from)).sky.sand), b = rgb(resolveGroveLook(atmosphere, groveLookOf(k.to)).sky.sand);
+        const from = resolveGroveLook(atmosphere, groveLookOf(k.from)).sky, to = resolveGroveLook(atmosphere, groveLookOf(k.to)).sky;
+        const ease = (key: 'sand' | 'sandRipple') => { const a = rgb(from[key]), b = rgb(to[key]); return [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * k.t) as unknown as Rgb; };
         const light = lightOn(world.scene);
-        const sand = lit([0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * k.t) as unknown as Rgb, light);
+        const sand = lit(ease('sand'), light), ripple = lit(ease('sandRipple'), light);
+        // The dry sand also carries wind ripples and the drifting cloud and leaf shadows, laid over the lit sand at
+        // the sky's own strength, a ripple under a shadow too: a figure may stand on any of the four.
+        const shade = from.driftShadow + (to.driftShadow - from.driftShadow) * k.t;
+        const shadow = rgb('#24402E');
+        const grounds: [string, Rgb][] = [['sand', sand], ['sand ripple', ripple], ['drift shadow', laid(shadow, sand, shade)], ['ripple under a drift shadow', laid(shadow, ripple, shade)]];
+        const on = (colour: Rgb, lighting: Rgb | null) => (lighting ? lit(colour, lighting) : colour);
         const check = (kind: string, colour: Rgb, floor: number, lighting: Rgb | null = light) => {
-          const c = contrast(lighting ? lit(colour, lighting) : colour, sand);
-          note(kind, c, at);
-          expect(c, `${kind} on ${at} sand`).toBeGreaterThanOrEqual(floor);
+          for (const [ground, under] of grounds) {
+            const c = contrast(on(colour, lighting), under);
+            note(kind, c, `${at} ${ground}`);
+            expect(c, `${kind} on ${at} ${ground}`).toBeGreaterThanOrEqual(floor);
+          }
         };
-        for (const [name, colour] of bodies) check(name, colour, 3);
-        for (const [name, colour] of shields) check(name, colour, 3);
+        for (const f of figures) {
+          // On the plain sand every fill keeps 3:1 by itself, except the cracked armored beetle's warm gold, which
+          // shows the hit it took and is told apart by its outline and dark cracks (checked below).
+          for (const fill of f.fills) {
+            const c = contrast(lit(fill, light), sand);
+            note(`${f.name} fill on sand`, c, at);
+            if (f.name !== 'cracked armored beetle') expect(c, `${f.name} on ${at} sand`).toBeGreaterThanOrEqual(3);
+            for (const [ground, under] of grounds.slice(1)) note(`${f.name} fill on ripple or shadow`, contrast(lit(fill, light), under), `${at} ${ground}`);
+          }
+          // On every ground, ripples and shadows included, each figure still shows a tone of its own at 3:1 or
+          // more (a dark binding, deep leaf, crack or shell), inside its ink outline, which is checked next.
+          for (const [ground, under] of grounds) {
+            const best = Math.max(...f.tones.map((t) => contrast(lit(t, light), under)));
+            note(`${f.name} best own tone`, best, `${at} ${ground}`);
+            expect(best, `${f.name} on ${at} ${ground}`).toBeGreaterThanOrEqual(3);
+          }
+        }
         check('ink outline', ink, 3, null);
-        // Numbers: Number Grove's badge rim on the sand, and its digits on the badge's cream disc.
-        check('number badge rim', rgb(GROVE_ACTORS.badgeRim), 3);
+        // Numbers: Number Grove's badges are drawn over the grove, not lit by it, so the rim is measured as drawn
+        // against every ground, and the digits on the badge's cream disc.
+        check('number badge rim', rgb(GROVE_ACTORS.badgeRim), 3, null);
         const digits = contrast(rgb(GROVE_ACTORS.badgeDigit), rgb(GROVE_ACTORS.badge));
         note('number badge digits', digits, at);
         expect(digits).toBeGreaterThanOrEqual(7);

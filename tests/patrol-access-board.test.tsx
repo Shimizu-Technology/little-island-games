@@ -85,7 +85,7 @@ const { patrolLevel, patrolLevels, courseFor } = await import('../src/arcade/gam
 const { groveLevel, groveLevels, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
 const { solvePrompt } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
 const { helperSwitchProblems } = await import('../src/arcade/games/palm-patrol/patrol/prove');
-const { TICKS_PER_SECOND } = await import('../src/arcade/games/palm-patrol/patrol/tuning');
+const { END_BEAT_TICKS, TICKS_PER_SECOND } = await import('../src/arcade/games/palm-patrol/patrol/tuning');
 const { TAP_TO_CONTINUE } = await import('../src/arcade/games/palm-patrol/patrol/view');
 const { groveFraming, groveToScreen, PLAYFIELD_W, PLAYFIELD_H } = await import('../src/arcade/games/palm-patrol/three/view');
 const { stageInsets } = await import('../src/arcade/games/palm-patrol/play/framing');
@@ -499,6 +499,26 @@ describe('turning an iPad or a phone mid-wave keeps the exact same fair 360×600
   }
 });
 
+/** The shared screen opens the Pause sheet: the board goes inactive and the round pauses. */
+async function pauseSheet() {
+  await rerender({ active: false });
+  await frame();
+  expect((runtime.runs[runtime.runs.length - 1] as Run).state.phase).toBe('paused');
+}
+/** The sheet closes mid-wave: "Tap to continue", a tap, and the 3, 2, 1 count, stopping on the first tick of play. */
+async function resumeMidWave(run: Run) {
+  await rerender({ active: true });
+  await frame(0);
+  expect(run.state.phase).toBe('ready');
+  // The board takes the tap on its next drawn frame.
+  await act(async () => surface().down(98, mounted.screen.w / 2));
+  await frame(1);
+  await act(async () => surface().up(98));
+  expect(run.state.phase).toBe('count');
+  for (let i = 0; i < 2000 && run.state.phase === 'count'; i++) await frame(run.state.count > 6 ? 5 : 1);
+  expect(run.state.phase).toBe('play');
+}
+
 describe('Helper switched on the Pause sheet mid-wave, in every world and Endless', () => {
   const CASES: [string, Level | 'endless'][] = [...['w1-6', 'w2-5', 'w3-6', 'w4-3', 'w5-5', 'w6-8'].map((id) => [id, patrolLevel(id as LevelId)!] as [string, Level]), ['endless', 'endless']];
   for (const [name, level] of CASES) {
@@ -512,10 +532,16 @@ describe('Helper switched on the Pause sheet mid-wave, in every world and Endles
         await playByTouch(run, bot.inputs.filter((x) => x[0] >= run.state.tick), at);
         expect(at(), `found the moment for Helper ${value ? 'on' : 'off'}`).toBe(true);
         const before = run.state;
+        // As a child does it: Pause, switch Helper on the sheet, close the sheet, then "Tap to continue" and the count.
+        await pauseSheet();
         await rerender({ helper: value });
+        expect(run.state.phase).toBe('paused');
+        expect(helperSwitchProblems(before, run.state, null, course, value)).toEqual([]);
+        await resumeMidWave(run);
         const after = run.state;
         await frame(1);
         const next = run.state;
+        expect(next.tick).toBe(after.tick + 1);
         expect(helperSwitchProblems(before, after, next, course, value)).toEqual([]);
         expect(next.lives.maxHearts).toBe(value ? 5 : 3);
         expect((runtime.view as PatrolView).maxHearts).toBe(value ? 5 : 3);
@@ -532,9 +558,15 @@ describe('Helper switched on the Pause sheet mid-wave, in every world and Endles
       expect(run.state.lives.hit).toBe(3);
       expect(run.state.lives.hearts).toBe(2);
       const before = run.state;
+      await pauseSheet();
       await rerender({ helper: false });
+      // The ending beat waits behind the sheet, and its full 1.0 s plays once the sheet closes.
+      expect([run.state.phase, run.state.back]).toEqual(['paused', 'queued']);
       expect(helperSwitchProblems(before, run.state, null, courseFor(level, bot.seed), false)).toEqual([]);
+      await rerender({ active: true });
+      await frame(0);
       expect(run.state.phase).toBe('ending');
+      expect(run.state.beat).toBe(END_BEAT_TICKS);
       await finishBeat(run);
       expect(mounted.results).toHaveLength(1);
       expect(mounted.results[0].helped).toBe(true);
