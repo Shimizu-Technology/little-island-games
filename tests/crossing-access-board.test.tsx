@@ -2,8 +2,8 @@
  * p1.11 Every way to play (#176), as React mounts the board: the arrows switch on the Pause sheet
  * hides the arrows and leaves touch, swipe and keys alone; VoiceOver hears the round only while a
  * screen reader is on, through announcements (a live region reaches only Android); "Check ahead"
- * is an action on the game; and the choice is an optional app setting that older saves load
- * without and older builds ignore.
+ * is an action on the game; on the web, Enter hops and no key hops while a sheet is open; and the
+ * choice is an optional app setting that older saves load without.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,11 +24,16 @@ const runtime = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   written: [] as Record<string, unknown>[],
   reduced: false,
+  os: 'ios' as 'ios' | 'web',
 }));
 vi.mock('react-native', () => ({
   View: 'View',
   useWindowDimensions: () => ({ width: 1024, height: 768, fontScale: 1 }),
-  Platform: { OS: 'ios' },
+  Platform: {
+    get OS() {
+      return runtime.os;
+    },
+  },
   AccessibilityInfo: {
     isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
     addEventListener: (_: string, fn: (on: boolean) => void) => {
@@ -80,7 +85,7 @@ const FRAME = 1 / 60;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { gl: null, round: null, surface: [], reader: false, readerListeners: [], said: [], settings: {}, written: [], reduced: false });
+  Object.assign(runtime, { gl: null, round: null, surface: [], reader: false, readerListeners: [], said: [], settings: {}, written: [], reduced: false, os: 'ios' });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -99,11 +104,19 @@ async function frames(n: number) {
   for (let i = 0; i < n; i++) await act(async () => runtime.gl!.onFrame({} as never, 1024, 768, FRAME));
   return runtime.round!;
 }
+/** A key pressed on the web page, with nothing focused. */
+function press(code: string) {
+  const e = Object.assign(new Event('keydown', { cancelable: true }), { code, repeat: false });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+}
 const find = (id: string) => tree!.root.findAll((n: ReactTestInstance) => n.props.testID === id && typeof n.type === 'string');
 const surface = () => runtime.surface[runtime.surface.length - 1];
 
 describe('the arrows switch', () => {
   it('shows the arrows by default, and hiding them leaves tap, swipe, keys and VoiceOver hopping', async () => {
+    runtime.os = 'web';
+    vi.stubGlobal('window', new EventTarget());
     await mount();
     expect(find('crossing-arrows')).toHaveLength(1);
     await act(async () => tree!.update(board({ arrows: false })));
@@ -124,6 +137,28 @@ describe('the arrows switch', () => {
     surface().hop('left');
     run = await frames(1);
     expect(run.state.hop?.dir).toBe('left');
+    await frames(30);
+    // A key on the web page still hops.
+    expect(press('ArrowRight')).toBe(true);
+    run = await frames(1);
+    expect(run.state.hop?.dir).toBe('right');
+  });
+
+  it('on the web, Enter hops forward and is kept from the page; while a sheet is open no key hops', async () => {
+    runtime.os = 'web';
+    vi.stubGlobal('window', new EventTarget());
+    // A sheet open over the round: the board is not active.
+    await mount({ active: false });
+    await frames(5);
+    const before = runtime.round!.state.event;
+    for (const code of ['Enter', 'Space', 'ArrowUp', 'KeyW', 'ArrowLeft']) expect(press(code), code).toBe(false);
+    expect((await frames(5)).state.event).toBe(before);
+    // The sheet closes: Enter hops forward, and the page does not take it.
+    await act(async () => tree!.update(board({ active: true })));
+    await frames(1);
+    expect(press('Enter')).toBe(true);
+    const run = await frames(1);
+    expect(run.state.hop?.dir).toBe('up');
   });
 
   it('is a switch on the Pause sheet, on by default, that saves the choice', async () => {
@@ -155,12 +190,12 @@ describe('the setting in the save', () => {
     expect({ ...again, settings: { ...again.settings, crossingArrows: undefined } }).toEqual({ ...plain, settings: { ...plain.settings, crossingArrows: undefined } });
   });
 
-  it('rejects a setting that is not true or false, and an older build ignores it as it ignores any setting it does not know', () => {
+  it('rejects a setting that is not true or false, and lets through a setting this build does not know', () => {
     const save = parseSave(fixture('test-4.0.0-21.json'));
     expect(() => parseSave(encodeSave({ ...save, settings: { ...save.settings, crossingArrows: 'off' as never } }))).toThrow(/settings|save/i);
     expect(parseSave(encodeSave({ ...save, settings: { ...save.settings, crossingArrows: true } })).settings.crossingArrows).toBe(true);
-    // Builds up to 4.0.0 check settings by name and let unknown ones through, exactly as this one does
-    // with a setting from a newer build.
+    // This build lets a setting from a newer build through. That older builds do the same with this
+    // one was checked by loading such a save in them (older-builds-load.txt), not here.
     expect(parseSave(encodeSave({ ...save, settings: { ...save.settings, fromANewerBuild: true } as never })).settings).toMatchObject({ fromANewerBuild: true });
   });
 });

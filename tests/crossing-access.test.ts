@@ -29,6 +29,33 @@ const OUT = process.env.CROSSING_ACCESS_OUT;
 const TICK = { type: 'tick' } as const;
 const FRAME_TICKS = 4;
 
+/** Something happened to the Islander between `s` and `x`: a hit, a splash, or the end of the hearts. */
+const harmed = (s: CrossingState, x: CrossingState) => x.lives.hit > s.lives.hit || x.impact !== s.impact || x.phase === 'ending' || x.phase === 'over';
+/**
+ * Replies to check ahead, as a child makes them: every 1/480 s of real time from 0 to 0.5 s, twice
+ * as fine as the engine's ticks and the ticks check ahead itself tries, from the round's own
+ * leftover time.
+ */
+const REPLY_TIMES = Array.from({ length: 241 }, (_, i) => i / 480);
+/** Where a forward hop made `reply` seconds from `s` goes wrong: while standing, during the hop and the reaction time, or not at all. */
+function forwardAt(s: CrossingState, reply: number): 'standing' | 'hop' | null {
+  const at = reply ? crossingStep(s, TICK, reply) : s;
+  if (harmed(s, at)) return 'standing';
+  const started = crossingReduce(at, { type: 'hop', direction: 'up' }),
+    after = crossingStep(started, TICK, ((at.hop ? HOP_TICKS - at.hop.t : 0) + HOP_TICKS + REACTION_TICKS) / TICKS_PER_SECOND);
+  return harmed(at, after) ? 'hop' : null;
+}
+/** What is wrong with check ahead's answer at `s`, by the engine: "Clear." into a hop hit at any reply time, or "Wait." where standing is hit within a second. */
+function untrue(s: CrossingState): string | null {
+  const answer = checkAhead(s);
+  if (answer === 'clear') {
+    const bad = REPLY_TIMES.find((r) => forwardAt(s, r));
+    return bad === undefined ? null : `"Clear." but a reply at ${bad.toFixed(4)} s is hit ${forwardAt(s, bad) === 'standing' ? 'standing' : 'in the hop'}`;
+  }
+  if (answer === 'wait' && harmed(s, crossingStep(s, TICK, 1))) return '"Wait." but standing is hit within a second';
+  return null;
+}
+
 type Said = { at: number; words: string };
 function round(level: CrossingLevel | 'endless', entropy = 0, helper = false, bestRow: number | null = null) {
   const run = new CrossingRun(level, crossingSeed(level, entropy), helper, bestRow);
@@ -124,7 +151,7 @@ afterEach(() => {
 });
 
 describe('Check ahead', () => {
-  it('answers from the engine: a hop on "clear" lands safely, and "wait" means hopping now or soon is hit while staying is safe', () => {
+  it('answers from the engine: a hop on "clear" lands safely at every reply time, and on "wait" staying is safe', () => {
     const level = crossingLevel('w1-5')!;
     let clear = 0,
       waits = 0;
@@ -135,18 +162,13 @@ describe('Check ahead', () => {
       for (let leg = 0; leg < 6 && s.phase === 'play'; leg++) {
         for (let q = 0; q < 30; q++) {
           const answer = checkAhead(s);
-          const hopAfter = (delay: number) => {
-            const at = delay ? crossingStep(s, TICK, delay) : s;
-            const after = crossingStep(crossingReduce(at, { type: 'hop', direction: 'up' }), TICK, (HOP_TICKS + REACTION_TICKS) / TICKS_PER_SECOND);
-            return { hurt: after.lives.hit > s.lives.hit || after.impact !== s.impact, standing: at.lives.hit > s.lives.hit || at.impact !== s.impact };
-          };
           if (answer === 'clear') {
             clear++;
-            expect([0, 0.25, 0.5].some((d) => !hopAfter(d).hurt), `row ${s.row} t ${s.tick}`).toBe(true);
+            // Standing until the reply and the hop that follows are both safe, at every reply time.
+            for (const reply of REPLY_TIMES) expect(forwardAt(s, reply), `row ${s.row} t ${s.tick} reply ${reply}`).toBeNull();
           } else if (answer === 'wait') {
             waits++;
-            const stay = crossingStep(s, TICK, 1);
-            expect(stay.lives.hit === s.lives.hit && stay.impact === s.impact, `row ${s.row} t ${s.tick}: safe to wait`).toBe(true);
+            expect(harmed(s, crossingStep(s, TICK, 1)), `row ${s.row} t ${s.tick}: safe to wait`).toBe(false);
           }
           const next = crossingStep(s, TICK, 0.1);
           if (next.lives.hit > s.lives.hit || next.impact !== s.impact) break;
@@ -247,7 +269,7 @@ describe('what VoiceOver hears', () => {
     }
   });
 
-  it('a hit says what hit and the hearts left; a splash while protected goes back to the sand; the last heart ends the round', () => {
+  it('a hit says what hit and the hearts left; the last heart ends the round', () => {
     const level = crossingLevel('w1-5')!;
     const { run, said } = round(level);
     // Hop on without ever waiting, stepping aside now and then, until every heart is gone.
@@ -260,6 +282,49 @@ describe('what VoiceOver hears', () => {
     const hits = said.map((s) => s.words).filter((w) => /^(Bump! A car\.|Bump! The tram\.|Splash!) /.test(w));
     expect(hits.map((w) => w.match(/(\d+ hearts? left|Out of hearts)\.$/)?.[1])).toEqual(['2 hearts left', '1 heart left', 'Out of hearts']);
     expect(run.state.phase).toBe('over');
+  });
+
+  it('a splash while protected after a hit costs nothing and says so: back to the sand', () => {
+    const level = crossingLevel('w2-1')!;
+    const { run, said } = round(level);
+    wait(run, 0.05);
+    const world = crossingWorld(run.state);
+    const row = Array.from({ length: 40 }, (_, r) => r).find((r) => world.row(r).kind === 'rest' && world.row(r + 1).kind === 'water')!;
+    // A moment when a forward hop from this square lands in the water, with protection left from a hit.
+    let s: CrossingState = { ...run.state, row, x: 4, furthest: row, lastRest: row, lives: { ...run.state.lives, hearts: 2, hit: 1, invulnerable: 1 } };
+    for (let i = 0; i < 2000 && crossingStep(crossingReduce(s, { type: 'hop', direction: 'up' }), TICK, HOP_TICKS / TICKS_PER_SECOND).impact?.kind !== 'splash'; i++) s = { ...crossingStep(s, TICK, 1 / TICKS_PER_SECOND), lives: s.lives };
+    run.state = s;
+    said.length = 0;
+    run.hop('up');
+    wait(run, 0.3);
+    expect(said.map((w) => w.words)).toContain('Splash. Back to the sand.');
+    expect(run.state.lives.hearts).toBe(2);
+    expect(run.state.row).toBe(row);
+  });
+
+  it('never says "Clear." and "Wait." in one breath as the tram\'s bell starts ahead', () => {
+    // W3-1 seed 2334868848: landing on the sand before the track just as the bell starts said
+    // "Tram line ahead. Clear. Tram bell ahead. Wait."
+    const level = crossingLevel('w3-1')!,
+      start = createCrossing(level, 2334868848, false),
+      world = crossingWorld(start);
+    const rows = Array.from({ length: 50 }, (_, r) => r).filter((r) => world.row(r).kind === 'rest' && world.row(r + 1).kind === 'tram');
+    let bells = 0;
+    for (const row of rows.slice(0, 3)) {
+      const announcer = new CrossingAnnouncer({ distance: level.distance, shellGoal: level.shellGoal, counting: false, bestRow: null });
+      let s: CrossingState = { ...start, row, x: 4, furthest: row, lastRest: row };
+      announcer.next(s, s);
+      for (let k = 0; k < 2400; k += 2) {
+        const next = crossingStep(s, TICK, 2 / TICKS_PER_SECOND);
+        // Land on the sand at this moment: the words a landing gets, with the bell if it starts now.
+        const air = { ...s, hop: { dir: 'up' as const, fromRow: row - 1, fromX: 4, toRow: row, toX: 4, t: HOP_TICKS - 1, travel0: s.travel } };
+        const words = announcer.next(air, next) ?? '';
+        if (words.includes('Tram bell ahead.')) bells++;
+        expect(words.includes('Clear.') && words.includes('Wait.'), `row ${row} tick ${next.tick}: ${words}`).toBe(false);
+        s = next;
+      }
+    }
+    expect(bells).toBeGreaterThan(0);
   });
 
   it('rings the tram bell once as it starts, on the row ahead, and says nothing while the child waits in safety', () => {
@@ -318,6 +383,41 @@ describe('what VoiceOver hears', () => {
     }
   });
 
+  it('says the landing of a hop that starts and lands within one slow frame', () => {
+    const level = crossingLevel('w1-1')!,
+      announcer = new CrossingAnnouncer({ distance: level.distance, shellGoal: level.shellGoal, counting: false, bestRow: null }),
+      s = createCrossing(level, level.seeds[0], false);
+    announcer.next(s, s);
+    for (const dir of ['up', 'right'] as const) {
+      // A moment the hop is safe: the frame is slow, not the hop unlucky.
+      let was = crossingStep(s, TICK, 0.5);
+      while (harmed(was, crossingStep(crossingReduce(was, { type: 'hop', direction: dir }), TICK, 0.2))) was = crossingStep(was, TICK, 0.05);
+      const landed = crossingStep(crossingReduce(was, { type: 'hop', direction: dir }), TICK, 0.2);
+      expect(landed.hop).toBeNull();
+      expect(announcer.next(was, landed), dir).toMatch(/ ahead\. |in the way/);
+    }
+  });
+
+  it('Number Lagoon: "No stone there." only for a forward hop into the water; a bump at the walkway edge is just a bump', () => {
+    const level = crossingLevel('learn-3')!;
+    const { run, said } = round(level, 5);
+    wait(run, 0.1);
+    const stones = crossingWorld(run.state).row(1).stones!,
+      water = Array.from({ length: 9 }, (_, c) => c).find((c) => !stones.some((z) => z.col === c))!;
+    for (const [x, dir, words] of [
+      [0, 'left', "Can't hop there."],
+      [8, 'right', "Can't hop there."],
+      [0, 'down', "Can't hop there."],
+      [water, 'up', 'No stone there.'],
+    ] as const) {
+      run.state = { ...run.state, x };
+      said.length = 0;
+      run.hop(dir);
+      wait(run, 0.1);
+      expect(said.map((w) => w.words), `${dir} from ${x}`).toEqual([words]);
+    }
+  });
+
   it('works nothing out while no screen reader listens', () => {
     const next = vi.spyOn(CrossingAnnouncer.prototype, 'next');
     const run = new CrossingRun(crossingLevel('w1-1')!, crossingSeed(crossingLevel('w1-1')!, 0), false);
@@ -364,28 +464,86 @@ describe('VoiceOver alone', () => {
     }
   });
 
-  it('never says "Clear." where the hop the child then makes is hit', () => {
-    let clears = 0;
-    for (const id of ['w1-5', 'w3-1', 'w5-1'] as const) {
-      const level = crossingLevel(id)!;
-      for (const seed of level.seeds.slice(0, 2)) {
-        let s = createCrossing(level, seed, false);
-        for (let k = 0; k < 400 && s.phase === 'play'; k++) {
-          if (checkAhead(s) === 'clear' && ++clears)
-            for (const reply of [0, 0.25, 0.5]) {
-              const at = reply ? crossingStep(s, TICK, reply) : s;
-              const after = crossingStep(crossingReduce(at, { type: 'hop', direction: 'up' }), TICK, (HOP_TICKS + REACTION_TICKS) / TICKS_PER_SECOND);
-              const harmed = (x: CrossingState) => x.lives.hit > s.lives.hit || x.impact !== s.impact;
-              // Where staying put is the danger, "Clear." picks the hop most likely to be safe; elsewhere every reply is safe.
-              if (!harmed(at)) expect(harmed(after) && !harmed(crossingStep(s, TICK, 1)), `${id} row ${s.row} tick ${s.tick} reply ${reply}`).toBe(false);
-            }
-          const next = crossingReduce(s, { type: 'hop', direction: k % 5 === 4 ? 'down' : 'up' });
-          s = crossingStep(next, TICK, 0.3);
-          if (s.lives.hit > 0) break;
-        }
+  /** The seeds the review found "Clear." into a hit, or "Wait." into the tram, by ear. */
+  const REVIEWED: readonly [string, number][] = [
+    ['w5-8', 2627043071],
+    ['w6-8', 1208729971],
+    ['w4-1', 2459894360],
+    ['w5-8', 698905120],
+    ['w2-8', 4271103357],
+    ['w5-1', 2205075241],
+    ['w3-1', 2334868848],
+  ];
+
+  it('never says "Clear." into a hop hit at any reply time, nor "Wait." where standing is hit, on every world\'s hardest level and Endless', { timeout: 600_000 }, () => {
+    const bad: string[] = [];
+    let clears = 0,
+      waits = 0;
+    const ask = (where: string, s: CrossingState) => {
+      const answer = checkAhead(s);
+      clears += Number(answer === 'clear');
+      waits += Number(answer === 'wait');
+      const wrong = untrue(s);
+      if (wrong) bad.push(`${where} row ${s.row} x ${s.x.toFixed(2)} tick ${s.tick}: ${wrong}`);
+    };
+    const plays: [string, CrossingLevel | 'endless', number][] = [
+      ...['w1-8', 'w2-8', 'w3-8', 'w4-8', 'w5-8', 'w6-8'].flatMap((id) => crossingLevel(id as never)!.seeds.slice(0, 2).map((seed) => [id, crossingLevel(id as never)!, seed] as [string, CrossingLevel, number])),
+      ...REVIEWED.map(([id, seed]) => [id, crossingLevel(id as never)!, seed] as [string, CrossingLevel, number]),
+      ['endless', 'endless', crossingSeed('endless', 7)],
+    ];
+    for (const [id, level, seed] of plays) {
+      // A child who goes by the words, asking every 0.65 s: the states a child by ear reaches.
+      const run = new CrossingRun(level, seed, false);
+      run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} });
+      for (let k = 0; k < 160 && run.state.phase === 'play'; k++) {
+        ask(`${id} ${seed}`, run.state);
+        const answer = checkAhead(run.state);
+        wait(run, 0.35);
+        if (answer === 'clear') run.hop('up');
+        else if (answer === 'back') run.hop('down');
+        else if (answer === 'left' || answer === 'right') run.hop(answer);
+        else if (answer === 'blocked') run.hop(k % 2 ? 'left' : 'right');
+        wait(run, 0.3);
       }
     }
-    expect(clears).toBeGreaterThan(20);
+    expect(bad, bad.slice(0, 5).join('\n')).toEqual([]);
+    expect(clears).toBeGreaterThan(200);
+    expect(waits).toBeGreaterThan(200);
+  });
+
+  it('on the lane the review found waiting forever, says "Clear." when a hop is safe at every reply time', () => {
+    // W5-8, the sand at the start, column 4: the road ahead leaves safe half seconds. The old check
+    // asked for about 1.25 s of gap and said "Wait." every time.
+    const level = crossingLevel('w5-8')!;
+    let s = createCrossing(level, 2627043071, false);
+    const answers = new Map<string, number>();
+    for (let q = 0; q < 3000; q++) {
+      const a = checkAhead(s)!;
+      answers.set(a, (answers.get(a) ?? 0) + 1);
+      s = crossingStep(s, TICK, 6 / TICKS_PER_SECOND);
+    }
+    expect(answers.get('clear')).toBeGreaterThan(50);
+  });
+
+  it('never says "Wait." into the tram, and says to hop off the track while a way is open', () => {
+    // W5-1 seed 2205075241: on the tram line, waiting a second at a time used to run out of ways off.
+    const level = crossingLevel('w5-1')!,
+      world = crossingWorld(createCrossing(level, 2205075241, false));
+    const track = Array.from({ length: 60 }, (_, r) => r).filter((r) => world.row(r).kind === 'tram');
+    expect(track.length).toBeGreaterThan(0);
+    let backs = 0;
+    for (const row of track.slice(0, 3)) {
+      let s: CrossingState = { ...createCrossing(level, 2205075241, false), row, x: 4, furthest: row, lastRest: row - 1 };
+      for (let q = 0; q < 400; q++) {
+        const answer = checkAhead(s);
+        if (answer === 'wait') expect(harmed(s, crossingStep(s, TICK, 1)), `row ${row} tick ${s.tick}`).toBe(false);
+        backs += Number(answer === 'back');
+        const next = crossingStep(s, TICK, 0.05);
+        if (harmed(s, next)) break;
+        s = next;
+      }
+    }
+    expect(backs).toBeGreaterThan(0);
   });
 });
 
@@ -447,7 +605,7 @@ describe('Reduce Motion on an iPad, turned in the middle of a run', () => {
           stage.update(run, FRAME_TICKS / TICKS_PER_SECOND, width, height, true);
           if (run.state.hop || run.state.phase !== 'play') return;
           for (const y of [0, 1]) {
-            const p = projectGridPoint(stage.world.cameraState, run.state.row, run.state.x, width, height, y);
+            const p = projectGridPoint(stage.world.cameraState, run.state.row, run.state.x, width, height, y, undefined, level !== 'endless' && level.counting);
             expect(p.screenX > 0 && p.screenX < 1 && p.screenY > 0 && p.screenY < 1, `${level === 'endless' ? level : level.id} frame ${frames}`).toBe(true);
           }
           checked++;
