@@ -9,7 +9,7 @@ import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { RAIL_3D } from "./games/rail-parade/play/choose";
-import { PALM_3D } from "./games/palm-patrol/play/choose";
+import { PALM_3D } from "./games/palm-patrol/play/switch";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
