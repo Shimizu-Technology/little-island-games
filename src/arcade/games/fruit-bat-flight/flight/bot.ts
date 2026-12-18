@@ -69,17 +69,23 @@ const swingOfRecipe = (r: FlightRecipe) => (r.drift?.amp[1] ?? 0) + (r.breathe?.
 export const EXPECTED_DRIFT = Math.max(...RECIPES.map(swingOfRecipe));
 /** How fast a child expects a moving opening may go there, in H/s: a little more than their fastest. */
 export const EXPECTED_DRIFT_SPEED = Math.max(...RECIPES.map(edgeSpeed)) + 0.005;
-/** What a child expects of moving openings: how far each way they swing, and how fast, in H and H/s. */
-export type Expectation = { readonly drift: number; readonly speed: number };
-export const BASE_EXPECTATION: Expectation = { drift: EXPECTED_DRIFT, speed: EXPECTED_DRIFT_SPEED };
+/**
+ * What a child expects of a world: how far each way its moving openings swing, and how fast, in H
+ * and H/s; and whether, besides tapping at one of the next moments, it weighs not tapping now and
+ * flying steadily after (`steady`), which a long drop to a low opening needs.
+ */
+export type Expectation = { readonly drift: number; readonly speed: number; readonly steady: boolean };
+/** World 1 and Endless: the expectation they were proved with. */
+export const BASE_EXPECTATION: Expectation = { drift: EXPECTED_DRIFT, speed: EXPECTED_DRIFT_SPEED, steady: false };
 /**
  * What a child expects in the world a recipe belongs to: as in World 1 and Endless, or more where
  * that world's openings swing further or faster (Rainforest Falls and Dawn Canopy). A world's idea
  * is a rule a child learns, like the lift; the bot still sees no opening before the screen shows it.
- * For World 1 and Endless this is exactly the expectation they were proved with.
+ * Worlds 2 to 6 (their recipes draw heights evenly) also weigh flying steadily. For World 1 and
+ * Endless this is exactly the expectation they were proved with, so their proofs never change.
  */
 export function expectationFor(r: FlightRecipe): Expectation {
-  return { drift: Math.max(EXPECTED_DRIFT, swingOfRecipe(r)), speed: Math.max(EXPECTED_DRIFT_SPEED, edgeSpeed(r) + 0.005) };
+  return { drift: Math.max(EXPECTED_DRIFT, swingOfRecipe(r)), speed: Math.max(EXPECTED_DRIFT_SPEED, edgeSpeed(r) + 0.005), steady: r.heights !== undefined };
 }
 /**
  * Where a moving opening may be `ticks` after the plan starts: inside its swing, and no further
@@ -315,7 +321,7 @@ export class Pilot {
     let best = Infinity,
       pick = -1;
     const costs: number[] = [];
-    for (const delay of DELAYS) {
+    for (const delay of this.expect.steady ? STEADY_DELAYS : DELAYS) {
       // With streaks showing, plan for the gust blowing and for it stopping: the worse of the two.
       let cost = rollout(m, trees, seen.trail, aim, delay, horizon, best, this.expect);
       if (seen.wind && cost < best) cost = Math.max(cost, rollout({ ...m, gust: m.gust ? 0 : -seen.wind.dir * SEEN_GUST }, trees, seen.trail, aim, delay, horizon, best, this.expect));
@@ -344,6 +350,8 @@ const LATER_MOST = 1e5;
  * best moment never slides later between one decision and the next; -1 is "no tap at all".
  */
 const DELAYS = [...Array.from({ length: 45 }, (_, k) => k * DECIDE_TICKS), -1];
+/** Worlds 2 to 6 also weigh -2: no tap now, then the steady flight's own taps (`Expectation.steady`). */
+const STEADY_DELAYS = [...DELAYS, -2];
 
 function advance(m: Model, ticks: number) {
   [m.y, m.vy] = fall(m.y, m.vy, m.helper, m.gust, ticks * DT);
@@ -398,7 +406,7 @@ function targetFor(trees: readonly SeenTree[], trail: readonly SeenFruit[]) {
   };
 }
 
-/** The cost of tapping first after `delay` ticks (or never), then flying steadily, over `horizon` seconds. */
+/** The cost of tapping first after `delay` ticks (-1: never; -2: whenever the steady flight would), then flying steadily, over `horizon` seconds. */
 function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFruit[], aim: (x: number) => number, delay: number, horizon: number, bound: number, expect: Expectation): number {
   const m = { ...m0 },
     near = trees.find((t) => m0.x < t.x + zoneOf(t)),
@@ -410,7 +418,7 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
     t = 0;
   for (let k = 0; k < steps; k++, t += DECIDE_TICKS) {
     const target = aim(m.x);
-    const tap = delay >= 0 && (t === delay || (t > delay && t - last >= TAP_GAP && ((m.vy <= 0 && m.y <= target - HALF_LIFT) || m.y < target - 3 * HALF_LIFT)));
+    const tap = delay !== -1 && (t === delay || (t > delay && t - last >= TAP_GAP && ((m.vy <= 0 && m.y <= target - HALF_LIFT) || m.y < target - 3 * HALF_LIFT)));
     if (tap) {
       if (t - last < TAP_GAP) return Infinity;
       m.vy = LIFT;

@@ -21,6 +21,9 @@ import { HELPER_OPEN, HELPER_PACE, LIFT, MIN_TREE_SECONDS, RISE_PULL } from "../
 import { flightLevels as oldLevels } from "../src/arcade/games/scrolling/content";
 import { pilot, real } from "./helpers/flight";
 
+/** World 1's levels: Worlds 2 to 6 have their own tests (flight-worlds.test.ts). */
+const w1Levels = flightLevels.filter((l) => l.world === "w1");
+
 describe("World 1 follows the table", () => {
   it("starts at W1-1's numbers and sits on the line to W6-8's", () => {
     const w11 = flightLevel("w1-1")!.recipe;
@@ -31,7 +34,7 @@ describe("World 1 follows the table", () => {
     expect(w11.biggest).toBeCloseTo(0.1, 9);
     const top = sunsetForest(47);
     expect([top.open, top.spacing / top.speed, top.speed, top.typical, top.biggest].map((n) => +n.toFixed(9))).toEqual([0.28, 1.3, 0.28, 0.14, 0.3]);
-    for (const level of flightLevels) {
+    for (const level of w1Levels) {
       const d = curve(level.step),
         r = level.recipe;
       expect(r.open).toBeCloseTo(LEVEL_ENDS.open[0] + (LEVEL_ENDS.open[1] - LEVEL_ENDS.open[0]) * d, 9);
@@ -51,7 +54,8 @@ describe("World 1 follows the table", () => {
       expect(b.typical).toBeGreaterThanOrEqual(a.typical);
       expect(b.biggest).toBeGreaterThanOrEqual(a.biggest);
     }
-    expect(flightLevels.at(-1)!.recipe.speed - flightLevels[0].recipe.speed).toBeLessThan(0.01);
+    expect(w1Levels.at(-1)!.recipe.speed - w1Levels[0].recipe.speed).toBeLessThan(0.01);
+    expect(flightLevels.at(-1)!.recipe.speed - flightLevels[0].recipe.speed).toBeLessThan(0.03 + 1e-12);
   });
 
   it("keeps today's level ids, names and tree counts, with goals that say golden fruit", () => {
@@ -62,8 +66,9 @@ describe("World 1 follows the table", () => {
       expect(level.goals[2]).toContain(`${level.fruitGoal} golden fruit`);
       expect(level.counting).toBe(false);
     }
-    expect(flightLevels.map((l) => l.target)).toEqual([12, 13, 14, 15, 17, 18, 19, 20]);
-    expect(flightLevel("w2-1")).toBeUndefined();
+    expect(w1Levels.map((l) => l.target)).toEqual([12, 13, 14, 15, 17, 18, 19, 20]);
+    expect(flightLevels).toHaveLength(48);
+    expect(flightLevel("learn-1")).toBeUndefined();
   });
 
   it("carries the level's number of trees and eight more in every seed", () => {
@@ -308,7 +313,7 @@ describe("height changes between openings", () => {
   const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 
   it("are about the typical change and never more than the biggest, in every World 1 level", () => {
-    for (const level of flightLevels) {
+    for (const level of w1Levels) {
       const c = changes(level, 1, level.target + 8);
       expect(Math.max(...c)).toBeLessThanOrEqual(level.recipe.biggest + 1e-12);
       expect(mean(c) / level.recipe.typical).toBeGreaterThan(0.8);
