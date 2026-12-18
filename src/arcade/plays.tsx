@@ -11,11 +11,12 @@ import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrollin
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
-import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
 import { resetRailTally } from "./games/rail-parade/play/meter";
 import { paradeGoal } from "./games/rail-parade/play/words";
+import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
 import { FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
@@ -27,7 +28,10 @@ import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { GridTeaching } from "./games/grid/Teaching";
 import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
+import { palmHeaderMode } from "./games/palm-patrol/play/header";
+import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
+import { playsBeach3D } from "./games/beach-ball/play/choose";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
@@ -41,7 +45,10 @@ import { SongBoard } from "./games/shell-song/View";
 import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine";
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
+import { withCargo3D } from "./games/canoe-cargo/play/entry";
 
+/** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
+export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
 /** Everything the shared game screen needs to start and frame one round of a game. */
 export type ArcadeBoardProps = {
   atmosphere?: import("../home/atmosphere").Atmosphere;
@@ -56,8 +63,10 @@ export type ArcadeBoardProps = {
   /**
    * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
    * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
+   * A board that passes that fixed result has it saved exactly once, even when the child leaves for the map or
+   * the app goes to the background during the beat. A board that passes nothing is saved by `onResult` alone.
    */
-  onEnd?: () => void;
+  onEnd?: (fixed?: ArcadeFixedResult) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;
@@ -150,6 +159,13 @@ export type ArcadePlay = {
    * header above the board. The view is the window's size and the number of players in the round.
    */
   headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2 }) => ArcadeHeaderMode | undefined;
+  /**
+   * True when Player 2 in this level's family match can be a saved learner. Family Setup then shows the saved-learner
+   * chips and takes a 24-character Player 2 name, and the round's `family.partner` carries Player 2's resolved learner
+   * ID and look (`src/arcade/familyLearners.ts`). Leaving it out, or returning false, keeps today's Family Setup and
+   * family exactly as before.
+   */
+  familyLearners?: (level: ArcadeLevel | "endless") => boolean;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
@@ -185,7 +201,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
-  "canoe-cargo": {
+  "canoe-cargo": withCargo3D({
     fullBleed: true,
     helperDetail: "Slower falling and fewer tide rows. Same stars.",
     Scene: p => <CargoScene world={p.world}/>,
@@ -200,7 +216,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
     Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
-  },
+  }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
     levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
@@ -254,11 +270,13 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
+    heroWithIslander: world => RAIL_3D.has(world),
     Board: p => {
       if (playsRail3D(p.level)) {
         // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
         const level = p.level === "endless" ? p.level : rail3DLevel(p.level)!;
-        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} best={level === "endless" ? paradeBest(p.scores, p.family.names[0] ?? "") : null} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
       }
       // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
       const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p)} onResult={result => p.onResult(result, result.stars < 3)}/></View>;
@@ -288,22 +306,25 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
     },
   },
-  "palm-patrol": {
+  "palm-patrol": withPalm3D({
     levels: palmLevels, level: palmLevel,
     speech: learning => learning ? "arcade-palm-math" : "arcade-palm-intro",
     clearedTitle: "Happy palms!", fullBleed: true,
+    headerMode: (level, view) => palmHeaderMode(level, view),
     goal: level => actionInstruction(true, level !== "endless" && level.world === "learn"),
     Scene: p => <ActionScene palm {...p}/>,
     Teach: p => <Demo palm learning={p.learning}/>,
     teachingDetail: learning => learning ? "The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like." : "Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.",
     learningSkill: level => ({ skill: level.index === 4 || level.index >= 7 ? "num.subtract-within-20" : "num.add-within-20", config: practice("math") }),
     Board: p => <PalmBoard initial={createPalm(p.level === "endless" ? p.level : palmLevel(p.level.id), p.seed, p.helper)} {...p}/>,
-  },
+  }),
   "beach-ball": {
     helperDetail: "A bigger paddle and a slower ball. Same stars.",
     levels: beachLevels, level: beachLevel,
     speech: (learning, together) => together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro",
     clearedTitle: "What a splash!", fullBleed: true, familyMatch: true,
+    // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
+    familyLearners: level => playsBeach3D(level),
     goal: (level, together) => actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
     Teach: p => <Demo palm={false} learning={p.learning}/>,

@@ -35,7 +35,7 @@ export type CrossingBoardProps = {
   /** The outfit chosen for the round; the companion wears it. */
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: ArcadeTone;
   overlayTop?: number;
   /** The on-screen arrows; the Pause sheet's switch hides them. Touch, swipe and keys work either way. */
@@ -83,7 +83,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
   }, [run, stage, reduced, meter]);
 
-  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
+  useEffect(() => { if (result) onEnd?.(result); }, [result, onEnd]);
   useEffect(() => {
     if (!result || !active) return;
     const { outcome } = result.result;
