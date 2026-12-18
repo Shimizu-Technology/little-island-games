@@ -245,6 +245,17 @@ export class CargoRun {
   deck() {
     if (this.active) this.apply(cargoReduce(this.state, { type: 'hold' }));
   }
+  /**
+   * A button or key (held.ts): one slide, turn or landing for the bundle in play. During a breath or
+   * clear beat a slide or turn waits in the engine's one-action buffer for the next bundle.
+   */
+  press(type: 'left' | 'right' | 'rotate' | 'drop') {
+    if (this.active) this.apply(cargoReduce(this.state, { type }));
+  }
+  /** The soft-drop button or key held down or let go. Letting go always reaches the engine. */
+  soft(on: boolean) {
+    if (this.active || !on) this.apply(cargoReduce(this.state, { type: 'soft', value: on }));
+  }
   /** The Continue button, Space or Enter: wakes the round and never steers. */
   wake() {
     if (!this.active || !wakeable(this.state)) return false;
