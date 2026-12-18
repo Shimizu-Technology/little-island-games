@@ -297,7 +297,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       const credit = play.learningSkill(level);
       if (credit) {
         const { skill, config } = credit, assisted = helped || helperUsed.current;
-        store.recordWarmup([{ skill, helped: assisted }], config, round, expected.epoch); store.notePractice(skill, assisted, expected.epoch);
+        store.recordArcadeLearning({ game: game.id, level: level.id, round, skill, helped: assisted, config }, expected.epoch); store.notePractice(skill, assisted, expected.epoch);
       }
     }
     return true;
