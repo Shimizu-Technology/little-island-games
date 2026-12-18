@@ -24,6 +24,7 @@ import {
   type ParadeGarden,
   type Square,
 } from "./garden";
+import { isLearnGarden, LEARN_CUES, createLearn, learnReduce, learnResult, learnStars, learnStep, learnView, validLearn, type ParadeLearn } from "./learn";
 import { endlessSeeds, gardenFor, paradeLevel, type ParadeLevel } from "./levels";
 import { runway, scatter } from "./spawn";
 import {
@@ -43,7 +44,7 @@ import {
   START_LENGTH,
 } from "./tuning";
 
-export type { Direction, ParadeGarden, Square };
+export type { Direction, ParadeGarden, ParadeLearn, Square };
 /**
  * wait: still, until a swipe (the start, after a regroup). step: gliding one square. grace: stopped
  * at a fence, hedge or the parade, a moment for a saving swipe. bonk: the funny bump before the
@@ -67,7 +68,12 @@ export type ParadeCue =
   | "finish"
   | "hold"
   | "count"
-  | "resume";
+  | "resume"
+  // Clever Chicks only (learn.ts): a soft stop, a wrong tile, an unfold, a right tile gathered.
+  | "stop"
+  | "wrong"
+  | "unfold"
+  | "tile";
 export type TouchKind = "fence" | "hedge" | "parade" | "snake";
 /** The last touch: where the Islander met the fence, a hedge, the parade or the snake. Soft when protected. */
 export type ParadeImpact = { kind: TouchKind; col: number; row: number; soft: boolean };
@@ -120,6 +126,8 @@ export type ParadeState = {
   cue: ParadeCue;
   event: number;
   end: ParadeEnd | null;
+  /** Clever Chicks' tiles and wrong tiles (learn.ts); null in every arcade round. */
+  learn: ParadeLearn | null;
 };
 export type ParadeInput =
   | { type: "tick" }
@@ -150,9 +158,10 @@ export type ParadeView = {
 
 const KEYS = [
   "version", "level", "seed", "rng", "helper", "helped", "time", "carry", "phase", "body", "direction", "queue", "move", "grow", "grace",
-  "timer", "hold", "snake", "pickup", "collected", "score", "streak", "bestStreak", "lives", "impact", "cue", "event", "end",
+  "timer", "hold", "snake", "pickup", "collected", "score", "streak", "bestStreak", "lives", "impact", "cue", "event", "end", "learn",
 ];
 const PHASES: readonly ParadePhase[] = ["wait", "step", "grace", "bonk", "ending", "over", "cleared", "stopped"];
+/** The arcade's cues; Clever Chicks gives its own (learn.ts). */
 const CUES: readonly ParadeCue[] = ["ready", "go", "turn", "grace", "save", "mango", "nest", "bump", "soft", "regroup", "over", "finish", "hold", "count", "resume"];
 const KINDS: readonly TouchKind[] = ["fence", "hedge", "parade", "snake"];
 const ENDS: readonly ParadeEnd[] = ["nest", "hearts", "helper", "finish"];
@@ -178,6 +187,7 @@ function startSnake(g: ParadeGarden): ParadeSnake | null {
 
 /** A round in a given garden, from any seed: for proving a seed before it is served. */
 export function createParadeIn(g: ParadeGarden, level: LevelId | "endless", seed: number, helper = false): ParadeState {
+  if (isLearnGarden(g)) return createLearn(g, level, seed, helper);
   const body = g.start.body.map((p) => ({ ...p })),
     first = g.firstPickup ? { at: g.firstPickup, rng: seed >>> 0 } : scatter(g, body, false, seed >>> 0);
   return {
@@ -209,6 +219,7 @@ export function createParadeIn(g: ParadeGarden, level: LevelId | "endless", seed
     cue: "ready",
     event: 0,
     end: null,
+    learn: null,
   };
 }
 export function createParade(level: ParadeLevel | "endless", seed: number, helper = false): ParadeState {
@@ -454,6 +465,7 @@ function turn(g: ParadeGarden, s: ParadeState, d: Direction): ParadeState {
 }
 
 function reduceIn(g: ParadeGarden, s: ParadeState, input: ParadeInput): ParadeState {
+  if (isLearnGarden(g)) return learnReduce(g, s, input);
   if (!live(s)) return s;
   switch (input.type) {
     case "turn":
@@ -493,6 +505,7 @@ function reduceIn(g: ParadeGarden, s: ParadeState, input: ParadeInput): ParadeSt
 }
 
 function stepIn(g: ParadeGarden, s: ParadeState, input: ParadeInput, dt: number): ParadeState {
+  if (isLearnGarden(g)) return learnStep(g, s, input, dt);
   if (input.type !== "tick") return reduceIn(g, s, input);
   if (!live(s) || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
@@ -508,12 +521,14 @@ export const paradeReduce = (s: ParadeState, input: ParadeInput) => reduceIn(gar
 export const paradeStep = (s: ParadeState, input: ParadeInput, dt: number) => stepIn(gardenOf(s), s, input, dt);
 
 export function paradeStars(s: ParadeState): 0 | 1 | 2 | 3 {
+  if (s.learn) return learnStars(s);
   // Only a garden with a nest can be cleared, and Endless never earns stars.
   if (s.phase !== "cleared" || s.level === "endless") return 0;
   const bumps = paradeBumps(s);
   return bumps === 0 ? 3 : bumps <= 1 ? 2 : 1;
 }
 export function paradeResult(s: ParadeState): ParadeResult | null {
+  if (s.learn) return learnResult(s);
   if (live(s) || !s.end) return null;
   const cleared = s.phase === "cleared",
     bumps = paradeBumps(s);
@@ -535,6 +550,7 @@ export const paradeGarden = (s: Pick<ParadeState, "level">) => gardenOf(s);
  * count keeps its frozen pose, so the garden stops exactly where it is.
  */
 function viewIn(g: ParadeGarden, s: ParadeState): ParadeView {
+  if (isLearnGarden(g)) return learnView(g, s);
   const moving = s.phase === "step" && s.move !== null;
   return {
     cols: g.cols,
@@ -586,6 +602,9 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
   const g = given ?? gardenOf(v as Pick<ParadeState, "level">);
   if (!integer(v.seed, 0xffffffff) || !integer(v.rng, 0xffffffff)) return false;
   if (!given && !(v.level === "endless" ? endlessSeeds : paradeLevel(v.level as LevelId)!.seeds).includes(v.seed)) return false;
+  // A learning garden plays Clever Chicks' rules, and only there; an arcade round has no tiles.
+  if (isLearnGarden(g)) return validLearn(v, g);
+  if (v.learn !== null || LEARN_CUES.includes(v.cue as ParadeCue) && !CUES.includes(v.cue as ParadeCue)) return false;
   if (typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || (v.helper && !v.helped)) return false;
   if (!PHASES.includes(v.phase as ParadePhase) || !CUES.includes(v.cue as ParadeCue) || !integer(v.event)) return false;
   if (!integer(v.time, MAX_MS) || typeof v.carry !== "number" || !Number.isFinite(v.carry)) return false;
