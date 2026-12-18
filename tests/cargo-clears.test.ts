@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { cargoResult, lockPoints, validCargo3D, type CargoParcel, type CargoPiece, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { COLS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
-import { cells, holdOf, position, press } from "./helpers/cargo";
+import { cells, holdOf, land, position, press } from "./helpers/cargo";
 
 const TWIN = 0,
   PLANK = 1,
   MAST = 4;
 const piece = (bundle: number): CargoPiece => ({ bundle, turn: 0, kind: "taro", value: 1 });
-/** Stand a straight bundle upright and drop it down column `col`. */
+/** Stand a straight bundle upright, drop it down column `col` and run its beat out. */
 function dropUpright(s: CargoState, bundle: number, col: number): CargoState {
   const s0 = { ...s, piece: { ...s.piece, bundle, turn: 1 }, col: col - (bundle === MAST ? 2 : 1), row: 0 };
   expect(validCargo3D(s0)).toBe(true);
-  return press(s0, { type: "drop" });
+  return land(press(s0, { type: "drop" }));
 }
 const picture = (board: readonly (CargoParcel | null)[]) =>
   Array.from({ length: 14 }, (_, r) => board.slice(r * COLS, r * COLS + COLS).map((p) => (p ? "#" : ".")).join(""));
@@ -73,7 +73,8 @@ describe("sending rows", () => {
       for (let bonus = 0; bonus <= rows; bonus++)
         for (let combo = rows ? 1 : 0; combo <= (rows ? 6 : 0); combo++)
           expect(lockPoints(rows, bonus, combo)).toBe(rows * 100 + bonus * 100 + Math.max(0, combo - 1) * 40 + (rows > 1 ? rows * 40 : 0) + 5);
-    const near = { ...position({ board: holdOf("########.", "########.", "########.", "########.") }), score: 99999900, loads: 9, lines: 9, canoes: 9, bestRows: 1, lastPoints: 5, token: 10 };
+    // Endless, so nine canoes already sailed do not end the round.
+    const near = { ...position({ level: "endless", board: holdOf("########.", "########.", "########.", "########.") }), score: 99999900, loads: 9, lines: 9, canoes: 9, bestRows: 1, lastPoints: 5, token: 10 };
     const s = dropUpright(near, MAST, 8);
     expect([s.score, s.lastPoints]).toEqual([99999999, 565]);
     expect(validCargo3D(s)).toBe(true);
@@ -95,19 +96,20 @@ describe("a full hold", () => {
     let s = position({ board, piece: { bundle: MAST, turn: 1 }, row: -1, col: 2 });
     expect(validCargo3D(s)).toBe(true);
     s = press(s, { type: "drop" });
-    expect(s.phase).toBe("play");
+    expect([s.phase, s.hearts, s.rescues]).toEqual(["clear", 3, 0]);
+    expect(land(s).phase).toBe("play");
     expect(s.lastRows).toEqual([0, 1, 2]);
     expect(picture(s.board).slice(0, 4)).toEqual([".........", ".........", "....#....", "########."]);
   });
 
-  it("is full when a cell is still above the rim after the rows clear, and the round ends there for now", () => {
+  it("is full when a cell is still above the rim after the rows clear, and a heart pays for a Big Wave Rescue", () => {
     const board = holdOf("...#.#...", "####.####", "########.", ...Array(11).fill("........."));
     let s = position({ board, piece: { bundle: MAST, turn: 1 }, row: -2, col: 2 });
     expect(validCargo3D(s)).toBe(true);
     s = press(s, { type: "drop" });
-    expect([s.phase, s.lastRows, s.lines, s.loads]).toEqual(["over", [1], 1, 1]);
+    expect([s.phase, s.lastRows, s.lines, s.loads, s.hearts, s.rescues]).toEqual(["rescue", [1], 1, 1, 2, 1]);
     expect(validCargo3D(s)).toBe(true);
-    expect(cargoResult(s)).toMatchObject({ cleared: false, outcome: "game-over", stars: 0, score: s.score, facts: { rows: 1 } });
+    expect(cargoResult(s)).toBeNull();
   });
 
   it("is full when the next bundle cannot fit where it appears", () => {
@@ -115,7 +117,9 @@ describe("a full hold", () => {
     let s = position({ board, piece: { bundle: TWIN, turn: 0 }, row: 13, col: 0 });
     expect(validCargo3D(s)).toBe(true);
     s = press(s, { type: "drop" });
-    expect(s.phase).toBe("over");
+    expect(s.phase).toBe("breath");
+    s = land(s);
+    expect([s.phase, s.hearts, s.rescues, s.token]).toEqual(["rescue", 2, 1, 1]);
     expect(validCargo3D(s)).toBe(true);
   });
 });
