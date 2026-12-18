@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { BAG_CELLS, bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type Cell } from "../src/arcade/games/canoe-cargo/cargo/bundles";
+import { createCargo3D } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
+
+/** A shape moved to its top-left corner, as a comparable string. */
+const norm = (cells: readonly Cell[]) => {
+  const r0 = Math.min(...cells.map((p) => p[0])),
+    c0 = Math.min(...cells.map((p) => p[1]));
+  return cells
+    .map(([r, c]) => [r - r0, c - c0])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .join(";");
+};
+const turns = (cells: Cell[]) => {
+  const out = [cells];
+  for (let i = 1; i < 4; i++) out.push(out[i - 1].map(([r, c]) => [c, -r] as Cell));
+  return out.map(norm);
+};
+
+describe("the hold and our six Guam bundles", () => {
+  it("is a 9 × 14 hold", () => {
+    expect([COLS, ROWS]).toEqual([9, 14]);
+    expect(createCargo3D("w1-1", 1).board).toHaveLength(126);
+  });
+
+  it("has exactly our six named bundles with their sizes and turning boxes", () => {
+    expect(bundles.map((b) => [b.name, b.cells.length, b.size])).toEqual([
+      ["Twin Crate", 2, 2],
+      ["Bamboo Plank", 3, 3],
+      ["Corner Basket", 3, 2],
+      ["Lashed Square", 4, 2],
+      ["Canoe Mast", 4, 4],
+      ["Outrigger Boom", 4, 3],
+    ]);
+    expect(BAG_CELLS).toBe(20);
+    // Straight 1×2, 1×3, 1×4; the 2×2 square; the 3-cell corner; and the 4-cell boom with one foot.
+    expect(norm(bundles[0].cells)).toBe("0,0;0,1");
+    expect(norm(bundles[1].cells)).toBe("0,0;0,1;0,2");
+    expect(norm(bundles[4].cells)).toBe("0,0;0,1;0,2;0,3");
+    expect(norm(bundles[3].cells)).toBe("0,0;0,1;1,0;1,1");
+    expect(turns([...bundles[2].cells])).toContain("0,0;1,0;1,1");
+    expect(turns([...bundles[5].cells])).toContain("0,0;0,1;0,2;1,0");
+  });
+
+  it("has no zigzag fours, no three-with-a-middle-bump and no mirrored boom", () => {
+    const zigzagA = turns([[0, 0], [0, 1], [1, 1], [1, 2]]),
+      zigzagB = turns([[0, 1], [0, 2], [1, 0], [1, 1]]),
+      bump = turns([[0, 1], [1, 0], [1, 1], [1, 2]]),
+      mirroredBoom = turns([[0, 0], [0, 1], [0, 2], [1, 2]]);
+    const ours = new Set(bundles.flatMap((b) => [0, 1, 2, 3].map((turn) => norm(bundleCells({ bundle: bundles.indexOf(b), turn })))));
+    for (const forbidden of [...zigzagA, ...zigzagB, ...bump, ...mirroredBoom]) expect(ours.has(forbidden), forbidden).toBe(false);
+    // The 4-cell bundles are only the mast, the square and the boom.
+    const fours = new Set(bundles.filter((b) => b.cells.length === 4).map((b) => turns([...b.cells]).sort()[0]));
+    expect(fours.size).toBe(3);
+  });
+
+  it("keeps every turn inside the bundle's fixed turning box", () => {
+    for (const [i, b] of bundles.entries())
+      for (let turn = 0; turn < 4; turn++) for (const [r, c] of bundleCells({ bundle: i, turn })) expect(r >= 0 && c >= 0 && r < b.size && c < b.size).toBe(true);
+    expect(bundles.map((b) => b.size)).toEqual([2, 3, 2, 2, 4, 3]);
+  });
+
+  it("uses our own nudge table, in order", () => {
+    expect(NUDGES).toEqual([[0, 0], [0, -1], [0, 1], [0, -2], [0, 2], [-1, 0], [-1, -1], [-1, 1]]);
+  });
+});
+
+describe("the six-bundle bag", () => {
+  const drawMany = (seed: number, n: number, numbered = false) => {
+    let bag: number[] = [];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const d = drawBundle(seed, bag, numbered);
+      seed = d.seed;
+      bag = d.bag;
+      out.push(d.piece);
+    }
+    return out;
+  };
+
+  it("uses up a whole shuffled bag of six before opening another, 20 crates a bag", () => {
+    for (const seed of [1, 2, 99, 12345, 0xffffffff]) {
+      const pieces = drawMany(seed, 60);
+      for (let b = 0; b < 10; b++) {
+        const bag = pieces.slice(b * 6, b * 6 + 6);
+        expect(bag.map((p) => p.bundle).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(bag.reduce((n, p) => n + bundles[p.bundle].cells.length, 0)).toBe(20);
+      }
+    }
+  });
+
+  it("draws the same bundles from the same seed and different orders from different seeds", () => {
+    expect(drawMany(42, 30)).toEqual(drawMany(42, 30));
+    const orders = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => drawMany(seed, 6).map((p) => p.bundle).join()));
+    expect(orders.size).toBeGreaterThan(4);
+  });
+
+  it("picks the commodity apart from the shape, and every parcel is worth 1 outside Number Voyage", () => {
+    const pieces = drawMany(5, 600);
+    for (let b = 0; b < 6; b++) expect(new Set(pieces.filter((p) => p.bundle === b).map((p) => p.kind))).toEqual(new Set(cargoKinds));
+    expect(pieces.every((p) => p.value === 1 && p.turn === 0)).toBe(true);
+    expect(cargoKinds).toEqual(["crate", "coconut", "fish", "taro"]);
+  });
+
+  it("numbers Number Voyage parcels 1 to 3", () => {
+    const values = new Set(drawMany(5, 300, true).map((p) => p.value));
+    expect(values).toEqual(new Set([1, 2, 3]));
+    const s = createCargo3D("learn-1", 3);
+    expect([s.piece, ...s.next].every((p) => p.value >= 1 && p.value <= 3)).toBe(true);
+  });
+
+  it("shows two bundles next in levels and three in Endless", () => {
+    expect(createCargo3D("w2-4", 9).next).toHaveLength(2);
+    expect(createCargo3D("endless", 9).next).toHaveLength(3);
+  });
+
+  it("starts every bundle with its turning box at row 0, column 3", () => {
+    const s = createCargo3D("w1-1", 4);
+    expect([s.row, s.col, s.token, s.phase]).toEqual([0, 3, 1, "play"]);
+  });
+});
