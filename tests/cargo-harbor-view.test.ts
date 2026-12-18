@@ -122,6 +122,16 @@ describe('Canoe Cargo harbor framing: every row of the spec framing table', () =
     expect(tall.bottom).toBeGreaterThanOrEqual(0);
   });
 
+  it('never lets a taller iPad landscape header (larger text) push the hold into the home indicator', () => {
+    const insets = DEVICES['1133x744'].insets;
+    for (const header of [62, 80, 100, 124]) {
+      const f = frame('1133x744', false, 'normal', header);
+      expect(f.bottom, `header ${header}`).toBeGreaterThanOrEqual(insets.bottom - 1e-9);
+      expect(f.hold.y).toBeGreaterThanOrEqual(insets.top + header);
+      expect(f.hold.height / HOLD_ROWS).toBeCloseTo(f.cell, 9);
+    }
+  });
+
   it('keeps the hold below the header on every device, mode and button setting', () => {
     for (const id of Object.keys(DEVICES) as DeviceId[]) {
       for (const buttons of [false, true]) {

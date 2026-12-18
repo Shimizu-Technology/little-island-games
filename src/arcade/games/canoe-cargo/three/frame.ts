@@ -35,7 +35,10 @@ export type HarborSceneFrame = {
   readonly active?: readonly HarborCell[];
   /** Lantern landing light: the exact cells where the active bundle will come to rest. */
   readonly landing?: readonly HarborGridPoint[];
-  /** Sailing canoes gliding away, at grid coordinates (they sail behind the hold). */
+  /**
+   * Sailing canoes on the lagoon behind the hold: `col` across, and each canoe's waterline drawn on
+   * `row`'s lower edge (rows may be fractional), so a canoe launched from a cleared row sails level with it.
+   */
   readonly canoes?: readonly HarborGridPoint[];
   /** Sea-foam hard-drop column over cols [col, col + width), from row `fromRow` down to `toRow` (exclusive). */
   readonly dropColumn?: { readonly col: number; readonly width: number; readonly fromRow: number; readonly toRow: number } | null;

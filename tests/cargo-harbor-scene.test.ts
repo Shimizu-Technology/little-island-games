@@ -18,7 +18,7 @@ import {
   type Texture,
 } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
-import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
+import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
 import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
 import {
@@ -26,6 +26,7 @@ import {
   COS_PITCH,
   gpuResourcesOf,
   HARBOR_ACTORS,
+  HARBOR_POOLS,
   HARBOR_TIMBER,
   HarborWorld,
   HOLD_COLS,
@@ -185,6 +186,14 @@ function heaviestLook(): IslanderLook {
   pick('hat', hats);
   pick('outfit', outfits);
   pick('accessory', accessories);
+  pick('top', tops);
+  pick('bottom', bottoms);
+  pick('build', builds);
+  pick('shoes', shoes);
+  pick('brows', brows);
+  pick('lashes', lashes);
+  pick('freckles', freckles);
+  pick('cheeks', cheeks);
   return look;
 }
 
@@ -497,6 +506,32 @@ describe('Canoe Cargo harbor: the child\'s Islander and Poko on the dock', () =>
       .map(j => [j.rotation.x, j.rotation.y, j.rotation.z, j.position.y].map(v => v.toFixed(5)).join());
   }
 
+  it('keeps Poko on its own piling and every dock piling in the pool on very wide web windows', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const world = new HarborWorld(defaultLook);
+    const w = inside(world), m = new Matrix4(), at = new Vector3();
+    const flat = { top: 0, bottom: 0, left: 0, right: 0 };
+    for (const [width, height] of [[1920, 450], [2560, 400], [3440, 1440], [1280, 300], [960, 600]]) {
+      world.update({ width, height, insets: flat, overlayTop: 62, board: [], clock: 1, reducedMotion: true });
+      const pilings = w.pilings.lit.mesh;
+      expect(pilings.count, `${width}x${height}`).toBeLessThanOrEqual(HARBOR_POOLS.pilings);
+      expect(pilings.count).toBeGreaterThan(4);
+      // Poko's piling is always drawn, and Poko stands on it.
+      const perch = world.pokoPerch;
+      pilings.getMatrixAt(0, m);
+      at.setFromMatrixPosition(m);
+      expect(at.x).toBeCloseTo(perch.x, 5);
+      expect(at.y).toBeCloseTo(perch.y, 5);
+      world.poko.root.updateWorldMatrix(true, true);
+      const feet = new Vector3().setFromMatrixPosition(world.poko.root.matrixWorld);
+      expect(feet.y).toBeCloseTo(perch.y + perch.height, 5);
+      expect(feet.x).toBeCloseTo(perch.x, 5);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    world.dispose();
+  });
+
   it('perches 3D Poko on a dock piling beside the Islander in all four outfits, never over the hold', () => {
     const world = new HarborWorld(defaultLook);
     const hats = new Set<string>();
@@ -563,9 +598,23 @@ describe('Canoe Cargo harbor: effect models (motion comes later)', () => {
     expect(glow.maxY).toBeLessThanOrEqual(f.hold.y + 0.1 * f.cell);
     expect(glow.minX).toBeLessThan(f.hold.x);
     expect(glow.maxX).toBeGreaterThan(f.hold.x + f.hold.width);
-    // Canoes sail on the lagoon, behind the hold.
+    // Canoes sail on the lagoon, behind the hold, each with its waterline on its row's lower edge.
     const canoe = drawnBox(world, w.canoeBodies.lit.mesh, 0);
     expect(canoe.maxX).toBeLessThan(f.hold.x);
+    const m = new Matrix4(), at = new Vector3();
+    const waterline = (i: number) => {
+      w.canoeBodies.lit.mesh.getMatrixAt(i, m);
+      return toScreen(world, at.setFromMatrixPosition(m).applyMatrix4(w.canoeBodies.lit.mesh.matrixWorld)).y;
+    };
+    expect(waterline(0)).toBeCloseTo(f.hold.y + 5 * f.cell, 3);
+    expect(waterline(1)).toBeCloseTo(f.hold.y + 9 * f.cell, 3);
+    // Every row of the hold, top to bottom, gets its own height on the lagoon, on every screen.
+    for (const dev of DEVICES) {
+      world.update(frame(dev, { canoes: Array.from({ length: 4 }, (_, i) => ({ row: i * 4 + 1, col: -2 })) }));
+      const g = world.framing;
+      for (let i = 0; i < 4; i++) expect(waterline(i), `${dev.label} row ${i * 4 + 1}`).toBeCloseTo(g.hold.y + (i * 4 + 2) * g.cell, 3);
+    }
+    world.update(frame(d, { canoes: [{ row: 4, col: -3 }] }));
     // Tones: sea foam, amber, rescue foam, our crab-claw sail with its coral stripe.
     const tones = (g: BufferGeometry) => new Set(visibleTones(g).map(t => hexOf(t.rgb)));
     expect(tones(w.dropColumn.geometry).has(HARBOR_ACTORS.foam.toLowerCase())).toBe(true);
@@ -602,7 +651,9 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
   it('stays within 120 draw calls and 120,000 triangles at maximum load, on every screen, with the heaviest Islander', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const look = heaviestLook();
-    const peaks: Record<string, { drawCalls: number; triangles: number }> = {};
+    // The most draw calls and the most triangles are tracked separately: they peak on different holds.
+    type Peak = { value: number; at: string };
+    const most = { drawCalls: { value: 0, at: '' } as Peak, triangles: { value: 0, at: '' } as Peak };
     // The heaviest commodity fills the whole hold (every cell one kind), then a mixed hold with stuck crates.
     const heaviest = [...cargoKinds].sort((a, b) => {
       const world = new HarborWorld(defaultLook), w = inside(world);
@@ -617,7 +668,7 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
         const world = new HarborWorld(look, { outfit, atmosphere });
         for (const d of DEVICES) {
           for (const { mode, showButtons } of MODES) {
-            for (const board of [fullHold(heaviest), mixed]) {
+            for (const [label, board] of [[`full ${heaviest}`, fullHold(heaviest)], ['mixed', mixed]] as const) {
               world.update(frame(d, {
                 board, mode, showButtons, atmosphere, outfit, clock: 6, reducedMotion: false,
                 active: [{ row: -3, col: 3, kind: heaviest, value: 2 }, { row: -2, col: 3, kind: heaviest, value: 2 }, { row: -1, col: 3, kind: heaviest, value: 1 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
@@ -627,8 +678,9 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
               }));
               const st = world.measureFrameStats();
-              const key = d.label;
-              if (!peaks[key] || st.triangles > peaks[key].triangles) peaks[key] = st;
+              const key = d.label, at = `${key} ${mode}${showButtons ? ' buttons' : ''} ${label} ${atmosphere.weather} ${outfit}`;
+              if (st.drawCalls > most.drawCalls.value) most.drawCalls = { value: st.drawCalls, at };
+              if (st.triangles > most.triangles.value) most.triangles = { value: st.triangles, at };
               expect(st.drawCalls, `${key} ${outfit} draw calls`).toBeLessThanOrEqual(120);
               expect(st.triangles, `${key} ${outfit} triangles`).toBeLessThanOrEqual(120_000);
             }
@@ -637,7 +689,7 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
         world.dispose();
       }
     }
-    console.log('heaviest look', look, 'heaviest parcel', heaviest, 'peak at maximum load', peaks);
+    console.log('heaviest look', look, 'heaviest parcel', heaviest, 'peaks at maximum load', most);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

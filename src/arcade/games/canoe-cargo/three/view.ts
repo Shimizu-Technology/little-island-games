@@ -89,7 +89,8 @@ export const DOCK_SIZES = {
   sumRow: 20,
   sumRowGap: 4,
   sumPad: 4,
-  minWidth: { target: 96, next: 128, deck: 96, sums: 140, stats: 120, finish: 120, buttons: 148, pier: 96 },
+  /** `portraitNext` is the compact Next card in the portrait dock band; `next` is the landscape right-dock card. */
+  minWidth: { target: 96, next: 128, portraitNext: 96, deck: 96, sums: 140, stats: 120, finish: 120, buttons: 148, pier: 96 },
 } as const;
 
 export type HarborMode = 'normal' | 'endless' | 'number-voyage';
@@ -225,7 +226,7 @@ export function harborFraming(
     const items: DockItem[] = [
       { id: 'deck', rect: deck, minWidth: DOCK_SIZES.minWidth.deck },
       { id: 'pier', rect: pier, minWidth: DOCK_SIZES.minWidth.pier },
-      { id: 'next', rect: next, minWidth: DOCK_SIZES.minWidth.deck },
+      { id: 'next', rect: next, minWidth: DOCK_SIZES.minWidth.portraitNext },
     ];
     const footY = holdTop - RIM_CELLS * cell;
     const standH = (footY - top) * 0.92;
@@ -242,7 +243,8 @@ export function harborFraming(
 
   // Landscape: side docks.
   const top = insets.top + header + HEADER_GAP_PT;
-  const bottomMin = LANDSCAPE_BOTTOM_SHARE[sizeClass] * H;
+  // A tablet never lets a taller header (Dynamic Type) push the hold into the home indicator.
+  const bottomMin = Math.max(LANDSCAPE_BOTTOM_SHARE[sizeClass] * H, sizeClass === 'tablet' ? insets.bottom : 0);
   const holdH = Math.max(HOLD_ROWS, Math.min(H - top - bottomMin, LANDSCAPE_MAX_HOLD_SHARE[sizeClass] * H));
   const cell = holdH / HOLD_ROWS, holdW = cell * HOLD_COLS;
   const hold = rect((W - holdW) / 2, top, holdW, holdH);

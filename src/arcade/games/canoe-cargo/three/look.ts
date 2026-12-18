@@ -68,8 +68,6 @@ export const HARBOR_TIMBER = {
 } as const;
 
 export type HarborSky = {
-  /** Fallback clear colour; the scenery covers the whole screen. */
-  readonly background: string;
   readonly skyTop: string;
   readonly skyHorizon: string;
   readonly lagoonNear: string;
@@ -91,7 +89,6 @@ export type HarborSky = {
 
 export const PICNIC_HARBOR: Record<Atmosphere['timeOfDay'], HarborSky> = {
   day: {
-    background: '#86D6EE',
     skyTop: '#6CC7EC', skyHorizon: '#D4F3F6',
     lagoonNear: '#3DB5C4', lagoonFar: '#7FD6D2', ripple: '#C9F4EE',
     headland: '#5E9E4E', headlandDark: '#3F7A3C', beach: '#F2DDA4', palm: '#3F8A44',
@@ -99,7 +96,6 @@ export const PICNIC_HARBOR: Record<Atmosphere['timeOfDay'], HarborSky> = {
     sunColor: '#FFF1DC', sunIntensity: 2.8, sunPosition: [-4, 7, 14],
   },
   sunset: {
-    background: '#F7A577',
     skyTop: '#E9886A', skyHorizon: '#FFD9A3',
     lagoonNear: '#3F8FAE', lagoonFar: '#E8A98A', ripple: '#FFD8B8',
     headland: '#6F7C45', headlandDark: '#4D5733', beach: '#F3C98F', palm: '#4C6E3C',
@@ -107,7 +103,6 @@ export const PICNIC_HARBOR: Record<Atmosphere['timeOfDay'], HarborSky> = {
     sunColor: '#FFD9B0', sunIntensity: 2.9, sunPosition: [-7, 5, 14],
   },
   night: {
-    background: '#1C2650',
     skyTop: '#141D45', skyHorizon: '#36437A',
     lagoonNear: '#1F4A73', lagoonFar: '#2E5C86', ripple: '#6E9BC9',
     headland: '#26432F', headlandDark: '#1A3122', beach: '#7E7A8E', palm: '#1F3A2A',
@@ -117,19 +112,29 @@ export const PICNIC_HARBOR: Record<Atmosphere['timeOfDay'], HarborSky> = {
   },
 };
 
-/** How each weather tints the sky and dims the sun. */
-export const HARBOR_WEATHER: Record<Atmosphere['weather'], { readonly skyTint: string; readonly tint: number; readonly sun: number; readonly particle: string; readonly particleAlt: string }> = {
-  clear: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#FFFFFF', particleAlt: '#FFFFFF' },
-  rain: { skyTint: '#8A9AA6', tint: 0.4, sun: 0.95, particle: '#D8ECF8', particleAlt: '#B6D2E6' },
-  snow: { skyTint: '#DDE6EE', tint: 0.3, sun: 0.95, particle: '#FFFFFF', particleAlt: '#EAF2FF' },
-  leaves: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#E08A3C', particleAlt: '#7FA34A' },
-  fireflies: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#FFF27A', particleAlt: '#D8FF8A' },
+/** The particle model each weather draws, as a numeric form (none draws nothing). */
+export const PARTICLE = { none: -1, streak: 0, flake: 1, leaf: 2, spark: 3 } as const;
+
+export type HarborWeather = {
+  readonly skyTint: string; readonly tint: number; readonly sun: number;
+  readonly particle: string; readonly particleAlt: string;
+  /** Particle model (`PARTICLE`), fall speed (world units a second), and whether it sways and spins. */
+  readonly form: number; readonly fall: number; readonly drift: boolean;
+};
+
+/** How each weather tints the sky, dims the sun and falls. */
+export const HARBOR_WEATHER: Record<Atmosphere['weather'], HarborWeather> = {
+  clear: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#FFFFFF', particleAlt: '#FFFFFF', form: PARTICLE.none, fall: 0, drift: false },
+  rain: { skyTint: '#8A9AA6', tint: 0.4, sun: 0.95, particle: '#D8ECF8', particleAlt: '#B6D2E6', form: PARTICLE.streak, fall: 9, drift: false },
+  snow: { skyTint: '#DDE6EE', tint: 0.3, sun: 0.95, particle: '#FFFFFF', particleAlt: '#EAF2FF', form: PARTICLE.flake, fall: 1.1, drift: true },
+  leaves: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#E08A3C', particleAlt: '#7FA34A', form: PARTICLE.leaf, fall: 0.8, drift: true },
+  fireflies: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#FFF27A', particleAlt: '#D8FF8A', form: PARTICLE.spark, fall: 0.15, drift: true },
 };
 
 export type ResolvedHarborLook = {
   readonly atmosphere: Atmosphere;
   readonly sky: HarborSky;
-  readonly weather: (typeof HARBOR_WEATHER)[Atmosphere['weather']];
+  readonly weather: HarborWeather;
   /** Sky colours after the weather tint. */
   readonly skyTop: string;
   readonly skyHorizon: string;

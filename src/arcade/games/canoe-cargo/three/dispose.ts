@@ -32,10 +32,11 @@ export function gpuResourcesOf(root: Object3D): { geometries: Set<BufferGeometry
  * plus geometries and materials the caller kept outside the graph.
  */
 export function disposeHarbor(root: Object3D, extraGeometries: Iterable<BufferGeometry> = [], extraMaterials: Iterable<Material> = []): void {
-  const { textures } = gpuResourcesOf(root);
-  const materials = [...extraMaterials];
-  for (const m of materials) for (const t of texturesOf(m)) textures.add(t);
+  const { materials: inGraph, textures } = gpuResourcesOf(root);
+  // Materials still in the graph are freed by `disposeScene`; free only the ones kept outside it.
+  const outside = new Set([...extraMaterials].filter(m => !inGraph.has(m)));
+  for (const m of [...inGraph, ...outside]) for (const t of texturesOf(m)) textures.add(t);
   disposeScene(root, extraGeometries);
-  for (const m of materials) m.dispose();
+  for (const m of outside) m.dispose();
   for (const t of textures) t.dispose();
 }

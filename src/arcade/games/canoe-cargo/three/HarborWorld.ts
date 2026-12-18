@@ -23,7 +23,7 @@ import { cargoKinds, type CargoKind } from '../engine';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeHarbor } from './dispose';
 import type { HarborCell, HarborSceneFrame } from './frame';
-import { resolveHarborLook, type ResolvedHarborLook } from './look';
+import { HARBOR_WEATHER, PARTICLE, resolveHarborLook, type HarborWeather, type ResolvedHarborLook } from './look';
 import {
   BADGE_Z,
   badgeGeometry,
@@ -54,6 +54,7 @@ import { buildPoko, type PokoModel } from './poko';
 import { attachPaddle, poseHarborIslander, type Paddle } from './stance';
 import {
   applyHarborCamera,
+  CEILING_ROWS,
   cellToWorld,
   COS_PITCH,
   harborCameraPose,
@@ -67,10 +68,25 @@ import {
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + 3) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56 } as const;
 
-/** Depths (world z) of the dock, Poko's piling, the weather and the canoes sailing away behind the hold. */
+/** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
+
+/** Dock pilings stand this far apart; each of the two rows holds at most this many (Poko's piling takes one slot). */
+export const PILING_STEP = 2.4;
+export const DOCK_PILINGS_PER_ROW = Math.floor((HARBOR_POOLS.pilings - 1) / 2);
+
+/**
+ * Where a sailing canoe floats for grid point (row, col): on the lagoon surface (y = `WATER_Y`), at the
+ * depth whose waterline is drawn on the row's lower edge, so a canoe launched from a cleared row sails
+ * level with that row. The depth stays between just behind the hold and just in front of the horizon.
+ */
+export function canoeOnLagoon(row: number, col: number, horizonZ: number): [number, number, number] {
+  const up = (HOLD_ROWS - 1) / 2 - row - 0.5;
+  const z = Math.min(HARBOR_DEPTH.canoes, Math.max(horizonZ + 2, (WATER_Y * COS_PITCH - up) / SIN_PITCH));
+  return [cellToWorld(row, col)[0], WATER_Y, z];
+}
 
 export type HarborWorldOptions = {
   readonly outfit?: OutfitId;
@@ -133,10 +149,12 @@ export class HarborWorld {
   private readonly highWater: Mesh;
   private readonly rescue: Mesh;
   private readonly weather: Batch;
-  private weatherKind: Atmosphere['weather'] = 'clear';
+  private weatherNow: HarborWeather = HARBOR_WEATHER.clear;
   private readonly islanderHolder = new Group();
   private readonly pokoHolder = new Group();
   private pokoPiling = { x: 0, y: 0, z: 0, height: 0, scale: 1 };
+  /** The lagoon's far edge (world z), under the headland. */
+  private horizonZ = -200;
 
   constructor(look: IslanderLook, options: HarborWorldOptions = {}) {
     const m = this.materials;
@@ -218,7 +236,7 @@ export class HarborWorld {
     this.rig.root.rotation.set(0, 0, 0);
     this.rig.root.updateMatrixWorld(true);
     const box = new Box3();
-    this.rig.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh && mesh !== this.rig.shadow && mesh.visible) box.expandByObject(mesh); });
+    this.rig.root.traverseVisible(o => { const mesh = o as Mesh; if (mesh.isMesh && mesh !== this.rig.shadow) box.expandByObject(mesh); });
     this.rigHeight = Math.max(1, box.max.y);
   }
 
@@ -253,11 +271,12 @@ export class HarborWorld {
     this.sun.color.set(s.sunColor); this.sun.intensity = look.sunIntensity;
     this.sun.position.set(s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]);
     this.swap(this.sky, skyGeometry(look));
-    const kind = look.atmosphere.weather;
-    this.weatherKind = kind;
-    if (kind !== 'clear') {
-      this.swap(this.weather.mesh, weatherParticleGeometry(kind, look.weather.particle, look.weather.particleAlt));
-      this.weather.mesh.material = kind === 'leaves' ? this.materials.lit : this.materials.glow;
+    const weather = look.weather;
+    this.weatherNow = weather;
+    if (weather.form !== PARTICLE.none) {
+      this.swap(this.weather.mesh, weatherParticleGeometry(weather.form, weather.particle, weather.particleAlt));
+      // Leaves are lit like the scenery; the other particles glow.
+      this.weather.mesh.material = weather.form === PARTICLE.leaf ? this.materials.lit : this.materials.glow;
     }
     this.layoutScenery(this.framingNow, true);
   }
@@ -278,6 +297,7 @@ export class HarborWorld {
     const horizonY = f.orientation === 'portrait' ? f.top + f.dockBand * 0.3 : f.top * 0.75;
     const uh = (hy - horizonY) / f.cell;
     const far = (WATER_Y * COS_PITCH - uh) / SIN_PITCH;
+    this.horizonZ = far;
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
     // The lagoon runs from under the camera's feet to the horizon.
     this.swap(this.lagoon, lagoonGeometry(look, near, far - 1, span));
@@ -306,16 +326,19 @@ export class HarborWorld {
     this.swap(this.deck, deckGeo);
     this.swap(this.deckInk, inflate(deckGeo, CARGO_INK));
     for (const mesh of [this.deck, this.deckInk]) mesh.position.set((left + right) / 2, deckY, frontZ);
-    const postH = deckY - 0.22 - WATER_Y + 0.4;
-    for (let x = left + 1.2; x <= right - 0.4; x += 2.4) {
-      for (const z of [frontZ - 0.35, frontZ - depth + 0.35]) pushOutlined(this.pilings, x, WATER_Y - 0.4, z, 0, 0, 0, 1, postH, 1);
-    }
-    // Poko's own taller piling, rising from the deck to Poko's feet.
+    // Poko's own taller piling first, rising from the deck to Poko's feet, so it always has a slot.
     const pokoZ = portrait ? HARBOR_DEPTH.portraitPoko : HARBOR_DEPTH.landscapePoko;
     const [px, py] = screenToWorld(f, f.poko.x, f.poko.footY, pokoZ);
     const base = portrait ? deckY - 0.2 : WATER_Y - 0.4;
     this.pokoPiling = { x: px, y: base, z: pokoZ, height: py - base, scale: 1.25 };
     pushOutlined(this.pilings, px, base, pokoZ, 0, 0, 0, 1.25, py - base, 1.25);
+    // Dock pilings in two rows, 2.4 apart; a very wide window spaces them out to fit the pool.
+    const postH = deckY - 0.22 - WATER_Y + 0.4;
+    const first = left + 1.2, last = right - 0.4;
+    const step = Math.max(PILING_STEP, (last - first) / (DOCK_PILINGS_PER_ROW - 1));
+    for (let i = 0, x = first; i < DOCK_PILINGS_PER_ROW && x <= last + 1e-6; i++, x = first + i * step) {
+      for (const z of [frontZ - 0.35, frontZ - depth + 0.35]) pushOutlined(this.pilings, x, WATER_Y - 0.4, z, 0, 0, 0, 1, postH, 1);
+    }
     finishOutlined(this.pilings);
   }
 
@@ -370,11 +393,11 @@ export class HarborWorld {
     }
     finish(this.lantern);
 
-    // Sailing canoes glide behind the hold.
+    // Sailing canoes float on the lagoon behind the hold, each with its waterline on its row's lower edge.
     resetOutlined(this.canoeBodies);
     reset(this.canoeSails);
     for (const c of frame.canoes ?? []) {
-      const [x, , z] = cellToWorld(c.row, c.col, HARBOR_DEPTH.canoes);
+      const [x, , z] = canoeOnLagoon(c.row, c.col, this.horizonZ);
       pushOutlined(this.canoeBodies, x, WATER_Y, z);
       push(this.canoeSails, x, WATER_Y, z);
     }
@@ -402,16 +425,16 @@ export class HarborWorld {
 
   private updateWeather(clock: number, still: boolean): void {
     reset(this.weather);
-    if (this.weatherKind !== 'clear') {
+    const weather = this.weatherNow;
+    if (weather.form !== PARTICLE.none) {
       const p = harborCameraPose(this.framingNow), w = p.right - p.left, h = p.top - p.bottom, z = HARBOR_DEPTH.weather;
-      const speed = { rain: 9, snow: 1.1, leaves: 0.8, fireflies: 0.15, clear: 0 }[this.weatherKind];
       const t = still ? 0 : clock;
       for (let i = 0; i < HARBOR_POOLS.weather; i++) {
         const u = hash01(i * 5 + 1), v = hash01(i * 5 + 2);
-        const fall = (((v * h + t * speed) % h) + h) % h;
-        const sway = this.weatherKind === 'rain' || still ? 0 : Math.sin(t * 1.3 + i) * 0.4;
+        const fall = (((v * h + t * weather.fall) % h) + h) % h;
+        const sway = !weather.drift || still ? 0 : Math.sin(t * 1.3 + i) * 0.4;
         const rx = p.left + u * w + sway, ux = p.top - fall;
-        push(this.weather, rx, (ux + z * SIN_PITCH) / COS_PITCH, z, 0, 0, this.weatherKind === 'rain' ? 0.18 : hash01(i) * 3);
+        push(this.weather, rx, (ux + z * SIN_PITCH) / COS_PITCH, z, 0, 0, weather.drift ? hash01(i) * 3 : 0.18);
       }
     }
     finish(this.weather);

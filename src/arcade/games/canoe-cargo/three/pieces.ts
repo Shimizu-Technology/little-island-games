@@ -1,7 +1,7 @@
 import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, RingGeometry, Shape, ShapeGeometry } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ball, box, cone, cyl, inflate, merge, paint } from '../../../kit3d/paint';
-import type { CargoKind } from '../engine';
+import { cargoKinds, type CargoKind } from '../engine';
 import { COMMODITY_COLOURS, HARBOR_ACTORS, HARBOR_TIMBER, type ResolvedHarborLook } from './look';
 import { COS_PITCH, HOLD_COLS, HOLD_ROWS, ROW_STRETCH, SIN_PITCH } from './view';
 
@@ -48,43 +48,41 @@ export function parcelInkGeometry(): BufferGeometry {
 
 const F = PARCEL_FRONT + 0.012;
 
+/** Commodity parcel builders, in the engine's `cargoKinds` order. */
+const PARCEL_BUILDERS: readonly ((c: (typeof COMMODITY_COLOURS)[CargoKind]) => BufferGeometry)[] = [
+  // Woven rattan crate: light slats across the front, dark corner posts.
+  c => merge([
+    softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.07),
+    ...[-0.22, 0, 0.22].map(y => box(0.7, 0.07, 0.03, [0, y, F], c.light)),
+    ...[-0.3, 0.3].map(x => box(0.07, 0.66, 0.034, [x, 0, F + 0.002], c.dark)),
+  ]),
+  // Lashed green coconut bunch: three coconuts tied on with a brown rope band.
+  c => merge([
+    softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.12),
+    ...([[-0.19, 0.12], [0.19, 0.12], [0, -0.14]] as const).map(([x, y]) => paint(ball(0.15, [x, y, 0.34], c.body, 6), c.body, 0.07)),
+    box(0.74, 0.06, 0.03, [0, -0.01, F + 0.02], c.accent),
+  ]),
+  // Teal fish basket: a pale fish on the front, woven bands above and below.
+  c => merge([
+    softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.09),
+    ball(1, [-0.04, 0, F + 0.01], c.light, 10, [0.24, 0.13, 0.035]),
+    cone(0.1, 0.16, [0.24, 0, F + 0.01], c.light, 6, [0, 0, Math.PI / 2]),
+    ball(0.026, [-0.16, 0.03, F + 0.04], c.accent, 4),
+    ...[-0.31, 0.31].map(y => box(0.72, 0.05, 0.03, [0, y, F], c.dark)),
+  ]),
+  // Tied purple taro sack: a soft sack with a pale tie cord and a green leaf sprig.
+  c => merge([
+    softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.2),
+    box(0.74, 0.06, 0.03, [0, 0.22, F], c.light),
+    ball(1, [0.17, 0.3, F + 0.01], c.accent, 6, [0.09, 0.05, 0.02]),
+    ball(1, [0.26, 0.31, F + 0.01], c.accent, 6, [0.07, 0.04, 0.02]),
+    ball(0.05, [-0.18, -0.16, F - 0.005], c.dark, 6, [1, 0.6, 0.3]),
+  ]),
+];
+
 /** One commodity parcel. Shape-independent: any bundle is built from these cells. */
 export function parcelGeometry(kind: CargoKind): BufferGeometry {
-  const c = COMMODITY_COLOURS[kind];
-  switch (kind) {
-    case 'crate':
-      // Woven rattan crate: light slats across the front, dark corner posts.
-      return merge([
-        softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.07),
-        ...[-0.22, 0, 0.22].map(y => box(0.7, 0.07, 0.03, [0, y, F], c.light)),
-        ...[-0.3, 0.3].map(x => box(0.07, 0.66, 0.034, [x, 0, F + 0.002], c.dark)),
-      ]);
-    case 'coconut':
-      // Lashed green coconut bunch: three coconuts tied on with a brown rope band.
-      return merge([
-        softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.12),
-        ...([[-0.19, 0.12], [0.19, 0.12], [0, -0.14]] as const).map(([x, y]) => paint(ball(0.15, [x, y, 0.34], c.body, 6), c.body, 0.07)),
-        box(0.74, 0.06, 0.03, [0, -0.01, F + 0.02], c.accent),
-      ]);
-    case 'fish':
-      // Teal fish basket: a pale fish on the front, woven bands above and below.
-      return merge([
-        softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.09),
-        ball(1, [-0.04, 0, F + 0.01], c.light, 10, [0.24, 0.13, 0.035]),
-        cone(0.1, 0.16, [0.24, 0, F + 0.01], c.light, 6, [0, 0, Math.PI / 2]),
-        ball(0.026, [-0.16, 0.03, F + 0.04], c.accent, 4),
-        ...[-0.31, 0.31].map(y => box(0.72, 0.05, 0.03, [0, y, F], c.dark)),
-      ]);
-    case 'taro':
-      // Tied purple taro sack: a soft sack with a pale tie cord and a green leaf sprig.
-      return merge([
-        softBox(PARCEL, PARCEL, PARCEL, [0, 0, 0], c.body, 0.2),
-        box(0.74, 0.06, 0.03, [0, 0.22, F], c.light),
-        ball(1, [0.17, 0.3, F + 0.01], c.accent, 6, [0.09, 0.05, 0.02]),
-        ball(1, [0.26, 0.31, F + 0.01], c.accent, 6, [0.07, 0.04, 0.02]),
-        ball(0.05, [-0.18, -0.16, F - 0.005], c.dark, 6, [1, 0.6, 0.3]),
-      ]);
-  }
+  return PARCEL_BUILDERS[cargoKinds.indexOf(kind)](COMMODITY_COLOURS[kind]);
 }
 
 /**
@@ -307,14 +305,17 @@ export function paddleGeometry(): BufferGeometry {
   ]);
 }
 
-/** One weather particle model per Home weather. */
-export function weatherParticleGeometry(kind: 'rain' | 'snow' | 'leaves' | 'fireflies', colour: string, alt: string): BufferGeometry {
-  switch (kind) {
-    case 'rain': return box(0.03, 0.42, 0.03, [0, 0, 0], colour);
-    case 'snow': return ball(0.07, [0, 0, 0], colour, 6);
-    case 'leaves': return merge([ball(1, [0, 0, 0], colour, 6, [0.14, 0.07, 0.03]), box(0.1, 0.012, 0.012, [0.12, 0, 0], alt)]);
-    case 'fireflies': return merge([ball(0.06, [0, 0, 0], colour, 6), ball(0.1, [0, 0, -0.01], alt, 6, [1, 1, 0.2])]);
-  }
+/** Weather particle builders, indexed by `PARTICLE` form. */
+const PARTICLE_BUILDERS: readonly ((colour: string, alt: string) => BufferGeometry)[] = [
+  colour => box(0.03, 0.42, 0.03, [0, 0, 0], colour),
+  colour => ball(0.07, [0, 0, 0], colour, 6),
+  (colour, alt) => merge([ball(1, [0, 0, 0], colour, 6, [0.14, 0.07, 0.03]), box(0.1, 0.012, 0.012, [0.12, 0, 0], alt)]),
+  (colour, alt) => merge([ball(0.06, [0, 0, 0], colour, 6), ball(0.1, [0, 0, -0.01], alt, 6, [1, 1, 0.2])]),
+];
+
+/** One weather particle model per `PARTICLE` form (not `PARTICLE.none`). */
+export function weatherParticleGeometry(form: number, colour: string, alt: string): BufferGeometry {
+  return PARTICLE_BUILDERS[form](colour, alt);
 }
 
 // ---------------------------------------------------------------------------------------------
