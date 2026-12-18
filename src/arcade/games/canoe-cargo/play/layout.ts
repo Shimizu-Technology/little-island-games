@@ -255,5 +255,7 @@ export function promptWidth(f: Pick<HarborFraming, 'width' | 'orientation' | 'ho
   if (f.orientation === 'portrait') return Math.min(PROMPT.max, f.width - 2 * 2 * EDGE);
   const left = Math.max(0, ...f.items.filter((i) => i.rect.x < f.hold.x).map((i) => i.rect.x + i.rect.width));
   const right = Math.min(f.width, ...f.items.filter((i) => i.rect.x >= f.hold.x + f.hold.width).map((i) => i.rect.x));
-  return Math.min(PROMPT.max, right - left - 2 * EDGE);
+  // The prompt is centred on the board, so it takes twice the room on its narrower side.
+  const centre = f.width / 2;
+  return Math.min(PROMPT.max, 2 * (Math.min(centre - left, right - centre) - EDGE));
 }

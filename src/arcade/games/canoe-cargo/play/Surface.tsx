@@ -4,20 +4,10 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { panStart, panStep, panTap, STANDARD_DRAG, TAP_MS, TAP_SLOP } from './gesture';
+import { CARGO_ACTIONS, type CargoAction } from './voice';
 
-/** What a screen reader's custom actions on the play area do: the same five moves as the optional buttons. */
-export type CargoAction = 'left' | 'right' | 'rotate' | 'drop' | 'hold';
-/**
- * The play area's custom actions (spec: "VoiceOver"): Left, Right, Rotate, Drop and Hold, there
- * whether or not "Show buttons" is on. VoiceOver offers them by swiping up or down on the play area.
- */
-export const CARGO_ACTIONS: readonly { name: CargoAction; label: string }[] = [
-  { name: 'left', label: 'Left' },
-  { name: 'right', label: 'Right' },
-  { name: 'rotate', label: 'Rotate' },
-  { name: 'drop', label: 'Drop' },
-  { name: 'hold', label: 'Hold' },
-];
+export type { CargoAction };
+
 const isAction = (name: string): name is CargoAction => CARGO_ACTIONS.some((a) => a.name === name);
 
 export type CargoSurfaceProps = {

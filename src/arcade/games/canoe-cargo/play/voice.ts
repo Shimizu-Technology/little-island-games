@@ -24,6 +24,20 @@ import { cargoRowPreview } from '../cargo/voyage';
 import type { CargoCue, CargoResult } from './controller';
 import { rowsLabel, sailCallout, TIDE_ROOM } from './words';
 
+/** What a screen reader's custom actions on the play area do: the same five moves as the optional buttons. */
+export type CargoAction = 'left' | 'right' | 'rotate' | 'drop' | 'hold';
+/**
+ * The play area's custom actions (spec: "VoiceOver"): Left, Right, Rotate, Drop and Hold, there
+ * whether or not "Show buttons" is on. VoiceOver offers them by swiping up or down on the play area.
+ */
+export const CARGO_ACTIONS: readonly { name: CargoAction; label: string }[] = [
+  { name: 'left', label: 'Left' },
+  { name: 'right', label: 'Right' },
+  { name: 'rotate', label: 'Rotate' },
+  { name: 'drop', label: 'Drop' },
+  { name: 'hold', label: 'Hold' },
+];
+
 /** A bundle's column and row totals are said once it has stayed put this long (s). */
 export const SETTLE_SECONDS = 0.35;
 /** A high-water warning is said once in this much time (s). */
@@ -81,11 +95,12 @@ export function deckWords(s: CargoState): string {
   return `${held} Now: ${bundleWords(s.piece, voyage)} ${placeWords(s)}`.trim();
 }
 
-/** The result, said once as the round ends. */
+/** The result, said once as the round ends. The result line's dots are read as pauses. */
 export function resultWords(r: Pick<CargoResult, 'cleared' | 'outcome' | 'stars' | 'score' | 'detail'>, endless: boolean): string {
-  if (endless) return `${r.outcome === 'stopped' ? 'Free Play finished' : 'Out of hearts'}. Score ${r.score}. ${r.detail}.`;
-  if (r.cleared) return `Level cleared! ${plural(r.stars, 'star', 'stars')}. ${r.detail}.`;
-  return `Out of hearts. ${r.detail}. Try again!`;
+  const detail = r.detail.split(' · ').join(', ');
+  if (endless) return `${r.outcome === 'stopped' ? 'Free Play finished' : 'Out of hearts'}. Score ${r.score}. ${detail}.`;
+  if (r.cleared) return `Level cleared! ${plural(r.stars, 'star', 'stars')}. ${detail}.`;
+  return `Out of hearts. ${detail}. Try again!`;
 }
 
 /** The board's own level target, or null in Free Play. */
