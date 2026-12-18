@@ -12,6 +12,7 @@ import { arcadePlays, type ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 import * as old from '../src/arcade/games/canoe-cargo/engine';
 import { CargoBoard } from '../src/arcade/games/canoe-cargo/View';
+import { CargoScene } from '../src/arcade/games/canoe-cargo/Art';
 import { CARGO_3D, cargo3DLevel, cargoScoredSeed, playsCargo3D } from '../src/arcade/games/canoe-cargo/play/choose';
 import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
@@ -61,6 +62,12 @@ const TODAY_GOAL = 'Pack full rows. Send the cargo sailing.';
 const TODAY_SUM = 'Pack a row that makes the sum.';
 const VIEW = { width: 390, height: 844, players: 1 as const };
 const ALL = [...old.cargoLevels, 'endless' as const];
+/** Today's entry: the 2D fields, plus the headerMode line that keeps today's header (undefined). */
+const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'headerMode', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
+/** ArcadePlay fields Canoe Cargo has never set. */
+const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap'] as const;
+/** The fields withCargo3D swaps when a world is on, each deciding by level. */
+const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
 
 /** One level (or Free Play) gets every one of today's fields from the switched entry. */
 function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
@@ -88,6 +95,33 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
     expect(withCargo3D(entry)).toBe(entry);
     expect(withCargo3D(entry, new Set())).toBe(entry);
     expect(entry).toEqual(today);
+  });
+
+  it('ships today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
+    expect(Object.keys(today).sort()).toEqual(ENTRY_KEYS);
+    for (const key of ABSENT) expect(today[key], key).toBeUndefined();
+    expect(today.fullBleed).toBe(true);
+    expect(today.clearedTitle).toBe('Cargo away, captain!');
+    expect(today.helperDetail).toBe(CARGO_HELPER_2D);
+    expect(today.levels).toBe(old.cargoLevels);
+    expect(today.level).toBe(old.cargoLevel);
+    expect([false, true].map((l) => today.speech(l))).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
+    expect([false, true].map((l) => today.speech(l, true))).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
+    expect([false, true].map((l) => today.startSpeech!(l))).toEqual(['arcade-cargo-goal', 'arcade-cargo-sum-goal']);
+    for (const world of ['w1', 'w4', 'learn'] as const) {
+      const el = (today.Scene as unknown as (p: { world: string }) => El)({ world });
+      expect(el.type).toBe(CargoScene);
+      expect(el.props).toEqual({ world });
+    }
+    for (const level of today.levels) {
+      const sum = old.cargoLevel(level.id).targetSum ?? 10;
+      expect(today.learningSkill(level), level.id).toEqual({ skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: expect.anything() });
+    }
+    for (const level of ALL) {
+      for (const together of [false, true]) expect(today.goal!(level, together)).toBe(level !== 'endless' && level.world === 'learn' ? TODAY_SUM : TODAY_GOAL);
+      expect(today.headerMode!(level, VIEW)).toBeUndefined();
+      expect(today.headerMode!(level, { width: 844, height: 390, players: 2 })).toBeUndefined();
+    }
   });
 
   it('keeps every world\'s and Number Voyage\'s levels, names and cards, with their bundle-count goals', () => {
@@ -130,6 +164,16 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
 });
 
 describe('(b) mixed switch: every swapped field decides level by level', () => {
+  it('swaps only the fields that decide per level, and passes every other field through as today\'s own', () => {
+    for (const on of [['w1'], ['endless'], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
+      const { play } = switched(...on);
+      const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
+      expect(keys.filter((k) => play[k] !== today[k])).toEqual(SWAPPED);
+      // speech, startSpeech, helperDetail, Scene, Teach, teachingDetail, learningSkill and the rest.
+      for (const key of keys.filter((k) => !SWAPPED.includes(k))) expect(play[key], key).toBe(today[key]);
+    }
+  });
+
   it('with only World 1 on, a World 1 level plays 3D while World 2, Number Voyage and Free Play keep all of today\'s', () => {
     const { on, play } = switched('w1');
     const w1 = play.level('w1-3');

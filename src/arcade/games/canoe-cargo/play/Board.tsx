@@ -117,6 +117,14 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     return () => window.removeEventListener('keydown', handler);
   }, [active, waiting, run]);
 
+  // On the web, a window that loses focus mid-drag never sees the pointer lift: let go of the touch so no slide or pull stays held.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const letGo = () => run.release();
+    window.addEventListener('blur', letGo);
+    return () => window.removeEventListener('blur', letGo);
+  }, [run]);
+
   const touch = useMemo(() => ({
     begin: () => run.touchBegin(),
     slide: (columns: number) => run.slide(columns),

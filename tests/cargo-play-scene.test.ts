@@ -15,7 +15,7 @@ import { COLS, ROWS } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { cargo3DLevel, cargoHeaderMode, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { CargoStage, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
-import { gpuResourcesOf, screenToGrid, type HarborWorld } from '../src/arcade/games/canoe-cargo/three';
+import { gpuResourcesOf, screenToGrid, texturesOf, type HarborWorld } from '../src/arcade/games/canoe-cargo/three';
 import { endlessAt, holdOf } from './helpers/cargo';
 
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
@@ -239,7 +239,9 @@ describe('GPU memory over ten rounds', () => {
       }
       const { geometries, materials, textures } = gpuResourcesOf(stage.world.scene);
       const owned = stage.world.ownedResources();
-      const all = [...geometries, ...owned.geometries, ...materials, ...owned.materials, ...textures];
+      // Textures count too: those in the graph and those on materials the harbor keeps outside it.
+      const ownTextures = [...textures, ...owned.materials.flatMap((m) => texturesOf(m))];
+      const all = [...geometries, ...owned.geometries, ...materials, ...owned.materials, ...ownTextures];
       for (const x of all) { live.add(x); x.addEventListener('dispose', () => live.delete(x)); }
       counts.push(new Set(all).size);
       stage.dispose();
