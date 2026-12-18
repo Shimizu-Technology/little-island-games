@@ -3,12 +3,14 @@ import { Platform, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { panStart, panStep, panTap, TAP_MS, TAP_SLOP } from './gesture';
+import { panStart, panStep, panTap, STANDARD_DRAG, TAP_MS, TAP_SLOP } from './gesture';
 
 export type CargoSurfaceProps = {
   active: boolean;
-  /** One hold cell on screen (pt): one cell of finger travel slides one column. */
+  /** One hold cell on screen (pt): one cell of finger travel slides one column at the Standard drag feel. */
   cell: number;
+  /** The saved Drag feel's scale (feel.ts): 0.80, 1.00 or 1.25 columns per cell of travel. */
+  feel?: number;
   label: string;
   /** Where the play area starts below the header bar (pt). */
   top: number;
@@ -27,7 +29,7 @@ export type CargoSurfaceProps = {
  * flick or a tap across to the round. The Deck card and Finish sit above this surface, so they keep
  * their own touches.
  */
-export const CargoSurface = memo(function CargoSurface({ active, cell, label, top, begin, slide, pull, flick, tap, lift }: CargoSurfaceProps) {
+export const CargoSurface = memo(function CargoSurface({ active, cell, feel = STANDARD_DRAG, label, top, begin, slide, pull, flick, tap, lift }: CargoSurfaceProps) {
   const touch = useSharedValue(panStart(0));
   // No pointer limit: a second finger does not cancel the first one's drag; panStep ignores it.
   const pan = useMemo(() => Gesture.Pan().enabled(active).minDistance(0).shouldCancelWhenOutside(false)
@@ -38,7 +40,7 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, label, to
     })
     .onUpdate(e => {
       'worklet';
-      const { track, send } = panStep(touch.value, e, Date.now(), cell);
+      const { track, send } = panStep(touch.value, e, Date.now(), cell, feel);
       if (send.slide !== null) scheduleOnRN(slide, send.slide);
       if (send.flick) scheduleOnRN(flick);
       else if (send.pull !== null) scheduleOnRN(pull, send.pull);
@@ -52,7 +54,7 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, label, to
     .onFinalize(() => {
       'worklet';
       scheduleOnRN(lift);
-    }), [active, cell, touch, begin, slide, pull, flick, tap, lift]);
+    }), [active, cell, feel, touch, begin, slide, pull, flick, tap, lift]);
   // iOS never activates a pan for a finger that does not move, so a still tap has its own recogniser.
   const still = useMemo(() => Gesture.Tap().enabled(active).maxDistance(TAP_SLOP + 2).maxDuration(TAP_MS)
     .onEnd((_e, success) => {

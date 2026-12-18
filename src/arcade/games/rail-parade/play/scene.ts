@@ -56,16 +56,17 @@ export class ParadeStage {
    * A held round ("Tap to go" and the 3, 2, 1 count, after Pause or a turn of the screen) gets live
    * frames, but its garden stays frozen too: no sway, bob or easing until the count ends.
    * `cheers` counts Rilla's cheers so far this round (the round's controller decides them): each
-   * new one starts her cheer.
+   * new one starts her cheer. `arrows` is true while the arrow pad shows: the garden is framed
+   * clear of it.
    */
-  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean, cheers = 0) {
+  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean, cheers = 0, arrows = false) {
     const v = paradeView(s),
       f = this.frame,
       still = s.hold ? 0 : dt;
-    // A line that regroups starts its walk afresh where it now stands: on the regroup's own cue,
-    // whenever the line gets shorter, and whenever the head jumps more than one square.
+    // A line that regroups or unfolds starts its walk afresh where it now stands: on the regroup's or
+    // the unfold's own cue, whenever the line gets shorter, and whenever the head jumps more than one square.
     const head = v.body[0];
-    const regrouped = s.event !== this.event && (s.cue === 'regroup' || s.cue === 'soft');
+    const regrouped = s.event !== this.event && (s.cue === 'regroup' || s.cue === 'soft' || s.cue === 'unfold');
     if (this.head && head && (regrouped || v.body.length < this.length || !near(this.head, head))) this.garden.restart();
     this.head = head ? { col: head.col, row: head.row } : null;
     this.length = v.body.length;
@@ -79,9 +80,11 @@ export class ParadeStage {
     f.snake = v.snake;
     f.hedges = v.hedges;
     f.pickup = v.pickup;
+    f.tiles = learningTiles(v);
     f.helper = v.helper;
     f.learning = v.learning;
     f.reduceMotion = reduced;
+    f.arrows = arrows;
     f.width = Math.max(1, width);
     f.height = Math.max(1, height);
     if (cheers > this.cheers) this.rilla.cheer();

@@ -13,6 +13,10 @@ import type { LauncherDesignId } from '../three/launcher';
 import type { CheerReason } from '../three/stance';
 import type { StageFx } from './effects';
 import { stageInsets } from './framing';
+import { sceneryAt, type SceneryBlend, type SceneryWorld } from './scenery';
+
+/** A stage given no worlds plays in Coconut Cove. */
+const COVE: readonly SceneryWorld[] = ['w1'];
 
 export type StageView = {
   /** The board's size in points. */
@@ -26,6 +30,8 @@ export type StageView = {
   cheer: { reason: CheerReason; t: number } | null;
   atmosphere?: Atmosphere;
   launcher: LauncherDesignId;
+  /** The world whose scenery shows, or the ease between two (play/scenery.ts); the grove keeps its own when absent. */
+  scenery?: SceneryBlend;
   /** Hit flashes, sparkles, rustles, the dip and the clear beat's glide (effects.ts); none when absent. */
   fx?: StageFx;
 };
@@ -80,16 +86,21 @@ export function groveFrameOf(v: PatrolView, o: StageView): GroveSceneFrame {
     reducedMotion: o.reducedMotion,
     atmosphere: o.atmosphere,
     launcher: o.launcher,
+    ...(o.scenery ? { scenery: o.scenery } : {}),
   };
 }
 
 export class PatrolStage {
   readonly grove: GroveWorld;
-  constructor(look: IslanderLook, o: { launcher: LauncherDesignId; atmosphere?: Atmosphere }) {
-    this.grove = new GroveWorld(look, { launcher: o.launcher, atmosphere: o.atmosphere });
+  /** The worlds the round may show, the first its start (a level's own world, or Endless's cycle). */
+  private readonly worlds: readonly SceneryWorld[];
+  constructor(look: IslanderLook, o: { launcher: LauncherDesignId; atmosphere?: Atmosphere; worlds?: readonly SceneryWorld[] }) {
+    this.worlds = o.worlds ?? COVE;
+    this.grove = new GroveWorld(look, { launcher: o.launcher, atmosphere: o.atmosphere, world: this.worlds[0], worlds: this.worlds });
   }
+  /** Draws the round's view; the scenery follows the round's wave through its worlds unless `o` names one. */
   update(v: PatrolView, o: StageView) {
-    this.grove.update(groveFrameOf(v, o));
+    this.grove.update(groveFrameOf(v, { ...o, scenery: o.scenery ?? sceneryAt(v, this.worlds) }));
   }
   render(renderer: WebGLRenderer) {
     this.grove.render(renderer);

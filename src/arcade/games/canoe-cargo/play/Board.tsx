@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import { sendReaderTo } from '../../../../components/readerFocus';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -10,16 +11,26 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
+import type { CargoDragFeel } from '../../../../state/validation';
+import { isVoyage } from '../cargo/pace';
+import type { HarborWorldId } from '../three/look';
 import { harborFraming } from '../three/view';
+import { buttonArea, buttonRects } from './buttonLayout';
+import { CargoButtons } from './Buttons';
 import { DeckCard, NextCard } from './Cards';
 import { cargoScoredSeed, type Cargo3DLevel } from './choose';
-import { CargoRun, ending, live, type CargoCue, type CargoResult } from './controller';
+import { CargoRun, ending, live, wakeable, type CargoCue, type CargoResult } from './controller';
+import { dragScale } from './feel';
+import { CargoPresses, type PressAction } from './held';
+import { handleCargoKey } from './keys';
 import { finishPlace, hintPlace, miniCell } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
-import { cargoTone } from './sounds';
+import { harborWorldOf } from './scenery';
+import { cargoSounds } from './sounds';
+import { CargoSums, SumTarget } from './Sums';
 import { CargoSurface } from './Surface';
-import { CARGO_HINT, PAUSE_CONTINUE, RESCUE_CONTINUE, surfaceLabel } from './words';
+import { CARGO_HINT, continueLabel, PAUSE_CONTINUE, RESCUE_CONTINUE, streakBadge, surfaceLabel, TIDE_ROOM } from './words';
 
 export type CargoBoardProps = {
   level: Cargo3DLevel | 'endless';
@@ -41,11 +52,27 @@ export type CargoBoardProps = {
   /** The board's size in points. */
   width: number;
   height: number;
-  /** Later tickets (Poko's cheer) listen here; the board plays its own tones either way. */
+  /** Every cue of the round as it happens; the board plays its own sounds and haptics either way. */
   onCue?: (cue: CargoCue) => void;
+  /** The saved "Show buttons" setting: the optional five-button bar (portrait) or cluster (landscape). Off when omitted. */
+  showButtons?: boolean;
+  /** The saved "Drag feel" setting. Standard when omitted. */
+  dragFeel?: CargoDragFeel;
+  /** Opens the Pause sheet, as the header's Pause button does: the web's P and Escape keys. */
+  onPause?: () => void;
+  /** The harbors the round shows: a level's own world, or Free Play's cycle (play/scenery.ts). Picnic Harbor when not given. */
+  scenery?: readonly HarborWorldId[];
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** How many of the callout's points fit across the hold for its longest words, "Full Voyage!", to stay on one line. */
+const CALLOUT_FIT = 8;
+/**
+ * The callout's size in points: 30, or 34 for a Full Voyage, until the hold is too narrow for that. A
+ * 667 by 375 phone held sideways has a hold about 198 points wide, so the words shrink to 24 points
+ * there and stay on one line; the Text's own fit-to-width keeps larger system text on one line too.
+ */
+export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voyage ? 34 : 30, Math.floor(holdWidth / CALLOUT_FIT));
 /** The header bar's Back and Pause: 44 pt each inside 14 pt of padding, plus a gap. */
 const BAR_SIDE = 14 + 44 + 8;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -56,13 +83,15 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
  * 3, 2, 1 count and Finish from what the round publishes.
  */
-export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue }: CargoBoardProps) {
+export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue, showButtons = false, dragFeel, onPause, scenery }: CargoBoardProps) {
   const reduced = useReducedMotion();
   // The loader is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [run] = useState(() => new CargoRun(level, cargoScoredSeed(level, seed), helper, best));
-  const stage = useMemo(() => new CargoStage(look, outfit, atmosphere),
+  // The round keeps the harbors it started with: a new list from the parent never rebuilds the stage.
+  const [worlds] = useState(() => scenery ?? (level === 'endless' ? ['w1' as const] : [harborWorldOf(level.world)]));
+  const stage = useMemo(() => new CargoStage(look, outfit, atmosphere, worlds),
     // One harbor per round: the board is keyed by round. A new sky is applied each frame, not rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -71,28 +100,39 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const [hud, setHud] = useState(() => run.currentHud);
   const [ended, setEnded] = useState<CargoResult | null>(null);
   const [done, setDone] = useState<CargoResult | null>(null);
+  // Every cue plays on the frame the rules report it; two cues on one frame each play their own sound.
   const cue = useCallback((c: CargoCue) => {
-    const t = cargoTone(c);
-    if (t) onTone(t.tone, t.haptic);
+    for (const t of cargoSounds(c)) onTone(t.tone, t.haptic);
     onCue?.(c);
   }, [onTone, onCue]);
   useLayoutEffect(() => {
     run.configure({ active, helper, onHud: setHud, onCue: cue, onEnd: setEnded, onDone: setDone });
   }, [run, active, helper, cue]);
   useEffect(() => () => run.release(), [run]);
+  // Held buttons and keys (held.ts). Pause, another sheet or the board going away lets go of all of them.
+  const [presses] = useState(() => new CargoPresses(run));
+  useEffect(() => {
+    if (!active) presses.releaseAll();
+  }, [active, presses]);
+  useEffect(() => () => presses.releaseAll(), [presses]);
 
   const endless = level === 'endless';
-  const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : 'normal' }), [width, height, overlayTop, endless]);
-  const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, false, view.mode), [width, height, overlayTop, view.mode]);
+  // Number Voyage frames its sum band (portrait) or sum card (landscape) and numbers every parcel.
+  const voyage = !endless && isVoyage(level.id);
+  const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : voyage ? 'number-voyage' : 'normal', showButtons }), [width, height, overlayTop, endless, voyage, showButtons]);
+  const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, showButtons, view.mode), [width, height, overlayTop, showButtons, view.mode]);
   // Turning the device mid-round freezes the hold behind Continue and 3, 2, 1, as Pause does. Only a real
   // flip between portrait and landscape counts: the shared screen's first layout fixes the arena's
-  // height without turning it, so a fresh round still opens straight into play.
+  // height without turning it, so a fresh round still opens straight into play. The buttons move between
+  // the bottom bar and the right dock on a turn, so every held button or key is let go first.
   const shape = useRef({ width, height });
   useLayoutEffect(() => {
     const was = shape.current;
     shape.current = { width, height };
-    if (was.width > was.height !== width > height) run.hold();
-  }, [width, height, run]);
+    if (was.width > was.height === width > height) return;
+    presses.releaseAll();
+    run.hold();
+  }, [width, height, run, presses]);
   const viewRef = useRef(view);
   const atmosphereRef = useRef(atmosphere);
   useLayoutEffect(() => { viewRef.current = view; atmosphereRef.current = atmosphere; }, [view, atmosphere]);
@@ -114,27 +154,45 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     onResult(done, done.helped);
   }, [done, active, onResult]);
 
-  // On the web, Space and Enter choose Continue while the round waits for it (and never land a bundle).
-  const waiting = hud.waiting !== null;
+  // On the web, the keyboard plays (keys.ts) while the board is active: never while the Pause sheet or another sheet is open.
+  // While the round waits for Continue, Space and Enter only wake it, and never land a bundle.
+  const pauseRef = useRef(onPause);
+  useLayoutEffect(() => { pauseRef.current = onPause; }, [onPause]);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active || !waiting) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-      if ((e.target as HTMLElement | null)?.matches?.('input,textarea,select')) return;
-      e.preventDefault();
-      if (!e.repeat) run.wake();
-    };
+    if (Platform.OS !== 'web' || !active) return;
+    const handler = (e: KeyboardEvent) => { handleCargoKey(run, presses, pauseRef.current, e); };
     window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [active, waiting, run]);
+    window.addEventListener('keyup', handler);
+    return () => {
+      window.removeEventListener('keydown', handler);
+      window.removeEventListener('keyup', handler);
+    };
+  }, [active, run, presses]);
 
-  // On the web, a window that loses focus mid-drag never sees the pointer lift: let go of the touch so no slide or pull stays held.
+  // On the web, a window that loses focus mid-drag never sees the pointer or key lift: let go of the touch and every held button or key.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const letGo = () => run.release();
+    const letGo = () => {
+      run.release();
+      presses.releaseAll();
+    };
     window.addEventListener('blur', letGo);
     return () => window.removeEventListener('blur', letGo);
-  }, [run]);
+  }, [run, presses]);
+
+  // A button pressed while the round waits for Continue only wakes it, as a touch on the play area does.
+  const buttonDown = useCallback((id: string, action: PressAction) => {
+    if (wakeable(run.state)) run.wake();
+    else presses.down(id, action);
+  }, [run, presses]);
+  const buttonUp = useCallback((id: string) => presses.up(id), [presses]);
+  // An accessibility activation acts once, and the soft-drop button lowers one row; waiting, it only wakes.
+  const buttonStep = useCallback((id: string, action: PressAction) => {
+    if (wakeable(run.state)) run.wake();
+    else presses.step(id, action);
+  }, [run, presses]);
+  const rects = useMemo(() => buttonRects(framing), [framing]);
+  const area = useMemo(() => buttonArea(framing), [framing]);
 
   const touch = useMemo(() => ({
     begin: () => run.touchBegin(),
@@ -144,43 +202,79 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     tap: () => run.tap(),
     lift: () => run.lift(),
   }), [run]);
-  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  const label = useMemo(() => surfaceLabel(endless, hud.sum), [endless, hud.sum]);
+  // After a full hold (a Big Wave Rescue, or Number Voyage's "Tide makes room!" wave), VoiceOver moves
+  // to Continue, which names what happened. No sheet closes there, so nothing else takes the focus.
+  const continueRef = useRef(null);
+  const rescueWait = hud.waiting === 'rescue' && !hud.ending;
+  useEffect(() => {
+    if (rescueWait && active) sendReaderTo(continueRef.current);
+  }, [rescueWait, active]);
   const playing = active && !hud.ending;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
   const hint = hintPlace(framing), finish = finishPlace(framing);
+  const callout = hud.callout && !hud.ending ? hud.callout : null;
+  // Each number of the 3, 2, 1 count slides down into place; under Reduce Motion it ticks in place.
+  const slide = reduced ? null : { opacity: 0.35 + 0.65 * hud.countIn, transform: [{ translateY: -28 * (1 - hud.countIn) }] };
   const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
-    <CargoSurface active={playing} cell={framing.cell} label={label} top={overlayTop} {...touch}/>
+    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch}/>
     {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
     <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { height: Math.max(44, overlayTop) }]}>
       {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
         <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
         <Text maxFontSizeMultiplier={1.2} style={styles.small}>CANOES</Text>
       </View>}
-      <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
+      {/* Number Voyage has no hearts. In portrait its sum takes their place; in landscape the right dock's own pill shows it. */}
+      {voyage ? framing.orientation === 'portrait' ? <View style={styles.pill} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
+        <Text maxFontSizeMultiplier={1.2} style={styles.small}>MAKE</Text>
+        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${hud.sum}`}</Text>
+      </View> : null : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>}
       <View style={styles.pill} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
         <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`★ ${hud.score}`}</Text>
       </View>
     </View>
-    <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
-    <NextCard rect={next.rect} next={hud.next} cell={mini}/>
+    <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()} numbered={voyage}/>
+    <NextCard rect={next.rect} next={hud.next} cell={mini} numbered={voyage}/>
+    {voyage && hud.sum !== null && !hud.ending ? <>
+      <SumTarget framing={framing} sum={hud.sum}/>
+      <CargoSums framing={framing} rows={hud.rows} sum={hud.sum}/>
+    </> : null}
+    {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp} step={buttonStep}/> : null}
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.hint, hint]}>
       <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>
     </View> : null}
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
       <View pointerEvents="box-none" style={styles.prompt} accessibilityLiveRegion="polite">
+        {hud.wave ? <Text maxFontSizeMultiplier={1.4} style={styles.tideTitle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{TIDE_ROOM}</Text> : null}
         <PressableScale testID="cargo3d-continue" accessibilityRole="button" onPress={() => { run.wake(); }} style={styles.go}
-          accessibilityLabel={hud.waiting === 'rescue' ? `Continue. Big Wave Rescue. ${hud.hearts} ${hud.hearts === 1 ? 'heart' : 'hearts'} left.` : 'Continue. Then 3, 2, 1.'}>
+          {...{ ref: continueRef }}
+          accessibilityLabel={continueLabel(hud.waiting, hud.wave, hud.hearts)}>
           <Text maxFontSizeMultiplier={1.6} style={styles.goText}>Continue</Text>
         </PressableScale>
         <Text maxFontSizeMultiplier={1.6} style={styles.promptText}>{hud.waiting === 'rescue' ? RESCUE_CONTINUE : PAUSE_CONTINUE}</Text>
       </View>
     </View> : null}
     {hud.count !== null && !hud.ending ? <View pointerEvents="none" style={styles.center} testID="cargo3d-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
-      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+      <View testID="cargo3d-count-number" style={slide ?? undefined}>
+        <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+      </View>
+    </View> : null}
+    {/* While Number Voyage's wave washes the top rows, its words float over the hold; then Continue says them. */}
+    {hud.wave && !hud.waiting && !hud.ending ? <View pointerEvents="none" testID="cargo3d-tide" accessibilityLiveRegion="polite" accessibilityLabel={TIDE_ROOM}
+      style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
+      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.calloutText, { fontSize: calloutSize(framing.hold.width, false) }]}>{TIDE_ROOM}</Text>
+    </View> : null}
+    {/* The celebration words and streak badge float over the top of the hold and never take a touch. */}
+    {callout ? <View pointerEvents="none" testID="cargo3d-callout" accessibilityLiveRegion="polite"
+      accessibilityLabel={[callout.text, callout.streak ? streakBadge(callout.streak) : null].filter(Boolean).join('. ')}
+      style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
+      {callout.text ? <Text testID="cargo3d-callout-text" maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit
+        style={[styles.calloutText, callout.rows >= 4 ? styles.voyage : null, { fontSize: calloutSize(framing.hold.width, callout.rows >= 4) }]}>{callout.text}</Text> : null}
+      {callout.streak ? <Text testID="cargo3d-streak" maxFontSizeMultiplier={1.3} style={styles.streak}>{streakBadge(callout.streak)}</Text> : null}
     </View> : null}
     {endless && !hud.ending ? <View pointerEvents="box-none" testID="cargo3d-finish"
       style={finish ? { position: 'absolute', left: finish.x, top: finish.y, width: finish.width } : null}>
@@ -205,5 +299,10 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   promptText: { color: '#FFF8E8', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   go: { minHeight: 48, minWidth: 160, paddingHorizontal: 24, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
   goText: { color: '#173D4A', fontSize: 20, fontWeight: '900' },
+  tideTitle: { color: '#FFE08A', fontSize: 22, fontWeight: '900', textAlign: 'center' },
+  callout: { position: 'absolute', alignItems: 'center', gap: 6 },
+  calloutText: { color: '#FFE08A', fontSize: 30, fontWeight: '900', textAlign: 'center', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 } },
+  voyage: { color: '#FFC89A', fontSize: 34 },
+  streak: { color: '#173D4A', fontSize: 15, fontWeight: '900', backgroundColor: '#FFD15C', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
 };

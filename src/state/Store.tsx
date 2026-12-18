@@ -17,7 +17,7 @@ import { applyArcadeLearning, type AcceptedArcadeFinish, type ArcadeLearningCred
 import { badgesFor, type BadgeId } from '../badges/engine';
 import { personFor } from '../personalization/model';
 import { backfillRewards, rewardTransitions, rewardCompletion, completionSource } from '../badges/transitions';
-import { applyPersonalization, withoutLearner, type Person, type IdentityExpected } from "../personalization/model";
+import { applyPersonalization, withIslanderLater, withoutLearner, type Person, type IdentityExpected } from "../personalization/model";
 import { BoardId, BoardSession, applyBoardSave } from "../board";
 import { labComplete } from "../explore/activities";
 import { newExploreProgress, ExploreProgress, validExploreProgress } from "../explore/progress";
@@ -62,6 +62,8 @@ type Store = {
   badgeResult: { owner: string; epoch: number; badges: BadgeId[]; source: string } | null;
   dismissBadge: () => void;
   personalize: (patch: Partial<Pick<Person, "look" | "made" | "home" | "unseen">>, expected: IdentityExpected) => boolean;
+  /** "Make it later" on the first islander sheet, remembered for the expected learner. */
+  islanderLater: (expected: IdentityExpected) => boolean;
   renameLearner: (id: string, name: string) => boolean;
   removeLearner: (id: string) => Promise<boolean>;
   saving: boolean;
@@ -602,6 +604,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (next === before) return false;
     return commit(next);
   }, [commit, ready, recovery]);
+  const islanderLater = useCallback((expected: IdentityExpected) => {
+    if (!ready || recovery || restoring.current || uncertainWrite.current) return false;
+    const before = latest.current, next = withIslanderLater(before, expected, generation.current);
+    if (next === before) return false;
+    return commit(next);
+  }, [commit, ready, recovery]);
   const renameLearner = useCallback((id: string, name: string) => {
     if (!ready || recovery || restoring.current || uncertainWrite.current) return false;
     const before = latest.current, learning = before.learning ?? familyLearners(), clean = name.trim().replace(/\s+/g, " ");
@@ -857,7 +865,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       value={{
         save, setAside, dismissSetAside, backup, challengeWorking, challengeRefusal, challengeOpen, challengeSave, challengeDiscard, covePerson,
         badgeResult, dismissBadge: () => setBadgeResult(null),
-        personalize, renameLearner, removeLearner, saving, assignEarlier: assignEarlierWork,
+        personalize, islanderLater, renameLearner, removeLearner, saving, assignEarlier: assignEarlierWork,
         arcade,
         epoch,
         boardUpdate,
