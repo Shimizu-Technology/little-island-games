@@ -1,7 +1,6 @@
 import React, { memo } from 'react';
 import { Image, type ImageSourcePropType, type ImageStyle, type StyleProp } from 'react-native';
 import type { ArcadeId } from '../arcade/types';
-import { flightShelfSource } from '../arcade/games/fruit-bat-flight/play/whole';
 
 /**
  * Art Batch 1 (approved 26 Nov 2026): transparent 512×512 storybook WebPs, about 448 KB in all. Every source is a
@@ -62,15 +61,6 @@ export const hasArcadeArt = (id: string): id is ArcadeId => Object.hasOwn(arcade
 
 export function ArcadeArt({ id, size }: { id: ArcadeId; size?: number }) {
   return <IllustratedArt source={arcadeArtSources[id]} size={size}/>;
-}
-/**
- * A game may give its shelf and Home icon a newer picture than its stickers and medallion keep
- * (Fruit Bat Flight's glider and Tavi, once the whole new game is on); null keeps the usual one.
- */
-const arcadeShelfSources: Readonly<Partial<Record<ArcadeId, () => ImageSourcePropType | null>>> = { 'fruit-bat-flight': flightShelfSource };
-/** The shelf and Home icon's picture for a game. */
-export function ArcadeShelfArt({ id, size }: { id: ArcadeId; size?: number }) {
-  return <IllustratedArt source={arcadeShelfSources[id]?.() ?? arcadeArtSources[id]} size={size}/>;
 }
 
 export type LearnSubjectId = 'reading' | 'numbers' | 'science' | 'thinking' | 'coding' | 'chamoru';

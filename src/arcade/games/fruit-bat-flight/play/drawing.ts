@@ -1,9 +1,8 @@
 /**
  * The flat drawing of a glider and of Tavi (p2.09, issue #193), as shapes: the pictures around the
- * game (play/pictures.tsx) draw them with react-native-svg, and the shelf and Home icon is baked from
- * the same shapes (scripts/art/flight-icon.ts). Colours come from the 3D models' own (three/gliders.ts,
- * three/taviLook.ts), so the pictures show the glider the Islander flies. Tavi wears no hat, whatever
- * the saved outfit: nothing here reads one.
+ * game and the shelf and Home icon (play/pictures.tsx) draw them with react-native-svg. Colours come
+ * from the 3D models' own (three/gliders.ts, three/taviLook.ts), so the pictures show the glider the
+ * Islander flies. Tavi wears no hat, whatever the saved outfit: nothing here reads one.
  * Shapes only: the pictures load this file (tests/arcade-art-imports.test.ts).
  */
 import type { GliderDesign } from '../three/glider';
@@ -72,18 +71,8 @@ export function taviShapes(): Shape[] {
   ];
 }
 
-const attr = (s: Shape) =>
-  `d="${s.d}" fill="${s.fill ?? 'none'}"${s.stroke ? ` stroke="${s.stroke}" stroke-width="${s.width ?? 1}" stroke-linecap="round" stroke-linejoin="round"` : ''}${s.opacity !== undefined ? ` opacity="${s.opacity}"` : ''}`;
-/** The same shapes as SVG markup, for the baked shelf picture. */
-export const shapesSvg = (shapes: readonly Shape[], transform: string) => `<g transform="${transform}">${shapes.map(s => `<path ${attr(s)}/>`).join('')}</g>`;
-
 /**
- * The shelf and Home icon (512 × 512, clear around): the woven pandanus glider climbing, with Tavi a
- * little behind and above it. scripts/art/flight-icon.ts bakes it to WebP.
+ * Where the shelf and Home icon (a 512 × 512 picture, clear around) puts each drawing: the woven
+ * pandanus glider climbing, with Tavi a little behind and above it.
  */
-export function flightIconSvg(glider: GliderDesign): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">`
-    + shapesSvg(gliderShapes(glider), 'translate(38 236) rotate(-11) scale(3.75)')
-    + shapesSvg(taviShapes(), 'translate(14 8) scale(3.2)')
-    + `</svg>`;
-}
+export const SHELF_PLACES = { glider: 'translate(38 236) rotate(-11) scale(3.75)', tavi: 'translate(14 8) scale(3.2)' } as const;

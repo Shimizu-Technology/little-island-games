@@ -2,8 +2,8 @@
  * Which Fruit Bat Flight a level plays (spec: "The off switch", "Two steps on"). A world in this set
  * plays the new 3D flight, with its own cards, goals, words and Pause meter; every other world keeps
  * today's 2D flight and everything around it. The set is the only switch and it ships empty: step 1
- * (the family checkpoint) adds 'w1' and 'endless' here, a one-line change. Tests switch worlds on
- * through the set itself, as Crab Crossing's and Rail Parade's do.
+ * (the family checkpoint) adds 'w1' and 'endless' to it (play/switch.ts), a one-line change. Tests
+ * switch worlds on through the set itself, as Crab Crossing's and Rail Parade's do.
  *
  * A world the new rules don't yet describe (flight/levels.ts) keeps the old game even when listed.
  *
@@ -13,13 +13,15 @@
  */
 import { worldIds, type ArcadeLevel, type WorldId } from '../../../types';
 import { flightLevel, type FlightLevel } from '../flight/levels';
+import { FLIGHT_3D as SWITCH, flightWholeGame } from './switch';
 
-export const FLIGHT_3D: ReadonlySet<WorldId | 'endless'> = new Set<WorldId | 'endless'>([]);
+/** The switch itself lives in play/switch.ts, which imports nothing; this is the same set. */
+export const FLIGHT_3D = SWITCH as ReadonlySet<WorldId | 'endless'>;
 
 /** Every mode of the game: all six worlds, Number Canopy and Endless. */
 export const FLIGHT_EVERY_MODE: readonly (WorldId | 'endless')[] = [...worldIds, 'endless'];
-/** Step 2 of the off switch: every mode is in FLIGHT_3D. Read each time, so it follows the set. */
-export const flightWholeGame = () => FLIGHT_EVERY_MODE.every(mode => FLIGHT_3D.has(mode));
+/** Step 2 of the off switch: every mode is in FLIGHT_3D (play/switch.ts). */
+export { flightWholeGame };
 
 /** The new game's own level for this one, or null when the old 2D flight plays it. */
 export function flight3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): FlightLevel | null {

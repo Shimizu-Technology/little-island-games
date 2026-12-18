@@ -12,8 +12,6 @@
  *
  * No save field is added or changed: choosing a glider saves the outfit id it always saved.
  */
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -24,12 +22,13 @@ import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
-import { closetTitle } from "../src/arcade/presentation";
+import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
 import { flightLevels } from "../src/arcade/games/scrolling/content";
 import { FLIGHT_3D, FLIGHT_EVERY_MODE, flightWholeGame, playsFlight3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
-import { FLIGHT_CLOSET, FLIGHT_HERO, FLIGHT_TAGLINE } from "../src/arcade/games/fruit-bat-flight/play/whole";
-import { flightIconSvg, taviShapes } from "../src/arcade/games/fruit-bat-flight/play/drawing";
+import { FLIGHT_HERO, FLIGHT_TAGLINE } from "../src/arcade/games/fruit-bat-flight/play/whole";
+import { gliderShapes, taviShapes } from "../src/arcade/games/fruit-bat-flight/play/drawing";
+import { FLIGHT_3D as SWITCH, flightWholeGame as switchWholeGame } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "../src/arcade/games/fruit-bat-flight/three/gliders";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -151,7 +150,6 @@ function switchTo(state: State) {
 }
 
 const TODAY = "assets/art/arcade/fruit-bat-flight.webp";
-const GLIDER_ICON = "assets/art/arcade-shelf/fruit-bat-flight-glider.webp";
 const TODAY_TAGLINE = "Little wings. A glowing forest adventure.";
 const TODAY_HERO = "Tavi the fruit bat";
 const flight = () => arcadeGames.find(g => g.id === "fruit-bat-flight")!;
@@ -248,11 +246,10 @@ describe("the whole game waits for step 2", () => {
       const game = flight();
       expect(game.tagline).toBe(TODAY_TAGLINE);
       expect(game.hero).toBe(TODAY_HERO);
-      expect(game.closet).toBeUndefined();
       expect(closetTitle(game)).toBe("Dress Tavi");
+      expect(closetCopy(game).picture).toBeUndefined();
       // The registry entry reads as today's, key for key.
-      expect(Object.keys(game).sort()).toEqual(["closet", "color", "hero", "id", "name", "subject", "surface", "tagline", "twoPlayer", "worlds"]);
-      expect({ ...game, closet: undefined }).toEqual({ id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: TODAY_TAGLINE, color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: game.worlds, hero: TODAY_HERO, closet: undefined });
+      expect({ ...game }).toEqual({ id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: TODAY_TAGLINE, color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: game.worlds, hero: TODAY_HERO });
     });
 
     it(`${state}: the closet shows today's outfits, names, star counts and hats on Tavi`, async () => {
@@ -277,6 +274,7 @@ describe("the whole game waits for step 2", () => {
       for (const bare of [false, true]) {
         await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={74} bare={bare} />); });
         expect(images(root!.root)).toEqual([TODAY]);
+        expect(byPrefix(root!.root, "flight-")).toHaveLength(0);
         await unmount();
       }
     });
@@ -288,9 +286,11 @@ describe("the whole game waits for step 2", () => {
     expect(game.tagline).toBe(FLIGHT_TAGLINE);
     expect(game.hero).toBe(FLIGHT_HERO);
     expect(game.hero).toMatch(/^Your Islander/);
-    expect(game.closet).toBe(FLIGHT_CLOSET);
+    const own = closetCopy(game);
     expect(closetTitle(game)).toBe("Gliders");
-    const words = [FLIGHT_CLOSET.title, FLIGHT_CLOSET.intro, FLIGHT_CLOSET.chosen, FLIGHT_CLOSET.choose, FLIGHT_CLOSET.chosenButton, FLIGHT_CLOSET.chooseButton].join(" ");
+    expect(own.verb).toBe("fly");
+    expect(own.picture).toBe("pair");
+    const words = [own.title, own.intro, own.choose, own.chosen, own.chooseLabel, own.chosenLabel].join(" ");
     expect(words).toMatch(/fl(y|ies|ying)/i);
     expect(words).not.toMatch(/wear|dress|outfit|hat/i);
   });
@@ -301,7 +301,15 @@ describe("the whole game waits for step 2", () => {
       switchTo(state);
       for (const bare of [false, true]) {
         await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={74} bare={bare} />); });
-        expect(images(root!.root), `${state} ${bare}`).toEqual([state === "empty" ? TODAY : GLIDER_ICON]);
+        if (state === "empty") expect(images(root!.root), `${state} ${bare}`).toEqual([TODAY]);
+        else {
+          // Drawn from the same shapes as the pictures: the woven glider and a hatless Tavi, and no painting.
+          const [art] = byPrefix(root!.root, "flight-shelf-art");
+          expect(images(root!.root), `${state} ${bare}`).toEqual([]);
+          const drawn = art.findAll(x => String(x.type) === "Path").map(x => x.props.d);
+          expect(drawn).toEqual([...gliderShapes(FLIGHT_GLIDERS.island), ...taviShapes()].map(x => x.d));
+          expect(count(root!.root, "Islander")).toBe(0);
+        }
         await unmount();
       }
       await act(async () => { root = TestRenderer.create(<View><StickerArt id="flying-fox" /><StickerArt id="jelly-light" /></View>); });
@@ -309,7 +317,7 @@ describe("the whole game waits for step 2", () => {
       await unmount();
     }
     expect(stickerSources["all on"]).toEqual(stickerSources.empty);
-    expect(stickerSources["all on"]).not.toContain(GLIDER_ICON);
+    expect(stickerSources.empty.length).toBeGreaterThan(0);
   });
 });
 
@@ -317,12 +325,14 @@ describe("the gliders at step 2", () => {
   it("gives the four outfits four gliders with new names, in today's order and at today's stars: 0, 12, 30 and 60", () => {
     expect(outfitIds).toEqual(["island", "sunhat", "explorer", "starlight"]);
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
-    const names = outfitIds.map(id => FLIGHT_CLOSET.names[id]);
+    switchTo("all on");
+    const words = closetCopy(flight());
+    const names = outfitIds.map(id => words.name(id));
     expect(names).toEqual(outfitIds.map(id => FLIGHT_GLIDERS[id].name));
     expect(new Set(names).size).toBe(4);
     for (const id of outfitIds) {
       expect(FLIGHT_GLIDERS[id].id).toBe(id);
-      expect(Object.values(outfitNames)).not.toContain(FLIGHT_CLOSET.names[id]);
+      expect(Object.values(outfitNames)).not.toContain(words.name(id));
     }
     // Opened by the stars exactly as the outfits are.
     for (const [earned, open] of [[0, ["island"]], [11, ["island"]], [12, ["island", "sunhat"]], [29, ["island", "sunhat"]], [30, ["island", "sunhat", "explorer"]], [59, ["island", "sunhat", "explorer"]], [60, outfitIds]] as const) {
@@ -336,9 +346,9 @@ describe("the gliders at step 2", () => {
     await act(async () => { root = TestRenderer.create(closet(progressWith(30, "sunhat"), id => chosen.push(id))); });
     const text = textOf(root!.root);
     expect(text).toContain("Gliders");
-    expect(text).toContain(FLIGHT_CLOSET.intro);
+    expect(text).toContain(closetCopy(flight()).intro);
     expect(text).not.toMatch(/wear|outfit|dress/i);
-    for (const id of outfitIds) expect(text).toContain(FLIGHT_CLOSET.names[id]);
+    for (const id of outfitIds) expect(text).toContain(FLIGHT_GLIDERS[id].name);
     expect(labelled("Woven Pandanus Leaf, choose glider").length).toBeGreaterThan(0);
     expect(labelled("Sunrise Weave, flying").length).toBeGreaterThan(0);
     expect(labelled("Reef Wave, choose glider").length).toBeGreaterThan(0);
@@ -433,12 +443,17 @@ describe("the gliders at step 2", () => {
     for (const word of FLIGHT_TAGLINE.toUpperCase().split(/[^A-Z]+/).filter(w => w.length >= 3)) expect(today.has(word), word).toBe(true);
   });
 
-  it("bakes the shelf icon from the same drawing the pictures use", () => {
-    const manifest = JSON.parse(readFileSync("scripts/art/flight-icon.json", "utf8"));
-    const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
-    expect(manifest.svgSha256).toBe(sha(flightIconSvg(FLIGHT_GLIDERS.island)));
-    expect(manifest.webpSha256).toBe(sha(readFileSync(GLIDER_ICON)));
-    expect(JSON.stringify(manifest)).not.toMatch(/\/Users\//);
+  it("reads the switch from play/switch.ts, which imports nothing, and counts every mode there", () => {
+    expect(SWITCH).toBe(FLIGHT_3D);
+    // Its own list of modes is the arcade's: switching each one off alone leaves step 2.
+    switchTo("all on");
+    expect(switchWholeGame()).toBe(true);
+    for (const mode of FLIGHT_EVERY_MODE) {
+      (FLIGHT_3D as Set<Mode>).delete(mode);
+      expect(switchWholeGame(), mode).toBe(false);
+      (FLIGHT_3D as Set<Mode>).add(mode);
+    }
+    expect(switchWholeGame).toBe(flightWholeGame);
   });
 });
 

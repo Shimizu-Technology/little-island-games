@@ -146,9 +146,14 @@ export type ArcadePlay = {
   /**
    * What Helper does in this game, shown on the level-start card and in pause. The screen also passes the
    * current level, so a game may describe Helper differently from one world to another. Free Play keeps the
-   * screen's own Helper line whatever this returns.
+   * screen's own Helper line whatever this returns, unless the game sets `helperDetailInFreePlay`.
    */
   helperDetail?: string | ((learning: boolean, level?: ArcadeLevel | "endless") => string);
+  /**
+   * Set when this game gives its own Helper line for Free Play. Free Play asks `helperDetail(learning, "endless")`
+   * only when this is set and `helperDetail` is a function; otherwise the screen shows its own Free Play line.
+   */
+  helperDetailInFreePlay?: true;
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
@@ -223,7 +228,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
     levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
-    clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail,
+    clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
     // Where the new game plays, the pictures show the child's Islander on their glider with Tavi; the result, Tavi and the
     // glider beside the Islander already there. Once every mode plays it (step 2), every picture does, so Tavi wears no hat anywhere.

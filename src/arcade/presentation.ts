@@ -1,5 +1,10 @@
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from "./types";
-import { gameProgress, levelOpen, stickerIds, type ArcadeLearner, type ArcadeSave } from "./progress";
+import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
+import { KITES } from "./games/lagoon-run/kites";
+import { PALM_3D } from "./games/palm-patrol/play/switch";
+import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
+import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
+import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
@@ -15,10 +20,60 @@ export function nextStarGoal(goals: readonly [string, string, string], earned: n
 }
 
 /**
- * The closet button and heading. Lagoon Run's runner is the child's own Islander, so its unlocks
- * are kites instead of outfits for a stock hero. A game with its own closet (ArcadeGame.closet) names it.
+ * What a closet says: its heading (also the map's closet button), the line under the heading, each
+ * unlock's name, the button on an open unlock and on the chosen one, what a screen reader hears for
+ * those two, and whether each unlock is pictured with the child's Islander (`picture: "pair"`, drawn by
+ * the game's own companion picture in Art.tsx). The `verb` says how the child takes up an unlock.
  */
-export function closetTitle(game: { id: string; hero: string; closet?: { title: string } }) {
-  if (game.closet) return game.closet.title;
-  return game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`;
+export type ClosetWords = {
+  title: string;
+  verb: "wear" | "fly" | "use";
+  intro: string;
+  name: (id: OutfitId) => string;
+  choose: string;
+  chosen: string;
+  chooseLabel: string;
+  chosenLabel: string;
+  picture?: "pair";
+};
+
+/**
+ * A game's own closet words, one row a game; a game with no row, or whose row gives nothing, keeps the
+ * outfit closet below. Lagoon Run's runner is the child's own Islander, so its unlocks are kites instead
+ * of outfits for a stock hero. Palm Patrol's unlocks are Coco's launcher and basket designs, which the
+ * child's Islander uses, wherever a world plays the 3D grove (spec decision Q1); with the switch empty
+ * its closet is today's. Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
+ * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
+ */
+export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined>> = {
+  "lagoon-run": () => ({
+    title: "Kites", verb: "fly", intro: "Kites open with your stars. Your Islander flies one in Kite Glide.", name: id => KITES[id].name,
+    choose: "Fly it", chosen: "Flying", chooseLabel: "choose kite", chosenLabel: "flying",
+  }),
+  "palm-patrol": () => PALM_3D.size ? {
+    title: "Launchers", verb: "use", intro: "Launchers open with your stars. Your Islander uses one to toss nets.", name: id => LAUNCHER_DESIGNS[id].name,
+    choose: "Use it", chosen: "Using", chooseLabel: "choose launcher", chosenLabel: "using", picture: "pair",
+  } : undefined,
+  "fruit-bat-flight": () => flightWholeGame() ? {
+    title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
+    name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
+  } : undefined,
+};
+
+/** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
+function outfitWords(game: { hero: string }): ClosetWords {
+  return {
+    title: `Dress ${game.hero.split(" the ")[0]}`, verb: "wear", intro: "Outfits open with your stars.", name: id => outfitNames[id],
+    choose: "Wear it", chosen: "Wearing", chooseLabel: "choose outfit", chosenLabel: "wearing",
+  };
+}
+
+/** The closet's words for a game: its own row's, or the outfit closet's. */
+export function closetCopy(game: { id: string; hero: string }): ClosetWords {
+  return closetWords[game.id as ArcadeId]?.() ?? outfitWords(game);
+}
+
+/** The closet button and heading. */
+export function closetTitle(game: { id: string; hero: string }) {
+  return closetCopy(game).title;
 }

@@ -4,7 +4,8 @@
  * glider they fly, with Tavi a little behind and above. The result card already shows the Islander,
  * so beside them it shows only the glider and Tavi: one Islander on the result. The glider is the one
  * the saved outfit opens (three/gliders.ts); the Islander keeps the child's own look, and Tavi wears no
- * hat and no badge, whatever the outfit. The shapes are the shelf icon's (play/drawing.ts).
+ * hat and no badge, whatever the outfit. The shelf and Home icon, at step 2, is the woven glider and
+ * Tavi from the same shapes (play/drawing.ts).
  */
 import React from 'react';
 import { View } from 'react-native';
@@ -14,7 +15,7 @@ import { Islander } from '../../../../islander/rig/Islander';
 import { useIslanderLook } from '../../../../islander/lookContext';
 import { flightGlider } from '../three/gliders';
 import type { GliderDesign } from '../three/glider';
-import { gliderShapes, taviShapes, type Shape } from './drawing';
+import { gliderShapes, SHELF_PLACES, taviShapes, type Shape } from './drawing';
 
 const paths = (shapes: readonly Shape[]) => shapes.map((s, i) => <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.stroke ? s.width ?? 1 : undefined}
   strokeLinecap={s.stroke ? 'round' : undefined} strokeLinejoin={s.stroke ? 'round' : undefined} opacity={s.opacity} />);
@@ -60,5 +61,18 @@ export function FlightCompanionArt({ size, outfit, happy, alone }: { size: numbe
     </View>
     <View style={{ position: 'absolute', left: hands.x - 60 * k, top: hands.y - 44 * k }}><GliderArt design={design} width={gliderWidth} /></View>
     <View style={{ position: 'absolute', left: size * 0.08, top: size * 0.08 }}><TaviArt width={size * 0.3} cheer={happy} /></View>
+  </View>;
+}
+
+/**
+ * The shelf and Home icon once the whole game is on (src/arcade/shelfArt.tsx): the woven pandanus
+ * glider climbing, Tavi a little behind and above it. No Islander: the icon is the game's own picture.
+ */
+export function FlightShelfArt({ size }: { size: number }) {
+  return <View testID="flight-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+    <Svg width={size} height={size} viewBox="0 0 512 512" accessible={false}>
+      <G transform={SHELF_PLACES.glider}>{paths(gliderShapes(flightGlider('island')))}</G>
+      <G transform={SHELF_PLACES.tavi}>{paths(taviShapes())}</G>
+    </Svg>
   </View>;
 }
