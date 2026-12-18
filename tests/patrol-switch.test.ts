@@ -167,7 +167,7 @@ describe('with PALM_3D empty, as it ships', () => {
     const { PALM_3D } = await import('../src/arcade/games/palm-patrol/play/switch');
     expect(choose.PALM_3D).toBe(PALM_3D);
     // Shared modules read the switch from switch.ts, never from choose.ts, which pulls in the levels and seeds.
-    for (const shared of ['src/arcade/audio.ts', 'src/arcade/presentation.ts', 'src/arcade/Art.tsx']) {
+    for (const shared of ['src/arcade/audio.ts', 'src/arcade/presentation.ts', 'src/arcade/shelfArt.tsx']) {
       const text = readFileSync(shared, 'utf8');
       expect(text, shared).toMatch(/from ["']\.\/games\/palm-patrol\/play\/switch["']/);
       expect(text, shared).not.toMatch(/palm-patrol\/play\/choose/);

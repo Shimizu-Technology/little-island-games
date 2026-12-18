@@ -184,6 +184,15 @@ describe("the arcade medallion's imports", () => {
     expect(refusedImports()).toEqual([]);
   });
 
+  it("let the shelf picture table load only React, its game's own pictures and the switch", () => {
+    const shelf = path.join(root, "src/arcade/shelfArt.tsx");
+    const local = runtimeImports(shelf).filter(specifier => specifier.startsWith(".")).map(specifier => relative(resolveLocal(shelf, specifier)));
+    expect(runtimeImports(shelf).filter(specifier => !specifier.startsWith("."))).toEqual(["react"]);
+    expect(local.sort()).toEqual(["src/arcade/games/palm-patrol/play/pictures.tsx", "src/arcade/games/palm-patrol/play/switch.ts"]);
+    // The pictures it lists are also companion pictures, so the walk above covers them.
+    expect(companionModules().map(relative)).toContain("src/arcade/games/palm-patrol/play/pictures.tsx");
+  });
+
   it("load without the 3D library or Reanimated", async () => {
     vi.resetModules();
     const art = await import("../src/arcade/Art");
