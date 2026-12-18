@@ -53,13 +53,18 @@ const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 
 export type Bonk = { age: number; final: boolean };
 
-/** The bump being played, from the engine's own timer, or null. The last heart's pose holds behind the card. */
-export function bonkOf(s: Pick<ParadeState, 'phase' | 'timer' | 'end' | 'impact'>): Bonk | null {
+/**
+ * The bump being played, from the engine's own timer, written into `out`; or null. The last
+ * heart's pose holds behind the card.
+ */
+export function bonkOf(s: Pick<ParadeState, 'phase' | 'timer' | 'end' | 'impact'>, out: Bonk): Bonk | null {
   if (!s.impact || s.impact.soft) return null;
-  if (s.phase === 'bonk') return { age: (BONK_MS - s.timer) / 1000, final: false };
-  if (s.phase === 'ending') return { age: (ENDING_MS - s.timer) / 1000, final: true };
-  if (s.phase === 'over' && s.end === 'hearts') return { age: ENDING_MS / 1000, final: true };
-  return null;
+  if (s.phase === 'bonk') out.age = (BONK_MS - s.timer) / 1000;
+  else if (s.phase === 'ending') out.age = (ENDING_MS - s.timer) / 1000;
+  else if (s.phase === 'over' && s.end === 'hearts') out.age = ENDING_MS / 1000;
+  else return null;
+  out.final = s.phase !== 'bonk';
+  return out;
 }
 
 /** Squares along the way the Islander was going: in at the press, then back with the recoil. None with Reduce Motion. */
@@ -128,6 +133,7 @@ export class ParadeMoments {
   bonk: Bonk | null = null;
   /** The Islander's drawn square, this frame. */
   readonly head = { col: 0, row: 0 };
+  private readonly playing: Bonk = { age: 0, final: false };
   private collected: number | null = null;
 
   /** One drawn frame. `dt` is 0 while paused or held. */
@@ -143,7 +149,7 @@ export class ParadeMoments {
       else this.pickup = { age: 0, col: at.col, row: at.row };
     }
     this.collected = s.collected;
-    this.bonk = bonkOf(s);
+    this.bonk = bonkOf(s, this.playing);
     const p = v.pickup,
       near = !!p && (s.phase === 'step' || s.phase === 'wait' || s.phase === 'grace')
         && Math.hypot(p.col - this.head.col, p.row - this.head.row) <= APPROACH_SQUARES;

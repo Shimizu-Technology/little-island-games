@@ -6,14 +6,18 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { Matrix4, Vector3, type InstancedMesh, type Mesh } from 'three';
-import { defaultLook } from '../src/islander/look';
+import { Box3, Matrix4, Vector3, type BufferAttribute, type InstancedMesh, type Mesh } from 'three';
+import { defaultLook, hairStyles, hats, type IslanderLook } from '../src/islander/look';
+import { buildIslander } from '../src/arcade/kit3d/islander';
 import { proveLevelRun } from '../src/arcade/games/rail-parade/parade/prove';
 import { replay } from '../src/arcade/games/rail-parade/parade/bot';
 import { paradeIn, paradeView, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import { paradeLevel, paradeServedSeed, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
 import { BONK_MS, ENDING_MS } from '../src/arcade/games/rail-parade/parade/tuning';
 import { colToX, rowToZ } from '../src/arcade/games/rail-parade/three/frame';
+import { projectPoint, type RailFraming } from '../src/arcade/games/rail-parade/three/camera';
+import { ISLANDER_SCALE } from '../src/arcade/games/rail-parade/three/pose';
+import { STAR_REACH } from '../src/arcade/games/rail-parade/play/fx';
 import { ParadeRun } from '../src/arcade/games/rail-parade/play/controller';
 import { CHEER_SECONDS, cheerPose, paradeBest, paradeCheer } from '../src/arcade/games/rail-parade/play/cheers';
 import {
@@ -31,9 +35,9 @@ const FRAME = 1 / 60;
 const W1 = paradeLevel('w1-1')!;
 
 /** A round, its stage, and what it asked to hear. */
-function round(level: ParadeLevel | 'endless' = W1, o: { helper?: boolean; best?: number | null; reduced?: boolean } = {}) {
+function round(level: ParadeLevel | 'endless' = W1, o: { helper?: boolean; best?: number | null; reduced?: boolean; look?: IslanderLook } = {}) {
   const run = new ParadeRun(level, paradeServedSeed(level, 0), o.helper ?? false, o.best ?? null);
-  const stage = new ParadeStage({ world: 'w1', look: defaultLook, outfit: 'island' });
+  const stage = new ParadeStage({ world: 'w1', look: o.look ?? defaultLook, outfit: 'island' });
   const heard: ParadeSound[] = [];
   let done = 0;
   run.configure({ active: true, helper: o.helper ?? false, onHud: () => {}, onSound: (c) => heard.push(c), onEnd: () => {}, onDone: () => done++ });
@@ -68,6 +72,41 @@ const along = (r: Round) => {
   const root = r.stage.garden.islander.root, v = paradeView(r.run.state), h = v.body[0];
   return { x: root.position.x - colToX(v.cols, h.col), z: root.position.z - rowToZ(v.rows, h.row) };
 };
+/** Each shown star's middle in the world, and its reach from there. */
+const starsOf = (im: InstancedMesh) => {
+  const out: { at: Vector3; reach: number }[] = [], m = new Matrix4();
+  for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); out.push({ at: new Vector3().setFromMatrixPosition(m), reach: STAR_REACH * m.getMaxScaleOnAxis() }); }
+  return out;
+};
+/** Where the Islander is drawn on screen: every point of the rig, through the garden's own framing. */
+function screenBoxOf(r: Round, f: RailFraming) {
+  const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }, v = new Vector3();
+  r.stage.garden.islander.root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const pos = mesh.geometry.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const p = projectPoint(f, v.x, v.y, v.z);
+      box.left = Math.min(box.left, p.x); box.right = Math.max(box.right, p.x); box.top = Math.min(box.top, p.y); box.bottom = Math.max(box.bottom, p.y);
+    }
+  });
+  return box;
+}
+/** The tallest heads among every hair and hat, measured from the built rig at the parade's scale. */
+function tallestLooks(n: number) {
+  const materials = new ParadeStage({ world: 'w1', look: defaultLook, outfit: 'island' });
+  const tops: { look: IslanderLook; top: number }[] = [];
+  for (const hairStyle of hairStyles) for (const hat of hats) {
+    const look = { ...defaultLook, hairStyle, hat }, rig = buildIslander(look, { face: true, materials: materials.garden.materials });
+    rig.root.scale.setScalar(ISLANDER_SCALE);
+    rig.root.updateMatrixWorld(true);
+    tops.push({ look, top: new Box3().setFromObject(rig.head).max.y });
+    rig.dispose();
+  }
+  materials.dispose();
+  return tops.sort((a, b) => b.top - a.top).slice(0, n);
+}
 const starMatrices = (im: InstancedMesh) => {
   const out: number[][] = [], m = new Matrix4();
   for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); out.push([...m.elements]); }
@@ -256,8 +295,10 @@ describe('a bump', () => {
     let forward = 0, starsSeen = 0, leavesSeen = 0;
     const impact = r.run.state.impact!, head = r.run.state.body[0], dc = Math.sign(impact.col - head.col), dr = Math.sign(impact.row - head.row);
     let last = 0;
+    const bonks = new Set<unknown>();
     for (let i = 0; i < 60 && r.run.state.phase === 'bonk'; i++) {
       r.stage.update(r.run.state, FRAME, 390, 844, false, r.run.cheers);
+      bonks.add(reactions(r).moments.bonk);
       const o = along(r), shift = o.x * dc + o.z * dr;
       forward = Math.max(forward, shift);
       last = shift;
@@ -272,6 +313,8 @@ describe('a bump', () => {
     expect(forward - last).toBeGreaterThan(RECOIL_SQUARES - 0.05);
     expect(starsSeen).toBeGreaterThanOrEqual(6);
     expect(leavesSeen).toBeGreaterThan(5);
+    // One bonk record, rewritten each frame: nothing new is made per frame.
+    expect(bonks.size).toBe(1);
     expect(r.run.state.phase).toBe('wait');
     r.frame();
     expect(fx.stars.visible).toBe(false);
@@ -305,7 +348,7 @@ describe('a bump', () => {
     expect(r.run.state.phase).toBe('ending');
     expect(ENDING_MS / 1000).toBeGreaterThanOrEqual(1.1);
     expect(ENDING_MS / 1000).toBeLessThanOrEqual(1.4);
-    const fx = reactions(r).fx, head = new Vector3();
+    const fx = reactions(r).fx, head = new Box3();
     let t = 0, dizzy = 0, cardBefore = false;
     const yaws: number[] = [];
     while (r.run.state.phase === 'ending' && t < 2) {
@@ -313,12 +356,9 @@ describe('a bump', () => {
       t += FRAME;
       if (r.done() > 0 && r.run.state.phase === 'ending') cardBefore = true;
       if (t > DIZZY_FROM + 0.05 && r.run.state.phase === 'ending') {
-        // Three gold stars circle above the head.
-        r.stage.garden.islander.head.getWorldPosition(head);
-        const m = new Matrix4(), p = new Vector3();
-        let above = 0;
-        for (let i = 0; i < fx.stars.count; i++) { fx.stars.getMatrixAt(i, m); p.setFromMatrixPosition(m); if (p.y > head.y) above++; }
-        if (above >= 3) dizzy++;
+        // Three gold stars circle wholly above the top of the head.
+        head.setFromObject(r.stage.garden.islander.head);
+        if (starsOf(fx.stars).filter((p) => p.at.y - p.reach > head.max.y).length >= 3) dizzy++;
         yaws.push(r.stage.garden.islander.root.rotation.y);
       }
     }
@@ -329,6 +369,77 @@ describe('a bump', () => {
     expect(r.run.state.phase).toBe('over');
     expect(r.done()).toBe(1);
     r.stage.dispose();
+  });
+
+  it('circles the dizzy stars clear above the head\'s real top, in the tallest hair and hats too (review S-1)', () => {
+    const looks = [{ look: defaultLook }, ...tallestLooks(3)];
+    // The tallest reach well past the neck joint the stars once circled from.
+    expect(looks[1].top).toBeGreaterThan(2.4);
+    for (const reduced of [false, true]) for (const { look } of looks) {
+      const where = `${look.hairStyle}/${look.hat}${reduced ? ' (Reduce Motion)' : ''}`;
+      const r = round(W1, { look, reduced });
+      r.run.state = { ...r.run.state, lives: { ...r.run.state.lives, hearts: 1 } };
+      bumpNow(r);
+      const fx = reactions(r).fx, head = new Box3();
+      let frames = 0, gap = Infinity;
+      for (let t = 0; r.run.state.phase === 'ending' && t < 2; t += FRAME) {
+        r.frame();
+        if (t <= DIZZY_FROM + 0.05 || r.run.state.phase !== 'ending') continue;
+        head.setFromObject(r.stage.garden.islander.head);
+        const stars = starsOf(fx.stars);
+        expect(stars, where).toHaveLength(3);
+        for (const p of stars) gap = Math.min(gap, p.at.y - p.reach - head.max.y);
+        frames++;
+      }
+      expect(frames, where).toBeGreaterThan(30);
+      // Each star's lowest point stays clear of the head's bounding box, hair and hat included.
+      expect(gap, where).toBeGreaterThan(0.05);
+      r.stage.dispose();
+    }
+  });
+
+  /** Bumps in each of the four ways, driven as a player would: a swipe, and on until the fence. */
+  const BUMPS: [string, ('up' | 'left' | 'right' | 'down')[], number, number][] = [
+    ['up', ['up'], 0, -1], ['left', ['up', 'left'], -1, 0], ['right', ['right'], 1, 0], ['down', ['down'], 0, 1],
+  ];
+  it.each([false, true])('bursts the bonk\'s stars where the camera sees them clear of the Islander, bumping each way (Reduce Motion %s; review S-2)', (reduced) => {
+    for (const [way, swipes, dc, dr] of BUMPS) {
+      const r = round(W1, { reduced, look: { ...defaultLook, hairStyle: 'top-knot' } });
+      r.frame();
+      r.run.turn(swipes[0]);
+      r.frame();
+      if (swipes[1]) { for (let i = 0; i < 20; i++) r.frame(); r.run.turn(swipes[1]); }
+      for (let i = 0; i < 60 * 15 && r.run.state.phase !== 'bonk'; i++) r.frame();
+      expect(r.run.state.phase, way).toBe('bonk');
+      const impact = r.run.state.impact!, head = r.run.state.body[0];
+      expect([impact.col - head.col, impact.row - head.row], way).toEqual([dc, dr]);
+      const fx = reactions(r).fx, f = r.stage.garden.framing!;
+      let clear = 0, all = 0, frames = 0;
+      while (r.run.state.phase === 'bonk') {
+        r.frame();
+        if (r.run.state.phase !== 'bonk' || !fx.stars.visible) continue;
+        const box = screenBoxOf(r, f);
+        let out = 0;
+        for (const { at } of starsOf(fx.stars)) {
+          const p = projectPoint(f, at.x, at.y, at.z);
+          if (p.x < box.left || p.x > box.right || p.y < box.top || p.y > box.bottom) out++;
+          // On screen, below the top bar, and never under the ground.
+          expect(p.x, way).toBeGreaterThan(0);
+          expect(p.x, way).toBeLessThan(f.width);
+          expect(p.y, way).toBeGreaterThan(f.header);
+          expect(p.y, way).toBeLessThan(f.height);
+          expect(at.y, way).toBeGreaterThan(STAR_REACH);
+        }
+        // Most of the burst is clear of the Islander in every frame of it.
+        expect(out / fx.stars.count, way).toBeGreaterThanOrEqual(0.6);
+        clear += out;
+        all += fx.stars.count;
+        frames++;
+      }
+      expect(frames, way).toBeGreaterThan(20);
+      expect(clear / all, way).toBeGreaterThanOrEqual(0.85);
+      r.stage.dispose();
+    }
   });
 });
 

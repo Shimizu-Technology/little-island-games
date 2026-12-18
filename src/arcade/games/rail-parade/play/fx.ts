@@ -35,6 +35,12 @@ const DIZZY = 3;
 const SPARKLES = 6;
 const LEAVES = 6;
 const STARS = BURST + DIZZY + SPARKLES;
+/** A star's reach from its middle at size 1, in squares. */
+export const STAR_REACH = 0.13;
+/** The dizzy stars' orbit across and front to back, their rise and fall on it, and their size. */
+export const DIZZY_ORBIT = [0.36, 0.26] as const;
+export const DIZZY_BOB = 0.05;
+export const DIZZY_SIZE = 1;
 const INK = 0.014;
 /** Seen from the camera: across the screen, and up it. */
 const ACROSS = new Vector3(1, 0, 0);
@@ -46,7 +52,7 @@ function starGeometry(): BufferGeometry {
   const s = new Shape();
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + (i * Math.PI) / 5,
-      r = i % 2 ? 0.055 : 0.13;
+      r = i % 2 ? 0.055 : STAR_REACH;
     if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     else s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
   }
@@ -119,8 +125,11 @@ export class MomentFx {
     this.star++;
   }
 
-  /** The bonk's white stars, `age` seconds in, round the spot where the Islander met something; and its leaves. */
-  bonk(at: At, age: number, reduced: boolean) {
+  /**
+   * The bonk's white stars, `age` seconds in, round `at`, where the camera sees them clear of the
+   * Islander; and its leaves, puffing up from `puff` on the ground, where the Islander met something.
+   */
+  bonk(at: At, puff: At, age: number, reduced: boolean) {
     if (age >= BURST_SECONDS) return;
     const u = age / BURST_SECONDS;
     for (let i = 0; i < BURST; i++) {
@@ -139,17 +148,17 @@ export class MomentFx {
         y = 0.08 + 0.35 * Math.sin(Math.PI * v) * (1 + (i % 2) * 0.4),
         size = 1 - v * 0.7;
       this.q.setFromAxisAngle(this.p.set(0, 1, 0), a + age * 9);
-      this.m.compose(this.p.set(at.x + Math.cos(a) * reach, y, at.z + Math.sin(a) * reach * 0.8), this.q, this.s.set(size, size, size));
+      this.m.compose(this.p.set(puff.x + Math.cos(a) * reach, y, puff.z + Math.sin(a) * reach * 0.8), this.q, this.s.set(size, size, size));
       this.leaves.setMatrixAt(this.leaf++, this.m);
     }
   }
 
-  /** The last heart's dizzy stars, round the top of the Islander's head (`head`). */
-  dizzy(head: At, age: number, reduced: boolean) {
+  /** The last heart's dizzy stars, circling round `over`, a point above the top of the Islander's head. */
+  dizzy(over: At, age: number, reduced: boolean) {
     if (age < DIZZY_FROM) return;
     for (let i = 0; i < DIZZY; i++) {
       const a = Math.PI * 2 * ((reduced ? 0 : DIZZY_HZ * (age - DIZZY_FROM)) + i / DIZZY);
-      this.putStar(head.x + Math.cos(a) * 0.3, head.y + 0.05 * Math.sin(a * 2), head.z + Math.sin(a) * 0.22, 0.8, reduced ? 0 : age * 3, FX_COLOURS.dizzy);
+      this.putStar(over.x + Math.cos(a) * DIZZY_ORBIT[0], over.y + DIZZY_BOB * Math.sin(a * 2), over.z + Math.sin(a) * DIZZY_ORBIT[1], DIZZY_SIZE, reduced ? 0 : age * 3, FX_COLOURS.dizzy);
     }
   }
 

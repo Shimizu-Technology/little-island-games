@@ -191,10 +191,19 @@ describe('the board', () => {
     swipe(0, -18);
     await frame();
     expect(onTone.mock.calls).toEqual([['rail-swoosh-up', true]]);
+    // A mango on the square the Islander is stepping into: a pop, and the chick's chirp with no haptic.
+    onTone.mockClear();
+    const s = runtime.state!;
+    expect(s.phase).toBe('step');
+    s.pickup = { col: s.move!.next.col, row: s.move!.next.row, kind: 'mango' };
+    for (let i = 0; i < 60 && !onTone.mock.calls.some(([k]) => k === 'rail-mango'); i++) await frame();
+    const quiet = onTone.mock.calls.filter(([k]) => ['rail-chick', 'rail-rustle', 'rail-boop', 'rail-cheer'].includes(k));
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(quiet.every(([, h]) => h === false)).toBe(true);
+    expect(onTone.mock.calls).toEqual([['rail-mango', true], ['rail-chick', false]]);
     onTone.mockClear();
     await bump();
     expect(onTone).toHaveBeenCalledWith('rail-bonk', true);
-    expect(onTone.mock.calls.filter(([k]) => k === 'rail-rustle' || k === 'rail-boop' || k === 'rail-cheer').every(([, h]) => h === false)).toBe(true);
   });
 
   it('puts the count\'s arrow well ahead of an Islander held late in a step up, never on them (PR #297 review N-2)', async () => {

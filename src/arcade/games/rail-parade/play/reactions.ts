@@ -10,11 +10,12 @@
  * up control.
  */
 import type { Scene } from 'three';
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import type { Direction } from '../../grid/rules';
 import type { ParadeCue, ParadeState, ParadeView } from '../parade/engine';
 import { colToX, rowToZ } from '../three/frame';
 import type { RailGarden } from '../three/GardenWorld';
+import { ISLANDER_SCALE } from '../three/pose';
 import { MomentFx } from './fx';
 import { blinkHidden, bonkShift, bonkSquash, DIZZY_FROM, ParadeMoments, steadyOutline } from './moments';
 import { SteadyOutline } from './outline';
@@ -66,8 +67,23 @@ export const PERK_STRETCH = 0.1;
 export const PERK_LOOK = 0.7;
 /** At the recoil Rilla gives way by this share of the Islander's step back. */
 const RILLA_GIVE = 0.45;
-/** Height above the Islander's head where the dizzy stars circle. */
-const DIZZY_ABOVE = 0.32;
+/**
+ * The dizzy stars circle this far above the top of the Islander's head, hair and hat included,
+ * measured from the head's own bounding box each frame: their lowest point stays clear of it.
+ */
+export const DIZZY_CLEAR = 0.3;
+/**
+ * Where the bonk's stars burst, seen from the 65° camera, so the Islander's body never hides them
+ * (spec: Bumps). Bumping up the garden they burst over the Islander's head; bumping down, out in
+ * front of their feet, toward the camera; bumping sideways, beside their head. In squares, from
+ * the middle of the Islander's square: how far above the top of their head, how far out in front
+ * and at what height, and how far out to the side and how far below the top of their head.
+ */
+export const BURST_OVER = 0.75;
+export const BURST_FRONT = 1.25;
+export const BURST_FRONT_Y = 0.45;
+export const BURST_SIDE = 0.75;
+export const BURST_SIDE_DROP = 0.2;
 
 /** Shortest signed angle from a to b. */
 function angleTo(a: number, b: number) {
@@ -83,8 +99,12 @@ export class ParadeReactions {
   readonly fx: MomentFx;
   readonly outline: SteadyOutline;
   private readonly _v = new Vector3();
+  private readonly box = new Box3();
   private readonly at = { x: 0, y: 0, z: 0 };
   private readonly to = { x: 0, y: 0, z: 0 };
+  private readonly puff = { x: 0, y: 0, z: 0 };
+  /** The top of the Islander's head standing, hair and hat included, above the ground in squares. */
+  readonly crown: number;
 
   constructor(
     readonly scene: Scene,
@@ -92,6 +112,10 @@ export class ParadeReactions {
   ) {
     this.fx = new MomentFx(scene, garden.materials);
     this.outline = new SteadyOutline(garden.materials.ink);
+    // Measured once from the built rig: its head's top over its feet, at the parade's scale.
+    const root = garden.islander.root;
+    root.updateMatrixWorld(true);
+    this.crown = ((this.box.setFromObject(garden.islander.head).max.y - root.position.y) / root.scale.y) * ISLANDER_SCALE;
   }
 
   /** Before the garden is laid out: the moments' clocks, and each place's hop in the line. */
@@ -105,7 +129,6 @@ export class ParadeReactions {
   /** After the garden is laid out: what the moments do to the Islander and Rilla, and the effects. */
   pose(s: ParadeState, v: ParadeView, reduced: boolean) {
     const g = this.garden, rig = g.islander, root = rig.root, rilla = g.rilla, mo = this.moments, fx = this.fx;
-    const X = (col: number) => colToX(v.cols, col), Z = (row: number) => rowToZ(v.rows, row);
     const shown = v.body.length > 0;
     fx.begin();
 
@@ -132,11 +155,23 @@ export class ParadeReactions {
       const back = Math.min(0, shift) * RILLA_GIVE;
       rilla.position.x += dc * back;
       rilla.position.z += dr * back;
-      const at = this.at;
-      at.x = X(head.col + dc * 0.5);
-      at.y = 0.55;
-      at.z = Z(head.row + dr * 0.5);
-      fx.bonk(at, bonk.age, reduced);
+      const at = this.at, puff = this.puff, x = colToX(v.cols, head.col), z = rowToZ(v.rows, head.row);
+      puff.x = x + dc * 0.5;
+      puff.z = z + dr * 0.5;
+      if (dc !== 0) {
+        at.x = x + dc * BURST_SIDE;
+        at.y = this.crown - BURST_SIDE_DROP;
+        at.z = z;
+      } else if (dr > 0) {
+        at.x = x;
+        at.y = BURST_FRONT_Y;
+        at.z = z + BURST_FRONT;
+      } else {
+        at.x = x;
+        at.y = this.crown + BURST_OVER;
+        at.z = z - 0.5;
+      }
+      fx.bonk(at, puff, bonk.age, reduced);
     }
 
     // Protected: a blink, or a steady outline with Reduce Motion.
@@ -159,7 +194,7 @@ export class ParadeReactions {
     if (bonk?.final && shown) {
       rig.head.getWorldPosition(this._v);
       this.at.x = this._v.x;
-      this.at.y = this._v.y + DIZZY_ABOVE;
+      this.at.y = this.box.setFromObject(rig.head).max.y + DIZZY_CLEAR;
       this.at.z = this._v.z;
       fx.dizzy(this.at, bonk.age, reduced);
     }
@@ -168,9 +203,9 @@ export class ParadeReactions {
     const pick = mo.pickup;
     if (pick && shown) {
       rig.foreR.getWorldPosition(this._v);
-      this.at.x = X(pick.col);
+      this.at.x = colToX(v.cols, pick.col);
       this.at.y = 0.2;
-      this.at.z = Z(pick.row);
+      this.at.z = rowToZ(v.rows, pick.row);
       this.to.x = this._v.x;
       this.to.y = this._v.y - 0.12;
       this.to.z = this._v.z;
@@ -179,9 +214,9 @@ export class ParadeReactions {
 
     // The nest's warm celebration, under the Islander standing on it.
     if (mo.nest !== null && shown) {
-      this.at.x = X(v.body[0].col);
+      this.at.x = colToX(v.cols, v.body[0].col);
       this.at.y = 0;
-      this.at.z = Z(v.body[0].row);
+      this.at.z = rowToZ(v.rows, v.body[0].row);
       fx.nest(this.at, mo.nest, reduced);
     }
     fx.end();
