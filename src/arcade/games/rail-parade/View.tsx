@@ -107,6 +107,7 @@ export function RailBoard({
   helper,
   outfit,
   onResult,
+  onEnd,
   onTone,
   size: allottedSize,
   height: availableHeight,
@@ -118,6 +119,7 @@ export function RailBoard({
   helper: boolean;
   outfit: OutfitId;
   onResult: (r: ArcadeResult) => void;
+  onEnd?: () => void;
   onTone: (s: string, haptic?: boolean) => void;
   size: number;
   height: number;
@@ -362,6 +364,8 @@ export function RailBoard({
     if (active && state.current.helper !== helper) dispatch({ type: "helper", value: helper });
   }, [active, helper, dispatch, state]);
 
+  const over = !!railResult(s);
+  useEffect(() => { if (over) onEnd?.(); }, [over, onEnd]);
   useEffect(() => {
     if (!active) {
       readyResult.current = null;
