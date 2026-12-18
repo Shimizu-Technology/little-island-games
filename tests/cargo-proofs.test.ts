@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { decodeInputs, encodeInputs, realEngine, replay } from "../src/arcade/games/canoe-cargo/cargo/bot";
-import { cargoResult, createCargo3D, validCargo3D } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { botPlay, decodeInputs, encodeInputs, realEngine, replay, type CargoEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
+import { cargoResult, createCargo3D, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
 import {
   DARE_ROWS,
   ENDLESS_CAP_ROWS,
@@ -14,6 +15,7 @@ import {
   proveLevelRun,
   recoveryProblems,
   rescueRowsProblems,
+  tideProblems,
   timingProblems,
   todayTideLoads,
 } from "../src/arcade/games/canoe-cargo/cargo/prove";
@@ -29,6 +31,8 @@ const proofs: {
   endless: { rows: number; seeds: Record<string, Pair> };
 } = JSON.parse(readFileSync(new URL("./fixtures/cargo-proofs.json", import.meta.url), "utf8"));
 const runOf = (pair: Pair, helper: boolean) => decodeInputs(helper ? pair.on : pair.off);
+/** The open cells on the keel row just after a tide rose. */
+const tideWidth = (s: CargoState) => s.board.slice((ROWS - 1) * COLS).filter((p) => p === null).length;
 
 describe("World 1's proved seed pool", () => {
   it("serves 8 distinct proved seeds on each of w1-1 to w1-8, and Endless has its fixed proved seeds", () => {
@@ -87,10 +91,16 @@ describe("World 1's proved seed pool", () => {
     const inputs = runOf(proofs.levels["w1-3"][provedCargo.levels["w1-3"][0]], false);
     const short = replay(realEngine, createCargo3D("w1-3", provedCargo.levels["w1-3"][0]), inputs.slice(0, -1));
     expect(levelProblems("w1-3", false, short)).toContain(`ended in ${short.phase}`);
-    // A dare run that never sent two rows at once fails the w1-6 check.
+  });
+
+  it("a cleared three-star w1-6 run that never sent two rows at once fails on the dare alone (broken case)", () => {
+    // The bot plays w1-6 without chasing the dare until a served seed gives a clean win made only of single rows.
     const level = "w1-6" as LevelId,
-      plain = replay(realEngine, createCargo3D(level, 11), runOf(proofs.levels["w1-1"][provedCargo.levels["w1-1"][0]], false));
-    expect(levelProblems(level, false, plain).length).toBeGreaterThan(0);
+      runs = provedCargo.levels[level].map((seed) => botPlay(realEngine, createCargo3D(level, seed)).state),
+      singles = runs.find((s) => s.phase === "cleared" && s.rescues === 0 && s.bestRows === 1);
+    expect(singles, "a w1-6 win with single rows only").toBeDefined();
+    expect(cargoResult(singles!)).toMatchObject({ cleared: true, stars: 3, facts: { rows: 1 } });
+    expect(levelProblems(level, false, singles!)).toEqual(["best send 1 rows, dare needs 2"]);
   });
 });
 
@@ -121,12 +131,26 @@ describe("post-rescue recovery (replayed)", () => {
     }
   });
 
-  it("a replay that never reached its rescue, or reached a second one, is not a recovery (broken cases)", () => {
+  it("a replay that never reached its rescue is not a recovery, and a rescue that leaves a parcel in rows 0 to 5 is caught (broken cases)", () => {
     const saved = proofs.recovery.levels["w1-4"],
       start = createCargo3D("w1-4", saved.seed),
       plainRun = runOf(proofs.levels["w1-4"][saved.seed], false);
     expect(rescueRowsProblems(realEngine, start, plainRun)).toEqual(["no rescue wait was reached"]);
     expect(recoveryProblems(replay(realEngine, start, plainRun))[0]).toMatch(/^0 rescues/);
+    // This engine's rescue leaves one parcel behind on row 5.
+    const leaky: CargoEngine = {
+      ...realEngine,
+      step: (s, input, dt) => {
+        const next = realEngine.step(s, input, dt);
+        if (next.phase !== "wait" || s.phase === "wait") return next;
+        const board = [...next.board];
+        board[5 * COLS] = { kind: "fish", value: 1, stuck: false };
+        return { ...next, board };
+      },
+    };
+    const forced = decodeInputs(saved.off[2]);
+    expect(rescueRowsProblems(realEngine, start, forced)).toEqual([]);
+    expect(rescueRowsProblems(leaky, start, forced).some((p) => p.startsWith("rows 0 to 5 not empty"))).toBe(true);
   });
 });
 
@@ -141,9 +165,10 @@ describe(`Endless: ${ENDLESS_PROOF_ROWS - ENDLESS_CAP_ROWS} rows past the ${ENDL
       expect(timingProblems(realEngine, start, inputs)).toEqual([]);
       const seen = endlessSeen(realEngine, start, inputs);
       expect(seen.tiers).toEqual(ENDLESS_TIER_MS.map((_, i) => i));
-      // No tide in the first tier, then wide 4, shifting 3 and narrow 2 in order.
-      const patterns = [...new Set(seen.tides.map((t) => `${t.width}${t.shift ? "s" : ""}`))];
-      expect(patterns).toEqual(["4", "3s", "2"]);
+      // Measured on the hold: no tide in the first tier, then wide 4, shifting 3 (2 columns right each rise) and narrow 2.
+      expect(tideProblems(seen)).toEqual([]);
+      expect([...new Set(seen.tides.map((t) => t.width))]).toEqual([4, 3, 2]);
+      expect(seen.tides.filter((t) => t.width === 3).length).toBeGreaterThan(1);
       expect(Math.min(...seen.tides.map((t) => t.lines))).toBeGreaterThanOrEqual(10);
       for (const tide of seen.tides.filter((t) => t.loads >= 0)) {
         // Measured loads between tide rows: at least the new cadence, and more than today's at the same row count.
@@ -151,6 +176,40 @@ describe(`Endless: ${ENDLESS_PROOF_ROWS - ENDLESS_CAP_ROWS} rows past the ${ENDL
         expect(tide.loads).toBeGreaterThan(todayTideLoads(tide.lines, helper));
       }
     }
+  });
+
+  it("an engine that raises a wrong tide row fails the measured check (broken cases)", () => {
+    const seed = provedCargo.endless[0],
+      start = createCargo3D("endless", seed),
+      inputs = runOf(proofs.endless.seeds[seed], false);
+    /** An engine whose tide rows come out changed by `change`, given the round before and just after the rise. */
+    const wrongRise = (change: (before: CargoState, after: CargoState) => CargoState): CargoEngine => ({
+      ...realEngine,
+      step: (s, input, dt) => {
+        const next = realEngine.step(s, input, dt);
+        return next.tides > s.tides ? change(s, next) : next;
+      },
+    });
+    const keelWith = (after: CargoState, open: (c: number) => boolean): CargoState => ({
+      ...after,
+      board: [...after.board.slice(0, (ROWS - 1) * COLS), ...Array.from({ length: COLS }, (_, c) => (open(c) ? null : { kind: "crate" as const, value: 1, stuck: true }))],
+    });
+    // One more open cell than the rule allows.
+    const wide = wrongRise((_, after) => {
+      const width = tideWidth(after),
+        from = after.gap + width < COLS ? after.gap : after.gap - 1;
+      return { ...keelWith(after, (c) => c >= from && c <= from + width), gap: from };
+    });
+    expect(tideProblems(endlessSeen(wide, start, inputs)).some((p) => p.includes("wide, not"))).toBe(true);
+    // A shifting gap that moves 1 column instead of 2.
+    const lazy = wrongRise((before, after) => {
+      if (tideWidth(after) !== 3) return after;
+      const gap = (before.gap + 1) % (COLS - 2);
+      return { ...keelWith(after, (c) => c >= gap && c < gap + 3), gap };
+    });
+    expect(tideProblems(endlessSeen(lazy, start, inputs)).some((p) => p.startsWith("shifting tide"))).toBe(true);
+    // The real engine's rows pass.
+    expect(tideProblems(endlessSeen(realEngine, start, inputs))).toEqual([]);
   });
 
   it("a run cut short is not a proof (broken case)", () => {

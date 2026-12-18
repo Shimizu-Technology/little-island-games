@@ -69,6 +69,17 @@ describe("the planning bot plays like a careful child", () => {
     expect(timingProblems(realEngine, start, woken).some((p) => p.includes("no bundle waiting"))).toBe(true);
   });
 
+  it("flags a turn sent during a clear beat, which the buffer would run on the next bundle's first frame (broken case)", () => {
+    // Find a drop that sent rows: its clear beat lasts 340 ms, so a turn 250 ms later falls inside it.
+    let at = -1;
+    replay(realEngine, start, run.inputs, undefined, (s, [tick, action]) => {
+      if (at < 0 && action === "drop" && realEngine.reduce(s, { type: "drop" }).phase === "clear") at = tick;
+    });
+    expect(at).toBeGreaterThan(0);
+    const sneaky: BotInput[] = [...run.inputs, [at + ACTION_MS, "rotate"] as BotInput].sort((a, z) => a[0] - z[0]);
+    expect(timingProblems(realEngine, start, sneaky).some((p) => p.includes("during the clear"))).toBe(true);
+  });
+
   it("reads only what a child can see: the seed and open bag never change a plan", () => {
     const sight = sightOf(start);
     expect(Object.keys(sight)).not.toContain("seed");

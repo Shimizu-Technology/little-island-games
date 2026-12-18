@@ -11,7 +11,7 @@ import { cargoCadence as todayCadence, cargoStep as stepToday, createCargo as cr
 import { advance, beatLeft, botPlay, realEngine, replay, REACTION_MS, ACTION_MS, type BotInput, type BotRun, type CargoEngine } from "./bot";
 import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, type CargoParcel, type CargoState } from "./engine";
 import { ENDLESS_TIER_MS, ENDLESS_TIER_ROWS, endlessTier, fallMs, tideRule, type CargoLevelId } from "./pace";
-import { CLOCK_PER_TICK, COLS, COUNT_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SPAWN_COL } from "./tuning";
+import { CLOCK_PER_TICK, COLS, COUNT_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHIFT_STEP, SPAWN_COL } from "./tuning";
 
 export const HELPERS = [false, true] as const;
 /** Served seeds per level. */
@@ -83,8 +83,14 @@ export function rescueRowsProblems(engine: CargoEngine, start: CargoState, input
   return out;
 }
 
-/** What an Endless run saw: the speed tiers it passed through and every tide row, with the loads since the one before. */
-export type EndlessSeen = { tiers: number[]; tides: { lines: number; width: number; shift: boolean; loads: number }[] };
+/**
+ * One tide row as it was found in the hold just after it rose: the keel row's open cells (`width`, from
+ * column `gap`), the engine's own `gap`, whether the open cells were side by side with stuck crates in
+ * every other cell, and the loads since the tide row before (-1 for the first one).
+ */
+export type SeenTide = { lines: number; width: number; gap: number; stateGap: number; wellFormed: boolean; loads: number };
+/** What an Endless run saw: the speed tiers it passed through and every tide row it measured. */
+export type EndlessSeen = { tiers: number[]; tides: SeenTide[] };
 /** Endless: the bot sends ENDLESS_PROOF_ROWS rows with no rescue. */
 export function proveEndlessRun(seed: number, helper: boolean, engine: CargoEngine = realEngine): Proof {
   const run = botPlay(engine, createCargo3D("endless", seed, helper), { until: (s) => s.lines >= ENDLESS_PROOF_ROWS });
@@ -93,23 +99,51 @@ export function proveEndlessRun(seed: number, helper: boolean, engine: CargoEngi
   if (run.state.rescues) out.push(`${run.state.rescues} rescues`);
   return proof(run, out);
 }
-/** Replay an Endless run and note its tiers and tide rows. */
+/** Replay an Endless run and note its tiers, and measure every tide row on the keel row of the hold. */
 export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: readonly BotInput[]): EndlessSeen {
   const tiers = new Set<number>(),
-    tides: EndlessSeen["tides"] = [];
+    tides: SeenTide[] = [];
   let prev = start,
     lastTideLoads = -1;
   replay(engine, start, inputs, (s) => {
     tiers.add(endlessTier(s.lines));
     if (s.tides > prev.tides) {
-      const rule = tideRule("endless", s.lines)!;
+      // The replay stops each step where a beat ends, so the new row is still the keel row here.
+      const keel = s.board.slice((ROWS - 1) * COLS),
+        open = keel.flatMap((p, c) => (p ? [] : [c])),
+        gap = open.length ? open[0] : -1,
+        wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
       // The first tide counts loads from when tides began; later ones from the tide before.
-      tides.push({ lines: s.lines, width: rule.width, shift: rule.shift, loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
+      tides.push({ lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed, loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
       lastTideLoads = s.loads;
     }
     prev = s;
   });
   return { tiers: [...tiers].sort((a, z) => a - z), tides };
+}
+/**
+ * Problems with the tide rows an Endless run measured. Each row must be one open gap with stuck crates
+ * everywhere else, at the engine's own gap, as wide as the tier's rule. The widths must come in the
+ * order wide 4, shifting 3, narrow 2, and every 3-wide gap must sit 2 columns right of the gap before
+ * it, wrapping round its valid positions.
+ */
+export function tideProblems(seen: EndlessSeen): string[] {
+  const out: string[] = [],
+    order: number[] = [];
+  seen.tides.forEach((t, i) => {
+    const rule = tideRule("endless", t.lines);
+    if (!t.wellFormed) out.push(`tide ${i} at row ${t.lines} is not one open gap among stuck crates`);
+    if (t.gap !== t.stateGap) out.push(`tide ${i} at row ${t.lines} opens at column ${t.gap}, not the engine's ${t.stateGap}`);
+    if (!rule || t.width !== rule.width) out.push(`tide ${i} at row ${t.lines} is ${t.width} wide, not ${rule?.width ?? "absent"}`);
+    if (order[order.length - 1] !== t.width) order.push(t.width);
+    if (t.width === 3) {
+      const before = i ? seen.tides[i - 1].gap : 0,
+        want = (before + SHIFT_STEP) % (COLS - 3 + 1);
+      if (t.gap !== want) out.push(`shifting tide ${i} at row ${t.lines} opens at column ${t.gap}, not ${want}`);
+    }
+  });
+  if (order.join() !== "4,3,2") out.push(`tide widths came in the order ${order.join(", ")}`);
+  return out;
 }
 
 // ---- Playing like a child ----
@@ -117,7 +151,9 @@ export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: read
 /**
  * Problems with how recorded inputs were timed: every turn, slide, Deck press or drop comes at least
  * REACTION_MS after its bundle appeared (or after Continue woke it), every input at least ACTION_MS
- * after the one before, and Continue only while a bundle waits after a rescue.
+ * after the one before, and Continue only while a bundle waits after a rescue. A play input sent during
+ * a breath or clear beat is refused too: the bot never uses the buffer that would run it on the next
+ * bundle's first frame, before the child could react to that bundle.
  */
 export function timingProblems(engine: CargoEngine, start: CargoState, inputs: readonly BotInput[]): string[] {
   const out: string[] = [];
@@ -136,7 +172,8 @@ export function timingProblems(engine: CargoEngine, start: CargoState, inputs: r
     if (action === "continue") {
       if (s.phase !== "wait") out.push(`Continue at ${tick} with no bundle waiting`);
       seen = tick;
-    } else if (tick < seen + REACTION_MS) out.push(`${action} at ${tick}, ${tick - seen} ms after its bundle appeared`);
+    } else if (s.phase !== "play") out.push(`${action} at ${tick} during the ${s.phase}, before the next bundle appeared`);
+    else if (tick < seen + REACTION_MS) out.push(`${action} at ${tick}, ${tick - seen} ms after its bundle appeared`);
   });
   return out;
 }
@@ -247,7 +284,11 @@ export function groundedWindow(start: CargoState, engine: CargoEngine = realEngi
 }
 /** Fall time a row at the cap: 0.300 s, or 0.375 s with Helper, read from the engine's own clock. */
 export const capRowMs = (helper: boolean) => rowClock({ level: "endless", lines: ENDLESS_CAP_ROWS, helper, soft: false })! / CLOCK_PER_TICK;
-/** The time the bot needs for `actions` actions on a fresh bundle. */
+/**
+ * When the drop comes for a fresh bundle that the bot first turns or slides `actions` times: the
+ * reaction time before the first move, then ACTION_MS before each later move and before the drop.
+ * The spec's 1.60 s budget is botNeeds(5): five moves and then the drop.
+ */
 export const botNeeds = (actions: number) => REACTION_MS + actions * ACTION_MS;
 export { MAX_LOCK_RESETS };
 

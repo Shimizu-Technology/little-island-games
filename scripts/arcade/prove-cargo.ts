@@ -14,8 +14,10 @@
  * It writes src/arcade/games/canoe-cargo/cargo/proved.ts (the served seed pool) and
  * tests/fixtures/cargo-proofs.json (the bot's inputs for every level proof, every recovery point on
  * each level's first seed, and every Endless proof), which tests/cargo-proofs.test.ts replays
- * through the real engine. Today's 2D Canoe Cargo is not read or changed. CC1.18 wires this script
- * into the shared certification script.
+ * through the real engine. Today's 2D Canoe Cargo is never changed. It is read, without changes,
+ * through prove.ts, which imports today's 2D engine (../engine.ts) to measure today's fall speeds
+ * and tide cadence. CC1.18 wires this script into the shared certification script, and when it
+ * deletes the 2D engine it must keep today's numbers in prove.ts some other way.
  */
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
