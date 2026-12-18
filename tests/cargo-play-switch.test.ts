@@ -71,7 +71,7 @@ const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'help
 /** ArcadePlay fields Canoe Cargo has never set. */
 const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /** The fields withCargo3D swaps when a world is on, each deciding by level. */
-const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap'];
+const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap', 'worldNote'];
 
 /** Helper's words as the shared screen asks for them: Number Voyage or not, and the level. */
 const helperOf = (play: ArcadePlay, learning: boolean, level?: ArcadeLevel | 'endless') =>
@@ -281,6 +281,8 @@ describe('with World 1 and Free Play switched on in a test', () => {
         level: level === 'endless' ? 'endless' : cargo3DLevel(level, on), seed: p.seed, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'sunset', weather: 'rain' }, best: level === 'endless' ? 1250 : null,
         onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 797, onPause,
+        // The harbors the round shows (CC1.12): World 1's own, or Free Play's cycle, which stays in Picnic Harbor with only World 1 on.
+        scenery: ['w1'],
       });
     }
     // The chosen name has no saved Free Play score: nothing to pass.

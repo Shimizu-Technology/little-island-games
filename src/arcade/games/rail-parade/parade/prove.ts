@@ -6,8 +6,9 @@
 import { nextRandom, type LevelId } from "../../../types";
 import { advance, botPlay, reactionProblems, replay, type BotInput, type BotRun, type Engine } from "./bot";
 import { createParadeIn, live, paradeBumps, paradeEngine, paradeIn, paradeResult, paradeStars, validParade, type ParadeState } from "./engine";
+import { learnRun, proveNoTrap, type NoTrapProof } from "./coach";
 import { FOUR, inside, isHedge, openSquares, toward, type ParadeGarden } from "./garden";
-import { ENDLESS_GARDEN, type ParadeLevel } from "./levels";
+import { ENDLESS_GARDEN, type LearnLevel, type ParadeLevel } from "./levels";
 import { REACTION_MS, START_LENGTH } from "./tuning";
 
 export const HELPERS = [false, true] as const;
@@ -202,7 +203,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * round's start and every real pickup; and no swipe comes within 0.35 s of one, or less than 0.25 s
  * after the last. Returns what broke (empty when honest) and the served end.
  */
-export function servedProblems(run: BotRun, start: ParadeState): { problems: string[]; end: ParadeState } {
+export function servedProblems(run: BotRun, start: ParadeState, validate: (s: ParadeState) => boolean = validParade): { problems: string[]; end: ParadeState } {
   const moments = [start.time, ...realPickups(start, run.inputs, run.state.time)],
     problems: string[] = [];
   if (!sameValue(run.appear, moments)) problems.push(`recorded moments ${JSON.stringify(run.appear)} are not the real pickups ${JSON.stringify(moments)}`);
@@ -210,7 +211,7 @@ export function servedProblems(run: BotRun, start: ParadeState): { problems: str
   if (!run.inputs.length || run.inputs[0][0] < start.time + REACTION_MS) problems.push("no first swipe 0.35 s after the start");
   let invalid = 0;
   const end = replay(servedEngine, start, run.inputs, run.state.time - (run.inputs.at(-1)?.[0] ?? 0), (s) => {
-    if (!validParade(s)) invalid++;
+    if (!validate(s)) invalid++;
   });
   if (invalid) problems.push(`${invalid} invalid states on the served engine`);
   if (!sameValue(end, run.state)) problems.push("the served engine ends somewhere else");
@@ -253,4 +254,28 @@ export function endlessSeedProblems(seed: number, helper: boolean): string[] {
   const { problems, end } = servedProblems(run, createParadeIn(ENDLESS_GARDEN, "endless", seed, helper));
   if (end.collected < ENDLESS_PROOF_CHICKS || end.lives.hit !== 0) problems.push(`gathered ${end.collected}, bumps ${end.lives.hit}`);
   return problems.map((p) => `${where}: ${p}`);
+}
+
+/**
+ * Everything one Clever Chicks seed must keep, Helper off or on (empty when it keeps it all): the
+ * learning bot gathers every tile in order with no wrong tile, as a child could (coach.ts), for
+ * three stars and a result not marked helped unless Helper was on; and the served engine replays
+ * its swipes to the same end with every state valid. `validate` is the served check; the seed
+ * search passes one that takes any seed.
+ */
+export function learnSeedProblems(level: LearnLevel, seed: number, helper: boolean, validate: (s: ParadeState) => boolean = validParade): string[] {
+  const where = `${level.id}:${seed} helper ${helper}`,
+    start = createParadeIn(level, level.id, seed, helper),
+    run = learnRun(level, seed, helper);
+  if (!run.ok) return [`${where}: ${run.reason}`];
+  const problems = servedProblems(run, start, validate).problems.map((p) => `${where}: ${p}`),
+    result = paradeResult(run.state);
+  if (!result?.cleared || result.stars !== 3 || result.score !== level.target * 40 || result.helped !== helper || result.end !== "nest" || run.state.learn?.wrong !== 0)
+    problems.push(`${where}: ends ${JSON.stringify(result)}`);
+  return problems;
+}
+/** Every resting state a child can reach on one served Clever Chicks seed, proved (coach.ts). */
+export function noTrapProblems(level: LearnLevel, seed: number, validate: (s: ParadeState) => boolean = validParade): NoTrapProof {
+  const proof = proveNoTrap(level, seed, validate);
+  return { ...proof, problems: proof.problems.map((p) => `${level.id}:${seed} no-trap: ${p}`) };
 }
