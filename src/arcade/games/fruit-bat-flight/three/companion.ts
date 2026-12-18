@@ -9,12 +9,17 @@ export type FlightCheerReason = 'ten-trees' | 'last-tree' | 'own-best';
 export type FlightCompanionExtra = {
   /** Latest cheer and when it started (scene clock), or null. A new clock means a new cheer. */
   readonly cheer: { readonly clock: number; readonly reason: FlightCheerReason } | null;
+  /** The next opening to fly through (H), from the rules' own view; null once the flight has ended. */
+  readonly next?: FlightNextOpening | null;
 };
+/** An opening as the rules count it (H): its tree's centre and width, the opening's middle and height. */
+export type FlightNextOpening = { readonly x: number; readonly width: number; readonly openingY: number; readonly openingHeight: number };
 
 /**
  * Slot for Tavi the Mariana fruit bat (p2.09). Gets the whole scene frame (trees and fruit, so he never
  * covers the next opening, its golden fruit or a trail), the view, the rider's placement and the step.
- * p2.09 supplies the implementation through `FlightWorldOptions.companion` without editing FlightWorld.
+ * p2.09 supplies it through `FlightWorldOptions.companion` (three/tavi.ts) without editing FlightWorld; this
+ * empty slot stays for a world built without him.
  */
 export type FlightCompanionSlot = FlightSlot<FlightCompanionExtra>;
 

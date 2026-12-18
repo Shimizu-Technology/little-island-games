@@ -82,6 +82,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICKS } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
 const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
 const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
@@ -142,6 +143,11 @@ const activate = (i: number) => act(async () => ringButton(i).props.onAccessibil
 const tapAway = () => act(async () => runtime.surface.at(-1)!.tap());
 
 describe('the board', () => {
+  it('gives the Islander the glider their saved outfit opens, as the flying worlds do (#193)', async () => {
+    await mount({ outfit: 'starlight' });
+    expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.starlight);
+  });
+
   it('shows the sum and answers against the target, and no hearts anywhere', async () => {
     await mount({ overlayTop: 70 });
     await frame();
@@ -155,6 +161,8 @@ describe('the board', () => {
     // The scene: Sunset Forest, with the rings slot and the numbers of the first question.
     expect(runtime.options!.world).toBe('w1');
     expect(runtime.options!.rings).toBe(createRingsSlot);
+    // With no outfit given, the Islander flies the woven leaf glider (#193).
+    expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.island);
     expect(runtime.rings!.numbers).toEqual(QS[0].choices);
     expect(runtime.rings!.heights).toEqual(RING_Y);
     expect(runtime.view!.hovering).toBe(true);
