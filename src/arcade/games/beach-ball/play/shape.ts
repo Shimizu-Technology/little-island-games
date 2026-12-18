@@ -25,9 +25,9 @@ export function pointAt(seat: Seat, x: number): BallPoint {
   return { seat, x };
 }
 
-/** A ball at (x, y) moving at (vx, vy), waiting `wait` ticks on its serve spot first. */
+/** A ball at (x, y) moving at (vx, vy) with no spin, waiting `wait` ticks on its serve spot first. */
 export function ballAt(x: number, y: number, vx: number, vy: number, wait: number, serve: number, goals: number, point: BallPoint | null): Ball {
-  return { x, y, vx, vy, wait, serve, rally: 0, goals, point };
+  return { x, y, vx, vy, spin: 0, wait, serve, rally: 0, goals, point };
 }
 
 /** A match before its first tick, with no balls yet. A solo match always opens toward the child. */
@@ -39,6 +39,7 @@ export function blankState(level: LevelId | "endless", seed: number, helper: boo
     rng: seed >>> 0,
     mode,
     strength,
+    tier: 0,
     helper,
     helped: helper,
     opening: mode === "solo" ? 0 : opening === 1 ? 1 : 0,
@@ -48,6 +49,7 @@ export function blankState(level: LevelId | "endless", seed: number, helper: boo
     party: 0,
     carry: 0,
     tick: 0,
+    tideClock: 0,
     paddles: [idlePaddle(MID_X), idlePaddle(MID_X)],
     bibi: { aim: MID_X },
     balls: [],

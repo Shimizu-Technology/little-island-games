@@ -533,7 +533,8 @@ describe('importing the entry starts nothing', () => {
       expect(audio, t.tone).toContain(`"${t.tone}": () => require("../../assets/arcade/kit/${t.tone}.wav")`);
     }
     // The table loads only for Palm Patrol, and only while the switch has a world: no audio waits at module level.
-    expect(audio).toContain(`game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones : {}`);
+    // Canoe Cargo's gated branch (CC1.09) follows Palm's, so the line no longer ends the chain.
+    expect(audio).toMatch(/game === 'palm-patrol' && PALM_3D\.size > 0 \? palm3DTones(?: : \{\})?\n/);
   });
 });
 
