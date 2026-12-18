@@ -14,6 +14,11 @@ export const PATROL_GOAL = 'Slide your Islander. Hold to toss nets at the beetle
  * them with the final lesson's teaching text.
  */
 export const PATROL_TEACHING = 'Slide anywhere to move your Islander. Hold to toss.';
+/**
+ * What Helper does in a 3D arcade level and in Endless, on the level card and the Pause sheet (spec: "Pausing and
+ * Helper mid-round"): the beetles drift and dive slower, a dive is warned for longer, and there are five hearts.
+ */
+export const PATROL_HELPER = 'Slower beetles and dives, longer dive warnings and five hearts. Same stars.';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
 /** What a screen reader hears on the grove itself. */

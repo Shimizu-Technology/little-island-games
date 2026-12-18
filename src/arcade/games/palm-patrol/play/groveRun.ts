@@ -80,7 +80,7 @@ export class BeetlePresses {
 }
 
 /** What one frame of the round sounds and shows: read from the state change, so two together are both told. */
-export type GroveMoment = 'toss' | 'wrong' | 'net' | 'help' | 'clear';
+export type GroveMoment = 'toss' | 'wrong' | 'net' | 'help' | 'clear' | 'ask';
 export function groveMoments(a: GroveState, b: GroveState): GroveMoment[] {
   const out: GroveMoment[] = [];
   if (b.hint && !a.hint && b.matched === a.matched) out.push('help');
@@ -89,6 +89,8 @@ export function groveMoments(a: GroveState, b: GroveState): GroveMoment[] {
   if (b.shots > a.shots) out.push('toss');
   if (b.misses > a.misses) out.push('wrong');
   if (groveOver(b) && !groveOver(a)) out.push('clear');
+  // The next fact is drawn: a screen reader hears its prompt.
+  else if (b.prompt !== a.prompt && !groveOver(b)) out.push('ask');
   return out;
 }
 
