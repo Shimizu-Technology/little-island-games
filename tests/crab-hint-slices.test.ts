@@ -59,7 +59,9 @@ describe('Crab hint search', () => {
  // still does; wall time is reported beside it. Host jitter allowance: 1 ms, and a search
  // fails only if it overruns on three separate runs (a missing yield overruns every time; a
  // GC pause does not repeat). Not a device timing claim.
- const sliceMs=8, jitterMs=1;
+ // Shared CI runners add up to about 1.6 ms of CPU to one slice on all three runs (9.57 and 9.53 ms
+ // seen, 18 Dec); a missing yield still overruns by tens of milliseconds there, so CI gets 2.5 ms.
+ const sliceMs=8, jitterMs=process.env.GITHUB_ACTIONS === 'true' ? 2.5 : 1;
  const cpu=()=>{const u=process.threadCpuUsage();return (u.user+u.system)/1000;};
  async function measure(d:Descriptor,program:Command[]) {
   const slices:number[]=[], walls:number[]=[], began=performance.now();let last=began, lastCpu=cpu();
