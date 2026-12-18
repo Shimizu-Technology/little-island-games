@@ -19,6 +19,7 @@ import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { railLevels } from "../src/arcade/games/rail-parade/engine";
 import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
+import { WEAR } from "../src/arcade/games/rail-parade/three/look";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook, type IslanderLook } from "../src/islander/look";
@@ -156,6 +157,14 @@ const rail = arcadeGames.find(g => g.id === "rail-parade")!;
 const TODAY = "assets/art/arcade/rail-parade.webp";
 /** A child's own Islander, not the default one, so a picture that ignores it shows. */
 const childLook: IslanderLook = { ...defaultLook, skinTone: "cocoa", hairStyle: "afro-puffs", hairColor: "auburn", outfit: "overalls", hat: "flower-crown" };
+/** Everything Rilla's picture draws, as text: each shape with its own props, in order. */
+function drawing(n: ReactTestInstance | string): string {
+  if (typeof n === "string") return n;
+  const props = Object.entries(n.props).filter(([k, v]) => k !== "children" && typeof v !== "function").sort(([a], [b]) => a.localeCompare(b));
+  return `<${String(n.type)} ${JSON.stringify(props)}>${n.children.map(drawing).join("")}</>`;
+}
+/** The colour each outfit is known by in the garden, so a drawing that skips an outfit shows. */
+const outfitColour = { island: WEAR.flower, sunhat: WEAR.straw, explorer: WEAR.snorkel, starlight: WEAR.sash } as const;
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 
 /** A real saved Rail Parade record with 60 stars, so every outfit is open and Starlight is worn. */
@@ -230,6 +239,23 @@ describe("Rilla in Rail Parade's pictures", () => {
       expect(root!.root.findByType(Image).props.source).toBe(TODAY);
       await act(async () => { root!.unmount(); });
       root = undefined;
+    }
+  });
+
+  it("draws each of Rilla's four outfits differently, in both pictures", async () => {
+    for (const companion of ["pair", "alone"] as const) {
+      const drawn: string[] = [];
+      for (const outfit of outfitIds) {
+        await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="rail-parade" outfit={outfit} size={108} companion={companion} /></IslanderLookContext.Provider>); });
+        const [svg] = rillas(root!.root)[0].findAll(x => String(x.type) === "Svg");
+        const picture = drawing(svg);
+        expect(picture, `${companion} ${outfit}`).toContain(JSON.stringify(outfitColour[outfit]));
+        for (const other of outfitIds.filter(o => o !== outfit)) expect(picture, `${companion} ${outfit} wears ${other}`).not.toContain(JSON.stringify(outfitColour[other]));
+        drawn.push(picture);
+        await act(async () => { root!.unmount(); });
+        root = undefined;
+      }
+      expect(new Set(drawn).size, companion).toBe(outfitIds.length);
     }
   });
 
