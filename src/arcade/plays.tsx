@@ -290,7 +290,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     helperDetail: learning => learning ? "Highlights the next stone. Same stars." : "Slower play. Five hearts. Same stars.",
     levels: allCrossingLevels, level: id => crossingLevel(id)!,
     speech: learning => `arcade-crab-${learning ? "learn" : "intro"}`,
-    clearedTitle: "Home by the sea!", fullBleed: true,
+    // Number Lagoon is counting, not crossing the sea, so its levels get their own win title.
+    clearedTitle: level => level !== "endless" && level.world === "learn" ? "You counted home!" : "Home by the sea!", fullBleed: true,
     // Every crossing draws under the see-through header, and its HUD starts below the header's measured height.
     headerMode: () => "overlay",
     // The Islander hops the six worlds and Endless with Kiko beside them. Kiko stays away from the counting
