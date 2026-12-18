@@ -1,9 +1,8 @@
 /**
  * The new Beach Ball's state and inputs, shared by the rules and the validator.
  *
- * Later tickets add to this shape without changing what is here: BB1.04 (issue #272) adds Bibi's
- * threat tracking, reaction delay and tiring as new fields of `bibi`, and BB1.05 steps Free Play's
- * `tier` and starts its moving tide on `tideClock`. Each ball keeps its own serve clock and its own
+ * Later tickets add to this shape without changing what is here: BB1.05 steps Free Play's `tier`
+ * and starts its moving tide on `tideClock`. Each ball keeps its own serve clock and its own
  * spin, so a point on one ball never stops another ball's rally.
  */
 import type { ArcadeResult, LevelId } from "../../../types";
@@ -45,8 +44,16 @@ export type Ball = {
  * count before the rally goes on.
  */
 export type BeachHold = "none" | "paused" | "tap" | "count";
-/** Bibi's paddle in a solo match. `aim` is where she is told to stand; BB1.04 adds her own choices. */
-export type Bibi = { aim: number };
+/**
+ * Bibi in a solo match, in plain fields the board can draw (play/bibi.ts has her rules). `aim` is
+ * where she is heading. `tracked` is the index of the ball she watches, or null while she drifts or
+ * rests. `reaction` is the ticks she still holds still for before moving to that ball. `returns`
+ * counts her returns since the last point on either ball: from 6 she is tired, and from 8 she rests
+ * with her paddle dimmed until the next point. `scripted` is set once a `bibi` input places her by
+ * hand, for a scripted demo or a test; she then makes no moves of her own for the rest of the match.
+ * In a two-player match none of this is used.
+ */
+export type Bibi = { aim: number; scripted: boolean; tracked: number | null; reaction: number; returns: number };
 export type BeachCue = "ready" | "paddle" | "wall" | "ring" | "point" | "match" | "clear" | "over" | "finish";
 export type BeachPlayState = {
   version: 1;
@@ -89,9 +96,10 @@ export type BeachPlayState = {
   event: number;
 };
 /**
- * Touches carry a finger id and a court position in logical units. `bibi` places Bibi's paddle in a
- * solo match until BB1.04 gives her her own moves. `pause` and `resume` come from the Pause sheet,
- * and `helper` from its Helper switch.
+ * Touches carry a finger id and a court position in logical units. `pause` and `resume` come from
+ * the Pause sheet, and `helper` from its Helper switch. A real match never sends `bibi`: Bibi makes
+ * her own moves. `bibi` hands her paddle to a script for the rest of the match, placing it by hand,
+ * which scripted demos and tests use.
  */
 export type BeachPlayInput =
   | { type: "tick" }

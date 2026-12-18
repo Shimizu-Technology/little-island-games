@@ -3,7 +3,9 @@
  * each one on its own (tests/beach-play-validate.test.ts).
  */
 import { validLevelId } from "../../../types";
+import { bibiResting, reactionTicks } from "./bibi";
 import {
+  BIBI_REST,
   BREATH_TICKS,
   COUNT_TICKS,
   GOAL_BOTTOM,
@@ -83,7 +85,7 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
   if (!exact(v.bibi, BIBI_FIELDS)) return false;
   const s = v as BeachPlayState;
-  return validClock(s) && validTide(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBalls(s);
+  return validClock(s) && validTide(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBibi(s) && validBalls(s);
 }
 
 /**
@@ -182,10 +184,30 @@ function validPaddles(s: BeachPlayState): boolean {
   if (a.finger && b.finger && a.finger.id === b.finger.id) return false;
   // A match that has been won or stopped holds no fingers.
   if (s.phase !== "play" && (a.finger || b.finger)) return false;
-  // Bibi stands on her own rail, and in a two-player match she is not there at all.
+  // Bibi heads for a spot on her own rail.
   if (!num(s.bibi.aim, railMin(PADDLE_W), railMax(PADDLE_W))) return false;
-  if (isBibi(s, 1)) return b.finger === null;
-  return s.bibi.aim === MID_X;
+  return !isBibi(s, 1) || b.finger === null;
+}
+
+/** Bibi's own moves: what she watches, how long she holds still, and how many returns she has made. */
+function validBibi(s: BeachPlayState): boolean {
+  const b = s.bibi;
+  if (typeof b.scripted !== "boolean") return false;
+  // She makes at most 8 returns between points, since from her 8th she rests and returns nothing.
+  if (!whole(b.returns, BIBI_REST)) return false;
+  // Her hold is never longer than her longest reaction delay, with Helper on and tired.
+  if (!whole(b.reaction, reactionTicks(s.strength, s.helped, true))) return false;
+  if (!(b.tracked === null || (whole(b.tracked) && b.tracked < s.balls.length))) return false;
+  // In a two-player match she is not there at all: she stands in the middle and does nothing.
+  if (!isBibi(s, 1)) return b.aim === MID_X && !b.scripted && b.tracked === null && b.reaction === 0 && b.returns === 0;
+  // Scripted, she makes no moves of her own and counts nothing.
+  if (b.scripted && (b.tracked !== null || b.reaction > 0 || b.returns > 0)) return false;
+  // She holds still only for a ball she is watching.
+  if (b.reaction > 0 && b.tracked === null) return false;
+  // Resting, she watches no ball.
+  if (bibiResting(b) && b.tracked !== null) return false;
+  // Every return she made since the last point is a hit on a ball still in its rally.
+  return b.returns <= s.balls.reduce((n, ball) => n + ball.rally, 0);
 }
 
 function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {

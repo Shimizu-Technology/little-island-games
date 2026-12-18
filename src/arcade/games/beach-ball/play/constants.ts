@@ -106,6 +106,39 @@ export const HELPER_CAP = BEACH_CAP * HELPER_SPEED;
 /** Bibi's return speed by strength, in the order Gentle, Steady, Zippy. Her paddle never flicks. */
 export const BIBI_RETURN = [1, 1.04, 1.08] as const;
 
+/*
+ * Bibi's visible, deterministic miss model (spec-beach-ball: "Computer opponent ("Bibi"):
+ * deterministic miss model, reach proof, and tiring"). Each list below is indexed by strength in
+ * the order Gentle, Steady, Zippy, and none of them has any random wobble.
+ */
+/** Bibi's top paddle speed in u/s. Helper on slows her to 0.85 of it. */
+export const BIBI_SPEED = [76, 135, 180] as const;
+export const BIBI_HELPER_SPEED = 0.85;
+/** The time in seconds she holds still on seeing a ball, switching balls, or after her ball bounces. Helper on makes it 1.20 times as long. */
+export const BIBI_REACTION = [0.3, 0.22, 0.2] as const;
+export const BIBI_HELPER_REACTION = 1.2;
+/** How far past her contact line she sees a ball coming, in u. */
+export const BIBI_SIGHT = [260, 310, 350] as const;
+/** How far ahead along the ball's straight path she looks, in u. She never reflects that path off a wall. */
+export const BIBI_LOOK = [60, 140, 220] as const;
+/** The share of her flat half-width she shifts by to angle a return toward the open corner. */
+export const BIBI_ATTACK = [0, 0.7, 0.95] as const;
+/** The open corners she aims for: the right one while the child is left of the middle, else the left one. */
+export const BIBI_RIGHT_CORNER = 325;
+export const BIBI_LEFT_CORNER = 35;
+/** With no ball to watch she drifts back to the middle at this share of her top speed. */
+export const BIBI_PATROL = 0.35;
+/** From this many returns since the last point she is tired: she stops drifting and reacts more slowly. */
+export const BIBI_TIRED = 6;
+export const BIBI_TIRED_REACTION = 0.2;
+/** Tired, she moves at 0.70 of her speed going for return 7 and 0.40 going for return 8. */
+export const BIBI_TIRED_PACE = [0.7, 0.4] as const;
+/** From this many returns she rests until the next point: she drifts to the middle and lets every ball through. */
+export const BIBI_REST = 8;
+export const BIBI_REST_SPEED = 0.55;
+/** Two balls this close in time to her contact line are a tie, broken by the nearer ball and then the lower index. */
+export const BIBI_TIE = 1e-9;
+
 /**
  * The drop-in ring: a ball shrinks onto its serve spot for this long before it moves, and cannot be
  * touched until then. The opening faceoff is just this ring (spec: "Serve flow, point breath, Match
