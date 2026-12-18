@@ -97,6 +97,7 @@ import { validState } from "./validate";
 
 export * from "./state";
 export { breathView, latestBreath, ribbonShown, type BreathView } from "./breath";
+export { bibiResting, bibiTired } from "./bibi";
 
 function emit(s: BeachPlayState, cue: BeachCue) {
   s.cue = cue;

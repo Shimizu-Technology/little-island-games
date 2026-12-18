@@ -65,8 +65,10 @@ export type FixtureRun = {
   clearance: number;
   /** The same, to her whole capsule, the back half included. */
   fullClearance: number;
-  /** Every state the run saw, one per frame, and the tick each landed on. */
+  /** Every state the run saw, one per frame. */
   frames: BeachPlayState[];
+  /** Every state of the same fixture played one tick at a time, by tick from its start. */
+  ticks: BeachPlayState[];
   /** Every state refused by the validator. */
   refused: number;
 };
@@ -108,37 +110,41 @@ function tickGap(a: BeachPlayState, b: BeachPlayState) {
   return { front, full };
 }
 
-/** One step of a fixture at `frame` seconds. */
-const stepOf = (f: Fixture, court: Court) => (s: BeachPlayState, frame: number) => beachPlayStepOn(s, frame, court);
+/** One step of a fixture at `frame` seconds, on the fixture's court. */
+const stepOf = (court: Court) => (s: BeachPlayState, frame: number) => beachPlayStepOn(s, frame, court);
 
 /**
  * Plays a fixture tick by tick for its clearance, and at `frame` for its outcome and states. The
- * run ends on the first paddle touch or point, or after 4 s.
+ * run at `frame` ends on the first paddle touch or point, or after 4 s.
  */
 export function runFixture(f: Fixture, frame: number): FixtureRun {
   const court = fixtureCourt(f),
-    step = stepOf(f, court);
+    step = stepOf(court);
   let s = fixtureStart(f),
     clearance = Infinity,
     fullClearance = Infinity,
     refused = 0;
+  const ticks: BeachPlayState[] = [s],
+    open = (t: BeachPlayState) => t.hits === 0 && t.points[0] + t.points[1] === 0;
   // The engine plays whole 1/500 s ticks whatever the frame, so the ticks themselves are measured.
-  for (let k = 0; k < 2000 && s.hits === 0 && s.points[0] + s.points[1] === 0; k++) {
+  // They run 10 ticks past the touch or point, so every frame of a run below has its tick here.
+  for (let k = 0, after = 0; k < 2000 && after < 10; k++) {
     const next = step(s, TICK);
-    if (next.hits === 0 && next.points[0] + next.points[1] === 0) {
+    ticks.push(next);
+    if (open(next)) {
       const g = tickGap(s, next);
       clearance = Math.min(clearance, g.front);
       fullClearance = Math.min(fullClearance, g.full);
-    }
+    } else after++;
     s = next;
   }
   let t = fixtureStart(f);
   const frames: BeachPlayState[] = [t];
-  for (let k = 0; k < Math.ceil(4 / frame) && t.hits === 0 && t.points[0] + t.points[1] === 0; k++) {
+  for (let k = 0; k < Math.ceil(4 / frame) && open(t); k++) {
     t = step(t, frame);
     frames.push(t);
     if (!validBeachPlay(t)) refused++;
   }
   const outcome = t.hits === 1 && t.cue === "paddle" && t.balls[0].vy > 0 ? "save" : t.hits === 0 && t.points[0] === 1 ? "miss" : "neither";
-  return { outcome, clearance, fullClearance, frames, refused };
+  return { outcome, clearance, fullClearance, frames, ticks, refused };
 }
