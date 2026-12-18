@@ -19,6 +19,11 @@ import { createCrab, crabLevel, crabLevels, crabScoredSeed } from "./games/crab-
 import { CrabBoard } from "./games/crab-crossing/View";
 import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
+import { FLIGHT_3D, flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { FlightBoard3D } from "./games/fruit-bat-flight/play/Board";
+import { FlightPauseMeter } from "./games/fruit-bat-flight/play/PauseMeter";
+import { resetFlightTally } from "./games/fruit-bat-flight/play/meter";
+import { flightGoal } from "./games/fruit-bat-flight/play/words";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
@@ -157,16 +162,25 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
   },
   "fruit-bat-flight": {
-    levels: flightLevels,
-    level: flightLevel,
+    // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
+    // The finish title and Helper text of a switched-on world come from play/words.ts, on the shared screen.
+    levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
-    clearedTitle: "Golden wings!", fullBleed: true, worldNote: stormNote,
-    goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : "Tap to flap. Follow the glowing fruit.",
+    clearedTitle: "Golden wings!", fullBleed: true, worldNote: world => FLIGHT_3D.has(world) ? undefined : stormNote(world),
+    goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
     Teach: p => <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
     teachingDetail: learning => learning ? "The flight slows down for numbers. A wrong gate just comes around again." : "Tap anywhere for a flap, then glide.",
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
-    Board: p => <ScrollBoard game="fruit-bat-flight" {...p} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>,
+    PauseExtra: FlightPauseMeter, onMap: resetFlightTally,
+    Board: p => {
+      if (playsFlight3D(p.level)) {
+        // The 3D flight reports `helped` itself: Helper was on at some point in the flight.
+        const level = p.level === "endless" ? p.level : flight3DLevel(p.level)!;
+        return <FlightBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
+      }
+      return <ScrollBoard game="fruit-bat-flight" {...p} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>;
+    },
   },
   "lagoon-run": {
     levels: runLevels,

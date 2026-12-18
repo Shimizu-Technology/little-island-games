@@ -16,6 +16,8 @@ import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
 import { playsRail3D } from "./games/rail-parade/play/choose";
+import { playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { flightScreenWords } from "./games/fruit-bat-flight/play/words";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -294,14 +296,18 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const islanderAlone = !withIslander && !!level && !!play.islanderAlone?.(level === "endless" ? "endless" : level.world);
   const heroPicture = withIslander ? "pair" : islanderAlone ? "islander" : undefined;
   // Rail Parade's 3D levels draw under the header too; its old 2D levels keep the header above them (play/choose.ts).
-  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run" || (game.id === "rail-parade" && !!level && playsRail3D(level))) && playing, headerTextMax = 2;
+  // Fruit Bat's 3D levels draw like Lagoon Run's, behind the header to the screen's edges; in landscape the header stays one slim line.
+  const flight3D = playing && game.id === "fruit-bat-flight" && !!level && playsFlight3D(level);
+  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run" || (game.id === "rail-parade" && !!level && playsRail3D(level)) || flight3D) && playing, headerTextMax = flight3D && width > height ? 1 : 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
-  const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
+  const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame, edgeChrome = lagoonChrome || flight3D;
+  // A switched-on Fruit Bat world's own Helper text and finish title (play/words.ts); null keeps today's.
+  const flightWords = game.id === "fruit-bat-flight" && level ? flightScreenWords(level) : null;
   const darkOverlayHeader = overlaid || lagoonChrome;
   const headerBg = lagoonChrome ? "#204946CE" : overlaid ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
   const headerInk = darkOverlayHeader ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
   const headerSubInk = darkOverlayHeader ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={edgeChrome ? insets : undefined} family={family}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
@@ -323,6 +329,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
   return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
+  }, flight3D && {
+    // Out past the safe area, which the arcade route keeps for every other Fruit Bat screen.
+    marginTop: -insets.top, marginBottom: -insets.bottom, marginLeft: -insets.left, marginRight: -insets.right,
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}
 
@@ -340,7 +349,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           borderBottomColor: "#EFE2CB",
         },
         overlaid && { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
-        lagoonChrome && {
+        edgeChrome && {
           paddingTop: 8 + insets.top,
           paddingLeft: 14 + insets.left,
           paddingRight: 14 + insets.right,
@@ -506,7 +515,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             }}
           >
             <Heading style={{ ...headingFace, textAlign: "center", fontSize: 28, lineHeight: 33, color: SHELL_INK }}>
-              {result.cleared ? play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "Game over"}
+              {result.cleared ? flightWords?.clearedTitle ?? play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "Game over"}
             </Heading>
 
             {result.cleared && <StarReveal stars={result.stars} onTone={sound.tone} active={foreground && !sheet} />}
@@ -707,7 +716,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             <View style={{ width: "100%" }}>
               <ToggleRow
                 label="Helper"
-                detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy}
+                detail={flightWords?.helper ?? (level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy)}
                 value={person.helper}
                 onChange={value => arcade({ type: "helper", value }, expected)}
               />
@@ -793,7 +802,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         </Button>
       )}
       {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
-      <ToggleRow label="Helper" detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
+      <ToggleRow label="Helper" detail={flightWords?.helper ?? (level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy)} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
       <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); setEnded(null); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
     </Sheet>
