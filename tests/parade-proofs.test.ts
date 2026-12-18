@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { advance, reactionProblems, replay, type BotRun, type Engine } from "../src/arcade/games/rail-parade/parade/bot";
 import { createParade, live, paradeEngine, paradeResult, validParade, type ParadeState } from "../src/arcade/games/rail-parade/parade/engine";
 import { ENDLESS_GARDEN, endlessSeeds, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
+import { proved } from "../src/arcade/games/rail-parade/parade/proved";
 import {
   ENDLESS_PROOF_CHICKS,
   ENDLESS_SEEDS,
@@ -11,7 +12,9 @@ import {
   layoutProblems,
   proveEndlessRun,
   proveLevelRun,
+  proveLevelSeed,
   searchSeeds,
+  SEED_TRIES,
   SEEDS_PER_LEVEL,
 } from "../src/arcade/games/rail-parade/parade/prove";
 import { REACTION_MS } from "../src/arcade/games/rail-parade/parade/tuning";
@@ -90,11 +93,19 @@ describe.skipIf(WRITE)("proved seeds replayed through the served engine", () => 
   });
 });
 
+/**
+ * Write mode searches every level and Endless, or only the worlds named in
+ * LITTLE_ISLAND_PARADE_WORLDS (worlds or levels, for example `w2,w3-4` or `endless`), keeping every other pool as it is,
+ * so a long search can run in parts.
+ */
 describe.runIf(WRITE)("write proved seeds", () => {
   it("searches and writes src/arcade/games/rail-parade/parade/proved.ts", () => {
-    const levels: Record<string, number[]> = {};
-    for (const level of paradeLevels) levels[level.id] = searchSeeds(level.id, SEEDS_PER_LEVEL, (seed, h) => proveLevelRun(level, seed, h));
-    const endless = searchSeeds("endless", ENDLESS_SEEDS, proveEndlessRun);
+    const only = process.env.LITTLE_ISLAND_PARADE_WORLDS?.split(",").filter(Boolean),
+      chosen = (...names: string[]) => !only || names.some((n) => only.includes(n));
+    const levels: Record<string, readonly number[]> = {};
+    for (const level of paradeLevels)
+      levels[level.id] = chosen(level.world, level.id) ? searchSeeds(level.id, SEEDS_PER_LEVEL, (seed, h) => proveLevelSeed(level, seed, h), SEED_TRIES) : proved.levels[level.id];
+    const endless = chosen("endless") ? searchSeeds("endless", ENDLESS_SEEDS, proveEndlessRun) : proved.endless;
     const file = fileURLToPath(new URL("../src/arcade/games/rail-parade/parade/proved.ts", import.meta.url));
     writeFileSync(
       file,

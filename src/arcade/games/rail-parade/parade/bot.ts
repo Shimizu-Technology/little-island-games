@@ -12,7 +12,7 @@
  */
 import { holds, inside, isHedge, opposite, toward, type Direction, type ParadeGarden, type Square } from "./garden";
 import type { ParadeInput, ParadeState } from "./engine";
-import { INPUT_GAP_MS, REACTION_MS } from "./tuning";
+import { INPUT_GAP_MS, REACTION_MS, SPAWN_MIN_DISTANCE } from "./tuning";
 
 /** One recorded swipe: the ms (the state's `time`) it was made at, and its direction. */
 export type BotInput = readonly [ms: number, dir: Direction];
@@ -97,20 +97,49 @@ function roomy(g: ParadeGarden, s: ParadeState, careful: boolean): boolean {
 }
 
 /**
- * The steps the next plan cannot yet change: keep safe until a swipe made from what was seen at
- * `info` (0.35 s later) can still turn on the next square, and end with room.
+ * Going straight on from a square stays safe until a swipe made 0.35 s from now could turn: if
+ * something new shows up on the way here, there is still time to react to it. Plays only what is
+ * already on the garden.
  */
-function carryOn(engine: Engine, g: ParadeGarden, n: Node, info: number, until: number, budget: { left: number }, careful: boolean): Node | null {
+function coasts(engine: Engine, s: ParadeState): boolean {
+  if (s.phase === "cleared") return true;
+  let t = s;
+  for (let i = Math.floor(REACTION_MS / s.move!.ms) + 1; i > 0 && t.phase === "step"; i--) {
+    t = advance(engine, t, t.move!.ms - t.move!.elapsed);
+    if (!fine(t)) return false;
+  }
+  return true;
+}
+
+/**
+ * The steps the next plan cannot yet change: keep safe until a swipe made from what was seen at
+ * `info` (0.35 s later) can still turn on the next square, and end with room and a safe way straight on.
+ * Wary: also keep a safe way straight on wherever a new mango could turn up on the way (see `wary`).
+ */
+function carryOn(engine: Engine, g: ParadeGarden, n: Node, info: number, until: number, budget: { left: number }, careful: boolean, wary: Node | null = null): Node | null {
   if (n.s.phase === "cleared") return n;
-  if (n.s.time >= until && n.last + INPUT_GAP_MS <= n.s.time + n.s.move!.ms - 1 && roomy(g, n.s, careful)) return n;
+  if (n.s.time >= until && n.last + INPUT_GAP_MS <= n.s.time + n.s.move!.ms - 1 && roomy(g, n.s, careful) && coasts(engine, n.s)) return n;
   if (budget.left-- <= 0) return null;
   for (const c of children(engine, n, info)) {
     // A pickup on the way would show something new before this plan could see it.
     if (c.s.phase !== "cleared" && c.s.collected !== n.s.collected) continue;
-    const found = carryOn(engine, g, c, info, until, budget, careful);
+    if (wary && !surviveSurprise(engine, g, wary, c)) continue;
+    const found = carryOn(engine, g, c, info, until, budget, careful, wary);
     if (found) return found;
   }
   return null;
+}
+
+/**
+ * Whether the way past pickup k still has time to react if pickup k+1 turns up on square n. It
+ * uses only the spawn rules, never where pickup k+1 is: a new pickup appears at least two steps
+ * from the Islander (at `from`) and never on the snake's row, so it could be gathered only there.
+ */
+function surviveSurprise(engine: Engine, g: ParadeGarden, from: Node, n: Node): boolean {
+  const head = from.s.body[0],
+    at = n.s.body[0];
+  if (Math.abs(at.col - head.col) + Math.abs(at.row - head.row) < SPAWN_MIN_DISTANCE || at.row === g.snake?.row) return true;
+  return coasts(engine, n.s);
 }
 
 /** A plan made honestly that the real round then broke: the next mango came up where it could not keep up. */
@@ -126,20 +155,32 @@ function pickupsOf(n: Node, stop: Node | null): number[] {
 
 /**
  * The way past pickup k, chosen blind to pickup k+1 (it has not been seen yet): the coast is
- * planned with no pickup on the garden, the tail still held for pickup k, then played on the real
- * round, where pickup k+1 may be gathered on the way. Its swipes stay as planned; the real round
- * must keep safe and give every swipe its 0.35 s after anything new, or the plan has missed.
+ * planned with no pickup on the garden, the tail still held for pickup k. Wary first: a way that
+ * keeps time to react wherever pickup k+1 could turn up; otherwise any safe way.
  */
-function pastPickup(engine: Engine, g: ParadeGarden, c: Node, careful: boolean): Node | Missed | null {
+function blindCoast(engine: Engine, g: ParadeGarden, c: Node, careful: boolean, wary: boolean): Node[] | null {
   const blind: Node = { ...c, s: { ...c.s, pickup: null } },
-    end = carryOn(engine, g, blind, c.s.time, c.s.time + REACTION_MS, { left: 400 }, careful);
+    end = carryOn(engine, g, blind, c.s.time, c.s.time + REACTION_MS, { left: 400 }, careful, wary ? blind : null);
   if (!end) return null;
   const steps: Node[] = [];
   for (let m: Node | null = end; m && m !== blind; m = m.prev) steps.push(m);
-  let real = c;
-  for (const b of steps.reverse()) {
+  return steps.reverse();
+}
+
+/**
+ * The chosen blind coast played on the real round, where pickup k+1 may be gathered on the way. Its
+ * swipes stay as planned; the real round must keep safe and give every swipe its 0.35 s after
+ * anything new, or the plan has missed.
+ */
+function pastPickup(engine: Engine, c: Node, steps: readonly Node[]): Node | Missed {
+  let real = c,
+    fresh = -Infinity;
+  for (const b of steps) {
     let s = real.s;
     const m = s.move!;
+    // A mango gathered on the way is new: the rest of this plan was made without it, so stop
+    // following it before a swipe that would come within 0.35 s, and plan again from what shows now.
+    if (b.input && b.input[0] < fresh + REACTION_MS) return real;
     if (b.input) {
       const [at, d] = b.input;
       if (at > s.time + m.ms - 1) return { missed: `a swipe planned for ${at} came after its square` };
@@ -148,6 +189,7 @@ function pastPickup(engine: Engine, g: ParadeGarden, c: Node, careful: boolean):
       s = advance(engine, s, real.s.time + m.ms - at);
     } else s = advance(engine, s, m.ms);
     if (!fine(s)) return { missed: `the way past the mango at ${c.s.time} met something at ${s.time}` };
+    if (s.collected > real.s.collected) fresh = s.time;
     real = { s, last: b.last, input: b.input, prev: real, depth: real.depth + 1 };
     if (s.phase === "cleared") break;
   }
@@ -156,6 +198,9 @@ function pastPickup(engine: Engine, g: ParadeGarden, c: Node, careful: boolean):
   if (late !== undefined) return { missed: `a planned swipe came within 0.35 s of the mango at ${late}` };
   return real;
 }
+
+/** How many ways to a pickup are weighed for a wary way past it before taking the first safe one. */
+const WAYS_WEIGHED = 8;
 
 /**
  * From a node at a square boundary, the swipes to the next pickup and the safe way past it,
@@ -167,14 +212,17 @@ function planToPickup(engine: Engine, g: ParadeGarden, root: Node, info: number,
     // Careful: never cross above the snake's row unless the pickup is up there.
     farOff = careful && root.s.pickup !== null && root.s.pickup.row > snakeRow,
     seen = new Set<string>(),
-    open: Node[] = [root];
-  for (let i = 0; i < open.length && i < maxNodes; i++) {
+    open: Node[] = [root],
+    weighed: Node[] = [];
+  search: for (let i = 0; i < open.length && i < maxNodes; i++) {
     for (const c of children(engine, open[i], info)) {
       if (goalReached(c.s, from, goal)) {
         if (c.s.phase === "cleared" || c.s.collected >= goal.chicks) return c;
-        // The first way past it found blind is the one played: trying another after the real round showed the next mango would be peeking.
-        const end = pastPickup(engine, g, c, careful);
-        if (end) return end;
+        // Ways past the pickup are chosen blind, and only the chosen one is played on the real
+        // round: trying another after the real round showed the next mango would be peeking.
+        const wary = blindCoast(engine, g, c, careful, true);
+        if (wary) return pastPickup(engine, c, wary);
+        if (weighed.push(c) >= WAYS_WEIGHED) break search;
         continue;
       }
       // The snake moves with the parade, so the same square at another snake position is another place.
@@ -184,6 +232,10 @@ function planToPickup(engine: Engine, g: ParadeGarden, root: Node, info: number,
       seen.add(k);
       open.push(c);
     }
+  }
+  for (const c of weighed) {
+    const steps = blindCoast(engine, g, c, careful, false);
+    if (steps) return pastPickup(engine, c, steps);
   }
   return null;
 }
