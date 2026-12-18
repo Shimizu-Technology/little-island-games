@@ -46,6 +46,14 @@ export type CargoBoardProps = {
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** How many of the callout's points fit across the hold for its longest words, "Full Voyage!", to stay on one line. */
+const CALLOUT_FIT = 8;
+/**
+ * The callout's size in points: 30, or 34 for a Full Voyage, until the hold is too narrow for that. A
+ * 667 by 375 phone held sideways has a hold about 198 points wide, so the words shrink to 24 points
+ * there and stay on one line; the Text's own fit-to-width keeps larger system text on one line too.
+ */
+export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voyage ? 34 : 30, Math.floor(holdWidth / CALLOUT_FIT));
 /** The header bar's Back and Pause: 44 pt each inside 14 pt of padding, plus a gap. */
 const BAR_SIDE = 14 + 44 + 8;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -191,7 +199,8 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     {callout ? <View pointerEvents="none" testID="cargo3d-callout" accessibilityLiveRegion="polite"
       accessibilityLabel={[callout.text, callout.streak ? streakBadge(callout.streak) : null].filter(Boolean).join('. ')}
       style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
-      {callout.text ? <Text testID="cargo3d-callout-text" maxFontSizeMultiplier={1.3} style={[styles.calloutText, callout.rows >= 4 ? styles.voyage : null]}>{callout.text}</Text> : null}
+      {callout.text ? <Text testID="cargo3d-callout-text" maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit
+        style={[styles.calloutText, callout.rows >= 4 ? styles.voyage : null, { fontSize: calloutSize(framing.hold.width, callout.rows >= 4) }]}>{callout.text}</Text> : null}
       {callout.streak ? <Text testID="cargo3d-streak" maxFontSizeMultiplier={1.3} style={styles.streak}>{streakBadge(callout.streak)}</Text> : null}
     </View> : null}
     {endless && !hud.ending ? <View pointerEvents="box-none" testID="cargo3d-finish"

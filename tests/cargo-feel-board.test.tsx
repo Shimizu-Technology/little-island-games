@@ -35,7 +35,7 @@ vi.mock('../src/arcade/games/canoe-cargo/play/scene', () => ({
 vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({ CargoSurface: (p: Touch) => { runtime.surface = p; return null; } }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
 
-const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
+const { CargoBoard3D, calloutSize } = await import('../src/arcade/games/canoe-cargo/play/Board');
 const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
 const { bundles, highWater } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
@@ -130,6 +130,26 @@ describe('celebrations over the hold', () => {
     frames(1);
     expect(byId('cargo3d-callout-text')).toEqual([]);
     expect(textOf('cargo3d-streak')).toEqual(['Streak ×3']);
+  });
+
+  it('shrinks "Full Voyage!" to fit one line across the hold of a 667 by 375 phone held sideways', () => {
+    const flat = (style: unknown): Record<string, unknown> => (Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as Record<string, unknown>) ?? {});
+    mount({ level: 'endless', width: 667, height: 375 });
+    sendRows(4);
+    frames(1);
+    expect(textOf('cargo3d-callout-text')).toEqual(['Full Voyage!']);
+    const [text] = byId('cargo3d-callout-text');
+    const hold = flat(byId('cargo3d-callout')[0].props.style).width as number;
+    const size = flat(text.props.style).fontSize as number;
+    expect(hold).toBeLessThan(200);
+    expect(size).toBe(calloutSize(hold, true));
+    expect(size).toBeLessThan(34);
+    // Twelve heavy letters at about 0.62 of a point each still fit across the hold.
+    expect(12 * 0.62 * size).toBeLessThanOrEqual(hold);
+    expect(text.props.numberOfLines).toBe(1);
+    expect(text.props.adjustsFontSizeToFit).toBe(true);
+    // A tall phone's wider hold keeps the full sizes.
+    expect([calloutSize(326, true), calloutSize(326, false)]).toEqual([34, 30]);
   });
 });
 

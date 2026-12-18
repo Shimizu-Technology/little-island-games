@@ -155,7 +155,6 @@ export class CargoEffects {
   private glowAt = -Infinity;
   private spotAt = -Infinity;
   private burst: Burst | null = null;
-  private splashAt = -Infinity;
   private cheerAt = -Infinity;
   private waveAt = -Infinity;
 
@@ -183,7 +182,6 @@ export class CargoEffects {
         }
       }
     }
-    if (next.rescues > was.rescues) this.splashAt = time;
     if (next.phase === 'sail' && was.phase !== 'sail') this.sails.push({ row: SAIL_OUT_ROW, at: time });
     if (this.sails.length > MAX_CANOES) this.sails = this.sails.slice(-MAX_CANOES);
   }

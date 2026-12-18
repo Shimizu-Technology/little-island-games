@@ -22,7 +22,7 @@ import {
   type CargoPiece,
   type CargoState,
 } from '../cargo/engine';
-import { COUNT_MS } from '../cargo/tuning';
+import { COUNT_MS, SPAWN_COL } from '../cargo/tuning';
 import { touchDown, touchInputs, type CargoGesture, type CargoTouch } from '../cargo/touch';
 import type { Cargo3DLevel } from './choose';
 import { CargoEffects, CHEER_EVERY_ROWS, type CargoCallout } from './effects';
@@ -118,20 +118,45 @@ export function cuesBetween(a: CargoState, b: CargoState): CargoCue[] {
   const out: CargoCue[] = [];
   if (b.bump > a.bump) out.push({ kind: 'bump' });
   if (b.token === a.token && b.loads === a.loads) {
-    if (b.col !== a.col) out.push({ kind: 'slide' });
+    // A turn that nudges the bundle off a wall or the stack also moves its column: that is still one turn, never a slide as well.
     if (b.piece.turn !== a.piece.turn) out.push({ kind: 'turn' });
+    else if (b.col !== a.col) out.push({ kind: 'slide' });
   }
+  const handed = handedOver(a, b);
+  if (handed) out.push(handed);
   if (b.loads > a.loads) {
     out.push({ kind: 'lock', dropped: b.lastDrop !== null && b.lastDrop !== a.lastDrop, rows: b.lastRows.length });
     if (b.lastRows.length) out.push({ kind: 'clear', rows: b.lastRows.length, combo: b.lastCombo });
   }
-  if (b.holdUsed && !a.holdUsed && b.token !== a.token) out.push({ kind: 'deck' });
+  if (!beatEnded(a, b) && b.holdUsed && !a.holdUsed && b.token !== a.token) out.push({ kind: 'deck' });
   if (b.high && !a.high) out.push({ kind: 'high' });
   if (b.rescues > a.rescues) out.push({ kind: 'rescue', hearts: b.hearts });
   if (a.pause === 'continue' && b.pause === 'count') out.push({ kind: 'count' });
   if (b.phase === 'sail' && a.phase !== 'sail') out.push({ kind: 'sail' });
   if (b.phase === 'settle' && a.phase !== 'settle') out.push({ kind: 'settle' });
   return out;
+}
+
+/** A breath or clear beat handed over to a fresh bundle in play between two states. */
+const beatEnded = (a: CargoState, b: CargoState) => (a.phase === 'breath' || a.phase === 'clear') && b.phase === 'play' && b.token > a.token;
+
+/**
+ * The cue for the one action kept through a breath or clear beat, which the rules run on the new
+ * bundle's first frame. That frame also brings the new bundle, so the action is read from the buffer
+ * the beat held rather than from the bundle's own change: a kept turn, slide or Deck swap that went
+ * through is heard like any other, and one the rules refused is heard only as its bump.
+ */
+export function handedOver(a: CargoState, b: CargoState): CargoCue | null {
+  if (!beatEnded(a, b) || !a.buffer || b.bump !== a.bump) return null;
+  switch (a.buffer) {
+    case 'rotate':
+      return b.piece.turn !== 0 ? { kind: 'turn' } : null;
+    case 'left':
+    case 'right':
+      return b.col !== SPAWN_COL ? { kind: 'slide' } : null;
+    case 'hold':
+      return b.holdUsed ? { kind: 'deck' } : null;
+  }
 }
 
 /**
@@ -312,7 +337,8 @@ export class CargoRun {
     if (next === was) return;
     this.state = next;
     for (const cue of cuesBetween(was, next)) {
-      if (cue.kind === 'slide') this.pose.steer = next.col > was.col ? 1 : -1;
+      // A slide kept through a beat moves the new bundle from where it appeared.
+      if (cue.kind === 'slide') this.pose.steer = next.col > (next.token === was.token ? was.col : SPAWN_COL) ? 1 : -1;
       if (cue.kind === 'lock') this.pose.lift = 1;
       this.cue(cue);
     }

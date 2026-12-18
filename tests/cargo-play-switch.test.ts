@@ -93,7 +93,17 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
 describe('(a) with CARGO_3D empty, as it ships', () => {
   it('ships with no world switched on', () => {
     expect([...CARGO_3D]).toEqual([]);
-    expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    // The set lives in play/switch.ts (CC1.09 review) and choose.ts re-exports that same set.
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export \{ CARGO_3D, type Cargo3DSwitch \};/);
+  });
+
+  it('keeps the switch in play/switch.ts, which loads nothing at run time, and audio reads it from there', () => {
+    const source = readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8');
+    const imports = source.split('\n').filter((line) => /^\s*(import|export)\b.*\bfrom\b|^\s*import\s*['"]|\brequire\(|\bimport\(/.test(line));
+    // Its only import is the type of a world id, which the compiler drops.
+    expect(imports).toEqual(["import type { WorldId } from '../../../types';"]);
+    expect(readFileSync('src/arcade/audio.ts', 'utf8')).toMatch(/import \{ CARGO_3D \} from "\.\/games\/canoe-cargo\/play\/switch";/);
   });
 
   it('withCargo3D returns today\'s own entry object, unchanged', () => {
