@@ -22,17 +22,16 @@ const ART = path.join(root, "src/arcade/Art.tsx");
 /** Packages a companion picture may load. */
 const allowedPackages = new Set(["react", "react-native", "react-native-svg"]);
 /**
- * The Islander rig and look: allowed whole, and not walked. The rig reaches
- * `src/arcade/games/scrolling/character` (its runner drawings), which pulls in Lagoon Run's engine.
- * That is a known shared import, older than any companion picture and tracked by the program lead,
- * who will split the drawings from the engine; then this test can walk the rig too. The rule here
- * covers only what a game's picture module adds. The dev-only rig gallery is not a leaf.
+ * The Islander rig and look: allowed whole, and not walked here. The rig's own graph has its own
+ * guard, tests/islander-rig-imports.test.ts, which keeps it off Lagoon Run's engine and every other
+ * non-drawing module. The rule here covers only what a game's picture module adds. The dev-only rig
+ * gallery is not a leaf.
  */
 const islanderFiles = (file: string) =>
   (file.startsWith("src/islander/rig/") && file !== "src/islander/rig/RigGallery.tsx") ||
   file === "src/islander/look.ts" || file === "src/islander/lookContext.ts";
 /** Plain constant files (colours and numbers only). These are walked, so their own imports are checked too. */
-const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts"]);
+const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts", "src/arcade/games/palm-patrol/three/launcherLook.ts"]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -136,6 +135,47 @@ function refusedImports(): string[] {
   return refused;
 }
 
+/** The shelf and Home icon's picture table, which GameIcon loads. */
+const SHELF = "src/arcade/shelfArt.tsx";
+
+/** Every module specifier a file names at all, type-only imports included. */
+function importsAtAll(file: string): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
+    else if (ts.isImportEqualsDeclaration(node)) found.push(node.getText());
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) found.push(node.getText());
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file));
+  return found;
+}
+
+/** The switch files a module loads. */
+const switchFiles = (file: string) => runtimeImports(file).filter(specifier => specifier.startsWith("."))
+  .map(specifier => resolveLocal(file, specifier)).filter(target => /\/play\/switch\.ts$/.test(target));
+
+/**
+ * What a module does as it loads, beyond declaring things: each top-level statement other than an import,
+ * an export list, a type, or a constant whose value is a function, an object of functions, an empty
+ * `new Set()` or one of those under `as`. An empty list means loading it starts nothing.
+ */
+function sideEffects(file: string): string[] {
+  const unwrap = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e);
+  const inert = (e: ts.Expression): boolean => {
+    const v = unwrap(e);
+    if (ts.isArrowFunction(v) || ts.isFunctionExpression(v)) return true;
+    if (ts.isNewExpression(v)) return ts.isIdentifier(v.expression) && v.expression.text === "Set" && !(v.arguments?.length);
+    if (ts.isObjectLiteralExpression(v)) return v.properties.every(p => ts.isPropertyAssignment(p) && inert(p.initializer));
+    return false;
+  };
+  return parse(file).statements.filter(st => {
+    if (ts.isImportDeclaration(st) || ts.isExportDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isFunctionDeclaration(st)) return false;
+    if (ts.isVariableStatement(st)) return !st.declarationList.declarations.every(d => !!d.initializer && inert(d.initializer));
+    return true;
+  }).map(st => st.getText().slice(0, 80));
+}
+
 const blocked = vi.hoisted(() => (name: string) => () => {
   throw new Error(`src/arcade/Art.tsx must not load ${name}: a companion picture is drawing code only`);
 });
@@ -176,13 +216,42 @@ describe("the arcade medallion's imports", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/rail-parade/play/pictures.tsx");
   });
 
+  it("finds Palm Patrol's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/palm-patrol/play/pictures.tsx");
+  });
+
   it("let a companion picture import only React, react-native, react-native-svg, the Islander and constants", () => {
     expect(refusedImports()).toEqual([]);
+  });
+
+  it("let the shelf picture table load only React, drawing-only pictures and import-free switch files", () => {
+    // GameIcon draws on Home and every learning island, so src/arcade/shelfArt.tsx must stay as light as a picture.
+    const shelf = path.join(root, SHELF);
+    const pictures = new Set(companionModules());
+    for (const specifier of runtimeImports(shelf)) {
+      if (!specifier.startsWith(".")) {
+        expect(specifier, "a package shelfArt.tsx loads").toBe("react");
+        continue;
+      }
+      const target = resolveLocal(shelf, specifier);
+      if (pictures.has(target)) continue;
+      // Any other local file must be a game's own switch, which imports nothing at all.
+      expect(relative(target), "a local file shelfArt.tsx loads").toMatch(/^src\/arcade\/games\/[a-z-]+\/play\/switch\.ts$/);
+      expect(importsAtAll(target), relative(target)).toEqual([]);
+    }
+    expect(switchFiles(shelf).length).toBeGreaterThan(0);
+  });
+
+  it("let neither the shelf picture table nor the switch files it reads do anything as they load", () => {
+    const shelf = path.join(root, SHELF);
+    for (const file of [shelf, ...switchFiles(shelf)]) expect(sideEffects(file), relative(file)).toEqual([]);
   });
 
   it("load without the 3D library or Reanimated", async () => {
     vi.resetModules();
     const art = await import("../src/arcade/Art");
     expect(art.ArcadeArt).toBeTypeOf("function");
+    const shelf = await import("../src/arcade/shelfArt");
+    expect(shelf.arcadeShelfArt).toBeTypeOf("function");
   });
 });
