@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Modal, PanResponder, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { Text } from "../components/Text";
+import { SHEET_ORIENTATIONS } from "../ui/orientations";
 import { libraryAssets } from "./assets.generated";
 import type { CatalogItem } from "./catalog";
 import type { LibraryItem, Sentence } from "./schema";
@@ -459,7 +460,7 @@ export function Reader({
         </Action>
       </View>
 
-      <Modal visible={showInfo} transparent animationType="none" onRequestClose={onCloseInfo}>
+      <Modal visible={showInfo} transparent animationType="none" onRequestClose={onCloseInfo} supportedOrientations={SHEET_ORIENTATIONS}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#254E4B66" }}>
           <View
             accessibilityViewIsModal

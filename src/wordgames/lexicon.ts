@@ -42,11 +42,21 @@ const FROZEN_DETAILS: Readonly<Record<string, string>> = {
   'crab-crossing/w6': 'Hop between small islands and moving logs.',
 };
 /**
- * Canoe Cargo's two dares (src/arcade/dares.ts, slots 4064 and 4065) as their title and detail read when
- * children found words in them. The 3D canoe hold words their details differently, so the list reads these
- * frozen copies, keeping every word of today's text and adding none from the new.
+ * Fruit Bat Flight's tagline as it was when children found words in it. The shelf shows a newer one once the
+ * whole new game is on (src/arcade/registry.ts), so the list reads this copy whatever that switch says.
+ */
+const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
+  'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
+};
+/**
+ * Dares whose words change with a game's switch, by slot (src/arcade/dares.ts), each title and detail as it read
+ * when children found words in it. The list reads these copies whatever the switches say, so it keeps every word
+ * of today's text and takes none from the new. Fruit Bat Flight's new ones (4048, 4049) say "golden fruit", and
+ * GOLDEN was never in the list; Canoe Cargo's 3D hold (4064, 4065) words its details differently.
  */
 const FROZEN_DARES: Readonly<Record<number, readonly [title: string, detail: string]>> = {
+  4048: ['Collect 15 fruit', 'Fly through the fruit. Bumps are fine.'],
+  4049: ['Collect 28 fruit', 'Fly through the fruit in the gusts. Bumps are fine.'],
   4064: ['Two canoes at once', 'Send two canoes with one piece.'],
   4065: ['Three canoes at once', 'Send three canoes with one piece.'],
 };
@@ -125,7 +135,7 @@ export function getWordLexicon(): ReadonlySet<string> {
     for (const entry of pack.words) prose(entry.word);
   }
   for (const game of arcadeGames) {
-    prose(game.name); prose(game.tagline);
+    prose(game.name); prose(FROZEN_TAGLINES[game.id] ?? game.tagline);
     // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
     // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
     for (const world of game.worlds) { prose(world.name); prose(FROZEN_DETAILS[`${game.id}/${world.id}`] ?? world.detail); }
