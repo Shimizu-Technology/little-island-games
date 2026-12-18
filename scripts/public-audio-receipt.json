@@ -140,7 +140,7 @@
     "audio/arcade-crab-learn.m4a": "5b48aa148e911e03859ac50d4b47b2164bed48bac76f83df1b1dccfb460f607e",
     "audio/arcade-flight-intro.m4a": "9f036db6d4e1d72e94569aa5014be0c5879eee2152a8dabf6597d996f788f9ec",
     "audio/arcade-flight-math.m4a": "a2e1936919e3a02354e7617fa1c70a4b8d96a91a4e385423f40c169dbd9c7bb3",
-    "audio/arcade-palm-intro-3d.m4a": "a9d81cf9534f72022b2ba155a2cfecaeab9ea0b6e927f5b92af8a897edf39018",
+    "audio/arcade-palm-intro-3d.m4a": "f0e9eb6981289b435df6fc58df7c7358be55f997396a933c7ea3c6640550bfee",
     "audio/arcade-palm-intro.m4a": "ea4522ee252aa1e9d639f15c79a54f15a9aad0813ed3b30200db557310fc154f",
     "audio/arcade-palm-math-3d.m4a": "b2cc9bc380ee64b83baf90ef4aa4ae2ad1e596fbf7037ddcb78deacce727545b",
     "audio/arcade-palm-math.m4a": "0c93b01fa3bd1323feaa9e3856ebcfd810a527cb574c8bb4a95eaeed4341e4ad",
@@ -373,7 +373,7 @@
     "audio/calm/arcade-crab-learn.m4a": "e39d8f14e83e76713d93aab92635ac1543935249d001298f77c292ea4fe0f85d",
     "audio/calm/arcade-flight-intro.m4a": "25a33668015dc46d9b94e6e0087954b1493ea52c258fa809b2ce1c6abf81d238",
     "audio/calm/arcade-flight-math.m4a": "3aad15c3c4ec089ab0da6c7ef43552108041bc94d562f841817ba1e2af4d7b86",
-    "audio/calm/arcade-palm-intro-3d.m4a": "2c3959c7010f01b7e87ff396160015531dcd54894c9f4c2a8f3586d4015b6f85",
+    "audio/calm/arcade-palm-intro-3d.m4a": "e2267ffb5d083cab714c19ec6f0f3b04195f5d112b7a07d5b98c088b36a3f0cb",
     "audio/calm/arcade-palm-intro.m4a": "dd2701358eb501bc64a14a148041599567ab54a80e09a72ab44b77978ce6af2d",
     "audio/calm/arcade-palm-math-3d.m4a": "c10b04ed262d4c60240282d27f2ec840f845b88e48ed64aa816df7fa09b532a8",
     "audio/calm/arcade-palm-math.m4a": "12d5aa0fcca647b41d1cf1a72fa83846817154b232e54faadb9640a5acf7753b",
@@ -7178,14 +7178,14 @@
     "runtime": "kokoro-onnx 0.6.1 / MIT",
     "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    "scriptManifestSHA256": "e8952333e1ae0f41aa6c9a08c01989ccac686bfbaac5ea9d9eb73c21d9e8b240",
+    "scriptManifestSHA256": "e092f4bb4bc6d45300ffecb145ae166c823f214c3b57781641da92a59a6bc76f",
     "voices": {
       "warm": "af_heart",
       "calm": "af_bella"
     },
     "keysPerVoice": 3524,
     "secondsByVoice": {
-      "warm": 15480.07,
+      "warm": 15480.16,
       "calm": 15737.47
     },
     "networkPlayback": false,
