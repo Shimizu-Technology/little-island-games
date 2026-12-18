@@ -20,6 +20,7 @@ import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
+import { partnerFor, savedLearners, type PartnerChoice } from "./familyLearners";
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
 import { router, useNavigation } from "expo-router";
@@ -184,7 +185,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const [mode, setMode] = useState<ArcadeFamily["mode"]>("solo"), [strength, setStrength] = useState<ArcadeFamily["strength"]>("gentle");
   const [match, setMatch] = useState(() => newMatch(store.save.players));
   const together = !!play.familyMatch && mode === "together";
-  const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]] };
+  // Player 2's saved-learner choice, used only where the play entry turns on `familyLearners` for this level.
+  const [partner, setPartner] = useState<PartnerChoice>({}), learnersOn = together && !!level && !!play.familyLearners?.(level);
+  const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]], ...(learnersOn && { partner: partnerFor(store.save, partner) }) };
   const helperUsed = useRef(person.helper);
   // The round whose play has ended, and the Helper its board had then. From that moment the result is fixed:
   // a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
@@ -815,7 +818,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               <DareChoice dares={daresFor(game.id, level.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
             )}
 
-            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={setMatch} />}
+            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={setMatch} learners={learnersOn ? { people: savedLearners(store.save), choice: partner, onChoice: setPartner } : undefined} />}
 
             {level === "endless" && !together && (
               <View style={{ width: "100%", gap: 10 }}>
