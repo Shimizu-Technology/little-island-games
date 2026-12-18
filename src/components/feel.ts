@@ -44,4 +44,6 @@ export const arcadeFeel: Record<string, Feel> = {
   // Palm Patrol's 3D grove: the lightest tick on a toss, a crisp pop on a net, a warm pulse on a power-up caught,
   // and a soft thud on a leaf shield or a lost heart. Its wave clear plays the shared clear tone's warm pulse.
   'palm-toss': 'select', 'palm-net': 'tap', 'palm-twin': 'success', 'palm-repair': 'success', 'palm-shield': 'soft', 'palm-heart': 'soft',
+  // Fruit Bat's 3D flight: a soft lift, a crisp pop on golden fruit, a firm but gentle tree bump, a warm right ring.
+  'flight3d-lift': 'soft', 'flight3d-golden': 'tap', 'flight3d-bump': 'medium', 'flight3d-ring-right': 'success',
 };
