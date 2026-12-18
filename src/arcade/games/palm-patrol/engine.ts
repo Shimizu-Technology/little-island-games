@@ -227,21 +227,32 @@ export function palmConfig(s: PalmState): PalmLevel {
   "worklet";
   return s.level === "endless" ? palmEndlessLevels[Math.min(5, Math.floor((s.wave - 1) / 3))] : s.level;
 }
-function fact(s: PalmState): PalmState {
+/**
+ * One Number Grove math fact: Number Grove level `index` (1 to 8), the round's `count`-th fact (from 0), drawn
+ * from the random state `seed`. Levels 1 to 3 add within 5, 4 takes away, 5 adds within 10, 6 doubles, and 7
+ * and 8 add and take away in turn within 20. `values` are the three beetles' numbers, left to right: the answer
+ * in one place and one more and one less in the others. Today's 2D game and the 3D Number Grove
+ * (`patrol/numberGrove.ts`) both draw every fact here.
+ */
+export function palmFactDraw(index: number, count: number, seed: number): { seed: number; prompt: string; answer: number; values: number[] } {
   "worklet";
-  const index = palmConfig(s).index,
-    limit = index < 4 ? 5 : index < 7 ? 10 : 20;
-  let [seed, r] = nextRandom(s.seed);
+  const limit = index < 4 ? 5 : index < 7 ? 10 : 20;
+  let [next, r] = nextRandom(seed);
   const a = 1 + Math.floor((r * limit) / 2);
-  [seed, r] = nextRandom(seed);
+  [next, r] = nextRandom(next);
   const b = 1 + Math.floor((r * limit) / 2),
-    subtract = index === 4 || (index >= 7 && s.fact % 2 === 1),
+    subtract = index === 4 || (index >= 7 && count % 2 === 1),
     double = index === 6;
   const answer = subtract ? a : double ? a * 2 : a + b,
     prompt = subtract ? `${a + b} − ${b} = ?` : `${a} + ${double ? a : b} = ?`;
-  [seed, r] = nextRandom(seed);
+  [next, r] = nextRandom(next);
   const slot = Math.floor(r * 3),
-    values = [answer + 1, Math.max(0, answer - 1)];
+    others = [answer + 1, Math.max(0, answer - 1)];
+  return { seed: next, prompt, answer, values: [0, 1, 2].map((i) => (i === slot ? answer : others[i > slot ? i - 1 : i])) };
+}
+function fact(s: PalmState): PalmState {
+  "worklet";
+  const { seed, prompt, answer, values } = palmFactDraw(palmConfig(s).index, s.fact, s.seed);
   return {
     ...s,
     seed,
@@ -254,7 +265,7 @@ function fact(s: PalmState): PalmState {
       base: 72 + i * 108,
       y: 150,
       hp: 1,
-      value: i === slot ? answer : values[i > slot ? i - 1 : i],
+      value: values[i],
       diver: false,
       boss: false,
       caught: 0,
