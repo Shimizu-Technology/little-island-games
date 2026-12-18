@@ -12,6 +12,8 @@ import { equation } from '../../scrolling/content';
 import type { LagoonInsets } from '../../scrolling/Board';
 import { RING_RADIUS, type CanopyCue, type CanopyLevel, type CanopyResult, type CanopyView, type RingIndex } from '../flight/canopy';
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
+import { flightGlider } from '../three/gliders';
+import type { OutfitId } from '../../../progress';
 import { projectFlightPoint } from '../three/view';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
@@ -29,6 +31,8 @@ export type CanopyBoardProps = {
   helper: boolean;
   active: boolean;
   atmosphere?: Atmosphere;
+  /** The saved outfit: the Islander flies the glider it opens (three/gliders.ts), as in the flying worlds (#193). */
+  outfit?: OutfitId;
   /** `helped` is the rules' own: Helper was on, or a ring was wrong, at some point this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
   onEnd?: () => void;
@@ -71,14 +75,15 @@ function useScreenReader(): boolean {
  * rules live outside React (canopyRun.ts); each ring is a button that follows its drawn ring every frame,
  * so a finger and a screen reader both reach exactly the ring they see.
  */
-export function CanopyBoard3D({ level, seed, helper, active, atmosphere, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: CanopyBoardProps) {
+export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: CanopyBoardProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [run] = useState(() => new CanopyRun(level, seed, helper));
+  const [glider] = useState(() => flightGlider(outfit));
   // Number Canopy keeps Sunset Forest's scenery in this build.
-  const stage = useMemo(() => new FlightStage({ world: 'w1', look, atmosphere, rings: createRingsSlot }),
+  const stage = useMemo(() => new FlightStage({ world: 'w1', look, atmosphere, rings: createRingsSlot, gliderDesign: glider }),
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);

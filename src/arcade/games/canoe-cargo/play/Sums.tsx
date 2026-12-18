@@ -3,7 +3,8 @@
  * own `cargoRowPreview` through the round's HUD, and never add anything up themselves. Portrait puts
  * them in the fixed 44 pt band under the hold, landscape in the right dock's sum card (layout.ts
  * `sumLayout`). A row that makes the sum glows warm gold and also says "✓ match", so it reads without
- * its colour; VoiceOver hears every row in one sentence.
+ * its colour; VoiceOver hears every row in one sentence when it reads the band, and voice.ts says the
+ * rows once the bundle stays put, so the band has no live region of its own.
  */
 import React from 'react';
 import { View, type TextStyle, type ViewStyle } from 'react-native';
@@ -22,7 +23,7 @@ export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows
   if (!layout) return null;
   const card = framing.orientation === 'landscape' ? framing.items.find((i) => i.id === 'sums')?.rect : null;
   const text = (style: TextStyle) => ({ ...style, fontSize: layout.font, lineHeight: Math.round(layout.font * SUM_LINE_HEIGHT) });
-  return <View pointerEvents="none" testID="cargo3d-sums" accessible accessibilityLabel={rowsLabel(rows, sum)} accessibilityLiveRegion="polite"
+  return <View pointerEvents="none" testID="cargo3d-sums" accessible accessibilityLabel={rowsLabel(rows, sum)}
     style={card ? [at(card), styles.card] : at(layout.area)}>
     {(rows.length ? rows : [null]).slice(0, 4).map((r, i) => {
       const slot = layout.slots[i], place = card

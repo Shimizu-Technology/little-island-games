@@ -41,7 +41,7 @@ const { withCargo3D } = await import('../src/arcade/games/canoe-cargo/play/entry
 const { LazyCargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/lazy');
 const { cargoWorldNote } = await import('../src/arcade/games/canoe-cargo/play/notes');
 const { cargoSceneryCycle } = await import('../src/arcade/games/canoe-cargo/play/scenery');
-const { CARGO_HELPER, CARGO_HELPER_2D, cargoGoal } = await import('../src/arcade/games/canoe-cargo/play/words');
+const { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, cargoGoal } = await import('../src/arcade/games/canoe-cargo/play/words');
 const { cargoResult, createCargo3D } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { decodeInputs, realEngine, replay } = await import('../src/arcade/games/canoe-cargo/cargo/bot');
 const { cargoTarget, openingRows } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
@@ -115,7 +115,7 @@ describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
   it('gives every later world and Free Play the 3D Helper words', () => {
     expect(CARGO_HELPER).toBe('Five hearts, slower falling, extra landing time and gentler tides. Same stars.');
     for (const w of LATER) for (const n of [1, 5, 8]) expect(helperOf(on, false, on.level(`${w}-${n}` as const)), `${w}-${n}`).toBe(CARGO_HELPER);
-    expect(helperOf(on, false, 'endless')).toBe(CARGO_HELPER);
+    expect(helperOf(on, false, 'endless')).toBe(CARGO_FREE_PLAY_HELPER);
   });
 
   it('serves only each level\'s proved seeds, through cargoScoredSeed, on every start and retry', () => {

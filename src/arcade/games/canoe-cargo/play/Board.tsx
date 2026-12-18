@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
 import { sendReaderTo } from '../../../../components/readerFocus';
+import { announce, useScreenReader } from './announce';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -23,13 +24,13 @@ import { CargoRun, ending, live, wakeable, type CargoCue, type CargoResult } fro
 import { dragScale } from './feel';
 import { CargoPresses, type PressAction } from './held';
 import { handleCargoKey } from './keys';
-import { finishPlace, hintPlace, miniCell } from './layout';
+import { finishPlace, HINT_TEXT, hintPlace, HUD, hudFit, hudRoom, miniCell, PROMPT, promptWidth, type HudPill } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
 import { harborWorldOf } from './scenery';
 import { cargoSounds } from './sounds';
 import { CargoSums, SumTarget } from './Sums';
-import { CargoSurface } from './Surface';
+import { CargoSurface, type CargoAction } from './Surface';
 import { CARGO_HINT, continueLabel, PAUSE_CONTINUE, RESCUE_CONTINUE, streakBadge, surfaceLabel, TIDE_ROOM } from './words';
 
 export type CargoBoardProps = {
@@ -73,8 +74,6 @@ const CALLOUT_FIT = 8;
  * there and stay on one line; the Text's own fit-to-width keeps larger system text on one line too.
  */
 export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voyage ? 34 : 30, Math.floor(holdWidth / CALLOUT_FIT));
-/** The header bar's Back and Pause: 44 pt each inside 14 pt of padding, plus a gap. */
-const BAR_SIDE = 14 + 44 + 8;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
@@ -105,9 +104,11 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     for (const t of cargoSounds(c)) onTone(t.tone, t.haptic);
     onCue?.(c);
   }, [onTone, onCue]);
+  // A screen reader hears the round (voice.ts) only while one is on.
+  const reader = useScreenReader();
   useLayoutEffect(() => {
-    run.configure({ active, helper, onHud: setHud, onCue: cue, onEnd: setEnded, onDone: setDone });
-  }, [run, active, helper, cue]);
+    run.configure({ active, helper, onHud: setHud, onCue: cue, onEnd: setEnded, onDone: setDone, onSay: reader ? announce : null });
+  }, [run, active, helper, cue, reader]);
   useEffect(() => () => run.release(), [run]);
   // Held buttons and keys (held.ts). Pause, another sheet or the board going away lets go of all of them.
   const [presses] = useState(() => new CargoPresses(run));
@@ -201,39 +202,69 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     flick: () => run.flick(),
     tap: () => run.tap(),
     lift: () => run.lift(),
+    // A screen reader's custom action is one move, as one press of a button is; waiting for Continue, it only wakes.
+    // The surface offers none during the 3, 2, 1 count or the ending, and the round itself ignores a move sent then.
+    act: (action: CargoAction) => {
+      if (wakeable(run.state)) run.wake();
+      else if (action === 'hold') run.deck();
+      else run.press(action);
+    },
   }), [run]);
   const label = useMemo(() => surfaceLabel(endless, hud.sum), [endless, hud.sum]);
   // After a full hold (a Big Wave Rescue, or Number Voyage's "Tide makes room!" wave), VoiceOver moves
-  // to Continue, which names what happened. No sheet closes there, so nothing else takes the focus.
+  // to Continue, which names what happened. A Pause opened during the rescue wait closes its sheet when
+  // it ends, and the shared screen then sends the reader to its own place first; this effect runs after
+  // that call, so Continue still keeps the focus (tests/cargo-sheet-focus.test.tsx covers that order).
   const continueRef = useRef(null);
   const rescueWait = hud.waiting === 'rescue' && !hud.ending;
   useEffect(() => {
     if (rescueWait && active) sendReaderTo(continueRef.current);
   }, [rescueWait, active]);
+  // When a paused timed round comes back to the board, VoiceOver moves to the same Continue, which then names the
+  // 3, 2, 1 count. The Pause sheet closing also makes the shared screen send the reader to the game's name or its
+  // Pause button in that same moment, so the board waits until that call has gone and then moves the reader, and
+  // Continue keeps it. Pausing again first calls the move off. A turn of the device that freezes the hold behind
+  // Continue moves the reader there too; no sheet closes then. A round paused during a rescue wait goes back to
+  // that wait, so only the move above runs for it.
+  const pauseWait = active && hud.waiting === 'pause' && !hud.ending;
+  useEffect(() => {
+    if (!pauseWait) return;
+    const later = setTimeout(() => sendReaderTo(continueRef.current), 0);
+    return () => clearTimeout(later);
+  }, [pauseWait]);
   const playing = active && !hud.ending;
+  // VoiceOver's custom moves are offered only while a move can count, or while Continue waits for them to wake the
+  // round: none while paused, during the 3, 2, 1 count, or while the round ends, so the reader does not list them then.
+  const moving = playing && hud.count === null;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
   const hint = hintPlace(framing), finish = finishPlace(framing);
   const callout = hud.callout && !hud.ending ? hud.callout : null;
   // Each number of the 3, 2, 1 count slides down into place; under Reduce Motion it ticks in place.
   const slide = reduced ? null : { opacity: 0.35 + 0.65 * hud.countIn, transform: [{ translateY: -28 * (1 - hud.countIn) }] };
-  const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
+  // The slim bar's text grows to 1.2 times while its pills fit one row, and stops at its own size where they wrap (layout.ts hudFit).
+  const pills: HudPill[] = [];
+  if (!endless) pills.push({ big: `${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`, small: 'CANOES' });
+  if (voyage) { if (framing.orientation === 'portrait') pills.push({ small: 'MAKE', big: `${hud.sum}` }); } else pills.push({ hearts: hud.max });
+  pills.push({ big: `★ ${hud.score}` });
+  const room = hudRoom(framing), barScale = hudFit(framing, pills).scale;
+  const hearts = <Text maxFontSizeMultiplier={barScale} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
-    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch}/>
+    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch} act={moving ? touch.act : undefined}/>
     {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
-    <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { height: Math.max(44, overlayTop) }]}>
+    <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { left: room.x, width: room.width, height: room.height }]}>
       {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
-        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
-        <Text maxFontSizeMultiplier={1.2} style={styles.small}>CANOES</Text>
+        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
+        <Text maxFontSizeMultiplier={barScale} style={styles.small}>CANOES</Text>
       </View>}
       {/* Number Voyage has no hearts. In portrait its sum takes their place; in landscape the right dock's own pill shows it. */}
       {voyage ? framing.orientation === 'portrait' ? <View style={styles.pill} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
-        <Text maxFontSizeMultiplier={1.2} style={styles.small}>MAKE</Text>
-        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${hud.sum}`}</Text>
-      </View> : null : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>}
+        <Text maxFontSizeMultiplier={barScale} style={styles.small}>MAKE</Text>
+        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`${hud.sum}`}</Text>
+      </View> : null : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>}
       <View style={styles.pill} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`★ ${hud.score}`}</Text>
+        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`★ ${hud.score}`}</Text>
       </View>
     </View>
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()} numbered={voyage}/>
@@ -245,17 +276,17 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp} step={buttonStep}/> : null}
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.hint, hint]}>
-      <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>
+      <Text maxFontSizeMultiplier={HINT_TEXT.scale} style={styles.hintText}>{CARGO_HINT}</Text>
     </View> : null}
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
-      <View pointerEvents="box-none" style={styles.prompt} accessibilityLiveRegion="polite">
-        {hud.wave ? <Text maxFontSizeMultiplier={1.4} style={styles.tideTitle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{TIDE_ROOM}</Text> : null}
+      <View pointerEvents="box-none" style={[styles.prompt, { maxWidth: promptWidth(framing) }]}>
+        {hud.wave ? <Text maxFontSizeMultiplier={PROMPT.titleScale} style={styles.tideTitle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{TIDE_ROOM}</Text> : null}
         <PressableScale testID="cargo3d-continue" accessibilityRole="button" onPress={() => { run.wake(); }} style={styles.go}
           {...{ ref: continueRef }}
           accessibilityLabel={continueLabel(hud.waiting, hud.wave, hud.hearts)}>
-          <Text maxFontSizeMultiplier={1.6} style={styles.goText}>Continue</Text>
+          <Text maxFontSizeMultiplier={PROMPT.scale} style={styles.goText}>Continue</Text>
         </PressableScale>
-        <Text maxFontSizeMultiplier={1.6} style={styles.promptText}>{hud.waiting === 'rescue' ? RESCUE_CONTINUE : PAUSE_CONTINUE}</Text>
+        <Text maxFontSizeMultiplier={PROMPT.scale} style={styles.promptText}>{hud.waiting === 'rescue' ? RESCUE_CONTINUE : PAUSE_CONTINUE}</Text>
       </View>
     </View> : null}
     {hud.count !== null && !hud.ending ? <View pointerEvents="none" style={styles.center} testID="cargo3d-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
@@ -264,12 +295,12 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       </View>
     </View> : null}
     {/* While Number Voyage's wave washes the top rows, its words float over the hold; then Continue says them. */}
-    {hud.wave && !hud.waiting && !hud.ending ? <View pointerEvents="none" testID="cargo3d-tide" accessibilityLiveRegion="polite" accessibilityLabel={TIDE_ROOM}
+    {hud.wave && !hud.waiting && !hud.ending ? <View pointerEvents="none" testID="cargo3d-tide" accessibilityLabel={TIDE_ROOM}
       style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
       <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.calloutText, { fontSize: calloutSize(framing.hold.width, false) }]}>{TIDE_ROOM}</Text>
     </View> : null}
     {/* The celebration words and streak badge float over the top of the hold and never take a touch. */}
-    {callout ? <View pointerEvents="none" testID="cargo3d-callout" accessibilityLiveRegion="polite"
+    {callout ? <View pointerEvents="none" testID="cargo3d-callout"
       accessibilityLabel={[callout.text, callout.streak ? streakBadge(callout.streak) : null].filter(Boolean).join('. ')}
       style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
       {callout.text ? <Text testID="cargo3d-callout-text" maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit
@@ -285,21 +316,22 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
-  // Sits in the middle of the header's see-through bar; wraps rather than running under Back or Pause.
-  bar: { position: 'absolute', top: 0, left: BAR_SIDE, right: BAR_SIDE, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 6, rowGap: 2 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 16, backgroundColor: 'rgba(16,47,57,.72)' },
-  big: { color: '#FFF8E8', fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  small: { color: '#FFF4C7', fontSize: 10, fontWeight: '900' },
-  hearts: { color: '#FF6F61', fontSize: 15, letterSpacing: 1 },
+  // Sits in the middle of the header's see-through bar, between Back and Pause and above the dock cards (layout.ts hudRoom).
+  bar: { position: 'absolute', top: 0, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', alignContent: 'center', columnGap: HUD.columnGap, rowGap: HUD.rowGap },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: HUD.inner, paddingHorizontal: HUD.padX, paddingVertical: HUD.padY, borderRadius: 16, backgroundColor: 'rgba(16,47,57,.72)' },
+  big: { color: '#FFF8E8', fontSize: HUD.big, lineHeight: HUD.line, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  small: { color: '#FFF4C7', fontSize: HUD.small, lineHeight: HUD.line, fontWeight: '900' },
+  hearts: { color: '#FF6F61', fontSize: HUD.heart, lineHeight: HUD.line, letterSpacing: HUD.heartSpacing },
   lost: { color: 'rgba(255,255,255,.35)' },
   hint: { position: 'absolute', alignItems: 'center' },
-  hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden', textAlign: 'center' },
+  hintText: { color: '#FFF4C7', fontSize: HINT_TEXT.size, lineHeight: HINT_TEXT.line, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: HINT_TEXT.padX, paddingVertical: HINT_TEXT.padY, borderRadius: 12, overflow: 'hidden', textAlign: 'center' },
   center: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
-  prompt: { alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 16, borderRadius: 22, backgroundColor: 'rgba(16,47,57,.86)', maxWidth: 320 },
-  promptText: { color: '#FFF8E8', fontSize: 15, fontWeight: '800', textAlign: 'center' },
-  go: { minHeight: 48, minWidth: 160, paddingHorizontal: 24, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
-  goText: { color: '#173D4A', fontSize: 20, fontWeight: '900' },
-  tideTitle: { color: '#FFE08A', fontSize: 22, fontWeight: '900', textAlign: 'center' },
+  // The prompt's width comes from layout.ts promptWidth, so it stays between the side docks in landscape.
+  prompt: { alignItems: 'center', gap: PROMPT.gap, paddingHorizontal: PROMPT.padX, paddingVertical: PROMPT.padY, borderRadius: 22, backgroundColor: 'rgba(16,47,57,.86)' },
+  promptText: { color: '#FFF8E8', fontSize: PROMPT.text, lineHeight: Math.round(PROMPT.text * PROMPT.line), fontWeight: '800', textAlign: 'center' },
+  go: { minHeight: PROMPT.goMin, minWidth: 160, paddingHorizontal: PROMPT.goPadX, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
+  goText: { color: '#173D4A', fontSize: PROMPT.go, fontWeight: '900' },
+  tideTitle: { color: '#FFE08A', fontSize: PROMPT.title, fontWeight: '900', textAlign: 'center' },
   callout: { position: 'absolute', alignItems: 'center', gap: 6 },
   calloutText: { color: '#FFE08A', fontSize: 30, fontWeight: '900', textAlign: 'center', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 } },
   voyage: { color: '#FFC89A', fontSize: 34 },

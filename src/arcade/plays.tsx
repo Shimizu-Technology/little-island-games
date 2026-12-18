@@ -20,9 +20,12 @@ import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { lockRailUpright } from "./games/rail-parade/play/upright";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
-import { canopy3DLevel, flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { canopy3DLevel, flight3DLevel, flightWholeGame, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
+import { flightSpeech, flightTeaching, teachesFlight3D } from "./games/fruit-bat-flight/play/lessonWords";
+import { LazyFlightLesson } from "./games/fruit-bat-flight/play/lessonEntry";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
@@ -108,14 +111,27 @@ export type ArcadeHeaderMode = "overlay" | "controls" | "side" | "hidden";
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
   level: (id: LevelId) => ArcadeLevel;
-  /** Speech key for the teaching sheet and the level-start button. */
-  speech: (learning: boolean, together?: boolean) => string;
+  /**
+   * Speech key for the teaching sheet, "Hear how to play" and the level-start button. The screen also
+   * passes the current level, or undefined when there is none, so a game may give a world its own intro;
+   * an entry that takes only the first two arguments gives the same key everywhere.
+   */
+  speech: (learning: boolean, together?: boolean, level?: ArcadeLevel | "endless") => string;
   /** Optional different key spoken when a round starts (e.g. the level goal). */
   startSpeech?: (learning: boolean) => string;
   /** The finish card's title; a function gives each level its own, as a game switching worlds over may need. */
   clearedTitle: string | ((level: ArcadeLevel | "endless") => string);
   Scene?: React.ComponentType<ArcadeSceneProps>;
   Teach?: React.ComponentType<ArcadeTeachProps>;
+  /**
+   * Whether the "Show me" sheet shows this level's lesson as `Teach` inside the shared `PlayTeaching` frame. A game
+   * answers false for a level that keeps the screen's built-in lesson, which draws its own heading, words and buttons,
+   * so the frame is never drawn twice. When this is absent, every level of a game with `Teach` uses `PlayTeaching`.
+   * When it is set, the screen asks it only about a level the child chose, with Free Play as "endless". With no
+   * level, as on the level map or while the sheet fades out after the child goes back to it, the screen shows the
+   * built-in lesson and does not ask.
+   */
+  ownLesson?: (level: ArcadeLevel | "endless") => boolean;
   /**
    * The words under the lesson. The screen also passes the current level, so a game may explain one world
    * differently from another; an entry that takes only the first two arguments gives the same words everywhere.
@@ -236,29 +252,35 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
     levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
-    speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
+    // The intro, "Show me" and its words follow the level: a switched-on level has the new ones; every other, and no level, keeps today's.
+    speech: (learning, _together, level) => flightSpeech(learning, level),
     clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
+    // Where the new game plays, the pictures show the child's Islander on their glider with Tavi; the result, Tavi and the
+    // glider beside the Islander already there. Once every mode plays it (step 2), every picture does, so Tavi wears no hat anywhere.
+    heroWithIslander: world => flightWholeGame() || playsFlight3D(world === "endless" ? world : { id: `${world}-1`, world }),
     // The 3D flight draws behind the header to the screen's edges: in portrait under the see-through header, and in
     // landscape under only Back and Pause, so the highest openings are never covered at any text size.
     edgeToEdge: level => playsFlight3D(level),
     headerMode: (level, { width, height }) => playsFlight3D(level) ? (width > height ? "controls" : "overlay") : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
-    Teach: p => <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
-    teachingDetail: learning => learning ? "The flight slows down for numbers. A wrong gate just comes around again." : "Tap anywhere for a flap, then glide.",
+    Teach: p => teachesFlight3D(p.level) ? <LazyFlightLesson learning={p.level !== "endless" && p.level?.world === "learn"} active={p.active}/> : <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
+    teachingDetail: (learning, _together, level) => flightTeaching(learning, level),
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,
     Board: p => {
       // Number Canopy switched on chooses rings; it plays any seed, as today, and reports `helped` itself.
       const canopy = p.level === "endless" ? null : canopy3DLevel(p.level);
-      if (canopy) return <CanopyBoard3D level={canopy} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
+      if (canopy) return <CanopyBoard3D level={canopy} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
       if (playsFlight3D(p.level)) {
         // The 3D flight reports `helped` itself: Helper was on at some point in the flight.
         const level = p.level === "endless" ? p.level : flight3DLevel(p.level)!;
-        return <FlightBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
+        // The Islander flies the glider the saved outfit opens; in Endless, Tavi cheers when the name on the card passes its own best.
+        return <FlightBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} outfit={p.outfit} best={level === "endless" ? flightEndlessBest(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
       }
-      return <ScrollBoard game="fruit-bat-flight" {...p} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>;
+      // Once the whole new game is on, Tavi wears no hat anywhere, even on a board the new game doesn't play yet.
+      return <ScrollBoard game="fruit-bat-flight" {...p} {...(flightWholeGame() ? { outfit: "island" as const } : {})} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>;
     },
   },
   "lagoon-run": {
