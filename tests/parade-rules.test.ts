@@ -18,7 +18,7 @@ function moving(e: Checked, body: ParadeState["body"], direction: ParadeState["d
   const s0 = { ...e.create(1), body, direction, ...over } as ParadeState,
     head = body[0],
     next = { up: sq(head.col, head.row - 1), down: sq(head.col, head.row + 1), left: sq(head.col - 1, head.row), right: sq(head.col + 1, head.row) }[direction];
-  const s: ParadeState = { ...s0, phase: "step", move: { next, elapsed: 0, ms: stepMsFor(e.garden, s0.collected, s0.helper), snake: null } };
+  const s: ParadeState = { ...s0, ...(s0.cue === "ready" ? { cue: "go" as const, event: 1 } : {}), phase: "step", move: { next, elapsed: 0, ms: stepMsFor(e.garden, s0.collected, s0.helper), snake: null } };
   expect(e.validate(s)).toBe(true);
   return s;
 }
@@ -209,7 +209,7 @@ describe("the grace pause", () => {
     const e = checked(garden());
     const curl = { body: [sq(6, 4), sq(5, 4), sq(4, 4), sq(4, 5), sq(4, 6), sq(4, 7), sq(4, 8)], collected: 4, score: 160, streak: 4, bestStreak: 4 };
     // Heading down from (6,4) then left along row 5, the line's own (4,5) blocks.
-    let s: ParadeState = { ...standing(e), ...curl, phase: "step", direction: "down", move: { next: sq(6, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"] };
+    let s: ParadeState = { ...standing(e), ...curl, phase: "step", cue: "go", event: 1, direction: "down", move: { next: sq(6, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"] };
     expect(e.validate(s)).toBe(true);
     s = arrive(e, s);
     expect(s.move!.next).toEqual(sq(5, 5));
@@ -218,12 +218,12 @@ describe("the grace pause", () => {
     expect(s.grace!.kind).toBe("parade");
     // The tail's square is open: it moves on as the Islander arrives.
     const tail = { ...standing(e), body: [sq(5, 4), sq(4, 4), sq(4, 5), sq(4, 6)], collected: 1, score: 40, streak: 1, bestStreak: 1 };
-    let t: ParadeState = { ...tail, phase: "step", direction: "down", move: { next: sq(5, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"] };
+    let t: ParadeState = { ...tail, phase: "step", cue: "go", event: 1, direction: "down", move: { next: sq(5, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"] };
     t = arrive(e, t);
     expect(t.phase).toBe("step");
     expect(t.move!.next).toEqual(sq(4, 5));
     // Unless a chick just joined there and the tail holds for the next step.
-    const joining: ParadeState = { ...tail, phase: "step", direction: "down", move: { next: sq(5, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"], pickup: { col: 5, row: 5, kind: "mango" } };
+    const joining: ParadeState = { ...tail, phase: "step", cue: "go", event: 1, direction: "down", move: { next: sq(5, 5), elapsed: 0, ms: 200, snake: null }, queue: ["left"], pickup: { col: 5, row: 5, kind: "mango" } };
     expect(e.validate(joining)).toBe(true);
     const held = arrive(e, joining);
     expect(held.collected).toBe(2);
@@ -256,6 +256,8 @@ describe("the brown tree snake", () => {
       body: u,
       direction: "up",
       phase: "step",
+      cue: "go",
+      event: 1,
       move: { next: sq(5, 4), elapsed: 0, ms: 200, snake: null },
       snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
       collected: 5,
@@ -283,9 +285,11 @@ describe("the brown tree snake", () => {
       body: [sq(2, 4), sq(3, 4), sq(4, 4), sq(5, 4), sq(5, 5), sq(5, 6), sq(5, 7)],
       direction: "left",
       phase: "step",
-      move: { next: sq(1, 4), elapsed: 0, ms: 200, snake: null },
+      cue: "go",
+      event: 1,
+      move: { next: sq(1, 4), elapsed: 0, ms: 200, snake: sq(4, 5) },
       queue: ["down"],
-      snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
+      snake: { cells: [sq(3, 5), sq(2, 5), sq(1, 5)], heading: "right" },
       collected: 4,
       score: 160,
       streak: 4,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { advance, botPlay, type Engine } from "../src/arcade/games/rail-parade/parade/bot";
-import { createParade, live, paradeEngine, paradeIn, validParade, type ParadeInput, type ParadeState } from "../src/arcade/games/rail-parade/parade/engine";
+import { createParade, live, paradeEngine, paradeIn, paradeResult, paradeStars, validParade, type ParadeInput, type ParadeState } from "../src/arcade/games/rail-parade/parade/engine";
 import { stepMsFor } from "../src/arcade/games/rail-parade/parade/garden";
 import { ENDLESS_GARDEN, endlessSeeds, paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { proveEndlessRun, proveLevelRun } from "../src/arcade/games/rail-parade/parade/prove";
@@ -252,5 +252,130 @@ describe("damaged states are refused", () => {
     expect(validParade({ ...b, streak: 1, bestStreak: 1, collected: 1, score: 40 })).toBe(false);
     expect(validParade({ ...b, lives: { ...b.lives, invulnerable: 0.5 } })).toBe(false);
     expect(validParade({ ...b, timer: 0 })).toBe(false);
+  });
+});
+
+describe("a chick just joined when the round ends (the held tail never outlasts the round)", () => {
+  const W11 = paradeLevel("w1-1")!,
+    sq = (col: number, row: number) => ({ col, row }),
+    right = (col: number, row: number) => [sq(col, row), sq(col - 1, row), sq(col - 2, row)];
+  /** A real round standing on row 12 with a mango at `mango`: glide right onto it, so the tail holds next. */
+  function joined(start: ParadeState, head: number, mango: number) {
+    let s: ParadeState = { ...start, body: right(head, 12), direction: "right", pickup: { col: mango, row: 12, kind: "mango" } };
+    expect(validParade(s)).toBe(true);
+    s = real.reduce(s, { type: "turn", direction: "right" });
+    while (s.collected === 0) s = advance(real, s, s.move!.ms - s.move!.elapsed);
+    expect(s.grow).toBe(true);
+    expect(validParade(s)).toBe(true);
+    return s;
+  }
+  /** The mango one square before the fence: the step after it holds the tail. At the fence: the grace pause does. */
+  const moments = (start: ParadeState) => {
+    const stepping = advance(real, joined(start, 9, 10), 40),
+      grace = advance(real, joined(start, 10, 11), 20);
+    expect(stepping).toMatchObject({ phase: "step", grow: true });
+    expect(grace).toMatchObject({ phase: "grace", grow: true });
+    return [
+      ["stepping", stepping],
+      ["in the grace pause", grace],
+      ["stepping, held by Pause", real.reduce(stepping, { type: "pause" })],
+      ["in the grace pause, held by Pause", real.reduce(grace, { type: "pause" })],
+      ["stepping, in the count", real.reduce(real.reduce(stepping, { type: "pause" }), { type: "resume" })],
+    ] as const;
+  };
+
+  it("Finish in Endless", () => {
+    for (const [when, s] of moments(createParade("endless", endlessSeeds[0]))) {
+      const done = real.reduce(s, { type: "finish" });
+      expect(done, when).toMatchObject({ phase: "stopped", end: "finish", grow: false });
+      expect(validParade(done), when).toBe(true);
+    }
+  });
+
+  it("Helper switched off after three hits", () => {
+    const hits: Partial<ParadeState> = {
+      lives: { hearts: 2, maxHearts: 5, invulnerable: 0, hit: 3 },
+      impact: { kind: "fence", col: 12, row: 9, soft: false },
+      cue: "regroup",
+      event: 3,
+    };
+    for (const [when, s] of moments({ ...createParade(W11, W11.seeds[0], true), ...hits })) {
+      const done = real.reduce(s, { type: "helper", value: false });
+      expect(done, when).toMatchObject({ phase: "over", end: "helper", grow: false, hold: null });
+      expect(validParade(done), when).toBe(true);
+    }
+  });
+});
+
+describe("damaged endings and cues are refused", () => {
+  const W11 = paradeLevel("w1-1")!,
+    fence = { kind: "fence" as const, col: 12, row: 12, soft: false };
+  /** A real round that hits the fence on row 12 with the given lives, then plays `ms` more. */
+  function toFence(start: ParadeState, ms: number) {
+    let s: ParadeState = { ...start, body: [{ col: 10, row: 12 }, { col: 9, row: 12 }, { col: 8, row: 12 }], direction: "right", pickup: { col: 6, row: 5, kind: "mango" } };
+    expect(validParade(s)).toBe(true);
+    s = real.reduce(s, { type: "turn", direction: "right" });
+    s = advance(real, s, s.move!.ms + ms);
+    expect(validParade(s)).toBe(true);
+    return s;
+  }
+  const lastHeart = (helper: boolean, hit: number): Partial<ParadeState> => ({
+    lives: { hearts: (helper ? 5 : 3) - hit, maxHearts: helper ? 5 : 3, invulnerable: 0, hit },
+    impact: fence,
+    cue: "regroup",
+    event: hit,
+  });
+
+  it("Endless cleared: Endless has no nest, and never awards stars", () => {
+    const s = createParade("endless", endlessSeeds[0]),
+      cleared: ParadeState = { ...s, phase: "cleared", end: "nest", cue: "nest", event: 1, pickup: null };
+    expect(validParade({ ...s, phase: "stopped", end: "finish", cue: "finish", event: 1 })).toBe(true);
+    expect(validParade(cleared)).toBe(false);
+    expect(paradeStars(cleared)).toBe(0);
+    expect(paradeResult(cleared)).toMatchObject({ stars: 0 });
+  });
+
+  it("hearts that are not the hearts left after the hits taken", () => {
+    const over = toFence({ ...createParade(W11, W11.seeds[0]), ...lastHeart(false, 2) }, 20000);
+    expect(over).toMatchObject({ phase: "over", end: "hearts", lives: { hearts: 0, hit: 3 } });
+    expect(validParade({ ...over, lives: { ...over.lives, hit: 2 } })).toBe(false);
+    expect(validParade({ ...over, lives: { ...over.lives, hit: 0 }, impact: null })).toBe(false);
+    const going = toFence({ ...createParade(W11, W11.seeds[0]), ...lastHeart(false, 1) }, 0);
+    expect(validParade({ ...going, lives: { ...going.lives, hearts: 3 } })).toBe(false);
+  });
+
+  it("Helper's ending while Helper is still on or was never used; out of hearts without every heart lost", () => {
+    const start = { ...createParade(W11, W11.seeds[0], true), ...lastHeart(true, 4) },
+      off = real.reduce(start, { type: "helper", value: false });
+    expect(off).toMatchObject({ phase: "over", end: "helper", helper: false, helped: true, lives: { hearts: 0, maxHearts: 3, hit: 4 } });
+    expect(validParade(off)).toBe(true);
+    // Helper still on, every heart lost: that is out of hearts, never Helper's ending.
+    expect(validParade({ ...off, helper: true, lives: { ...off.lives, maxHearts: 5, hit: 5 } })).toBe(false);
+    expect(validParade({ ...off, helper: true, end: "hearts", lives: { ...off.lives, maxHearts: 5, hit: 5 } })).toBe(true);
+    // Helper never used.
+    expect(validParade({ ...off, helped: false, lives: { ...off.lives, hit: 3 } })).toBe(false);
+    // Out of hearts, or the last heart's bump, with more hits than hearts: only switching Helper off does that.
+    expect(validParade({ ...off, end: "hearts" })).toBe(false);
+    const ending = advance(real, toFence({ ...createParade(W11, W11.seeds[0]), ...lastHeart(false, 2) }, 0), 80);
+    expect(ending).toMatchObject({ phase: "ending", lives: { hit: 3 } });
+    expect(validParade(ending)).toBe(true);
+    expect(validParade({ ...ending, helped: true, lives: { ...ending.lives, hit: 4 } })).toBe(false);
+  });
+
+  it("a snake standing still on an open row", () => {
+    const s = createParade(W15, W15.seeds[0]),
+      going = real.reduce(s, { type: "turn", direction: "up" });
+    expect(going.move!.snake).not.toBeNull();
+    expect(validParade(going)).toBe(true);
+    expect(validParade({ ...going, move: { ...going.move!, snake: null } })).toBe(false);
+  });
+
+  it("the ready cue outside the wait, and a regroup cue with no hit", () => {
+    const s = createParade(W15, W15.seeds[0]),
+      going = real.reduce(s, { type: "turn", direction: "up" });
+    expect(validParade(going)).toBe(true);
+    expect(validParade({ ...going, cue: "ready", event: 0 })).toBe(false);
+    expect(validParade({ ...s, cue: "regroup", event: 1 })).toBe(false);
+    expect(validParade({ ...s, ...{ lives: { hearts: 2, maxHearts: 3, invulnerable: 0, hit: 1 }, impact: fence }, cue: "regroup", event: 1 })).toBe(true);
   });
 });

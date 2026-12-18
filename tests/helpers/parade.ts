@@ -28,9 +28,9 @@ export function line(head: Square, direction: Direction, length = 3): Square[] {
   return Array.from({ length }, (_, i) => sq(head.col + back.col * i, head.row + back.row * i));
 }
 
-/** An engine over a garden that checks every state it makes is valid. */
+/** An engine over a garden that checks every state it makes is valid. A garden with a nest plays as a level, one without as Endless. */
 export function checked(g: ParadeGarden) {
-  const e = paradeIn(g);
+  const e = paradeIn(g, g.target === null ? "endless" : "w1-1");
   const step = (s: ParadeState, input: ParadeInput, dt: number) => {
     const next = e.step(s, input, dt);
     expect(e.validate(next), `invalid after ${JSON.stringify(input)} at ${next.time}`).toBe(true);

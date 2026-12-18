@@ -29,22 +29,55 @@ function toFence(e: Checked, over: Partial<ParadeState> = {}) {
 describe("Pause freezes the garden exactly where it is", () => {
   it("mid-step: nothing moves while held, the count runs 1.5 s, then the step goes on from the same place", () => {
     const e = checked(garden({ snake: { row: 1, span: 3 } }));
-    const s = wait(e, startRight(e), 130);
+    const s = wait(e, startRight(e), 130),
+      pose = paradeView(s);
+    expect(pose).toMatchObject({ next: sq(5, 5), progress: 130 / 200 });
+    expect(pose.snake!.next).toEqual(sq(3, 1));
     let p = e.reduce(s, pause);
     expect(p.hold).toEqual({ stage: "held", left: 0, pending: null });
-    expect(paradeView(p)).toMatchObject({ next: null, progress: 0, tailHold: false });
+    // The garden freezes exactly where it is: the view keeps the step's pose, it does not snap back.
+    expect(paradeView(p)).toEqual(pose);
     p = wait(e, p, 60000);
     expect(play(p)).toEqual(play(e.reduce(s, pause)));
+    expect(paradeView(p)).toEqual(pose);
     p = e.reduce(p, resume);
     expect(p.hold!.stage).toBe("count");
     p = wait(e, p, COUNT_MS - 1);
     expect(p.move!.elapsed).toBe(130);
-    expect(paradeView(p).progress).toBe(0);
+    expect(paradeView(p)).toEqual(pose);
     p = wait(e, p, 1);
     expect(p.hold).toBeNull();
-    expect(paradeView(p).progress).toBeCloseTo(130 / 200, 9);
+    expect(paradeView(p)).toEqual(pose);
+    // The first frame after the count carries on from that pose.
+    const first = paradeView(wait(e, p, 1));
+    expect(first).toEqual({ ...pose, progress: 131 / 200 });
     // From here it is the same round as if it never paused.
     expect(play(wait(e, p, 777))).toEqual(play(wait(e, s, 777)));
+  });
+
+  it("a step that grows the line keeps its held tail while paused", () => {
+    const e = checked(garden());
+    let s = e.reduce({ ...e.create(1), body: line(sq(4, 5), "right"), direction: "right", pickup: { col: 5, row: 5, kind: "mango" } }, turn("right"));
+    s = wait(e, arrive(e, s), 60);
+    expect(s.grow).toBe(true);
+    const pose = paradeView(s);
+    expect(pose).toMatchObject({ next: sq(6, 5), progress: 60 / 200, tailHold: true });
+    const p = wait(e, e.reduce(s, pause), 4000);
+    expect(paradeView(p)).toEqual(pose);
+    expect(paradeView(wait(e, e.reduce(p, resume), COUNT_MS - 1))).toEqual(pose);
+  });
+
+  it("not moving still shows no step: before the first swipe, in a grace pause held or not, and waiting after a bump", () => {
+    const e = checked(garden());
+    const still = { next: null, progress: 0, tailHold: false };
+    expect(paradeView(e.create(1))).toMatchObject(still);
+    const g = wait(e, toFence(e), 30);
+    expect(paradeView(g)).toMatchObject(still);
+    expect(paradeView(e.reduce(g, pause))).toMatchObject(still);
+    expect(paradeView(wait(e, hold(e, g), COUNT_MS - 1))).toMatchObject(still);
+    const regrouped = wait(e, g, GRACE_MS + 1000);
+    expect(regrouped).toMatchObject({ phase: "wait", cue: "regroup" });
+    expect(paradeView(regrouped)).toMatchObject(still);
   });
 
   it("a waiting parade stays waiting: no count, and resume does nothing", () => {
@@ -68,14 +101,26 @@ describe("the resume count", () => {
   it("keeps only the last swipe; a reversal is ignored at once and keeps the earlier choice", () => {
     const e = checked(garden());
     let s = e.reduce(wait(e, startRight(e), 50), pause);
+    s = e.reduce(s, resume);
     s = e.reduce(s, turn("up"));
     s = e.reduce(s, turn("down"));
     expect(s.hold!.pending).toBe("down");
     s = e.reduce(s, turn("left"));
     expect(s.hold!.pending).toBe("down");
-    s = e.reduce(s, resume);
     s = e.reduce(s, turn("up"));
     expect(s.hold!.pending).toBe("up");
+  });
+
+  it("ignores swipes while the Pause sheet shows; only the count takes them", () => {
+    const e = checked(garden());
+    const held = e.reduce(wait(e, startRight(e), 50), pause);
+    expect(e.reduce(held, turn("up"))).toBe(held);
+    const counted = wait(e, e.reduce(e.reduce(held, resume), turn("up")), COUNT_MS);
+    expect(counted.queue).toEqual(["up"]);
+    // A choice made in the count survives pausing again, but the sheet still takes no new one.
+    const again = e.reduce(e.reduce(e.reduce(held, resume), turn("up")), pause);
+    expect(again.hold).toEqual({ stage: "held", left: 0, pending: "up" });
+    expect(e.reduce(again, turn("down"))).toBe(again);
   });
 
   it("pausing during the count starts it over and keeps the choice; a new swipe replaces it", () => {
@@ -281,9 +326,11 @@ describe("pausing at the edge cases gives the same outcome as not pausing", () =
         body: [sq(2, 4), sq(3, 4), sq(4, 4), sq(5, 4), sq(5, 5), sq(5, 6), sq(5, 7)],
         direction: "left",
         phase: "step",
-        move: { next: sq(1, 4), elapsed: 0, ms: 200, snake: null },
+        cue: "go",
+        event: 1,
+        move: { next: sq(1, 4), elapsed: 0, ms: 200, snake: sq(4, 5) },
         queue: ["down"],
-        snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
+        snake: { cells: [sq(3, 5), sq(2, 5), sq(1, 5)], heading: "right" },
         collected: 4,
         score: 160,
         streak: 4,
@@ -298,6 +345,8 @@ describe("pausing at the edge cases gives the same outcome as not pausing", () =
         body: [sq(5, 5), sq(5, 6), sq(4, 6), sq(3, 6), sq(2, 6), sq(1, 6), sq(1, 5), sq(1, 4)],
         direction: "up",
         phase: "step",
+        cue: "go",
+        event: 1,
         move: { next: sq(5, 4), elapsed: 0, ms: 200, snake: null },
         snake: { cells: [sq(4, 5), sq(3, 5), sq(2, 5)], heading: "right" },
         collected: 5,
