@@ -243,6 +243,14 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     expect(playsCargo3D(old.cargoLevel('w1-1'), on)).toBe(false);
     expect(play.level('w1-1')).toBe(old.cargoLevel('w1-1'));
   });
+
+  it('pictures the Islander with Poko (heroWithIslander) for exactly the worlds that play the 3D hold, decided world by world', () => {
+    const worlds = [...new Set(today.levels.map((l) => l.world)), 'endless' as const];
+    for (const on of [['w1'], ['endless'], ['learn'], ['w1', 'endless'], ['w3', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
+      const { play } = switched(...on);
+      for (const world of worlds) expect(play.heroWithIslander!(world), `${on.join('+')} ${world}`).toBe(on.includes(world));
+    }
+  });
 });
 
 describe('with World 1 and Free Play switched on in a test', () => {

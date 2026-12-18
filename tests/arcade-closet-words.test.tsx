@@ -16,8 +16,9 @@ import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { closetTitle, closetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
-import { emptyArcadeLearner, outfitIds, outfitStars, type GameProgress } from "../src/arcade/progress";
+import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
+import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -81,7 +82,8 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
 };
 
 const world = PALM_3D as Set<string>;
-afterEach(() => world.clear());
+const hold = CARGO_3D as Set<string>;
+afterEach(() => { world.clear(); hold.clear(); });
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -107,9 +109,10 @@ async function closet(id: ArcadeId) {
   const labels = tree.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function").map(n => n.props.label as string);
   const host = (prefix: string) => tree.findAll(n => typeof n.props.testID === "string" && n.props.testID.startsWith(prefix) && typeof n.type === "string").map(n => n.props.testID as string);
   const launchers = host("palm-launcher-art-"), pairs = host("palm-hero-pair");
-  const islanders = tree.findAll(n => String(n.type) === "Islander").length;
+  const pokos = host("cargo-poko-art-"), alone = host("cargo-hero-alone"), badges = host("outfit-badge-");
+  const islanders = tree.findAll(n => String(n.type) === "Islander").length, pictures = tree.findAll(n => String(n.type) === "Image").length;
   await act(async () => root!.unmount());
-  return { text, hash, labels, launchers, pairs, islanders };
+  return { text, hash, labels, launchers, pairs, pokos, alone, badges, islanders, pictures };
 }
 /** program/4.0's own closetTitle, written out here so the table is checked against it and not against itself. */
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`);
@@ -126,9 +129,10 @@ describe("with PALM_3D empty, as it ships", () => {
     for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(oldTitle(game));
   });
 
-  it("has a row only for games with their own words, and Palm Patrol's row is empty", () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["lagoon-run", "palm-patrol"]);
+  it("has a row only for games with their own words, and Palm Patrol's and Canoe Cargo's rows are empty", () => {
+    expect(Object.keys(closetWords).sort()).toEqual(["canoe-cargo", "lagoon-run", "palm-patrol"]);
     expect(closetWords["palm-patrol"]!()).toBeUndefined();
+    expect(closetWords["canoe-cargo"]!()).toBeUndefined();
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
   });
 });
@@ -172,6 +176,39 @@ describe("with a world switched on in the test's own set (the exported set stays
         expect((await closet(id)).hash).not.toBe(PROGRAM_4_0[id]);
         continue;
       }
+      expect((await closet(id)).hash, id).toBe(PROGRAM_4_0[id]);
+      expect(closetTitle(game), id).toBe(oldTitle(game));
+    }
+  });
+});
+
+describe("with a Canoe Cargo world switched on in the test's own set (CARGO_3D stays empty in the app)", () => {
+  it("keeps \"Dress Poko\" and today's outfit words, and draws Poko himself in each outfit in place of the canoe and its badge", async () => {
+    for (const on of ["w1", "endless", "learn"]) {
+      hold.clear();
+      hold.add(on);
+      const cargo = arcadeGames.find(g => g.id === "canoe-cargo")!;
+      expect(cargo.hero).toBe("Poko the cargo captain");
+      expect(closetTitle(cargo), on).toBe("Dress Poko");
+      const { text, labels, pokos, alone, badges, islanders, pictures, hash } = await closet("canoe-cargo");
+      expect(hash, on).not.toBe(PROGRAM_4_0["canoe-cargo"]);
+      expect(text).toContain("Dress Poko");
+      expect(text).toContain("Outfits open with your stars.");
+      expect(labels).toEqual([`${outfitNames.island}, choose outfit`, `${outfitNames.sunhat}, wearing`, `${outfitNames.explorer}, choose outfit`, `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`]);
+      expect(pokos).toEqual(outfitIds.map(id => `cargo-poko-art-${id}`));
+      expect(alone).toHaveLength(4);
+      // Poko alone: no Islander, no canoe shelf picture and no outfit badge in the closet.
+      expect(islanders).toBe(0);
+      expect(pictures).toBe(0);
+      expect(badges).toEqual([]);
+    }
+  });
+
+  it("changes no other game's closet: only Canoe Cargo's pictures switch on", async () => {
+    hold.add("w1");
+    hold.add("endless");
+    for (const id of arcadeIds.filter(id => id !== "canoe-cargo")) {
+      const game = arcadeGames.find(g => g.id === id)!;
       expect((await closet(id)).hash, id).toBe(PROGRAM_4_0[id]);
       expect(closetTitle(game), id).toBe(oldTitle(game));
     }
