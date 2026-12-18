@@ -47,7 +47,8 @@ const ENDLESS_TRIES = 240;
 export const ENDLESS_SAMPLE = 12;
 /** Endless seeds whose Helper switches the fixture keeps (the script proves them for every served seed). */
 export const SWITCH_SAMPLE = 2;
-const TRIES = 80;
+/** Candidates tried at most per level or step: the harder worlds reject more of them. */
+const TRIES = 240;
 /** Plain comparison of keys, the same on every machine and locale: numbers by value, the rest by code unit. */
 export function byKey(a: string, b: string): number {
   const na = Number(a),

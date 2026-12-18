@@ -71,8 +71,11 @@ export const EXPECTED_DRIFT = Math.max(...RECIPES.map(swingOfRecipe));
 export const EXPECTED_DRIFT_SPEED = Math.max(...RECIPES.map(edgeSpeed)) + 0.005;
 /**
  * What a child expects of a world: how far each way its moving openings swing, and how fast, in H
- * and H/s; and whether, besides tapping at one of the next moments, it weighs not tapping now and
- * flying steadily after (`steady`), which a long drop to a low opening needs.
+ * and H/s; and whether it flies the way Worlds 2 to 6 ask (`steady`). There, besides tapping at one
+ * of the next moments, it weighs not tapping now and flying steadily after, which a long drop to a
+ * low opening needs; it keeps a moving opening's whole swing in mind once, around the middle it has
+ * seen, not twice while it has seen little of it; and it steers by the trees, taking the fruit its
+ * plan passes, as it did when the trails were laid along its own flight.
  */
 export type Expectation = { readonly drift: number; readonly speed: number; readonly steady: boolean };
 /** World 1 and Endless: the expectation they were proved with. */
@@ -106,7 +109,7 @@ function openingAt(t: SeenTree, ticks: number, expect: Expectation) {
  */
 function swingOf(lo: number, hi: number, expect: Expectation) {
   const seen = hi - lo,
-    unsure = Math.max(0, expect.drift - seen / 2);
+    unsure = expect.steady ? 0 : Math.max(0, expect.drift - seen / 2);
   return { centre: (lo + hi) / 2, wobble: Math.max(expect.drift, seen / 2) + unsure };
 }
 export type SeenFruit = { x: number; y: number };
@@ -316,7 +319,7 @@ export class Pilot {
       // reaches down past the leaves below its opening, so the glider meets it there.
       if (!before || m.x >= before.x + zoneOf(before)) return false;
     }
-    const aim = targetFor(all, seen.trail),
+    const aim = targetFor(all, this.expect.steady ? [] : seen.trail),
       horizon = Math.max(0.9, Math.min(1.8, (Math.max(m.x, ...trees.map((t) => t.x + zoneOf(t))) - m.x) / m.speed + 0.3));
     let best = Infinity,
       pick = -1;

@@ -159,7 +159,37 @@ function drawWorldTree(r: FlightRecipe, prev: CourseTree | undefined, before: Co
   // Neither way fits (a big change, or the last opening just outside this one's band): toward the side with more room, kept inside the band.
   if (!fits(from + sign * size)) sign = hi - from > from - lo ? 1 : -1;
   const mid = Math.max(lo, Math.min(hi, from + sign * size));
-  return { x, width, mid, open: r.open, drift, breathe };
+  // Openings move by the Islander's place, not the clock, so a level plays the same wherever and however it is flown.
+  return { x, width, mid, open: r.open, drift, breathe, ...(drift || breathe ? { pace: r.speed } : {}) };
+}
+
+/**
+ * A level's gusts, laid along it by distance from the start (Worlds 4 to 6), like an Endless
+ * stretch's: calm, streaks, wind, again and again, past `to`. Times are seconds at the level's speed
+ * with Helper off; with Helper the same places take longer to reach, so a gust starts at most
+ * calm + streaks + wind after the one before (8.7 s; 9.9 s with Helper), and the streaks always
+ * show for at least 1.2 s (1.16 s at the top of Dawn Canopy's tailwind pulse).
+ */
+export function levelWind(r: FlightRecipe, seed: number, to: number): WindSpan[] {
+  const plan = r.gust;
+  if (!plan) return [];
+  const next = rng((seed >>> 0) ^ 0x9058),
+    within = ([least, most]: readonly [number, number]) => least + next() * (most - least),
+    spans: WindSpan[] = [];
+  for (let at = 0; at <= to; ) {
+    const calm = within(plan.calm) * r.speed,
+      dir: 1 | -1 = next() < 0.5 ? -1 : 1,
+      blow = within(plan.blow) * r.speed;
+    for (const [length, mode, d] of [
+      [calm, "calm", 1],
+      [plan.warn * r.speed, "coming", dir],
+      [blow, "blowing", dir],
+    ] as const) {
+      spans.push({ from: at, to: at + length, mode, dir: d });
+      at += length;
+    }
+  }
+  return spans;
 }
 
 /**
@@ -185,6 +215,9 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
     }
     return trees[i];
   };
+  // Worlds 4 to 6 lay their gusts along the level, past its last tree (World 1 and Endless keep their own).
+  const first = recipeAt(0),
+    spans = even && first.heights && first.gust ? levelWind(first, seed, grow(total! - 1).x + first.spacing) : null;
   const course: Course = {
     total,
     tree: grow,
@@ -207,6 +240,7 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
       }
       return trails[i];
     },
+    ...(spans ? { wind: (x: number) => windIn(spans, x) } : {}),
   };
   return course;
 }
