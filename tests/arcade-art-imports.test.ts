@@ -32,7 +32,7 @@ const islanderFiles = (file: string) =>
   (file.startsWith("src/islander/rig/") && file !== "src/islander/rig/RigGallery.tsx") ||
   file === "src/islander/look.ts" || file === "src/islander/lookContext.ts";
 /** Plain constant files (colours and numbers only). These are walked, so their own imports are checked too. */
-const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts"]);
+const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts", "src/arcade/games/palm-patrol/three/launcherLook.ts"]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -174,6 +174,10 @@ vi.mock("react-native-svg", () => ({
 describe("the arcade medallion's imports", () => {
   it("finds Rail Parade's pictures in companionArt", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/rail-parade/play/pictures.tsx");
+  });
+
+  it("finds Palm Patrol's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/palm-patrol/play/pictures.tsx");
   });
 
   it("let a companion picture import only React, react-native, react-native-svg, the Islander and constants", () => {

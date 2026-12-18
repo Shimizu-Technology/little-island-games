@@ -7,6 +7,8 @@ import { Islander } from "../islander/rig/Islander";
 import { useIslanderLook } from "../islander/lookContext";
 import type { OutfitId, StickerId } from "./progress";
 import { RailCompanionArt } from "./games/rail-parade/play/pictures";
+import { PalmCompanionArt, PalmShelfArt } from "./games/palm-patrol/play/pictures";
+import { PALM_3D } from "./games/palm-patrol/play/switch";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
 const shellLitColors = ["#FFB0B8", "#99D9F5", "#FFDA87", "#CCB9F7", "#93E7C8", "#F6B5DB"];
@@ -217,7 +219,19 @@ type CompanionArtProps = { size: number; outfit: OutfitId; happy: boolean; alone
  * Crab Crossing's are Kiko's, below. A module listed here is drawing code only: no 3D scene, game
  * engine, save store or sound (tests/arcade-art-imports.test.ts guards this).
  */
-const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt };
+const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt, "palm-patrol": PalmCompanionArt };
+
+/**
+ * A game's own still picture for the shelf and Home icon, in place of its illustrated one, one row a
+ * game. A row gives nothing until its game wants the new picture. Palm Patrol's shows the child's
+ * Islander with Coco's launcher under a palm frond, wherever a world plays the 3D grove. The stickers
+ * never read this table: they keep drawing the illustrated picture.
+ */
+const shelfArt: Partial<Record<ArcadeId, () => React.ComponentType<{ size: number }> | undefined>> = {
+  "palm-patrol": () => (PALM_3D.size ? PalmShelfArt : undefined),
+};
+/** The shelf and Home icon's own picture for a game, or undefined to keep the illustrated one. */
+export const arcadeShelfArt = (id: ArcadeId) => shelfArt[id]?.();
 
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
