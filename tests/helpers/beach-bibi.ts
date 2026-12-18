@@ -8,7 +8,7 @@
  * with its wind set to 0 through `beachPlayStepOn`, since the spec sets them on a centred float ring
  * with no wind and no level has that court.
  */
-import { CAP_REACH, CAP_R, PADDLE_W, PADDLE_Y, TICK, WALL_HI, WALL_LO } from "../../src/arcade/games/beach-ball/play/constants";
+import { CAP_REACH, CAP_R, PADDLE_W, PADDLE_Y, TICK, WALL_HI, WALL_INSET, WALL_LO } from "../../src/arcade/games/beach-ball/play/constants";
 import { courtFor, type Court } from "../../src/arcade/games/beach-ball/play/court";
 import { beachPlayStepOn, validBeachPlay, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
 import { idlePaddle } from "../../src/arcade/games/beach-ball/play/shape";
@@ -95,7 +95,9 @@ function tickGap(a: BeachPlayState, b: BeachPlayState) {
     const wall = q.x < WALL_LO + 2 ? WALL_LO : WALL_HI,
       t = (wall - p.x) / p.vx,
       y = p.y + p.vy * t;
-    legs.push([p.x, p.y, wall, y], [wall, y, q.x, q.y]);
+    // The engine moves the ball half a unit off the wall before it travels the rest of the tick.
+    const off = wall === WALL_LO ? wall + WALL_INSET : wall - WALL_INSET;
+    legs.push([p.x, p.y, wall, y], [off, y, q.x, q.y]);
   } else legs.push([p.x, p.y, q.x, q.y]);
   let front = Infinity,
     full = Infinity;

@@ -37,7 +37,7 @@ const calm = (s: BeachPlayState, n = 1, court: Court = CALM_PAIR) => {
 };
 
 /**
- * The match facts for `returns` returns by Bibi, all on ball `on`, since the last point: that many
+ * The match facts for `returns` returns by Bibi on the first ball since the last point: that many
  * hits, that ball's rally, and their score and cues.
  */
 const returned = (returns: number) => ({
@@ -491,9 +491,10 @@ describe("Bibi's replays and validation", () => {
     ["Bibi watching a ball in a two-player match", together, (v) => (v.bibi.tracked = 0)],
     ["Bibi scripted in a two-player match", together, (v) => (v.bibi.scripted = true)],
     ["Bibi counting returns in a two-player match", together, (v) => (v.bibi.returns = 1)],
+    ["Bibi holding still in a two-player match", together, (v) => (v.bibi.reaction = 5)],
     ["a scripted Bibi watching a ball", scripted, (v) => (v.bibi.tracked = 0)],
     ["a scripted Bibi counting returns", scripted, (v) => (v.bibi.returns = 1)],
-    ["a scripted Bibi holding still", scripted, (v) => ((v.bibi.tracked = 0), (v.bibi.reaction = 5), (v.bibi.scripted = true))],
+    ["a scripted Bibi holding still for no ball", scripted, (v) => (v.bibi.reaction = 5)],
     ["Bibi holding still for no ball", patrolling, (v) => (v.bibi.reaction = 5)],
     ["a resting Bibi watching a ball", resting, (v) => (v.bibi.tracked = 0)],
     ["more returns than hits still in play", patrolling, (v) => (v.bibi.returns = 1)],

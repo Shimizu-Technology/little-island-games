@@ -201,7 +201,8 @@ function validBibi(s: BeachPlayState): boolean {
   // In a two-player match she is not there at all: she stands in the middle and does nothing.
   if (!isBibi(s, 1)) return b.aim === MID_X && !b.scripted && b.tracked === null && b.reaction === 0 && b.returns === 0;
   // Scripted, she makes no moves of her own and counts nothing.
-  if (b.scripted && (b.tracked !== null || b.reaction > 0 || b.returns > 0)) return false;
+  // A hold needs a watched ball (checked below), so watching nothing also rules out holding still.
+  if (b.scripted && (b.tracked !== null || b.returns > 0)) return false;
   // She holds still only for a ball she is watching.
   if (b.reaction > 0 && b.tracked === null) return false;
   // Resting, she watches no ball.
