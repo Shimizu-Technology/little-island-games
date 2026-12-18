@@ -8,8 +8,4 @@
  * tests/arcade-unrecorded.test.tsx holds it to the truth: a line listed here must differ from its
  * recording, and every line not listed must match its recording word for word.
  */
-export const UNRECORDED: ReadonlySet<string> = new Set<string>([
-  // Fruit Bat Flight's new intros (issue #196), new keys with no clip yet: only switched-on worlds ask for them.
-  "arcade-flight3d-intro",
-  "arcade-flight3d-math",
-]);
+export const UNRECORDED: ReadonlySet<string> = new Set<string>([]);

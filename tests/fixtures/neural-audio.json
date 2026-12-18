@@ -4,15 +4,15 @@
   "runtime": "kokoro-onnx 0.6.1 / MIT",
   "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
   "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-  "scriptManifestSHA256": "6b7570e9d851e958acd24783144b47770e520da785ef2b4c00b4cc989f3c2c2d",
+  "scriptManifestSHA256": "ea20a30bf8d93e89cf4050aefa1fc9984ffff32dc3b3d49e3a683d40903881d6",
   "voices": {
     "warm": "af_heart",
     "calm": "af_bella"
   },
-  "keysPerVoice": 3522,
+  "keysPerVoice": 3524,
   "secondsByVoice": {
-    "warm": 15465.14,
-    "calm": 15721.89
+    "warm": 15474.98,
+    "calm": 15732.07
   },
   "networkPlayback": false,
   "normalization": "-20 LUFS, -3 dBTP, LRA7; 24kHz mono AAC48k",
