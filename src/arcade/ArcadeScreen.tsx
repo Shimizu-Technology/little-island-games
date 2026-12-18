@@ -670,7 +670,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             }}
           >
             <Heading style={{ ...headingFace, textAlign: "center", fontSize: 28, lineHeight: 33, color: SHELL_INK }}>
-              {result.cleared ? typeof play.clearedTitle === "function" ? play.clearedTitle(level ?? "endless") : play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "Game over"}
+              {result.cleared ? typeof play.clearedTitle === "function" ? play.clearedTitle(level ?? "endless") : play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "So close!"}
             </Heading>
 
             {result.cleared && <StarReveal stars={result.stars} onTone={sound.tone} active={foreground && !sheet} />}
