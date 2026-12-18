@@ -123,6 +123,15 @@ export type ArcadePlay = {
   Scene?: React.ComponentType<ArcadeSceneProps>;
   Teach?: React.ComponentType<ArcadeTeachProps>;
   /**
+   * Whether the "Show me" sheet shows this level's lesson as `Teach` inside the shared `PlayTeaching` frame. A game
+   * answers false for a level that keeps the screen's built-in lesson, which draws its own heading, words and buttons,
+   * so the frame is never drawn twice. When this is absent, every level of a game with `Teach` uses `PlayTeaching`.
+   * When it is set, the screen asks it only about a level the child chose, with Free Play as "endless". With no
+   * level, as on the level map or while the sheet fades out after the child goes back to it, the screen shows the
+   * built-in lesson and does not ask.
+   */
+  ownLesson?: (level: ArcadeLevel | "endless") => boolean;
+  /**
    * The words under the lesson. The screen also passes the current level, so a game may explain one world
    * differently from another; an entry that takes only the first two arguments gives the same words everywhere.
    */
