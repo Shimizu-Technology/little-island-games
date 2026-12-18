@@ -39,14 +39,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a26a65f0b31444c6da317458ecb5db1657f20ab6cd08cbbd797be0b28ca39fbd",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -347,14 +347,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "c3f44f6eff22326bd1ed60957869c5f4dc80cef11f65e71bbf34d80fc9b76ff9",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -449,14 +449,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "c5f31753ba387ae33a62da861609cd276e596fedcc93b0aae373a7bd7c30dc8a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -504,14 +504,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "34cbe87dceead040436ca7ff1bfc978fa7e6f6900c7b1082f0dbece8ae089d1f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "CC-BY-4.0",
@@ -1015,14 +1015,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "8e67bd274b1734cad2dee1a88d6b803bce9c48fdd4fd85e78818677f0ea26712",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -1257,14 +1257,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "8472dc8e49d8dfceb7f404a5e217fc857ac99c010092c24aecc43109e34a69fc",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -1509,14 +1509,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "e95855286dcbc0fd5772927905dfb28a2073437df37fa599cf1b3d59b628753b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -1756,14 +1756,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a40c999761f45d23dfe468dbf762f9c9ebe4a698b594778bc880c208120b32e5",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -2022,14 +2022,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "3ce0b68b95a3f8e33e83776e0c799214d684eb83d693bfd5ae7ed1c930ec7e19",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -2259,14 +2259,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "daf114afe32b9bd23bbe72d6c3ac1e0b4ae04f00b30ff4d013f107a497a674a5",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -2506,14 +2506,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "03ccaf1ac152eaf8313a331ae57ee4e8119add56f3e8d1cd18f1872ad7f4312b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -2748,14 +2748,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0ff0d3aa67a00378d1a197ce6840631b6e9e2e01e6f1764a2077cd3f1b6f4447",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -3000,14 +3000,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "91b0a9a4ef2b25dadd112c39a227be22815ba2442e4d3d908166d49c799da20f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -3256,14 +3256,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "6c12d0f4797dcd58da6446a08cbc870c55a5c6731c7f63012a76dd0cab2fcbd7",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -3502,14 +3502,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f1805f265948507809bc549ac4915f83b9154acbcf802a59262fa8798afcc082",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -3760,14 +3760,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "9ad73985b0e472f11d7efe074fdf3a7a539cc5c0e55509b40f974c4554b7c9ed",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -4000,14 +4000,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5b3fb5f4f46a54dbdc07ef9d596a0803a557ededb09359dff57a70d35457ad16",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -4230,14 +4230,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "e424ac74320fae50da303aea22f506050bf332e164dc8c7afcaa5dac3e394aa4",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -4483,14 +4483,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "dee46260a70c2eb210d0df22a8fc525ec86dd18faf7b2981a167006f25417429",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -4719,14 +4719,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "01afbd890bd6bc885add147d0f16171b52ba1ee4ac0bf3da4e7b8e6dd36ee340",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -4955,14 +4955,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b80ab2a91fe07bbd1b9948370d93778ecaab54cfec4e5254b1647fb6bdd36fda",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -5215,14 +5215,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "d1e2165c4c20a58e502596fcc00f0404075b41973caae7b0ece6d90620f4a09c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -5461,14 +5461,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f9732d78c8b356d1f69d003c7c107ebab709137964675da01a833621d88bc54e",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -5717,14 +5717,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "7b58780aaf13c8ac0204e88d299f9a294322a6788cb4c11247ad41fd042b0b6f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -5981,14 +5981,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "295683d9e8005a004e858273b40520cb3b1c6d59498877bbfba50bae26eace1d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -6232,14 +6232,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "d7d323514f84cc98e3664f829afaa8fbceb28622ac80a9445513a15e3cce8ee7",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -6496,14 +6496,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f5cbf73d3305c3d2305060bb9b029e42319b5e3cbada2f0418b9d41639e76bbe",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -6755,14 +6755,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "53d850d46d54361a6bcf925d993433465e8b03be16a186904362a78d81b63bc0",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -6993,14 +6993,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "37373a8805bb71d587b8162ff50402ba3905e430db840de517783af190ce3cd2",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -7248,14 +7248,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged. Picture correction (3 Nov 2026): redrawn so the picture and its description match the approved text (habitats: bird nest; migration: monarch butterflies), checked by independent art review; reading text unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "9c19a674263ad61577515b095dbea47777699278f6cf44691084ca5b4c60980a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -7495,14 +7495,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged. Picture correction (3 Nov 2026): redrawn so the picture and its description match the approved text (habitats: bird nest; migration: monarch butterflies), checked by independent art review; reading text unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "aee57fbeca615232eb3dce6aa5d4a6cd20698c44305567f461525f9ae8398357",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -7755,14 +7755,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "9f79c284e36c2e6bcb883e3a4966c1e4484c140dc8cebc835576bee1d1246989",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -8011,14 +8011,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f7fe3358bbe6b17a59995d4e907630f1579de13d957ff81b4191368a677f4146",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -8274,14 +8274,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "9ba62796f41dffdf580834fab49c18f38ed9f7fe072d236b3d04e55f9fcedd17",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -8512,14 +8512,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f351f119f41d3078ccdb36c5ed1f64c0cf25f4a538b0307af394dc9240fd0f5c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -8779,14 +8779,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "6ee3ce2d68f3585c8aa4a8ac2c787fe8e32595902d0a732c2ef2c42ae4479e52",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -9033,14 +9033,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "aef6ad41f71b1a7dddb5b0709b7d157566652b6ee25f047713eae3639dea879a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -9287,14 +9287,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "3d00eb74bcc9f2d6346da5836f86e333185d7aa8ebcbb7509214452c5d1819fd",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -9542,14 +9542,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b1b806074739f59cd4046ea3deb1127e229a308532b425c4e037e68bb0c5459b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -9789,14 +9789,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "e0e7f7aab6fe0282273a9204467a76d20c09d8076f1992458c35fb7f5a5bc96d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -10023,14 +10023,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a95b6946c17a294e0d5b7e35dcfbeb050921cb752e60a4cfd246045ada21d20a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -10277,14 +10277,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "46c815404467890059ac1b0e0cf30fd2de36694676beb24e4312efa4be70bf75",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -10536,14 +10536,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "2da2ed08703d51bfb46caf9dc0aeac924fdbbab1b8005e882acf43982fe18e7b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -10790,14 +10790,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "353b844ecb354c28c7d2b3d44b40dd401ec2b923bb2f434ab9dfeed9d13946fb",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -11054,14 +11054,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "350a0a480001ba20013e010c6df17f11c476b31de3cbaf26b5216a84bc0b7288",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -11300,14 +11300,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "ad9b7f3571bf560fdf2ed01551a146ea6bf3802c359c79db670956cf52988ee6",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -11560,14 +11560,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "6dd0b87ec1e5e2a11cb0d5451bfaf36eb3c88c727d07b95d2bc0757014aa6c39",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -11812,14 +11812,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "7ca6261c12040f3a991a44c30e292e34505481a251bc56109ad17c8521f17faa",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -12058,14 +12058,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5417cccff922c42919404f19f24ac78f160a76f63c4fb2261940acb92f96dfd8",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -12304,14 +12304,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "1d28c0f337d3f41c2466cf11eef657437c06cb963a71bd8022dc97d71071454f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -12555,14 +12555,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "53398857c6bff8266f345718e4c4897c0be82e93a7e0e39790c6471b305abec3",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -12798,14 +12798,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "814cc720ceee2146d8aab30ec35e7ab8d493d367883b159642ca41d14ff93159",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -13027,14 +13027,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "8e78f7be9777e9f9f864dd468a6af79f4b07e23532f3b559fe679bbf15378646",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "LicenseRef-Little-Island-Original",
@@ -13303,14 +13303,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "47b1c70490f030abb7048cb77427dcd77b8323a628650e249c74098ddb306eea",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -13556,14 +13556,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "8a22f3e382751d1a4539d8a925fd50b7dd3af45e9482699aed22b9f05222835b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -13810,14 +13810,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "685fc47d8e1760eff580d3b2e4b544cf2c4022ef32af00e7757bd9f4c8e26cf1",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -14063,14 +14063,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5d53aace1f4bd8b2c5b988a5e1707bff5e730caa6c096d31558ba5bafec91271",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -14311,14 +14311,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "dbad1181e311f37610916778cd562784c62e1ea9c6083372f9007c3861fbb74c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -14568,14 +14568,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0b32848d68eaf34613d591e70d6de3a6f978582f3ad649aafe5cbb0adc864c32",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -14826,14 +14826,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "4e9c5d5aa900ff79e96be8c3123eb8b5fe4930ba5248266f9cd5f0c172f49cdf",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -15103,14 +15103,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "24dc74ce820fdbf1293978f3d94e1cc6c50c8c6a3e81b1ba973f0e546324bfce",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -15379,14 +15379,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "e4dc9586933a4fd75cdd8449886c12822bd0cd2d6be4e14e76e3e6851ccc3bad",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -15641,14 +15641,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "2b006d9e9636f783601477cbac335eba5ba1b1b28f2c0b3667b02977007373c0",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -15922,14 +15922,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "9e5a21dad93a13318eff60e8db63a5222758815ee0df5865d16cf75602f0d3a8",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -16184,14 +16184,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "c47883dd1df8ef8046d4d8931841f927cdcf5963e2d46c3c46bbc49b48edd8d3",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -16428,14 +16428,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "92bae7c98a83a02a9d81693f90cc423925afa2cf62bc7f4bc36ae75f5cb6f11c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -16704,14 +16704,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "d24a336e0748d4702a33d9fb648a6a971a48aa9ac1894306c9c6cfe1d10b1d21",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -16971,14 +16971,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a05ef3a383325ae390149746624efcce0164be0dc709ee3dc78f9680bab1e23d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -17235,14 +17235,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "bc816bdada18b173754ae749e35b14eb3778e9f7d066dfbf717f3eb30bc060cd",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -17502,14 +17502,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a93e85368a5b5ad3aa4ddec25b7a96eb23a70cc767a4f0610f3c67bc722d7619",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -17760,14 +17760,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b0bb0c8b025ee5c1919588fc3acbab5d156edc8531bb49a02105d1c559f5db9e",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -18037,14 +18037,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "251dee3fc7db26cb9dc5a3102904d091a7feebb27425d8a86f8a1ff957774c12",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -18299,14 +18299,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "8fec4b82bdd286c05aac1cb1a5f36b50526f8f769f6b8d169442e90f7bee3732",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -18548,14 +18548,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "3f17d7c712dbab8baeba173696b53bf47ac6901e49c6122bf03a0659c6d5c1bc",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -18790,14 +18790,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "cd152ac46cb7b3f73983003be1cb86c2538556c767f95eb85dcdba77cd0e0d31",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -19052,14 +19052,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b36cde95faf6ef7ece0c52a854c352626e4290920f07a0a2fae48ffe9a138cac",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -19300,14 +19300,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5c46a1837bc03ddedba2742b957fb0f408c2e41ecbb7b2c139bc6673d81eb02d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -19568,14 +19568,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "df9cdf199ca2baa8206e158867ec26e9737e5506f28a9eadc78546ec997a8b84",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -19830,14 +19830,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "1432521ab89bcf3a52ed172ad63e8f75bb9c5485fecaffb5a43df8ff246c7b1d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -20106,14 +20106,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "847ba2fbd7a98a6ebd08918e89ee492252923e69b68a5db38846dc28a8306c78",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -20378,14 +20378,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "4ec878ca94272ef9bc489d8a490fcfe996663c543565424dfb46bccba0bdb5ab",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -20650,14 +20650,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f55ea3df9fd190c91c2e59503ef938a189ea02e32d9b899fa9b25742089eaf16",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -20904,14 +20904,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "acadbc3d325b41fd55f238af645972816dfb5a356017aaa2868b8782364beb11",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -21176,14 +21176,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "71e30636d6c5c8fb67960b2563f0469c6f9929b07ac1ea21eed9eb3d654d9653",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -21439,14 +21439,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "751635d87650189b8ae6cc87741b757bf03293ba6de28fe0a2887a27b05a0799",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -21710,14 +21710,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "466cabe2e53078ba528ff1edce340657cd93a31b36450388f4845c6761a07477",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -21987,14 +21987,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "83708f983c6720bf8a6bed4fe537657a0320c7969cff868c4524266aaa3865e6",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -22264,14 +22264,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a316ed7c7ae7bfeefe4d27c3dd27b867bf7b057e684081db18c935604d5a6e05",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -22532,14 +22532,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5f855a22fe0aa6e538d01b2e63ca9886f7221537aafab9350b1b95588cbb5e68",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -22785,14 +22785,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f8912a88d94c45cf6055a14a54edc608fbe9bcfb6c3470e14eff1d9c77726b8f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -23062,14 +23062,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "de7f801cc10db305348b35e29a71c1209b1a800320c804037ab6be1b297370a8",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -23315,14 +23315,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "dca48bebe78cbd288d8c3414659e6e877ed10e1009987d66857f414f7c80853e",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -23586,14 +23586,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0cf95b60b09bb0639b1ef5fe5883e4ffdd415600904580b7319d818e40e8aeb3",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -23847,14 +23847,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "df078c87fcdc22c74f9db4b29844cd0fc915f3eb7aaa7dda25c0fae569e4713b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -23960,14 +23960,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "2df4a8f41397f80878d26f3d29f062de596865f3a28550c6b5391b7b96c0a42c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -24068,14 +24068,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "8a73d3d497f4fb0a252abe6a5160259a4ec0f3678cc2136e7de82616d43d9623",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -24765,14 +24765,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "74a46310def033a78d218efd7c7eccd4c70d37955a020ce607c1f11e92cc8ad9",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -25391,14 +25391,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "29d7630c9a73b90df20b9d754b2c0b32addec2e7dc5d64ec124368f5069e5c13",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -26618,14 +26618,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "6f7c62af24f46c1639a3fc54b94a933d95bf066ddc3dd6a41d5e149c7e9d4838",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -27168,14 +27168,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "3f7af77e46bb4279ce0780125c6adc78a75fbd50e54950375959ec908f1ad789",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -27647,14 +27647,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "5661cebd23c506056bee7fe871a21cb048ff5162b94d11f8c791c70abcfb7a53",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -28226,14 +28226,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "96e6b52ebe148df5a64b1020299ad680c6538c69572fb5041ca3bc3eae4ec489",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -28887,14 +28887,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b8598bfa91f2753440b339727e8066a513c53047d8bccbce277e1ef32a956813",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -28991,14 +28991,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "a595c6320b718220a77867daf23d6cf8ecc03353b7995b0dc9fd54e5cf34e8b1",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29090,14 +29090,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "db33c031a4e0bd84b7c3b0f5ae6afe821d2b4a427e413b5f33b6788d54c18bf1",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29188,14 +29188,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "92a1ce606fbd1c3558eb65092beaf7e69730e294c70dfab066b0a89b53bb8a76",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29280,14 +29280,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "7897000788e2e0f3603725d5a0172fe370fa616f101331f76e0ec522fabc822b",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29371,14 +29371,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "60f95707c4caad5faba9987ff5e3dad581db7f4d3472aed54191b89c9456fdec",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29463,14 +29463,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "01e4733039dc31ef1c4c2c0add1056675b5116301da83e741fd898d50965f1da",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29544,14 +29544,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Unflagged record; both independent reviewers read it in full. Leon recorded Yes under the reconciled scope (3 Nov 2026). Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5441f775d63de8657ab29020ed703fc7e0aa4bb67f3448534e605fee96bca464",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29641,14 +29641,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "d751d310eb89a836b72f3c7d37fed3c0e1e4c7272858a771b56222b3f79d7f8e",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -29893,14 +29893,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0ac8bfbfc7fdec1b833edbf91fe89005bffbe484e64ef8807b11b01fa753bc32",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -30145,14 +30145,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "69da3cd7ddbe2dc97d8076ea4dd10480e61bb3104d6e7b11f078c004bf5234a4",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -30398,14 +30398,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "4ccd12085184c845ccde277e3bda024e24135aa0397c4b20267dfd2a717c597d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -30661,14 +30661,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "647349055adfe9fab6400a5a3f2a007e528476f9341006c79a8391b1557c505a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -30919,14 +30919,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "da1d1a49da120f471a52f235234846865885893679aa92f9966292b843caae05",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -31165,14 +31165,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "754df9e40665015f274f97e242ca97d9541135d2860dcb3705e0545214fd0f14",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -31423,14 +31423,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "41122a475ce9fb82a9d28a052390645303d47cc68c8342aeef67768fae77bf09",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -31666,14 +31666,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "27d2c06f9f98edde553bbc8b3844e6b80ea0f1428ca0716fdb0e32d235a52677",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -31921,14 +31921,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b7ee5911d1fa99eb8020d7234c0d9c94cfd17c1651e2a6d275d4a69927a2be15",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -32192,14 +32192,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "4996a67b257f07d19305c456d74965c158534c4872105041fd2c9a86a30b711c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -32463,14 +32463,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f8a9f7c14c8be034c1a5958eb846f6fef0d07bc33b8b3f23e59dd16962888930",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -32749,14 +32749,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "5785015a6925e1acb6151709d5ee5b4a60541b518856d76e79dff679a08b77d3",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -33035,14 +33035,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "dd65f0ec47368aaa2d887c8f2ce3c724fffb97648f663b4b7227230b893cee25",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -33301,14 +33301,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "bb03038689ffdd4084d7f4c4e8a5490431b56eae31f94ed40561cc61c572ee8a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -33571,14 +33571,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "70f578402350a3632323e5aafc4593e222bfa1fb0b62e8f7add0c2140d97e5d5",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -33829,14 +33829,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f8514aefc510f5b0e1166fd3b718196096afc7483bd2dcbc1fb38d252ad7f374",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -34101,14 +34101,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0c6c45db7b746faf3075ee9f70e7ec5e826189e70452045e075a81ae7baa6bb0",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -34349,14 +34349,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "1bd01a9b6d1d2cc9fbb0e1a41e522bf3118f88a74ccb8bc58cbe132286fede38",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -34618,14 +34618,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "b1fe8d4a5810fbfb3f14703a4296dff38e00e4a384b3bc8362d048d090c1937a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -34901,14 +34901,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "f5387b2dbb50cf851decc507341f96710473ebef3285f83c875c4a91a861d76c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -35175,14 +35175,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "290f780dd840ab0b347efa07a8e822707f70bbddd2db84be56e329139f5dd1aa",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -35438,14 +35438,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "73c4a2f44fac08cb042dff9c86ba3e063a6b00d1036feeed6986ddc918550411",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -35708,14 +35708,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "09787c79789b9523c51be8c2ecebb13a0761e990253b7945d4a474a659a2acf5",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -35958,14 +35958,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "da57f67f2824ca23c03b74153a33b3bf81d3578069198b6d8292026e3ba6ddc0",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -36231,14 +36231,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "3132b45775be9fe256bd2f8ab872cb05d5ed69bc316a3242adf22a65c2f37e3c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -36481,14 +36481,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "c4a31311eb1ce62113bd829d8b15aaa58ceb085ecf59a5fe1a8aaf91272c836c",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -36768,14 +36768,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "709337b5cb1201229a90c629027d86cad8764c40dd4fc44b8e88ddba839a960d",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37007,14 +37007,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "95f578a33757a99aae6656c9ab3bc7ae06eb1c4dd28a24c73ec7766618fddd17",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37121,14 +37121,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "dd1199e0bfb0e21fff6f7a522ddb742b076e5d3494174d1054062662b347e053",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37238,14 +37238,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "60a694c911c1aade507157fd29988cc1455c75a02d882b788a0c489dbf4f2c45",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37328,14 +37328,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "7fa3d50d6c1aae15a587e136331842bd1947f5ed67d8966bc2d74f6b6b7e03fe",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37418,14 +37418,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "af246e345cb0bdaf13fcb47e870de3826f6c0fc9e1265022696491ba8d967c34",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37509,14 +37509,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "6371e27002036de533c6a7a5af74175d1f63250aed48dd1e48e3acfb8dfe51a2",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37599,14 +37599,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending. Art-only refresh (3 Nov 2026): picture redrawn for the same subject and unchanged alt text, checked by independent art review (art/ART-REVIEW.md); text and decision unchanged.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-03",
         "scope": "reconciled recommendations",
         "contentSha256": "0e4f8fbd49b966e04b9dc6da402c28389157f1625c5c418020a433fa2ae4a62a",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -37698,14 +37698,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "4d9a292c1d7fbb2c2d8d239eec7e4042f72f0cec582bc59f00937dda14bc7cd1",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {

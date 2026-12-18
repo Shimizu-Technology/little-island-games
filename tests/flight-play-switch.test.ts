@@ -118,9 +118,10 @@ describe('with the switch empty, as it ships', () => {
     for (const level of [...m.play.levels, 'endless' as const]) {
       const id = typeof level === 'string' ? level : level.id;
       expect(title(m, level), id).toBe('Golden wings!');
-      // The screen's own default on program/4.0, word for word (Endless keeps the screen's own Free Play line).
-      if (level !== 'endless') for (const learning of [false, true]) expect(helper(m, learning, level), id).toBe(TODAY_HELPER);
+      // The screen's own default on program/4.0, word for word; Endless is today's Free Play line, now in Fruit Bat's entry.
+      for (const learning of [false, true]) expect(helper(m, learning, level), id).toBe(level === 'endless' ? 'Slower flight. One heart in free play. No level stars.' : TODAY_HELPER);
     }
+    expect(m.play.helperDetailInFreePlay).toBe(true);
     expect(m.play.speech(false)).toBe('arcade-flight-intro');
     expect(m.play.speech(true)).toBe('arcade-flight-math');
     expect(m.play.startSpeech).toBeUndefined();
@@ -209,6 +210,7 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     expect(title(m, 'endless')).toBe('What a glide!');
     expect(m.words.flightHelperDetail(false, 'endless')).not.toMatch(/one heart/i);
     expect(m.words.flightHelperDetail(false, 'endless')).toMatch(/Wider openings, a gentler fall/);
+    expect(helper(m, false, 'endless')).toBe(m.words.FLIGHT_ENDLESS_HELPER);
     for (const id of ['w2-1', 'w4-4', 'learn-1'] as const) {
       expect(helper(m, false, m.play.level(id)), id).toBe(TODAY_HELPER);
       expect(title(m, m.play.level(id)), id).toBe('Golden wings!');

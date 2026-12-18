@@ -25,6 +25,7 @@
  * rescue rock and settle, the sea-foam drop column and every spray burst.
  */
 import type { CargoState } from '../cargo/engine';
+import { isVoyage } from '../cargo/pace';
 import { CEILING, CLEAR_MS, COLLAPSE_MS, COLS, END_MS, FLASH_MS, RESCUE_MS, RESCUE_ROWS } from '../cargo/tuning';
 import type { HarborCell, HarborGridPoint, HarborSceneFrame } from '../three/frame';
 import { sailCallout } from './words';
@@ -126,6 +127,8 @@ export type CargoEffectFrame = Pick<HarborSceneFrame, 'dropColumn' | 'canoes' | 
  */
 function collapseOf(was: CargoState, next: CargoState): Collapse {
   const rows = [...next.lastRows].sort((a, b) => a - b), k = rows.length;
+  // Number Voyage's parcels keep their numbers through the flash and the collapse.
+  const numbered = isVoyage(next.level);
   // The hold before the collapse ran from the ceiling rows to the keel; the rows kept, in order, end on the keel.
   const kept: number[] = [];
   for (let r = -CEILING; r < next.board.length / COLS; r++) if (!rows.includes(r)) kept.push(r);
@@ -134,13 +137,13 @@ function collapseOf(was: CargoState, next: CargoState): Collapse {
     if (!p) return;
     const row = Math.floor(i / COLS), col = i % COLS;
     const from = kept[row + CEILING - k] ?? row;
-    moved.push({ cell: { row, col, kind: p.kind, ...(p.stuck ? { stuck: true } : {}) }, from });
+    moved.push({ cell: { row, col, kind: p.kind, ...(p.stuck ? { stuck: true } : {}), ...(numbered ? { value: p.value } : {}) }, from });
   });
   const full: HarborCell[] = [];
   for (const row of rows) {
     for (let col = 0; col < COLS; col++) {
       const p = was.board[row * COLS + col];
-      full.push({ row, col, kind: p?.kind ?? was.piece.kind, ...(p?.stuck ? { stuck: true } : {}) });
+      full.push({ row, col, kind: p?.kind ?? was.piece.kind, ...(p?.stuck ? { stuck: true } : {}), ...(numbered ? { value: p?.value ?? was.piece.value } : {}) });
     }
   }
   return { loads: next.loads, rows, moved, full };
