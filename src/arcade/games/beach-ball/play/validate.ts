@@ -121,10 +121,7 @@ function validMatch(s: BeachPlayState): boolean {
   // Every hit is worth 10 and every point the child (or either player in a two-player match) wins is worth 100.
   const goals = s.mode === "together" ? p0 + p1 : p0;
   if (s.score !== Math.min(MAX_SCORE, s.hits * HIT_POINTS + goals * GOAL_POINTS)) return false;
-  // A finished match stops at the first tick that settles it. With one ball the winner then has at most
-  // the target, or one more than the loser after a tie at the target; each extra ball in play can add
-  // one more point on that same tick.
-  if (court.target !== null && Math.max(p0, p1) > Math.max(court.target, Math.min(p0, p1) + 1) + court.balls - 1) return false;
+  if (!reachableScore(s.points, court.target, court.balls, won !== null)) return false;
   // One ball's rally is part of the match's hits.
   if (s.ballRally > s.hits) return false;
   // Every hit, wall, point and ending raised a cue; "ready" is the cue before any other.
@@ -140,6 +137,22 @@ function validMatch(s: BeachPlayState): boolean {
   const ending = wonPhase(s.phase) && s.winner !== null ? winCue(s, s.winner) : s.phase === "stopped" ? "finish" : null;
   if (ending !== null ? cue !== ending : cue === "clear" || cue === "over" || cue === "finish") return false;
   return true;
+}
+
+/**
+ * Every score a match can reach, exactly. Every ball resolves before the match is judged, so a match
+ * is won on the first tick a side reaches the target with the lead. One ball scores one point a tick:
+ * no side ever passes the target, and the winner ends on it. Two balls can score on the same tick:
+ * opposite goals can tie the match at or past the target, which then plays on, and both balls going
+ * to one side can win by one point past the target, or by two from a tie.
+ */
+export function reachableScore(points: readonly [number, number], target: number | null, balls: number, finished: boolean): boolean {
+  if (target === null) return true;
+  const hi = Math.max(points[0], points[1]),
+    lo = Math.min(points[0], points[1]);
+  if (!finished) return hi < target || (balls > 1 && hi === lo);
+  if (balls === 1) return hi === target;
+  return lo < target ? hi <= target + 1 : hi - lo <= 2;
 }
 
 function validPaddle(s: BeachPlayState, seat: Seat, p: unknown): p is Paddle {
