@@ -52,7 +52,7 @@ const PROOFS = "tests/fixtures/cargo-proofs.json";
 /** Endless seeds proved, Helper off and on. */
 const ENDLESS_SEEDS = 6;
 /** Candidate seeds tried per level before the script gives up. */
-const TRIES = 200;
+const TRIES = 400;
 /** Recovery points kept in the fixture for a Worlds 2 to 6 level's first seed, Helper off and on. */
 export const RECOVERY_KEPT = 6;
 
