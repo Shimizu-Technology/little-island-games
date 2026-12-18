@@ -950,7 +950,7 @@ export function SongBoard({
         : s.phase === "cleared"
           ? "Bravo!"
           : s.phase === "over"
-            ? "Game over"
+            ? "So close!"
             : s.phase === "rest"
               ? "Again?"
               : "Your turn";

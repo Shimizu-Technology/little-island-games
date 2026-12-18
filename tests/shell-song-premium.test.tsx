@@ -462,6 +462,21 @@ describe("SingingShell & SongBoard rendering and Reduce Motion", () => {
   });
 });
 
+describe("SongBoard lost round", () => {
+  it('heads a lost round "So close!", never "Game over"', async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const over = { ...createSong(songLevel("w1-1"), 42, false), phase: "over" as const };
+    await act(async () => {
+      tree = create(
+        <SongBoard initial={over} active={false} helper={false} outfit="explorer" onResult={vi.fn()} onTone={vi.fn()} onSay={() => false} width={390} height={782} />,
+      );
+    });
+    const words = tree!.root.findAll(() => true).flatMap(n => n.children).filter((c): c is string => typeof c === "string");
+    expect(words).toContain("So close!");
+    expect(words.join(" ")).not.toMatch(/game over/i);
+  });
+});
+
 describe("SongBoard compact viewport & short-phrase layout budget", () => {
   it.each([
     { label: "320×568 portrait (default arena)", width: 320, arenaHeight: 506 },
