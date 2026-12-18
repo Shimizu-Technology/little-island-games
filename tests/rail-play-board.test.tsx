@@ -22,7 +22,8 @@ const runtime = vi.hoisted(() => ({
   clock: 0,
   meter: true,
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+// No screen reader here (tests/rail-access-board.test.tsx has one).
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, AccessibilityInfo: {} }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
