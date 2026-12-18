@@ -180,12 +180,18 @@ describe('Rail Parade on an iPhone, as it ships with World 1 and Endless on', ()
     await open();
     await play('w1-1');
     const board = boards()[0];
+    const turn = async () => {
+      for (const [width, height] of [[844, 390], [390, 844]]) {
+        Object.assign(viewport, { width, height });
+        await act(async () => { root!.update(<StoreProvider><ArcadeGameScreen game={rail}/></StoreProvider>); });
+        await settle();
+      }
+    };
+    // Turned while the round waits for the first swipe, then again while it is paused.
+    await turn();
+    expect(boards()[0]).toBe(board);
     await act(async () => { labelled('Pause')!.props.onPress(); });
-    for (const [width, height] of [[844, 390], [390, 844]]) {
-      Object.assign(viewport, { width, height });
-      await act(async () => { root!.update(<StoreProvider><ArcadeGameScreen game={rail}/></StoreProvider>); });
-      await settle();
-    }
+    await turn();
     expect(boards()[0]).toBe(board);
     expect(orient.calls).toEqual([PORTRAIT_UP]);
   });
@@ -219,13 +225,12 @@ describe('where Rail Parade never locks', () => {
 
   it('runs no orientation code with the switch empty', async () => {
     served.clear();
-    const before = orient.loaded;
     await open();
     await play('w1-1');
     await leave();
     expect(orient.calls).toEqual([]);
     expect(arcadePlays['rail-parade'].lockUpright!()).toBeUndefined();
-    expect(orient.loaded).toBe(before);
+    // Whether the module loads at all is proved on a fresh module graph below ("loads nothing with the switch empty").
   });
 
   it('makes no lock or unlock for any other game, and no other game asks for one', async () => {
@@ -249,11 +254,22 @@ describe('Rail Parade\'s lock on its own', () => {
   it('locks an Android phone and leaves an Android tablet alone', async () => {
     const { upright } = await fresh();
     device.os = 'android';
+    // A phone held either way round is a phone; Android's tablet line is a shortest side of 600 dp.
+    for (const screen of [{ width: 393, height: 852 }, { width: 852, height: 393 }, { width: 599, height: 960 }]) {
+      device.screen = screen;
+      expect(upright.holdsUpright(), JSON.stringify(screen)).toBe(true);
+    }
     device.screen = { width: 393, height: 852 };
-    expect(upright.holdsUpright()).toBe(true);
-    device.screen = { width: 1280, height: 800 };
-    expect(upright.holdsUpright()).toBe(false);
-    expect(upright.lockRailUpright()).toBeUndefined();
+    const unlock = upright.lockRailUpright()!;
+    await settle();
+    unlock();
+    await settle();
+    expect(orient.calls).toEqual([PORTRAIT_UP, 'unlock']);
+    for (const screen of [{ width: 600, height: 960 }, { width: 1280, height: 800 }]) {
+      device.screen = screen;
+      expect(upright.holdsUpright(), JSON.stringify(screen)).toBe(false);
+      expect(upright.lockRailUpright()).toBeUndefined();
+    }
   });
 
   it('loads nothing with the switch empty, even on a phone', async () => {

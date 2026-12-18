@@ -210,8 +210,9 @@ describe('with the switch empty, set in each test', () => {
     const dir = 'src/arcade/games/rail-parade/play';
     const naming = readdirSync(dir).filter(f => /screen-orientation|ScreenOrientation|lockAsync/.test(readFileSync(`${dir}/${f}`, 'utf8')));
     expect(naming).toEqual(['upright.ts']);
+    // This file's react-native stand-in has no Platform, so calling the lock here could not fail on its own;
+    // tests/rail-upright.test.tsx calls it on an iPhone with the set empty and proves it loads and locks nothing.
     expect(m.play.lockUpright).toBeDefined();
-    expect(m.play.lockUpright!()).toBeUndefined();
   });
 });
 
