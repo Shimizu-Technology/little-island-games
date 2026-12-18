@@ -1,0 +1,120 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/cargo-producer.test.ts:
+//   CARGO_OUT=<file> npx vitest run tests/cargo-producer.test.ts             (3.0.0, before dares existed)
+//   CARGO_DARES=1 CARGO_OUT=<file> npx vitest run tests/cargo-producer.test.ts   (program/4.0, with both dares)
+// Every round is played by that build's own 2D Canoe Cargo engine and saved through its own reducer and encoder.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as cargo from '../src/arcade/games/canoe-cargo/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, gameProgress, levelOpen, type ArcadeAction } from '../src/arcade/progress';
+import { allLevelIds, type LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; program/4.0 has both Canoe Cargo dares and envelope 3. */
+const DARES = process.env.CARGO_DARES === '1';
+const TWO_AT_ONCE = 4064, THREE_AT_ONCE = 4065;
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+const best = (s: cargo.CargoState) => (s as { bestRows?: number }).bestRows ?? 0;
+/** Rotates, slides and drops one piece through the engine's own inputs. */
+function place(s: cargo.CargoState, turn: number, col: number): cargo.CargoState {
+  for (let i = 0; i < turn; i++) s = cargo.cargoTransition(s, { type: 'rotate' });
+  for (let i = 0; i < 9 && s.col !== col; i++) s = cargo.cargoTransition(s, { type: s.col < col ? 'right' : 'left' });
+  return cargo.cargoTransition(s, { type: 'drop' });
+}
+/** Holes, bumps and height, with a well kept open on the right edge when a multi-row send is wanted. */
+function shape(s: cargo.CargoState, rows: number): number {
+  const height = Array<number>(cargo.COLS).fill(0);
+  let holes = 0, bumps = 0;
+  for (let c = 0; c < cargo.COLS; c++) {
+    let top = false;
+    for (let r = 0; r < cargo.ROWS; r++) { const full = !!s.board[r * cargo.COLS + c]; if (full && !top) { top = true; height[c] = cargo.ROWS - r; } else if (!full && top) holes++; }
+  }
+  for (let c = 1; c < cargo.COLS - 1; c++) bumps += Math.abs(height[c] - height[c - 1]);
+  const met = best(s) >= rows, well = rows > 1 ? height[cargo.COLS - 1] * 3 : 0;
+  return -holes * 8 - bumps * 1.5 - Math.max(...height) * 2 - well + s.canoes * 6 + (met ? 500 : 0);
+}
+/** A beam search over real placements; the first state that meets `done` is the round, so it uses the fewest loads the beam finds. */
+function plan(start: cargo.CargoState, done: (s: cargo.CargoState) => boolean, rows: number): cargo.CargoState | null {
+  let beam = [start];
+  for (let depth = 0; depth < 160 && beam.length; depth++) {
+    const next: cargo.CargoState[] = [], seen = new Set<string>();
+    for (const s of beam) for (let turn = 0; turn < 4; turn++) for (let col = -2; col < cargo.COLS; col++) {
+      const n = place(s, turn, col);
+      if (n.status === 'over' || n.loads === s.loads) continue;
+      const key = `${n.board.map((c) => (c ? 1 : 0)).join('')}${n.piece.shape}:${n.canoes}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (done(n)) return n;
+      if (n.status === 'playing') next.push(n);
+    }
+    beam = next.sort((a, b) => shape(b, rows) - shape(a, rows)).slice(0, 24);
+  }
+  return null;
+}
+/** One cleared round on the first seed from 500 up where the beam clears it (and sends `rows` canoes at once for a dare). */
+function playLevel(id: LevelId, helper: boolean, rows: number) {
+  for (let seed = 500; seed < 540; seed++) {
+    const end = plan(cargo.createCargo(cargo.cargoLevel(id), seed, helper), (s) => s.status === 'cleared' && (rows <= 1 || best(s) >= rows), rows);
+    if (end) return cargo.cargoResult(end)!;
+  }
+  throw new Error(`no round cleared ${id}`);
+}
+/** An Endless round finished from Pause once `canoes` canoes have sailed. */
+function playEndless(helper: boolean, canoes: number) {
+  const end = plan(cargo.createCargo('endless', 700, helper), (s) => s.canoes >= canoes, 1);
+  return cargo.cargoResult(cargo.cargoTransition(end!, { type: 'finish' }))!;
+}
+function finish(id: LevelId | 'endless', { name, helper = false, canoes = 12, dare, rows = 1 }: { name: string; helper?: boolean; canoes?: number; dare?: number; rows?: number }) {
+  if (id !== 'endless') expect(levelOpen(gameProgress(arcadeLearner(save.arcade, owner()), 'canoe-cargo'), id), id).toBe(true);
+  const r = (id === 'endless' ? playEndless(helper, canoes) : playLevel(id, helper, DARES ? rows : 1)) as { cleared: boolean; stars: 0 | 1 | 2 | 3; score: number; facts?: Record<string, number> };
+  if (id !== 'endless') expect(r.cleared, id).toBe(true);
+  act({ type: 'finish', game: 'canoe-cargo', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `cargo-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Nova opens every sticker chest in Worlds 1 and 2 and leaves the next one waiting; Pip opens the moon canoe's; Family closes theirs.
+  const open = owner() === 'nova' ? /^w[12]-/.test(id) : owner() === 'pip' && chest?.sticker === 'moon-canoe';
+  if (chest && open) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else if (chest && owner() !== 'nova') act({ type: 'skip-chest', round: chest.round });
+}
+const as = (id: string) => { save = projectProfile(save, selectLearner(save.learning!, id)); };
+const worlds = (...w: number[]) => allLevelIds.filter((id) => w.some((n) => id.startsWith(`w${n}-`))) as LevelId[];
+
+it('plays Canoe Cargo and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797600000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip') });
+  // Nova: Worlds 1 to 3, both dares, every outfit (wearing the third), an Endless best and a waiting chest.
+  as('nova');
+  act({ type: 'coached', game: 'canoe-cargo' });
+  for (const id of worlds(1, 2, 3)) finish(id, { name: 'Nova', dare: id === 'w1-6' ? TWO_AT_ONCE : undefined, rows: id === 'w1-6' ? 2 : 1 });
+  if (DARES) for (const id of worlds(4)) finish(id, { name: 'Nova' });
+  if (DARES) finish('w5-1', { name: 'Nova' });
+  if (DARES) finish('w5-2', { name: 'Nova', dare: THREE_AT_ONCE, rows: 3 });
+  finish('endless', { name: 'Nova', canoes: 18 });
+  act({ type: 'outfit', game: 'canoe-cargo', outfit: 'explorer' });
+  // Pip: World 1 and the start of World 2 with Helper on, the first dare earned with Helper on, the moon canoe sticker (offered on W2-5), the Sun hat worn, no Endless score.
+  as('pip');
+  act({ type: 'helper', value: true });
+  for (const id of [...worlds(1), ...worlds(2).slice(0, 5)]) finish(id, { name: 'Pip', helper: true, dare: id === 'w1-6' ? TWO_AT_ONCE : undefined, rows: id === 'w1-6' ? 2 : 1 });
+  act({ type: 'outfit', game: 'canoe-cargo', outfit: 'sunhat' });
+  // Family practice: two levels, no outfit change, and (where this version's own rules allow it) a small Endless score under a second name.
+  as('family');
+  finish('w1-1', { name: 'Family' });
+  finish('w1-2', { name: 'Family' });
+  if (DARES) finish('endless', { name: 'Tala', canoes: 4 });
+  as('nova');
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.CARGO_OUT!, raw);
+  console.log(raw.length, JSON.stringify(save.arcade));
+}, 1800000);
