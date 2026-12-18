@@ -145,7 +145,7 @@ export type ParadeView = {
   pickup: ParadePickup | null;
   tiles: readonly { col: number; row: number; label: string; kind: "target" | "decoy" }[];
   helper: boolean;
-  learning: false;
+  learning: boolean;
 };
 
 const KEYS = [
@@ -377,6 +377,7 @@ function endCount(g: ParadeGarden, s: ParadeState) {
 
 function over(s: ParadeState, end: ParadeEnd) {
   s.phase = "over";
+  s.grow = false;
   s.end = end;
   s.cue = "over";
   s.event++;
@@ -429,8 +430,8 @@ function advance(g: ParadeGarden, s: ParadeState, ms: number) {
 
 function turn(g: ParadeGarden, s: ParadeState, d: Direction): ParadeState {
   if (s.hold) {
-    // Only the last swipe is kept; a reversal is ignored at once and keeps the earlier choice.
-    if (opposite(s.direction, d) || s.hold.pending === d) return s;
+    // Only the count takes a swipe, and only the last is kept; a reversal is ignored at once and keeps the earlier choice.
+    if (s.hold.stage !== "count" || opposite(s.direction, d) || s.hold.pending === d) return s;
     return { ...s, hold: { ...s.hold, pending: d } };
   }
   if (s.phase === "wait") {
@@ -466,7 +467,7 @@ function reduceIn(g: ParadeGarden, s: ParadeState, input: ParadeInput): ParadeSt
     }
     case "finish": {
       if (s.level !== "endless" || s.phase === "ending") return s;
-      return { ...s, phase: "stopped", end: "finish", cue: "finish", event: s.event + 1, queue: [], move: null, grace: null, hold: null, timer: 0, carry: 0 };
+      return { ...s, phase: "stopped", end: "finish", cue: "finish", event: s.event + 1, queue: [], move: null, grow: false, grace: null, hold: null, timer: 0, carry: 0 };
     }
     case "pause": {
       const next = { ...s };
@@ -507,8 +508,8 @@ export const paradeReduce = (s: ParadeState, input: ParadeInput) => reduceIn(gar
 export const paradeStep = (s: ParadeState, input: ParadeInput, dt: number) => stepIn(gardenOf(s), s, input, dt);
 
 export function paradeStars(s: ParadeState): 0 | 1 | 2 | 3 {
-  // Only a garden with a nest can be cleared, so Endless never earns stars.
-  if (s.phase !== "cleared") return 0;
+  // Only a garden with a nest can be cleared, and Endless never earns stars.
+  if (s.phase !== "cleared" || s.level === "endless") return 0;
   const bumps = paradeBumps(s);
   return bumps === 0 ? 3 : bumps <= 1 ? 2 : 1;
 }
@@ -529,9 +530,12 @@ export function paradeResult(s: ParadeState): ParadeResult | null {
 }
 
 export const paradeGarden = (s: Pick<ParadeState, "level">) => gardenOf(s);
-/** Not moving (waiting, grace, bonk, held by Pause): progress 0 and no next square. */
+/**
+ * Not moving (waiting, grace, bonk): progress 0 and no next square. A step held by Pause or the
+ * count keeps its frozen pose, so the garden stops exactly where it is.
+ */
 function viewIn(g: ParadeGarden, s: ParadeState): ParadeView {
-  const moving = s.phase === "step" && !s.hold && s.move !== null;
+  const moving = s.phase === "step" && s.move !== null;
   return {
     cols: g.cols,
     rows: g.rows,
@@ -588,21 +592,22 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
   const phase = v.phase as ParadePhase,
     alive = live({ phase });
   if (alive ? v.carry <= -2 * MS_SLACK / 1000 || v.carry >= 1 / 1000 : v.carry !== 0) return false;
-  if ((v.cue === "ready") !== (v.event === 0)) return false;
+  if ((v.cue === "ready") !== (v.event === 0) || (v.cue === "ready" && phase !== "wait")) return false;
 
   // Counts: 40 points a chick; the streak is chicks since the last bump.
   if (![v.collected, v.score, v.streak, v.bestStreak].every((n) => integer(n))) return false;
   const collected = v.collected as number;
   if (v.score !== Math.min(MAX_COUNT, collected * POINTS_PER_CHICK) || (v.streak as number) > (v.bestStreak as number) || (v.bestStreak as number) > collected) return false;
   if (g.target !== null && (phase === "cleared" ? collected !== g.target : collected >= g.target)) return false;
-  if (phase === "stopped" && g.target !== null) return false;
+  // Only a garden with a nest is cleared; only Endless is stopped.
+  if (g.target === null ? phase === "cleared" : phase === "stopped") return false;
 
   // Hearts: hits taken always count, whichever way Helper was switched; protection only after a hit.
   if (!validLives(v.lives) || v.lives.maxHearts !== (v.helper ? 5 : 3)) return false;
   const lives = v.lives as Lives,
     shield = protectionMs(lives);
   if (Math.abs(lives.invulnerable * 1000 - shield) > 1e-6 || shield > PROTECT_MS || lives.hit > (v.helped ? 5 : 3)) return false;
-  if (lives.hearts !== (lives.hearts === 0 ? 0 : lives.maxHearts - lives.hit)) return false;
+  if (lives.hearts !== Math.max(0, lives.maxHearts - lives.hit)) return false;
   if ((lives.hearts === 0) !== (phase === "ending" || phase === "over")) return false;
   if (lives.hit === 0 && shield > 0) return false;
 
@@ -612,7 +617,9 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
   if (phase === "cleared" && end !== "nest") return false;
   if (phase === "stopped" && end !== "finish") return false;
   if (phase === "over" && end !== "hearts" && end !== "helper") return false;
-  if (end === "helper" && !v.helped) return false;
+  // Out of hearts means every heart was lost to a hit; Helper ends a round only by being switched off.
+  if ((end === "hearts" || phase === "ending") && lives.hit !== lives.maxHearts) return false;
+  if (end === "helper" && (v.helper || !v.helped)) return false;
   if ((v.cue === "over") !== (phase === "over") || (v.cue === "finish") !== (phase === "stopped") || (v.cue === "nest") !== (phase === "cleared")) return false;
 
   // The line: three to forty squares, in the garden, off hedges, one square apart, never overlapping.
@@ -686,6 +693,7 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
     if (v.cue === "ready" && collected !== 0) return false;
   }
   if (v.cue === "soft" && (!impact || !impact.soft)) return false;
+  if (v.cue === "regroup" && lives.hit === 0) return false;
   if ((phase === "bonk" || phase === "ending") && (!impact || impact.soft || v.streak !== 0 || shield !== PROTECT_MS || v.cue !== "bump")) return false;
   if (phase === "grace") {
     if (!exact(grace, ["left", "dir", "kind", "guarded"]) || !directions.includes(grace!.dir) || !KINDS.includes(grace!.kind) || grace!.kind === "snake") return false;
@@ -708,7 +716,7 @@ function validState(v: unknown, given?: ParadeGarden): v is ParadeState {
       if (m.snake !== null) {
         if (!square(m.snake, g) || !sameShape(m.snake, { col: snake.cells[0].col + (snake.heading === "right" ? 1 : -1), row: g.snake!.row })) return false;
         if (holds(body, m.snake)) return false;
-      }
+      } else if (snakePlan(g, v as unknown as ParadeState)!.next !== null) return false; // A snake waits only when both ends are blocked.
       if (holds(snake.cells, m.next) || (m.snake && same(m.snake, m.next))) return false;
     } else if (m.snake !== null) return false;
   }

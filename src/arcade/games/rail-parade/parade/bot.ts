@@ -6,6 +6,9 @@
  * later; until then the parade follows the safe way past the last mango that the previous plan
  * already chose. It obeys the 2-turn queue and one turn a square by only ever swiping one turn
  * per step, inside the step before the square it turns on.
+ *
+ * It never sees a mango before it appears: the way past a mango is chosen blind to the next one,
+ * then played on the real round, where the next mango may be gathered on the way.
  */
 import { holds, inside, isHedge, opposite, toward, type Direction, type ParadeGarden, type Square } from "./garden";
 import type { ParadeInput, ParadeState } from "./engine";
@@ -18,7 +21,7 @@ export type Engine = {
   reduce: (s: ParadeState, input: ParadeInput) => ParadeState;
 };
 export type BotGoal = { chicks: number };
-/** `appear`: when the round began and each mango appeared (the ms of each pickup), the moments the bot reacts to. */
+/** `appear`: when the round began and each mango appeared (the ms of every pickup), the moments the bot reacts to. */
 export type BotRun = { ok: boolean; state: ParadeState; inputs: BotInput[]; appear: number[]; reason: string; plans: number };
 
 const tick = { type: "tick" } as const;
@@ -94,8 +97,8 @@ function roomy(g: ParadeGarden, s: ParadeState, careful: boolean): boolean {
 }
 
 /**
- * After a mango, the steps the next plan cannot yet change: keep safe until a swipe made from the
- * new mango's appearance (0.35 s later) can still turn on the next square, and end with room.
+ * The steps the next plan cannot yet change: keep safe until a swipe made from what was seen at
+ * `info` (0.35 s later) can still turn on the next square, and end with room.
  */
 function carryOn(engine: Engine, g: ParadeGarden, n: Node, info: number, until: number, budget: { left: number }, careful: boolean): Node | null {
   if (n.s.phase === "cleared") return n;
@@ -110,11 +113,55 @@ function carryOn(engine: Engine, g: ParadeGarden, n: Node, info: number, until: 
   return null;
 }
 
+/** A plan made honestly that the real round then broke: the next mango came up where it could not keep up. */
+type Missed = { missed: string };
+const missed = (v: Node | Missed | null): v is Missed => !!v && "missed" in v;
+
+/** Every pickup along a plan, as the ms it was gathered at (the boundary it was gathered at), in order. */
+function pickupsOf(n: Node, stop: Node | null): number[] {
+  const out: number[] = [];
+  for (let m: Node | null = n; m && m !== stop && m.prev; m = m.prev) if (m.s.collected > m.prev.s.collected) out.push(m.s.time);
+  return out.reverse();
+}
+
+/**
+ * The way past pickup k, chosen blind to pickup k+1 (it has not been seen yet): the coast is
+ * planned with no pickup on the garden, the tail still held for pickup k, then played on the real
+ * round, where pickup k+1 may be gathered on the way. Its swipes stay as planned; the real round
+ * must keep safe and give every swipe its 0.35 s after anything new, or the plan has missed.
+ */
+function pastPickup(engine: Engine, g: ParadeGarden, c: Node, careful: boolean): Node | Missed | null {
+  const blind: Node = { ...c, s: { ...c.s, pickup: null } },
+    end = carryOn(engine, g, blind, c.s.time, c.s.time + REACTION_MS, { left: 400 }, careful);
+  if (!end) return null;
+  const steps: Node[] = [];
+  for (let m: Node | null = end; m && m !== blind; m = m.prev) steps.push(m);
+  let real = c;
+  for (const b of steps.reverse()) {
+    let s = real.s;
+    const m = s.move!;
+    if (b.input) {
+      const [at, d] = b.input;
+      if (at > s.time + m.ms - 1) return { missed: `a swipe planned for ${at} came after its square` };
+      s = engine.reduce(advance(engine, s, at - s.time), { type: "turn", direction: d });
+      if (s.queue.length !== 1) return { missed: `a swipe at ${at} was not taken` };
+      s = advance(engine, s, real.s.time + m.ms - at);
+    } else s = advance(engine, s, m.ms);
+    if (!fine(s)) return { missed: `the way past the mango at ${c.s.time} met something at ${s.time}` };
+    real = { s, last: b.last, input: b.input, prev: real, depth: real.depth + 1 };
+    if (s.phase === "cleared") break;
+  }
+  const inputs = inputsOf(real, c),
+    late = pickupsOf(real, c).find((a) => inputs.some(([ms]) => ms >= a && ms < a + REACTION_MS));
+  if (late !== undefined) return { missed: `a planned swipe came within 0.35 s of the mango at ${late}` };
+  return real;
+}
+
 /**
  * From a node at a square boundary, the swipes to the next pickup and the safe way past it,
  * decided from what was seen at `info`. Breadth first: shortest in steps.
  */
-function planToPickup(engine: Engine, g: ParadeGarden, root: Node, info: number, goal: BotGoal, maxNodes: number, careful: boolean): Node | null {
+function planToPickup(engine: Engine, g: ParadeGarden, root: Node, info: number, goal: BotGoal, maxNodes: number, careful: boolean): Node | Missed | null {
   const from = root.s.collected,
     snakeRow = g.snake?.row ?? -1,
     // Careful: never cross above the snake's row unless the pickup is up there.
@@ -124,7 +171,9 @@ function planToPickup(engine: Engine, g: ParadeGarden, root: Node, info: number,
   for (let i = 0; i < open.length && i < maxNodes; i++) {
     for (const c of children(engine, open[i], info)) {
       if (goalReached(c.s, from, goal)) {
-        const end = c.s.phase === "cleared" || c.s.collected >= goal.chicks ? c : carryOn(engine, g, c, c.s.time, c.s.time + REACTION_MS, { left: 400 }, careful);
+        if (c.s.phase === "cleared" || c.s.collected >= goal.chicks) return c;
+        // The first way past it found blind is the one played: trying another after the real round showed the next mango would be peeking.
+        const end = pastPickup(engine, g, c, careful);
         if (end) return end;
         continue;
       }
@@ -168,7 +217,7 @@ const inputsOf = (n: Node, stop: Node | null): BotInput[] => {
 
 /**
  * Plays from a waiting or gliding parade (at a square boundary) until the goal: the nest, or
- * `goal.chicks` gathered. Every swipe is checked against the reaction rules by `reacts` in tests.
+ * `goal.chicks` gathered. Every swipe is checked against the reaction rules by `reactionProblems` in tests.
  */
 export function botPlay(engine: Engine, g: ParadeGarden, s0: ParadeState, goal: BotGoal, opts: { maxNodes?: number; maxPlans?: number } = {}): BotRun {
   const maxNodes = opts.maxNodes ?? 20000,
@@ -182,11 +231,12 @@ export function botPlay(engine: Engine, g: ParadeGarden, s0: ParadeState, goal: 
   if (s0.phase === "wait") {
     let best: Node | null = null;
     for (const start of starts(engine, s0, info, -Infinity)) {
-      best = planFrom(engine, g, start, info, goal, maxNodes);
-      if (best) {
-        const chain = inputsOf(best, null);
-        inputs.push(...chain);
-        if (best.s.collected > s0.collected) appear.push((info = timeOfPickup(best)));
+      const plan = planFrom(engine, g, start, info, goal, maxNodes);
+      if (missed(plan)) return fail(plan.missed, s0);
+      if (plan) {
+        best = plan;
+        inputs.push(...inputsOf(best, null));
+        for (const at of pickupsOf(best, null)) appear.push((info = at));
         root = { ...best, prev: null, input: null };
         break;
       }
@@ -196,21 +246,14 @@ export function botPlay(engine: Engine, g: ParadeGarden, s0: ParadeState, goal: 
   root = root!;
   while (!(root.s.phase === "cleared" || root.s.collected >= goal.chicks)) {
     if (++plans > maxPlans) return fail("too many plans", root.s);
-    const before = root.s.collected,
-      found = planFrom(engine, g, root, info, goal, maxNodes);
+    const found = planFrom(engine, g, root, info, goal, maxNodes);
+    if (missed(found)) return fail(found.missed, root.s);
     if (!found) return fail(`no safe way at ${root.s.collected} chicks`, root.s);
     inputs.push(...inputsOf(found, root));
-    if (found.s.collected > before) appear.push((info = timeOfPickup(found)));
+    for (const at of pickupsOf(found, root)) appear.push((info = at));
     root = { ...found, prev: null, input: null };
   }
   return { ok: true, state: root.s, inputs, appear, reason: "", plans };
-}
-
-/** When the last pickup along a plan was collected (the boundary it was gathered at). */
-function timeOfPickup(n: Node): number {
-  let m: Node = n;
-  while (m.prev && m.prev.s.collected === n.s.collected) m = m.prev;
-  return m.s.time;
 }
 
 /** The reaction rules every bot swipe keeps, for tests: 0.35 s after each new mango, 0.25 s apart. */
