@@ -7,6 +7,10 @@ import { hpOf, type BeetleKind, type Course } from "./levels";
 import { ctxOf, patrolAim, type BeetleMode, type PatrolEnd, type PatrolPhase, type PatrolStage, type PatrolState } from "./engine";
 import { COUNT_TICKS, RAIL_Y, SHIELD_BUMPS, SHIELD_X, TICKS_PER_SECOND } from "./tuning";
 
+export const BREATHER_NOTICE = "The beetles rest a moment";
+export const CROWN_NOTICE = "Here comes the Crown Beetle!";
+export const TAP_TO_CONTINUE = "Tap to continue";
+
 export type BeetleView = {
   id: number;
   kind: BeetleKind;
@@ -46,6 +50,8 @@ export type PatrolView = {
   breather: boolean;
   /** Seconds left in a breather or break. */
   rest: number;
+  /** The words shown over the grove, if any. */
+  notice: string | null;
   /** Back from a pause: "Tap to continue", then 3, 2, 1. */
   tapToContinue: boolean;
   countdown: 3 | 2 | 1 | null;
@@ -63,6 +69,7 @@ export function viewIn(course: Course, s: PatrolState): PatrolView {
   const wave = course.wave(s.wave),
     p = s.entry / s.entryTotal,
     streams = streamsOf(wave);
+  const crownBanner = s.stage === "break" && (course.waves === null || s.wave < course.waves) && course.wave(s.wave + 1).slots.some((x) => x.kind === "crown");
   return {
     phase: s.phase,
     stage: s.stage,
@@ -90,9 +97,10 @@ export function viewIn(course: Course, s: PatrolState): PatrolView {
     shields: s.shields.map((bumps, i) => ({ x: SHIELD_X[i], bumps, max: SHIELD_BUMPS, gap: i === course.shieldGap })),
     breeze: s.breeze && { kind: s.breeze.kind, seconds: s.breeze.left / TICKS_PER_SECOND },
     glow: s.stage === "entry" ? glowAt(wave, p) : { left: false, right: false },
-    crownBanner: s.stage === "break" && (course.waves === null || s.wave < course.waves) && course.wave(s.wave + 1).slots.some((x) => x.kind === "crown"),
+    crownBanner,
     breather: s.stage === "breather",
     rest: s.wait / TICKS_PER_SECOND,
+    notice: s.phase === "ready" ? TAP_TO_CONTINUE : s.stage === "breather" ? BREATHER_NOTICE : crownBanner ? CROWN_NOTICE : null,
     tapToContinue: s.phase === "ready",
     countdown: s.phase === "count" ? (Math.min(3, Math.ceil((s.count / COUNT_TICKS) * 3)) as 3 | 2 | 1) : null,
     hearts: s.lives.hearts,
