@@ -278,7 +278,7 @@ describe('Pause, turning the device and going away', () => {
 
 describe('Endless', () => {
   it('starts with three hearts and three leaf shields from Wave 1, and Finish keeps the score with no stars', () => {
-    const { run, log, frames } = round('endless');
+    const { run, log } = round('endless');
     expect(run.currentHud).toMatchObject({ wave: 'Wave 1', hearts: 3, maxHearts: 3, score: 0 });
     expect(run.state.shields).toEqual([3, 3, 3]);
     run.touchDown(1, 180);

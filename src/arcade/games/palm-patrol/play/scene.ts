@@ -11,7 +11,7 @@ import type { GroveBeetle, GrovePowerUp, GroveSceneFrame, GroveShield } from '..
 import { GroveWorld } from '../three/GroveWorld';
 import type { LauncherDesignId } from '../three/launcher';
 import type { CheerReason } from '../three/stance';
-import { HUD_BAR_PT } from '../three/view';
+import { stageInsets } from './framing';
 
 export type StageView = {
   /** The board's size in points. */
@@ -26,12 +26,6 @@ export type StageView = {
   atmosphere?: Atmosphere;
   launcher: LauncherDesignId;
 };
-
-/**
- * The safe insets the grove frames from: the header's 48 pt bar is part of the grove's own framing, so
- * only what sits above it is passed on.
- */
-export const stageInsets = (overlayTop: number) => ({ top: Math.max(0, overlayTop - HUD_BAR_PT), bottom: 0 });
 
 export function groveFrameOf(v: PatrolView, o: StageView): GroveSceneFrame {
   const beetles: GroveBeetle[] = [];
