@@ -11,7 +11,7 @@ import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrollin
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
-import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
 import { resetRailTally } from "./games/rail-parade/play/meter";
@@ -233,6 +233,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
+    heroWithIslander: world => RAIL_3D.has(world),
     Board: p => {
       if (playsRail3D(p.level)) {
         // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.

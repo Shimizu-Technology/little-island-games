@@ -6,6 +6,7 @@ import type { ArcadeId } from "./types";
 import { Islander } from "../islander/rig/Islander";
 import { useIslanderLook } from "../islander/lookContext";
 import type { OutfitId, StickerId } from "./progress";
+import { RailCompanionArt } from "./games/rail-parade/play/pictures";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
 const shellLitColors = ["#FFB0B8", "#99D9F5", "#FFDA87", "#CCB9F7", "#93E7C8", "#F6B5DB"];
@@ -208,6 +209,16 @@ function LagoonRunnerArt({ size }: { size: number }) {
   return <View testID="lagoon-medallion-islander"><Islander view="back" pose={3} look={look} size={size * .82} /></View>;
 }
 
+/** What a game's own companion picture is given: `alone` is true where the Islander already stands beside it. */
+type CompanionArtProps = { size: number; outfit: OutfitId; happy: boolean; alone: boolean };
+
+/**
+ * A game whose hero walks with the child's Islander may draw its own "pair" and "alone" pictures;
+ * Crab Crossing's are Kiko's, below. A module listed here is drawing code only: no 3D scene, game
+ * engine, save store or sound (tests/arcade-art-imports.test.ts guards this).
+ */
+const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt };
+
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
  * Replaces legacy flat SVG hero mascots across LevelMap, StartCard, ResultScreen, Pause, and OutfitCloset.
@@ -215,7 +226,8 @@ function LagoonRunnerArt({ size }: { size: number }) {
 export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, dizzy = false, companion }: {
   game?: ArcadeId; size?: number; outfit?: OutfitId; happy?: boolean; dizzy?: boolean;
   /**
-   * For a game whose hero comes along beside the child's Islander (Crab Crossing's 3D worlds):
+   * For a game whose hero comes along beside the child's Islander (Crab Crossing's 3D worlds, and
+   * Rail Parade's, where the Islander leads Rilla and a chick):
    * "pair" draws the Islander with the hero beside them; "alone" draws the hero by itself, where
    * the Islander already stands next to the picture. Either way the hero wears the outfit.
    * "islander" draws the Islander alone, where they play with no hero beside them.
@@ -228,6 +240,7 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
   const ring = outfitRing[outfit];
   const borderWidth = Math.max(2, Math.round(size * (outfit === "island" ? 0.025 : 0.036)));
   const artSize = Math.round(size * 0.84);
+  const Own = companion === "pair" || companion === "alone" ? companionArt[game] : undefined;
   return (
     <View
       testID={`arcade-medallion-${game}`}
@@ -247,7 +260,8 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
       }}
     >
       <View style={{ opacity: dizzy ? 0.88 : 1, transform: dizzy ? [{ rotate: "-6deg" }] : undefined }}>
-        {companion === "pair" ? <IslanderWithKiko size={artSize} outfit={outfit} happy={happy} />
+        {Own ? <Own size={artSize} outfit={outfit} happy={happy} alone={companion === "alone"} />
+          : companion === "pair" ? <IslanderWithKiko size={artSize} outfit={outfit} happy={happy} />
           : companion === "alone" ? <KikoArt size={artSize * 0.9} outfit={outfit} cheer={happy} />
           : companion === "islander" ? <IslanderAlone size={artSize} happy={happy} />
           : game === "lagoon-run" ? <LagoonRunnerArt size={artSize} /> : <IllustratedArcadeArt id={game} size={artSize} />}

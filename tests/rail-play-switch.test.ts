@@ -109,7 +109,8 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
     expect(m.play.teachingDetail!(true, false)).toBe('The world waits for your next swipe. Take all the time you need.');
     expect(m.play.helperDetail).toBeUndefined();
-    expect(m.play.heroWithIslander).toBeUndefined();
+    // Every picture stays today's: no world shows the Islander leading Rilla.
+    for (const w of [...m.play.levels.map(l => l.world), 'endless' as const]) expect(m.play.heroWithIslander?.(w) ?? false, w).toBe(false);
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.GridTeaching);
