@@ -3,7 +3,7 @@
  * run on the UI thread inside the gesture's worklets, and the tests call them directly.
  *
  * A drag slides the bundle 1:1: one cell of finger travel is one column, at the "Standard 1.00×"
- * drag feel (CC1.19 adds the saved Gentle and Snappy stops). A slow pull downward lowers it at the
+ * drag feel, scaled smoothly by the saved Gentle (0.80×) and Snappy (1.25×) stops. A slow pull downward lowers it at the
  * fixed soft-drop speed while the finger stays down. A quick flick downward lands it at once, and
  * only when all four flick tests pass, so a long slow pull never lands a bundle by mistake.
  */
@@ -74,9 +74,10 @@ type PanEvent = { translationX: number; translationY: number; velocityY: number;
  * drag holds where it was (the pan is not cancelled, so a held pull carries on), all the middle point's
  * travel in that time and the jump when a finger lifts go into the offset, and the first finger steers
  * on from where it is. So a brushing thumb or palm never slides the bundle sideways or reads as a flick.
- * Nothing after a flick moves the bundle.
+ * Nothing after a flick moves the bundle. `feel` is the saved Drag feel's scale, applied to the first
+ * finger's own drag after the second-finger offset is taken out.
  */
-export function panStep(old: PanTrack, e: PanEvent, now: number, cell: number): { track: PanTrack; send: PanSend } {
+export function panStep(old: PanTrack, e: PanEvent, now: number, cell: number, feel = STANDARD_DRAG): { track: PanTrack; send: PanSend } {
   'worklet';
   const none: PanSend = { slide: null, flick: false, pull: null };
   if (old.flicked) return { track: old, send: none };
@@ -87,7 +88,7 @@ export function panStep(old: PanTrack, e: PanEvent, now: number, cell: number): 
     return { track: { ...old, ...moved, shared: false, time: now, y: e.translationY - moved.offY }, send: none };
   }
   const dx = e.translationX - old.offX, dy = e.translationY - old.offY;
-  const read = readDrag(dx, dy, now - old.start, cell, flickVelocity(dy, old.y, now - old.time, old.trustVelocity ? e.velocityY : 0));
+  const read = readDrag(dx, dy, now - old.start, cell, flickVelocity(dy, old.y, now - old.time, old.trustVelocity ? e.velocityY : 0), feel);
   const send: PanSend = {
     slide: read.columns !== old.columns ? read.columns : null,
     flick: read.flick,
