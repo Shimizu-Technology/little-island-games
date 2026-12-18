@@ -151,7 +151,7 @@ describe('the board', () => {
       await tap();
       await frame();
     }
-    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
   });
 
   it('freezes exactly on Pause, then shows "Tap to fly"; that tap counts 3, 2, 1 and the flight carries on', async () => {
@@ -255,7 +255,7 @@ describe('the board', () => {
     await frame();
     await key('KeyS');
     await frame();
-    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
   });
 
   it('keeps the playfield below the header and HUD row in portrait, and below the header alone in landscape', async () => {
