@@ -82,14 +82,14 @@ describe('when Tavi cheers', () => {
 
   it('reads the best for the name on the card from the family board: this game only, and none for a name with none', () => {
     const scores = [
-      { game: 'fruit-bat-flight' as const, name: 'Pilot Moana', score: 23 },
-      { game: 'lagoon-run' as const, name: 'Nori', score: 99 },
+      { game: 'fruit-bat-flight' as const, name: 'Wren', score: 23 },
+      { game: 'lagoon-run' as const, name: 'Juniper', score: 99 },
     ];
-    expect(flightEndlessBest(scores, 'Pilot Moana')).toBe(23);
-    expect(flightEndlessBest(scores, '  Pilot Moana ')).toBe(23);
-    expect(flightEndlessBest(scores, 'Nori')).toBeNull();
-    expect(flightEndlessBest(scores, 'Kai')).toBeNull();
-    expect(flightEndlessBest([], 'Kai')).toBeNull();
+    expect(flightEndlessBest(scores, 'Wren')).toBe(23);
+    expect(flightEndlessBest(scores, '  Wren ')).toBe(23);
+    expect(flightEndlessBest(scores, 'Juniper')).toBeNull();
+    expect(flightEndlessBest(scores, 'Tester')).toBeNull();
+    expect(flightEndlessBest([], 'Tester')).toBeNull();
   });
 
   it('cheers in a real flight of W1-1 at ten trees and at the last tree, once each', () => {
@@ -105,7 +105,7 @@ describe('when Tavi cheers', () => {
     const own = withBest.filter(c => c.reason === 'own-best');
     expect(own).toHaveLength(1);
     expect(own[0].score).toBe(best + 1);
-    const none = flyAll('endless', 45, flightEndlessBest([], 'Kai')).cheers;
+    const none = flyAll('endless', 45, flightEndlessBest([], 'Tester')).cheers;
     expect(none.some(c => c.reason === 'own-best')).toBe(false);
     expect(none.filter(c => c.reason === 'ten-trees').map(c => c.passed)).toEqual(
       withBest.filter(c => c.reason === 'ten-trees').map(c => c.passed),
