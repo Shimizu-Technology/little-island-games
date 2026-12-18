@@ -171,7 +171,7 @@ function saveWith(progress: GameProgress, unlockAll = false) {
 const screen = () => <IslanderLookContext.Provider value={childLook}><StoreProvider><ArcadeGameScreen game={rail} /></StoreProvider></IslanderLookContext.Provider>;
 /** The Islander in a picture is the child's own, never dressed in Rilla's outfit. */
 function islanderIsTheChild(n: ReactTestInstance) {
-  const [islander] = n.findAll(x => x.type === "Islander");
+  const [islander] = n.findAll(x => String(x.type) === "Islander");
   expect(islander.props.look).toBe(childLook);
 }
 const pressTab = async (label: string) => {
@@ -375,7 +375,7 @@ describe("the pictures that wait until every world is on", () => {
       expect(rillas(root!.root)).toHaveLength(0);
       expect(chicks(root!.root)).toHaveLength(0);
       expect(count(root!.root, "Islander")).toBe(0);
-      expect(root!.root.findAllByType(Image).length + root!.root.findAll(n => n.type === "Svg").length).toBeGreaterThan(0);
+      expect(root!.root.findAllByType(Image).length + root!.root.findAll(n => String(n.type) === "Svg").length).toBeGreaterThan(0);
       await act(async () => { root!.unmount(); });
       root = undefined;
     }
