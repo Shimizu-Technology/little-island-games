@@ -37,7 +37,7 @@ function everyTick<R extends PatrolLessonRound | GroveLessonRound>(round: R, eac
   }
 }
 /** The arcade lesson played out, a frame of `dt` seconds at a time. */
-function play<R extends PatrolLessonRound | GroveLessonRound>(round: R, dt: number) {
+function play<S>(round: { readonly done: boolean; advance(dt: number): void; readonly state: S }, dt: number): S {
   for (let i = 0; i < 10000 && !round.done; i++) round.advance(dt);
   return round.state;
 }

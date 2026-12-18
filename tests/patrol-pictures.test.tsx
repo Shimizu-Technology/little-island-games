@@ -20,6 +20,7 @@ import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, open
 import { palmLevels } from "../src/arcade/games/palm-patrol/engine";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { launcherFor } from "../src/arcade/games/palm-patrol/play/launchers";
+import { PATROL_TEACHING } from "../src/arcade/games/palm-patrol/play/words";
 import { LauncherArt } from "../src/arcade/games/palm-patrol/play/pictures";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { LAUNCHER_DESIGNS as GROVE_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcher";
@@ -322,7 +323,9 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(launchers(card)).toEqual(["palm-launcher-art-starlight"]);
     expect(card.findAllByType(Image)).toHaveLength(0);
     expect(textOf(card)).not.toMatch(/\bCoco\b/);
-    expect(await showMeWords()).toBe("Slide anywhere to move your Islander. Hold to toss.");
+    // PP1.15's final words under the lesson: the Islander moves, and Coco is never the one moving.
+    expect(await showMeWords()).toBe(PATROL_TEACHING);
+    expect(PATROL_TEACHING).toMatch(/below your Islander and slide/);
 
     const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
     await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
