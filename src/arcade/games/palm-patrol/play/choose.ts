@@ -11,7 +11,7 @@ import { provedPool } from './seeds';
 
 export type PalmSwitch = ReadonlySet<WorldId | 'endless'>;
 
-export const PALM_3D: PalmSwitch = new Set<WorldId | 'endless'>();
+export const PALM_3D: PalmSwitch = new Set();
 
 /** The 3D grove's own level for this one, or null when today's 2D board plays it. */
 export function palm3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>, on: PalmSwitch = PALM_3D): PatrolLevel | null {

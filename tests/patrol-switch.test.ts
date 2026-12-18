@@ -77,7 +77,7 @@ describe('with PALM_3D empty, as it ships', () => {
   it('ships with no world switched on', () => {
     expect([...choose.PALM_3D]).toEqual([]);
     const src = readFileSync('src/arcade/games/palm-patrol/play/choose.ts', 'utf8');
-    expect(src).toMatch(/export const PALM_3D: PalmSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    expect(src).toMatch(/export const PALM_3D: PalmSwitch = new Set\(\);/);
   });
 
   it('keeps the entry itself, every level, name, card, goal and the old engine', () => {
