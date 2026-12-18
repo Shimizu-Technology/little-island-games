@@ -4,9 +4,9 @@
  * goal line on the card, the "Show me" and Helper lines, the result line, and what a screen reader
  * hears over the garden.
  */
-import type { ArcadeResult } from '../../../types';
+import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { ParadeResult } from '../parade/engine';
-import type { ParadeLevel } from '../parade/levels';
+import { paradeLevel, type ParadeLevel } from '../parade/levels';
 
 /** The card's goal line: no snake is promised where none patrols (World 1, levels 1 to 4). */
 export function paradeGoal(level: Pick<ParadeLevel, 'snake'> | 'endless'): string {
@@ -18,9 +18,9 @@ export function paradeGoal(level: Pick<ParadeLevel, 'snake'> | 'endless'): strin
  * parade is theirs; the snake is mentioned only where he patrols (from World 1's fifth level, and in
  * Endless).
  */
-export function paradeTeaching(level: Pick<ParadeLevel, 'snake'> | 'endless'): string {
+export function paradeTeaching(level: Pick<ArcadeLevel, 'id'> | 'endless'): string {
   const walk = 'Your parade keeps walking on its own. Swipe to turn toward a mango, and a new chick joins the line. Turn before you reach the fence or your own parade.';
-  return level !== 'endless' && !level.snake ? walk : `${walk} The brown tree snake slides along his row, so steer around him.`;
+  return level !== 'endless' && !paradeLevel(level.id)?.snake ? walk : `${walk} The brown tree snake slides along his row, so steer around him.`;
 }
 /** What Helper does in the 3D parade: it walks slower, gives a moment more to turn before a bump, and five hearts. */
 export const PARADE_HELPER = 'The parade walks slower, with a moment more to turn before a bump. Five hearts. Same stars.';

@@ -232,7 +232,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Scene: p => <GridBackdrop crab={false} {...p}/>,
     // "Show me", its words and the Helper line follow the level: a switched-on level shows the 3D lesson; every other, and no level, keeps today's.
     Teach: p => p.level && playsRail3D(p.level) ? <ParadeLesson outfit={p.outfit} active={p.active}/> : <GridTeaching learning={p.learning}/>,
-    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? paradeTeaching(level === "endless" ? level : rail3DLevel(level)!) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     helperDetail: (_learning, level) => level && playsRail3D(level) ? PARADE_HELPER : "Slower play. Five hearts. Same stars.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,

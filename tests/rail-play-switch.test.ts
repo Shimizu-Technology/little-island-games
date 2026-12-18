@@ -24,6 +24,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: 
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/ShowMe', () => ({ ParadeLesson: function ParadeLesson() { return null; } }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: function GridTeaching() { return null; } }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
@@ -108,7 +109,12 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.startSpeech).toBeUndefined();
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
     expect(m.play.teachingDetail!(true, false)).toBe('The world waits for your next swipe. Take all the time you need.');
-    expect(m.play.helperDetail).toBeUndefined();
+    // Today Rail Parade gives no Helper line of its own, so the screen shows its own; p1.08 gives that same line for every level.
+    const helper = m.play.helperDetail as (learning: boolean, level?: unknown) => string;
+    for (const level of [undefined, ...m.play.levels, 'endless' as const]) {
+      const learning = !!level && level !== 'endless' && level.world === 'learn';
+      expect(helper(learning, level), level === undefined ? 'no level' : level === 'endless' ? level : level.id).toBe('Slower play. Five hearts. Same stars.');
+    }
     // Every picture stays today's: no world shows the Islander leading Rilla.
     for (const w of [...m.play.levels.map(l => l.world), 'endless' as const]) expect(m.play.heroWithIslander?.(w) ?? false, w).toBe(false);
     expect(m.play.islanderAlone).toBeUndefined();
