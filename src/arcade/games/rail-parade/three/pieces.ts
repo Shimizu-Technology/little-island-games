@@ -21,7 +21,7 @@ export const FOOTPRINT = {
   nest: 0.95,
   hedge: 0.96,
   tile: 0.86,
-  snakeHead: 0.5,
+  snakeHead: 0.62,
 } as const;
 
 /** The fence runs this far outside the playable squares. */
@@ -54,40 +54,40 @@ function rillaWear(outfit: OutfitId): BufferGeometry[] {
   switch (outfit) {
     case 'island': {
       // A little island flower tucked behind her eye.
-      const at: [number, number, number] = [0.1, 0.6, -0.14];
+      const at: [number, number, number] = [0.12, 0.73, -0.13];
       return [
         ...[0, 1, 2, 3, 4].map(i => {
           const a = (i / 5) * PI * 2;
-          return ball(0.034, [at[0] + Math.cos(a) * 0.035, at[1] + Math.sin(a) * 0.035, at[2]], WEAR.flower, 6, [1, 1, 0.5]);
+          return ball(0.045, [at[0] + Math.cos(a) * 0.045, at[1] + Math.sin(a) * 0.045, at[2]], WEAR.flower, 6, [1, 1, 0.5]);
         }),
-        ball(0.022, [at[0], at[1], at[2] - 0.012], WEAR.flowerMiddle, 6),
+        ball(0.03, [at[0], at[1], at[2] - 0.015], WEAR.flowerMiddle, 6),
       ];
     }
     case 'sunhat':
       return [
-        cyl(0.17, 0.17, 0.022, [0, 0.625, -0.17], WEAR.brim, 14),
-        cyl(0.088, 0.1, 0.09, [0, 0.68, -0.17], WEAR.straw, 12),
-        cyl(0.102, 0.102, 0.026, [0, 0.655, -0.17], WEAR.band, 12),
+        cyl(0.21, 0.21, 0.026, [0, 0.74, -0.18], WEAR.brim, 14),
+        cyl(0.088, 0.1, 0.09, [0, 0.795, -0.18], WEAR.straw, 12),
+        cyl(0.102, 0.102, 0.026, [0, 0.77, -0.18], WEAR.band, 12),
       ];
     case 'explorer':
       return [
         // Snorkel mask over both eyes, its strap, and the snorkel.
-        rbox(0.25, 0.08, 0.05, [0, 0.52, -0.295], WEAR.glass, 0.02),
-        rbox(0.27, 0.095, 0.035, [0, 0.52, -0.27], WEAR.frame, 0.02),
-        cyl(0.142, 0.142, 0.03, [0, 0.52, -0.19], WEAR.frame, 12),
-        cyl(0.02, 0.02, 0.2, [0.15, 0.62, -0.2], WEAR.snorkel, 6),
-        ball(0.026, [0.15, 0.72, -0.2], WEAR.snorkel, 6),
+        rbox(0.27, 0.085, 0.05, [0, 0.64, -0.29], WEAR.glass, 0.02),
+        rbox(0.29, 0.1, 0.035, [0, 0.64, -0.265], WEAR.frame, 0.02),
+        cyl(0.152, 0.152, 0.03, [0, 0.64, -0.19], WEAR.frame, 12),
+        cyl(0.032, 0.032, 0.26, [0.17, 0.77, -0.2], WEAR.snorkel, 6),
+        ball(0.042, [0.17, 0.9, -0.2], WEAR.snorkel, 6),
       ];
     case 'starlight':
       return [
         // A gold star on her crown and a lilac sash round her neck.
-        ball(0.045, [0, 0.7, -0.17], WEAR.star, 8),
+        ball(0.06, [0, 0.82, -0.18], WEAR.star, 8),
         ...[0, 1, 2, 3, 4].map(i => {
           const a = (i / 5) * PI * 2;
-          return cone(0.035, 0.07, [Math.sin(a) * 0.06, 0.7 + Math.cos(a) * 0.06, -0.17], WEAR.star, 5, [0, 0, -a]);
+          return cone(0.045, 0.09, [Math.sin(a) * 0.08, 0.82 + Math.cos(a) * 0.08, -0.18], WEAR.star, 5, [0, 0, -a]);
         }),
-        cyl(0.115, 0.13, 0.05, [0, 0.4, -0.1], WEAR.sash, 12),
-        ball(0.04, [0.04, 0.38, -0.23], WEAR.star, 6),
+        cyl(0.13, 0.15, 0.06, [0, 0.45, -0.11], WEAR.sash, 12),
+        ball(0.045, [0.04, 0.44, -0.25], WEAR.star, 6),
       ];
   }
 }
@@ -95,30 +95,33 @@ function rillaWear(outfit: OutfitId): BufferGeometry[] {
 /** Rilla the Guam rail, about 0.75 square long, in one outfit. */
 export function rillaModel(outfit: OutfitId): BufferGeometry {
   const parts: BufferGeometry[] = [
-    // Body, darker back and folded wings.
-    ball(0.24, [0, 0.3, 0.02], C.railBack, 14, [0.82, 0.76, 1.1]),
-    ball(0.19, [0, 0.37, 0.08], C.railBackDark, 12, [0.78, 0.5, 1.0]),
-    ball(0.15, [-0.15, 0.32, 0.06], C.railBackDark, 10, [0.35, 0.6, 1.1]),
-    ball(0.15, [0.15, 0.32, 0.06], C.railBackDark, 10, [0.35, 0.6, 1.1]),
+    // A plump body, darker back and folded wings.
+    ball(0.27, [0, 0.31, 0.02], C.railBack, 14, [0.9, 0.8, 1.05]),
+    ball(0.21, [0, 0.39, 0.07], C.railBackDark, 12, [0.82, 0.5, 1.0]),
+    ball(0.16, [-0.18, 0.33, 0.05], C.railBackDark, 10, [0.35, 0.6, 1.1]),
+    ball(0.16, [0.18, 0.33, 0.05], C.railBackDark, 10, [0.35, 0.6, 1.1]),
     // Barred belly: pale underparts with dark bars on the flanks.
-    ball(0.2, [0, 0.22, -0.01], C.railBarLight, 12, [0.86, 0.66, 1.0]),
-    ...[0.155, 0.205, 0.255].map(y => cyl(0.18 - Math.abs(y - 0.205) * 0.5, 0.18 - Math.abs(y - 0.205) * 0.5, 0.022, [0, y, 0.0], C.railBarDark, 14)),
+    ball(0.22, [0, 0.22, -0.02], C.railBarLight, 12, [0.92, 0.66, 1.0]),
+    ...[0.155, 0.205, 0.255].map(y => cyl(0.205 - Math.abs(y - 0.205) * 0.5, 0.205 - Math.abs(y - 0.205) * 0.5, 0.024, [0, y, 0.0], C.railBarDark, 14)),
     // Short dark tail, cocked up.
-    cone(0.07, 0.15, [0, 0.38, 0.3], C.railBackDark, 6, [PI / 2 + 0.5, 0, 0]),
-    // Neck, head, grey brow and throat.
-    ball(0.115, [0, 0.42, -0.14], C.railHead, 10),
-    ball(0.14, [0, 0.52, -0.2], C.railHead, 14),
-    capsule(0.024, 0.13, [-0.09, 0.565, -0.21], C.railBrow, [PI / 2, 0, 0], 6),
-    capsule(0.024, 0.13, [0.09, 0.565, -0.21], C.railBrow, [PI / 2, 0, 0], 6),
-    ball(0.075, [0, 0.45, -0.27], C.railBrow, 8, [1, 0.8, 0.8]),
-    // Long bill.
-    cone(0.04, 0.18, [0, 0.49, -0.4], C.railBill, 8, [-PI / 2, 0, 0]),
+    cone(0.075, 0.12, [0, 0.4, 0.28], C.railBackDark, 6, [PI / 2 + 0.6, 0, 0]),
+    // A tall neck, head, grey brow and throat: she stands above her chicks.
+    ball(0.12, [0, 0.47, -0.13], C.railHead, 10, [1, 1.3, 1]),
+    ball(0.15, [0, 0.62, -0.19], C.railHead, 14),
+    capsule(0.028, 0.13, [-0.095, 0.67, -0.2], C.railBrow, [PI / 2, 0, 0], 6),
+    capsule(0.028, 0.13, [0.095, 0.67, -0.2], C.railBrow, [PI / 2, 0, 0], 6),
+    ball(0.085, [0, 0.55, -0.27], C.railBrow, 8, [1, 0.8, 0.8]),
+    // Her long rail's bill.
+    cone(0.042, 0.15, [0, 0.59, -0.39], C.railBill, 8, [-PI / 2, 0, 0]),
     // Eyes: bright and set to the sides, readable from above.
     ...[-1, 1].flatMap(side => [
-      ball(0.044, [side * 0.088, 0.53, -0.28], C.eyeWhite, 10),
-      ball(0.027, [side * 0.098, 0.535, -0.305], C.pupil, 8),
-      ball(0.01, [side * 0.106, 0.548, -0.322], C.eyeWhite, 5),
+      ball(0.048, [side * 0.094, 0.64, -0.27], C.eyeWhite, 10),
+      ball(0.03, [side * 0.106, 0.647, -0.293], C.pupil, 8),
+      ball(0.011, [side * 0.114, 0.662, -0.31], C.eyeWhite, 5),
     ]),
+    // The Guam rail's white-barred wings, seen from above.
+    ...[-1, 1].flatMap(side => [0, 1, 2].map(k =>
+      capsule(0.018, 0.12, [side * 0.165, 0.42 - k * 0.012, -0.02 + k * 0.085], C.railBarLight, [0, 0, PI / 2 + side * 0.5], 5))),
     // Legs and toes.
     ...[-1, 1].flatMap(side => [
       cyl(0.022, 0.022, 0.18, [side * 0.07, 0.09, 0.02], C.railLeg, 6),
@@ -129,22 +132,39 @@ export function rillaModel(outfit: OutfitId): BufferGeometry {
   return fit(merge(parts), FOOTPRINT.rilla);
 }
 
-/** One of Rilla's chicks: a soft charcoal puffball with a cream bib, about 0.62 square. */
+/** One of Rilla's chicks: a soft brown puffball with a cream bib, about 0.62 square. */
 export function chickModel(): BufferGeometry {
+  return chickBuild().lit;
+}
+
+/**
+ * The chick and the shape its ink line follows: body, head and crown only, so the outline costs a
+ * fraction of the chick (38 of them can be on the lawn at once).
+ */
+export function chickBuild(): { lit: BufferGeometry; outline: BufferGeometry } {
+  const silhouette = () => [
+    ball(0.21, [0, 0.2, 0.04], C.chick, 8, [1, 0.9, 1.05]),
+    ball(0.16, [0, 0.38, -0.08], C.chick, 8),
+    ball(0.1, [0, 0.5, -0.02], C.chickCrown, 5, [1.1, 0.5, 1.0]),
+  ];
   const parts: BufferGeometry[] = [
-    ball(0.2, [0, 0.2, 0.03], C.chick, 10, [1, 0.92, 1.08]),
-    ball(0.135, [0, 0.36, -0.1], C.chick, 10),
-    ball(0.07, [0, 0.47, -0.08], C.chickCrown, 6, [1, 0.7, 1]),
-    ball(0.1, [0, 0.29, -0.19], C.chickBib, 8, [1, 0.9, 0.6]),
-    cone(0.032, 0.08, [0, 0.34, -0.26], C.chickBill, 6, [-PI / 2, 0, 0]),
+    ...silhouette(),
+    ball(0.11, [0, 0.27, -0.13], C.chickBib, 5, [1, 0.8, 0.7]),
+    cone(0.035, 0.07, [0, 0.36, -0.26], C.chickBill, 5, [-PI / 2, 0, 0]),
     ...[-1, 1].flatMap(side => [
-      ball(0.036, [side * 0.065, 0.39, -0.2], C.eyeWhite, 8),
-      ball(0.022, [side * 0.07, 0.392, -0.222], C.pupil, 6),
-      ball(0.07, [side * 0.17, 0.22, 0.05], C.chickCrown, 6, [0.45, 0.7, 1]),
-      box(0.045, 0.02, 0.09, [side * 0.07, 0.01, -0.03], C.chickBill),
+      // Eyes high on the head, where the tilted view sees them.
+      ball(0.05, [side * 0.075, 0.47, -0.17], C.eyeWhite, 5),
+      ball(0.032, [side * 0.08, 0.485, -0.19], C.pupil, 4),
+      ball(0.075, [side * 0.18, 0.23, 0.06], C.chickCrown, 4, [0.45, 0.7, 1]),
     ]),
   ];
-  return fit(merge(parts), FOOTPRINT.chick);
+  const lit = merge(parts);
+  const s = FOOTPRINT.chick / footprintOf(lit);
+  lit.scale(s, s, s);
+  const outline = merge(silhouette());
+  outline.scale(s, s, s);
+  for (const g of [lit, outline]) { g.computeBoundingBox(); g.computeBoundingSphere(); }
+  return { lit, outline };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -268,12 +288,12 @@ export function fenceModel(look: GardenLook, cols: number, rows: number): Buffer
   const hx = cols / 2 + FENCE_GAP, hz = rows / 2 + FENCE_GAP;
   const parts: BufferGeometry[] = [];
   const post = (x: number, z: number) => {
-    parts.push(rbox(0.12, 0.42, 0.12, [x, 0.21, z], look.fencePost, 0.03));
-    parts.push(cone(0.085, 0.08, [x, 0.46, z], look.fence, 4, [0, PI / 4, 0]));
+    parts.push(box(0.15, 0.44, 0.15, [x, 0.22, z], look.fencePost));
+    parts.push(cone(0.12, 0.09, [x, 0.485, z], look.fence, 4, [0, PI / 4, 0]));
   };
   const rails = (x0: number, z0: number, x1: number, z1: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0), rot: [number, number, number] = [0, Math.atan2(-(z1 - z0), x1 - x0), 0];
-    for (const y of [0.15, 0.32]) parts.push(box(len, 0.05, 0.04, [(x0 + x1) / 2, y, (z0 + z1) / 2], look.fence, rot));
+    for (const y of [0.15, 0.32]) parts.push(box(len, 0.075, 0.06, [(x0 + x1) / 2, y, (z0 + z1) / 2], look.fence, rot));
   };
   // Posts at every square's edge along all four sides.
   for (let c = 0; c <= cols; c++) {
@@ -294,31 +314,29 @@ export function fenceModel(look: GardenLook, cols: number, rows: number): Buffer
 
 function fern(look: GardenLook, x: number, z: number, s: number, turn: number): BufferGeometry[] {
   const out: BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = turn + (i / 6) * PI * 2;
-    out.push(ball(0.16 * s, [x + Math.sin(a) * 0.2 * s, 0.16 * s, z + Math.cos(a) * 0.2 * s], i % 2 ? look.fern : look.fernDark, 6, [0.55, 0.3, 1.6]));
+  for (let i = 0; i < 5; i++) {
+    const a = turn + (i / 5) * PI * 2;
+    out.push(ball(0.17 * s, [x + Math.sin(a) * 0.2 * s, 0.14 * s, z + Math.cos(a) * 0.2 * s], i % 2 ? look.fern : look.fernDark, 4, [0.55, 0.3, 1.6]).rotateY(0));
   }
-  out.push(ball(0.12 * s, [x, 0.2 * s, z], look.fernDark, 6));
   return out;
 }
 
 function bamboo(look: GardenLook, x: number, z: number, h: number, seed: number): BufferGeometry[] {
   const out: BufferGeometry[] = [];
   for (let k = 0; k < 3; k++) {
-    const bx = x + ((seed >>> (k * 3)) % 5 - 2) * 0.09, bz = z + ((seed >>> (k * 3 + 9)) % 5 - 2) * 0.09, hh = h * (0.75 + k * 0.12);
-    out.push(cyl(0.055, 0.06, hh, [bx, hh / 2, bz], look.bamboo, 6));
-    for (let y = 0.45; y < hh; y += 0.45) out.push(cyl(0.066, 0.066, 0.035, [bx, y, bz], look.bambooNode, 6));
-    out.push(ball(0.2, [bx + 0.1, hh, bz], look.bambooLeaf, 6, [1.4, 0.35, 0.6]));
-    out.push(ball(0.18, [bx - 0.1, hh - 0.25, bz + 0.05], look.bambooLeaf, 6, [1.3, 0.3, 0.6]));
+    const bx = x + ((seed >>> (k * 3)) % 5 - 2) * 0.1, bz = z + ((seed >>> (k * 3 + 9)) % 5 - 2) * 0.1, hh = h * (0.75 + k * 0.12);
+    out.push(cyl(0.06, 0.065, hh, [bx, hh / 2, bz], look.bamboo, 5));
+    out.push(cyl(0.072, 0.072, 0.04, [bx, hh * 0.5, bz], look.bambooNode, 5));
+    out.push(ball(0.22, [bx + 0.1, hh, bz], look.bambooLeaf, 4, [1.4, 0.35, 0.6]));
   }
   return out;
 }
 
 function flowers(look: GardenLook, x: number, z: number, seed: number): BufferGeometry[] {
-  const out: BufferGeometry[] = [ball(0.16, [x, 0.1, z], look.fernDark, 6, [1.2, 0.6, 1.2])];
+  const out: BufferGeometry[] = [ball(0.17, [x, 0.1, z], look.fernDark, 5, [1.2, 0.6, 1.2])];
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * PI * 2 + seed * 0.1;
-    out.push(ball(0.065, [x + Math.cos(a) * 0.12, 0.2, z + Math.sin(a) * 0.12], look.flowers[(seed + k) % look.flowers.length], 6));
+    out.push(ball(0.075, [x + Math.cos(a) * 0.12, 0.2, z + Math.sin(a) * 0.12], look.flowers[(seed + k) % look.flowers.length], 4));
   }
   return out;
 }
@@ -329,19 +347,20 @@ function palm(look: GardenLook, x: number, z: number, h: number, seed: number): 
   const top: [number, number, number] = [x + lean * h, h, z];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * PI * 2 + seed;
-    out.push(ball(0.5, [top[0] + Math.cos(a) * 0.45, top[1] - 0.08, top[2] + Math.sin(a) * 0.45], i % 2 ? look.fern : look.fernDark, 6, [1, 0.14, 0.34]).rotateY(0));
+    const frond = ball(0.5, [0, 0, 0], i % 2 ? look.fern : look.fernDark, 5, [1, 0.12, 0.34]);
+    frond.translate(0.45, 0, 0).rotateZ(-0.25).rotateY(-a).translate(top[0], top[1] - 0.05, top[2]);
+    out.push(frond);
   }
-  out.push(ball(0.12, [top[0], top[1] - 0.12, top[2]], '#8B5E34', 6));
   return out;
 }
 
 function mangoTree(look: GardenLook, x: number, z: number, h: number): BufferGeometry[] {
   return [
-    cyl(0.09, 0.13, h * 0.6, [x, h * 0.3, z], '#8B6038', 7),
-    ball(0.7, [x, h * 0.75, z], look.hedgeTop, 8, [1, 0.75, 1]),
-    ball(0.45, [x + 0.35, h * 0.85, z - 0.1], look.hedgeLight, 7, [1, 0.7, 1]),
-    ball(0.09, [x - 0.3, h * 0.62, z - 0.45], C.mango, 6),
-    ball(0.09, [x + 0.42, h * 0.66, z - 0.3], C.mango, 6),
+    cyl(0.09, 0.13, h * 0.6, [x, h * 0.3, z], '#8B6038', 5),
+    ball(0.7, [x, h * 0.75, z], look.hedgeTop, 7, [1, 0.75, 1]),
+    ball(0.45, [x + 0.35, h * 0.85, z - 0.1], look.hedgeLight, 5, [1, 0.7, 1]),
+    ball(0.1, [x - 0.3, h * 0.62, z - 0.45], C.mango, 4),
+    ball(0.1, [x + 0.42, h * 0.66, z - 0.3], C.mango, 4),
   ];
 }
 
@@ -360,24 +379,27 @@ export function decorLayout(look: GardenLook, cols: number, rows: number): Decor
   const out: DecorPlacement[] = [];
   const hx = cols / 2 + FENCE_GAP, hz = rows / 2 + FENCE_GAP;
   const worldSeed = look.id.charCodeAt(look.id.length - 1);
-  for (let gz = -Math.ceil(hz) - 14; gz <= Math.ceil(hz) + 12; gz++) {
-    for (let gx = -Math.ceil(hx) - 9; gx <= Math.ceil(hx) + 9; gx++) {
+  const STEP = 1.35;
+  for (let gz = -Math.ceil((hz + 13) / STEP); gz <= Math.ceil((hz + 11) / STEP); gz++) {
+    for (let gx = -Math.ceil((hx + 9) / STEP); gx <= Math.ceil((hx + 9) / STEP); gx++) {
       const h = hash(gx * 92821 + gz * 68917 + worldSeed * 7919);
-      const x = gx + ((h % 100) / 100 - 0.5) * 0.6, z = gz + (((h >>> 8) % 100) / 100 - 0.5) * 0.6;
+      const x = (gx + ((h % 100) / 100 - 0.5) * 0.6) * STEP, z = (gz + (((h >>> 8) % 100) / 100 - 0.5) * 0.6) * STEP;
       const outX = Math.abs(x) - hx, outZ = Math.abs(z) - hz;
       const out1 = Math.max(outX, outZ);
       if (out1 < 0.55) continue;
       const roll = ((h >>> 16) % 1000) / 1000;
-      if (roll > 0.42) continue;
+      if (roll > 0.24) continue;
       const pick = ((h >>> 4) % 1000) / 1000;
       const front = z > hz && outX < 0.6;
       const limit = front ? frontHeightLimit(z - rows / 2 - 0.6) : Infinity;
       const far = out1 > 2.2;
       let p: DecorPlacement;
-      if (far && pick < look.palms * 0.35) p = { kind: 'palm', x, z, radius: 1.0, height: 2.6 + (h % 5) * 0.15 };
-      else if (far && pick < look.palms * 0.35 + look.mangoTrees * 0.3) p = { kind: 'mango-tree', x, z, radius: 0.8, height: 2.2 };
-      else if (pick < 0.3 + look.bamboos * 0.25 && out1 > 1.2) p = { kind: 'bamboo', x, z, radius: 0.45, height: 1.6 + (h % 4) * 0.2 };
-      else if (pick < 0.62 + look.ferns * 0.2) p = { kind: 'fern', x, z, radius: 0.5, height: 0.45 };
+      const palmTo = far ? look.palms * 0.3 : 0, treeTo = palmTo + (far ? look.mangoTrees * 0.3 : 0);
+      const bambooTo = treeTo + (out1 > 1.2 ? look.bamboos * 0.35 : 0), fernTo = bambooTo + 0.15 + look.ferns * 0.4;
+      if (pick < palmTo) p = { kind: 'palm', x, z, radius: 1.0, height: 2.6 + (h % 5) * 0.15 };
+      else if (pick < treeTo) p = { kind: 'mango-tree', x, z, radius: 0.8, height: 2.2 };
+      else if (pick < bambooTo) p = { kind: 'bamboo', x, z, radius: 0.45, height: 1.6 + (h % 4) * 0.2 };
+      else if (pick < fernTo) p = { kind: 'fern', x, z, radius: 0.5, height: 0.45 };
       else p = { kind: 'flowers', x, z, radius: 0.3, height: 0.28 };
       if (p.height > limit) {
         if (limit < 0.3) continue;

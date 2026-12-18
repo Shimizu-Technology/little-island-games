@@ -6,3 +6,4 @@ export * from './look';
 export * from './path';
 export * from './pieces';
 export * from './weather';
+export * from './pose';

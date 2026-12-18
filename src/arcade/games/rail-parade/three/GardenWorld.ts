@@ -39,7 +39,7 @@ import { ACTOR_COLOURS, GARDEN_LOOKS, SKY_LIGHT, type GardenLook } from './look'
 import { createSample, easeStep, headingYaw, memberDistance, RoundedPath } from './path';
 import {
   apronModel,
-  chickModel,
+  chickBuild,
   decorModel,
   fenceModel,
   FOOTPRINT,
@@ -55,18 +55,15 @@ import {
   TILE_TOP,
   tileModel,
 } from './pieces';
+import { FACING_CHILD, poseParadeIslander, type IslanderPose } from './pose';
 import { WeatherField } from './weather';
 
-/** The Islander rig's width (arms included) for the default look, in rig units. */
-const RIG_WIDTH = 0.636;
-/** Scale that gives the Islander a 0.82-square footprint. */
-export const ISLANDER_SCALE = FOOTPRINT.islander / RIG_WIDTH;
 /** Chicks taper by this much per place in the line, down to the tail size. */
 const CHICK_TAPER = 0.0063;
 /** Snake body beads per square, and its thickest and thinnest bead radius. */
 const BEADS_PER_SQUARE = 5;
-const BEAD_MAX = 0.15;
-const BEAD_MIN = 0.06;
+const BEAD_MAX = 0.22;
+const BEAD_MIN = 0.09;
 /** Longest snake the pools are sized for (the spec's longest is 6). */
 const SNAKE_SQUARES = 8;
 /** Most hedges, tiles and labels a garden can show. */
@@ -76,8 +73,6 @@ const TILE_POOL = 6;
 const LOOK_AT_CHILD_AFTER = 0.8;
 /** How quickly turning eases (seconds to cover most of a turn). */
 const TURN_TAU = 0.07;
-/** Chin lifted when facing the camera, so the face reads under any hat or fringe at 65°. */
-export const FACE_CAMERA_TILT = 0.3;
 const INK = 0.014;
 
 export type RailGardenSetup = {
@@ -181,6 +176,7 @@ export class RailGarden {
   private readonly lastHead = { x: 0, z: 0, set: false };
   private yaw = 0;
   private yawSet = false;
+  private readonly pose: IslanderPose = { x: 0, z: 0, yaw: 0, moving: false, travelled: 0, reduceMotion: false };
 
   constructor(setup: RailGardenSetup) {
     this.world = setup.world;
@@ -197,9 +193,10 @@ export class RailGarden {
     // Shadows first so they settle under everything.
     this.shadows = track(pool(this.scene, own(contactShadowDisc(0.5, 16)), mats.shadow, PARADE_SLOTS + 4, -1));
 
-    const chick = own(chickModel());
-    this.chicks = track(pool(this.scene, chick, mats.lit, PARADE_SLOTS));
-    this.chickInk = track(pool(this.scene, own(inflate(chick, INK)), mats.ink, PARADE_SLOTS));
+    const chick = chickBuild();
+    this.chicks = track(pool(this.scene, own(chick.lit), mats.lit, PARADE_SLOTS));
+    this.chickInk = track(pool(this.scene, own(inflate(chick.outline, INK)), mats.ink, PARADE_SLOTS));
+    chick.outline.dispose();
 
     const hedge = own(hedgeModel(this.look));
     this.hedges = track(pool(this.scene, hedge, mats.lit, HEDGE_POOL));
@@ -354,10 +351,12 @@ export class RailGarden {
       const x = X(s.col), z = Z(s.row);
       if (this.lastHead.set) this.travelled += Math.hypot(x - this.lastHead.x, z - this.lastHead.z);
       this.lastHead.x = x; this.lastHead.z = z; this.lastHead.set = true;
-      const facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? Math.PI : headingYaw(s.dirCol, s.dirRow);
+      const facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
       if (!this.yawSet || step === 0) { this.yaw = facing; this.yawSet = true; }
       else this.yaw = easeAngle(this.yaw, facing, 1 - Math.exp(-step / TURN_TAU));
-      this.poseIslander(x, z, moving, reduce);
+      const pose = this.pose;
+      pose.x = x; pose.z = z; pose.yaw = this.yaw; pose.moving = moving; pose.travelled = this.travelled; pose.reduceMotion = reduce;
+      poseParadeIslander(rig, pose);
       push(this.shadows, x, 0.012, z, 0, FOOTPRINT.islander * 0.62);
     }
 
@@ -461,30 +460,6 @@ export class RailGarden {
     this.weather.update(clock, cols, rows, reduce);
     for (const p of this.pools) flush(p);
     this.scene.updateMatrixWorld(true);
-  }
-
-  /** Walk, or stand and look at the child. */
-  private poseIslander(x: number, z: number, moving: boolean, reduce: boolean): void {
-    const rig = this.islander;
-    const phase = this.travelled * Math.PI;
-    const swing = moving ? Math.sin(phase) : 0;
-    const bob = moving && !reduce ? Math.abs(Math.cos(phase)) * 0.04 : 0;
-    rig.root.position.set(x, bob, z);
-    rig.root.rotation.set(0, this.yaw, 0);
-    rig.root.scale.setScalar(ISLANDER_SCALE);
-    rig.thighL.rotation.x = swing * 0.55;
-    rig.thighR.rotation.x = -swing * 0.55;
-    rig.shinL.rotation.x = -Math.max(0, -swing) * 0.6;
-    rig.shinR.rotation.x = -Math.max(0, swing) * 0.6;
-    rig.armL.rotation.x = -swing * 0.5;
-    rig.armR.rotation.x = swing * 0.5;
-    rig.armL.rotation.z = -0.08;
-    rig.armR.rotation.z = 0.08;
-    rig.foreL.rotation.x = -0.25;
-    rig.foreR.rotation.x = -0.25;
-    // Facing the child, the chin lifts so the face reads at 65°.
-    const towardCamera = Math.cos(this.yaw - Math.PI);
-    rig.head.rotation.x = FACE_CAMERA_TILT * Math.max(0, towardCamera);
   }
 
   /** Count visible draw calls and rendered triangles (matches WebGL render counts). */
