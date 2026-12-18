@@ -156,7 +156,9 @@ describe('the spoken intros', () => {
   });
 
   it('change no other line, Palm Patrol\'s 2D lines included', () => {
-    for (const [key, text] of Object.entries(lines)) if (!PALM_KEYS.includes(key)) expect(text, key).toBe(clips[key]);
+    // A line still waiting for its recordings (listed in src/arcade/unrecorded.ts) has no clip yet, so it is left out;
+    // every recorded line must still read exactly as its clip.
+    for (const [key, text] of Object.entries(lines)) if (!PALM_KEYS.includes(key) && !UNRECORDED.has(key)) expect(text, key).toBe(clips[key]);
   });
 });
 
