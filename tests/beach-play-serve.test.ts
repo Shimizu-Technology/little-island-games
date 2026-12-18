@@ -108,6 +108,15 @@ describe("the opening faceoff", () => {
 });
 
 describe("the point breath on a one-ball court", () => {
+  it("shows nothing of the breath once the winning point starts the celebration, or after the match ends", () => {
+    const won = untilPoint(toTop({}, [4, 1]));
+    expect(won.phase).toBe("celebrate");
+    expect(breathView(won, 0)).toEqual({ ring: null, scorer: null, splash: null, pop: null });
+    const ended = tick(won, PARTY_TICKS);
+    expect(ended.phase).not.toBe("play");
+    expect(breathView(ended, 0)).toEqual({ ring: null, scorer: null, splash: null, pop: null });
+  });
+
   it("splashes, pops and ticks the score at once, shows Match point at 0.90 s, drops in at 1.00 s and serves the conceding side at 1.80 s", () => {
     const before = toTop({}, [3, 0]);
     const scored = untilPoint(before);

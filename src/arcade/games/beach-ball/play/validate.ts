@@ -186,7 +186,7 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   if (b.vy === 0 || speed > speedCap(s.helper) + EPS) return false;
   // A ball carries its last point only through that point's breath.
   if ((b.point !== null) !== (b.wait > 0 && b.goals > 0)) return false;
-  if (b.point !== null && (!exact(b.point, POINT_FIELDS) || !(b.point.seat === 0 || b.point.seat === 1) || !num(b.point.x, WALL_LO, WALL_HI))) return false;
+  if (b.point !== null && (!exact(b.point, POINT_FIELDS) || !(b.point.seat === 0 || b.point.seat === 1) || s.points[b.point.seat] < 1 || !num(b.point.x, WALL_LO, WALL_HI))) return false;
   if (b.wait > 0) {
     // A waiting ball sits on its own serve spot at its serve speed, with no hits yet.
     const [x, y] = serveSpot(court, index);

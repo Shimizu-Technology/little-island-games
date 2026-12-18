@@ -249,6 +249,7 @@ const SERVE_BREAKS: Break[] = [
   ["a Match point cue with no side at match point", breath, (v) => ((v.cue = "match"), (v.event += 1))],
   // Each ball's serve clock.
   ["a live ball still carrying its point", solo, (v) => (v.balls[0].point = { seat: 0, x: 60 })],
+  ["a breath whose point went to a side with no points", breath, (v) => ((v.balls[0].point.seat = 1), (v.balls[0].vy *= -1))],
   ["a breath without its point", breath, (v) => (v.balls[0].point = null)],
   ["an opening drop-in carrying a point", waiting, (v) => (v.balls[0].point = { seat: 0, x: 60 })],
   ["a point with an extra key", breath, (v) => (v.balls[0].point.y = 1)],

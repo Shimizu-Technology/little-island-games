@@ -35,6 +35,8 @@ export function latestBreath(balls: readonly Ball[]): number | null {
 
 /** This is what ball `index` shows of its serve clock right now. */
 export function breathView(s: BeachPlayState, index: number): BreathView {
+  // The celebration replaces the breath, and nothing of it shows once the match has ended or stopped.
+  if (s.phase !== "play") return { ring: null, scorer: null, splash: null, pop: null };
   const b = s.balls[index],
     ring = b.wait > 0 && b.wait <= SERVE_WAIT_TICKS ? 1 + ((RING_SCALE - 1) * b.wait) / SERVE_WAIT_TICKS : null;
   if (b.point === null) return { ring, scorer: null, splash: null, pop: null };
