@@ -112,14 +112,18 @@ describe("today's flying and math intros are untouched", () => {
     }
   });
 
-  it('gives the new intros new keys, not yet recorded, so nothing old is spoken in their place', async () => {
+  it('gives the new intros new keys, recorded in both voices, so nothing old is spoken in their place', async () => {
     const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
+    const staged = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
     const { UNRECORDED } = await import('../src/arcade/unrecorded');
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
     for (const key of ['arcade-flight3d-intro', 'arcade-flight3d-math']) {
       expect(speech[key], key).toBeTruthy();
-      expect(UNRECORDED.has(key), key).toBe(true);
-      expect(voices).not.toContain(`"${key}"`);
+      // Recorded from these exact words, so "Hear how to play" says them rather than nothing.
+      expect(staged[key], key).toBe(speech[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(voices).toContain(`"${key}": require("../../assets/audio/${key}.m4a")`);
+      expect(voices).toContain(`"${key}": require("../../assets/audio/calm/${key}.m4a")`);
     }
   });
 });
