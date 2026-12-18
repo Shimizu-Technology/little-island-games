@@ -16,6 +16,8 @@ export type PatrolHud = {
   countdown: 3 | 2 | 1 | null;
   /** Play is over: a beat has begun, or the round has ended. */
   over: boolean;
+  /** The Crown Beetle's pip bar while it is in the grove and not yet netted: nets still needed, of how many. */
+  crown: { hp: number; of: number } | null;
 };
 
 export function hudOf(v: PatrolView, over: boolean): PatrolHud {
@@ -27,9 +29,16 @@ export function hudOf(v: PatrolView, over: boolean): PatrolHud {
     notice: over ? null : v.notice,
     countdown: over ? null : v.countdown,
     over,
+    crown: over ? null : crownOf(v),
   };
 }
 
+function crownOf(v: PatrolView): PatrolHud['crown'] {
+  for (const b of v.beetles) if (b.kind === 'crown' && b.mode !== 'net') return { hp: b.hp, of: b.maxHp };
+  return null;
+}
+
 export function hudChanged(a: PatrolHud, b: PatrolHud) {
-  return a.wave !== b.wave || a.hearts !== b.hearts || a.maxHearts !== b.maxHearts || a.score !== b.score || a.notice !== b.notice || a.countdown !== b.countdown || a.over !== b.over;
+  return a.wave !== b.wave || a.hearts !== b.hearts || a.maxHearts !== b.maxHearts || a.score !== b.score || a.notice !== b.notice || a.countdown !== b.countdown || a.over !== b.over
+    || (a.crown?.hp ?? -1) !== (b.crown?.hp ?? -1) || (a.crown?.of ?? -1) !== (b.crown?.of ?? -1);
 }
