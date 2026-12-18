@@ -10,6 +10,8 @@ import type { HarborFraming, Rect } from '../three/view';
 export const EDGE = 8;
 /** The compact Finish button's height (pt). */
 export const FINISH_H = 44;
+/** The least room between the portrait button bar and Finish under it (pt). */
+export const FINISH_GAP = 2;
 /** Room the hint pill needs below the hold: two lines of 14 pt text and its padding (pt). */
 export const HINT_ROOM = 52;
 /** The hint pill's side margin in portrait (pt). */
@@ -24,7 +26,8 @@ export type HintPlace = { readonly left: number; readonly width: number; readonl
 export function hintPlace(f: HarborFraming): HintPlace {
   const below = f.hold.y + f.hold.height;
   const finish = f.mode === 'endless' && f.orientation === 'portrait' ? FINISH_H + EDGE : 0;
-  if (f.orientation === 'portrait' && f.height - below >= EDGE + HINT_ROOM + EDGE + finish) {
+  // With the portrait button bar on, the room under the hold is the bar's, so the hint stays inside the hold.
+  if (f.orientation === 'portrait' && !f.buttonBar && f.height - below >= EDGE + HINT_ROOM + EDGE + finish) {
     return { left: HINT_SIDE, width: f.width - 2 * HINT_SIDE, top: below + EDGE };
   }
   return { left: f.hold.x + EDGE / 2, width: f.hold.width - EDGE, bottom: f.height - below + EDGE };
@@ -33,12 +36,18 @@ export function hintPlace(f: HarborFraming): HintPlace {
 /**
  * Free Play's Finish. Landscape uses the framing's own right-dock item; portrait has none, so Finish
  * sits at the thumb zone's left corner, kept above the frame's bottom edge on compact phones. When the
- * hint is under the hold too, Finish sits below it.
+ * hint is under the hold too, Finish sits below it, and when the button bar is on, below the bar.
  */
 export function finishPlace(f: HarborFraming): Rect | null {
   if (f.mode !== 'endless') return null;
   const item = f.items.find((i) => i.id === 'finish');
   if (item) return item.rect;
+  const bar = f.buttonBar;
+  if (bar) {
+    // With the button bar on, Finish sits in the clear room under the bar, kept above the frame's bottom edge.
+    const under = bar.y + bar.height;
+    return { x: HINT_SIDE, y: Math.max(under + FINISH_GAP, Math.min(under + EDGE, f.height - EDGE - FINISH_H)), width: Math.max(96, f.width / 3), height: FINISH_H };
+  }
   const below = f.hold.y + f.hold.height;
   const hint = hintPlace(f);
   const after = hint.top !== undefined ? hint.top + HINT_ROOM + EDGE : below + EDGE;

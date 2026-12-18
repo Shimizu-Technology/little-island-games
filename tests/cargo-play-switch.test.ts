@@ -257,16 +257,17 @@ describe('with World 1 and Free Play switched on in a test', () => {
     }
   });
 
-  it('plays the 3D board on World 1 and Free Play, with the round entropy, the name\'s best and the bar\'s height', () => {
+  it('plays the 3D board on World 1 and Free Play, with the round entropy, the name\'s best, the bar\'s height and Pause', () => {
     const { on, play } = switched('w1', 'endless');
+    const onPause = () => {};
     for (const level of [play.level('w1-1'), play.level('w1-8'), 'endless' as const]) {
-      const p = props(level, { overlayTop: 48, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
+      const p = props(level, { overlayTop: 48, atmosphere: { timeOfDay: 'sunset', weather: 'rain' }, onPause });
       const el = play.Board(p as never) as unknown as El;
       expect(el.type).toBe(LazyCargoBoard3D);
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : cargo3DLevel(level, on), seed: p.seed, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'sunset', weather: 'rain' }, best: level === 'endless' ? 1250 : null,
-        onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 797,
+        onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 797, onPause,
       });
     }
     // The chosen name has no saved Free Play score: nothing to pass.
