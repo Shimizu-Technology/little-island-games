@@ -689,6 +689,26 @@ export function patrolIn(course: Course) {
   };
 }
 
+/*
+ * The current wave's runtime speeds, Helper as set: what the Arcade difficulty table reads (src/arcade/boundaries.ts).
+ * They go through the same grove functions the rules move beetles with.
+ */
+const waveOf = (s: PatrolState) => ctxOf(s).course.wave(s.wave);
+/** Steady sway, u/s: it never speeds up as beetles thin out. */
+export const patrolSwaySpeed = (s: PatrolState) => swayStep(waveOf(s).sway, s.helper) * TICKS_PER_SECOND;
+/** How fast divers fall, u/s, or 0 with no dives. */
+export const patrolDiveSpeed = (s: PatrolState) => {
+  const d = waveOf(s).dives;
+  return d ? diveStep(d.speed, s.helper) * TICKS_PER_SECOND : 0;
+};
+/** Seconds between dives, or 0 with no dives. */
+export const patrolDiveInterval = (s: PatrolState) => {
+  const d = waveOf(s).dives;
+  return d ? diveTicks(d.every, s.helper) / TICKS_PER_SECOND : 0;
+};
+/** The most beetles diving at once. */
+export const patrolDivers = (s: PatrolState) => waveOf(s).dives?.max ?? 0;
+
 /** Aim in whole percent, as the dares read it. */
 export const patrolAim = (s: Pick<PatrolState, "shots" | "landed">) => (s.shots ? Math.floor((s.landed * 100) / s.shots) : 0);
 /** 1 star: net every wave. 2: lose at most 1 heart. 3: lose none and meet the aim target (no time limit). */

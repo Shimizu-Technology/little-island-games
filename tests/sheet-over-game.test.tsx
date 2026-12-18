@@ -132,5 +132,9 @@ it('is how the round\'s own sheets work, beside the screen they cover, and leavi
   expect(screen).toMatch(/<Heading ref=\{gameName\}[^>]*>\s*\{game\.name\}/);
   // A header with no title (the "controls" mode) sends it to Pause instead.
   expect(screen).toContain('sendReaderTo(gameName.current ?? pauseRef.current)');
-  expect(screen).toMatch(/onPress=\{\(\) => \{ setSheet\(null\); setPaused\(false\); setPlaying\(false\);[^\n]*Leave round/);
+  // Both ways out of a round (Pause's "Back to level map" and the header's "Leave round") share one handler. Once the
+  // child really leaves, it closes the sheet and ends both pause and play; only a failed save keeps the round open.
+  expect(screen).toMatch(/onPress=\{leaveRound\}[^\n]*Back to level map/);
+  expect(screen).toMatch(/onPress=\{leaveRound\}[^\n]*Leave round/);
+  expect(screen).toMatch(/function leaveRound\(\) \{\n    setSheet\(null\);\n    if \(!finishError && !saveFixed\(\)\) return;\n[^\n]*\n    setPaused\(false\); setPlaying\(false\);/);
 });

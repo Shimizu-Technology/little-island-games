@@ -37,13 +37,13 @@ describe("AR-00 Arcade boundary table", () => {
     expect(boundaryIssues(blank)).toContain("Note without a stated reason: lagoon-run w2-1 markers");
     const unowned: EasingNote[] = restBeats.map(n => n.game === "lagoon-run" && n.level === "w2-1" ? { ...n, owner: "later" } as EasingNote : n);
     expect(boundaryIssues(unowned)).toContain("Note owner must be a ledger row: lagoon-run w2-1 markers");
-    const beat = (metric: string): EasingNote => ({ game: "palm-patrol", level: "w2-1", metric, upTo: 5, restBeat: { teaches: "diving beetles", reason: "Beetles dive out of formation." } });
-    expect(boundaryIssues([...restBeats, beat("speed")])).toContain("Duplicate note: palm-patrol w2-1 speed");
-    expect(boundaryIssues([...restBeats, beat("dive")])).toContain("More than one rest beat at palm-patrol w2-1");
+    const beat = (metric: string): EasingNote => ({ game: "palm-patrol", level: "w4-1", metric, upTo: 14, restBeat: { teaches: "aimed dives", reason: "Dives start aiming at the Islander." } });
+    expect(boundaryIssues([...restBeats, beat("workload")])).toContain("Duplicate note: palm-patrol w4-1 workload");
+    expect(boundaryIssues([...restBeats, beat("dive")])).toContain("More than one rest beat at palm-patrol w4-1");
     // A second rest beat at one step must say which beat it sits beside, and that beat must be there.
-    const beside = (metric: string, by: string): EasingNote => ({ game: "palm-patrol", level: "w2-1", metric, upTo: 5, restBeat: { teaches: "diving beetles", reason: "Beetles dive out of formation.", with: by } });
-    expect(boundaryIssues([...restBeats, beside("dive", "armor")])).toContain("Rest beat palm-patrol w2-1 dive sits with armor, which has no rest beat there");
-    expect(boundaryIssues([...restBeats, beside("dive", "speed")])).not.toContain("More than one rest beat at palm-patrol w2-1");
+    const beside = (metric: string, by: string): EasingNote => ({ game: "palm-patrol", level: "w4-1", metric, upTo: 14, restBeat: { teaches: "aimed dives", reason: "Dives start aiming at the Islander.", with: by } });
+    expect(boundaryIssues([...restBeats, beside("dive", "armor")])).toContain("Rest beat palm-patrol w4-1 dive sits with armor, which has no rest beat there");
+    expect(boundaryIssues([...restBeats, beside("dive", "workload")])).not.toContain("More than one rest beat at palm-patrol w4-1");
     const harder = boundaryTables().map(t => t.game !== "canoe-cargo" ? t : { ...t, helper: [{ level: "w1-1", metric: "fall", off: 0.8, on: 0.7, harder: "down" }] }) as GameTable[];
     expect(boundaryIssues(restBeats, harder)).toContain("Helper makes canoe-cargo w1-1 fall harder: 0.8 → 0.7");
     // World-scoped metric: World 2's served longest hazard run capped at 2 eases below World 1's 3.
@@ -51,15 +51,26 @@ describe("AR-00 Arcade boundary table", () => {
     expect(boundaryIssues(restBeats, shallowW2)).toContain("Unexplained easing: crab-crossing w1-8 → w2-1 maxRun 3 → 2");
   });
   it("binds each note to the largest easing that was reviewed", () => {
-    // Review probe: Palm W2-1's march speed set to zero must not hide behind the 1.7 px/s rest beat.
-    // (A3a's smaller World 1 waves make the W1-8 peak sharper, so the reviewed bound is 4.9%.)
-    expect(boundaryIssues(restBeats, edit("palm-patrol", "w2-1", "speed", 0))).toContain("Easing larger than reviewed: palm-patrol w1-8 → w2-1 speed 47.7 → 0 eases 100%, reviewed up to 4.9%");
-    // The bound covers the peak column too: a bigger reset at the hardest point needs a fresh review.
-    expect(boundaryIssues(restBeats, edit("palm-patrol", "w2-1", "speedPeak", 90))).toContain("Easing larger than reviewed: palm-patrol w1-8 → w2-1 speedPeak 99.7611 → 90 eases 9.8%, reviewed up to 4.9%");
-    // The reviewed drop itself passes, and so does a smaller one.
-    expect(boundaryIssues(restBeats, edit("palm-patrol", "w2-1", "speed", 47))).toEqual([]);
-    const unbounded = restBeats.map(n => n.game === "palm-patrol" && n.level === "w2-1" ? { ...n, upTo: undefined } as unknown as EasingNote : n);
-    expect(boundaryIssues(unbounded)).toContain("Note without a reviewed bound: palm-patrol w2-1 speed");
+    // Review probe: Palm W4-1's nets set to zero must not hide behind its 13.2% post-Crown workload rest beat.
+    expect(boundaryIssues(restBeats, edit("palm-patrol", "w4-1", "nets", 0))).toContain("Easing larger than reviewed: palm-patrol w3-8 → w4-1 nets 38 → 0 eases 100%, reviewed up to 13.2%");
+    // The bound covers the peak column too: a bigger reset at the hardest point needs a fresh review. A small
+    // made-up table keeps this probe free of any one game's numbers.
+    const peaked = (peak: number): GameTable[] => [{
+      game: "palm-patrol",
+      metrics: [
+        { id: "pace", label: "Pace at start", harder: "up", kind: "reaction", param: "pace" },
+        { id: "pacePeak", label: "Pace at its hardest", harder: "up", kind: "reaction", param: "pace" },
+      ],
+      rows: [{ level: "w1-1", values: { pace: 10, pacePeak: 12 } }, { level: "w1-2", values: { pace: 9, pacePeak: peak } }],
+      helper: [],
+    }];
+    const paceBeat: EasingNote = { game: "palm-patrol", level: "w1-2", metric: "pace", upTo: 10, restBeat: { teaches: "a made-up skill", reason: "A made-up rest beat for this probe." } };
+    expect(boundaryIssues([paceBeat], peaked(12))).toEqual([]);
+    expect(boundaryIssues([paceBeat], peaked(9))).toEqual(["Easing larger than reviewed: palm-patrol w1-1 → w1-2 pacePeak 12 → 9 eases 25%, reviewed up to 10%"]);
+    // The reviewed drop itself passes, up to its bound: W4-1's 33 nets after W3-8's 38.
+    expect(boundaryIssues(restBeats, edit("palm-patrol", "w4-1", "nets", 33))).toEqual([]);
+    const unbounded = restBeats.map(n => n.game === "palm-patrol" && n.level === "w4-1" ? { ...n, upTo: undefined } as unknown as EasingNote : n);
+    expect(boundaryIssues(unbounded)).toContain("Note without a reviewed bound: palm-patrol w4-1 workload");
     for (const n of restBeats) expect(n.upTo, `${n.game} ${n.level} ${n.metric}`).toBeLessThanOrEqual(40.0);
   });
   it("counts Shell Song memory in independent units, so paired echoes are not double-counted", () => {

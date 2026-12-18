@@ -6,9 +6,11 @@
  *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-patrol.ts endless    the Endless runs only
  * Writes src/arcade/games/palm-patrol/patrol/proved.ts and tests/fixtures/patrol-proofs.json.
  *
- * levels   every served level (World 1 today; PP1.07 adds Worlds 2 to 6 to `patrolLevels`): POOL seeds each,
- *          every one cleared by the planning bot at 1.11 tosses a second with 0 hearts lost, 3 stars and
- *          no breather, Helper off and on. Candidates come in a fixed order, so the pool never changes by chance.
+ * levels   all 48 served levels, W1-1 to W6-8: POOL seeds each, every one cleared by the planning bot at 1.11
+ *          tosses a second with 0 hearts lost, 3 stars and no breather, Helper off and on, its power-ups
+ *          dropped as the spec says (prove.ts). Candidates come in a fixed order, so the pool never changes
+ *          by chance. Then W2-1's guaranteed bubble at every pace (1.11, 2.0, 3.0 and 4.55), Helper off and
+ *          on, on the first proved W2-1 seed: where it was caught, or that it glided home in the clear beat.
  * endless  the first ENDLESS_SEEDS candidate seeds, Helper off and on: 18 waves each, watched for the
  *          Endless rules (prove.ts). Every one must pass; none is skipped.
  * The fixture keeps every run's inputs, and tests/patrol-proofs.test.ts replays them through the real engine.
@@ -16,23 +18,36 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { encodeInputs, STEADY_PACE } from "../../src/arcade/games/palm-patrol/patrol/bot";
-import { patrolLevels } from "../../src/arcade/games/palm-patrol/patrol/levels";
+import { encodeInputs, PACES, STEADY_PACE } from "../../src/arcade/games/palm-patrol/patrol/bot";
+import { patrolLevel, patrolLevels } from "../../src/arcade/games/palm-patrol/patrol/levels";
 import { provedPatrol } from "../../src/arcade/games/palm-patrol/patrol/proved";
-import { capBreatherProblems, ENDLESS_WAVES, type EndlessWatch, HELPERS, proveEndlessRun, proveLevelRun } from "../../src/arcade/games/palm-patrol/patrol/prove";
+import {
+  capBreatherProblems,
+  dropSetProblems,
+  ENDLESS_WAVES,
+  type EndlessWatch,
+  fateText,
+  HELPERS,
+  proveEndlessRun,
+  proveLevelRun,
+  w21Drop,
+} from "../../src/arcade/games/palm-patrol/patrol/prove";
 
 const PROVED = "src/arcade/games/palm-patrol/patrol/proved.ts";
 const PROOFS = "tests/fixtures/patrol-proofs.json";
 export const POOL = 8;
 export const ENDLESS_SEEDS = 3;
-const MAX_TRIES = 200;
+export const MAX_TRIES = 200;
 
 type Pair<T> = { off: T; on: T };
 type EndlessRun = { end: number; inputs: string };
+/** W2-1's guaranteed bubble on one seed: what became of it at each pace, Helper off and on. */
+export type DropTiming = { seed: number; paces: Record<string, Pair<string>> };
 type Proofs = {
   version: 1;
   pace: number;
   levels: Record<string, Record<string, Pair<string>>>;
+  dropTiming: DropTiming;
   endless: { waves: number; seeds: Record<string, Pair<EndlessRun>> };
 };
 type Table = { version: 1; levels: Record<string, readonly number[]>; endless: { waves: number; seeds: readonly number[] } };
@@ -53,7 +68,7 @@ export function provePatrol(stage: string) {
   }
   const started = Date.now();
   const read = existsSync(PROOFS) ? JSON.parse(readFileSync(PROOFS, "utf8")) : null;
-  const proofs: Proofs = read?.version === 1 ? read : { version: 1, pace: STEADY_PACE, levels: {}, endless: { waves: ENDLESS_WAVES, seeds: {} } };
+  const proofs: Proofs = read?.version === 1 ? read : { version: 1, pace: STEADY_PACE, levels: {}, dropTiming: { seed: 0, paces: {} }, endless: { waves: ENDLESS_WAVES, seeds: {} } };
   // The stage not run keeps its seeds exactly as proved.ts has them, in candidate order (the fixture's numeric keys sort).
   const table: Table = { version: 1, levels: { ...provedPatrol.levels }, endless: { waves: provedPatrol.endless.waves, seeds: [...provedPatrol.endless.seeds] } };
   const save = () => {
@@ -86,6 +101,25 @@ export function provePatrol(stage: string) {
       proofs.levels[level.id] = runs;
       console.log(`${level.id} proved ${seeds.length} of ${tried}`);
     });
+    const w21 = patrolLevel("w2-1")!,
+      seed = table.levels["w2-1"][0],
+      paces: Record<string, Pair<string>> = {},
+      fates = PACES.flatMap((pace) => {
+        const [off, on] = HELPERS.map((h) => w21Drop(w21, seed, h, pace));
+        paces[pace] = { off: fateText(off), on: fateText(on) };
+        console.log(`w2-1 bubble at ${pace}/s: ${paces[pace].off} / ${paces[pace].on}`);
+        return [off, on];
+      }),
+      broken = dropSetProblems(fates);
+    if (broken.length) {
+      console.error(broken.join("\n"));
+      process.exit(1);
+    }
+    // The fixture keeps its keys in a fixed order: dropTiming sits between levels and endless.
+    const { endless } = proofs;
+    delete (proofs as Partial<Proofs>).endless;
+    proofs.dropTiming = { seed, paces };
+    proofs.endless = endless;
     save();
   }
   if (stage === "endless" || stage === "all") {

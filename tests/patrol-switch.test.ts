@@ -242,10 +242,15 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       for (let entropy = 0; entropy < 40; entropy += 3) expect(pool).toContain(patrolServedSeed(level, entropy * 7919));
     }
     for (let entropy = 0; entropy < 20; entropy++) expect(provedPatrol.endless.seeds).toContain(patrolServedSeed('endless', entropy));
-    // A level with no proved seeds is never played in 3D, whatever the switch says.
-    expect(provedPool({ id: 'w2-1' })).toEqual([]);
-    expect(() => patrolServedSeed({ id: 'w2-1' }, 1)).toThrow(/no proved seeds/);
-    expect(choose.playsPalm3D(today.level('w2-1'), new Set<WorldId | 'endless'>(['w2']))).toBe(false);
+    // A level with no proved seeds is never played in 3D, whatever the switch says. Number Grove has none yet.
+    expect(provedPool({ id: 'learn-1' })).toEqual([]);
+    expect(() => patrolServedSeed({ id: 'learn-1' }, 1)).toThrow(/no proved seeds/);
+    expect(choose.playsPalm3D(today.level('learn-1'), new Set<WorldId | 'endless'>(['learn']))).toBe(false);
+    // W2-1 has proved seeds now (PP1.07), and it serves only those.
+    const w21 = provedPatrol.levels['w2-1'];
+    expect(w21.length).toBeGreaterThan(0);
+    expect(provedPool({ id: 'w2-1' })).toBe(w21);
+    for (let entropy = 0; entropy < 40; entropy++) expect(w21).toContain(patrolServedSeed({ id: 'w2-1' }, entropy * 104729));
     // Nothing in the 3D board reads today's certified pools.
     for (const f of readdirSync('src/arcade/games/palm-patrol/play')) expect(readFileSync(`src/arcade/games/palm-patrol/play/${f}`, 'utf8'), f).not.toMatch(/certified/);
     expect(Object.keys(certified.levels).length).toBeGreaterThan(0);
@@ -408,7 +413,8 @@ describe('importing the entry starts nothing', () => {
   const added = [...mine.entries()].filter(([f]) => !before.has(f));
   /** Values a module may build as it loads: empty collections, scratch maths and plain constants. */
   // `React.lazy` makes a component that loads its module the first time it renders, not before.
-  const PURE = /^(Set|Map|WeakMap|WeakSet|Vector3|Quaternion|Euler|Matrix4|Color|Math\.\w+|Object\.freeze|ticksOf|emptyTally|memo|React\.lazy|.+\.(map|flatMap|filter))$/;
+  // `Array.from` builds plain data, such as patrol/levels.ts's list of the 48 level descriptors.
+  const PURE = /^(Set|Map|WeakMap|WeakSet|Vector3|Quaternion|Euler|Matrix4|Color|Math\.\w+|Object\.freeze|Array\.from|ticksOf|emptyTally|memo|React\.lazy|.+\.(map|flatMap|filter))$/;
 
   it('loads none of the 3D board, three or the GL surface with the arcade: only the switch, header, levels, words and tallies', () => {
     expect(ROOTS.sort()).toEqual(['src/arcade/games/palm-patrol/play/entry.tsx', 'src/arcade/games/palm-patrol/play/header.ts']);
