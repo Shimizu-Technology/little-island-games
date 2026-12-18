@@ -1,7 +1,5 @@
 import React, { memo, useId } from "react";
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
-import { PosePath, type ArtPose } from "../../ArtPose";
-import type { SharedValue } from "react-native-reanimated";
 import type { OutfitId } from "../../progress";
 import type { WorldId } from "../../types";
 export const palettes = {
@@ -45,93 +43,54 @@ function Outfit({ outfit }: { outfit: OutfitId }) {
   ) : null;
 }
 export const GridHero = memo(function GridHero({
-  crab = false,
   chick = false,
   size = 100,
   outfit = "island",
   happy = false,
-  poses,
-  poseIndex = 0,
 }: {
-  crab?: boolean;
   chick?: boolean;
   size?: number;
   outfit?: OutfitId;
   happy?: boolean;
-  poses?: SharedValue<ArtPose[]>;
-  poseIndex?: number;
 }) {
   const gradient = useId();
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
       <Defs>
         <LinearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={crab ? "#FFB583" : chick ? "#FFE8A3" : "#D7B18B"} />
-          <Stop offset="1" stopColor={crab ? "#EC6C53" : chick ? "#E6AF43" : "#916347"} />
+          <Stop offset="0" stopColor={chick ? "#FFE8A3" : "#D7B18B"} />
+          <Stop offset="1" stopColor={chick ? "#E6AF43" : "#916347"} />
         </LinearGradient>
       </Defs>
       <Ellipse cx={50} cy={88} rx={32} ry={6} fill="#132B3C" opacity={0.18} />
-      {crab ? (
-        <G stroke="#603D3E" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-          <PosePath poses={poses} index={poseIndex} paths={[
-            "M28 59L10 67L15 76M29 68L17 82M72 59L90 67L85 76M71 68L83 82",
-            "M28 60L16 68L23 75M29 68L25 78M72 60L84 68L77 75M71 68L75 78",
-            "M28 57L8 66L6 81M29 68L12 89M72 57L92 66L94 81M71 68L88 89",
-            "M28 57L24 64L33 70M29 66L34 75M72 57L76 64L67 70M71 66L66 75",
-            "M28 57L5 59L10 72M29 67L10 78M72 57L95 59L90 72M71 67L90 78",
-          ]} fill="none" />
-          <PosePath poses={poses} index={poseIndex} paths={[
-            "M28 53L14 43L10 26L22 33L25 23L31 43M72 53L86 43L90 26L78 33L75 23L69 43",
-            "M28 55L18 50L12 35L24 41L28 31L33 49M72 55L82 50L88 35L76 41L72 31L67 49",
-            "M28 53L13 36L11 15L23 25L26 13L32 35M72 53L87 36L89 15L77 25L74 13L68 35",
-            "M28 53L24 38L28 20L34 32L42 24L37 44M72 53L76 38L72 20L66 32L58 24L63 44",
-            "M28 53L10 46L4 29L17 35L19 23L29 41M72 53L90 46L96 29L83 35L81 23L71 41",
-          ]} fill="#F59B76" />
-          <Ellipse cx={50} cy={59} rx={30} ry={22} fill={`url(#${gradient})`} />
-          <Path d="M37 42L35 29M63 42L65 29" />
-          <Circle cx={35} cy={28} r={8} fill="#FFFAE8" />
-          <Circle cx={65} cy={28} r={8} fill="#FFFAE8" />
-          <Circle cx={37} cy={28} r={3.5} fill="#263E4D" />
-          <Circle cx={63} cy={28} r={3.5} fill="#263E4D" />
-          <Path d="M30 51Q45 42 60 47" fill="none" stroke="#FFDAB5" strokeWidth={4} />
-        </G>
-      ) : (
-        <G stroke="#533D35" strokeWidth={2.7} strokeLinejoin="round">
-          <Path d="M41 77L36 89L27 89M61 77L64 89L73 89" fill="none" stroke="#D6A461" strokeWidth={4} />
-          <Path d="M29 57L12 48L20 69" fill="#856146" />
-          <Ellipse cx={47} cy={62} rx={29} ry={22} fill={`url(#${gradient})`} />
-          <Path d="M31 61Q43 45 54 61Q50 78 32 72" fill={chick ? "#F8CD66" : "#91684D"} />
-          <Circle cx={63} cy={40} r={22} fill={`url(#${gradient})`} />
-          <Path d="M80 41L97 47L80 52" fill="#E9B568" />
-          <Path d="M48 29Q59 19 71 27" stroke="#F8DBB5" strokeWidth={4} fill="none" />
-          <Circle cx={67} cy={38} r={7} fill="#FFFAEA" />
-          <Circle cx={69} cy={39} r={3.5} fill="#263E4D" />
-          <Circle cx={70} cy={37} r={1.2} fill="white" />
-        </G>
-      )}
+      <G stroke="#533D35" strokeWidth={2.7} strokeLinejoin="round">
+        <Path d="M41 77L36 89L27 89M61 77L64 89L73 89" fill="none" stroke="#D6A461" strokeWidth={4} />
+        <Path d="M29 57L12 48L20 69" fill="#856146" />
+        <Ellipse cx={47} cy={62} rx={29} ry={22} fill={`url(#${gradient})`} />
+        <Path d="M31 61Q43 45 54 61Q50 78 32 72" fill={chick ? "#F8CD66" : "#91684D"} />
+        <Circle cx={63} cy={40} r={22} fill={`url(#${gradient})`} />
+        <Path d="M80 41L97 47L80 52" fill="#E9B568" />
+        <Path d="M48 29Q59 19 71 27" stroke="#F8DBB5" strokeWidth={4} fill="none" />
+        <Circle cx={67} cy={38} r={7} fill="#FFFAEA" />
+        <Circle cx={69} cy={39} r={3.5} fill="#263E4D" />
+        <Circle cx={70} cy={37} r={1.2} fill="white" />
+      </G>
       <Path
-        d={crab ? happy ? "M43 61Q50 75 59 61Z" : "M44 63Q50 69 57 62" : happy ? "M73 50Q78 57 82 49Z" : "M73 50Q78 54 82 49"}
+        d={happy ? "M73 50Q78 57 82 49Z" : "M73 50Q78 54 82 49"}
         stroke="#603D3E"
         strokeWidth={2.5}
         fill={happy ? "#6D3D43" : "none"}
         strokeLinecap="round"
       />
-      <Ellipse cx={crab ? 32 : 58} cy={crab ? 61 : 50} rx={5} ry={3} fill="#F48C77" opacity={0.7} />
-      {!chick && <G transform={crab ? outfit === "sunhat" || outfit === "explorer" ? "translate(0 -10)" : undefined : outfit === "sunhat" ? "translate(12 -6)" : "translate(12 0)"}><Outfit outfit={outfit} /></G>}
+      <Ellipse cx={58} cy={50} rx={5} ry={3} fill="#F48C77" opacity={0.7} />
+      {!chick && <G transform={outfit === "sunhat" ? "translate(12 -6)" : "translate(12 0)"}><Outfit outfit={outfit} /></G>}
     </Svg>
   );
 });
 export const GridObject = memo(function GridObject({ kind, size = 60 }: { kind: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
-      {kind === "burrow" ? (
-        <G stroke="#755741" strokeWidth={3}>
-          <Path d="M8 84Q10 17 50 18Q90 17 92 84Z" fill="#F1CD88" />
-          <Path d="M26 83Q26 39 50 39Q74 39 74 83Z" fill="#684D3F" />
-          <Path d="M21 40Q30 26 44 27" stroke="#FFF0BF" fill="none" strokeWidth={5} />
-          <Path d="M7 84H93" stroke="#A47D4E" />
-        </G>
-      ) : kind === "snake-body" ? (
+      {kind === "snake-body" ? (
         <G>
           <Path d="M-5 54Q23 25 51 50Q75 74 105 46" stroke="#4C352E" strokeWidth={30} fill="none" />
           <Path d="M-5 49Q23 20 51 45Q75 69 105 41" stroke="#AD7546" strokeWidth={21} fill="none" />
@@ -218,6 +177,7 @@ export const GridObject = memo(function GridObject({ kind, size = 60 }: { kind: 
     </Svg>
   );
 });
+/** The world-coloured backdrop behind a grid game's map, cards and board. `crab` picks Crab Crossing's coast colours. */
 export const GridBackdrop = memo(function GridBackdrop({
   crab,
   world = "w1",

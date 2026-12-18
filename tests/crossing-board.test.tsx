@@ -27,7 +27,6 @@ vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'Pressable', Copy: 'Copy' }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
-vi.mock('../src/arcade/games/crab-crossing/audioRuntime', () => ({ useCrabCues: () => () => {} }));
 vi.mock('../src/arcade/games/lagoon-run/World', () => ({ Shell: 'Shell' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
@@ -55,7 +54,6 @@ const { CrossingBoard } = await import('../src/arcade/games/crab-crossing/play/B
 const { CrossingPauseMeter } = await import('../src/arcade/games/crab-crossing/play/PauseMeter');
 const { crossingTally, describeTally, resetCrossingTally } = await import('../src/arcade/games/crab-crossing/play/meter');
 const { crossingLevel } = await import('../src/arcade/games/crab-crossing/crossing/levels');
-const { crabLevel } = await import('../src/arcade/games/crab-crossing/engine');
 const { CrossingRun: Run } = await import('../src/arcade/games/crab-crossing/play/controller');
 
 const FRAME = 1 / 60;
@@ -270,7 +268,7 @@ describe('the frame meter on the Pause sheet', () => {
   };
 
   it('shows for the six worlds, Number Lagoon and Endless', () => {
-    for (const id of ['w1-3', 'w2-1', 'w3-4', 'w4-2', 'w5-7', 'w6-8', 'learn-2'] as const) expect(meterText(crabLevel(id)), id).not.toBeNull();
+    for (const id of ['w1-3', 'w2-1', 'w3-4', 'w4-2', 'w5-7', 'w6-8', 'learn-2'] as const) expect(meterText(crossingLevel(id)!), id).not.toBeNull();
     expect(meterText('endless')).not.toBeNull();
   });
 
@@ -289,5 +287,17 @@ describe('the frame meter on the Pause sheet', () => {
     resetCrossingTally();
     expect(crossingTally()).toEqual({ frames: 0, slow: 0, ms: 0 });
     expect(meterText('endless')).toContain('0 s measured');
+  });
+});
+
+describe('at the largest text size', () => {
+  // iPhone 15 at AX5 (text about 3.12x), under the shared header that overlays the arena.
+  it.each([0, 62, 171])('starts the HUD below the measured header (%s pt) and caps its text', async (overlayTop) => {
+    runtime.window = { width: 393, height: 852, fontScale: 3.12 };
+    await mount({ level: crossingLevel('w2-2')!, overlayTop });
+    expect(byId('crossing-hud').props.style.flat().find((x: { top?: number }) => x?.top !== undefined).top).toBeGreaterThanOrEqual(overlayTop + 4);
+    for (const t of byId('crossing-hud').findAll((n: ReactTestInstance) => String(n.type) === 'Text' && n.props.maxFontSizeMultiplier !== undefined)) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
+    const hint = byId('crossing-hint').findByType('Text' as never);
+    expect(hint.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.5);
   });
 });

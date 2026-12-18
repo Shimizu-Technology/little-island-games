@@ -367,7 +367,7 @@ describe('polyphonic arcade audio', () => {
 
 describe('differentiated optional haptics', () => {
   it('maps actions to Soft, Light, Medium, Heavy, Success and Warning while preserving old calls', () => {
-    for (const [action, expected] of [['flight-flap', 'soft'], ['lagoon-lane', 'soft'], ['flight-fruit', 'light'], ['crab-hop', 'light'], ['lagoon-jump', 'medium'], ['crab-splash', 'medium'], ['flight-bump', 'heavy']]) {
+    for (const [action, expected] of [['flight-flap', 'soft'], ['lagoon-lane', 'soft'], ['flight-fruit', 'light'], ['crab-hop', 'light'], ['lagoon-jump', 'medium'], ['crossing-splash', 'medium'], ['flight-bump', 'heavy']]) {
       feel(arcadeFeel[action]); expect(mock.impact).toHaveBeenLastCalledWith(expected);
     }
     feel('success'); expect(mock.notification).toHaveBeenLastCalledWith('success'); feel(arcadeFeel['run-near']); expect(mock.notification).toHaveBeenLastCalledWith('warning');

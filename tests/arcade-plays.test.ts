@@ -14,7 +14,6 @@ vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
-vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
@@ -119,7 +118,7 @@ describe("one play table for the arcade", () => {
     for (const learning of [false, true]) {
       expect(teach("crab-crossing", learning)).toEqual({ type: CrossingLesson, props: { learning, outfit: "sunhat", active: true } });
       // Rail Parade's lesson keeps its own picture.
-      expect(teach("rail-parade", learning)).toEqual({ type: GridTeaching, props: { crab: false, learning } });
+      expect(teach("rail-parade", learning)).toEqual({ type: GridTeaching, props: { learning } });
       expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
       expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
       expect(teach("palm-patrol", learning)).toEqual({ type: Demo, props: { palm: true, learning } });
