@@ -10,7 +10,7 @@ import { resetPalmTally } from './meter';
 import { palmWorldNote } from './notes';
 import { GROVE_GOAL, GROVE_HELPER, numberGrove3D, SCREEN_HELPER } from './numberGrove';
 import { sceneryCycle } from './scenery';
-import { GROVE_TEACHING, PATROL_GOAL, PATROL_TEACHING } from './words';
+import { GROVE_SPEECH, GROVE_TEACHING, PATROL_GOAL, PATROL_SPEECH, PATROL_TEACHING } from './words';
 
 /**
  * The 3D board and its Pause-sheet meter load the first time a 3D round shows them, never with the arcade:
@@ -26,7 +26,7 @@ export const PalmLesson3D = React.lazy(() => import('./ShowMe').then(m => ({ def
 /**
  * Palm Patrol's arcade entry with the off switch applied (spec: Off switch). `today` is the 2D entry exactly as
  * it plays now. A world in `on` plays the 3D grove with its own level card (no printed time limit), goal,
- * world note, board and scenery, Pause-sheet frame meter, header, "Show me" lesson and words, and pictures (the child's
+ * world note, board and scenery, Pause-sheet frame meter, header, spoken intro, "Show me" lesson and words, and pictures (the child's
  * Islander with Coco's launcher, `heroWithIslander`); every other world, Number Grove and Endless keep all of today's.
  * Number Grove in `on` plays the 3D Number Grove board with its own card, goal and Helper line; only then does
  * the entry carry a Helper line at all, and every other level's is the shared screen's own, word for word.
@@ -42,6 +42,14 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     levels: today.levels.map(own),
     level: id => own(today.level(id)),
     goal: (level, together) => (playsPalm3D(level, on) ? (level !== 'endless' && level.world === 'learn' ? GROVE_GOAL : PATROL_GOAL) : today.goal ? today.goal(level, together) : ''),
+    // The 3D intros have their own keys, so today's 2D intro keeps its words and its recorded clips. Number Grove's
+    // intro is the 3D one only while Number Grove is on, and the arcade's only while an arcade world or Endless is on.
+    // `speech` is asked with no level, so while only some worlds are on, the worlds still in 2D hear the 3D intro too.
+    // That trade-off is accepted while the switch is partial, and the shared speech type stays as it is; PP1.17
+    // settles it.
+    speech: (learning, together) => (learning ? on.has('learn') : [...on].some(world => world !== 'learn'))
+      ? (learning ? GROVE_SPEECH : PATROL_SPEECH)
+      : today.speech(learning, together),
     // With no level given, today's words stay; the shared screen passes the level it shows. A 3D level's words
     // match its lesson: the arcade's slide and hold, or Number Grove's direct tap.
     teachingDetail: (learning, together, level) => (level && playsPalm3D(level, on) ? (isGrove(level) ? GROVE_TEACHING : PATROL_TEACHING) : today.teachingDetail ? today.teachingDetail(learning, together, level) : ''),

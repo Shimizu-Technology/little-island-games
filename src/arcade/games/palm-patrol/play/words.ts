@@ -24,6 +24,13 @@ export const PATROL_TEACHING =
 export const GROVE_TEACHING =
   'Tap the beetle wearing the answer, and your Islander glides under it and tosses a coconut net. ' +
   'You can also slide below a beetle and tap. A wrong number bounces the net back gently. No timer and no lost hearts.';
+/**
+ * The spoken intro for the 3D arcade, a key in scripts/arcade-speech.json. It has its own key, so today's 2D intro
+ * keeps its words and its recorded clips; src/arcade/unrecorded.ts lists it until the lead records both voices.
+ */
+export const PATROL_SPEECH = 'arcade-palm-intro-3d';
+/** The spoken intro for the 3D Number Grove, kept apart from today's in the same way. */
+export const GROVE_SPEECH = 'arcade-palm-math-3d';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
 /** What a screen reader hears on the grove itself. */

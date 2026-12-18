@@ -284,3 +284,67 @@ describe('the Number Grove lesson on screen', () => {
     expect(runtime.stages[1].kind).toBe('grove');
   });
 });
+
+describe('both lessons in a landscape box', () => {
+  // On a tablet, or a phone held sideways, the sheet widens and the lesson clamps to about 484 × 420 points:
+  // the grove then frames itself for a short landscape screen, with its header in the side margins.
+  const WIDE = { w: 484, h: 420 };
+  const wide = () => groveFraming(WIDE.w, WIDE.h, { top: 0, bottom: 0 });
+  const wideFrame = async () => { await act(async () => runtime.gl!.onFrame({} as never, WIDE.w * 2, WIDE.h * 2, FRAME)); };
+  const wideFrames = async (seconds: number) => { for (let i = 0; i < Math.round(seconds / FRAME); i++) await wideFrame(); };
+  const inside = (x: number, y: number) => x >= 0 && x <= WIDE.w && y >= 0 && y <= WIDE.h;
+
+  it('draws the arcade lesson framed for landscape, with the thumb under the Islander and inside the box', async () => {
+    const f = wide();
+    expect([f.sideHud, f.topHud]).toEqual([true, 0]);
+    await mount();
+    await wideFrame();
+    const [stage] = runtime.stages;
+    let seen = 0, netted = false;
+    for (let i = 0; i < Math.ceil(PATROL_LESSON.end / TICKS_PER_SECOND / FRAME); i++) {
+      await wideFrame();
+      const v = last(stage).view as PatrolView, t = thumb();
+      if (v.beetles.some((b) => b.netted !== null)) netted = true;
+      if (!t) continue;
+      seen++;
+      const at = groveToScreen(f, v.islander.x, ISLANDER_Y + THUMB_BELOW);
+      expect(Math.abs(t.x - at.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(t.y - at.y)).toBeLessThanOrEqual(1);
+      expect(t.y).toBeGreaterThan(f.islanderY);
+      expect(t.x).toBeGreaterThanOrEqual(f.boxLeft);
+      expect(t.x).toBeLessThanOrEqual(f.boxLeft + f.boxWidth);
+      expect(inside(t.x, t.y)).toBe(true);
+    }
+    const u = last(stage);
+    expect([u.o.width, u.o.height, u.o.overlayTop]).toEqual([WIDE.w, WIDE.h, 0]);
+    expect(seen).toBeGreaterThan(5);
+    expect(netted).toBe(true);
+  });
+
+  it('puts Number Grove\'s prompt, badges and tapping thumb where a landscape round puts them, inside the box', async () => {
+    const f = wide();
+    await mount({ learning: true });
+    await wideFrame();
+    const [stage] = runtime.stages;
+    await wideFrames(0.8);
+    const v = last(stage).view as GroveView;
+    const [prompt] = host('palm-lesson-prompt');
+    const top = Math.round(groveToScreen(f, 0, PROMPT_Y).y);
+    expect((prompt.props.style as object[]).flat().some((s) => (s as { top?: number }).top === top)).toBe(true);
+    expect(inside(WIDE.w / 2, top)).toBe(true);
+    for (const [i] of v.beetles.entries()) {
+      const [badge] = host(`palm-lesson-badge-${i + 1}`);
+      const s = Object.assign({}, ...(badge.props.style as object[])) as { left: number; top: number; width: number };
+      const c = groveToScreen(f, SLOT_X[i], HOVER_Y - BADGE_LIFT);
+      expect(Math.abs(s.left + s.width / 2 - c.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(s.top + s.width / 2 - c.y)).toBeLessThanOrEqual(1);
+      expect(inside(s.left, s.top) && inside(s.left + s.width, s.top + s.width)).toBe(true);
+    }
+    const [tick, slot] = GROVE_LESSON.taps[0];
+    await wideFrames((tick + 6) / TICKS_PER_SECOND - 0.8 - FRAME);
+    const t = thumb()!, on = groveToScreen(f, SLOT_X[slot], HOVER_Y);
+    expect(Math.abs(t.x - on.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(t.y - on.y)).toBeLessThanOrEqual(1);
+    expect(inside(t.x, t.y)).toBe(true);
+  });
+});

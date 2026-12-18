@@ -21,6 +21,7 @@ import { addLearner, selectLearner } from "../src/learn/learners";
 import type { PatrolView } from "../src/arcade/games/palm-patrol/patrol/view";
 import type { PatrolSurfaceProps } from "../src/arcade/games/palm-patrol/play/touchSurface";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
+import { SLIDE_END_X } from "../src/arcade/games/palm-patrol/play/lesson";
 
 const motion = vi.hoisted(() => ({ hold: false, held: [] as (() => void)[] }));
 const gl = vi.hoisted(() => ({
@@ -232,7 +233,9 @@ describe("Journey 1: from opening Palm Patrol to the first coconut net", () => {
     expect(surfaces()).toEqual(["palm-lesson-gl"]);
     await draw("palm-lesson-gl", 60);
     // A second in, the lesson's thumb has slid the Islander and a net has caught a swooping beetle.
-    expect(gl.views.at(-1)!.view.husks).toBeDefined();
+    const shown = gl.views.at(-1)!.view as PatrolView;
+    expect(shown.islander.x).toBe(SLIDE_END_X);
+    expect(shown.beetles.some(b => b.netted !== null)).toBe(true);
     expect(lessons()[0].findAll(n => n.props.testID === "palm-lesson-thumb").length).toBeGreaterThan(0);
     expect(sound.tones).toEqual([]);
     // The sheet takes a moment to close over the game: hold that moment.

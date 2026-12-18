@@ -1,11 +1,13 @@
 /**
  * PP1.15 (issue #239): Palm Patrol's "Show me" words and its two spoken intros. A level the switch plays in 3D gets
  * the final teaching words, matching its lesson; a level still off, and the call with no level, keep today's. The
- * spoken intros keep their keys and get their final words, which follow the line rules Crab Crossing's did (two
- * sentences at most, 14 words or fewer each), name the Islander and never "move Coco", and wait in
- * src/arcade/unrecorded.ts for the lead's recordings. Every other game's lesson, words, Helper line and intro is
- * unchanged, the same whichever Palm Patrol worlds are on.
+ * 3D grove speaks its own two intro keys, whose words follow the line rules Crab Crossing's did (two sentences at
+ * most, 14 words or fewer each), name the Islander and never "move Coco", and wait in src/arcade/unrecorded.ts for
+ * the lead's recordings. Today's two keys keep their words and recorded clips, pinned here by hash. Every other
+ * game's lesson, words, Helper line and intro is unchanged, the same whichever Palm Patrol worlds are on.
  */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
@@ -57,7 +59,23 @@ type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
 
 const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
-const PALM_KEYS = ['arcade-palm-intro', 'arcade-palm-math'];
+// The 3D intros' own keys, which wait in src/arcade/unrecorded.ts for the lead's recordings.
+const PALM_KEYS = ['arcade-palm-intro-3d', 'arcade-palm-math-3d'];
+// Today's two keys, which the 2D game keeps speaking. Their words and clips are pinned by hash, so no copy of the
+// words lives here.
+const TODAY_KEYS = ['arcade-palm-intro', 'arcade-palm-math'];
+const TODAY_WORDS: Record<string, string> = {
+  'arcade-palm-intro': '39c7eabca3ff406137989149fa46de106ba02073d9117ff338fc649396b34c9d',
+  'arcade-palm-math': '3418ff20be7677e21ba7cd9e320e273650fbfc7166bea6712e01459b501e1dd8',
+};
+// The recorded clips in both voices, as scripts/public-audio-receipt.json records them.
+const TODAY_CLIPS: Record<string, string> = {
+  'assets/audio/arcade-palm-intro.m4a': 'ea4522ee252aa1e9d639f15c79a54f15a9aad0813ed3b30200db557310fc154f',
+  'assets/audio/arcade-palm-math.m4a': '0c93b01fa3bd1323feaa9e3856ebcfd810a527cb574c8bb4a95eaeed4341e4ad',
+  'assets/audio/calm/arcade-palm-intro.m4a': 'dd2701358eb501bc64a14a148041599567ab54a80e09a72ab44b77978ce6af2d',
+  'assets/audio/calm/arcade-palm-math.m4a': '12d5aa0fcca647b41d1cf1a72fa83846817154b232e54faadb9640a5acf7753b',
+};
+const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 // Today's words, as Palm Patrol gives them before PP1.15.
 const TODAY_TEACH = 'Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.';
 const TODAY_LEARN = 'The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like.';
@@ -88,18 +106,31 @@ function surfaceOf(play: Play) {
 const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'palm-patrol').map(g => [g.id, surfaceOf(m.plays[g.id])]));
 
 describe('the spoken intros', () => {
-  it('keep their keys, and have new words that wait for the lead\'s recordings', async () => {
-    const { play } = await withWorlds();
-    expect(play.speech(false)).toBe('arcade-palm-intro');
-    expect(play.speech(true)).toBe('arcade-palm-math');
+  it('speak today\'s keys with the switch empty, and the 3D keys for what the switch plays', async () => {
+    const off = (await withWorlds()).play;
+    expect([off.speech(false), off.speech(true)]).toEqual(['arcade-palm-intro', 'arcade-palm-math']);
+    const on = (await withWorlds('w1', 'learn', 'endless')).play;
+    expect([on.speech(false), on.speech(true)]).toEqual(['arcade-palm-intro-3d', 'arcade-palm-math-3d']);
+  });
+
+  it('keep today\'s two lines and their recorded clips in both voices exactly as they are, for the 2D game', () => {
+    for (const key of TODAY_KEYS) {
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(sha256(lines[key]), key).toBe(TODAY_WORDS[key]);
+      expect(sha256(clips[key]), key).toBe(TODAY_WORDS[key]);
+    }
+    for (const [path, hash] of Object.entries(TODAY_CLIPS)) expect(sha256(readFileSync(path)), path).toBe(hash);
+  });
+
+  it('wait for the lead\'s recordings of the two 3D lines, which have no clip that speaks them yet', () => {
     for (const key of PALM_KEYS) {
-      expect(UNRECORDED.has(key), key).toBe(true);
-      expect(clips[key], key).toBeDefined();
-      expect(lines[key], key).not.toBe(clips[key]);
+      expect(lines, key).toHaveProperty(key);
+      // Once the lead records a line word for word, it leaves the list in the same commit.
+      if (clips[key] !== lines[key]) expect(UNRECORDED.has(key), key).toBe(true);
     }
   });
 
-  it('say each line in one or two short sentences, with the Islander as the player and never "move Coco"', () => {
+  it('say each 3D line in one or two short sentences, with the Islander as the player and never "move Coco"', () => {
     for (const key of PALM_KEYS) {
       const text = lines[key];
       const sentences = text.split(/(?<=[.!?])\s+/);
@@ -110,22 +141,21 @@ describe('the spoken intros', () => {
     }
   });
 
-  it('tell the arcade: guarding the palms, thumb room below, the launcher, the warned dives and the power-ups from World Two', () => {
-    const intro = lines['arcade-palm-intro'];
-    expect(intro).toMatch(/palms/);
-    expect(intro).toMatch(/slide below your Islander/);
-    expect(intro).toMatch(/hold to launch coconut nets/);
-    expect(intro).toMatch(/puff up to dive/);
+  it('tell the 3D arcade: thumb room below, hold to toss, guarding the palms, the warned dives and the power-ups from World Two', () => {
+    const intro = lines['arcade-palm-intro-3d'];
+    expect(intro).toMatch(/^Slide below your Islander and hold to toss coconut nets/);
+    expect(intro).toMatch(/guard the palms/);
+    expect(intro).toMatch(/puff up before they dive/);
     expect(intro).toMatch(/bubbles from World Two/);
   });
 
-  it('tell Number Grove: tap the beetle with the answer, directly, and take your time', () => {
-    const math = lines['arcade-palm-math'];
+  it('tell the 3D Number Grove: tap the beetle with the answer, directly, and take your time', () => {
+    const math = lines['arcade-palm-math-3d'];
     expect(math).toMatch(/^Tap the beetle with the answer/);
     expect(math).toMatch(/Take your time\.$/);
   });
 
-  it('change no other game\'s line', () => {
+  it('change no other line, Palm Patrol\'s 2D lines included', () => {
     for (const [key, text] of Object.entries(lines)) if (!PALM_KEYS.includes(key)) expect(text, key).toBe(clips[key]);
   });
 });
