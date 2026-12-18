@@ -47,8 +47,14 @@ export const SPAN = CONTACT_Y[0] - CONTACT_Y[1];
 export const CAP_REACH = CAP_R + R;
 
 /** The lowest and highest centre x a paddle of this width may take on its rail. */
-export const railMin = (width: number) => width / 2;
-export const railMax = (width: number) => W - width / 2;
+export function railMin(width: number) {
+  "worklet";
+  return width / 2;
+}
+export function railMax(width: number) {
+  "worklet";
+  return W - width / 2;
+}
 
 /** A ball scores once its centre is past an end line by its radius. Seat 0 scores at the top. */
 export const GOAL_TOP = -R;

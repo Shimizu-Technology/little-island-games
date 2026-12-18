@@ -8,7 +8,7 @@ import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcad
 import { validState } from "../src/arcade/games/beach-ball/play/validate";
 import { rally, send, start, tick, type Options } from "./helpers/beach-play";
 
-type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Loose = Record<string, any>;
 const clone = (s: BeachPlayState): Loose => JSON.parse(JSON.stringify(s));
 
 /** Two players mid-rally: Seat 0 following its finger 1:1 with real speed, Seat 1 gliding. */

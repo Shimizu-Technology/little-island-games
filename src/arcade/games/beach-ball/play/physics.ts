@@ -32,8 +32,16 @@ const clamp = (n: number, lo: number, hi: number) => {
   return Math.max(lo, Math.min(hi, n));
 };
 
-export const speedCap = (helper: boolean) => (helper ? HELPER_CAP : BEACH_CAP);
-export const minVy = (helper: boolean) => (helper ? HELPER_MIN_VY : MIN_VY);
+/** The fastest a ball may go, slower with Helper on. */
+export function speedCap(helper: boolean) {
+  "worklet";
+  return helper ? HELPER_CAP : BEACH_CAP;
+}
+/** The slowest a ball may move along the court after a wall hit, slower with Helper on. */
+export function minVy(helper: boolean) {
+  "worklet";
+  return helper ? HELPER_MIN_VY : MIN_VY;
+}
 
 /** Where on the paddle the ball struck, from -1 at its left end to 1 at its right end. */
 export function contactOffset(contactX: number, paddleX: number, width: number) {

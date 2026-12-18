@@ -7,7 +7,7 @@
  * reaction delay as new fields of `bibi`.
  */
 import type { ArcadeResult, LevelId } from "../../../types";
-import { BIBI_RETURN, HELPER_PADDLE_W, PADDLE_W, TICKS_PER_SECOND } from "./constants";
+import { BIBI_RETURN, HELPER_PADDLE_W, PADDLE_W } from "./constants";
 import type { Mode, Paddle, Seat } from "./controls";
 import { courtFor, type Court } from "./court";
 
@@ -95,4 +95,3 @@ export function wonBy(points: readonly [number, number], target: number | null):
 }
 /** A finger id the rules keep: any whole or fractional number within ±1e9. */
 export const fingerId = (id: unknown): id is number => typeof id === "number" && Number.isFinite(id) && Math.abs(id) <= 1e9;
-export const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
