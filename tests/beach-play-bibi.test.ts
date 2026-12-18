@@ -37,7 +37,7 @@ const calm = (s: BeachPlayState, n = 1, court: Court = CALM_PAIR) => {
 };
 
 /**
- * The match facts for `returns` returns by Bibi on the first ball since the last point: that many
+ * The match facts for `returns` returns by Bibi on one ball since the last point: that many
  * hits, that ball's rally, and their score and cues.
  */
 const returned = (returns: number) => ({
