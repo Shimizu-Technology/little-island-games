@@ -24,6 +24,8 @@ import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { GridTeaching } from "./games/grid/Teaching";
 import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
+import { palmHeaderMode } from "./games/palm-patrol/play/header";
+import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
@@ -264,17 +266,18 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
     },
   },
-  "palm-patrol": {
+  "palm-patrol": withPalm3D({
     levels: palmLevels, level: palmLevel,
     speech: learning => learning ? "arcade-palm-math" : "arcade-palm-intro",
     clearedTitle: "Happy palms!", fullBleed: true,
+    headerMode: (level, view) => palmHeaderMode(level, view),
     goal: level => actionInstruction(true, level !== "endless" && level.world === "learn"),
     Scene: p => <ActionScene palm {...p}/>,
     Teach: p => <Demo palm learning={p.learning}/>,
     teachingDetail: learning => learning ? "The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like." : "Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.",
     learningSkill: level => ({ skill: level.index === 4 || level.index >= 7 ? "num.subtract-within-20" : "num.add-within-20", config: practice("math") }),
     Board: p => <PalmBoard initial={createPalm(p.level === "endless" ? p.level : palmLevel(p.level.id), p.seed, p.helper)} {...p}/>,
-  },
+  }),
   "beach-ball": {
     helperDetail: "A bigger paddle and a slower ball. Same stars.",
     levels: beachLevels, level: beachLevel,
