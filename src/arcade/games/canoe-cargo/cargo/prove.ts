@@ -4,22 +4,24 @@
  * searches and saves, and the tests replay what was saved and run the rest.
  *
  * Every check takes the engine as a parameter, so a test can hand it a deliberately broken engine and
- * see the check fail. CC1.07 extends PROVED_LEVELS and DARE_ROWS to Worlds 2 to 6.
+ * see the check fail. CC1.07 extends PROVED_LEVELS and DARE_ROWS to Worlds 2 to 6, and adds the
+ * world checks below: each level's fall time, opening rows, tide rows and time-to-act windows are
+ * measured on the engine's real hold and clock, never read back from the rule tables.
  */
 import { allLevelIds, type LevelId } from "../../../types";
-import { cargoCadence as todayCadence, cargoStep as stepToday, createCargo as createToday } from "../engine";
+import { cargoCadence as todayCadence, cargoLevel as todayLevel, cargoStep as stepToday, createCargo as createToday } from "../engine";
 import { advance, beatLeft, botPlay, realEngine, replay, REACTION_MS, ACTION_MS, type BotInput, type BotRun, type CargoEngine } from "./bot";
 import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, type CargoParcel, type CargoState } from "./engine";
 import { ENDLESS_TIER_MS, ENDLESS_TIER_ROWS, endlessTier, fallMs, tideRule, type CargoLevelId } from "./pace";
-import { CLOCK_PER_TICK, COLS, COUNT_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHIFT_STEP, SPAWN_COL } from "./tuning";
+import { CLOCK_PER_TICK, COLS, COUNT_MS, HELPER_LOCK_MS, LOCK_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHIFT_STEP, SPAWN_COL } from "./tuning";
 
 export const HELPERS = [false, true] as const;
 /** Served seeds per level. */
 export const POOL = 8;
-/** The levels whose seed pools are proved here: World 1 now, Worlds 2 to 6 with CC1.07. */
-export const PROVED_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => id.startsWith("w1-"));
+/** The levels whose seed pools are proved here: all 48 arcade levels, w1-1 to w6-8 (Number Voyage comes with CC1.13). */
+export const PROVED_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => !id.startsWith("learn-"));
 /** Dares proved on every served seed of their level: at least this many rows sent by one bundle. */
-export const DARE_ROWS: Readonly<Partial<Record<LevelId, number>>> = { "w1-6": 2 };
+export const DARE_ROWS: Readonly<Partial<Record<LevelId, number>>> = { "w1-6": 2, "w5-2": 3 };
 /** Endless's speed cap starts at 60 rows; the proof plays 80 rows past it. */
 export const ENDLESS_CAP_ROWS = (ENDLESS_TIER_MS.length - 1) * ENDLESS_TIER_ROWS;
 export const ENDLESS_PROOF_ROWS = ENDLESS_CAP_ROWS + 80;
@@ -99,6 +101,17 @@ export function proveEndlessRun(seed: number, helper: boolean, engine: CargoEngi
   if (run.state.rescues) out.push(`${run.state.rescues} rescues`);
   return proof(run, out);
 }
+/**
+ * Measure the tide row that just rose, on the keel row of the hold: the replay stops each step where a
+ * beat ends, so the new row is still the keel row here. `loads` is left for the caller to count.
+ */
+function keelTide(s: CargoState): Omit<SeenTide, "loads"> {
+  const keel = s.board.slice((ROWS - 1) * COLS),
+    open = keel.flatMap((p, c) => (p ? [] : [c])),
+    gap = open.length ? open[0] : -1,
+    wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
+  return { lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed };
+}
 /** Replay an Endless run and note its tiers, and measure every tide row on the keel row of the hold. */
 export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: readonly BotInput[]): EndlessSeen {
   const tiers = new Set<number>(),
@@ -108,13 +121,8 @@ export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: read
   replay(engine, start, inputs, (s) => {
     tiers.add(endlessTier(s.lines));
     if (s.tides > prev.tides) {
-      // The replay stops each step where a beat ends, so the new row is still the keel row here.
-      const keel = s.board.slice((ROWS - 1) * COLS),
-        open = keel.flatMap((p, c) => (p ? [] : [c])),
-        gap = open.length ? open[0] : -1,
-        wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
       // The first tide counts loads from when tides began; later ones from the tide before.
-      tides.push({ lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed, loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
+      tides.push({ ...keelTide(s), loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
       lastTideLoads = s.loads;
     }
     prev = s;
@@ -472,4 +480,217 @@ export function helperAfterRescues(level: LevelId, seed: number, rescues: number
   const before = run.state,
     after = switchHelper(engine, before, false);
   return { before, after, problems: [...(run.ok ? [] : [run.reason]), ...helperSwitchProblems(engine, before, after, false)] };
+}
+
+// ---- Worlds 1 to 6 (CC1.07) ----
+
+/** A world's rules as the spec states them, written out apart from pace.ts so a check never reads back the table it checks. */
+export type WorldSpec = {
+  /** Steady fall time of level 1 and the step to each next level, in milliseconds a row. */
+  fallMs: number;
+  stepMs: number;
+  targets: readonly number[];
+  opening: number;
+  /** World 6's opening rows leave their crates on alternating left and right edges. */
+  edges: boolean;
+  tide: { width: number; shift: boolean; loads: readonly number[] } | null;
+};
+
+/** A level's round with `lines` rows already sent, as a real round could stand. */
+function levelAt(level: LevelId, helper: boolean, lines: number): CargoState {
+  const s = createCargo3D(level, 1, helper),
+    loads = Math.ceil(lines / 4);
+  return lines ? { ...s, lines, canoes: lines, loads, bestRows: Math.min(4, lines), score: loads * 5 + lines * 100, lastPoints: 5, token: loads + 1 } : s;
+}
+/** Milliseconds the first bundle takes to fall a row in a level with `lines` rows sent, measured by stepping the engine 1 ms at a time. */
+export function levelRowMs(level: LevelId, helper: boolean, lines = 0, engine: CargoEngine = realEngine): number {
+  let s = levelAt(level, helper, lines);
+  const start = s.row;
+  for (let ms = 1; ms <= 5000; ms++) {
+    s = engine.step(s, { type: "tick" }, 0.001);
+    if (s.row !== start) return ms;
+  }
+  return -1;
+}
+/** Milliseconds a row takes in today's level (the 2D engine, read only), at its start or at its hardest point (the target sent). */
+export function todayLevelRowMs(level: LevelId, helper: boolean, peak: boolean): number {
+  const today = todayLevel(level);
+  let s = { ...createToday(today, 1, helper), canoes: peak ? today.target : 0 };
+  const start = s.row;
+  for (let ms = 1; ms <= 5000; ms++) {
+    s = stepToday(s, { type: "idle" }, 0.001);
+    if (s.row !== start) return ms;
+  }
+  return -1;
+}
+/**
+ * Fall time across all 48 levels, measured: each level holds one steady speed (the same with no rows
+ * sent and one row short of its target), it matches the spec's ladder (Helper ×1.25, in whole ticks),
+ * it is strictly slower than today's start and peak, it gets strictly faster at every level, and
+ * nothing is faster than the 0.300 s a row cap.
+ */
+export function fallProblems(spec: readonly WorldSpec[], engine: CargoEngine = realEngine): string[] {
+  const out: string[] = [];
+  for (const helper of HELPERS) {
+    let before = Number.POSITIVE_INFINITY;
+    PROVED_LEVELS.forEach((level, i) => {
+      const world = spec[Math.floor(i / 8)],
+        want = Math.ceil(((world.fallMs - (i % 8) * world.stepMs) * (helper ? 5 : 4)) / 4),
+        start = levelRowMs(level, helper, 0, engine),
+        late = levelRowMs(level, helper, world.targets[i % 8] - 1, engine),
+        name = `${level} Helper ${helper ? "on" : "off"}`;
+      if (start !== late) out.push(`${name}: ${start} ms a row at the start but ${late} ms one row short of the target, not steady`);
+      if (start !== want) out.push(`${name}: ${start} ms a row, spec ${want} ms`);
+      if (!(start < before)) out.push(`${name}: ${start} ms a row is not faster than the level before's ${before} ms`);
+      if (start < (helper ? 375 : 300)) out.push(`${name}: ${start} ms a row is faster than the ${helper ? 375 : 300} ms cap`);
+      const today = Math.max(todayLevelRowMs(level, helper, false), todayLevelRowMs(level, helper, true));
+      if (!(start > today)) out.push(`${name}: ${start} ms a row is not slower than today's ${today} ms`);
+      before = start;
+    });
+  }
+  return out;
+}
+
+/** One opening row as found in the hold, counted up from the keel: its stuck crates, its open columns, and which walls its crates touch. */
+export type SeenOpening = { crates: number; open: number[]; left: boolean; right: boolean; stuck: boolean };
+/**
+ * The opening rows of a hold: every row from the keel up to the highest one that holds a parcel. A
+ * stray parcel above an empty row is still read, with the empty rows below it, so it shows as extra rows.
+ */
+export function openingSeen(start: Pick<CargoState, "board">): SeenOpening[] {
+  const out: SeenOpening[] = [],
+    first = start.board.findIndex(Boolean),
+    top = first < 0 ? ROWS : Math.floor(first / COLS);
+  for (let row = ROWS - 1; row >= top; row--) {
+    const line = start.board.slice(row * COLS, (row + 1) * COLS);
+    out.push({
+      crates: line.filter(Boolean).length,
+      open: line.flatMap((p, c) => (p ? [] : [c])),
+      left: !!line[0],
+      right: !!line[COLS - 1],
+      stuck: line.every((p) => p === null || (p.stuck && p.kind === "crate")),
+    });
+  }
+  return out;
+}
+/** Problems with a level's opening hold: the spec's number of rows, 5 stuck crates around one 4-wide gap each, on alternating edges in World 6, and nothing above. */
+export function openingProblems(level: LevelId, world: WorldSpec, seen: readonly SeenOpening[]): string[] {
+  const out: string[] = [];
+  if (seen.length !== world.opening) out.push(`${level}: ${seen.length} opening rows, spec ${world.opening}`);
+  seen.forEach((row, j) => {
+    const gap = row.open.length === 4 && row.open[3] - row.open[0] === 3;
+    if (!row.stuck || row.crates !== 5 || !gap) out.push(`${level}: opening row ${j} is not 5 stuck crates around one 4-wide gap`);
+    // Counted up from the keel, even rows touch the left wall only and odd rows the right wall only.
+    if (world.edges && (row.left !== (j % 2 === 0) || row.right !== (j % 2 === 1))) out.push(`${level}: opening row ${j} is not on the ${j % 2 ? "right" : "left"} edge`);
+  });
+  return out;
+}
+
+/**
+ * What a level run saw, in one replay: every tide row measured on the keel row as it rose (the first
+ * one's `loads` counts from the start), and the rows sent just before and just after the lock that
+ * started the sail-out (null if the run never sailed).
+ */
+export type LevelSeen = { tides: SeenTide[]; sailed: readonly [number, number] | null };
+export function levelSeen(engine: CargoEngine, start: CargoState, inputs: readonly BotInput[]): LevelSeen {
+  const tides: SeenTide[] = [];
+  let prev = start,
+    lastTideLoads = 0,
+    sailed: readonly [number, number] | null = null;
+  replay(engine, start, inputs, (s) => {
+    if (s.tides > prev.tides) {
+      tides.push({ ...keelTide(s), loads: s.loads - lastTideLoads });
+      lastTideLoads = s.loads;
+    }
+    if (s.phase === "sail" && prev.phase !== "sail") sailed = [prev.lines, s.lines];
+    prev = s;
+  });
+  return { tides, sailed };
+}
+/**
+ * Problems with the tide rows one level run measured, against the spec: none where the world has no
+ * tide; otherwise every row is one open gap among stuck crates at the engine's own gap, as wide as the
+ * world's rule, arriving after exactly the level's loads (2 more with Helper) every time, with a
+ * shifting gap 2 columns right of the one before (the first at column 2).
+ */
+export function levelTideProblems(level: LevelId, helper: boolean, world: WorldSpec, tides: readonly SeenTide[]): string[] {
+  const out: string[] = [],
+    tide = world.tide,
+    name = `${level} Helper ${helper ? "on" : "off"}`;
+  if (!tide) return tides.length ? [`${name}: ${tides.length} tide rows rose, spec none`] : [];
+  const every = tide.loads[Number(level.split("-")[1]) - 1] + (helper ? 2 : 0);
+  tides.forEach((t, i) => {
+    if (!t.wellFormed) out.push(`${name}: tide ${i} is not one open gap among stuck crates`);
+    if (t.gap !== t.stateGap) out.push(`${name}: tide ${i} opens at column ${t.gap}, not the engine's ${t.stateGap}`);
+    if (t.width !== tide.width) out.push(`${name}: tide ${i} is ${t.width} wide, spec ${tide.width}`);
+    if (t.loads !== every) out.push(`${name}: tide ${i} came ${t.loads} loads after the one before, spec ${every}`);
+    if (tide.shift) {
+      const want = ((i ? tides[i - 1].gap : 0) + SHIFT_STEP) % (COLS - tide.width + 1);
+      if (t.gap !== want) out.push(`${name}: shifting tide ${i} opens at column ${t.gap}, not ${want}`);
+    }
+  });
+  return out;
+}
+
+/** Problems with when a level run sailed: rows sent just before the winning lock were short of the spec's target, and the lock reached it. */
+export function targetProblems(level: LevelId, target: number, seen: Pick<LevelSeen, "sailed">): string[] {
+  if (!seen.sailed) return [`${level}: never sailed`];
+  const [before, after] = seen.sailed;
+  return before < target && after >= target ? [] : [`${level}: sailed going from ${before} to ${after} rows sent, spec target ${target}`];
+}
+
+/** A level round with a stack whose top is row `pileTop` (every stack row full but its last column) and the bundle turned with its top parcel on row 0 at `col`. */
+export function levelPosition(level: LevelId, helper: boolean, pileTop: number, bundle: number, turn: number, col = SPAWN_COL): CargoState {
+  const s = createCargo3D(level, 1, helper),
+    board: (CargoParcel | null)[] = Array.from({ length: COLS * ROWS }, (_, i) => (Math.floor(i / COLS) >= pileTop && i % COLS !== COLS - 1 ? { kind: "fish", value: 1, stuck: false } : null)),
+    piece = { ...s.piece, bundle, turn },
+    row = -Math.min(...bundleCells(piece).map(([r]) => r));
+  return { ...s, board, high: highWater(board), piece, row, col };
+}
+/** A vertical Canoe Mast with its top parcel on row 0 over the tallest column of the level's own opening hold. */
+export function openingPosition(level: LevelId, helper: boolean): CargoState {
+  const s = createCargo3D(level, 1, helper),
+    piece = { ...s.piece, bundle: MAST, turn: 1 },
+    [[, offset]] = bundleCells(piece),
+    tops = Array.from({ length: COLS }, (_, c) => {
+      let r = 0;
+      while (r < ROWS && !s.board[r * COLS + c]) r++;
+      return r;
+    }),
+    column = tops.indexOf(Math.min(...tops));
+  return { ...s, piece, row: 0, col: column - offset };
+}
+/** The Canoe Mast, the tallest bundle, which stands four parcels high turned once. */
+const MAST = 4;
+/** The spec's time-to-act floors in milliseconds, Helper off and on (spec: "Time-to-act arithmetic"). */
+export const WINDOW_FLOORS = { opening: [2000, 2625], mid: [1100, 1500], high: [LOCK_MS, HELPER_LOCK_MS], twoTall: [1100, 1500] } as const;
+/** The measured windows a level gives, in milliseconds: the places the spec's time-to-act arithmetic names. */
+export type LevelWindows = { stack: number; opening: number; mid: number; high: number; highResets: number; twoTall: number[] };
+export function levelWindows(level: LevelId, helper: boolean, engine: CargoEngine = realEngine): LevelWindows {
+  return {
+    // A vertical mast over World 6's 5-row opening stack (pile top row 9).
+    stack: timeToAct(levelPosition(level, helper, 9, MAST, 1), engine),
+    // The same mast over this level's own opening hold.
+    opening: timeToAct(openingPosition(level, helper), engine),
+    mid: timeToAct(levelPosition(level, helper, 6, MAST, 1), engine),
+    high: timeToAct(levelPosition(level, helper, 4, MAST, 1), engine),
+    highResets: groundedWindow(levelPosition(level, helper, 4, MAST, 1), engine).resets,
+    // The 2-tall bundles at the high-water line: Lashed Square, Corner Basket and Outrigger Boom.
+    twoTall: [3, 2, 5].map((bundle) => timeToAct(levelPosition(level, helper, 4, bundle, 0), engine)),
+  };
+}
+/** Problems with a level's measured windows against the spec's floors. */
+export function windowProblems(level: LevelId, helper: boolean, w: LevelWindows): string[] {
+  const out: string[] = [],
+    h = helper ? 1 : 0,
+    name = `${level} Helper ${helper ? "on" : "off"}`;
+  if (w.stack < WINDOW_FLOORS.opening[h]) out.push(`${name}: a vertical mast over a 5-row stack locks after ${w.stack} ms, floor ${WINDOW_FLOORS.opening[h]} ms`);
+  if (w.opening < WINDOW_FLOORS.opening[h]) out.push(`${name}: a vertical mast over the opening rows locks after ${w.opening} ms, floor ${WINDOW_FLOORS.opening[h]} ms`);
+  if (w.mid < WINDOW_FLOORS.mid[h]) out.push(`${name}: a vertical mast mid-stack locks after ${w.mid} ms, floor ${WINDOW_FLOORS.mid[h]} ms`);
+  if (w.high < WINDOW_FLOORS.high[h]) out.push(`${name}: a vertical mast at the high-water line locks after ${w.high} ms, floor ${WINDOW_FLOORS.high[h]} ms`);
+  if (w.highResets !== MAX_LOCK_RESETS) out.push(`${name}: ${w.highResets} slides restarted the lock delay at the high-water line, not ${MAX_LOCK_RESETS}`);
+  w.twoTall.forEach((ms, i) => {
+    if (ms < WINDOW_FLOORS.twoTall[h]) out.push(`${name}: 2-tall bundle ${i} at the high-water line locks after ${ms} ms, floor ${WINDOW_FLOORS.twoTall[h]} ms`);
+  });
+  return out;
 }

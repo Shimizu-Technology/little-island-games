@@ -132,6 +132,12 @@ export class RailGarden {
   readonly world: WorldId;
   readonly look: GardenLook;
   framing: RailFraming | null = null;
+  /**
+   * Extra height for each place in the line (0 the Islander, 1 Rilla, then the chicks, and the
+   * chick growing in), in squares: the play's hops are laid over the walk. Their shadows stay on
+   * the ground. All 0 unless something sets them.
+   */
+  readonly lift = new Float32Array(PARADE_SLOTS + 1);
 
   private readonly owned: BufferGeometry[] = [];
   private readonly pools: Pool[] = [];
@@ -373,6 +379,7 @@ export class RailGarden {
       const pose = this.pose;
       pose.x = x; pose.z = z; pose.yaw = this.yaw; pose.moving = moving; pose.travelled = this.travelled; pose.reduceMotion = reduce;
       poseParadeIslander(rig, pose);
+      rig.root.position.y += this.lift[0];
       push(this.shadows, x, 0.012, z, 0, FOOTPRINT.islander * 0.62);
     }
 
@@ -382,7 +389,7 @@ export class RailGarden {
       this.path.sample(memberDistance(1, moving, eased), s);
       const x = X(s.col), z = Z(s.row), phase = this.travelled * Math.PI * 1.6 + 0.9;
       const hop = moving && !reduce ? Math.abs(Math.sin(phase)) * 0.045 : 0;
-      this.rilla.position.set(x, hop, z);
+      this.rilla.position.set(x, hop + this.lift[1], z);
       this.rilla.rotation.set(0, headingYaw(s.dirCol, s.dirRow), moving && !reduce ? Math.sin(phase) * 0.08 : 0, 'YXZ');
       push(this.shadows, x, 0.012, z, 0, FOOTPRINT.rilla * 0.6);
     }
@@ -398,7 +405,7 @@ export class RailGarden {
       if (grow <= 1e-4) continue;
       const phase = this.travelled * Math.PI * 1.6 + i * 0.7;
       const waddle = moving && !reduce && !joining;
-      const hop = waddle ? Math.abs(Math.sin(phase)) * 0.04 : 0;
+      const hop = (waddle ? Math.abs(Math.sin(phase)) * 0.04 : 0) + this.lift[i];
       const roll = waddle ? Math.sin(phase) * 0.12 : 0;
       const yaw = headingYaw(s.dirCol, s.dirRow);
       push(this.chicks, x, hop, z, yaw, size * grow, 0, roll);

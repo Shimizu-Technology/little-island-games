@@ -9,11 +9,13 @@
  * waiting (spec: Pausing).
  */
 import type { Direction } from '../../grid/rules';
-import { paradeBumps, paradeReduce, paradeResult, paradeStep, createParade, type ParadeCue, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import { paradeBumps, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
 import type { ParadeLevel } from '../parade/levels';
 import { SwipeGesture } from './gesture';
 import { hudChanged, hudOf, type ParadeHud } from './hud';
-import { NEST_BEAT } from './reactions';
+import { paradeCheer } from './cheers';
+import { NEST_BEAT } from './moments';
+import type { ParadeSound } from './reactions';
 
 const TICK: ParadeInput = { type: 'tick' };
 
@@ -24,7 +26,9 @@ export class ParadeRun {
   active = false;
   helper: boolean;
   onHud: (hud: ParadeHud) => void = () => {};
-  onSound: (cue: ParadeCue) => void = () => {};
+  onSound: (sound: ParadeSound) => void = () => {};
+  /** Rilla's cheers so far this round: at the nest, and in Endless every 10 chicks and past the player's best. */
+  cheers = 0;
   /** The engine reports a result: the round's result, `helped` included, is fixed from here. */
   onEnd: (end: ParadeEnding) => void = () => {};
   /** The ending's beat has played: the result card may show. */
@@ -33,16 +37,19 @@ export class ParadeRun {
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
   private readonly waiting: ParadeInput[] = [];
   private readonly target: number | null;
+  /** Endless: the chosen player's saved best, to cheer as it is passed; null when they have none. */
+  private readonly best: number | null;
   private hud: ParadeHud;
   private ended = false;
   private done = false;
   /** Seconds of the ending's beat still to play; counted only on drawn, playing frames. */
   private beat = 0;
 
-  constructor(level: ParadeLevel | 'endless', seed: number, helper: boolean) {
+  constructor(level: ParadeLevel | 'endless', seed: number, helper: boolean, best: number | null = null) {
     this.state = createParade(level, seed, helper);
     this.helper = helper;
     this.target = level === 'endless' ? null : level.target;
+    this.best = level === 'endless' ? best : null;
     this.hud = hudOf(this.state, this.target);
   }
   get currentHud() {
@@ -52,7 +59,7 @@ export class ParadeRun {
   get finished() {
     return this.done;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (cue: ParadeCue) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void }) {
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (sound: ParadeSound) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void }) {
     const was = this.active;
     this.active = o.active;
     this.onHud = o.onHud;
@@ -118,7 +125,8 @@ export class ParadeRun {
    */
   step(dt: number) {
     if (!(dt > 0)) return;
-    const waiting = this.waiting;
+    const before = this.state,
+      waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
     const event = this.state.event, collected = this.state.collected;
@@ -127,6 +135,10 @@ export class ParadeRun {
     const cue = this.state.cue;
     if (this.state.collected > collected && cue !== 'mango' && cue !== 'nest') this.onSound('mango');
     if (this.state.event !== event) this.onSound(cue);
+    if (paradeCheer(before, this.state, this.target === null, this.best)) {
+      this.cheers++;
+      this.onSound('cheer');
+    }
     this.publish();
     if (this.ended && !this.done) {
       this.beat -= dt;
