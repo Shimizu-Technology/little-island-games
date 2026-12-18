@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cargoStep, createCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cargoStep, createCargo3D, spawnRow, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { ENDLESS_TIER_MS, fallMs } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { allLevelIds, worldOf } from "../src/arcade/types";
 import { cargoLevels as todayLevels } from "../src/arcade/games/canoe-cargo/engine";
-import { clone, holdOf, msUntil, position, press, run } from "./helpers/cargo";
+import { clone, holdOf, land, msUntil, position, press, run } from "./helpers/cargo";
 
 const PLANK = 1,
   MAST = 4;
@@ -101,8 +101,10 @@ describe("hard drop", () => {
     expect(dropped.loads).toBe(1);
     expect(dropped.lastDrop).toEqual({ cells: [[0, 3], [1, 3], [2, 3], [3, 3]], distance: 10 });
     for (let r = 10; r < 14; r++) expect(dropped.board[r * 9 + 3]).not.toBeNull();
-    expect(dropped.row).toBe(0);
-    expect(dropped.token).toBe(s.token + 1);
+    // The next bundle appears after the 150 ms breath, its top parcels on row 0.
+    expect([dropped.phase, dropped.token]).toEqual(["breath", s.token]);
+    const next = land(dropped);
+    expect([next.tick - s.tick, next.row, next.token]).toEqual([150, spawnRow(next.piece), s.token + 1]);
   });
 
   it("leaves no wake when the lock delay locks a bundle", () => {
