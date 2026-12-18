@@ -92,6 +92,33 @@ describe("the protective float ring", () => {
     }
   });
 
+  it("lets a ball that only grazes the ring carry on its way, turned outward just enough to leave it", () => {
+    for (const side of [-1, 1])
+      for (const vy of [-300, 300])
+        for (const cvx of [0, 41.6, -41.6])
+          for (const lean of [0.0005, 0.001, 0.002, 0.003]) {
+            // The ball runs straight along the court past the ring's side, only just into it.
+            const a = side < 0 ? Math.PI : 0,
+              tilt = (vy < 0 ? 1 : -1) * side * lean,
+              n = [Math.cos(a + tilt), Math.sin(a + tilt)],
+              vx = cvx,
+              into = (vx - cvx) * n[0] + vy * n[1];
+            expect(into).toBeLessThan(0);
+            expect(-into).toBeLessThan(1);
+            const out = ringBounce(180 + n[0] * RING_REACH, RING_Y + n[1] * RING_REACH, vx, vy, 180, cvx, 256, false),
+              speed = Math.hypot(out.vx, out.vy),
+              label = `${side} ${vy} ${cvx} ${lean}`;
+            // It keeps going the same way along the court at about its own speed, barely turned, and
+            // moves off the ring at 1 u/s.
+            expect(Math.sign(out.vy), label).toBe(Math.sign(vy));
+            expect(Math.abs(out.vx - vx), label).toBeLessThan(3);
+            expect((out.vx - cvx) * n[0] + out.vy * n[1], label).toBeCloseTo(1, 9);
+            expect(Math.abs(speed - Math.hypot(vx, vy)), label).toBeLessThan(0.5);
+            expect(Math.abs(out.vx)).toBeLessThanOrEqual(MAX_SIN * speed + 1e-9);
+            expect(Math.abs(out.vy)).toBeGreaterThanOrEqual(110);
+          }
+  });
+
   it("keeps 200 shots on the still and the moving ring, at every speed and angle, off the turtle's inner 30 u", () => {
     let bounced = 0;
     for (const level of ["w2-3", "w6-8"] as LevelId[])

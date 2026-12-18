@@ -207,6 +207,9 @@ export function returnSpin(sine: number, courtSpin: number) {
   return (courtSpin * sine) / MAX_SIN;
 }
 
+/** How far below the least outward speed a turned ring bounce may fall through float error alone. */
+const LEAVE_SLACK = 1e-9;
+
 /** Spin after one tick: it fades by exp(−1.8 × dt). */
 export const SPIN_KEEP = Math.exp(-SPIN_DECAY * TICK);
 
@@ -239,8 +242,10 @@ export function ringTime(x0: number, y0: number, vx: number, vy: number, time: n
  * A float ring hit. The ball sits on the ring, 44 u from its centre, and bounces off it as off a
  * wall moving at the ring's own speed. It keeps at least 0.85 of its serve speed, never goes above
  * the cap, never angles past 55.1° from straight along the court and keeps its least speed along the
- * court, and it always leaves the ring. When the plain bounce would break one of those, the ball
- * leaves along the steepest allowed angle that takes it furthest from the ring.
+ * court, and it always leaves the ring. A grazing bounce that already leaves the ring, only too
+ * slowly, keeps its course and turns outward just enough to move off it at 1 u/s. When the
+ * bounce would still break one of those rules, the ball leaves along the steepest allowed angle
+ * that takes it furthest from the ring.
  */
 export function ringBounce(x: number, y: number, vx: number, vy: number, cx: number, cvx: number, serve: number, helper: boolean) {
   "worklet";
@@ -260,7 +265,18 @@ export function ringBounce(x: number, y: number, vx: number, vy: number, cx: num
   const bx = clamp((rx * speed) / raw, -limit, limit),
     by = (ry === 0 ? (ny < 0 ? -1 : 1) : ry < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - bx * bx));
   let out = { vx: bx, vy: by };
-  if (away(bx, by) < RING_LEAVE) {
+  const plain = away(bx, by);
+  if (plain > 0 && plain < RING_LEAVE) {
+    // Turn the bounce at its own speed until its outward part, in the ring's frame, is the least
+    // allowed, keeping its side along the ring. Then it is kept within the allowed angles again.
+    const normal = RING_LEAVE + cvx * nx,
+      tangent = (by * nx - bx * ny < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - normal * normal)),
+      gx = clamp(normal * nx - tangent * ny, -limit, limit),
+      gy = normal * ny + tangent * nx;
+    out = { vx: gx, vy: (gy < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - gx * gx)) };
+  }
+  // A turned bounce may fall short of the least outward speed by float error alone.
+  if (away(out.vx, out.vy) < RING_LEAVE - LEAVE_SLACK) {
     // The steepest allowed angles, up and down the court and to either side: one always leaves the ring.
     let best = -Infinity;
     for (const sx of [-1, 1])

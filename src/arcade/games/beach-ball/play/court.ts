@@ -40,9 +40,6 @@ const rankOf = (level: LevelId) => {
   return world === "learn" ? 0 : Number(world[1]) - 1;
 };
 
-/** The arcade level at this place in the 48-level chain, from 0 for `w1-1` to 47 for `w6-8`. */
-export const arcadeLevelAt = (step: number): LevelId => `w${Math.floor(step / 8) + 1}-${(step % 8) + 1}` as LevelId;
-
 /** The arcade court for this place in the chain, by its rank and its level number. */
 function arcadeCourt(rank: number, index: number): Court {
   const step = rank * 8 + index - 1,
