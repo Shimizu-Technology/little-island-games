@@ -7,6 +7,7 @@
  * level, so a world left off keeps all of today's.
  */
 import { readFileSync } from 'node:fs';
+import { Suspense } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { arcadePlays, type ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
@@ -14,7 +15,8 @@ import * as old from '../src/arcade/games/canoe-cargo/engine';
 import { CargoBoard } from '../src/arcade/games/canoe-cargo/View';
 import { CargoScene } from '../src/arcade/games/canoe-cargo/Art';
 import { CARGO_3D, cargo3DLevel, cargoScoredSeed, playsCargo3D } from '../src/arcade/games/canoe-cargo/play/choose';
-import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
+import { CargoLesson3D, withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
+import speechLines from '../scripts/arcade-speech.json';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
 import * as meter from '../src/arcade/games/canoe-cargo/play/meter';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
@@ -22,7 +24,18 @@ import { cargoTarget, voyageSkill } from '../src/arcade/games/canoe-cargo/cargo/
 import { recordPracticeNote } from '../src/practice/notes';
 import { applyWarmup } from '../src/state/warmupAction';
 import { emptySave, type Save } from '../src/state/validation';
-import { CARGO_HELPER, CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from '../src/arcade/games/canoe-cargo/play/words';
+import {
+  CARGO_HELPER,
+  CARGO_HELPER_2D,
+  CARGO_SPEECH,
+  CARGO_START_SPEECH,
+  CARGO_TEACHING,
+  cargoGoal,
+  cargoHelperFor,
+  VOYAGE_SPEECH,
+  VOYAGE_START_SPEECH,
+  VOYAGE_TEACHING,
+} from '../src/arcade/games/canoe-cargo/play/words';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -69,9 +82,15 @@ const ALL = [...old.cargoLevels, 'endless' as const];
 /** Today's entry: exactly the 2D fields it had before the switch existed. */
 const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
 /** ArcadePlay fields Canoe Cargo has never set. */
-const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
-/** The fields withCargo3D swaps when a world is on, each deciding by level. */
-const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'worldNote'];
+const ABSENT = ['Teach', 'teachingDetail', 'ownLesson', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
+/**
+ * The fields withCargo3D swaps when a world is on, each deciding by level, except the two spoken intros, which the
+ * screen asks for with no level (CC1.16; see the comment at `speech` in play/entry.tsx).
+ */
+const SWAPPED = [
+  'Board', 'PauseExtra', 'Teach', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'ownLesson', 'speech',
+  'startSpeech', 'teachingDetail', 'worldNote',
+];
 
 /** Helper's words as the shared screen asks for them: Number Voyage or not, and the level. */
 const helperOf = (play: ArcadePlay, learning: boolean, level?: ArcadeLevel | 'endless') =>
@@ -89,6 +108,9 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
   expect(play.headerMode!(level, { width: 844, height: 390, players: 1 }), name).toBeUndefined();
   expect((play.PauseExtra as (p: { level: ArcadeLevel | 'endless' }) => unknown)({ level }), name).toBeNull();
   for (const learning of [false, true]) expect(helperOf(play, learning, level), name).toBe(CARGO_HELPER_2D);
+  // "Show me" is the screen's built-in lesson, today's CargoTeaching, with no words of the game's own under it.
+  expect(play.ownLesson!(level), name).toBe(false);
+  for (const learning of [false, true]) expect(play.teachingDetail!(learning, false, level), name).toBe('');
   expectOldBoard(play, level);
   expectOldBoard(play, level, true);
 }
@@ -188,7 +210,7 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
       const { play } = switched(...on);
       const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
       expect(keys.filter((k) => play[k] !== today[k])).toEqual(SWAPPED);
-      // speech, startSpeech, helperDetail, Scene, Teach, teachingDetail, learningSkill and the rest.
+      // Scene, clearedTitle, fullBleed, learningSkill and the rest.
       for (const key of keys.filter((k) => !SWAPPED.includes(k))) expect(play[key], key).toBe(today[key]);
     }
   });
@@ -249,6 +271,60 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     for (const on of [['w1'], ['endless'], ['learn'], ['w1', 'endless'], ['w3', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
       const { play } = switched(...on);
       for (const world of worlds) expect(play.heroWithIslander!(world), `${on.join('+')} ${world}`).toBe(on.includes(world));
+    }
+  });
+});
+
+describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () => {
+  const teach = (play: ArcadePlay, level: ArcadeLevel | 'endless' | undefined, active = true) =>
+    (play.Teach as unknown as (p: object) => El | null)({ learning: level !== undefined && level !== 'endless' && level.world === 'learn', together: false, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level });
+
+  it('(b) plays the real 3D lesson under Show me only for a level that plays in 3D, and keeps the built-in lesson for every other level', () => {
+    for (const on of [['w1'], ['learn'], ['endless'], ['w3', 'learn'], ['w1', 'w2', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
+      const { on: set, play } = switched(...on);
+      for (const level of [...play.levels, 'endless' as const]) {
+        const name = `${on.join('+')} ${level === 'endless' ? level : level.id}`, voyage = level !== 'endless' && level.world === 'learn';
+        const three = playsCargo3D(level, set);
+        expect(three, name).toBe(level === 'endless' ? on.includes('endless') : on.includes(level.world));
+        // ownLesson says which lesson the screen shows: the game's own inside the shared frame, or today's CargoTeaching.
+        expect(play.ownLesson!(level), name).toBe(three);
+        for (const together of [false, true]) {
+          expect(play.teachingDetail!(voyage, together, level), name).toBe(three ? (voyage ? VOYAGE_TEACHING : CARGO_TEACHING) : '');
+        }
+        if (!three) {
+          expect(teach(play, level), name).toBeNull();
+          continue;
+        }
+        for (const active of [true, false]) {
+          const el = teach(play, level, active)!;
+          expect(el.type, name).toBe(Suspense);
+          const lesson = el.props.children as El;
+          expect(lesson.type, name).toBe(CargoLesson3D);
+          expect(lesson.props, name).toEqual({ learning: voyage, outfit: 'sunhat', active });
+        }
+      }
+      // With no level, the words are today's (none) and there is no lesson of the game's own.
+      expect(play.teachingDetail!(false, false, undefined)).toBe('');
+      expect(teach(play, undefined)).toBeNull();
+    }
+  });
+
+  it('(b) speaks the 3D intros while an arcade world or Free Play is on, and Number Voyage\'s only while Number Voyage is', () => {
+    const cases: [(WorldId | 'endless')[], boolean, boolean][] = [
+      [['w1'], true, false], [['w6'], true, false], [['endless'], true, false], [['learn'], false, true], [['w1', 'learn', 'endless'], true, true],
+    ];
+    for (const [on, arcade, voyage] of cases) {
+      const { play } = switched(...on), name = on.join('+');
+      for (const together of [false, true]) {
+        expect(play.speech(false, together), name).toBe(arcade ? CARGO_SPEECH : 'arcade-cargo-intro');
+        expect(play.speech(true, together), name).toBe(voyage ? VOYAGE_SPEECH : 'arcade-cargo-sum');
+      }
+      expect(play.startSpeech!(false), name).toBe(arcade ? CARGO_START_SPEECH : 'arcade-cargo-goal');
+      expect(play.startSpeech!(true), name).toBe(voyage ? VOYAGE_START_SPEECH : 'arcade-cargo-sum-goal');
+      for (const learning of [false, true]) {
+        expect(speechLines, name).toHaveProperty(play.speech(learning));
+        expect(speechLines, name).toHaveProperty(play.startSpeech!(learning));
+      }
     }
   });
 });

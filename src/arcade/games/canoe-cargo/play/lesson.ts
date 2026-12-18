@@ -103,11 +103,14 @@ export const VOYAGE_LESSON: CargoLessonScript = {
   still: ms(2.5) + SLIDE_COLUMN_MS + 20,
 };
 
-/** The level a lesson plays, as the 3D board takes it: its canoe target and its one proved seed. */
+/**
+ * The level a lesson plays, as the 3D board takes it, with its canoe target and its one proved seed. The round
+ * reads only the level's id and target; the name, place and goals are never shown.
+ */
 function lessonLevel(lesson: CargoLessonScript): Cargo3DLevel {
   const learn = lesson.level === 'learn-3', target = cargoTarget(lesson.level);
   if (target === null) throw new Error(`${lesson.level} has no canoe target`);
-  return { id: lesson.level, world: learn ? 'learn' : 'w2', index: learn ? 2 : 0, name: learn ? 'Number Voyage' : 'Trade Wind Bay', target, seeds: [lesson.seed], goals: [] };
+  return { id: lesson.level, world: learn ? 'learn' : 'w2', index: learn ? 2 : 0, name: '', target, seeds: [lesson.seed], goals: ['', '', ''] };
 }
 
 /** Where the lesson's thumb is: the column it is under (fractional), and how far a flick has carried it down (0..1). */
