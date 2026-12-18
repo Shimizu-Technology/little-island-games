@@ -42,6 +42,7 @@ export const SPEC = {
 const engineOf = (course: Course): BotEngine => patrolIn(course);
 /** How often a proof run checks the whole state with the validator (every tick costs too much). */
 const VALIDATE_EVERY = 37;
+const valid = (s: PatrolState): boolean => validState(s);
 
 export type LevelProof = BotRun & { ok: boolean; reason: string; stars: number; breathers: number };
 /** The bot plays a level seed at the steady pace: it must clear it with 0 hearts lost, 3 stars and no breather. */
@@ -54,7 +55,7 @@ export function proveLevelRun(level: PatrolLevel, seed: number, helper: boolean,
     ...opts,
     onState: (s, prev) => {
       if (s.stage === "breather" && prev.stage !== "breather") breathers++;
-      if (!invalid && (s.tick % VALIDATE_EVERY === 0 || TERMINAL.includes(s.phase)) && !validState(s)) invalid = `invalid state at tick ${s.tick}`;
+      if (!invalid && (s.tick % VALIDATE_EVERY === 0 || TERMINAL.includes(s.phase)) && !valid(s)) invalid = `invalid state at tick ${s.tick}`;
       opts.onState?.(s, prev);
     },
   });
@@ -231,7 +232,7 @@ export function proveEndlessRun(seed: number, helper: boolean, opts: BotOptions 
     onState: (s, prev) => {
       watch.see(s, prev);
       eligibility.see(s, prev);
-      if (!invalid && s.tick % VALIDATE_EVERY === 0 && !validState(s)) invalid = `invalid state at tick ${s.tick}`;
+      if (!invalid && s.tick % VALIDATE_EVERY === 0 && !valid(s)) invalid = `invalid state at tick ${s.tick}`;
       opts.onState?.(s, prev);
     },
   });
