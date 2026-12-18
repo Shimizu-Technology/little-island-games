@@ -35,7 +35,6 @@ const lagoonTones: Record<string, () => AudioSource> = {
 };
 const crabTones: Record<string, () => AudioSource> = {
   "crab-hop": () => require("../../assets/arcade/kit/hop.wav"),
-  "crab-splash": () => require("../../assets/arcade/kit/splash.wav"),
   "crab-goal": () => require("../../assets/arcade/crab-sfx/goal.wav"),
   // The 3D crossing's own sounds (scripts/art/crossing-sounds.mjs).
   "crossing-land": () => require("../../assets/arcade/crossing-sfx/land.wav"),

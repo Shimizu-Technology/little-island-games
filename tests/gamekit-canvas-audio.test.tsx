@@ -256,7 +256,7 @@ describe('polyphonic arcade audio', () => {
     finish(voices[1]); await flush(); audio.tone('flight-flap'); expect(voices[1].play).toHaveBeenCalledTimes(2);
   });
   it.each([
-    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 36], ['rail-parade', 17], ['shell-song', 30],
+    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 35], ['rail-parade', 17], ['shell-song', 30],
   ] as const)('bounds eager players for %s (including its loop)', async (game, expected) => {
     await act(async () => { tree = create(<AudioHarness game={game}/>); });
     expect(mock.players.length + 1).toBe(expected);
@@ -367,7 +367,7 @@ describe('polyphonic arcade audio', () => {
 
 describe('differentiated optional haptics', () => {
   it('maps actions to Soft, Light, Medium, Heavy, Success and Warning while preserving old calls', () => {
-    for (const [action, expected] of [['flight-flap', 'soft'], ['lagoon-lane', 'soft'], ['flight-fruit', 'light'], ['crab-hop', 'light'], ['lagoon-jump', 'medium'], ['crab-splash', 'medium'], ['flight-bump', 'heavy']]) {
+    for (const [action, expected] of [['flight-flap', 'soft'], ['lagoon-lane', 'soft'], ['flight-fruit', 'light'], ['crab-hop', 'light'], ['lagoon-jump', 'medium'], ['crossing-splash', 'medium'], ['flight-bump', 'heavy']]) {
       feel(arcadeFeel[action]); expect(mock.impact).toHaveBeenLastCalledWith(expected);
     }
     feel('success'); expect(mock.notification).toHaveBeenLastCalledWith('success'); feel(arcadeFeel['run-near']); expect(mock.notification).toHaveBeenLastCalledWith('warning');

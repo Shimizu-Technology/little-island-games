@@ -1,30 +1,17 @@
 /** p1.06: Crab Crossing's two dares in the 3D crossing. Clean now counts stretches of 10 new rows in a row without a bump. */
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
 import { bumpyRun, steadyRun } from './helpers/crossing-player';
-import { arcadeDareCatalog, arcadeDares, dareMeaning, dareMet, dareRef, daresFor } from '../src/arcade/dares';
+import { arcadeDareCatalog, dareMeaning, dareMet, dareRef, daresFor } from '../src/arcade/dares';
 import { createCrossing, crossingResult, validCrossing } from '../src/arcade/games/crab-crossing/crossing/engine';
 import { crossingLevel } from '../src/arcade/games/crab-crossing/crossing/levels';
-import { playsCrossing3D } from '../src/arcade/games/crab-crossing/play/choose';
 import { validTerminalResult } from '../src/arcade/terminal';
-import type { WorldId } from '../src/arcade/types';
 import { catalogManifest } from '../src/state/catalogManifest';
 
 const LEVELS = [['w2-2', 1], ['w5-3', 2]] as const;
-const OLD_WORDS = { 'w2-2': ['One clean crossing', 'Make one whole crossing without a bump.'], 'w5-3': ['Two clean crossings', 'Make two whole crossings without a bump.'] };
 const NEW_WORDS = { 'w2-2': ['One clean stretch', 'Hop 10 new rows in a row without a bump.'], 'w5-3': ['Two clean stretches', 'Hop 10 new rows in a row without a bump. Do it twice.'] };
-afterEach(() => vi.resetModules());
-
-/** The app's modules as they load when exactly these worlds play the 3D crossing. */
-async function withWorlds(...worlds: WorldId[]) {
-  vi.resetModules();
-  const choose = await import('../src/arcade/games/crab-crossing/play/choose'), served = choose.CROSSING_3D as Set<WorldId | 'endless'>;
-  for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) if (worlds.includes(w)) served.add(w); else served.delete(w);
-  return { dares: await import('../src/arcade/dares'), lexicon: await import('../src/wordgames/lexicon'), plays: await import('../src/arcade/games/crab-crossing/play/choose') };
-}
-type Dares = { daresFor: typeof daresFor };
-const words = ({ daresFor: find }: Dares, level: 'w2-2' | 'w5-3') => { const d = find('crab-crossing', level)[0]; return [d.title, d.detail]; };
+const words = (level: 'w2-2' | 'w5-3') => { const d = daresFor('crab-crossing', level)[0]; return [d.title, d.detail]; };
 
 describe('both dares can be done in the 3D crossing', () => {
   it.each(LEVELS.flatMap(([level, value]) => [false, true].map((helper) => [level, value, helper] as const)))('%s needs %i, Helper %s: a steady player does it on every served seed, bumping once anywhere', (id, value, helper) => {
@@ -61,28 +48,12 @@ describe('both dares can be done in the 3D crossing', () => {
   });
 });
 
-describe('the words follow the board that plays the level', () => {
-  it('matches the boards this build serves', () => {
-    for (const [id] of LEVELS) expect(words({ daresFor }, id)).toEqual((playsCrossing3D({ id, world: id.slice(0, 2) as WorldId }) ? NEW_WORDS : OLD_WORDS)[id]);
-  });
-  it.each<[string, WorldId[], typeof OLD_WORDS['w2-2'], typeof OLD_WORDS['w5-3']]>([
-    ['only World 1', ['w1'], OLD_WORDS['w2-2'], OLD_WORDS['w5-3']],
-    ['Worlds 1 and 2', ['w1', 'w2'], NEW_WORDS['w2-2'], OLD_WORDS['w5-3']],
-    ['all six worlds', ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'], NEW_WORDS['w2-2'], NEW_WORDS['w5-3']],
-  ])('when %s play in 3D', async (_name, worlds, w2, w5) => {
-    const { dares, lexicon, plays } = await withWorlds(...worlds);
-    expect(plays.playsCrossing3D({ id: 'w5-3', world: 'w5' })).toBe(worlds.includes('w5'));
-    expect(words(dares, 'w2-2')).toEqual(w2);
-    expect(words(dares, 'w5-3')).toEqual(w5);
+describe('the words', () => {
+  it('count stretches, fit the card, and move nothing the Challenge catalogue freezes', () => {
+    for (const [id] of LEVELS) expect(words(id)).toEqual(NEW_WORDS[id]);
     // The card's limits, the same as every dare's.
-    for (const [title, detail] of [w2, w5]) { expect(title.length).toBeLessThanOrEqual(24); expect(detail.length).toBeLessThanOrEqual(80); }
-    // Nothing the Challenge catalogue freezes moves with the words.
-    expect(catalogManifest(dares.arcadeDareCatalog())).toEqual(catalogManifest(previous.arcadeDareCatalog()));
-    expect(dares.arcadeDares.map(({ title: _t, detail: _d, ...rest }) => rest)).toEqual(arcadeDares.map(({ title: _t, detail: _d, ...rest }) => rest));
-    // Saved Word Hunt and Anagrams rounds are checked against this list, so it must not move either.
-    const { getWordLexicon } = await import('../src/wordgames/lexicon');
-    expect(getWordLexicon).toBe(lexicon.getWordLexicon);
-    expect([...getWordLexicon()].sort()).toEqual([...(await withWorlds('w1')).lexicon.getWordLexicon()].sort());
+    for (const [title, detail] of Object.values(NEW_WORDS)) { expect(title.length).toBeLessThanOrEqual(24); expect(detail.length).toBeLessThanOrEqual(80); }
+    expect(catalogManifest(arcadeDareCatalog())).toEqual(catalogManifest(previous.arcadeDareCatalog()));
   });
 });
 
