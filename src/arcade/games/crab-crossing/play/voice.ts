@@ -40,6 +40,8 @@ const LONG_TICKS = 3 * TICKS_PER_SECOND;
  * A wait leads somewhere only if it does at the start, the middle and the end of that window.
  */
 export const ASK_WINDOW: readonly number[] = [0.5, 0.575, 0.65].map((t) => Math.round(t * TICKS_PER_SECOND));
+/** The same window, latest first: a wait that runs out fails at the far end without exploring the near one. Same answers, less work. */
+const ASK_LATEST_FIRST: readonly number[] = [...ASK_WINDOW].reverse();
 /** A rough look asks whether a wait ends with a way on every this many ticks. */
 const WAIT_STEP = 60;
 /** After landing and the proving bot's reaction time, a way on or back that is safe at any of these. */
@@ -357,7 +359,7 @@ function askedAgain(stay: number, wayAt: (t: number) => boolean): (t: number) =>
   const at = (t: number): boolean => {
     let ok = known.get(t);
     if (ok === undefined) {
-      ok = t <= stay && (wayAt(t) || (stay - t >= WAIT_TICKS && ASK_WINDOW.every((d) => at(t + d))));
+      ok = t <= stay && (wayAt(t) || (stay - t >= WAIT_TICKS && ASK_LATEST_FIRST.every((d) => at(t + d))));
       known.set(t, ok);
     }
     return ok;
@@ -459,7 +461,7 @@ function decide(e: Rules, world: World, s: CrossingState): Answer {
       return moves.some((dir) => offTrack(ringingThen, dir) && everyReply(m, dir, t));
     }),
     // A wait leads somewhere: a rest strip, a long while, or a way at every time the child may ask again (ASK_WINDOW).
-    leads = () => here.kind === 'rest' || stay >= LONG_TICKS || ASK_WINDOW.every(askAt);
+    leads = () => here.kind === 'rest' || stay >= LONG_TICKS || ASK_LATEST_FIRST.every(askAt);
 
   // 1. Off a ringing track, or around what stands in the way, while that way is safe.
   const off = ringing ? pick(['up', 'down']) : undefined;
