@@ -15,14 +15,14 @@ import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmospher
 import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
 import { cargoKinds, cargoLevel, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
-import { createCargo3D, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
+import { cargoReduce, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { decodeInputs, realEngine, replay } from '../src/arcade/games/canoe-cargo/cargo/bot';
 import { openingGap, openingRows, tideRule, OPENING_GAP } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
-import { COLS, ROWS } from '../src/arcade/games/canoe-cargo/cargo/tuning';
+import { COLS, ROWS, SHIFT_STEP } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { CARGO_3D, cargo3DLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
-import { CargoStage, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
+import { activeCells, CargoStage, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import { cargoSceneryCycle, ROWS_PER_WORLD, SCENERY_EASE_SECONDS, SceneryEase, worldForRows } from '../src/arcade/games/canoe-cargo/play/scenery';
 import {
   gpuResourcesOf,
@@ -239,5 +239,261 @@ describe('the frame budget with CC1.09\'s effects at their peak', () => {
     warn.mockRestore();
     const table = [...peaks].map(([tag, p]) => `${tag}: ${p.drawCalls} draw calls, ${p.triangles} triangles (${120_000 - p.triangles} headroom) at ${p.at}`);
     console.log(`combined peaks at maximum load, heaviest Islander, ${kind} cargo:\n${table.join('\n')}`);
+  });
+});
+
+describe('GPU memory', () => {
+  /** Everything a harbor holds on the GPU, in its graph and kept beside it. */
+  const held = (world: HarborWorld) => {
+    const { geometries, materials, textures } = gpuResourcesOf(world.scene);
+    const owned = world.ownedResources();
+    return [...new Set<BufferGeometry | Material | Texture>([...geometries, ...owned.geometries, ...materials, ...owned.materials, ...textures, ...owned.materials.flatMap(m => texturesOf(m))])];
+  };
+
+  it('frees every geometry, material and texture in every world and halfway through every ease', () => {
+    for (const scenery of [...HARBOR_WORLDS.map(w => ({ from: w, to: w, t: 0 })), ...EASES.map(e => ({ ...e, t: 0.4 })), ...EASES.map(e => ({ ...e, t: 0.7 }))]) {
+      const world = new HarborWorld(defaultLook, { world: scenery.from, worlds: [scenery.from, scenery.to], atmosphere: { timeOfDay: 'night', weather: 'rain' } });
+      world.update(frame(DEVICES[scenery.t > 0.5 ? 5 : 1], { scenery, board: fullHold('stuck'), clock: 2, reducedMotion: false, atmosphere: { timeOfDay: 'night', weather: 'rain' } }));
+      const all = held(world), freed = new Set<unknown>();
+      for (const r of all) r.addEventListener('dispose', () => freed.add(r));
+      world.dispose();
+      const tag = scenery.from === scenery.to ? scenery.from : `${scenery.from}>${scenery.to} ${scenery.t}`;
+      expect(all.filter(r => !freed.has(r)).map(r => (r as { type?: string }).type), tag).toEqual([]);
+    }
+  });
+
+  it('grows nothing over ten Free Play rounds that sail through every harbor, with screens and skies changing', () => {
+    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    expect(cycle).toEqual(HARBOR_WORLDS);
+    const live = new Set<BufferGeometry | Material | Texture>();
+    const counts: number[] = [];
+    for (let round = 0; round < 10; round++) {
+      const run = new CargoRun('endless', cargoScoredSeed('endless', round * 7919), round % 2 === 1);
+      run.configure({ active: true, helper: round % 2 === 1 });
+      const stage = new CargoStage(defaultLook, outfitIds[round % 4], { timeOfDay: timesOfDay[round % 3], weather: weatherKinds[round % weatherKinds.length] }, cycle);
+      const view: CargoView = round % 2 ? { width: 844, height: 369, overlayTop: 48, mode: 'endless' } : { width: 390, height: 797, overlayTop: 48, mode: 'endless' };
+      // Each round sails through all six harbors and on into Picnic Harbor again: every ease runs in full.
+      for (let rows = 0; rows <= ROWS_PER_WORLD * (cycle.length + 1); rows += ROWS_PER_WORLD) {
+        run.state = { ...run.state, lines: rows + (round % 4) };
+        for (let i = 0; i < Math.ceil(SCENERY_EASE_SECONDS / FRAME_S) + 3; i++) {
+          run.time += FRAME_S;
+          stage.update(run, view, false, { timeOfDay: timesOfDay[(round + i) % 3], weather: 'clear' });
+        }
+      }
+      expect(stage.world.scenery.from, `round ${round + 1}`).toBe(worldForRows(cycle, run.state.lines));
+      const all = held(stage.world);
+      for (const x of all) { live.add(x); x.addEventListener('dispose', () => live.delete(x)); }
+      counts.push(all.length);
+      stage.dispose();
+      expect([...live].map(x => (x as { type?: string }).type), `round ${round + 1}`).toEqual([]);
+    }
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(12);
+  });
+
+  it('keeps the same geometries through a whole ease: it mixes colours in place and builds nothing new', () => {
+    const world = new HarborWorld(defaultLook, { world: 'w2', worlds: ['w2', 'w3'] });
+    world.update(frame(DEVICES[1], { scenery: { from: 'w2', to: 'w3', t: 0 } }));
+    const before = new Set(gpuResourcesOf(world.scene).geometries);
+    for (let k = 1; k < 20; k++) {
+      world.update(frame(DEVICES[1], { scenery: { from: 'w2', to: 'w3', t: k / 20 }, clock: 1 + k / 20 }));
+      expect([...gpuResourcesOf(world.scene).geometries].filter(g => !before.has(g)), `t ${k / 20}`).toEqual([]);
+    }
+    world.dispose();
+  });
+});
+
+type Proofs = { levels: Record<string, Record<string, { off: string }>>; endless: { rows: number; seeds: Record<string, { off: string }> } };
+const proofs: Proofs = JSON.parse(readFileSync(new URL('./fixtures/cargo-proofs.json', import.meta.url), 'utf8'));
+type Applier = { apply(s: CargoState): void };
+/** Send one bot action to a live round the way its own controls do: straight to the engine. */
+const send = (run: CargoRun, action: string) => (run as unknown as Applier).apply(cargoReduce(run.state, { type: action } as never));
+
+/** Grid cells of a stuck-crate or parcel pool as drawn on screen. */
+function drawnCells(world: HarborWorld, mesh: InstancedMesh) {
+  return Array.from({ length: mesh.count }, (_, i) => { const c = drawnCentre(world, mesh, i); return screenToGrid(world.framing, c.x, c.y); });
+}
+/** The worst distance from a drawn cell to its own rules cell, one to one; Infinity when they cannot be paired. */
+function worstMiss(drawn: { row: number; col: number }[], wanted: readonly (readonly [number, number])[]): number {
+  if (drawn.length !== wanted.length) return Infinity;
+  const left = [...wanted];
+  let worst = 0;
+  for (const d of drawn) {
+    let k = -1, best = Infinity;
+    left.forEach(([r, c], i) => { const e = Math.max(Math.abs(d.row - r), Math.abs(d.col - c)); if (e < best) { best = e; k = i; } });
+    if (k < 0) return Infinity;
+    worst = Math.max(worst, best);
+    left.splice(k, 1);
+  }
+  return worst;
+}
+const cellsWhere = (s: CargoState, stuck: boolean) => s.board.flatMap((p, i) => (p && p.stuck === stuck ? [[Math.floor(i / COLS), i % COLS] as const] : []));
+/** The open columns of the keel row, left to right. */
+const keelGap = (s: CargoState) => s.board.slice((ROWS - 1) * COLS).flatMap((p, c) => (p ? [] : [c]));
+
+describe('opening stacks and tides drawn where the rules put them', () => {
+  it('draws every opening stack and tide row of every proved seed of Worlds 2 to 6 within 0.02 cell, each world in its own harbor', () => {
+    const view: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'normal' };
+    const report: Record<string, { samples: number; tides: number; worst: number; widths: number[] }> = {};
+    for (const w of LATER) {
+      const r = report[w] = { samples: 0, tides: 0, worst: 0, widths: [] };
+      for (let n = 1; n <= 8; n++) {
+        const level = cargo3DLevel(cargoLevel(`${w}-${n}` as const), ALL_ON)!;
+        expect(level.seeds, level.id).toBe(provedCargo.levels[level.id]);
+        const rule = tideRule(level.id, 0);
+        for (let e = 0; e < level.seeds.length; e++) {
+          const seed = cargoScoredSeed(level, e);
+          expect(seed, level.id).toBe(provedCargo.levels[level.id][e]);
+          const run = new CargoRun(level, seed, false);
+          run.configure({ active: true, helper: false });
+          const stage = new CargoStage(defaultLook, 'island', undefined, cargoSceneryCycle(level, ALL_ON));
+          expect(stage.world.scenery).toEqual({ from: w, to: w, t: 0 });
+          // The opening stack: `openingRows` rows up from the keel, each with its 4-wide gap where the rules leave it.
+          const rows = openingRows(level.id);
+          const want = cellsWhere(run.state, true);
+          expect(want.length, level.id).toBe(rows * (COLS - OPENING_GAP));
+          for (let j = 0; j < rows; j++) {
+            const row = ROWS - 1 - j, gap = openingGap(level.id, j);
+            const open = Array.from({ length: COLS }, (_, c) => c).filter(c => !run.state.board[row * COLS + c]);
+            expect(open, `${level.id} opening row ${j}`).toEqual([gap, gap + 1, gap + 2, gap + 3]);
+            // World 6 leaves its crates on alternating edges: the gap sits hard left, then hard right.
+            if (w === 'w6') expect(gap, `${level.id} row ${j}`).toBe(j % 2 ? 0 : COLS - OPENING_GAP);
+          }
+          const inputs = decodeInputs(proofs.levels[level.id][String(seed)].off);
+          let tides = 0, lastLoads = -1;
+          const sample = (why: string) => {
+            stage.update(run, view, true);
+            const s = run.state, world = stage.world, inner = inside(world);
+            const stuck = worstMiss(drawnCells(world, inner.stuck.lit.mesh), cellsWhere(s, true));
+            // The child's own parcels too: the settled ones and the falling bundle.
+            const loose = cargoKinds.map(k => drawnCells(world, inner.parcels[k].lit.mesh)).flat();
+            const parcels = worstMiss(loose, [...cellsWhere(s, false), ...activeCells(s).map(c => [c.row, c.col] as const)]);
+            const at = `${level.id} seed ${seed} tick ${s.tick} (${why})`;
+            expect(stuck, `${at}: stuck crates`).toBeLessThanOrEqual(0.02);
+            expect(parcels, `${at}: parcels`).toBeLessThanOrEqual(0.02);
+            r.worst = Math.max(r.worst, stuck, parcels);
+            r.samples++;
+          };
+          sample('opening');
+          for (const [tick, action] of inputs) {
+            while (run.state.tick < tick && !run.state.phase.match(/^(over|cleared|finished|wait)$/)) {
+              run.step(Math.min(1, (tick - run.state.tick) / 1000));
+              const s = run.state;
+              if (s.tides > tides) {
+                tides = s.tides;
+                const gap = keelGap(s);
+                // The tide row's gap is the world's own: wide 4, narrow 2, shifting 3 or crowded 2, all in one piece.
+                expect(gap.length, `${level.id} tide ${tides}`).toBe(rule!.width);
+                expect(gap[gap.length - 1] - gap[0], `${level.id} tide ${tides}`).toBe(rule!.width - 1);
+                // Monsoon Harbor's channel moves two columns along on every rise, starting two in.
+                if (w === 'w5') expect(gap[0], `${level.id} tide ${tides}`).toBe(((tides - 1) * SHIFT_STEP + SHIFT_STEP) % (COLS - rule!.width + 1));
+                r.tides++; r.widths.push(gap.length);
+                if (s.phase === 'play') sample(`tide ${tides}`);
+              }
+              if (s.phase === 'play' && s.loads !== lastLoads && s.loads % 3 === 0) { lastLoads = s.loads; sample(`load ${s.loads}`); }
+            }
+            send(run, action);
+          }
+          stage.dispose();
+        }
+      }
+      // Worlds 3 to 6 each bring their own tide; Trade Wind Bay has none.
+      if (w === 'w2') expect(r.tides).toBe(0); else expect(r.tides, w).toBeGreaterThan(0);
+    }
+    console.log('drawn against the rules, per world:', Object.fromEntries(Object.entries(report).map(([w, r]) => [w, { samples: r.samples, tides: r.tides, worstMissCells: r.worst, tideWidths: [...new Set(r.widths)] }])));
+  });
+});
+
+describe('Free Play sails through every harbor', () => {
+  it('cycles only the worlds the switch plays in 3D, Picnic Harbor first, and stays in Picnic Harbor with the checkpoint set', () => {
+    expect(cargoSceneryCycle('endless', ALL_ON)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    expect(cargoSceneryCycle('endless', new Set(['w1', 'w3', 'w5', 'endless'] as const))).toEqual(['w1', 'w3', 'w5']);
+    expect(cargoSceneryCycle('endless', new Set(['w1', 'endless'] as const))).toEqual(['w1']);
+    expect(cargoSceneryCycle('endless', new Set(['endless'] as const))).toEqual(['w1']);
+    expect(cargoSceneryCycle('endless')).toEqual(['w1']);
+    expect([...CARGO_3D]).toEqual([]);
+    for (const w of HARBOR_WORLDS) expect(cargoSceneryCycle(cargoLevel(`${w}-3` as const), ALL_ON)).toEqual([w]);
+    // Every 15 rows the next world, repeating after World 6.
+    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    expect([0, 14, 15, 29, 30, 45, 60, 75, 89, 90, 105].map(r => worldForRows(cycle, r))).toEqual(['w1', 'w1', 'w2', 'w2', 'w3', 'w4', 'w5', 'w6', 'w6', 'w1', 'w2']);
+    // A single world never eases.
+    const still = new SceneryEase(['w1']);
+    for (const [rows, time] of [[0, 0], [15, 1], [90, 9]] as const) expect(still.at(rows, time)).toEqual({ from: 'w1', to: 'w1', t: 0 });
+  });
+
+  it('eases to the next harbor every 15 rows with no pause, jump or change of rules: tick for tick the same round as one drawn nowhere', () => {
+    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    const seed = Number(Object.keys(proofs.endless.seeds)[0]);
+    const inputs = decodeInputs(proofs.endless.seeds[String(seed)].off);
+    const view: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'endless' };
+    const atmosphere: Atmosphere = { timeOfDay: 'sunset', weather: 'leaves' };
+    // One round drawn in the harbor every frame, and the same round drawn nowhere.
+    const drawn = new CargoRun('endless', seed, false), bare = new CargoRun('endless', seed, false);
+    for (const r of [drawn, bare]) r.configure({ active: true, helper: false });
+    const stage = new CargoStage(defaultLook, 'explorer', atmosphere, cycle);
+    const inner = inside(stage.world);
+    const backdrop = () => [colours(inner.sky), colours(inner.lagoon), colours(inner.headland)];
+    let last = backdrop(), lastT = 0, lastTime = 0, frames = 0, biggestStep = 0, biggestColourStep = 0, most = { drawCalls: 0, triangles: 0 };
+    const eases: { to: HarborWorldId; rows: number; began: number; ended: number | null }[] = [];
+    const frameOnce = (dt: number) => {
+      for (const r of [drawn, bare]) r.step(dt);
+      const before = JSON.stringify(drawn.state);
+      stage.update(drawn, view, false, atmosphere);
+      frames++;
+      // Drawing reads the round and never writes it.
+      expect(JSON.stringify(drawn.state)).toBe(before);
+      expect(before, `tick ${drawn.state.tick}`).toBe(JSON.stringify(bare.state));
+      const now = stage.world.scenery, s = drawn.state, want = worldForRows(cycle, s.lines);
+      // The harbor shown is the rows' world, or it is easing straight into it.
+      expect(now.to, `tick ${s.tick}, ${s.lines} rows`).toBe(want);
+      if (now.from !== now.to) {
+        const ease = eases[eases.length - 1];
+        if (!ease || ease.to !== now.to || ease.ended !== null) eases.push({ to: now.to, rows: s.lines, began: drawn.time, ended: null });
+        else biggestStep = Math.max(biggestStep, (now.t - lastT) / Math.max(1e-9, drawn.time - lastTime));
+        expect(now.t, `tick ${s.tick}`).toBeGreaterThanOrEqual(lastT - 1e-12);
+        lastT = now.t;
+      } else {
+        const ease = eases[eases.length - 1];
+        if (ease && ease.ended === null) {
+          ease.ended = drawn.time;
+          // The ease ends on a harbor exactly as a fresh one of the next world is built.
+          const fresh = new HarborWorld(defaultLook, { world: now.from, atmosphere });
+          fresh.update(stage.frame!);
+          const f = inside(fresh);
+          expect(backdrop(), `into ${now.from}`).toEqual([colours(f.sky), colours(f.lagoon), colours(f.headland)]);
+          fresh.dispose();
+        }
+        lastT = 0;
+      }
+      const next = backdrop();
+      // No jump: from one frame to the next, every backdrop colour moves only a little.
+      if (next.every((c, i) => c.length === last[i].length)) {
+        for (let i = 0; i < 3; i++) for (let k = 0; k < next[i].length; k++) biggestColourStep = Math.max(biggestColourStep, Math.abs(next[i][k] - last[i][k]));
+      }
+      last = next; lastTime = drawn.time;
+      if (frames % 30 === 0 || now.from !== now.to) {
+        const st = stage.world.measureFrameStats();
+        most = { drawCalls: Math.max(most.drawCalls, st.drawCalls), triangles: Math.max(most.triangles, st.triangles) };
+      }
+    };
+    for (const [tick, action] of inputs) {
+      while (drawn.state.tick < tick && !drawn.state.phase.match(/^(over|cleared|finished|wait)$/)) frameOnce(Math.min(FRAME_S, (tick - drawn.state.tick) / 1000));
+      for (const r of [drawn, bare]) send(r, action);
+    }
+    stage.dispose();
+    const rows = drawn.state.lines;
+    expect(rows).toBeGreaterThanOrEqual(proofs.endless.rows);
+    // An ease every 15 rows, through all six harbors and round again, each taking two seconds of play while the round went on.
+    expect(eases.map(e => e.to)).toEqual(Array.from({ length: Math.floor(rows / ROWS_PER_WORLD) }, (_, i) => cycle[(i + 1) % cycle.length]));
+    for (const e of eases) {
+      expect(e.rows % ROWS_PER_WORLD, `into ${e.to}`).toBeLessThan(4);
+      expect(e.ended! - e.began, `into ${e.to}`).toBeGreaterThanOrEqual(SCENERY_EASE_SECONDS - 2 * FRAME_S);
+      expect(e.ended! - e.began, `into ${e.to}`).toBeLessThanOrEqual(SCENERY_EASE_SECONDS + 2 * FRAME_S);
+    }
+    // Smoothstep never moves faster than 1.5 times the even pace.
+    expect(biggestStep).toBeLessThanOrEqual((1.5 / SCENERY_EASE_SECONDS) * 1.001);
+    expect(biggestColourStep).toBeLessThan(0.03);
+    expect(most.drawCalls).toBeLessThanOrEqual(120);
+    expect(most.triangles).toBeLessThanOrEqual(120_000);
+    console.log(`Free Play: ${rows} rows over ${frames} frames, ${eases.length} eases (${eases.map(e => e.to).join(' ')}), fastest ease ${biggestStep.toFixed(3)}/s, biggest backdrop colour step a frame ${biggestColourStep.toFixed(4)}, peak ${JSON.stringify(most)}`);
   });
 });
