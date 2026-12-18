@@ -11,7 +11,7 @@ import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrollin
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
-import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
 import { resetRailTally } from "./games/rail-parade/play/meter";
@@ -43,6 +43,8 @@ import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
 
+/** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
+export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
 /** Everything the shared game screen needs to start and frame one round of a game. */
 export type ArcadeBoardProps = {
   atmosphere?: import("../home/atmosphere").Atmosphere;
@@ -57,8 +59,10 @@ export type ArcadeBoardProps = {
   /**
    * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
    * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
+   * A board that passes that fixed result has it saved exactly once, even when the child leaves for the map or
+   * the app goes to the background during the beat. A board that passes nothing is saved by `onResult` alone.
    */
-  onEnd?: () => void;
+  onEnd?: (fixed?: ArcadeFixedResult) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;
@@ -241,6 +245,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
+    heroWithIslander: world => RAIL_3D.has(world),
     Board: p => {
       if (playsRail3D(p.level)) {
         // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
