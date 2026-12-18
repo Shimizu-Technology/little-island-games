@@ -16,8 +16,9 @@ export function nextStarGoal(goals: readonly [string, string, string], earned: n
 
 /**
  * The closet button and heading. Lagoon Run's runner is the child's own Islander, so its unlocks
- * are kites instead of outfits for a stock hero.
+ * are kites instead of outfits for a stock hero. A game with its own closet (ArcadeGame.closet) names it.
  */
-export function closetTitle(game: { id: string; hero: string }) {
+export function closetTitle(game: { id: string; hero: string; closet?: { title: string } }) {
+  if (game.closet) return game.closet.title;
   return game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`;
 }

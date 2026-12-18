@@ -6,7 +6,7 @@ import Svg, { Circle, Ellipse, G, Path, Rect, Text as SvgText } from "react-nati
 import {
   WordGameArt,
   hasWordArt,
-  ArcadeArt,
+  ArcadeShelfArt,
   hasArcadeArt,
   GameHallArt,
   hasGameHallArt,
@@ -169,7 +169,7 @@ export function GameIcon({ id, size = 74, bare = false }: { id: IconId; size?: n
     return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, flexShrink: 0, borderRadius: size / 4, borderWidth: 1, borderColor: "#3D2B2433",
         backgroundColor: surface ?? cream, alignItems: "center", justifyContent: "center" }}>
-      <ArcadeArt id={id} size={size * 0.92}/>
+      <ArcadeShelfArt id={id} size={size * 0.92}/>
     </View>;
   }
   const Art = !surface && learnIds.includes(id as LearnId) ? additionalArt[id as LearnId] : undefined;

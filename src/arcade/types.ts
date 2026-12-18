@@ -6,7 +6,14 @@ export type LevelId = `${WorldId}-${number}`;
 export type Stars = 1 | 2 | 3;
 export type ArcadeLevel = { id: LevelId; world: WorldId; index: number; name: string; goals: readonly [string, string, string] };
 export type ArcadeWorld = { id: WorldId; name: string; detail: string; stars: number; palette?: readonly [string, string, string]; learning?: boolean };
-export type ArcadeGame = { id: ArcadeId; name: string; tagline: string; color: string; surface: string; subject: "math" | "reading"; twoPlayer: boolean; worlds: readonly ArcadeWorld[]; hero: string };
+/**
+ * A game's own closet, when its star unlocks are something other than outfits for its hero: the
+ * title, the line under it, each unlock's name (by the outfit id it is saved as, so saves never change),
+ * and the words for the chosen one and for choosing, on the button and for a screen reader. The
+ * closet shows the game's pair picture for each (Art.tsx).
+ */
+export type ArcadeCloset = { title: string; intro: string; names: Readonly<Record<import("./progress").OutfitId, string>>; chosen: string; choose: string; chosenButton: string; chooseButton: string };
+export type ArcadeGame = { id: ArcadeId; name: string; tagline: string; color: string; surface: string; subject: "math" | "reading"; twoPlayer: boolean; worlds: readonly ArcadeWorld[]; hero: string; closet?: ArcadeCloset };
 /** `facts` is the engine's own count of things a dare can ask for (AR-10). It is published with the terminal result, never saved as a frame log. */
 export type ArcadeFacts = Partial<Record<"fish" | "replays" | "streak" | "clean" | "aim" | "rally" | "fruit" | "shells" | "powers" | "rows", number>>;
 export type ArcadeResult = { cleared: boolean; /** Omitted by legacy adapters; false then means game over. */ outcome?: "cleared" | "game-over" | "stopped"; stars: 0 | Stars; score: number; detail: string; facts?: ArcadeFacts };

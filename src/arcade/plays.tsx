@@ -19,7 +19,8 @@ import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/p
 import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
-import { flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { flight3DLevel, flightWholeGame, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
@@ -224,6 +225,9 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
     clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
+    // Where the new game plays, the pictures show the child's Islander on their glider with Tavi; the result, Tavi and the
+    // glider beside the Islander already there. Once every mode plays it (step 2), every picture does, so Tavi wears no hat anywhere.
+    heroWithIslander: world => flightWholeGame() || playsFlight3D(world === "endless" ? world : { id: `${world}-1`, world }),
     // The 3D flight draws behind the header to the screen's edges: in portrait under the see-through header, and in
     // landscape under only Back and Pause, so the highest openings are never covered at any text size.
     edgeToEdge: level => playsFlight3D(level),
@@ -238,9 +242,11 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       if (playsFlight3D(p.level)) {
         // The 3D flight reports `helped` itself: Helper was on at some point in the flight.
         const level = p.level === "endless" ? p.level : flight3DLevel(p.level)!;
-        return <FlightBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
+        // The Islander flies the glider the saved outfit opens; in Endless, Tavi cheers when the name on the card passes its own best.
+        return <FlightBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} outfit={p.outfit} best={level === "endless" ? flightEndlessBest(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
       }
-      return <ScrollBoard game="fruit-bat-flight" {...p} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>;
+      // Once the whole new game is on, Tavi wears no hat anywhere, even on a board the new game doesn't play yet.
+      return <ScrollBoard game="fruit-bat-flight" {...p} {...(flightWholeGame() ? { outfit: "island" as const } : {})} level={p.level === "endless" ? p.level : flightLevel(p.level.id)}/>;
     },
   },
   "lagoon-run": {
