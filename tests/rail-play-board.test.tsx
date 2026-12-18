@@ -29,6 +29,8 @@ vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy' }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+// The arrows setting as a new player has it: unset, so Rail Parade's pad stays hidden (tests/rail-access-board.test.tsx).
+vi.mock('../src/state/Store', () => ({ useStore: () => ({ save: { settings: {} }, settings: () => {} }) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
     runtime.gl = p;
