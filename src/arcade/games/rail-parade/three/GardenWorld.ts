@@ -367,8 +367,9 @@ export class RailGarden {
       if (this.lastHead.set) this.travelled += Math.hypot(x - this.lastHead.x, z - this.lastHead.z);
       this.lastHead.x = x; this.lastHead.z = z; this.lastHead.set = true;
       const facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
-      if (!this.yawSet || step === 0) { this.yaw = facing; this.yawSet = true; }
-      else this.yaw = easeAngle(this.yaw, facing, 1 - Math.exp(-step / TURN_TAU));
+      // A paused frame (dt 0) keeps the turn exactly where it was; only real time eases it on.
+      if (!this.yawSet) { this.yaw = facing; this.yawSet = true; }
+      else if (step > 0) this.yaw = easeAngle(this.yaw, facing, 1 - Math.exp(-step / TURN_TAU));
       const pose = this.pose;
       pose.x = x; pose.z = z; pose.yaw = this.yaw; pose.moving = moving; pose.travelled = this.travelled; pose.reduceMotion = reduce;
       poseParadeIslander(rig, pose);
