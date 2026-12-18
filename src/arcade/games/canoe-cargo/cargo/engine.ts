@@ -423,7 +423,7 @@ function validState(v: unknown): v is CargoState {
   // Counts and score.
   if (!["loads", "lines", "canoes", "freed", "score", "combo", "lastBonus", "lastPoints", "bump", "token"].every((k) => count(v[k]))) return false;
   const s = v as CargoState;
-  if (!int(s.bestRows, 0, 4) || !Array.isArray(s.lastRows) || s.lastRows.length > 4 || !s.lastRows.every((r) => int(r, 0, ROWS - 1))) return false;
+  if (!int(s.bestRows, 0, 4) || !Array.isArray(s.lastRows) || !s.lastRows.every((r) => int(r, 0, ROWS - 1))) return false;
   if (s.lastRows.some((r, i) => i > 0 && r <= s.lastRows[i - 1])) return false;
   if (s.lines > s.loads * 4 || s.bestRows > s.lines || s.bestRows < s.lastRows.length || s.freed > s.lines * COLS || s.combo > s.loads) return false;
   if (s.lastBonus > s.lastRows.length || s.canoes < s.lines || s.canoes > s.lines * 2 || (!numbered && (s.canoes !== s.lines || s.lastBonus !== 0))) return false;

@@ -101,3 +101,38 @@ export function playScript(start: CargoState, timed: Timed[], endMs: number, sli
   advance(endMs);
   return s;
 }
+
+/** Holes (empty cells under a parcel) and the tallest column: lower is a tidier hold. */
+function mess(board: readonly (CargoParcel | null)[]) {
+  let holes = 0,
+    top = ROWS;
+  for (let c = 0; c < COLS; c++) {
+    let seen = false;
+    for (let r = 0; r < ROWS; r++) {
+      if (board[r * COLS + c]) {
+        if (!seen) top = Math.min(top, r);
+        seen = true;
+      } else if (seen) holes++;
+    }
+  }
+  return holes * 4 + (ROWS - top);
+}
+/** The inputs a tidy player would send for the active bundle: turns, slides, then a drop. */
+export function tidyMoves(s: CargoState): CargoInput[] {
+  let best: { inputs: CargoInput[]; score: number } | null = null;
+  for (let turns = 0; turns < 4; turns++)
+    for (let shift = -5; shift <= 5; shift++) {
+      const inputs: CargoInput[] = [...Array(turns).fill({ type: "rotate" }), ...Array(Math.abs(shift)).fill({ type: shift < 0 ? "left" : "right" })];
+      const placed = inputs.reduce(cargoReduce, s);
+      if (placed.bump !== s.bump) continue;
+      const dropped = cargoReduce(placed, { type: "drop" }),
+        score = (dropped.lines - s.lines) * 20 - mess(dropped.board) - (dropped.phase === "over" ? 1000 : 0);
+      if (!best || score > best.score) best = { inputs: [...inputs, { type: "drop" }], score };
+    }
+  return best?.inputs ?? [{ type: "drop" }];
+}
+
+/** Stand a straight bundle (Twin Crate, Bamboo Plank or Canoe Mast) upright and drop it down column `col`. */
+export function dropUpright(s: CargoState, bundle: 0 | 1 | 4, col: number): CargoState {
+  return cargoReduce({ ...s, piece: { ...s.piece, bundle, turn: 1 }, col: col - (bundle === 4 ? 2 : 1), row: 0 }, { type: "drop" });
+}
