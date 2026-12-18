@@ -1,0 +1,191 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import type { WebGLRenderer } from 'three';
+import Constants from 'expo-constants';
+import type { Atmosphere } from '../../../../atmosphere/palette';
+import { useReducedMotion } from '../../../../components/motion';
+import { Text } from '../../../../components/Text';
+import { Button, PressableScale } from '../../../../components/ui';
+import { useActiveIslanderLook } from '../../../../islander/active';
+import { GLStage } from '../../../kit3d/GLStage';
+import type { OutfitId } from '../../../progress';
+import type { ArcadeResult } from '../../../types';
+import { harborFraming } from '../three/view';
+import { DeckCard, NextCard } from './Cards';
+import { cargoScoredSeed, type Cargo3DLevel } from './choose';
+import { CargoRun, ending, type CargoCue, type CargoResult } from './controller';
+import { FrameClock, showFrameMeter } from './meter';
+import { CargoStage, type CargoView } from './scene';
+import { cargoTone } from './sounds';
+import { CargoSurface } from './Surface';
+import { CARGO_HINT, PAUSE_CONTINUE, RESCUE_CONTINUE, surfaceLabel } from './words';
+
+export type CargoBoardProps = {
+  level: Cargo3DLevel | 'endless';
+  /** Round entropy from the shared screen; a level plays one of its proved seeds. */
+  seed: number;
+  helper: boolean;
+  active: boolean;
+  /** Poko wears the outfit chosen for the round. */
+  outfit: OutfitId;
+  atmosphere?: Atmosphere;
+  /** Free Play's saved best for the chosen name, or null when that name has none. */
+  best: number | null;
+  /** `helped` is the engine's own: Helper was on at some point in the round. */
+  onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
+  onTone: (tone: string, haptic?: boolean) => void;
+  /** Where the board frames from below the arena's top: the "controls" bar's height. */
+  overlayTop?: number;
+  /** The board's size in points. */
+  width: number;
+  height: number;
+  /** Later tickets (Poko's cheer) listen here; the board plays its own tones either way. */
+  onCue?: (cue: CargoCue) => void;
+};
+
+const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** The header bar's Back and Pause: 44 pt each inside 14 pt of padding, plus a gap. */
+const BAR_SIDE = 14 + 44 + 8;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * World 1 and Free Play in 3D (spec: "Checkpoint build"). The child's own Islander and Poko stand on
+ * the dock above a carved canoe hold. The round lives outside React (controller.ts); React draws the
+ * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
+ * 3, 2, 1 count and Finish from what the round publishes.
+ */
+export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue }: CargoBoardProps) {
+  const reduced = useReducedMotion();
+  // The loader is the child's own Islander; a round keeps the look it started with.
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
+  const [run] = useState(() => new CargoRun(level, cargoScoredSeed(level, seed), helper, best));
+  const stage = useMemo(() => new CargoStage(look, outfit, atmosphere),
+    // One harbor per round: the board is keyed by round. A new sky is applied each frame, not rebuilt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, look]);
+  useEffect(() => () => stage.dispose(), [stage]);
+  const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
+  const [hud, setHud] = useState(() => run.currentHud);
+  const [ended, setEnded] = useState<CargoResult | null>(null);
+  const [done, setDone] = useState<CargoResult | null>(null);
+  const cue = useCallback((c: CargoCue) => {
+    const t = cargoTone(c);
+    if (t) onTone(t.tone, t.haptic);
+    onCue?.(c);
+  }, [onTone, onCue]);
+  useLayoutEffect(() => {
+    run.configure({ active, helper, onHud: setHud, onCue: cue, onEnd: setEnded, onDone: setDone });
+  }, [run, active, helper, cue]);
+  useEffect(() => () => run.release(), [run]);
+
+  const endless = level === 'endless';
+  const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : 'normal' }), [width, height, overlayTop, endless]);
+  const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, false, view.mode), [width, height, overlayTop, view.mode]);
+  const viewRef = useRef(view);
+  const atmosphereRef = useRef(atmosphere);
+  useLayoutEffect(() => { viewRef.current = view; atmosphereRef.current = atmosphere; }, [view, atmosphere]);
+
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+    run.step(dt);
+    stage.update(run, viewRef.current, reduced, atmosphereRef.current);
+    stage.render(renderer);
+    meter?.frame(now(), dt > 0 && run.active && !ending(run.state));
+  }, [run, stage, reduced, meter]);
+
+  // The round's result is fixed the moment its beat begins; the shared screen hears it then.
+  useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
+  const delivered = useRef(false);
+  useEffect(() => {
+    if (!done || !active || delivered.current) return;
+    delivered.current = true;
+    onResult(done, done.helped);
+  }, [done, active, onResult]);
+
+  // On the web, Space and Enter choose Continue while the round waits for it (and never land a bundle).
+  const waiting = hud.waiting !== null;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active || !waiting) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+      if ((e.target as HTMLElement | null)?.matches?.('input,textarea,select')) return;
+      e.preventDefault();
+      if (!e.repeat) run.wake();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [active, waiting, run]);
+
+  const touch = useMemo(() => ({
+    begin: () => run.touchBegin(),
+    slide: (columns: number) => run.slide(columns),
+    pull: (on: boolean) => run.pull(on),
+    flick: () => run.flick(),
+    tap: () => run.tap(),
+    lift: () => run.lift(),
+  }), [run]);
+  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  const playing = active && !hud.ending;
+  const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!, finish = framing.items.find(i => i.id === 'finish');
+  const mini = Math.max(8, Math.min(16, framing.cell * 0.42));
+  const thumbTop = framing.hold.y + framing.hold.height;
+  const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
+  return <View style={styles.fill} testID="cargo3d-board">
+    <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
+    <CargoSurface active={playing} cell={framing.cell} label={label} top={overlayTop} {...touch}/>
+    {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
+    <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { height: Math.max(44, overlayTop) }]}>
+      {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
+        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
+        <Text maxFontSizeMultiplier={1.2} style={styles.small}>CANOES</Text>
+      </View>}
+      <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
+      <View style={styles.pill} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
+        <Text maxFontSizeMultiplier={1.2} style={styles.big}>{`★ ${hud.score}`}</Text>
+      </View>
+    </View>
+    <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
+    <NextCard rect={next.rect} next={hud.next} cell={mini}/>
+    {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[styles.hint, { top: thumbTop + 8 }]}>
+      <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>
+    </View> : null}
+    {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
+      <View pointerEvents="box-none" style={styles.prompt} accessibilityLiveRegion="polite">
+        <PressableScale testID="cargo3d-continue" accessibilityRole="button" onPress={() => { run.wake(); }} style={styles.go}
+          accessibilityLabel={hud.waiting === 'rescue' ? `Continue. Big Wave Rescue. ${hud.hearts} ${hud.hearts === 1 ? 'heart' : 'hearts'} left.` : 'Continue. Then 3, 2, 1.'}>
+          <Text maxFontSizeMultiplier={1.6} style={styles.goText}>Continue</Text>
+        </PressableScale>
+        <Text maxFontSizeMultiplier={1.6} style={styles.promptText}>{hud.waiting === 'rescue' ? RESCUE_CONTINUE : PAUSE_CONTINUE}</Text>
+      </View>
+    </View> : null}
+    {hud.count !== null && !hud.ending ? <View pointerEvents="none" style={styles.center} testID="cargo3d-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
+      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+    </View> : null}
+    {endless && !hud.ending ? <View pointerEvents="box-none" testID="cargo3d-finish"
+      style={finish ? { position: 'absolute', left: finish.rect.x, top: finish.rect.y, width: finish.rect.width } : [styles.corner, { top: thumbTop + 40 }]}>
+      <Button compact quiet disabled={!playing} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button>
+    </View> : null}
+  </View>;
+}
+
+const styles: Record<string, ViewStyle & TextStyle> = {
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  // Sits in the middle of the header's see-through bar; wraps rather than running under Back or Pause.
+  bar: { position: 'absolute', top: 0, left: BAR_SIDE, right: BAR_SIDE, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 6, rowGap: 2 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 16, backgroundColor: 'rgba(16,47,57,.72)' },
+  big: { color: '#FFF8E8', fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  small: { color: '#FFF4C7', fontSize: 10, fontWeight: '900' },
+  hearts: { color: '#FF6F61', fontSize: 15, letterSpacing: 1 },
+  lost: { color: 'rgba(255,255,255,.35)' },
+  hint: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
+  hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden', textAlign: 'center' },
+  center: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
+  prompt: { alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 16, borderRadius: 22, backgroundColor: 'rgba(16,47,57,.86)', maxWidth: 320 },
+  promptText: { color: '#FFF8E8', fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  go: { minHeight: 48, minWidth: 160, paddingHorizontal: 24, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
+  goText: { color: '#173D4A', fontSize: 20, fontWeight: '900' },
+  count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
+  corner: { position: 'absolute', left: 12 },
+};

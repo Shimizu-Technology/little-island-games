@@ -38,6 +38,12 @@ import { SongBoard } from "./games/shell-song/View";
 import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine";
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
+import { cargo3DLevel, cargoHeaderMode, playsCargo3D } from "./games/canoe-cargo/play/choose";
+import { CargoBoard3D } from "./games/canoe-cargo/play/Board";
+import { CargoPauseMeter } from "./games/canoe-cargo/play/PauseMeter";
+import { resetCargoTally } from "./games/canoe-cargo/play/meter";
+import { cargoBest } from "./games/canoe-cargo/play/best";
+import { cargoGoal, cargoHelperDetail } from "./games/canoe-cargo/play/words";
 
 /** Everything the shared game screen needs to start and frame one round of a game. */
 export type ArcadeBoardProps = {
@@ -168,19 +174,29 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   },
   "canoe-cargo": {
     fullBleed: true,
-    helperDetail: "Slower falling and fewer tide rows. Same stars.",
+    helperDetail: learning => cargoHelperDetail(learning),
     Scene: p => <CargoScene world={p.world}/>,
-    levels: cargoLevels,
-    level: cargoLevel,
+    // A world switched on in play/choose.ts plays the 3D hold with its own card, goals and rules; every other keeps today's.
+    levels: cargoLevels.map(l => cargo3DLevel(l) ?? l), level: id => { const l = cargoLevel(id); return cargo3DLevel(l) ?? l; },
     speech: learning => (learning ? "arcade-cargo-sum" : "arcade-cargo-intro"),
     startSpeech: learning => (learning ? "arcade-cargo-sum-goal" : "arcade-cargo-goal"),
-    goal: level => level !== "endless" && level.world === "learn" ? "Pack a row that makes the sum." : "Pack full rows. Send the cargo sailing.",
+    goal: level => playsCargo3D(level) ? cargoGoal(level === "endless" ? level : cargo3DLevel(level)!) : level !== "endless" && level.world === "learn" ? "Pack a row that makes the sum." : "Pack full rows. Send the cargo sailing.",
     clearedTitle: "Cargo away, captain!",
+    // The 3D hold draws under the slim "controls" bar; the 2D board keeps today's header.
+    headerMode: level => cargoHeaderMode(level),
     learningSkill: level => {
       const sum = cargoLevel(level.id).targetSum ?? 10;
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
-    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
+    PauseExtra: CargoPauseMeter, onMap: resetCargoTally,
+    Board: p => {
+      if (playsCargo3D(p.level)) {
+        // Scored levels play a proved seed from the round's entropy (cargoScoredSeed); Free Play keeps free entropy.
+        const level = p.level === "endless" ? p.level : cargo3DLevel(p.level)!;
+        return <CargoBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} best={level === "endless" ? cargoBest(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+      }
+      return <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />;
+    },
   },
   "fruit-bat-flight": {
     levels: flightLevels,
