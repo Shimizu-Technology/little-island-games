@@ -2,6 +2,7 @@ import { Button, Copy, Heading } from "../board/WarmUI";
 import React from "react";
 import { View } from "react-native";
 import type { OutfitId } from "./progress";
+import type { ArcadeLevel } from "./types";
 
 export type ArcadeTeachProps = {
   learning: boolean; together: boolean; goal: string;
@@ -10,6 +11,8 @@ export type ArcadeTeachProps = {
   outfit?: OutfitId;
   /** False while the app is in the background or the sheet is closing: a drawn demo stops and frees its surface. */
   active?: boolean;
+  /** The level the lesson is shown for, so a game may teach one world differently from another. */
+  level?: ArcadeLevel | "endless";
 };
 /** Game demos supply only their teaching content; the frame owns the sheet and completion. */
 export function PlayTeaching({ children, goal, detail, onHear, onPlay }: {

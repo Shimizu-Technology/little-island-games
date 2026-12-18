@@ -105,7 +105,11 @@ export type ArcadePlay = {
   clearedTitle: string;
   Scene?: React.ComponentType<ArcadeSceneProps>;
   Teach?: React.ComponentType<ArcadeTeachProps>;
-  teachingDetail?: (learning: boolean, together: boolean) => string;
+  /**
+   * The words under the lesson. The screen also passes the current level, so a game may explain one world
+   * differently from another; an entry that takes only the first two arguments gives the same words everywhere.
+   */
+  teachingDetail?: (learning: boolean, together: boolean, level?: ArcadeLevel | "endless") => string;
   goal?: (level: ArcadeLevel | "endless", together: boolean) => string;
   fullBleed?: boolean;
   familyMatch?: boolean;
@@ -121,8 +125,12 @@ export type ArcadePlay = {
    * no picture beside the Islander already there.
    */
   islanderAlone?: (world: ArcadeLevel["world"] | "endless") => boolean;
-  /** What Helper does in this game, shown on the level-start card and in pause. */
-  helperDetail?: string | ((learning: boolean) => string);
+  /**
+   * What Helper does in this game, shown on the level-start card and in pause. The screen also passes the
+   * current level, so a game may describe Helper differently from one world to another. Free Play keeps the
+   * screen's own Helper line whatever this returns.
+   */
+  helperDetail?: string | ((learning: boolean, level?: ArcadeLevel | "endless") => string);
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
