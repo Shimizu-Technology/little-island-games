@@ -225,17 +225,17 @@ export class Pilot {
     return tap;
   }
 
-  /**
-   * Where the glider is when the tap at `due` lands: from the moment seen at the start of wall tick
-   * `at`, through the bot's own taps, pauses and ticks at `at` up to `due - 1`.
-   */
   /** When the countdown started by the bot's last "count" tap, made before wall tick `at`, ends. */
   private resumeAfter(at: number): number | null {
     for (let k = this.taps.length - 1; k >= 0; k--) if (this.taps[k].kind === "count" && this.taps[k].at < at) return this.taps[k].at + COUNT_TICKS;
     return null;
   }
 
-  /** Also whether the world will be flying as the tap at `due` lands. */
+  /**
+   * Where the glider is when the tap at `due` lands: from the moment seen at the start of wall tick
+   * `at`, through the bot's own taps, pauses and ticks at `at` up to `due - 1`. Also whether the
+   * world will be flying then (a tap for flying that lands in a countdown or a pause is lost).
+   */
   private predict(seen: Sight, at: number, due: number): { m: Model; running: boolean } | null {
     const pace = this.speed ?? 0.25 * (seen.helper ? HELPER_PACE : 1);
     let running = seen.phase === "fly",
