@@ -667,8 +667,12 @@ describe("Reef Builder: a won reef left during its beat, and the reef still in p
     // The save failed: the screen stays and offers to keep the result.
     expect(onMap()).toBe(false);
     expect(pressables(/Try saving again/).length).toBeGreaterThan(0);
-    // The child chooses the map anyway, from the header.
+    // The child chooses the map anyway, from the header. The leave sheet now tells the truth: the finished round
+    // is given up, and the reef saved before the last move is what can be continued.
     await press(/^Map$/);
+    const said = (pattern: RegExp) => root!.root.findAll(n => String(n.type) === "Text" && pattern.test(textOf(n))).length;
+    expect(said(/finished round will be saved/)).toBe(0);
+    expect(said(/Your reef is saved\. Continue this round/)).toBeGreaterThan(0);
     await press(/Leave round · back to map/);
     expect(onMap()).toBe(true);
     expect(root!.root.findAll(n => String(n.type) === "Text" && /could not be saved/.test(textOf(n)))).toHaveLength(0);
