@@ -35,8 +35,17 @@ export function cheerBlend(reason: CheerReason, t: number): number {
   return Math.min(smooth(t / CHEER_TURN_IN), smooth((d - t) / CHEER_TURN_OUT));
 }
 
+/** The gentle dip after a lost heart lasts this long (s): no screen shake, only the Islander bowing a little. */
+export const DIP_SECONDS = 0.6;
+/** The ending beat: the Islander has sat down on the sand by this share of the 1.0 s beat. */
+export const SIT_IN = 0.3;
+
 export type StanceInput = {
   readonly cheer?: { readonly reason: CheerReason; readonly t: number } | null;
+  /** The dip after a lost heart, 0..1 while it runs. */
+  readonly dip?: number | null;
+  /** The ending beat, 0..1: sitting down on the sand, facing the camera with a dizzy tilt of the head. */
+  readonly sit?: number | null;
   /** Scene clock, for the gentle breathing and the cheer bounce. */
   readonly clock: number;
   readonly reducedMotion: boolean;
@@ -68,5 +77,37 @@ export function poseGroveIslander(rig: IslanderRig, input: StanceInput): number 
   rig.shinL.rotation.set(lerp(-0.18, 0, c), 0, 0);
   rig.thighR.rotation.set(lerp(-0.22, 0.04, c), 0, lerp(0.06, 0.04, c));
   rig.shinR.rotation.set(lerp(0.12, 0, c), 0, 0);
+  const dip = input.dip ?? null;
+  if (dip !== null && dip > 0 && dip < 1) {
+    // A soft bow and a small bob down, in and out again: the grove itself never moves.
+    const d = Math.sin(Math.PI * dip);
+    rig.body.position.y -= 0.06 * d;
+    rig.spine.rotation.x -= 0.24 * d;
+    rig.head.rotation.x -= 0.18 * d;
+  }
+  const sit = input.sit ?? null;
+  if (sit !== null) poseSitting(rig, smooth(sit / SIT_IN), input.clock, still);
   return c;
+}
+
+/**
+ * Sitting on the sand at the end of a round, blended in by `k` (0 to 1): turned toward the camera, legs out
+ * in front, hands propped behind, and the head swaying in a dizzy little circle (held still under Reduce Motion).
+ */
+function poseSitting(rig: IslanderRig, k: number, clock: number, still: boolean) {
+  const sway = still ? 0 : Math.sin(clock * 5) * 0.12;
+  rig.root.rotation.y = lerp(rig.root.rotation.y, CHEER_YAW, k);
+  rig.body.position.y = lerp(rig.body.position.y, -0.52, k);
+  rig.body.rotation.x = lerp(rig.body.rotation.x, 0.12, k);
+  rig.hips.rotation.y = lerp(rig.hips.rotation.y, 0, k);
+  rig.spine.rotation.set(lerp(rig.spine.rotation.x, 0.1, k), lerp(rig.spine.rotation.y, 0, k), 0);
+  rig.head.rotation.set(lerp(rig.head.rotation.x, CHEER_CHIN * 0.7, k), 0, lerp(rig.head.rotation.z, 0.14 + sway, k));
+  rig.armL.rotation.set(lerp(rig.armL.rotation.x, -0.55, k), 0, lerp(rig.armL.rotation.z, -0.35, k));
+  rig.armR.rotation.set(lerp(rig.armR.rotation.x, -0.55, k), 0, lerp(rig.armR.rotation.z, 0.35, k));
+  rig.foreL.rotation.set(lerp(rig.foreL.rotation.x, 0, k), 0, 0);
+  rig.foreR.rotation.set(lerp(rig.foreR.rotation.x, 0, k), 0, 0);
+  rig.thighL.rotation.set(lerp(rig.thighL.rotation.x, 1.42, k), 0, lerp(rig.thighL.rotation.z, -0.12, k));
+  rig.thighR.rotation.set(lerp(rig.thighR.rotation.x, 1.42, k), 0, lerp(rig.thighR.rotation.z, 0.12, k));
+  rig.shinL.rotation.set(lerp(rig.shinL.rotation.x, -0.35, k), 0, 0);
+  rig.shinR.rotation.set(lerp(rig.shinR.rotation.x, -0.25, k), 0, 0);
 }

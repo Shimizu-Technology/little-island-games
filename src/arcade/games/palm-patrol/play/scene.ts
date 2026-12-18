@@ -11,6 +11,7 @@ import type { GroveBeetle, GrovePowerUp, GroveSceneFrame, GroveShield } from '..
 import { GroveWorld } from '../three/GroveWorld';
 import type { LauncherDesignId } from '../three/launcher';
 import type { CheerReason } from '../three/stance';
+import type { StageFx } from './effects';
 import { stageInsets } from './framing';
 
 export type StageView = {
@@ -25,20 +26,46 @@ export type StageView = {
   cheer: { reason: CheerReason; t: number } | null;
   atmosphere?: Atmosphere;
   launcher: LauncherDesignId;
+  /** Hit flashes, sparkles, rustles, the dip and the clear beat's glide (effects.ts); none when absent. */
+  fx?: StageFx;
 };
+
+/** The ending beat: the beetles wiggle and flutter up off the top of the grove (to y = -160) over its 1.0 s. */
+export const FLUTTER_TO = -160;
 
 export function groveFrameOf(v: PatrolView, o: StageView): GroveSceneFrame {
   const beetles: GroveBeetle[] = [];
-  // A netted beetle leaves the grove at once; its flash and sparkle mark the catch (effects.ts).
+  const fx = o.fx;
+  // The ending beat: every beetle wiggles (held straight under Reduce Motion) and flutters up off the top.
+  const ending = v.beat?.kind === 'ending' && !v.beat.queued ? v.beat.progress : null;
   for (const b of v.beetles) {
-    if (b.mode === 'net') continue;
-    beetles.push({ x: b.x, y: b.y, kind: b.kind === 'beetle' ? 'standard' : b.kind, ...(b.telegraph !== null ? { telegraph: b.telegraph } : {}) });
+    const armored = b.kind === 'armored';
+    let x = b.x, y = b.y;
+    if (ending !== null) {
+      y = b.y + (FLUTTER_TO - b.y) * ending * ending;
+      if (!o.reducedMotion) x = b.x + 7 * Math.sin(ending * Math.PI * 8 + b.id);
+    }
+    beetles.push({
+      x, y,
+      kind: b.kind === 'beetle' ? 'standard' : b.kind,
+      ...(b.telegraph !== null ? { telegraph: b.telegraph } : {}),
+      ...(fx?.flashes.has(b.id) ? { flash: true } : {}),
+      // Armor turns cracked gold on its first hit, with a pip bar of the hits it still needs.
+      ...(armored && b.hp < b.maxHp ? { cracked: true, pips: { on: b.hp, of: b.maxHp } } : {}),
+      ...(b.netted !== null ? { netted: b.netted } : {}),
+    });
   }
-  const powerUps: GrovePowerUp[] = v.bubbles.map((p) => ({ x: p.x, y: p.y, kind: p.kind === 'twin' ? 'twin-toss' : 'leaf-repair' }));
-  const shields: GroveShield[] = v.shields.map((s) => ({ wear: Math.max(0, Math.min(3, s.bumps)) as 0 | 1 | 2 | 3, gap: s.gap }));
+  const bubbles = fx?.glide ?? v.bubbles;
+  const powerUps: GrovePowerUp[] = bubbles.map((p) => ({ x: p.x, y: p.y, kind: p.kind === 'twin' ? 'twin-toss' : 'leaf-repair' }));
+  const shields: GroveShield[] = v.shields.map((s, i) => ({
+    wear: Math.max(0, Math.min(3, s.bumps)) as 0 | 1 | 2 | 3,
+    gap: s.gap,
+    ...(fx && fx.rustle[i] !== null && fx.rustle[i] !== undefined ? { rustle: fx.rustle[i]! } : {}),
+  }));
   const glow = v.glow.left && v.glow.right ? 'both' : v.glow.left ? 'left' : v.glow.right ? 'right' : null;
   return {
-    islander: { x: v.islander.x, cheer: o.cheer },
+    islander: { x: v.islander.x, cheer: o.cheer, dip: fx?.dip ?? null, sit: v.beat?.kind === 'ending' ? (v.beat.queued ? 0 : v.beat.progress) : null },
+    bursts: fx?.bursts ?? [],
     twinToss: v.twin !== null,
     beetles,
     husks: v.husks,
