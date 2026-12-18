@@ -4,7 +4,7 @@
  */
 import { delta, type Direction } from "../../grid/rules";
 import { BACK_ROWS, COLS, HOP_SWITCH_TICKS, HOP_TICKS, MAX_ROW } from "./tuning";
-import { hitAt, isSolid, onField, rideAt, rideX, travelSeconds, type Ride, type World } from "./world";
+import { hitAt, isSolid, onField, rideAt, rideX, stoneAt, travelSeconds, type Ride, type World } from "./world";
 
 export type CrossingHop = {
   dir: Direction;
@@ -16,6 +16,8 @@ export type CrossingHop = {
   t: number;
   /** Lane travel when the hop began; a sideways hop on water moves with the water. */
   travel0: number;
+  /** Present and true only on a gentle bounce back from a wrong Number Lagoon stone. */
+  bounce?: true;
 };
 export type HitKind = "car" | "tram" | "splash";
 /** Where the Islander is after a tick, and what happened to them there. */
@@ -40,8 +42,25 @@ export function planHop(world: World, s: { row: number; x: number; furthest: num
   const d = delta[dir],
     toRow = s.row - d.y,
     here = world.row(s.row);
+  // On a solved Number Lagoon stone: only a forward hop onto the next walkway is allowed;
+  // sideways or back hops off a stone are a soft bump with no cost.
+  if (here.kind === "stones") {
+    if (dir !== "up" || toRow > MAX_ROW) return null;
+    const target = world.row(toRow),
+      toX = column(s.x);
+    if (isSolid(target, toX)) return null;
+    return { dir, fromRow: s.row, fromX: s.x, toRow, toX, t: 0, travel0: s.travel };
+  }
   if (toRow < backLimit(s.furthest) || toRow > MAX_ROW) return null;
   const target = world.row(toRow);
+  // Entering a Number Lagoon stone row: only a forward hop onto a stone answers;
+  // water beside the stones and backward hops from a walkway are a soft bump.
+  if (target.kind === "stones") {
+    if (dir !== "up") return null;
+    const toX = column(s.x);
+    if (!stoneAt(target, toX)) return null;
+    return { dir, fromRow: s.row, fromX: s.x, toRow, toX, t: 0, travel0: s.travel };
+  }
   let toX: number;
   if (d.x !== 0) {
     toX = s.x + d.x;

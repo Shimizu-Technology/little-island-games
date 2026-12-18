@@ -17,7 +17,7 @@ vi.mock('../src/ui/fonts',()=>({useNunitoLoaded:()=>false}));
 vi.mock('react-native',()=>({View:'View',TextInput:'TextInput',ScrollView:'ScrollView',useWindowDimensions:()=>({width:390,height:844}),AppState:{addEventListener:()=>({remove(){}})}}));
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:0,bottom:0,left:0,right:0})}));
 vi.mock('react-native-svg',()=>({default:'Svg',Rect:'Rect'}));
-vi.mock('expo-router',()=>({router:{replace(){}}}));
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return {router:{replace(){}},useNavigation:()=>navigation}; });
 vi.mock('../src/components/Audio',()=>({AudioPreferences:createContext({})}));
 vi.mock('../src/components/ui',()=>({Button:'Button',Chip:'Chip',Copy:'Copy',Heading:'Heading',IconButton:'IconButton',PressableScale:'PressableScale',ToggleRow:'ToggleRow',styles:{},Sheet:({visible,children}:{visible:boolean;children:React.ReactNode})=>visible?children:null}));
 vi.mock('../src/badges/ResultCard',()=>({BadgeResultCard:()=>null}));

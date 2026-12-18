@@ -14,7 +14,9 @@ export type Thing = { readonly kind: ThingKind; readonly length: number; readonl
 export type Lane = { readonly dir: 1 | -1; readonly speed: number; readonly period: number; readonly loop: number; readonly things: readonly Thing[] };
 export type BlockerKind = "palm" | "hibiscus" | "boulder";
 export type Blocker = { readonly col: number; readonly kind: BlockerKind };
-export type RowKind = "rest" | "road" | "tram" | "water";
+/** One numbered stepping stone in Number Lagoon. */
+export type Stone = { readonly col: number; readonly value: number; readonly correct: boolean };
+export type RowKind = "rest" | "road" | "tram" | "water" | "stones";
 export type Row = {
   readonly kind: RowKind;
   /** Rest strips only. */
@@ -26,6 +28,8 @@ export type Row = {
   readonly solid: number;
   /** Columns holding a shell, only on rest strips and roads. */
   readonly shells: readonly number[];
+  /** Three numbered stepping stones on Number Lagoon stone rows. */
+  readonly stones?: readonly Stone[];
 };
 export type World = {
   readonly key: string;
@@ -50,6 +54,16 @@ export const laneRow = (kind: "road" | "tram" | "water", lane: Lane, shells: rea
   solid: 0,
   shells,
 });
+export const stoneRow = (stones: readonly Stone[]): Row => ({
+  kind: "stones",
+  ground: null,
+  lane: null,
+  blockers: [],
+  solid: 0,
+  shells: [],
+  stones,
+});
+export const stoneAt = (row: Row, col: number): Stone | null => row.stones?.find((s) => s.col === col) ?? null;
 export const thing = (kind: ThingKind, at: number): Thing => ({ kind, length: LENGTHS[kind], at });
 export const lane = (dir: 1 | -1, speed: number, period: number, things: readonly Thing[]): Lane => ({ dir, speed, period, loop: period / speed, things });
 export const scaleLane = (l: Lane, scale: number): Lane => ({ ...l, speed: l.speed * scale, loop: l.loop / scale });
@@ -108,12 +122,14 @@ export const BELL_LEAD = TRAM_LEAD + PACE / TRAVEL_PER_SECOND;
 export function tramBell(row: Row, tau: number): boolean {
   if (row.kind !== "tram" || !row.lane) return false;
   const l = row.lane;
-  return l.things.some((t) => {
-    const s = laneS(l, t, tau),
-      reach = tramReach(t);
+  // A loop, not `some`: views ask this many times a frame, and a callback would be made each time.
+  for (let i = 0; i < l.things.length; i++) {
+    const s = laneS(l, l.things[i], tau),
+      reach = tramReach(l.things[i]);
     // Distance still to go before the tram can reach the playfield, measured around the loop.
-    return (s > -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * BELL_LEAD;
-  });
+    if ((s > -reach && s < reach) || wrap(-reach - s, l.period) <= l.speed * BELL_LEAD) return true;
+  }
+  return false;
 }
 
 /** Everything a view draws on one row at this moment: centre column, length and direction. */

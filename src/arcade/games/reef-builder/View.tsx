@@ -1121,6 +1121,7 @@ export function ReefBoard({
   active,
   helper,
   onResult,
+  onEnd,
   onTone,
   width,
   height,
@@ -1133,6 +1134,7 @@ export function ReefBoard({
   active: boolean;
   helper: boolean;
   onResult: (result: ArcadeResult, helped?: boolean) => void;
+  onEnd?: () => void;
   onTone: (tone: string) => void;
 }) {
   const reduce = useCallback(
@@ -1197,6 +1199,8 @@ export function ReefBoard({
   }, [active, helper, dispatch, state]);
 
   // Keep the final fish release visible before handing the already-terminal engine result to the frame.
+  const over = !!reefResult(s);
+  useEffect(() => { if (over) onEnd?.(); }, [over, onEnd]);
   useEffect(() => {
     const result = reefResult(s);
     if (!result || !active || reported.current) return;

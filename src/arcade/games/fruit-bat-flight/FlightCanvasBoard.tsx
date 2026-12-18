@@ -53,6 +53,7 @@ export type FlightCanvasBoardProps = {
   helper: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
   onTone: ArcadeTone;
   onPause?: () => void;
   debug: boolean;
@@ -124,7 +125,7 @@ function FlightBudget({ active }: { active: boolean }) {
 }
 
 export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
-  const { level, seed, active, helper, outfit, onResult, onTone, debug, atmosphere = defaultAtmosphere } = props;
+  const { level, seed, active, helper, outfit, onResult, onEnd, onTone, debug, atmosphere = defaultAtmosphere } = props;
   const reduced = useReducedMotion();
   const [initial] = useState(() => createFlight(level, seed, helper));
   const [size, setSize] = useState({ width: FLIGHT_W, height: FLIGHT_H });
@@ -245,6 +246,7 @@ export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
 
   // Report terminal result after the brief crash tumble / clear celebration beat.
   const doneRef = useRef(false);
+  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
   useEffect(() => {
     if (!result || !active || doneRef.current) return;
     const report = () => {

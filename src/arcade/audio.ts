@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSoundControls } from "../components/Audio";
 import { useReducedMotion } from "react-native-reanimated";
 import { createVoicePool } from "./voicePool";
+import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
@@ -36,6 +37,16 @@ const crabTones: Record<string, () => AudioSource> = {
   "crab-hop": () => require("../../assets/arcade/kit/hop.wav"),
   "crab-splash": () => require("../../assets/arcade/kit/splash.wav"),
   "crab-goal": () => require("../../assets/arcade/crab-sfx/goal.wav"),
+  // The 3D crossing's own sounds (scripts/art/crossing-sounds.mjs).
+  "crossing-land": () => require("../../assets/arcade/crossing-sfx/land.wav"),
+  "crossing-blocked": () => require("../../assets/arcade/crossing-sfx/blocked.wav"),
+  "crossing-car-pass": () => require("../../assets/arcade/crossing-sfx/car-pass.wav"),
+  "crossing-car-bump": () => require("../../assets/arcade/crossing-sfx/car-bump.wav"),
+  "crossing-tram-bell": () => require("../../assets/arcade/crossing-sfx/tram-bell.wav"),
+  "crossing-tram-pass": () => require("../../assets/arcade/crossing-sfx/tram-pass.wav"),
+  "crossing-tram-bump": () => require("../../assets/arcade/crossing-sfx/tram-bump.wav"),
+  "crossing-splash": () => require("../../assets/arcade/crossing-sfx/splash.wav"),
+  "crossing-milestone": () => require("../../assets/arcade/crossing-sfx/milestone.wav"),
 };
 const railTones: Record<string, () => AudioSource> = {
   "rail-step": () => require("../../assets/arcade/rail-sfx/step.wav"),
@@ -53,7 +64,7 @@ const comboSources: AudioSource[] = [
 export function comboIndex(step: number) { return Number.isFinite(step) ? Math.max(0, Math.min(7, Math.floor(step))) : 0; }
 export type ArcadeAudioOptions = { combo?: number; haptic?: boolean };
 /** Optional capability lets existing game callback consumers keep their string API. */
-export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void };
+export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void; /** Cut these sounds off now. */ hush?: (keys: readonly string[]) => void };
 export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false) {
   const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
   const reduced = useReducedMotion();
@@ -73,7 +84,9 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
         || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
-      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : 1);
+      // Short clips that come again and again: the next never waits for the last to rewind.
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
+      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;
     return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
@@ -102,9 +115,12 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     // eslint-disable-next-line react-hooks/immutability -- Initialize a capability on this newly constructed callback; no existing callback/ref is mutated.
     cue.play = play;
+    // eslint-disable-next-line react-hooks/immutability -- As above: a capability on this newly constructed callback.
+    cue.hush = (keys: readonly string[]) => { for (const key of keys) effects.current[key]?.stop(); };
     return cue;
   }, [play]);
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
-  const say = useCallback((key: string, automatic = false) => speech.play(key, automatic), [speech]);
+  // A line whose words changed after it was recorded stays quiet until it is recorded again (unrecorded.ts).
+  const say = useCallback((key: string, automatic = false) => !UNRECORDED.has(key) && speech.play(key, automatic), [speech]);
   return { tone, play, playCombo, say, stop: speech.stop };
 }
