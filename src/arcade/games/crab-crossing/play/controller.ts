@@ -10,6 +10,7 @@ import type { CrossingLevel } from '../crossing/levels';
 import { HopGesture } from './gesture';
 import { hudChanged, hudGoals, hudOf, type CrossingHud, type HudGoals } from './hud';
 import type { AmbientCue } from './sounds';
+import { checkAheadWords, CrossingAnnouncer } from './voice';
 
 const TICK: CrossingInput = { type: 'tick' };
 /** Shells picked up within this many seconds of each other climb in pitch. */
@@ -29,6 +30,9 @@ export class CrossingRun {
   onHud: (hud: CrossingHud) => void = () => {};
   onSound: (sound: CrossingSound) => void = () => {};
   onEnd: (result: CrossingResult) => void = () => {};
+  /** Words for a screen reader; null when none is listening, and then nothing is worked out. */
+  onSay: ((words: string) => void) | null = null;
+  private readonly announcer: CrossingAnnouncer;
   private readonly gesture = new HopGesture();
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
   private readonly waiting: CrossingInput[] = [];
@@ -44,11 +48,13 @@ export class CrossingRun {
   private playedStretch = false;
   private playedCorrect = false;
 
-  constructor(level: CrossingLevel | 'endless', seed: number, helper: boolean) {
+  /** `bestRow` is Endless's mark for the name on the card, so VoiceOver can say when it is passed. */
+  constructor(level: CrossingLevel | 'endless', seed: number, helper: boolean, bestRow: number | null = null) {
     this.state = createCrossing(level, seed, helper);
     this.helper = helper;
     this.goals = hudGoals(level);
     this.hud = hudOf(this.state, this.goals);
+    this.announcer = new CrossingAnnouncer({ ...this.goals, bestRow });
   }
   get currentHud() {
     return this.hud;
@@ -57,12 +63,13 @@ export class CrossingRun {
   get held() {
     return this.gesture.held;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: CrossingHud) => void; onSound: (sound: CrossingSound) => void; onEnd: (result: CrossingResult) => void }) {
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: CrossingHud) => void; onSound: (sound: CrossingSound) => void; onEnd: (result: CrossingResult) => void; onSay?: ((words: string) => void) | null }) {
     this.active = o.active;
     this.helper = o.helper;
     this.onHud = o.onHud;
     this.onSound = o.onSound;
     this.onEnd = o.onEnd;
+    this.onSay = o.onSay ?? null;
     if (!o.active) this.release();
   }
   /** Touch: down crouches, a clear swipe hops that way at once, a lift without a swipe hops forward. */
@@ -89,6 +96,10 @@ export class CrossingRun {
     if (!this.active) return;
     this.waiting.push({ type: 'finish' });
   }
+  /** VoiceOver's "Check ahead": "Clear.", "Wait." or what is in the way, from the same rules the game uses. */
+  checkAhead(): string {
+    return this.active ? checkAheadWords(this.state) : '';
+  }
   /** Drops what waits and lets go of the crouch: on pause, and when the board goes away. */
   release() {
     this.waiting.length = 0;
@@ -103,7 +114,8 @@ export class CrossingRun {
   step(dt: number) {
     if (!(dt > 0)) return;
     let s = this.state;
-    const shells = s.shells,
+    const was = s,
+      shells = s.shells,
       clean = s.clean,
       solved = solvedStones(s);
     this.playedShell = this.playedStretch = this.playedCorrect = false;
@@ -127,6 +139,10 @@ export class CrossingRun {
     if (s.clean > clean && !this.playedStretch) this.sound('stretch');
     // The last stone too: its own cue is the silent finish.
     if (this.goals.counting && solvedStones(s) > solved && !this.playedCorrect) this.sound('correct');
+    if (this.onSay) {
+      const words = this.announcer.next(was, s);
+      if (words) this.onSay(words);
+    }
     if (hudChanged(this.hud, s)) {
       this.hud = hudOf(s, this.goals);
       this.onHud(this.hud);

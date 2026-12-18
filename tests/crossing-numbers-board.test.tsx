@@ -18,7 +18,7 @@ const runtime = vi.hoisted(() => ({
   cues: [] as { key: string; combo?: number }[],
   hushed: [] as string[],
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => runtime.size }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => runtime.size, AccessibilityInfo: {} }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
