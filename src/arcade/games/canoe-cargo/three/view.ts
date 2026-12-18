@@ -75,6 +75,8 @@ export const DOCK_PAD_PT = 8;
 export const DOCK_GAP_PT = 8;
 /** The carved walls and bamboo gunwales stand this many cells outside the hold's cells on each side. */
 export const FRAME_CELLS = 0.62;
+/** In portrait the dock deck shows above the gunwale rim: feet stand this many cells above the hold's top edge. */
+export const RIM_CELLS = 0.62;
 
 /** Right-dock and portrait-card sizes (pt). */
 export const DOCK_SIZES = {
@@ -225,15 +227,16 @@ export function harborFraming(
       { id: 'pier', rect: pier, minWidth: DOCK_SIZES.minWidth.pier },
       { id: 'next', rect: next, minWidth: DOCK_SIZES.minWidth.deck },
     ];
-    const standH = dockBand * 0.9;
+    const footY = holdTop - RIM_CELLS * cell;
+    const standH = (footY - top) * 0.92;
     return {
       ...base, orientation: 'portrait', top, dockBand, cell, hold, bottom, sumBand, buttonBar,
       coverageW: holdW / W, coverageH: holdH / H, flank: hold.x,
       leftDock: band, rightDock: band, items, pier,
       // Top-centre pier: the Islander just left of centre, feet on the deck at the hold's rim;
       // Poko perches on a piling to their right, a little higher and smaller.
-      islander: { x: pier.x + pier.width * 0.4, footY: holdTop - 1, height: standH },
-      poko: { x: pier.x + pier.width * 0.8, footY: holdTop - dockBand * 0.2, height: standH * 0.55 },
+      islander: { x: pier.x + pier.width * 0.4, footY, height: standH },
+      poko: { x: pier.x + pier.width * 0.8, footY: footY - standH * 0.2, height: standH * 0.58 },
     };
   }
 
@@ -261,11 +264,11 @@ export function harborFraming(
   const items = [deckItem, { id: 'pier' as const, rect: pier, minWidth: DOCK_SIZES.minWidth.pier }, ...stack(rightDock, right)];
   // Left timber pier: the Islander stands on its deck; Poko perches on a piling at the hold's side.
   const deckY = top + holdH * 0.9;
-  const standH = Math.min(pier.height * 0.78, deckY - pierTop, 5.5 * cell);
+  const standH = Math.min(pier.height * 0.78, deckY - pierTop, 4.5 * cell);
   return {
     ...base, orientation: 'landscape', top, dockBand: 0, cell, hold, bottom: H - top - holdH, sumBand: null, buttonBar: null,
     coverageW: holdW / W, coverageH: holdH / H, flank, leftDock, rightDock, items, pier,
-    islander: { x: pier.x + pier.width * 0.4, footY: deckY, height: standH },
+    islander: { x: pier.x + pier.width * 0.45, footY: deckY, height: standH },
     poko: { x: pier.x + pier.width * 0.82, footY: deckY - standH * 0.18, height: standH * 0.5 },
   };
 }
@@ -274,9 +277,13 @@ export function harborFraming(
 // Grid, world and screen.
 // ---------------------------------------------------------------------------------------------
 
-/** World centre of hold cell (row, col) at depth z. Rows may be fractional or in the ceiling buffer. */
+/**
+ * World point at depth z that the camera draws on the centre of hold cell (row, col). At z = 0 it is
+ * the cell centre itself; nearer or farther, y moves by z · tan(8°) so the point still lands on the
+ * cell. Rows may be fractional or in the ceiling buffer.
+ */
 export function cellToWorld(row: number, col: number, z = 0, out?: [number, number, number]): [number, number, number] {
-  const x = col - (HOLD_COLS - 1) / 2, y = ((HOLD_ROWS - 1) / 2 - row) * ROW_STRETCH;
+  const x = col - (HOLD_COLS - 1) / 2, y = ((HOLD_ROWS - 1) / 2 - row) * ROW_STRETCH + (z * SIN_PITCH) / COS_PITCH;
   if (out) { out[0] = x; out[1] = y; out[2] = z; return out; }
   return [x, y, z];
 }
