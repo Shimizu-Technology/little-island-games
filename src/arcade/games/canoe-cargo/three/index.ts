@@ -7,3 +7,6 @@ export * from './stance';
 export * from './batches';
 export * from './dispose';
 export * from './HarborWorld';
+export * from './worlds';
+export * from './worldPieces';
+export * from './worldScenery';

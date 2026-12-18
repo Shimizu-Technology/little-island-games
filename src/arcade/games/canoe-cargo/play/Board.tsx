@@ -11,6 +11,7 @@ import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { CargoDragFeel } from '../../../../state/validation';
+import type { HarborWorldId } from '../three/look';
 import { harborFraming } from '../three/view';
 import { buttonArea, buttonRects } from './buttonLayout';
 import { CargoButtons } from './Buttons';
@@ -23,6 +24,7 @@ import { handleCargoKey } from './keys';
 import { finishPlace, hintPlace, miniCell } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
+import { harborWorldOf } from './scenery';
 import { cargoTone } from './sounds';
 import { CargoSurface } from './Surface';
 import { CARGO_HINT, PAUSE_CONTINUE, RESCUE_CONTINUE, surfaceLabel } from './words';
@@ -55,6 +57,8 @@ export type CargoBoardProps = {
   dragFeel?: CargoDragFeel;
   /** Opens the Pause sheet, as the header's Pause button does: the web's P and Escape keys. */
   onPause?: () => void;
+  /** The harbors the round shows: a level's own world, or Free Play's cycle (play/scenery.ts). Picnic Harbor when not given. */
+  scenery?: readonly HarborWorldId[];
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
@@ -68,13 +72,15 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
  * 3, 2, 1 count and Finish from what the round publishes.
  */
-export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue, showButtons = false, dragFeel, onPause }: CargoBoardProps) {
+export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue, showButtons = false, dragFeel, onPause, scenery }: CargoBoardProps) {
   const reduced = useReducedMotion();
   // The loader is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [run] = useState(() => new CargoRun(level, cargoScoredSeed(level, seed), helper, best));
-  const stage = useMemo(() => new CargoStage(look, outfit, atmosphere),
+  // The round keeps the harbors it started with: a new list from the parent never rebuilds the stage.
+  const [worlds] = useState(() => scenery ?? (level === 'endless' ? ['w1' as const] : [harborWorldOf(level.world)]));
+  const stage = useMemo(() => new CargoStage(look, outfit, atmosphere, worlds),
     // One harbor per round: the board is keyed by round. A new sky is applied each frame, not rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);

@@ -16,6 +16,8 @@ import { cargoBest } from './best';
 import { CARGO_3D, cargo3DLevel, cargoHeaderMode, playsCargo3D, type Cargo3DSwitch } from './choose';
 import { CargoPauseExtra, LazyCargoBoard3D } from './lazy';
 import { resetCargoTally } from './meter';
+import { cargoWorldNote } from './notes';
+import { cargoSceneryCycle } from './scenery';
 import { CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from './words';
 
 export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): ArcadePlay {
@@ -23,6 +25,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
   const own = (level: ArcadeLevel): ArcadeLevel => cargo3DLevel(level, on) ?? level;
   const TodayExtra = today.PauseExtra;
   const todayHelper = today.helperDetail;
+  const todayNote = today.worldNote;
   return {
     ...today,
     levels: today.levels.map(own),
@@ -32,6 +35,8 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     helperDetail: (learning, level) => (level !== undefined && playsCargo3D(level, on)
       ? cargoHelperFor(level, on)
       : typeof todayHelper === 'function' ? todayHelper(learning, level) : todayHelper ?? CARGO_HELPER_2D),
+    // A world the switch plays in 3D shows its own note on the level map; every other keeps today's.
+    worldNote: (world) => cargoWorldNote(world, on) ?? todayNote?.(world),
     // The 3D hold draws under the slim "controls" bar; a 2D level keeps today's header.
     headerMode: (level, view) => cargoHeaderMode(level, on) ?? today.headerMode?.(level, view),
     PauseExtra: ({ level }) => (playsCargo3D(level, on) ? <CargoPauseExtra level={level} on={on}/> : TodayExtra ? <TodayExtra level={level}/> : null),
@@ -45,7 +50,8 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
       const level = p.level === 'endless' ? p.level : cargo3DLevel(p.level, on)!;
       return <LazyCargoBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere}
         best={level === 'endless' ? cargoBest(p.scores, p.family.names[0] ?? '') : null}
-        onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height} onPause={p.onPause}/>;
+        onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height} onPause={p.onPause}
+        scenery={cargoSceneryCycle(level, on)}/>;
     },
   };
 }

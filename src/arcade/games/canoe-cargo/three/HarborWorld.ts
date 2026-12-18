@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   Box3,
+  Color,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -23,7 +24,10 @@ import { cargoKinds, type CargoKind } from '../engine';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeHarbor } from './dispose';
 import type { HarborCell, HarborSceneFrame } from './frame';
-import { HARBOR_WEATHER, PARTICLE, resolveHarborLook, type HarborWeather, type ResolvedHarborLook } from './look';
+import { HARBOR_WEATHER, PARTICLE, type HarborWeather, type HarborWorldId, type ResolvedHarborLook } from './look';
+import { harborLookOf } from './worlds';
+import { horizonOf } from './worldPieces';
+import { WorldPieces, type HarborScenery } from './worldScenery';
 import {
   BADGE_Z,
   badgeGeometry,
@@ -91,13 +95,33 @@ export function canoeOnLagoon(row: number, col: number, horizonZ: number): [numb
 export type HarborWorldOptions = {
   readonly outfit?: OutfitId;
   readonly atmosphere?: Atmosphere;
+  /** The world whose harbor shows first (Picnic Harbor when not given). */
+  readonly world?: HarborWorldId;
+  /** Every world the round may show, built before it starts (Free Play's cycle); just `world` when not given. */
+  readonly worlds?: readonly HarborWorldId[];
 };
+
+/** The backdrop's painted pieces whose colours ease from one world to the next: sky, lagoon and headland. */
+type Backdrop = { readonly sky: BufferGeometry; readonly lagoon: BufferGeometry; readonly headland: BufferGeometry };
+/** The size the backdrop was last built at, so the next world's colours can be built to match it vertex for vertex. */
+type BackdropSize = { readonly near: number; readonly far: number; readonly span: number };
+/** The lights a look sets. */
+type Lights = { hemiSky: Color; hemiGround: Color; hemi: number; ambient: number; sunColor: Color; sun: number; sunAt: [number, number, number] };
+function lightsOf(look: ResolvedHarborLook): Lights {
+  const s = look.sky;
+  return {
+    hemiSky: new Color(s.hemiSky), hemiGround: new Color(s.hemiGround), hemi: s.hemiIntensity, ambient: s.ambientIntensity,
+    sunColor: new Color(s.sunColor), sun: look.sunIntensity, sunAt: [s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]],
+  };
+}
+const colours = (g: BufferGeometry) => g.getAttribute('color').array as Float32Array;
 
 export type HarborFrameStats = { drawCalls: number; triangles: number };
 
 const framingKey = (f: HarborFrameInput) => `${f.width}|${f.height}|${f.insets?.top}|${f.insets?.bottom}|${f.insets?.left}|${f.insets?.right}|${f.overlayTop}|${f.showButtons}|${f.mode}`;
 type HarborFrameInput = Pick<HarborSceneFrame, 'width' | 'height' | 'insets' | 'overlayTop' | 'showButtons' | 'mode'>;
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * The 3D Picnic Harbor: fixed camera, full-bleed lagoon and headland, the carved canoe hold, the
@@ -116,6 +140,13 @@ export class HarborWorld {
   private framingAt = '';
   private lookNow: ResolvedHarborLook;
   private lookAt = '';
+  private atmosphereNow: Atmosphere;
+  /** The world the harbor shows, or the two it is easing between. */
+  private sceneryNow: HarborScenery;
+  /** While an ease runs: the backdrop's colours for the world eased from and the world eased to, for one sky and screen. */
+  private mixing: { key: string; from: Float32Array[]; to: Float32Array[]; lightsTo: Lights } | null = null;
+  private backdropSize: BackdropSize = { near: 60, far: -100, span: 60 };
+  private readonly pieces: WorldPieces;
   private outfitNow: OutfitId;
   private rigHeight = 1.8;
 
@@ -160,7 +191,13 @@ export class HarborWorld {
     const m = this.materials;
     this.scene.add(this.hemi, this.ambient, this.sun);
     this.outfitNow = options.outfit ?? 'island';
-    this.lookNow = resolveHarborLook(options.atmosphere ?? defaultAtmosphere);
+    const world = options.world ?? 'w1';
+    this.atmosphereNow = options.atmosphere ?? defaultAtmosphere;
+    this.sceneryNow = { from: world, to: world, t: 0 };
+    this.lookNow = harborLookOf(this.atmosphereNow, world);
+    this.pieces = new WorldPieces(this.scene, m);
+    for (const w of options.worlds ?? [world]) this.pieces.ensure(w);
+    this.pieces.ensure(world);
     this.framingNow = harborFraming(390, 844, { top: 47, bottom: 34, left: 0, right: 0 });
 
     const own = <G extends BufferGeometry>(g: G): G => { this.owned.add(g); return g; };
@@ -217,6 +254,10 @@ export class HarborWorld {
 
   get framing(): HarborFraming { return this.framingNow; }
   get currentLook(): ResolvedHarborLook { return this.lookNow; }
+  /** The world the harbor shows now, or the two it is easing between. */
+  get scenery(): HarborScenery { return this.sceneryNow; }
+  /** Each kind of a world's own pieces and the screen spots they take, for tests. */
+  piecesOf(world: HarborWorldId) { return this.pieces.spotsOf(world); }
   get outfit(): OutfitId { return this.outfitNow; }
 
   /** Swap a mesh's geometry for a new one this world owns, freeing the old. */
@@ -294,11 +335,13 @@ export class HarborWorld {
     const cx = (p.left + p.right) / 2, span = p.right - p.left + 60;
     // The horizon sits behind the header (and the top of the portrait dock band).
     const hy = f.hold.y + f.hold.height / 2;
-    const horizonY = f.orientation === 'portrait' ? f.top + f.dockBand * 0.3 : f.top * 0.75;
-    const uh = (hy - horizonY) / f.cell;
+    const uh = (hy - horizonOf(f)) / f.cell;
     const far = (WATER_Y * COS_PITCH - uh) / SIN_PITCH;
     this.horizonZ = far;
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
+    // The backdrop is built anew: any ease mixes from these colours again.
+    this.mixing = null;
+    this.backdropSize = { near, far, span };
     // The lagoon runs from under the camera's feet to the horizon.
     this.swap(this.lagoon, lagoonGeometry(look, near, far - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
@@ -311,6 +354,7 @@ export class HarborWorld {
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
     if (lookOnly) return;
+    this.pieces.layout(f);
 
     // Dock: a deck across the top of the hold in portrait, a timber pier on the left in landscape.
     resetOutlined(this.pilings);
@@ -367,11 +411,21 @@ export class HarborWorld {
     const fk = framingKey(frame);
     const atmosphere = frame.atmosphere ?? defaultAtmosphere;
     const lk = lookKey(atmosphere);
-    if (lk !== this.lookAt) { this.lookAt = lk; this.lookNow = resolveHarborLook(atmosphere); this.applyLook(this.lookNow); }
+    const scenery = frame.scenery ?? { ...this.sceneryNow, to: this.sceneryNow.from, t: 0 };
+    for (const w of [scenery.from, scenery.to]) this.pieces.ensure(w);
+    // A new sky, or a new world to ease from, rebuilds the backdrop in that world's own colours.
+    if (lk !== this.lookAt || scenery.from !== this.lookNow.world) {
+      this.lookAt = lk;
+      this.atmosphereNow = atmosphere;
+      this.lookNow = harborLookOf(atmosphere, scenery.from);
+      this.applyLook(this.lookNow);
+    }
     if (fk !== this.framingAt) {
       this.framingAt = fk;
       this.applyFraming(harborFraming(frame.width, frame.height, frame.insets, frame.overlayTop ?? 62, frame.showButtons ?? false, frame.mode ?? 'normal'));
     }
+    this.sceneryNow = { from: scenery.from, to: scenery.to, t: Math.max(0, Math.min(1, scenery.t)) };
+    this.easeBackdrop();
     if (frame.outfit) this.setOutfit(frame.outfit);
     const voyage = (frame.mode ?? 'normal') === 'number-voyage';
 
@@ -420,7 +474,62 @@ export class HarborWorld {
     }
 
     poseHarborIslander(this.rig, { ...(frame.islander ?? {}), clock: frame.clock, reducedMotion: frame.reducedMotion }, this.paddle);
+    this.pieces.place(this.sceneryNow, this.horizonZ, frame.clock, frame.reducedMotion);
     this.updateWeather(frame.clock, frame.reducedMotion);
+  }
+
+  /** The backdrop's three painted pieces. */
+  private backdrop(): Backdrop {
+    return { sky: this.sky.geometry, lagoon: this.lagoon.geometry, headland: this.headland.geometry };
+  }
+
+  /**
+   * Ease the backdrop `t` of the way to the next world: its sky, lagoon and headland colours are mixed
+   * in place, vertex by vertex, and the lights are mixed too. Nothing is rebuilt while the ease runs,
+   * so every frame moves on smoothly from the last; a new sky or screen mid-ease builds both worlds'
+   * colours again and carries on from the same `t`.
+   */
+  private easeBackdrop(): void {
+    const { from, to, t } = this.sceneryNow;
+    const targets = this.backdrop(), list = [targets.sky, targets.lagoon, targets.headland];
+    if (from === to || t <= 0) {
+      if (this.mixing) {
+        list.forEach((g, i) => { colours(g).set(this.mixing!.from[i]); g.getAttribute('color').needsUpdate = true; });
+        this.mixing = null;
+        this.setLights(lightsOf(this.lookNow), lightsOf(this.lookNow), 0);
+      }
+      return;
+    }
+    const key = `${to}|${this.lookAt}|${this.framingAt}`;
+    if (!this.mixing || this.mixing.key !== key) {
+      const from0 = this.mixing ? this.mixing.from : list.map(g => Float32Array.from(colours(g)));
+      const lookTo = harborLookOf(this.atmosphereNow, to), built = this.buildBackdrop(lookTo);
+      const to0 = [built.sky, built.lagoon, built.headland].map(g => { const c = Float32Array.from(colours(g)); g.dispose(); return c; });
+      this.mixing = { key, from: from0, to: to0, lightsTo: lightsOf(lookTo) };
+    }
+    const mix = this.mixing;
+    list.forEach((g, i) => {
+      const a = mix.from[i], b = mix.to[i], out = colours(g);
+      if (a.length === b.length && out.length === a.length) for (let k = 0; k < out.length; k++) out[k] = a[k] + (b[k] - a[k]) * t;
+      g.getAttribute('color').needsUpdate = true;
+    });
+    this.setLights(lightsOf(this.lookNow), mix.lightsTo, t);
+  }
+
+  /** The backdrop's sky, lagoon and headland built for a look at the size the harbor last laid them out. */
+  private buildBackdrop(look: ResolvedHarborLook): Backdrop {
+    const { near, far, span } = this.backdropSize;
+    return { sky: skyGeometry(look), lagoon: lagoonGeometry(look, near, far - 1, span), headland: headlandGeometry(look, span) };
+  }
+
+  private setLights(a: Lights, b: Lights, t: number): void {
+    this.hemi.color.lerpColors(a.hemiSky, b.hemiSky, t);
+    this.hemi.groundColor.lerpColors(a.hemiGround, b.hemiGround, t);
+    this.hemi.intensity = lerp(a.hemi, b.hemi, t);
+    this.ambient.intensity = lerp(a.ambient, b.ambient, t);
+    this.sun.color.lerpColors(a.sunColor, b.sunColor, t);
+    this.sun.intensity = lerp(a.sun, b.sun, t);
+    this.sun.position.set(lerp(a.sunAt[0], b.sunAt[0], t), lerp(a.sunAt[1], b.sunAt[1], t), lerp(a.sunAt[2], b.sunAt[2], t));
   }
 
   private updateWeather(clock: number, still: boolean): void {
@@ -464,7 +573,7 @@ export class HarborWorld {
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
     return {
-      geometries: [...this.owned],
+      geometries: [...this.owned, ...this.pieces.geometries],
       materials: [this.lanternMat, this.fxMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
@@ -480,5 +589,6 @@ export class HarborWorld {
     this.poko.dispose();
     disposeHarbor(this.scene, geometries, materials);
     this.owned.clear();
+    this.pieces.geometries.length = 0;
   }
 }

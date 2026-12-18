@@ -3,6 +3,7 @@ import type { OutfitId } from '../../../progress';
 import type { CargoKind } from '../engine';
 import type { HarborIslanderPose } from './stance';
 import type { HarborInsets, HarborMode } from './view';
+import type { HarborScenery } from './worldScenery';
 
 /**
  * What the rules hand the harbor each frame. Cells are grid coordinates (row 0 at the top, -3..-1
@@ -54,4 +55,9 @@ export type HarborSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /**
+   * The world whose harbor shows, or `t` of the way from one world's harbor to the next (Free Play).
+   * The harbor keeps the world it shows when not given.
+   */
+  readonly scenery?: HarborScenery;
 };
