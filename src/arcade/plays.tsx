@@ -38,7 +38,6 @@ import { SongBoard } from "./games/shell-song/View";
 import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine";
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
-import { cargoHeaderMode } from "./games/canoe-cargo/play/choose";
 import { withCargo3D } from "./games/canoe-cargo/play/entry";
 
 /** Everything the shared game screen needs to start and frame one round of a game. */
@@ -178,7 +177,6 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     startSpeech: learning => (learning ? "arcade-cargo-sum-goal" : "arcade-cargo-goal"),
     goal: level => level !== "endless" && level.world === "learn" ? "Pack a row that makes the sum." : "Pack full rows. Send the cargo sailing.",
     clearedTitle: "Cargo away, captain!",
-    headerMode: level => cargoHeaderMode(level),
     learningSkill: level => {
       const sum = cargoLevel(level.id).targetSum ?? 10;
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };

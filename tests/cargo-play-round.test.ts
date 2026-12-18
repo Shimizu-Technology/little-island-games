@@ -11,7 +11,7 @@ import { cargoReduce, spawnRow, type CargoState } from '../src/arcade/games/cano
 import { COLS, CLEAR_MS, BREATH_MS, END_MS, RESCUE_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { cargo3DLevel, cargoScoredSeed, CARGO_3D, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun, type CargoCue, type CargoHud, type CargoResult } from '../src/arcade/games/canoe-cargo/play/controller';
-import { FLICK_DISTANCE, readDrag } from '../src/arcade/games/canoe-cargo/play/gesture';
+import { FLICK_DISTANCE, panStart, panStep, panTap, readDrag, TAP_MS, TAP_SLOP } from '../src/arcade/games/canoe-cargo/play/gesture';
 import { holdOf, idx, parcel } from './helpers/cargo';
 
 const ON = new Set(['w1', 'endless'] as const);
@@ -383,6 +383,151 @@ describe('Helper switched during a round', () => {
     t.run.step(FRAME);
     expect(t.run.state.helper).toBe(false);
     expect(t.run.state.helped).toBe(true);
+  });
+});
+
+describe('Helper switched on the Pause sheet or during a beat', () => {
+  it('ends the round with no Continue in between when Helper goes off after three rescues', () => {
+    const t = start(W1(2), { helper: true });
+    frames(t.run, 0.4);
+    set(t.run, { rescues: 3, hearts: 2 });
+    t.configure(false, true);
+    expect(t.run.state.pause).toBe('paused');
+    const seen = t.log.huds.length;
+    t.configure(true, false);
+    // Helper reached the engine before the resume: the settle beat starts at once, with no Continue.
+    expect(t.log.huds.slice(seen).some((h) => h.waiting === 'pause')).toBe(false);
+    expect(t.run.currentHud.waiting).toBeNull();
+    expect(t.run.state.pause).toBe('none');
+    expect(t.run.state.hearts).toBe(0);
+    expect(t.log.ends).toHaveLength(1);
+    frames(t.run, END_MS / 1000 + 0.05);
+    expect(t.log.dones[0].outcome).toBe('game-over');
+    expect(t.log.dones[0].helped).toBe(true);
+  });
+
+  it('changes nothing in a sail-out or settle beat: the result is fixed when the beat starts', () => {
+    for (const helperOn of [false, true]) {
+      const t = start(W1(1), { helper: helperOn });
+      const board = holdOf('###..####');
+      set(t.run, { board, canoes: 3, piece: { ...t.run.state.piece, bundle: 0, turn: 0 }, row: spawnRow({ bundle: 0 }), col: 3 });
+      t.run.touchBegin(); t.run.flick(); t.run.lift();
+      expect(t.run.state.phase).toBe('sail');
+      const hearts = t.run.state.hearts, ended = t.log.ends[0];
+      t.configure(true, !helperOn);
+      frames(t.run, 0.3);
+      t.configure(true, helperOn);
+      frames(t.run, END_MS / 1000);
+      expect(t.run.state.hearts).toBe(hearts);
+      expect(t.log.dones).toHaveLength(1);
+      expect(t.log.dones[0]).toEqual(ended);
+      expect(t.log.dones[0].helped).toBe(helperOn);
+    }
+  });
+});
+
+describe('turning the device', () => {
+  it('freezes a falling bundle behind Continue, and a rescue wait or ending beat goes straight on', () => {
+    const t = start();
+    expect(t.run.hold()).toBe(false);
+    expect(t.run.state.pause).toBe('none');
+    frames(t.run, 0.4);
+    expect(t.run.hold()).toBe(true);
+    expect(t.run.currentHud.waiting).toBe('pause');
+
+    const r = start();
+    nearlyFull(r.run);
+    r.run.touchBegin(); r.run.flick(); r.run.lift();
+    frames(r.run, 1);
+    expect(r.run.hold()).toBe(false);
+    expect(r.run.state.phase).toBe('wait');
+    expect(r.run.currentHud.waiting).toBe('rescue');
+
+    const e = start();
+    nearlyFull(e.run);
+    set(e.run, { hearts: 1, rescues: 2 });
+    e.run.touchBegin(); e.run.flick(); e.run.lift();
+    frames(e.run, BREATH_MS / 1000 + 0.05);
+    expect(e.run.state.phase).toBe('settle');
+    expect(e.run.hold()).toBe(false);
+    expect(e.run.currentHud.waiting).toBeNull();
+  });
+
+  it('lets go of the finger on the hold, and does nothing while the round is paused', () => {
+    const t = start();
+    frames(t.run, 0.2);
+    t.run.touchBegin();
+    t.run.pull(true);
+    expect(t.run.state.soft).toBe(true);
+    t.run.hold();
+    expect(t.run.state.soft).toBe(false);
+    const col = t.run.state.col;
+    t.run.slide(2);
+    expect(t.run.state.col).toBe(col);
+    t.configure(false);
+    const paused = t.run.state;
+    expect(t.run.hold()).toBe(false);
+    expect(t.run.state).toBe(paused);
+  });
+});
+
+describe('a frozen hold stands still', () => {
+  it('keeps the round clock still on Continue, the 3, 2, 1 count and the rescue wait', () => {
+    const t = start();
+    frames(t.run, 0.4);
+    t.run.hold();
+    const time = t.run.time;
+    frames(t.run, 2);
+    expect(t.run.time).toBe(time);
+    t.run.wake();
+    frames(t.run, 1.4);
+    expect(t.run.state.pause).toBe('count');
+    expect(t.run.time).toBe(time);
+    frames(t.run, 0.2);
+    expect(t.run.state.pause).toBe('none');
+    frames(t.run, 0.5);
+    expect(t.run.time).toBeGreaterThan(time + 0.4);
+
+    const r = start();
+    nearlyFull(r.run);
+    r.run.touchBegin(); r.run.flick(); r.run.lift();
+    frames(r.run, 1);
+    expect(r.run.state.phase).toBe('wait');
+    const waited = r.run.time;
+    frames(r.run, 3);
+    expect(r.run.time).toBe(waited);
+  });
+});
+
+describe('the pan on the play area', () => {
+  it('counts a still pan as a tap only when it lifts within TAP_MS, as the tap recogniser does', () => {
+    expect(panTap(TAP_SLOP, false, true, TAP_MS)).toBe(true);
+    expect(panTap(TAP_SLOP, false, true, TAP_MS + 1)).toBe(false);
+    expect(panTap(TAP_SLOP + 1, false, true, 100)).toBe(false);
+    expect(panTap(0, true, true, 100)).toBe(false);
+    expect(panTap(0, false, false, 100)).toBe(false);
+  });
+
+  it('ignores a second finger: the first one\'s drag holds, is not cancelled, and carries on after it lifts', () => {
+    const cell = 36;
+    let track = panStart(1000);
+    const one = (x: number, y: number, now: number, pointers = 1) => {
+      const r = panStep(track, { translationX: x, translationY: y, velocityY: 0, numberOfPointers: pointers }, now, cell);
+      track = r.track;
+      return r.send;
+    };
+    expect(one(cell, 0, 1100)).toEqual({ slide: 1, flick: false, pull: null });
+    // A second finger comes down and both move: nothing reaches the round.
+    expect(one(5 * cell, 200, 1150, 2)).toEqual({ slide: null, flick: false, pull: null });
+    expect(track.columns).toBe(1);
+    // It lifts: the first finger steers again from where it is.
+    expect(one(2 * cell, 0, 1300)).toEqual({ slide: 2, flick: false, pull: null });
+    // A slow pull lowers the bundle.
+    expect(one(2 * cell, 90, 1700).pull).toBe(true);
+    // A new touch flicks; nothing after the flick moves the bundle.
+    track = panStart(2000);
+    expect(one(0, 60, 2040).flick).toBe(true);
+    expect(one(-3 * cell, 0, 2100)).toEqual({ slide: null, flick: false, pull: null });
   });
 });
 

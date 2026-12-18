@@ -132,6 +132,9 @@ export type CargoRunOptions = {
   onDone?: (result: CargoResult) => void;
 };
 
+/** The round is moving: not frozen on Continue or the count, and no bundle waiting for Continue. */
+export const live = (s: CargoState) => s.pause === 'none' && s.phase !== 'wait';
+
 export class CargoRun {
   state: CargoState;
   readonly level: Cargo3DLevel | 'endless';
@@ -177,6 +180,8 @@ export class CargoRun {
     this.helper = o.helper;
     if (o.active === this.active) return;
     this.active = o.active;
+    // Helper changed on the Pause sheet takes effect before the round resumes, so spent rescues end it with no Continue in between.
+    if (o.active) this.syncHelper();
     const s = this.state;
     if (!o.active) {
       this.release();
@@ -247,6 +252,18 @@ export class CargoRun {
     this.cue({ kind: 'continue' });
     return true;
   }
+  /**
+   * The device turned mid-round: freeze the hold as Pause does, so the child sees Continue and then
+   * 3, 2, 1. A rescue wait, an ending beat or Number Voyage goes straight on, as after Pause. A round
+   * that has not moved yet has nothing to freeze.
+   */
+  hold() {
+    const s = this.state;
+    if (!this.active || (s.tick === 0 && s.loads === 0)) return false;
+    this.release();
+    this.apply(cargoReduce(cargoReduce(this.state, { type: 'pause' }), { type: 'resume' }));
+    return this.state.pause !== 'none';
+  }
   /** Free Play's Finish keeps the score. */
   finish() {
     if (this.active && this.level === 'endless') this.apply(cargoReduce(this.state, { type: 'finish' }));
@@ -256,9 +273,10 @@ export class CargoRun {
 
   /** One drawn frame: Helper as it is now, then `dt` seconds of play. Paused frames pass 0. */
   step(dt: number) {
-    if (this.state.helper !== this.helper) this.apply(cargoReduce(this.state, { type: 'helper', value: this.helper }));
+    this.syncHelper();
     if (!(dt > 0) || !this.active) return;
-    this.time += dt;
+    // A hold frozen on Continue, the count or the rescue wait stays still: its drop wake, canoes and water wait too.
+    if (live(this.state)) this.time += dt;
     this.apply(cargoStep(this.state, TICK, dt));
     this.pose.steer *= Math.exp(-STEER_SETTLE * dt);
     this.pose.lift = this.state.soft ? Math.max(0.45, this.pose.lift * Math.exp(-LIFT_SETTLE * dt)) : this.pose.lift * Math.exp(-LIFT_SETTLE * dt);
@@ -293,6 +311,9 @@ export class CargoRun {
       this.finished = true;
       this.onDone(this.resultOf(next));
     }
+  }
+  private syncHelper() {
+    if (this.state.helper !== this.helper) this.apply(cargoReduce(this.state, { type: 'helper', value: this.helper }));
   }
   private cue(cue: CargoCue) {
     this.onCue(cue);

@@ -62,10 +62,10 @@ const TODAY_GOAL = 'Pack full rows. Send the cargo sailing.';
 const TODAY_SUM = 'Pack a row that makes the sum.';
 const VIEW = { width: 390, height: 844, players: 1 as const };
 const ALL = [...old.cargoLevels, 'endless' as const];
-/** Today's entry: the 2D fields, plus the headerMode line that keeps today's header (undefined). */
-const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'headerMode', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
+/** Today's entry: exactly the 2D fields it had before the switch existed. */
+const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
 /** ArcadePlay fields Canoe Cargo has never set. */
-const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap'] as const;
+const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /** The fields withCargo3D swaps when a world is on, each deciding by level. */
 const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
 
@@ -119,8 +119,6 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
     }
     for (const level of ALL) {
       for (const together of [false, true]) expect(today.goal!(level, together)).toBe(level !== 'endless' && level.world === 'learn' ? TODAY_SUM : TODAY_GOAL);
-      expect(today.headerMode!(level, VIEW)).toBeUndefined();
-      expect(today.headerMode!(level, { width: 844, height: 390, players: 2 })).toBeUndefined();
     }
   });
 
@@ -143,7 +141,7 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
     expect(today.startSpeech!(true)).toBe('arcade-cargo-sum-goal');
     expect(today.fullBleed).toBe(true);
     // No mode: the shared screen keeps today's non-overlaid header above the board.
-    for (const level of ALL) expect(today.headerMode!(level, VIEW)).toBeUndefined();
+    expect(today.headerMode).toBeUndefined();
     expect(today.PauseExtra).toBeUndefined();
     expect(today.onMap).toBeUndefined();
   });

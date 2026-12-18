@@ -2,9 +2,9 @@
  * CC1.06: the 3D Canoe Cargo board as React mounts it. The GL surface, the harbor and the touch surface
  * are stand-ins that record what the board asks of them; the round itself is real, on a proved seed.
  * Covers the first layout (the shared screen first sizes the arena 62 pt short, then the "controls"
- * header's onLayout corrects it, and a fresh round must not open on Continue), a real rotation mid-round,
- * the first-bundle hint fading for good, Pause mid-round, and letting go of a held touch when a web
- * window loses focus.
+ * header's onLayout corrects it, and a fresh round must not open on Continue), a real rotation mid-round
+ * (which freezes the hold behind Continue and 3, 2, 1, as Pause does), the first-bundle hint fading for
+ * good, Pause mid-round, and letting go of a held touch when a web window loses focus.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -21,9 +21,10 @@ const runtime = vi.hoisted(() => ({
   stages: [] as { disposed: boolean; views: CargoView[] }[],
   surface: null as null | Touch,
   listeners: new Map<string, Set<() => void>>(),
+  meter: false,
 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
-vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale', Copy: 'Copy' }));
@@ -58,6 +59,7 @@ const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Boar
 const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
 const { cargoHeaderMode } = await import('../src/arcade/games/canoe-cargo/play/choose');
+const { cargoTally, resetCargoTally } = await import('../src/arcade/games/canoe-cargo/play/meter');
 
 const ON = new Set(['w1', 'endless'] as const);
 const W1 = cargo3DLevel(cargoLevel('w1-2'), ON)!;
@@ -69,7 +71,7 @@ const PHONE = { width: 390, height: 797 };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', gl: null, run: null, stages: [], surface: null, listeners: new Map() });
+  Object.assign(runtime, { os: 'ios', gl: null, run: null, stages: [], surface: null, listeners: new Map(), meter: false });
   vi.stubGlobal('window', {
     addEventListener: (type: string, f: () => void) => { if (!runtime.listeners.has(type)) runtime.listeners.set(type, new Set()); runtime.listeners.get(type)!.add(f); },
     removeEventListener: (type: string, f: () => void) => runtime.listeners.get(type)?.delete(f),
@@ -128,20 +130,81 @@ describe('the first layout', () => {
     expect(runtime.stages.at(-1)!.views.at(-1)).toMatchObject({ width: PHONE.width, height: PHONE.height, overlayTop: 48 });
   });
 
-  it('keeps playing the same round through a real rotation mid-round, framed for the new shape', () => {
+  it('freezes the hold behind Continue when the device turns mid-round, then 3, 2, 1 resumes the exact frozen state', () => {
     const { update } = mount();
     frames(5);
     touch((t) => { t.begin(); t.flick(); t.lift(); });
     frames(40);
     expect(runtime.run!.state.loads).toBe(1);
-    const before = runtime.run!.state;
+    const s = runtime.run!.state;
+    const before = { row: s.row, col: s.col, clock: s.clock, grounded: s.grounded, turn: s.piece.turn, token: s.token, board: s.board };
+    const time = runtime.run!.time;
+    // Portrait to landscape, as on turning a phone.
     update({ width: 844, height: 369 });
-    frames(1);
-    expectPlaying();
-    expect(runtime.run!.state.loads).toBe(before.loads);
-    expect(runtime.run!.state.board).toEqual(before.board);
+    expect(runtime.run!.state.pause).toBe('continue');
+    expect(byId('cargo3d-continue-pause')).toHaveLength(1);
+    frames(120);
+    const held = runtime.run!.state;
+    expect({ row: held.row, col: held.col, clock: held.clock, grounded: held.grounded, turn: held.piece.turn, token: held.token, board: held.board }).toEqual(before);
+    // Nothing moves while held: no drop wake, canoes or water time passes.
+    expect(runtime.run!.time).toBe(time);
+    // The same harbor, framed for the new shape.
     expect(runtime.stages).toHaveLength(1);
     expect(runtime.stages[0].views.at(-1)).toMatchObject({ width: 844, height: 369 });
+    act(() => byId('cargo3d-continue')[0].props.onPress());
+    frames(1);
+    expect(byId('cargo3d-count')).toHaveLength(1);
+    frames(95);
+    expectPlaying();
+    expect(runtime.run!.state.piece.turn).toBe(before.turn);
+    expect(runtime.run!.state.token).toBe(before.token);
+    // Back to portrait: the same freeze again.
+    update({ ...PHONE });
+    expect(runtime.run!.state.pause).toBe('continue');
+  });
+
+  it('does not freeze for a size change that keeps the orientation, nor for a turn before the round has moved', () => {
+    const { update } = mount();
+    frames(30);
+    // The same shape a little shorter or wider (the header's own correction, a split view on a tablet).
+    update({ height: PHONE.height - SHORT });
+    update({ width: PHONE.width - 20, height: PHONE.height });
+    frames(1);
+    expectPlaying();
+    act(() => tree!.unmount());
+    // A fresh round that turns before its first frame opens straight into play in the new shape.
+    const fresh = mount({ level: 'endless' });
+    fresh.update({ width: 844, height: 369 });
+    frames(3);
+    expectPlaying();
+  });
+});
+
+describe('the test build\'s frame meter', () => {
+  it('counts frames of play, never frames held on Continue or the count', () => {
+    runtime.meter = true;
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (clock += 16));
+    resetCargoTally();
+    const { update } = mount();
+    frames(20);
+    const played = cargoTally().frames;
+    expect(played).toBeGreaterThan(15);
+    update({ width: 844, height: 369 });
+    frames(60);
+    expect(runtime.run!.state.pause).toBe('continue');
+    expect(cargoTally().frames).toBe(played);
+    act(() => byId('cargo3d-continue')[0].props.onPress());
+    // The 1.5 s count is held too.
+    frames(80);
+    expect(runtime.run!.state.pause).toBe('count');
+    expect(cargoTally().frames).toBe(played);
+    frames(15);
+    expect(runtime.run!.state.pause).toBe('none');
+    frames(10);
+    expect(cargoTally().frames).toBeGreaterThan(played);
+    expect(cargoTally().frames).toBeLessThan(played + 15);
+    vi.restoreAllMocks();
   });
 });
 

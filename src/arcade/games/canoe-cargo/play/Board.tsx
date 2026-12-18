@@ -13,7 +13,8 @@ import type { ArcadeResult } from '../../../types';
 import { harborFraming } from '../three/view';
 import { DeckCard, NextCard } from './Cards';
 import { cargoScoredSeed, type Cargo3DLevel } from './choose';
-import { CargoRun, ending, type CargoCue, type CargoResult } from './controller';
+import { CargoRun, ending, live, type CargoCue, type CargoResult } from './controller';
+import { finishPlace, hintPlace, miniCell } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
 import { cargoTone } from './sounds';
@@ -83,6 +84,15 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const endless = level === 'endless';
   const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : 'normal' }), [width, height, overlayTop, endless]);
   const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, false, view.mode), [width, height, overlayTop, view.mode]);
+  // Turning the device mid-round freezes the hold behind Continue and 3, 2, 1, as Pause does. Only a real
+  // flip between portrait and landscape counts: the shared screen's first layout fixes the arena's
+  // height without turning it, so a fresh round still opens straight into play.
+  const shape = useRef({ width, height });
+  useLayoutEffect(() => {
+    const was = shape.current;
+    shape.current = { width, height };
+    if (was.width > was.height !== width > height) run.hold();
+  }, [width, height, run]);
   const viewRef = useRef(view);
   const atmosphereRef = useRef(atmosphere);
   useLayoutEffect(() => { viewRef.current = view; atmosphereRef.current = atmosphere; }, [view, atmosphere]);
@@ -91,7 +101,8 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     run.step(dt);
     stage.update(run, viewRef.current, reduced, atmosphereRef.current);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.active && !ending(run.state));
+    // Frames held on Continue, the count or the rescue wait are not play: the meter skips them as it skips Pause.
+    meter?.frame(now(), dt > 0 && run.active && live(run.state) && !ending(run.state));
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed the moment its beat begins; the shared screen hears it then.
@@ -135,9 +146,9 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   }), [run]);
   const label = useMemo(() => surfaceLabel(endless), [endless]);
   const playing = active && !hud.ending;
-  const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!, finish = framing.items.find(i => i.id === 'finish');
-  const mini = Math.max(8, Math.min(16, framing.cell * 0.42));
-  const thumbTop = framing.hold.y + framing.hold.height;
+  const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
+  const mini = miniCell(framing);
+  const hint = hintPlace(framing), finish = finishPlace(framing);
   const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
@@ -156,7 +167,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
     <NextCard rect={next.rect} next={hud.next} cell={mini}/>
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[styles.hint, { top: thumbTop + 8 }]}>
+      style={[styles.hint, hint]}>
       <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>
     </View> : null}
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
@@ -172,7 +183,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
     </View> : null}
     {endless && !hud.ending ? <View pointerEvents="box-none" testID="cargo3d-finish"
-      style={finish ? { position: 'absolute', left: finish.rect.x, top: finish.rect.y, width: finish.rect.width } : [styles.corner, { top: thumbTop + 40 }]}>
+      style={finish ? { position: 'absolute', left: finish.x, top: finish.y, width: finish.width } : null}>
       <Button compact quiet disabled={!playing} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button>
     </View> : null}
   </View>;
@@ -187,7 +198,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   small: { color: '#FFF4C7', fontSize: 10, fontWeight: '900' },
   hearts: { color: '#FF6F61', fontSize: 15, letterSpacing: 1 },
   lost: { color: 'rgba(255,255,255,.35)' },
-  hint: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
+  hint: { position: 'absolute', alignItems: 'center' },
   hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden', textAlign: 'center' },
   center: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
   prompt: { alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 16, borderRadius: 22, backgroundColor: 'rgba(16,47,57,.86)', maxWidth: 320 },
@@ -195,5 +206,4 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   go: { minHeight: 48, minWidth: 160, paddingHorizontal: 24, borderRadius: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFD15C' },
   goText: { color: '#173D4A', fontSize: 20, fontWeight: '900' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
-  corner: { position: 'absolute', left: 12 },
 };

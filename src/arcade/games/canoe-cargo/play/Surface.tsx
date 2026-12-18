@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { flickVelocity, panTap, readDrag, TAP_MS, TAP_SLOP } from './gesture';
+import { panStart, panStep, panTap, TAP_MS, TAP_SLOP } from './gesture';
 
 export type CargoSurfaceProps = {
   active: boolean;
@@ -28,28 +28,26 @@ export type CargoSurfaceProps = {
  * their own touches.
  */
 export const CargoSurface = memo(function CargoSurface({ active, cell, label, top, begin, slide, pull, flick, tap, lift }: CargoSurfaceProps) {
-  const touch = useSharedValue({ start: 0, time: 0, y: 0, columns: 0, pull: false, flicked: false, distance: 0 });
-  const pan = useMemo(() => Gesture.Pan().enabled(active).minDistance(0).maxPointers(1).shouldCancelWhenOutside(false)
+  const touch = useSharedValue(panStart(0));
+  // No pointer limit: a second finger does not cancel the first one's drag; panStep ignores it.
+  const pan = useMemo(() => Gesture.Pan().enabled(active).minDistance(0).shouldCancelWhenOutside(false)
     .onBegin(() => {
       'worklet';
-      const now = Date.now();
-      touch.value = { start: now, time: now, y: 0, columns: 0, pull: false, flicked: false, distance: 0 };
+      touch.value = panStart(Date.now());
       scheduleOnRN(begin);
     })
     .onUpdate(e => {
       'worklet';
-      const old = touch.value;
-      if (old.flicked) return;
-      const now = Date.now();
-      const read = readDrag(e.translationX, e.translationY, now - old.start, cell, flickVelocity(e.translationY, old.y, now - old.time, e.velocityY));
-      if (read.columns !== old.columns) scheduleOnRN(slide, read.columns);
-      if (read.flick) scheduleOnRN(flick);
-      else if (read.pull !== old.pull) scheduleOnRN(pull, read.pull);
-      touch.value = { ...old, time: now, y: e.translationY, columns: read.columns, pull: read.pull && !read.flick, flicked: read.flick, distance: Math.max(old.distance, Math.hypot(e.translationX, e.translationY)) };
+      const { track, send } = panStep(touch.value, e, Date.now(), cell);
+      if (send.slide !== null) scheduleOnRN(slide, send.slide);
+      if (send.flick) scheduleOnRN(flick);
+      else if (send.pull !== null) scheduleOnRN(pull, send.pull);
+      touch.value = track;
     })
     .onEnd((_e, success) => {
       'worklet';
-      if (panTap(touch.value.distance, touch.value.flicked, success)) scheduleOnRN(tap);
+      const t = touch.value;
+      if (panTap(t.distance, t.flicked, success, Date.now() - t.start)) scheduleOnRN(tap);
     })
     .onFinalize(() => {
       'worklet';

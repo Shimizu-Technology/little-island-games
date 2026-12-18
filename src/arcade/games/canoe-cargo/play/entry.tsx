@@ -13,7 +13,7 @@ import React from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { ArcadeLevel } from '../../../types';
 import { cargoBest } from './best';
-import { CARGO_3D, cargo3DLevel, playsCargo3D, type Cargo3DSwitch } from './choose';
+import { CARGO_3D, cargo3DLevel, cargoHeaderMode, playsCargo3D, type Cargo3DSwitch } from './choose';
 import { CargoPauseExtra, LazyCargoBoard3D } from './lazy';
 import { resetCargoTally } from './meter';
 import { cargoGoal } from './words';
@@ -28,7 +28,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     level: (id) => own(today.level(id)),
     goal: (level, together) => (playsCargo3D(level, on) ? cargoGoal(level === 'endless' ? level : cargo3DLevel(level, on)!) : today.goal ? today.goal(level, together) : ''),
     // The 3D hold draws under the slim "controls" bar; a 2D level keeps today's header.
-    headerMode: (level, view) => (playsCargo3D(level, on) ? 'controls' : today.headerMode?.(level, view)),
+    headerMode: (level, view) => cargoHeaderMode(level, on) ?? today.headerMode?.(level, view),
     PauseExtra: ({ level }) => (playsCargo3D(level, on) ? <CargoPauseExtra level={level} on={on}/> : TodayExtra ? <TodayExtra level={level}/> : null),
     onMap: () => {
       today.onMap?.();
