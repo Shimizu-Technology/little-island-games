@@ -110,7 +110,7 @@ export type TrailRule = { last: (gap: number) => readonly [number, number] };
 /** Worlds 2 to 6's rule for a course's trees. */
 export const pathRule = (trees: (i: number) => CourseTree): TrailRule => ({ last: (g) => crossingBand(trees(g + 1)) });
 /**
- * Trails along a path the bot flew: half the gaps, picked by a seeded shuffle, 3 to 5 fruit each,
+ * Trails along a path the bot flew: half the gaps (or `most`), picked by a seeded shuffle, 3 to 5 fruit each,
  * evenly across the gap clear of both trunks, at the path's height there, kept inside the band the
  * body fits through the next opening wherever it has drifted (`trailBand`). With a `rule` (Worlds 2
  * to 6), a gap whose flown path puts the last fruit outside the rule's band gets no trail, and no
@@ -123,6 +123,7 @@ export function placeTrails(
   path: readonly [number, number][],
   banned: ReadonlySet<number> = new Set(),
   rule?: TrailRule,
+  most = Math.round(gaps * TRAIL_SHARE),
 ): (number[] | null)[] {
   const next = rng((seed >>> 0) ^ 0x7a12),
     order = Array.from({ length: gaps }, (_, g) => g);
@@ -131,7 +132,7 @@ export function placeTrails(
     [order[g], order[k]] = [order[k], order[g]];
   }
   const counts = order.map(() => 3 + Math.floor(next() * 3)),
-    want = Math.round(gaps * TRAIL_SHARE),
+    want = most,
     trails: (number[] | null)[] = Array.from({ length: gaps }, () => null);
   // Gaps in shuffled order, skipping the banned ones and any the path does not cross, until half have a trail.
   let placed = 0;
@@ -216,6 +217,19 @@ export function proveHover(course: Course, seed: number, helper: boolean, tree: 
   const trailOk = !course.trail(tree) || trails.whole.has(tree),
     ok = state.lives.hit === 1 && state.hit === tree && state.x >= clearX(last) && trailOk;
   return done(state, steps, ok, `hits ${state.lives.hit} (last ${state.hit}), trail after ${trailOk ? "whole" : "not whole"}, x ${state.x.toFixed(3)}`);
+}
+
+/**
+ * Worlds 2 to 6: whether, after flying into tree `tree` and hovering in its opening, the bot collects
+ * the trail just after it whole. After a hit the glider always waits in the middle of that opening,
+ * so this depends on that trail, not on the trails before it.
+ */
+export function hoverTakesTrail(course: Course, seed: number, helper: boolean, tree: number): boolean {
+  const e = engineOn(course, null),
+    trails = trailWatch(),
+    after = course.tree(tree + 1),
+    { state } = fly(e.engine, e.create(seed, helper), { crash: tree, stop: (s) => s.x >= clearX(after) || s.lives.hit > 1, watch: trails.watch });
+  return state.lives.hit === 1 && trails.whole.has(tree);
 }
 
 /** The moments Helper is switched (spec: Helper in the middle of a flight, Fairness). */
@@ -314,6 +328,14 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
   const banned = new Set<number>(),
     rule = level.recipe.heights ? pathRule(bare.tree) : undefined;
+  if (rule) {
+    // Worlds 2 to 6: a trail on every gap the rule allows, then each one the bot cannot collect
+    // after a hit in the tree before it, Helper off or on, is never placed. The rounds below prove
+    // the chosen trails again in full.
+    const every = placeTrails(bare.tree, total - 1, seed, path, banned, rule, total - 1),
+      probe = levelCourse(level, seed, every);
+    every.forEach((t, g) => t && !HELPERS.every((h) => hoverTakesTrail(probe, seed, h, g)) && banned.add(g));
+  }
   let trails = placeTrails(bare.tree, total - 1, seed, path, banned, rule);
   // Trails the bot cannot collect whole, Helper off or on, or after a hit tree, move to other gaps; then everything is proved again.
   // Worlds 2 to 6 spend a round on each set of trails the roams turn down, so they may take more.
