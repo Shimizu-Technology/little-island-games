@@ -15,6 +15,7 @@ import type { PatrolLevel } from '../patrol/levels';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { CROWN_NOTICE } from '../patrol/view';
+import { announce, useScreenReader } from './announce';
 import { passedBest } from './best';
 import { PatrolRun, type PatrolEnding } from './controller';
 import { Effects } from './effects';
@@ -68,6 +69,8 @@ const BAR_SIDE = 66;
  */
 export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null, scenery }: PatrolBoardProps) {
   const reduced = useReducedMotion();
+  // A screen reader hears each wave, the Crown, dives, hearts, catches, rests and the result (voice.ts).
+  const reader = useScreenReader();
   // The hero is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -105,8 +108,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     if (reason) cheer.current = { reason, at: clock.current };
   }, [onTone, effects, run]);
   useLayoutEffect(() => {
-    run.configure({ active, helper, onHud: setHud, onCue, onEnd: () => setEnded(true), onDone: setEnding });
-  }, [run, active, helper, onCue]);
+    run.configure({ active, helper, onHud: setHud, onCue, onEnd: () => setEnded(true), onDone: setEnding, onSay: reader ? announce : null });
+  }, [run, active, helper, onCue, reader]);
 
   // Turning the device (or any change of size) freezes the round as Pause does. The arena's opening layout is
   // not a turn: the round itself ignores a size change before it has really started (PatrolRun.hold).
@@ -216,9 +219,9 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
       {Array.from({ length: hud.crown.of }, (_, i) => <View key={i} testID={i < hud.crown!.hp ? 'patrol-crown-pip-on' : 'patrol-crown-pip-off'} style={i < hud.crown!.hp ? styles.pipOn : styles.pipOff}/>)}
     </View> : null}
     {side
-      ? <View pointerEvents="none" testID="patrol-hud" style={[styles.sideHud, { width: sideWidth }]} accessible accessibilityLiveRegion="polite">{stats}</View>
-      : <View pointerEvents="none" testID="patrol-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible accessibilityLiveRegion="polite">{stats}</View>}
-    {hud.notice ? <View pointerEvents="none" style={[styles.center, { top: framing.boxTop + 230 * framing.scale }]} testID={hud.notice === CROWN_NOTICE ? 'patrol-crown-banner' : 'patrol-notice'} accessibilityLiveRegion="polite">
+      ? <View pointerEvents="none" testID="patrol-hud" style={[styles.sideHud, { width: sideWidth }]} accessible>{stats}</View>
+      : <View pointerEvents="none" testID="patrol-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible>{stats}</View>}
+    {hud.notice ? <View pointerEvents="none" style={[styles.center, { top: framing.boxTop + 230 * framing.scale }]} testID={hud.notice === CROWN_NOTICE ? 'patrol-crown-banner' : 'patrol-notice'}>
       {/* The Crown's arrival is a joyful gold banner, never a warning. */}
       <Text maxFontSizeMultiplier={1.6} style={hud.notice === CROWN_NOTICE ? styles.crownBanner : styles.notice}>{hud.notice}</Text>
     </View> : null}
