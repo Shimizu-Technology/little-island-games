@@ -9,7 +9,7 @@
  */
 import React, { createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { PlayTeaching } from "../src/arcade/PlayTeaching";
 import { Teaching } from "../src/arcade/Teaching";
@@ -27,6 +27,36 @@ import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+/** The switch modules this file has emptied, by path, in the order they first loaded. */
+const emptied = vi.hoisted(() => [] as string[]);
+
+// Each module that holds a 3D switch is emptied as it first loads. A module runs only after the modules it imports,
+// so the play entries in plays.tsx, which read some switches while they are built, are built from empty switches.
+// Every test file loads its own copy of these modules, so no other file sees the emptied switches.
+vi.mock("../src/arcade/games/crab-crossing/play/choose", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/crab-crossing/play/choose")>();
+  (real.CROSSING_3D as Set<string>).clear(); emptied.push("crab-crossing"); return real;
+});
+vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
+  (real.RAIL_3D as Set<string>).clear(); emptied.push("rail-parade"); return real;
+});
+vi.mock("../src/arcade/games/fruit-bat-flight/play/choose", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/fruit-bat-flight/play/choose")>();
+  (real.FLIGHT_3D as Set<string>).clear(); emptied.push("fruit-bat-flight"); return real;
+});
+vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/canoe-cargo/play/switch")>();
+  (real.CARGO_3D as Set<string>).clear(); emptied.push("canoe-cargo"); return real;
+});
+vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
+  (real.PALM_3D as Set<string>).clear(); emptied.push("palm-patrol"); return real;
+});
+vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
+  (real.BEACH_3D as Set<string>).clear(); emptied.push("beach-ball"); return real;
+});
 
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
@@ -118,13 +148,8 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 /** The props a test can compare: every value that is not a callback or the lesson inside the frame. */
 const plain = (props: Record<string, unknown>) => Object.fromEntries(Object.entries(props).filter(([key, value]) => key !== "children" && typeof value !== "function"));
 const callbacks = (props: Record<string, unknown>) => Object.keys(props).filter(key => typeof props[key] === "function").sort();
-// Each 3D switch is emptied for this file, and its worlds come back afterwards.
-const switches = [CROSSING_3D, RAIL_3D, FLIGHT_3D, CARGO_3D, PALM_3D, BEACH_3D] as unknown as Set<string>[];
-const kept = switches.map(set => [...set]);
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 
-beforeAll(() => { for (const set of switches) set.clear(); });
-afterAll(() => { switches.forEach((set, i) => { for (const world of kept[i]) set.add(world); }); });
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -152,8 +177,15 @@ const showMe = () => {
 };
 
 describe("ownLesson opt-in on the real arcade screen", () => {
+  it("runs with every 3D switch empty from before the play entries are built", () => {
+    expect([...emptied].sort()).toEqual(["beach-ball", "canoe-cargo", "crab-crossing", "fruit-bat-flight", "palm-patrol", "rail-parade"]);
+    for (const set of [CROSSING_3D, RAIL_3D, FLIGHT_3D, CARGO_3D, PALM_3D, BEACH_3D]) expect(set.size).toBe(0);
+  });
+
   it("leaves every play entry without ownLesson, so no game changes in this step", () => {
-    for (const game of arcadeGames) expect(arcadePlays[game.id].ownLesson, game.id).toBeUndefined();
+    const entries = Object.entries(arcadePlays);
+    expect(entries.length).toBe(arcadeGames.length);
+    for (const [id, play] of entries) expect(play.ownLesson, id).toBeUndefined();
   });
 
   it("draws the same lesson with the same inputs for every game, level and Free Play, alone and together", async () => {
@@ -162,6 +194,8 @@ describe("ownLesson opt-in on the real arcade screen", () => {
       const play = arcadePlays[game.id];
       await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
       await act(async () => { await new Promise(done => setTimeout(done, 20)); });
+      // On the level map there is no level, and the sheet is handed the lesson the screen has always chosen there.
+      expect(showMe().type, `${game.id} map`).toBe(play.Teach ? PlayTeaching : Teaching);
       // Only a game with a two-player match can be played together on this screen.
       const modes = play.familyMatch ? [false, true] : [false];
       for (const level of [...play.levels, "endless"] as (ArcadeLevel | "endless")[]) {
