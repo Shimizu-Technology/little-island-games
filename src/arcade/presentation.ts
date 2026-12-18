@@ -18,7 +18,7 @@ export const stickerSections = (person: ArcadeLearner) => [
 export const currentLevel = (person: ArcadeLearner, game: ArcadeId, levels: readonly ArcadeLevel[]) => levels.find(l => levelOpen(gameProgress(person, game), l.id) && !gameProgress(person, game).stars[l.id]);
 
 export function nextStarGoal(goals: readonly [string, string, string], earned: number): string {
-  return earned >= 3 ? "All three stars earned! You can enjoy this level again." : `Next star goal · ${goals[Math.max(0, Math.min(2, earned))]}`;
+  return earned >= 3 ? "All three stars are yours on this level." : `Next star goal · ${goals[Math.max(0, Math.min(2, earned))]}`;
 }
 
 /**
