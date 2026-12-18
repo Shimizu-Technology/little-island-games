@@ -188,11 +188,13 @@ describe("the serve", () => {
 
 describe("the end of a match", () => {
   const nearEnd = (o: Options, points: [number, number], toward: 0 | 1) =>
-    rally({ x: 60, y: toward === 0 ? 560 : 40, vx: 0, vy: toward === 0 ? 300 : -300 }, o, { points, tick: 20 * SERVE_WAIT_TICKS, score: o.mode === "together" ? (points[0] + points[1]) * 100 : points[0] * 100, event: points[0] + points[1], cue: "point" });
+    rally({ x: 60, y: toward === 0 ? 560 : 40, vx: 0, vy: toward === 0 ? 300 : -300 }, o, { points, tick: 40 * SERVE_WAIT_TICKS, score: o.mode === "together" ? (points[0] + points[1]) * 100 : points[0] * 100, event: points[0] + points[1], cue: "point" });
+  /** Plays past the winning point and through the 1.60 s celebration. */
+  const finish = (s: BeachPlayState) => [0.5, 1, 1].reduce((t, d) => beachPlayStep(t, { type: "tick" }, d), s);
 
   it("is a solo win at the target with a lead, with today's stars", () => {
     let s = send(nearEnd({}, [4, 0], 1), { type: "bibi", x: 300 });
-    s = beachPlayStep(s, { type: "tick" }, 0.5);
+    s = finish(s);
     expect(s.phase).toBe("cleared");
     expect(s.winner).toBe(0);
     expect(s.cue).toBe("clear");
@@ -201,21 +203,21 @@ describe("the end of a match", () => {
     expect(beachPlayStep(s, { type: "tick" }, 0.5)).toBe(s);
     expect(send(s, { type: "down", id: 1, x: 100, y: 500 })).toBe(s);
     expect(validBeachPlay(s)).toBe(true);
-    const two = beachPlayStep(send(nearEnd({}, [4, 1], 1), { type: "bibi", x: 300 }), { type: "tick" }, 0.5);
+    const two = finish(send(nearEnd({}, [4, 1], 1), { type: "bibi", x: 300 }));
     expect(beachPlayResult(two)!.stars).toBe(2);
-    const one = beachPlayStep(send(nearEnd({ level: "learn-1" }, [4, 3], 1), { type: "bibi", x: 300 }), { type: "tick" }, 0.5);
+    const one = finish(send(nearEnd({ level: "learn-1" }, [4, 3], 1), { type: "bibi", x: 300 }));
     expect(beachPlayResult(one)).toMatchObject({ stars: 1, detail: "10 : 6 · best rally 0" });
   });
 
   it("is over when Bibi wins", () => {
-    const s = beachPlayStep(nearEnd({ helper: true }, [2, 4], 0), { type: "tick" }, 0.5);
+    const s = finish(nearEnd({ helper: true }, [2, 4], 0));
     expect(s.phase).toBe("over");
     expect(s.winner).toBe(1);
     expect(beachPlayResult(s)).toMatchObject({ cleared: false, outcome: "game-over", stars: 0, helped: true, winner: 1 });
   });
 
   it("is cleared for either winner in a two-player match", () => {
-    const s = beachPlayStep(nearEnd({ mode: "together", level: "w4-1" }, [5, 6], 0), { type: "tick" }, 0.5);
+    const s = finish(nearEnd({ mode: "together", level: "w4-1" }, [5, 6], 0));
     expect(s.phase).toBe("cleared");
     expect(beachPlayResult(s)).toMatchObject({ cleared: true, winner: 1, score: 1200 });
   });
@@ -225,7 +227,7 @@ describe("the end of a match", () => {
     expect(wonBy([6, 5], 5)).toBe(0);
     expect(wonBy([4, 0], 5)).toBeNull();
     expect(wonBy([30, 0], null)).toBeNull();
-    const s = beachPlayStep(nearEnd({ mode: "together" }, [4, 4], 0), { type: "tick" }, 0.5);
+    const s = finish(nearEnd({ mode: "together" }, [4, 4], 0));
     expect(s.points).toEqual([4, 5]);
     expect(s.phase).toBe("cleared");
   });
