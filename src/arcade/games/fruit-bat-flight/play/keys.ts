@@ -16,3 +16,14 @@ export function liftKey(code: string, target: Focus): boolean {
   if (target.closest(TEXT_FIELDS)) return false;
   return !(code === 'Space' && target.closest(BUTTONS));
 }
+
+/**
+ * Number Canopy's keys (spec: Controls and access): Space, Up and W act like a tap away from the rings
+ * and step up one ring; Down steps the other way. Both wrap around, and either picks the middle ring
+ * when nothing is chosen yet. Focus works as for a lift: a focused ring button keeps its own Space.
+ * 1 for up, -1 for down, 0 for a key that does nothing here.
+ */
+export function canopyKey(code: string, target: Focus): 1 | -1 | 0 {
+  if (code === 'ArrowDown') return typeof target?.closest === 'function' && target.closest(TEXT_FIELDS) ? 0 : -1;
+  return liftKey(code, target) ? 1 : 0;
+}
