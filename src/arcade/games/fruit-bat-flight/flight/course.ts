@@ -141,7 +141,7 @@ export function evenSizes(r: FlightRecipe, n: number, seed: number): number[] {
 /**
  * One tree for a recipe with `heights`: its change in height is `size`. "turns" goes the other way
  * from the change before; "even" picks a way at random. Either turns back from an edge, and where
- * neither way fits, it goes as far as it can toward the side with more room.
+ * neither way fits, it goes toward the side with more room, as far as that side's edge.
  */
 function drawWorldTree(r: FlightRecipe, prev: CourseTree | undefined, before: CourseTree | undefined, next: () => number, x: number, size: number): CourseTree {
   const width = TRUNK_MIN + next() * (TRUNK_MAX - TRUNK_MIN),
@@ -154,8 +154,11 @@ function drawWorldTree(r: FlightRecipe, prev: CourseTree | undefined, before: Co
     was = prev ? prev.mid - (before ? before.mid : 0.5) : 0,
     coin = next() < 0.5 ? -1 : 1;
   let sign = r.heights === "turns" && was !== 0 ? (was > 0 ? -1 : 1) : coin;
-  if (from + sign * size > hi || from + sign * size < lo) sign = -sign;
-  const mid = from + sign * size > hi || from + sign * size < lo ? (hi - from > from - lo ? hi : lo) : from + sign * size;
+  const fits = (to: number) => to >= lo && to <= hi;
+  if (!fits(from + sign * size)) sign = -sign;
+  // Neither way fits (a big change, or the last opening just outside this one's band): toward the side with more room, kept inside the band.
+  if (!fits(from + sign * size)) sign = hi - from > from - lo ? 1 : -1;
+  const mid = Math.max(lo, Math.min(hi, from + sign * size));
   return { x, width, mid, open: r.open, drift, breathe };
 }
 

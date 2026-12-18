@@ -1,6 +1,6 @@
 /**
  * Finds and saves what the flight engine may serve (spec-fruit-bat: Fairness, Endless, Fruit).
- *   npm run flight:prove -- levels [w1-1 ...]   World 1 level seeds: a clean clear with three stars, every trail whole,
+ *   npm run flight:prove -- levels [w1-1 ...]   level seeds, W1-1 to W6-8: a clean clear with three stars, every trail whole,
  *                                               ten shaky patterns, a hover in every tree, Helper switched at 12 places,
  *                                               Helper off and on
  *   npm run flight:prove -- stretches [step ...] Endless stretches for each of the seven steps: every entry, a hover in every
@@ -19,7 +19,7 @@ import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { encodeTrails, STRETCH_STEPS } from "../../src/arcade/games/fruit-bat-flight/flight/course";
-import { flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
+import { flightLevel, flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
 import { provedFlight } from "../../src/arcade/games/fruit-bat-flight/flight/proved";
 import {
   ENDLESS_PROOF_TREES,
@@ -178,14 +178,19 @@ function workers() {
 }
 type Pool = ReturnType<typeof workers>;
 
-/** The first `want` candidates that pass, in candidate order, proving a batch at a time on every core. */
-async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number, want: number, make: (seed: number) => Task, label: string) {
+/**
+ * The first `want` candidates that pass, in candidate order, proving a batch at a time on every core.
+ * `lean` proves only as many as are still wanted in each batch, for searches run side by side that
+ * keep the cores busy together; the candidates kept are the same either way.
+ */
+async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number, want: number, make: (seed: number) => Task, label: string, lean = false) {
   const order = candidates(start),
     kept: T[] = [];
   let tried = 0;
   while (kept.length < want) {
     if (tried >= TRIES) throw new Error(`${label}: only ${kept.length} proved in ${tried} tries`);
-    const batch = Array.from({ length: Math.min(TRIES - tried, Math.max(pool.size, 2 * (want - kept.length))) }, () => order.next().value as number),
+    const size = lean ? want - kept.length : Math.max(pool.size, 2 * (want - kept.length)),
+      batch = Array.from({ length: Math.min(TRIES - tried, size) }, () => order.next().value as number),
       results = await pool.run<T>(batch.map(make));
     for (const r of results) {
       tried++;
@@ -224,16 +229,20 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
   const pool = workers();
   for (const st of stages) {
     if (st === "levels") {
-      const ids = flightLevels.map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id));
-      for (const id of ids) {
-        const n = flightLevels.findIndex((l) => l.id === id),
-          { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id);
-        table.levels[id] = kept.map((r) => r.entry);
-        proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
-        proofs.samples[id] = kept[0].sample;
-        save(table, proofs);
-        console.log(`${id}: proved ${kept.length} of ${tried}`);
-      }
+      const ids = flightLevels.map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id)),
+        // Every level's search at once, the longest levels queued first, so the cores stay busy to the end.
+        longest = [...ids].sort((a, b) => flightLevel(b)!.target - flightLevel(a)!.target || byKey(a, b));
+      await Promise.all(
+        longest.map(async (id) => {
+          const n = flightLevels.findIndex((l) => l.id === id),
+            { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id, true);
+          table.levels[id] = kept.map((r) => r.entry);
+          proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
+          proofs.samples[id] = kept[0].sample;
+          save(table, proofs);
+          console.log(`${id}: proved ${kept.length} of ${tried} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+        }),
+      );
     } else if (st === "stretches") {
       const steps = Array.from({ length: STRETCH_STEPS }, (_, s) => s).filter((s) => stage === "all" || !filter.length || filter.includes(String(s)));
       for (const step of steps) {
