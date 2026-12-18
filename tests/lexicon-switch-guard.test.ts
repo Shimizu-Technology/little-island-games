@@ -28,8 +28,6 @@ const CASES: readonly (readonly string[])[] = [...EVERY_MODE.map((mode) => [mode
  * be exactly these words. When the fix lands, those checks fail and say which row to delete.
  */
 const KNOWN: Readonly<Record<string, Change & { mode: string; fix: string }>> = {
-  // The World 1 dare's title and detail for the new flight (FLIGHT_DARE_WORDS) say "golden fruit".
-  FLIGHT_3D: { mode: 'w1', added: ['GOLDEN'], removed: [], fix: "Fruit Bat's GOLDEN dare freeze (PR #354)" },
 };
 
 /** The switches a file exports: `export const X_3D`, `export { X_3D }` and `export { X_3D } from '...'`. */
