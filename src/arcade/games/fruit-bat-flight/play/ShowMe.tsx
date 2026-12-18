@@ -51,7 +51,8 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const [look] = useState(islander);
   const [cover] = useState(() => new Animated.Value(0));
   const [tapGrow] = useState(() => new Animated.Value(0));
-  const [tapAt] = useState(() => new Animated.ValueXY({ x: -999, y: -999 }));
+  const [tapX] = useState(() => new Animated.Value(-999));
+  const [tapY] = useState(() => new Animated.Value(-999));
   const box = useRef({ width: 1, height: 1 });
   const onLayout = useCallback((e: LayoutChangeEvent) => { box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }, []);
   const showing = useRef<Showing | null>(null);
@@ -76,15 +77,19 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     if (s.round instanceof CanopyLessonRound) {
       const v = s.round.view(), ring = v.chosen ?? 1;
       projectFlightPoint(s.stage.world.currentView, v.x, v.rings.x, v.rings.heights[ring], point.current);
-      tapAt.setValue({ x: point.current.screenX * width - TAP_SIZE / 2, y: point.current.screenY * height - TAP_SIZE / 2 });
-    } else tapAt.setValue({ x: TAP_SPOT.x * width - TAP_SIZE / 2, y: TAP_SPOT.y * height - TAP_SIZE / 2 });
+      tapX.setValue(point.current.screenX * width - TAP_SIZE / 2);
+      tapY.setValue(point.current.screenY * height - TAP_SIZE / 2);
+    } else {
+      tapX.setValue(TAP_SPOT.x * width - TAP_SIZE / 2);
+      tapY.setValue(TAP_SPOT.y * height - TAP_SIZE / 2);
+    }
     tapGrow.stopAnimation();
     if (reduced) tapGrow.setValue(0.5);
     else {
       tapGrow.setValue(0);
       Animated.timing(tapGrow, { toValue: 1, duration: TAP_SHOW * 1000, useNativeDriver: nativeDriver }).start();
     }
-  }, [reduced, tapAt, tapGrow]);
+  }, [reduced, tapX, tapY, tapGrow]);
 
   const draw = useCallback((s: Showing, dt: number, w: number, h: number) => {
     if (s.round instanceof CanopyLessonRound) {
@@ -146,7 +151,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     {active && <GLStage onFrame={frame} active={!reduced} testID="flight-lesson-gl"/>}
     {active && <Animated.View pointerEvents="none" testID="flight-lesson-tap" style={{
       position: 'absolute', left: 0, top: 0, width: TAP_SIZE, height: TAP_SIZE, borderRadius: TAP_SIZE / 2, borderWidth: 4, borderColor: '#FFFFFF',
-      backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapAt.x }, { translateY: tapAt.y }, { scale: reduced ? 1 : tapScale }],
+      backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapX }, { translateY: tapY }, { scale: reduced ? 1 : tapScale }],
     }}/>}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
