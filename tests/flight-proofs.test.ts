@@ -182,6 +182,7 @@ describe("World 1, replayed", () => {
           expect(switchedAt(e.engine, start, steps, course, tree, moment), switchKey(tree, moment, from)).toBe(true);
           expect([s.phase, s.lives.hit], switchKey(tree, moment, from)).toEqual(["cleared", moment === "hover" ? 1 : 0]);
           expect(keepsOpenings(e.engine, start, steps, course), switchKey(tree, moment, from)).toBe(true);
+          expect(fourASecond(e.engine, start, steps), switchKey(tree, moment, from)).toBeGreaterThan(0);
         }
   });
 
@@ -386,6 +387,7 @@ describe("Endless, replayed", () => {
             expect(switchedAt(e.engine, start, steps, course, tree, moment), `${seed} ${key}`).toBe(true);
             expect([s.lives.hit, s.passed >= tree + 13], `${seed} ${key}`).toEqual([moment === "hover" ? 1 : 0, true]);
             expect(keepsOpenings(e.engine, start, steps, course), `${seed} ${key}`).toBe(true);
+            expect(fourASecond(e.engine, start, steps), `${seed} ${key}`).toBeGreaterThan(0);
           }
     }
   });
