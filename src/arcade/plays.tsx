@@ -42,6 +42,8 @@ import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
 
+/** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
+export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
 /** Everything the shared game screen needs to start and frame one round of a game. */
 export type ArcadeBoardProps = {
   atmosphere?: import("../home/atmosphere").Atmosphere;
@@ -56,8 +58,10 @@ export type ArcadeBoardProps = {
   /**
    * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
    * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
+   * A board that passes that fixed result has it saved exactly once, even when the child leaves for the map or
+   * the app goes to the background during the beat. A board that passes nothing is saved by `onResult` alone.
    */
-  onEnd?: () => void;
+  onEnd?: (fixed?: ArcadeFixedResult) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;

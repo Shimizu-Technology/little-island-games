@@ -76,7 +76,7 @@ const rows = over(fixedCourse([plainWave([5, 5], { sway: 0, drop: 3 }), plainWav
 
 describe("when bubbles drop", () => {
   it("never in World 1", () => {
-    for (const l of patrolLevels) {
+    for (const l of patrolLevels.filter((x) => x.world === "w1")) {
       for (let w = 1; w <= l.waves; w++) expect(dropOf(courseFor(l, 1), w), l.id).toBeNull();
       for (const seed of [1, 2])
         pilot(real, start(l, seed, seed === 2), {
