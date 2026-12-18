@@ -5,6 +5,7 @@ import { Reader } from "../src/library/Reader";
 import type { LibraryItem, Rights, Sentence } from "../src/library/schema";
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios", isPad: true },
   View: "View",
   TextInput: "TextInput",
   Pressable: "Pressable",

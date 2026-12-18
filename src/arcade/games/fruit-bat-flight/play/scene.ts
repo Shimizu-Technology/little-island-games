@@ -1,7 +1,8 @@
 /**
  * The flight as drawn: the engine's view in, one 3D frame out. It joins the rules (flight/) to the
  * forest (three/). Tavi, effects and the rings come in through FlightWorld's slots, each from its own
- * module (three/companion.ts, three/effects.ts, three/rings.ts), so their tickets change only those.
+ * module (three/tavi.ts, three/effects.ts, three/rings.ts), so their tickets change only those.
+ * Tavi (p2.09) reads the rules' next opening and the cheers the flight brings (play/cheers.ts).
  * The effects slot is the flight's own (p2.08): a frame's moments (play/moments.ts) start its hit
  * burst and soft touches.
  * The frame loop calls `update` and `render`; nothing here touches React. No allocation per frame
@@ -12,7 +13,9 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import type { FlightView as RulesView } from '../flight/engine';
+import type { FlightCheerReason, FlightNextOpening } from '../three/companion';
 import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
+import { createTaviSlot } from '../three/tavi';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTreeData, FlightWindData } from '../three/frame';
 import type { FlightRingsExtra } from '../three/rings';
@@ -20,12 +23,13 @@ import type { FlightMoment } from './moments';
 import { frozenPhase, movingPhase } from './phases';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'wind' | 'effects'> & {
+type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'wind' | 'effects' | 'companion'> & {
   islander: Mutable<FlightSceneFrame['islander']>;
   trees: Mutable<FlightTreeData>[];
   fruit: Mutable<FlightFruitData>[];
   wind: Mutable<FlightWindData> | null;
   effects: { hit: FlightHitEvent | null; collected: FlightCollectEvent[]; soft: FlightSoftTouchEvent | null };
+  companion: { cheer: { clock: number; reason: FlightCheerReason } | null; next: Mutable<FlightNextOpening> | null };
 };
 const SOFT: Partial<Record<FlightMoment['cue'], FlightSoftTouchEvent['kind']>> = { cloud: 'cloud', leaves: 'leaves', land: 'landing' };
 
@@ -34,6 +38,7 @@ export type FlightStageOptions = {
   world: WorldId;
   look: IslanderLook;
   atmosphere?: Atmosphere;
+  /** Tavi flies with every stage unless a caller passes its own companion slot. */
 } & Pick<FlightWorldOptions, 'companion' | 'effects' | 'rings' | 'gliderDesign'>;
 
 export class FlightStage {
@@ -42,6 +47,7 @@ export class FlightStage {
   private readonly treePool: Mutable<FlightTreeData>[] = [];
   private readonly fruitPool: Mutable<FlightFruitData>[] = [];
   private readonly windRecord: Mutable<FlightWindData> = { direction: 1, state: 'coming', secondsRemaining: 0 };
+  private readonly nextRecord: Mutable<FlightNextOpening> = { x: 0, width: 0, openingY: 0.5, openingHeight: 0 };
   private clock = 0;
   private clearTop = 0;
   private wantClear = 0;
@@ -49,13 +55,14 @@ export class FlightStage {
   private rings: FlightRingsExtra | undefined = undefined;
 
   constructor({ world, look, atmosphere, ...slots }: FlightStageOptions) {
-    this.world = new FlightWorld(world, look, { atmosphere, effects: createFlightEffectsSlot, ...slots });
+    this.world = new FlightWorld(world, look, { atmosphere, effects: createFlightEffectsSlot, companion: createTaviSlot, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],
       fruit: [],
       wind: null,
       effects: { hit: null, collected: [], soft: null },
+      companion: { cheer: null, next: null },
       width: 1,
       height: 1,
       clearTop: 0,
@@ -85,11 +92,21 @@ export class FlightStage {
    * Lay out one frame. While the flight is frozen (paused, "Tap to fly", the 3, 2, 1 count) the forest
    * takes no time either, so clouds, fruit, wind and weather stay exactly where they are.
    */
-  update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere, moments: readonly FlightMoment[] = []) {
+  update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere, moments: readonly FlightMoment[] = [], cheers: readonly FlightCheerReason[] = []) {
     const f = this.frame;
     const step = frozenPhase(v.phase) ? 0 : dt;
     this.clock += step;
     this.take(moments);
+    // Tavi's latest cheer stays in the frame, stamped with the scene clock, so he starts each once.
+    if (cheers.length) f.companion.cheer = { clock: this.clock, reason: cheers[cheers.length - 1] };
+    if (v.next) {
+      const n = this.nextRecord;
+      n.x = v.next.x;
+      n.width = v.next.width;
+      n.openingY = v.next.mid;
+      n.openingHeight = v.next.open;
+      f.companion.next = n;
+    } else f.companion.next = null;
     if (!this.drawn || !movingPhase(v.phase)) this.clearTop = this.wantClear;
     this.drawn = true;
     const isl = f.islander;

@@ -31,7 +31,14 @@ const islanderFiles = (file: string) =>
   (file.startsWith("src/islander/rig/") && file !== "src/islander/rig/RigGallery.tsx") ||
   file === "src/islander/look.ts" || file === "src/islander/lookContext.ts";
 /** Plain constant files (colours and numbers only). These are walked, so their own imports are checked too. */
-const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts", "src/arcade/games/palm-patrol/three/launcherLook.ts"]);
+const constantFiles = new Set([
+  "src/arcade/games/rail-parade/three/look.ts",
+  "src/arcade/games/palm-patrol/three/launcherLook.ts",
+  // Fruit Bat Flight's glider designs, Tavi's colours and the flat drawings its pictures share (#193).
+  "src/arcade/games/fruit-bat-flight/three/gliders.ts",
+  "src/arcade/games/fruit-bat-flight/three/taviLook.ts",
+  "src/arcade/games/fruit-bat-flight/play/drawing.ts",
+]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -218,6 +225,10 @@ describe("the arcade medallion's imports", () => {
 
   it("finds Palm Patrol's pictures in companionArt", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/palm-patrol/play/pictures.tsx");
+  });
+
+  it("finds Fruit Bat Flight's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/fruit-bat-flight/play/pictures.tsx");
   });
 
   it("finds Canoe Cargo's pictures in companionArt", () => {
