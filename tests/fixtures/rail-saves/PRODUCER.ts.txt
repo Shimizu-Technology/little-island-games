@@ -1,0 +1,96 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/rail-producer.test.ts:
+//   RAIL_OUT=<file> npx vitest run tests/rail-producer.test.ts   (with RAIL_DARES=1 for the 4.0.0 (21) test build)
+// Every round is played by that build's own Rail Parade engine and saved through its own reducer.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as rail from '../src/arcade/games/rail-parade/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, type ArcadeAction } from '../src/arcade/progress';
+import type { LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+import { railPath, railUpcoming } from './grid-fixtures';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; the 4.0.0 (21) test build has both dares and envelope 3. */
+const DARES = process.env.RAIL_DARES === '1';
+const tick = { type: 'tick' } as const;
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+/** Waits out the old board's regroup after a bump. */
+function settle(s: rail.RailState) {
+  for (let f = 0; f < 600 && s.respawn > 0; f++) s = rail.railStep(s, tick, 1 / 60);
+  return s;
+}
+/** `bumps` walks into the top fence first; then the old route fixture leads the parade, `chicks` at most. */
+function playRound(id: LevelId | 'endless', helper: boolean, chicks: number, bumps = 0) {
+  const level = id === 'endless' ? id : rail.railLevel(id), pick = (rail as { railScoredSeed?: (l: typeof level, n: number) => number }).railScoredSeed;
+  const learning = level !== 'endless' && level.world === 'learn';
+  let s = rail.createRail(level, pick ? pick(level, 120) : 120, helper);
+  for (let b = 0; b < bumps; b++) {
+    const before = s.bumps;
+    for (let n = 0; n < 12 && s.bumps === before && s.phase === 'play'; n++) s = rail.railMove(s, 'up');
+    s = settle(s);
+  }
+  for (let move = 0; move < 3000 && s.phase === 'play' && s.collected < chicks; move++) {
+    const path = railPath(s);
+    if (!path.length) break;
+    if (learning) s = rail.railMove(s, path[0]);
+    else {
+      const turn = railUpcoming(s);
+      if (turn) s = rail.railTransition(s, { type: 'turn', direction: turn });
+      const before = s.moves;
+      for (let f = 0; f < 30 && s.moves === before && s.phase === 'play' && s.respawn === 0; f++) s = rail.railStep(s, tick, 1 / 60);
+      s = settle(s);
+    }
+  }
+  if (id === 'endless') s = rail.railTransition(s, { type: 'finish' });
+  return rail.railResult(s)! as { cleared: boolean; stars: 0 | 1 | 2 | 3; score: number; facts?: Record<string, number> };
+}
+function finish(id: LevelId | 'endless', { name, helper = false, chicks = 20, bumps = 0, dare }: { name: string; helper?: boolean; chicks?: number; bumps?: number; dare?: number }) {
+  const r = playRound(id, helper, id === 'endless' ? chicks : Infinity, bumps);
+  if (id !== 'endless') expect(r.cleared, id).toBe(true);
+  act({ type: 'finish', game: 'rail-parade', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `parade-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Nova opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; the others close theirs.
+  if (chest && owner() === 'nova' && /^w[12]-/.test(id)) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else if (chest && owner() !== 'nova') act({ type: 'skip-chest', round: chest.round });
+}
+const as = (id: string) => { save = projectProfile(save, selectLearner(save.learning!, id)); };
+
+it('plays Rail Parade and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797500000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip') });
+  // Nova: Worlds 1 to 4, a bump on the first level, both dares, all four outfits (wearing the third), an Endless best and a waiting chest.
+  as('nova');
+  finish('w1-1', { name: 'Nova', bumps: 1 });
+  act({ type: 'coached', game: 'rail-parade' });
+  for (const w of [1, 2, 3, 4]) for (let i = w === 1 ? 2 : 1; i <= 8; i++) finish(`w${w}-${i}` as LevelId, { name: 'Nova', dare: w === 1 && i === 5 ? 4016 : w === 4 && i === 3 ? 4017 : undefined });
+  finish('learn-1', { name: 'Nova' });
+  finish('endless', { name: 'Nova', chicks: 30 });
+  act({ type: 'outfit', game: 'rail-parade', outfit: 'explorer' });
+  // Pip: World 1 with Helper on and the first dare, a bump on every third level, the Sun hat worn, no Endless score.
+  as('pip');
+  act({ type: 'helper', value: true });
+  for (let i = 1; i <= 8; i++) finish(`w1-${i}` as LevelId, { name: 'Pip', helper: true, bumps: i % 3 === 0 ? 1 : 0, dare: i === 5 ? 4016 : undefined });
+  act({ type: 'outfit', game: 'rail-parade', outfit: 'sunhat' });
+  // Family practice: one level with a bump, no outfit, and a small Endless score under a second name
+  // (3.0.0 keeps Endless shut until more stars are earned, so only the test build has it).
+  as('family');
+  finish('w1-1', { name: 'Family', bumps: 1 });
+  if (DARES) finish('endless', { name: 'Tala', chicks: 4 });
+  as('nova');
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.RAIL_OUT!, raw);
+  console.log(raw.length, JSON.stringify(save.arcade));
+});
