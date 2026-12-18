@@ -42,8 +42,12 @@ function trailSteps(before: FlightState, after: FlightState): number[] {
 export function momentsOf(before: FlightState, after: FlightState, cues: readonly FlightCue[], treeX: (index: number) => number): FlightMoment[] {
   const steps = cues.includes('trail') ? trailSteps(before, after) : [];
   let step = 0;
+  // A hit that leaves hearts lifts the Islander to hover in the opening on the same tick, so every cue of
+  // that tick happened where they touched the tree, before the lift: a leaf brush stays on the leaf floor.
+  const lifted = after.phase === 'hover' && cues.includes('bump');
+  const x = lifted ? before.x : after.x, y = lifted ? before.y : after.y;
   return cues.map((cue): FlightMoment => {
     if (cue === 'bump') return { cue, x: before.x, y: before.y, inLine: 0, treeX: after.hit === null ? null : treeX(after.hit) };
-    return { cue, x: after.x, y: after.y, inLine: cue === 'trail' ? (steps[step++] ?? 1) : 0, treeX: null };
+    return { cue, x, y, inLine: cue === 'trail' ? (steps[step++] ?? 1) : 0, treeX: null };
   });
 }

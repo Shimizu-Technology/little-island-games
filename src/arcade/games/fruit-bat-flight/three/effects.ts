@@ -213,6 +213,8 @@ export function createFlightEffectsSlot(materials: SceneMaterials, rider: Flight
       if (clock < lastClock) {
         for (const pool of Object.values(pools)) pool.clear();
         hitClock = -1e9;
+        lastHit = Number.NaN;
+        lastSoft = Number.NaN;
       }
       lastClock = clock;
       const hit = extra?.hit ?? null, soft = extra?.soft ?? null;

@@ -157,9 +157,31 @@ describe('a tree hit', () => {
     const trail = (stage.world as unknown as { trailFruit: { lit: InstancedMesh } }).trailFruit.lit;
     const drawn = () => (trail.visible ? trail.count : 0);
     const start = drawn();
-    for (let t = 0; t < 0.5; t += FRAME) stage.update(run.view(), FRAME, 390, 844, false, undefined, run.moments);
+    // Hover frames bring no new moments: the hit's own moment came once, on its frame.
+    for (let t = 0; t < 0.5; t += FRAME) stage.update(run.view(), FRAME, 390, 844, false, undefined, []);
     expect(drawn()).toBe(Math.max(0, start - fading.length));
     stage.dispose();
+  });
+});
+
+describe('a new flight on the same scene', () => {
+  it('plays a hit and a soft touch that land on the same clock as the last flight\'s', () => {
+    const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
+    const at = (clock: number, effects?: FlightEffectsExtra) => world.update({
+      islander: { x: 1, y: 0.5, secondsSinceLift: 0.4, hovering: false, protected: false },
+      trees: [], fruit: [], width: 390, height: 844, clock, reducedMotion: false, effects,
+    }, FRAME);
+    const touch: FlightEffectsExtra = { hit: { clock: 1, x: 1, y: 0.4, treeX: 1.05 }, collected: [], soft: { clock: 1, kind: 'cloud', x: 1, y: 0.95 } };
+    at(1, touch);
+    expect(pool(world, 'hit').visible).toBe(true);
+    at(2);
+    // The next flight starts its clock again and meets a tree and a cloud at the same moment.
+    at(0);
+    at(1, touch);
+    expect(pool(world, 'hit').visible).toBe(true);
+    expect(pool(world, 'hit').count).toBeGreaterThan(0);
+    expect(pool(world, 'cloud').visible).toBe(true);
+    world.dispose();
   });
 });
 

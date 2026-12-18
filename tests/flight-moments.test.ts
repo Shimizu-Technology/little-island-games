@@ -7,11 +7,11 @@
 import { describe, expect, it } from 'vitest';
 import { fly } from '../src/arcade/games/fruit-bat-flight/flight/bot';
 import { courseFor } from '../src/arcade/games/fruit-bat-flight/flight/course';
-import { flightIn, hearing, type FlightCue } from '../src/arcade/games/fruit-bat-flight/flight/engine';
+import { flightIn, hearing, type FlightCue, type FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import { flightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { DT, TICKS_PER_SECOND } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
-import type { FlightMoment } from '../src/arcade/games/fruit-bat-flight/play/moments';
+import { momentsOf, type FlightMoment } from '../src/arcade/games/fruit-bat-flight/play/moments';
 
 const W11 = flightLevel('w1-1')!;
 
@@ -118,5 +118,19 @@ describe('every cue is heard, each on its own', () => {
     }
     expect(b).toEqual(a);
     expect(heard.length).toBe(a.event);
+  });
+});
+
+describe('where a moment happened', () => {
+  it('keeps every cue of a hit\'s tick where the Islander touched the tree, not where the hit lifts them', () => {
+    // A leaf brush on the leaf floor and a hit on the same tick; the hit leaves hearts and lifts to hover.
+    const before = { x: 0.78, y: 0.031, phase: 'fly', hit: null, trees: [], first: 0 } as unknown as FlightState;
+    const after = { x: 0.85, y: 0.553, phase: 'hover', hit: 0, trees: [], first: 0 } as unknown as FlightState;
+    const [leaves, bump] = momentsOf(before, after, ['leaves', 'bump'], () => 0.85);
+    expect(leaves).toMatchObject({ cue: 'leaves', x: 0.78, y: 0.031 });
+    expect(bump).toMatchObject({ cue: 'bump', x: 0.78, y: 0.031, treeX: 0.85 });
+    // Without a hit, a cue is where the tick left the Islander.
+    const flown = { ...after, phase: 'fly', hit: null } as unknown as FlightState;
+    expect(momentsOf(before, flown, ['leaves'], () => 0)[0]).toMatchObject({ x: 0.85, y: 0.553 });
   });
 });
