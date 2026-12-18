@@ -34,12 +34,13 @@ The dev entry is an interaction harness, not a shipping route or a proof of Stor
 
 ## Real bake (lead)
 
-After Leon attaches actual family evidence to each adopted W2 review batch, run from the private repository:
+After the family's reviewer attaches actual family evidence to each adopted W2 review batch, run from the private repository:
 
 ```sh
-export LITTLE_ISLAND_WORD_POLICY_LOCK=/Users/leonshimizu/Desktop/ShimizuTechnology/little-island-games-artifacts/v4/w2-words/private/policy/policy-lock.private.json
-W2=/Users/leonshimizu/Desktop/ShimizuTechnology/little-island-games-artifacts/v4/w2-words
-G6=/Users/leonshimizu/Desktop/ShimizuTechnology/little-island-games-artifacts/v4/g6-words
+ARTIFACTS=<path to the private little-island-games-artifacts checkout>
+export LITTLE_ISLAND_WORD_POLICY_LOCK="$ARTIFACTS/v4/w2-words/private/policy/policy-lock.private.json"
+W2="$ARTIFACTS/v4/w2-words"
+G6="$ARTIFACTS/v4/g6-words"
 node scripts/puzzles/words/plan.mjs "$W2/private/g6/theme-bank-input.private.json" "$W2/private/g6/theme-packs.json" "$G6/real-plan-family.private.json"
 node scripts/puzzles/words/bake.mjs "$W2/private/g6/theme-bank-input.private.json" "$G6/real-plan-family.private.json" "$G6/real-bake-family"
 node scripts/puzzles/words/check.mjs "$G6/real-bake-family"

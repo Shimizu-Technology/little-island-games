@@ -112,7 +112,6 @@ vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
-vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
 vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
@@ -149,7 +148,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/Surface", () => ({
     return null;
   },
 }));
-vi.mock("../src/arcade/games/crab-crossing/audioRuntime", () => ({ useCrabCues: () => () => {} }));
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const crab = arcadeGames.find(g => g.id === "crab-crossing")!;

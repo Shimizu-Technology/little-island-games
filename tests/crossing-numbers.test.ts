@@ -7,7 +7,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BufferGeometry, InstancedMesh, Material, Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
-import { crabLevels } from '../src/arcade/games/crab-crossing/engine';
 import { countingWorld } from '../src/arcade/games/crab-crossing/crossing/course';
 import {
   createCrossing,
@@ -97,8 +96,18 @@ function solveFrom(start: CrossingState): { state: CrossingState; steps: number 
 }
 
 describe('Number Lagoon levels and layout', () => {
-  it('reads all eight counting levels from the same source as today without retyping them', () => {
-    const legacy = crabLevels.filter((l) => l.world === 'learn');
+  it('keeps all eight counting levels exactly as earlier builds served them', () => {
+    // Names and patterns as 2.x and 3.x shipped them: saves, cards and the number-line skill read these.
+    const legacy = [
+      ['Count on', [1, 2, 3, 4, 5, 6, 7, 8, 9]],
+      ['Count back', [9, 8, 7, 6, 5, 4, 3, 2, 1]],
+      ['Count on by 2', [2, 4, 6, 8, 10, 12, 14, 16, 18]],
+      ['Count on by 2', [2, 4, 6, 8, 10, 12, 14, 16, 18]],
+      ['Count back by 2', [18, 16, 14, 12, 10, 8, 6, 4, 2]],
+      ['Count on by 5', [5, 10, 15, 20, 25, 30, 35, 40, 45]],
+      ['Count on by 5', [5, 10, 15, 20, 25, 30, 35, 40, 45]],
+      ['Count back by 5', [45, 40, 35, 30, 25, 20, 15, 10, 5]],
+    ].map(([name, numbers], i) => ({ id: `learn-${i + 1}`, index: i + 1, name: name as string, numbers: numbers as number[] }));
     expect(countingLevels).toHaveLength(8);
     expect(countingLevels.map((l) => l.id)).toEqual(legacy.map((l) => l.id));
     for (let i = 0; i < legacy.length; i++) {

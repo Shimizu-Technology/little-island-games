@@ -121,7 +121,7 @@ export function pickEntity(proxies: readonly PickProxy[], point: RoomPoint, scal
     // while intentional touches well onto a furniture frame keep the furniture.
     if (nearActor && nearActorDistance <= 14 / safeScale && !proxies.some(p => p.id === nearActor!.id && p.occupantOf === exact!.id)) return nearActor.id;
   }
-  // Near Stassie's body (not an exact hit on a held item), prioritize Stassie over a held item's reach halo.
+  // Near the character's body (not an exact hit on a held item), prioritize the character over a held item's reach halo.
   if (nearActor && near && near.heldBy === nearActor.id) return nearActor.id;
   const nearReachOk = !exact || !near?.actor || nearDistance <= 14 / safeScale;
   if (near && nearReachOk && (!exact || (near.paintOrder >= exact.paintOrder && !proxies.some(p => p.id === near!.id && p.occupantOf === exact!.id)))) return near.id;
