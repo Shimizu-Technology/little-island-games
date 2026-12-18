@@ -101,10 +101,14 @@ function still(ends: typeof LEVEL_ENDS | typeof ENDLESS_ENDS, t: number): Flight
 /** Sunset Forest: wide, still openings. */
 export const sunsetForest = (step: number): FlightRecipe => still(LEVEL_ENDS, curve(step));
 
-/** Firefly Grove's slow drift, kept by Trade Wind Ridge: 0.02 to 0.03 H each way. */
-export const SLOW_DRIFT = { amp: [0.02, 0.03] as const, speed: 0.04 };
-/** Rainforest Falls' faster drift, kept by Dawn Canopy: 0.03 to 0.04 H each way. */
-export const FAST_DRIFT = { amp: [0.03, 0.04] as const, speed: 0.055 };
+/** Firefly Grove's slow drift, kept by Trade Wind Ridge: 0.02 to 0.03 H each way, at 0.02 H/s at most. */
+export const SLOW_DRIFT = { amp: [0.02, 0.03] as const, speed: 0.02 };
+/**
+ * Rainforest Falls' faster drift, kept by Dawn Canopy: 0.03 to 0.04 H each way, at 0.03 H/s at most.
+ * Faster than that, a shaky hand (taps 0.05 s off) hits too often in Dawn Canopy's small openings
+ * for any planned line to be proved.
+ */
+export const FAST_DRIFT = { amp: [0.03, 0.04] as const, speed: 0.03 };
 /** Rainforest Falls' breathing, kept by Dawn Canopy: 0.01 H wider and narrower. */
 export const BREATHE = { amp: 0.01, speed: 0.03 };
 /** Gusts in the levels: the same plan as Endless's, a gust at most 8.7 s after the one before. */

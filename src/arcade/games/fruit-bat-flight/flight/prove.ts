@@ -106,7 +106,7 @@ export function crossingBand(t: CourseTree): [number, number] {
  * line always leads to where the glider fits. (World 1 and Endless keep every fruit inside the next
  * opening's band wherever it drifts, as they were proved.)
  */
-export type TrailRule = { last: (gap: number) => readonly [number, number] };
+export type TrailRule = { last: (gap: number) => readonly [number, number]; short?: ReadonlySet<number> };
 /** Worlds 2 to 6's rule for a course's trees. */
 export const pathRule = (trees: (i: number) => CourseTree): TrailRule => ({ last: (g) => crossingBand(trees(g + 1)) });
 /**
@@ -114,7 +114,8 @@ export const pathRule = (trees: (i: number) => CourseTree): TrailRule => ({ last
  * evenly across the gap clear of both trunks, at the path's height there, kept inside the band the
  * body fits through the next opening wherever it has drifted (`trailBand`). With a `rule` (Worlds 2
  * to 6), a gap whose flown path puts the last fruit outside the rule's band gets no trail, and no
- * fruit is moved off the path, beyond the step its height is saved to.
+ * fruit is moved off the path, beyond the step its height is saved to; the rule's `short` gaps
+ * carry 3 fruit.
  */
 export function placeTrails(
   trees: (i: number) => CourseTree,
@@ -139,7 +140,7 @@ export function placeTrails(
   for (const g of order) {
     if (placed === want) break;
     if (banned.has(g)) continue;
-    const xs = trailXs(trees(g), trees(g + 1), counts[g], rule ? TRAIL_LEAD : 0),
+    const xs = trailXs(trees(g), trees(g + 1), rule?.short?.has(g) ? 3 : counts[g], rule ? TRAIL_LEAD : 0),
       ys = xs?.map((x) => pathAt(path, x));
     if (!xs || !ys || !ys.every((y) => y !== null)) continue;
     if (rule) {
@@ -326,15 +327,27 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
     path: [number, number][] = [],
     first = proveRoam(level, bare, seed, false, path);
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
-  const banned = new Set<number>(),
-    rule = level.recipe.heights ? pathRule(bare.tree) : undefined;
+  const banned = new Set<number>();
+  let rule = level.recipe.heights ? pathRule(bare.tree) : undefined;
   if (rule) {
-    // Worlds 2 to 6: a trail on every gap the rule allows, then each one the bot cannot collect
-    // after a hit in the tree before it, Helper off or on, is never placed. The rounds below prove
-    // the chosen trails again in full.
-    const every = placeTrails(bare.tree, total - 1, seed, path, banned, rule, total - 1),
-      probe = levelCourse(level, seed, every);
-    every.forEach((t, g) => t && !HELPERS.every((h) => hoverTakesTrail(probe, seed, h, g)) && banned.add(g));
+    // Worlds 2 to 6, Helper off: with no hit the bot flies the same line, trails or not, so the
+    // shaky runs with no hit are the same on the bare course. Too few of them, and nothing else matters.
+    const clean = Array.from({ length: SHAKY_PATTERNS }, (_, p) => proveShakyRun(level, bare, seed, false, p)).filter((r) => r.hits === 0).length;
+    if (clean < 8) return fail(`shaky: ${clean} of ${SHAKY_PATTERNS} with no hit, Helper off`);
+    // A trail on every gap the rule allows; each one the bot cannot collect after a hit in the tree
+    // before it, Helper off or on, gets 3 fruit, and if it still cannot, none. The rounds below
+    // prove the chosen trails again in full.
+    const takes = (rule: TrailRule) => {
+      const every = placeTrails(bare.tree, total - 1, seed, path, banned, rule, total - 1),
+        probe = levelCourse(level, seed, every);
+      return every.map((t, g) => (t ? HELPERS.every((h) => hoverTakesTrail(probe, seed, h, g)) : null));
+    };
+    const long = takes(rule),
+      short = new Set(long.flatMap((ok, g) => (ok === false ? [g] : []))),
+      again = takes({ ...rule, short });
+    long.forEach((ok, g) => ok === null && banned.add(g));
+    short.forEach((g) => again[g] !== true && banned.add(g));
+    rule = { ...rule, short: new Set([...short].filter((g) => again[g] === true)) };
   }
   let trails = placeTrails(bare.tree, total - 1, seed, path, banned, rule);
   // Trails the bot cannot collect whole, Helper off or on, or after a hit tree, move to other gaps; then everything is proved again.
