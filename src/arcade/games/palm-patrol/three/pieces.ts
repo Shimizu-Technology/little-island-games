@@ -177,14 +177,15 @@ export function crackedArmorGeometry(inkThickness = 1.1): InkedModel {
  */
 export function netWrapGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const cord = (radius: number, y: number, rx: number, ry: number) => paint(new TorusGeometry(radius, .045, 3, 22).rotateX(rx).rotateY(ry).translate(0, y, 0), A.netCord);
+  const cord = (radius: number, y: number, rx: number, ry: number) => paint(new TorusGeometry(radius, .045, 3, 12).rotateX(rx).rotateY(ry).translate(0, y, 0), A.netCord);
   for (let k = 0; k < 4; k++) parts.push(cord(1, 0, 0, (k * Math.PI) / 4));
   for (const lat of [-.55, 0, .55]) parts.push(cord(Math.cos(lat), Math.sin(lat), Math.PI / 2, 0));
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4;
-    for (const lat of [-.55, .55]) parts.push(ball(.08, [Math.cos(lat) * Math.sin(a), Math.sin(lat), Math.cos(lat) * Math.cos(a)], A.netKnot, 4));
+    // A knot is a small cube, which reads as a knot at this size and costs a fraction of a ball.
+    for (const lat of [-.55, .55]) parts.push(box(.15, .15, .15, [Math.cos(lat) * Math.sin(a), Math.sin(lat), Math.cos(lat) * Math.cos(a)], A.netKnot, [0, a, 0]));
   }
-  parts.push(ball(.14, [0, 1.02, 0], A.netKnot, 6), cone(.12, .3, [0, 1.2, 0], A.netCord, 5));
+  parts.push(ball(.14, [0, 1.02, 0], A.netKnot, 4), cone(.12, .3, [0, 1.2, 0], A.netCord, 5));
   const g = merge(parts);
   g.scale(1, .72, 1.1);
   fitToScreenBox(g, BEETLE_HALF_W + 3, BEETLE_HALF_H + 3);
@@ -237,9 +238,9 @@ export function blossomGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   for (let i = 0; i < 5; i++) {
     const a = (i * 2 * Math.PI) / 5;
-    parts.push(paint(new CircleGeometry(.42, 10).translate(Math.cos(a) * .52, Math.sin(a) * .52, 0), A.blossomPetal));
+    parts.push(paint(new CircleGeometry(.42, 6).translate(Math.cos(a) * .52, Math.sin(a) * .52, 0), A.blossomPetal));
   }
-  parts.push(paint(new CircleGeometry(.3, 10).translate(0, 0, .02), A.blossomHeart));
+  parts.push(paint(new CircleGeometry(.3, 6).translate(0, 0, .02), A.blossomHeart));
   return merge(parts);
 }
 
