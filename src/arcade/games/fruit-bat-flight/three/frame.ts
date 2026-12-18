@@ -63,6 +63,8 @@ export type FlightSceneFrame = {
   /** Viewport size in pixels (> 0). */
   readonly width: number;
   readonly height: number;
+  /** Share of the height, from the top, that the header and HUD cover; the playfield starts below it (flightView). */
+  readonly clearTop?: number;
   /** Scene clock in seconds. */
   readonly clock: number;
   readonly reducedMotion: boolean;

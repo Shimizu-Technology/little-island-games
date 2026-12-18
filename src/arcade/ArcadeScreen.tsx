@@ -359,9 +359,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const overlaid = headerMode === "overlay", headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
+  // An edge-to-edge round (the game's `edgeToEdge`) reaches out past the safe areas, as Lagoon Run's route does.
+  const edgeToEdge = playing && !!level && !!play.edgeToEdge?.(level), edgeChrome = lagoonChrome || edgeToEdge;
   // Lagoon Run's route draws edge to edge (src/app/arcade.tsx), so this screen keeps it clear of the safe areas
-  // itself. Every other game's route already keeps this screen inside them, so nothing is added here.
-  const topSafe = lagoonGame ? insets.top : 0, leftSafe = lagoonGame ? insets.left : 0, rightSafe = lagoonGame ? insets.right : 0;
+  // itself, as it does an edge-to-edge round. Every other game's route already keeps this screen inside them.
+  const topSafe = lagoonGame || edgeToEdge ? insets.top : 0, leftSafe = lagoonGame || edgeToEdge ? insets.left : 0, rightSafe = lagoonGame || edgeToEdge ? insets.right : 0;
   // Back and Pause in "controls" and "side" sit over the scene with no dark bar behind them, so they keep the
   // shell border. Only the "side" column's text sits on a dark fill, so it uses the light ink.
   const darkOverlayHeader = overlaid || lagoonChrome, lightInk = darkOverlayHeader || headerMode === "side";
@@ -378,7 +380,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (!pauseGate.current.playing || credited.current === liveRound.current || pauseGate.current.sheet) return;
     setPaused(true);
   }, [setPaused]);
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={lagoonChrome ? insets : undefined} family={family} onPause={pause}/> : null;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning, level ?? undefined) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
@@ -453,6 +455,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
   return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
+  }, edgeToEdge && {
+    marginTop: -insets.top, marginBottom: -insets.bottom, marginLeft: -insets.left, marginRight: -insets.right,
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}
 
@@ -525,7 +529,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           borderBottomColor: "#EFE2CB",
         },
         overlaid && { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
-        lagoonChrome && {
+        edgeChrome && {
           paddingTop: 8 + insets.top,
           paddingLeft: 14 + insets.left,
           paddingRight: 14 + insets.right,
@@ -651,7 +655,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             }}
           >
             <Heading style={{ ...headingFace, textAlign: "center", fontSize: 28, lineHeight: 33, color: SHELL_INK }}>
-              {result.cleared ? play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "Game over"}
+              {result.cleared ? typeof play.clearedTitle === "function" ? play.clearedTitle(level ?? "endless") : play.clearedTitle : result.outcome === "stopped" ? "A lovely place to stop" : "Game over"}
             </Heading>
 
             {result.cleared && <StarReveal stars={result.stars} onTone={sound.tone} active={foreground && !sheet} />}

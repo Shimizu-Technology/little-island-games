@@ -4,7 +4,7 @@
  * grove behind the slim panel-free bar (and the side margins on a short landscape phone), the first-toss
  * tip, touches mapped onto the beach on the next frame, Pause, turning the device, `onEnd` before the
  * result, Finish, the Endless best cheer, keys on the web, the frame meter on the Pause sheet, Play Again
- * with no count, hit flashes, and the grove freed with every round.
+ * with no count, hit flashes (drawn in the grove since PP1.09), and the grove freed with every round.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -331,18 +331,19 @@ describe('the end of a round', () => {
     }
   });
 
+  // PP1.09 draws hits in the grove itself (play/effects.ts): the beetle flashes white, and a net rings a sparkle.
   it('flashes white on a hit and rings a sparkle on a net, with no score text', async () => {
     await mount({ level: 'endless' });
     await act(async () => surface().down(1, screenX(180)));
+    const drawn = () => runtime.stages[0].frames;
     let seen = false;
     for (let i = 0; i < 600 && !seen; i++) {
       await frame();
-      seen = has('patrol-flash');
+      seen = (drawn()[drawn().length - 1].fx?.flashes.size ?? 0) > 0;
     }
     expect(seen).toBe(true);
-    await frame();
-    await frame();
-    expect(has('patrol-sparkle')).toBe(true);
+    await frames(0.1);
+    expect(drawn().some((f) => f.fx?.bursts.some((b) => b.kind === 'ring'))).toBe(true);
     expect(JSON.stringify(tree!.toJSON())).not.toMatch(/\+40|Net!|Bonk/);
   });
 

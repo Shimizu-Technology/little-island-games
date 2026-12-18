@@ -41,4 +41,7 @@ export const arcadeFeel: Record<string, Feel> = {
   // The 3D garden: a light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest, a soft thud on a bump.
   'rail-swoosh-up': 'select', 'rail-swoosh-right': 'select', 'rail-swoosh-down': 'select', 'rail-swoosh-left': 'select',
   'rail-mango': 'tap', 'rail-cozy': 'success', 'rail-bonk': 'soft',
+  // Palm Patrol's 3D grove: the lightest tick on a toss, a crisp pop on a net, a warm pulse on a power-up caught,
+  // and a soft thud on a leaf shield or a lost heart. Its wave clear plays the shared clear tone's warm pulse.
+  'palm-toss': 'select', 'palm-net': 'tap', 'palm-twin': 'success', 'palm-repair': 'success', 'palm-shield': 'soft', 'palm-heart': 'soft',
 };
