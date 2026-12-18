@@ -56,7 +56,6 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const [tapX] = useState(() => new Animated.Value(-999));
   const [tapY] = useState(() => new Animated.Value(-999));
   const box = useRef({ width: 1, height: 1 });
-  const onLayout = useCallback((e: LayoutChangeEvent) => { box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height }; }, []);
   const showing = useRef<Showing | null>(null);
   /** The taps already shown, for the round on screen. */
   const shown = useRef<{ round: Round | null; taps: number }>({ round: null, taps: 0 });
@@ -78,8 +77,8 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
   }, [cover]);
 
-  /** Shows a tap: on the ring it picks, or anywhere on the forest. With Reduce Motion it stays, still. */
-  const showTap = useCallback((s: Showing) => {
+  /** Puts the tap ring on the ring the tap picks, or on the forest, for the latest layout. */
+  const placeTap = useCallback((s: Showing) => {
     const { width, height } = box.current;
     if (s.round instanceof CanopyLessonRound) {
       const v = s.round.view(), ring = v.chosen ?? 1;
@@ -90,13 +89,25 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       tapX.setValue(TAP_SPOT.x * width - TAP_SIZE / 2);
       tapY.setValue(TAP_SPOT.y * height - TAP_SIZE / 2);
     }
+  }, [tapX, tapY]);
+  // A layout can arrive after the first frame, or change on rotation or resize: a tap already
+  // shown (the still one under Reduce Motion stays up) moves with it.
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    box.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
+    const s = showing.current;
+    if (s && s.round.tapped > 0) placeTap(s);
+  }, [placeTap]);
+
+  /** Shows a tap: on the ring it picks, or anywhere on the forest. With Reduce Motion it stays, still. */
+  const showTap = useCallback((s: Showing) => {
+    placeTap(s);
     tapGrow.stopAnimation();
     if (reduced) tapGrow.setValue(0.5);
     else {
       tapGrow.setValue(0);
       Animated.timing(tapGrow, { toValue: 1, duration: TAP_SHOW * 1000, useNativeDriver: nativeDriver }).start();
     }
-  }, [reduced, tapX, tapY, tapGrow]);
+  }, [reduced, placeTap, tapGrow]);
 
   const draw = useCallback((s: Showing, dt: number, w: number, h: number) => {
     if (s.round instanceof CanopyLessonRound) {

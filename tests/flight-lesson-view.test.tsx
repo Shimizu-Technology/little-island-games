@@ -90,6 +90,40 @@ describe('the flying lesson as drawn', () => {
     expect(rt.stages[0].views[rt.stages[0].views.length - 1].x).toBe(still.x);
   });
 
+  it('with Reduce Motion keeps the still tap on its spot when the layout comes late, or turns or resizes', async () => {
+    rt.reduced = true;
+    await act(async () => { tree = create(<FlightShowMe learning={false}/>); });
+    // The first frame comes before any layout: the still shows its tap, placed on a 1 by 1 box.
+    lastGL().onFrame({} as never, 330, 248, 1 / 60);
+    const at = () => {
+      const tap = tree!.root.findByProps({ testID: 'flight-lesson-tap' });
+      const [x, y] = tap.props.style.transform as { translateX?: { value: number }; translateY?: { value: number } }[];
+      return { x: x.translateX!.value, y: y.translateY!.value, shown: (tap.props.style.opacity as { value: number }).value };
+    };
+    expect(at().shown).toBe(0.5);
+    const layout = (width: number, height: number) => act(async () => {
+      tree!.root.findByProps({ testID: 'flight-lesson' }).props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+    });
+    await layout(330, 248);
+    expect(at().x).toBeCloseTo(0.78 * 330 - 28);
+    expect(at().y).toBeCloseTo(0.72 * 248 - 28);
+    // Turned on its side: no new frame is drawn under Reduce Motion, and the tap still follows.
+    await layout(480, 360);
+    expect(at().x).toBeCloseTo(0.78 * 480 - 28);
+    expect(at().y).toBeCloseTo(0.72 * 360 - 28);
+    expect(at().shown).toBe(0.5);
+  });
+
+  it('does not show a tap on a layout before the lesson has tapped', async () => {
+    await act(async () => { tree = create(<FlightShowMe learning={false}/>); });
+    lastGL().onFrame({} as never, 330, 248, 1 / 60);
+    await act(async () => {
+      tree!.root.findByProps({ testID: 'flight-lesson' }).props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 330, height: 248 } } });
+    });
+    const tap = tree!.root.findByProps({ testID: 'flight-lesson-tap' });
+    expect((tap.props.style.transform[0] as { translateX: { value: number } }).translateX.value).toBe(-999);
+  });
+
   it('lets go of the surface and the forest when the sheet closes, and starts again from the top', async () => {
     await act(async () => { tree = create(<FlightShowMe learning={false} active/>); });
     for (let i = 0; i < 90; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60);

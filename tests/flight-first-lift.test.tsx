@@ -13,11 +13,13 @@ import { arcadeGames } from "../src/arcade/registry";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
+import { emptyArcade, emptyArcadeLearner, openedOutfits, openedWorlds } from "../src/arcade/progress";
+import { arcadePlays } from "../src/arcade/plays";
 import type { FlightView } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import { flightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import type { FlightSurfaceProps } from "../src/arcade/games/fruit-bat-flight/play/touchSurface";
-import type { WorldId } from "../src/arcade/types";
+import { allLevelIds, type LevelId, type Stars, type WorldId } from "../src/arcade/types";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 
 const motion = vi.hoisted(() => ({ hold: false, held: [] as (() => void)[] }));
@@ -25,6 +27,7 @@ const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+const spoken = vi.hoisted(() => [] as string[]);
 
 vi.mock("../src/state/storage", () => ({
   storage: {
@@ -106,10 +109,11 @@ vi.mock("../src/islander/Companion", () => ({ Companion: "Companion" }));
 vi.mock("../src/personalization/LearnerChip", () => ({ LearnerChip: () => null }));
 vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
-// Crab Crossing has its own lesson, so the shared teaching page never shows here.
+// Fruit Bat Flight has its own lesson, so the shared teaching page never shows here.
 vi.mock("../src/arcade/Teaching", () => ({ Teaching: () => null }));
 vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
-vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+// The screen's spoken lines are kept by key, to check which intro each place asks for (none has a clip in tests).
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say(key: string) { spoken.push(key); return false; }, tone() {} }) }));
 vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
@@ -179,6 +183,7 @@ beforeEach(() => {
   gl.stages = [];
   gl.views = [];
   gl.surface = null;
+  spoken.length = 0;
   motion.hold = false;
   motion.held = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
@@ -249,5 +254,67 @@ describe("Journey 1: from opening Fruit Bat Flight to the first lift", () => {
     expect((after.view as FlightView).phase).toBe("fly");
     expect((after.view as FlightView).vy).toBeGreaterThan(0);
     expect(taps).toBe(4);
+  });
+});
+
+describe("the intro each place speaks (issue #196: the screen passes the level to Fruit Bat's speech)", () => {
+  const button = (label: RegExp) => {
+    const found = root!.root.findAll(n => typeof n.props.onPress === "function" && label.test(textOf(n)) && !n.props.disabled);
+    expect(found.length, String(label)).toBeGreaterThan(0);
+    return found[0];
+  };
+  const press = async (node: ReactTestInstance) => { await act(async () => { node.props.onPress(); }); };
+  /** Opens a level, then "Show me & play" (the teaching sheet), "Hear how to play" and "I'm ready" (the start). */
+  const walk = async (level: string, threeD: boolean) => {
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={bat} /></StoreProvider>); });
+    // On the map, with no level chosen, nothing is said, and no start or teaching button is offered.
+    expect(spoken).toEqual([]);
+    expect(root!.root.findAll(n => n.props.testID === "arcade-start-dock")).toHaveLength(0);
+    expect(root!.root.findAll(n => typeof n.props.onPress === "function" && /Show me|I.m ready|Hear how to play/.test(textOf(n)))).toHaveLength(0);
+    // The level's world tab, then the level.
+    const tab = `World ${bat.worlds.findIndex(w => level.startsWith(`${w.id}-`)) + 1}`;
+    const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+    await press(tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === tab)[0]);
+    await press(root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0]);
+    const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
+    await press(dock.findAll(n => typeof n.props.onPress === "function" && /Show me & play/.test(textOf(n)))[0]);
+    await act(async () => { await import("../src/arcade/games/fruit-bat-flight/play/ShowMe"); });
+    const taught = spoken.length;
+    await press(button(/Hear how to play/));
+    const heard = spoken.length;
+    await press(button(/I.m ready/));
+    // The round started: the sheet and the start dock are gone, and the 3D board is up only in a 3D world.
+    expect(root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto")).toHaveLength(0);
+    expect(root!.root.findAll(n => n.props.testID === "arcade-start-dock")).toHaveLength(0);
+    expect(gl.stages.map(s => s.testID)).toEqual(threeD ? ["flight3d-gl"] : []);
+    return { teach: spoken.slice(0, taught), hear: spoken.slice(taught, heard), start: spoken.slice(heard) };
+  };
+
+  it("a Sunset Forest round, with its world switched on, asks for the new intro at the sheet, Hear how to play and the start", async () => {
+    const said = await walk("w1-1", true);
+    expect(said).toEqual({ teach: ["arcade-flight3d-intro"], hear: ["arcade-flight3d-intro"], start: ["arcade-flight3d-intro"] });
+  });
+
+  it("a round in a world still in 2D (W2 at the checkpoint) asks for today's intro at all three", async () => {
+    // A profile with every Sunset Forest level at three stars, so W2 is open, and not yet shown how to play.
+    const stars: Partial<Record<LevelId, Stars>> = Object.fromEntries(allLevelIds.filter(id => id.startsWith("w1-")).map(id => [id, 3]));
+    const progress = { stars, openWorlds: openedWorlds(stars), best: 0, outfit: "island", unlockedOutfits: openedOutfits(stars), coached: false };
+    expect(progress.openWorlds).toContain("w2");
+    const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
+    const arcade = { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { "fruit-bat-flight": progress } } } };
+    db.raw = JSON.stringify({ ...emptySave(), learning, arcade });
+    const said = await walk("w2-1", false);
+    expect(said).toEqual({ teach: ["arcade-flight-intro"], hear: ["arcade-flight-intro"], start: ["arcade-flight-intro"] });
+  });
+
+  it("with no level, the start and the teaching lines are today's intro, with the switch on", () => {
+    // The screen speaks only once a level is chosen (start() returns before speaking without one, and the
+    // teaching buttons sit in the level's own card, dock and Pause sheet), so the no-level answer is asked directly.
+    const play = arcadePlays["fruit-bat-flight"];
+    expect(served.has("w1")).toBe(true);
+    expect((play.startSpeech ?? play.speech)(false, false, undefined)).toBe("arcade-flight-intro");
+    expect(play.speech(false, false, undefined)).toBe("arcade-flight-intro");
+    expect(play.speech(false, true, undefined)).toBe("arcade-flight-intro");
+    expect(play.speech(true, false, undefined)).toBe("arcade-flight-math");
   });
 });
