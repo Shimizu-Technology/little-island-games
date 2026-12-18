@@ -108,7 +108,7 @@ describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
     }
     // The canoe targets climb from World 2's 7 to World 6's 17, as the spec's world table has them.
     expect(LATER.map(w => [1, 8].map(n => cargoTarget(`${w}-${n}` as const)))).toEqual([[7, 9], [9, 11], [11, 13], [13, 15], [15, 17]]);
-    // Number Voyage has no 3D levels yet and keeps today's cards.
+    // Number Voyage plays in 3D only behind "learn" (CC1.13), which this set leaves off, so it keeps today's cards.
     for (const level of today.levels.filter(l => l.world === 'learn')) expectToday(on, level);
   });
 

@@ -18,7 +18,10 @@ import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
 import * as meter from '../src/arcade/games/canoe-cargo/play/meter';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
-import { cargoTarget } from '../src/arcade/games/canoe-cargo/cargo/pace';
+import { cargoTarget, voyageSkill } from '../src/arcade/games/canoe-cargo/cargo/pace';
+import { recordPracticeNote } from '../src/practice/notes';
+import { applyWarmup } from '../src/state/warmupAction';
+import { emptySave, type Save } from '../src/state/validation';
 import { CARGO_HELPER, CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from '../src/arcade/games/canoe-cargo/play/words';
 
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -321,9 +324,10 @@ describe('served seeds', () => {
   it('never serves an unproved seed: a switched-on world with no proved pool or no canoe target keeps today\'s board', () => {
     const all = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const);
     for (const level of old.cargoLevels) expect(cargo3DLevel(level, all) === null, level.id).toBe(!(level.id in provedCargo.levels));
-    // No canoe target yet (Number Voyage, until CC1.13): even a proved pool keeps today's board.
-    expect(cargoTarget('learn-1')).toBeNull();
-    expect(cargo3DLevel(old.cargoLevel('learn-1'), all, { levels: { 'learn-1': [1, 2, 3] } })).toBeNull();
+    // Number Voyage has its canoe targets since CC1.13: with no proved pool it keeps today's board, with one it serves only that pool.
+    expect(cargoTarget('learn-1')).toBe(4);
+    expect(cargo3DLevel(old.cargoLevel('learn-1'), all, { levels: {} })).toBeNull();
+    expect(cargo3DLevel(old.cargoLevel('learn-1'), all, { levels: { 'learn-1': [1, 2, 3] } })).toMatchObject({ id: 'learn-1', world: 'learn', target: 4, seeds: [1, 2, 3] });
     // A target but no proved pool keeps today's board too.
     expect(cargoTarget('w2-1')).not.toBeNull();
     expect(cargo3DLevel(old.cargoLevel('w2-1'), all, { levels: {} })).toBeNull();
@@ -356,5 +360,82 @@ describe('the Pause sheet frame meter', () => {
     expect(meter.describeTally(meter.cargoTally()).text).toBe('0 s measured · 40.0% of frames slower than 33 ms');
     meter.resetCargoTally();
     expect(meter.cargoTally()).toEqual(meter.emptyTally());
+  });
+});
+
+// CC1.13: Number Voyage's learning credit moves to its new sums only behind the switch.
+const VOYAGE_LEVELS = today.levels.filter((l) => l.world === 'learn');
+/** What the shared screen writes for a cleared learning level: the warmup record and the practice note, exactly as ArcadeScreen does. */
+function credit(save: Save, skill: string, config: Parameters<typeof applyWarmup>[2], round: string): Save {
+  const after = applyWarmup(save, [{ skill, helped: false }], config, round);
+  return { ...after, practiceNotes: recordPracticeNote(after.practiceNotes, skill, false) };
+}
+
+describe("Number Voyage's learning credit, behind the off switch", () => {
+  it("ships today's credit: with CARGO_3D empty, every Number Voyage level credits today's sum", () => {
+    expect(CARGO_3D.size).toBe(0);
+    expect(withCargo3D(today)).toBe(today);
+    // Today's 2D sums are 9, 12, 15, 18, 12, 15, 18 and 21, so learn-2 credits adding within 20.
+    expect(VOYAGE_LEVELS.map((l) => today.learningSkill(l)?.skill)).toEqual([
+      "num.add-within-10",
+      "num.add-within-20",
+      "num.add-within-20",
+      "num.add-within-20",
+      "num.add-within-20",
+      "num.add-within-20",
+      "num.add-within-20",
+      "num.add-within-100",
+    ]);
+  });
+
+  it('moves to the new sums only when "learn" is switched on: learn-2 then credits adding within 10', () => {
+    const { play: on } = switched("learn");
+    const levels = VOYAGE_LEVELS.map((l) => on.level(l.id));
+    for (const level of levels) expect(playsCargo3D(level, new Set(["learn"]))).toBe(true);
+    expect(levels.map((l) => on.learningSkill(l)?.skill)).toEqual(VOYAGE_LEVELS.map((l) => voyageSkill(l.id)));
+    expect(on.learningSkill(on.level("learn-2"))?.skill).toBe("num.add-within-10");
+    // Only the skill changes: the practice settings are today's.
+    for (const l of VOYAGE_LEVELS) expect(on.learningSkill(on.level(l.id))?.config).toEqual(today.learningSkill(l)?.config);
+    // The level object today's screen still holds (a 2D card) is read by its id, so it gets the same answer.
+    expect(on.learningSkill(VOYAGE_LEVELS[1])?.skill).toBe("num.add-within-10");
+  });
+
+  it('with "learn" on beside World 1, swaps learningSkill too, and every non-Voyage level passes today\'s credit through', () => {
+    const { on, play } = switched("w1", "learn");
+    const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
+    expect(keys.filter((k) => play[k] !== today[k])).toEqual([...SWAPPED, "learningSkill"].sort());
+    for (const key of keys.filter((k) => !SWAPPED.includes(k) && k !== "learningSkill")) expect(play[key], key).toBe(today[key]);
+    for (const level of today.levels) {
+      const credit = play.learningSkill(play.level(level.id));
+      if (level.id.startsWith("learn-")) expect(credit?.skill, level.id).toBe(voyageSkill(level.id));
+      else expect(credit, level.id).toEqual(today.learningSkill(level));
+    }
+    // A World 1 level plays 3D, and its credit is still today's.
+    expect(playsCargo3D(play.level("w1-1"), on)).toBe(true);
+    expect(play.learningSkill(play.level("w1-1"))).toEqual(today.learningSkill(today.level("w1-1")));
+  });
+
+  it("keeps today's credit for every Number Voyage level while any other world is switched on, and for every other world's level", () => {
+    for (const worlds of [["w1"], ["w1", "endless"], ["w1", "w2", "w3", "w4", "w5", "w6", "endless"]] as (WorldId | "endless")[][]) {
+      const { play } = switched(...worlds);
+      for (const level of today.levels) expect(play.learningSkill(play.level(level.id)), `${worlds} ${level.id}`).toEqual(today.learningSkill(level));
+    }
+  });
+
+  it("leaves a save's existing learn-2 credit under adding within 20 exactly as it was when a 3D learn-2 is cleared", () => {
+    const { play: on } = switched("learn"),
+      before2D = today.learningSkill(today.level("learn-2"))!,
+      after3D = on.learningSkill(on.level("learn-2"))!;
+    expect([before2D.skill, after3D.skill]).toEqual(["num.add-within-20", "num.add-within-10"]);
+    // A save from today's build: learn-2 cleared twice, credited to adding within 20.
+    let save = credit(emptySave(), before2D.skill, before2D.config, "round-a");
+    save = credit(save, before2D.skill, before2D.config, "round-b");
+    expect(save.practiceNotes?.["num.add-within-20"]).toEqual({ independent: 2, helped: 0 });
+    const kept = JSON.stringify({ notes: save.practiceNotes?.["num.add-within-20"], learning: save.learning });
+    // The new build clears the 3D learn-2: the new credit goes to adding within 10, and the old entry is untouched.
+    const next = credit(save, after3D.skill, after3D.config, "round-c");
+    expect(next.practiceNotes?.["num.add-within-10"]).toEqual({ independent: 1, helped: 0 });
+    expect(JSON.stringify({ notes: next.practiceNotes?.["num.add-within-20"], learning: next.learning })).toBe(kept);
+    expect(Object.keys(next.practiceNotes ?? {}).sort()).toEqual(["num.add-within-10", "num.add-within-20"]);
   });
 });
