@@ -726,6 +726,7 @@ export function SongBoard({
   helper,
   outfit,
   onResult,
+  onEnd,
   onTone,
   onSay,
   debug,
@@ -737,6 +738,7 @@ export function SongBoard({
   helper: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped?: boolean) => void;
+  onEnd?: () => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug?: boolean;
@@ -802,6 +804,8 @@ export function SongBoard({
     }, 450);
     return () => clearTimeout(timer);
   }, [status]);
+  const over = !!songResult(s);
+  useEffect(() => { if (over) onEnd?.(); }, [over, onEnd]);
   useEffect(() => {
     const result = songResult(s);
     if (!result || !active || reported.current) return;

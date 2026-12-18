@@ -55,7 +55,7 @@ function SoftDrop({ active, onChange, onTap }: { active: boolean; onChange: (hel
   const style = useAnimatedStyle(() => ({ opacity: point.value.down ? .72 : 1 }));
   return <GestureDetector gesture={gesture}><Animated.View collapsable={false} testID="cargo-soft" accessible accessibilityRole="button" accessibilityLabel="Soft drop, hold to fall twenty times faster" accessibilityState={{ disabled: !active }} onAccessibilityTap={onTap} style={[{ ...ui.control, ...(Platform.OS === "web" ? { touchAction: "none" as const } : {}) }, style]}><Text style={ui.symbol}>↓</Text></Animated.View></GestureDetector>;
 }
-export function CargoBoard({ initial, active, helper, outfit, onResult, onTone, debug = false, width, height }: { width: number; height: number; initial: CargoState; active: boolean; helper: boolean; outfit: OutfitId; onResult: (result: ArcadeResult, helped?: boolean) => void; onTone: (tone: string) => void; debug?: boolean }) {
+export function CargoBoard({ initial, active, helper, outfit, onResult, onEnd, onTone, debug = false, width, height }: { width: number; height: number; initial: CargoState; active: boolean; helper: boolean; outfit: OutfitId; onResult: (result: ArcadeResult, helped?: boolean) => void; onEnd?: () => void; onTone: (tone: string) => void; debug?: boolean }) {
   const reduced = useReducedMotion(), wide = width > height, compact = height < 500, learning = initial.level !== "endless" && !!initial.level.targetSum;
   // The parent measures below its header and safe areas. Reserve all controls before sizing the grid.
   const cell = Math.max(1, Math.min(43, (width - (wide ? (compact ? 262 : 226) : 30)) / COLS, (height - (wide ? compact ? 142 : 110 : 262) - (learning ? 80 : 0) - (initial.level === "endless" ? 48 : 0) - (debug ? 14 : 0)) / ROWS));
@@ -68,6 +68,8 @@ export function CargoBoard({ initial, active, helper, outfit, onResult, onTone, 
   const { snapshot: s, dispatch, state: stateRef, budget } = useArcadeLoop({ initial, step: cargoStep, reduce: cargoTransition, input: idle, active, pose });
   const heard = useRef(0), bumped = useRef(0);
   useEffect(() => { if (active) { dispatch({ type: "helper", value: helper }); dispatch({ type: "soft", value: false }); if (helper) helped.current = true; } }, [active, helper, dispatch]);
+  const over = !!cargoResult(s);
+  useEffect(() => { if (over) onEnd?.(); }, [over, onEnd]);
   useEffect(() => {
     const result = cargoResult(s); if (!result || !active || reported.current) return;
     const timer = setTimeout(() => { reported.current = true; onResult(result, helped.current || !!s.helped); }, result.cleared ? 200 : 0);

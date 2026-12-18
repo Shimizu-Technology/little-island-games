@@ -14,6 +14,7 @@ import type { Direction } from '../../grid/rules';
 import type { CrossingLevel } from '../crossing/levels';
 import { crossingSeed } from '../crossing/levels';
 import { Shell } from '../../lagoon-run/World';
+import { announce, useScreenReader } from './announce';
 import { CrossingRun } from './controller';
 import { ArrowPresses, keyHop } from './keys';
 import { LearningHud } from './LearningHud';
@@ -34,8 +35,11 @@ export type CrossingBoardProps = {
   /** The outfit chosen for the round; the companion wears it. */
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
   onTone: ArcadeTone;
   overlayTop?: number;
+  /** The on-screen arrows; the Pause sheet's switch hides them. Touch, swipe and keys work either way. */
+  arrows?: boolean;
 };
 
 const ARROWS: readonly { dir: Direction; glyph: string; label: string }[] = [
@@ -49,12 +53,13 @@ const HINT_ROWS = 2;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** The six worlds and Endless in 3D: the child's own Islander hops; React draws only what the round publishes. */
-export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onTone, overlayTop = 0 }: CrossingBoardProps) {
+export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, onResult, onEnd, onTone, overlayTop = 0, arrows = true }: CrossingBoardProps) {
   const reduced = useReducedMotion();
+  const reader = useScreenReader();
   // The hopper is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
-  const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper));
+  const [run] = useState(() => new CrossingRun(level, crossingSeed(level, seed), helper, level === 'endless' ? bestRow : null));
   const stage = useMemo(
     () => new CrossingStage(run.state, level === 'endless' ? 'endless' : level.world, look,
       level === 'endless' ? (bestRow ? { kind: 'best', row: bestRow } : null) : level.counting ? null : { kind: 'finish', row: level.distance }, outfit),
@@ -68,8 +73,8 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   // Input counts from the start; what comes before the first drawn frame waits for it, and that frame applies it before time moves.
   const running = active && !result;
   useLayoutEffect(() => {
-    run.configure({ active: running, helper, onHud: setHud, onSound: sound => playCrossing(onTone, sound), onEnd: end => { hushTraffic(onTone); setResult({ result: end, helped: end.helped }); } });
-  }, [run, running, helper, onTone]);
+    run.configure({ active: running, helper, onHud: setHud, onSound: sound => playCrossing(onTone, sound), onEnd: end => { hushTraffic(onTone); setResult({ result: end, helped: end.helped }); }, onSay: reader ? announce : null });
+  }, [run, running, helper, onTone, reader]);
 
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
@@ -78,6 +83,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
   }, [run, stage, reduced, meter]);
 
+  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
   useEffect(() => {
     if (!result || !active) return;
     const { outcome } = result.result;
@@ -86,6 +92,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
   }, [result, active, onResult]);
 
   const hop = useCallback((d: Direction) => run.hop(d), [run]);
+  const check = useCallback(() => announce(run.checkAhead()), [run]);
   const touch = useMemo(() => ({
     down: (id: number, x: number, y: number, t: number) => run.touchDown(id, x, y, t),
     move: (id: number, x: number, y: number, t: number) => run.touchMove(id, x, y, t),
@@ -123,7 +130,7 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     : Math.min(100, (hud.row / Math.max(1, hud.distance)) * 100);
   return <View style={styles.fill} testID="crossing-board">
     <GLStage onFrame={frame} active={active} testID="crossing-gl"/>
-    <CrossingSurface active={running} label={label} hop={hop} {...touch}/>
+    <CrossingSurface active={running} label={label} hop={hop} check={check} {...touch}/>
     <View pointerEvents="none" testID="crossing-hud" style={[styles.hud, { top }]}>
       <View style={patternBeside ? [styles.row, styles.rowLeft] : styles.row}>
         <View style={styles.pill} testID="crossing-distance" accessible accessibilityLabel={endless ? `Row ${hud.row}` : counting && hud.lagoon ? `${hud.lagoon.solved} of ${hud.lagoon.total} numbers` : `Row ${hud.row} of ${hud.distance}`}>
@@ -134,19 +141,19 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
         {endless
           ? bestRow ? <View style={styles.pill} testID="crossing-best" accessible accessibilityLabel={`Your best is row ${bestRow}`}><Text maxFontSizeMultiplier={1.3} style={styles.small}>BEST</Text><Text maxFontSizeMultiplier={1.3} style={styles.big}>{bestRow}</Text></View> : <View/>
           : !counting ? <View style={styles.pill} testID="crossing-shells" accessible accessibilityLabel={`${hud.shells} of ${hud.shellGoal} shells`}><Shell size={24}/><Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.shells}/{hud.shellGoal}</Text></View> : null}
-        {!counting ? <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
+        {!counting ? <View style={styles.pill} testID="crossing-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>
           <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
         </View> : null}
       </View>
       {patternBeside ? null : <LearningHud level={level} hud={hud}/>}
       {!endless ? <View style={styles.bar}><View style={[styles.barFill, { width: `${progressPct}%` }]}/></View> : null}
     </View>
-    <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
+    {arrows ? <View pointerEvents="box-none" style={styles.arrows} testID="crossing-arrows">
       <Arrow {...ARROWS[0]} active={running} onHop={hop}/>
       <View style={styles.arrowRow}>{ARROWS.slice(1).map(a => <Arrow key={a.dir} {...a} active={running} onHop={hop}/>)}</View>
-    </View>
+    </View> : null}
     {/* One column, anchored at the bottom: Finish keeps its place and the hint stacks above it, at any text size. */}
-    <View pointerEvents="box-none" style={styles.corner}>
+    <View pointerEvents="box-none" style={arrows ? styles.corner : [styles.corner, styles.cornerWide]}>
       {hud.row < HINT_ROWS && !result ? <View pointerEvents="none" testID="crossing-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>Tap to hop · swipe to steer</Text>
       </View> : null}
@@ -178,6 +185,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   bar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(16,47,57,.4)', overflow: 'hidden', marginHorizontal: 4 },
   barFill: { height: 6, backgroundColor: '#FFD15C' },
   corner: { position: 'absolute', left: 10, bottom: 12, right: 170, gap: 8, alignItems: 'flex-start' },
+  cornerWide: { right: 10 },
   hintText: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
   arrows: { position: 'absolute', right: 10, bottom: 12, gap: 4, alignItems: 'center' },
   arrowRow: { flexDirection: 'row', gap: 4 },

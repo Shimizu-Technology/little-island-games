@@ -31,7 +31,6 @@ export function LearningHud({ level, hud }: { level: CrossingLevel | 'endless'; 
       accessible
       accessibilityRole="text"
       accessibilityLabel={voiceOverLabel}
-      accessibilityLiveRegion="polite"
       style={styles.strip}
     >
       <Text maxFontSizeMultiplier={1.3} style={styles.title} numberOfLines={1}>

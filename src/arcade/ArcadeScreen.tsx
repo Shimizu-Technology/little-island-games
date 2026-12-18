@@ -15,7 +15,8 @@ import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useI
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { playsRail3D } from "./games/rail-parade/play/choose";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle } from "../games/match";
@@ -171,6 +172,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const together = !!play.familyMatch && mode === "together";
   const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]] };
   const helperUsed = useRef(person.helper);
+  // The round whose play has ended, and the Helper its board had then. From that moment the result is fixed:
+  // a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
+  const [ended, setEnded] = useState<{ round: string; helper: boolean } | null>(null);
   const startAfterTeach = useRef(false), credited = useRef(""), [reminder, setReminder] = useState(false), scroll = useRef<ScrollView>(null);
   const [finishError, setFinishError] = useState(""), [invalidResult,setInvalidResult]=useState(false);
   const failedResult = useRef<{ result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null } | null>(null);
@@ -186,7 +190,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setPlaying(false); setPaused(false); setResult(null); setRound(""); setLevel(null);
     startAfterTeach.current = false; credited.current = ""; failedResult.current = null; setFinishError("");
     setSheet(current => current === "settings" ? current : null);
-    setSavedReef(undefined); setChestOffer(null);
+    setSavedReef(undefined); setChestOffer(null); setEnded(null);
     setName(owner.id === "family" ? "Family" : owner.name);
   }, [identity, owner.id, owner.name]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
@@ -195,7 +199,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   useEffect(() => { markArcadePlaying(active); return () => markArcadePlaying(false); }, [active]);
   const { arcade } = store;
   useEffect(() => {
-    if (!playing || !person.helper) return;
+    if (!playing || !person.helper || ended?.round === liveRound.current) return;
     helperUsed.current = true;
     // Helper switched on from the pause sheet reaches no reef move, so mark the saved round helped now.
     const session = person.session;
@@ -228,7 +232,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     liveRound.current = round;
     // Dares are personal marks: none in a two-player match, and young-child mode hides them.
     launchDare.current = !together && !comfort.youngChild && dare !== null && level !== "endless" && arcadeDare(dare)?.level === level.id ? dare : null; setRoundDare(launchDare.current);
-    setSavedReef(undefined); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
+    setSavedReef(undefined); setEnded(null); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
     helperUsed.current = person.helper;
     if (together) setMatch(previous => ({ ...previous, names: newMatch(previous.names).names }));
     if (level === "endless" || play.familyMatch) store.rememberPlayers(together ? newMatch(match.names).names : [name]);
@@ -241,10 +245,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     const session = person.session;
     if (!session || session.game !== game.id) return;
     liveRound.current = session.round; launchDare.current = session.dare ?? null; setDare(session.dare ?? null); setRoundDare(session.dare ?? null);
-    setSavedReef(session.state); setRound(session.round); setLevel(session.state.level);
+    setSavedReef(session.state); setEnded(null); setRound(session.round); setLevel(session.state.level);
     helperUsed.current = reefSessionHelped(session);
     setResult(null); setPaused(false); setPlaying(true); setSheet(null); toTop();
   }
+  const helperNow = useRef(person.helper);
+  useLayoutEffect(() => { helperNow.current = person.helper; }, [person.helper]);
+  const onEnd = useCallback(() => setEnded(previous => previous?.round === round ? previous : { round, helper: helperNow.current }), [round, setEnded]);
   function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together)); }
   const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
     if (lastIdentity.current !== `${expected.learner}:${expected.epoch}` || !level || !round || liveRound.current!==round || credited.current === round) return;
@@ -286,14 +293,15 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Where the Islander plays with no hero beside them (Number Lagoon), the pictures show the Islander alone.
   const islanderAlone = !withIslander && !!level && !!play.islanderAlone?.(level === "endless" ? "endless" : level.world);
   const heroPicture = withIslander ? "pair" : islanderAlone ? "islander" : undefined;
-  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run") && playing, headerTextMax = 2;
+  // Rail Parade's 3D levels draw under the header too; its old 2D levels keep the header above them (play/choose.ts).
+  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run" || (game.id === "rail-parade" && !!level && playsRail3D(level))) && playing, headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
   const darkOverlayHeader = overlaid || lagoonChrome;
   const headerBg = lagoonChrome ? "#204946CE" : overlaid ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
   const headerInk = darkOverlayHeader ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
   const headerSubInk = darkOverlayHeader ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={person.helper} active={active} outfit={p.outfit} onResult={onResult} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
@@ -787,12 +795,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
       <ToggleRow label="Helper" detail={level === "endless" ? (game.id === "fruit-bat-flight" ? "Slower flight. One heart in free play. No level stars." : "Slower play. No level stars in free play.") : helperCopy} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
-      <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
+      <Button quiet onPress={() => { failedResult.current = null; setFinishError(""); setPaused(false); setLevel(null); setResult(null); setPlaying(false); setEnded(null); }} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
     </Sheet>
 
     <Sheet overGame visible={sheet === "leave"} title="Back to the map?" onClose={() => setSheet(null)}>
       <Copy style={{ color: SHELL_MUTED }}>{person.session?.round === round ? "Your reef is saved. Continue this round from the map next time." : "This round will start fresh next time. Your earned stars and stickers are saved."}</Copy>
-      <Button onPress={() => { setSheet(null); setPaused(false); setPlaying(false); setLevel(null); setResult(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
+      <Button onPress={() => { setSheet(null); setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); }} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>
 

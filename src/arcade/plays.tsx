@@ -11,9 +11,14 @@ import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrollin
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
+import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { ParadeBoard } from "./games/rail-parade/play/Board";
+import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
+import { resetRailTally } from "./games/rail-parade/play/meter";
+import { paradeGoal } from "./games/rail-parade/play/words";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
-import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
+import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
@@ -45,6 +50,11 @@ export type ArcadeBoardProps = {
   active: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped?: boolean, winner?: 0 | 1 | null) => void;
+  /**
+   * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
+   * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
+   */
+  onEnd?: () => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;
@@ -57,6 +67,8 @@ export type ArcadeBoardProps = {
   family: ArcadeFamily;
   /** The family free-play board; a game may mark the chosen name's best. */
   scores: ArcadeSave["scores"];
+  /** Crab Crossing's on-screen arrows (the app setting the Pause sheet switches); shown unless set off. */
+  arrows?: boolean;
 };
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
@@ -116,7 +128,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? "Make ten. Let the fish swim free." : "Fill a line. Let the fish swim free.",
     clearedTitle: "A happier little reef",
     learningSkill: () => ({ skill: "num.make-ten", config: practice("math") }),
-    Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onTone={p.onTone} />,
+    Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
   },
   "shell-song": {
     fullBleed: true,
@@ -126,7 +138,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     goal: level => level !== "endless" && level.world === "learn" ? "Hear the sounds. Find their picture." : "Watch the shells. Echo their song.",
     clearedTitle: "A song worth sharing",
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
-    Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
+    Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
   "canoe-cargo": {
     fullBleed: true,
@@ -142,7 +154,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       const sum = cargoLevel(level.id).targetSum ?? 10;
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
-    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} debug={p.debug} />,
+    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
   },
   "fruit-bat-flight": {
     levels: flightLevels,
@@ -170,16 +182,25 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <ScrollBoard game="lagoon-run" {...p} level={p.level === "endless" ? p.level : runLevel(p.level.id)}/>,
   },
   "rail-parade": {
-    levels: railLevels, level: railLevel,
+    // A world switched on in play/choose.ts plays the 3D parade with its own cards, goals and rules; every other keeps today's.
+    levels: railLevels.map(l => rail3DLevel(l) ?? l), level: id => { const l = railLevel(id); return rail3DLevel(l) ?? l; },
     speech: learning => `arcade-rail-${learning ? "learn" : "intro"}`,
     clearedTitle: "Parade party!", fullBleed: true,
-    goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : "Lead the chicks home. Watch for the tree snake!",
+    goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
     Teach: p => <GridTeaching learning={p.learning}/>,
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
-    // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
-    Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
+    PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    Board: p => {
+      if (playsRail3D(p.level)) {
+        // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
+        const level = p.level === "endless" ? p.level : rail3DLevel(p.level)!;
+        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+      }
+      // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
+      const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p)} onResult={result => p.onResult(result, result.stars < 3)}/></View>;
+    },
   },
   "crab-crossing": {
     // The six worlds, Number Lagoon and Endless all play the 3D crossing (crossing/ rules, three/ world, play/ app join).
@@ -197,10 +218,10 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Teach: p => <CrossingLesson learning={p.learning} outfit={p.outfit} active={p.active}/>,
     teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
-    PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,
+    PauseExtra: CrossingPauseExtra, onMap: resetCrossingTally,
     Board: p => {
       const level = p.level === "endless" ? p.level : crossingLevel(p.level.id)!;
-      return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onTone={p.onTone} overlayTop={p.overlayTop}/>;
+      return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
     },
   },
   "palm-patrol": {

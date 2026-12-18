@@ -20,7 +20,7 @@ const runtime = vi.hoisted(() => ({
   clock: 0,
   window: { width: 390, height: 844, fontScale: 1 },
 }));
-vi.mock('react-native', () => ({ View: 'View', useWindowDimensions: () => runtime.window, Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native', () => ({ View: 'View', useWindowDimensions: () => runtime.window, Platform: { get OS() { return runtime.os; } }, AccessibilityInfo: {} }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));

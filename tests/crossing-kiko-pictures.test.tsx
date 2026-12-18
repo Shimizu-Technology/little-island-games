@@ -118,6 +118,8 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderD
 // and the moving scenery are stand-ins.
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: (props: Record<string, unknown>) => React.createElement("mock-board", props) }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/rail-parade/play/Board", () => ({ ParadeBoard: () => null }));
+vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMeter: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
 vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
