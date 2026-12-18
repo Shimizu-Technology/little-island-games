@@ -10,13 +10,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { Color, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type MeshBasicMaterial, type Texture } from 'three';
+import { type BufferGeometry, type InstancedMesh, type Material, type Mesh, type MeshBasicMaterial, type Texture } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
 import { cargoKinds, cargoLevel, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
 import { cargoReduce, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
-import { decodeInputs, realEngine, replay } from '../src/arcade/games/canoe-cargo/cargo/bot';
+import { decodeInputs } from '../src/arcade/games/canoe-cargo/cargo/bot';
 import { openingGap, openingRows, tideRule, OPENING_GAP } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
 import { COLS, ROWS, SHIFT_STEP } from '../src/arcade/games/canoe-cargo/cargo/tuning';
