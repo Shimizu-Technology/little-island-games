@@ -97,6 +97,8 @@ const thumb = () => {
   return { x: s.left + 26, y: s.top + 26 };
 };
 const last = (s: Stage) => s.updates.at(-1)!;
+/** The paper veil over the picture, as the fade leaves it. */
+const veil = () => (tree!.root.findAll((n) => (n.type as unknown) === 'AnimatedView')[0].props.style as { opacity: { value: number } }).opacity;
 
 describe('the arcade lesson on screen', () => {
   it('builds nothing until the sheet draws, then drives the harbor with the real round every frame', async () => {
@@ -231,6 +233,53 @@ describe('Reduce Motion, activity and size', () => {
     await frame();
     expect(runtime.stages).toHaveLength(2);
     expect(last(runtime.stages[1]).ms).toBe(Math.floor(FRAME * 1000));
+  });
+
+  it('opened while not active, builds nothing and draws no GL surface, then starts from the beginning once active', async () => {
+    await mount({ active: false });
+    expect(surfaced()).toBe(false);
+    expect(runtime.gl).toBeNull();
+    expect(runtime.stages).toHaveLength(0);
+    expect(host('cargo-lesson-thumb')).toEqual([]);
+    expect(veil().value).toBe(0);
+    await update({ active: true });
+    expect(surfaced()).toBe(true);
+    await frame();
+    expect(runtime.stages).toHaveLength(1);
+    expect(last(runtime.stages[0]).ms).toBe(Math.floor(FRAME * 1000));
+  });
+
+  for (const cut of ['goes inactive', 'Reduce Motion comes on'] as const) it(`lifts the veil and frees the harbor when it ${cut} in the middle of a fade`, async () => {
+    await mount();
+    await frame();
+    await until(CARGO_LESSON.end);
+    // Past the rest and into the fade: the veil is going up over the finished showing.
+    for (let i = 0; i < Math.round(LESSON_REST / FRAME) + 2; i++) await frame();
+    expect(runtime.fades).toEqual([1]);
+    expect(veil().value).toBe(1);
+    const first = runtime.stages[0];
+    expect(first.disposed).toBe(false);
+    if (cut === 'goes inactive') await update({ active: false });
+    else {
+      runtime.reduced = true;
+      await update({});
+    }
+    // The veil is lifted at once, with no new fade, and the harbor under it is freed.
+    expect(veil().value).toBe(0);
+    expect(runtime.fades).toEqual([1]);
+    expect(first.disposed).toBe(true);
+    if (cut === 'goes inactive') {
+      expect(surfaced()).toBe(false);
+      await update({ active: true });
+    }
+    await frame();
+    // What comes next is in plain view: a new showing from the start, or the one still.
+    expect(runtime.stages).toHaveLength(2);
+    expect(veil().value).toBe(0);
+    const next = last(runtime.stages[1]);
+    if (cut === 'goes inactive') expect(next.ms).toBe(Math.floor(FRAME * 1000));
+    else expect(next).toMatchObject({ reduced: true, ms: CARGO_LESSON.still });
+    expect(runtime.fades).toEqual([1]);
   });
 
   it('frees the harbor when the sheet goes away', async () => {

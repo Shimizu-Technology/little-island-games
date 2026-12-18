@@ -148,14 +148,17 @@ describe('the spoken lines', () => {
 
   it('tell the Islander loading Guam bundles, the lantern landing light, full-screen touch, Big Wave Rescue and Number Voyage', () => {
     const intro = lines['arcade-cargo-intro-3d'], goal = lines['arcade-cargo-goal-3d'], sum = lines['arcade-cargo-sum-3d'], sumGoal = lines['arcade-cargo-sum-goal-3d'];
-    expect(intro).toMatch(/^Help your Islander load Guam bundles\./);
-    expect(intro).toMatch(/Tap anywhere to turn, drag to slide, flick down/);
-    expect(intro).toMatch(/lantern light/);
+    // The lines for recording, exactly as reviewed.
+    expect(intro).toBe('Help your Islander load Guam bundles, with a lantern light showing where they land. Tap anywhere to turn, drag to slide, and flick down to drop.');
+    expect(goal).toBe('Fill rows to send canoes sailing. If the hold fills up, a Big Wave Rescue clears the top rows.');
+    expect(sum).toBe('In Number Voyage, bundles wait for you. Slide to check the row totals, and make the sum for two canoes.');
+    expect(sumGoal).toBe('Make each row match the sum. A matching row sails two canoes!');
+    // Flicking down says what it does, and the lantern light says what it shows.
+    expect(intro).toMatch(/flick down to drop/);
+    expect(intro).toMatch(/lantern light showing where they land/);
     expect(goal).toMatch(/send canoes sailing/);
-    expect(goal).toMatch(/Big Wave Rescue/);
-    expect(sum).toMatch(/^In Number Voyage, bundles wait for you\./);
+    expect(goal).toMatch(/Big Wave Rescue clears the top rows/);
     expect(sum).toMatch(/row totals/);
-    expect(sum).toMatch(/two canoes/);
     expect(sumGoal).toMatch(/two canoes/);
   });
 
