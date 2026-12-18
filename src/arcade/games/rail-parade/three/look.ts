@@ -149,8 +149,8 @@ export const SKY_LIGHT: Record<Atmosphere['timeOfDay'], SkyLight> = {
     ambient: '#FFFFFF', ambientIntensity: 0.16, sun: '#FFEBD0', sunIntensity: 2.4, sunFrom: [-5, 10, 6],
   },
   sunset: {
-    background: '#6E9A52', hemiSky: '#FFE0C4', hemiGround: '#A57560', hemiIntensity: 1.1,
-    ambient: '#FFE6D6', ambientIntensity: 0.2, sun: '#FFC08A', sunIntensity: 2.2, sunFrom: [-9, 6, 4],
+    background: '#7A8F4E', hemiSky: '#FFC9A0', hemiGround: '#8E5E58', hemiIntensity: 1.1,
+    ambient: '#FFD9C2', ambientIntensity: 0.22, sun: '#FF9F5C', sunIntensity: 2.3, sunFrom: [-9, 5, 4],
   },
   night: {
     background: '#3E6450', hemiSky: '#B8C8F4', hemiGround: '#4C5470', hemiIntensity: 1.15,

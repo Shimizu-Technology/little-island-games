@@ -12,10 +12,10 @@ export const WEATHER_FLECKS = 18;
 
 const geometryFor = (kind: Exclude<WeatherKind, 'clear'>): BufferGeometry => {
   switch (kind) {
-    case 'rain': return box(0.025, 0.34, 0.025, [0, 0, 0], '#CFE6FF');
-    case 'snow': return ball(0.06, [0, 0, 0], '#FFFFFF', 6);
-    case 'leaves': return merge([ball(0.09, [0, 0, 0], '#F0A548', 5, [1, 0.18, 0.55]), ball(0.05, [0.04, 0.005, 0], '#D9772F', 4, [1, 0.2, 0.5])]);
-    case 'fireflies': return ball(0.05, [0, 0, 0], '#FFF0A0', 6);
+    case 'rain': return box(0.045, 0.5, 0.045, [0, 0, 0], '#D8ECFF');
+    case 'snow': return ball(0.1, [0, 0, 0], '#FFFFFF', 6);
+    case 'leaves': return merge([ball(0.15, [0, 0, 0], '#F0A548', 5, [1, 0.2, 0.55]), ball(0.08, [0.06, 0.008, 0], '#D9772F', 4, [1, 0.22, 0.5])]);
+    case 'fireflies': return ball(0.08, [0, 0, 0], '#FFF0A0', 6);
   }
 };
 
