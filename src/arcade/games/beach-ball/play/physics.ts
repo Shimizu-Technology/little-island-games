@@ -1,7 +1,10 @@
 /**
  * Ball physics for the new Beach Ball (spec-beach-ball: "Controls, touch ownership, and return
- * physics", "Goal boundaries" and "Anti-wall-slide guarantee"). Every function is pure and marked
- * as a worklet.
+ * physics", "Goal boundaries", "Anti-wall-slide guarantee" and the float ring under "Actors &
+ * scale"). Every function is pure and marked as a worklet.
+ *
+ * Wind and spin steer a ball sideways without changing its speed, so a ball under any twist keeps
+ * the speed floor, the cap and its least speed along the court that every wall and ring hit keeps.
  */
 import {
   BEACH_CAP,
@@ -20,6 +23,11 @@ import {
   MIN_WALL_VX,
   OFFSET_BEND,
   PADDLE_Y,
+  RING_LEAVE,
+  RING_REACH,
+  RING_Y,
+  SPIN_DECAY,
+  TICK,
   WALL_HI,
   WALL_INSET,
   WALL_LO,
@@ -169,4 +177,100 @@ export function wallBounce(wall: -1 | 1, vx: number, vy: number, serve: number, 
     ny = Math.sqrt(Math.max(0, speed * speed - nx * nx));
   }
   return { x, vx: inward * nx, vy: along * ny };
+}
+
+/**
+ * The most sideways speed a ball moving at `speed` may have: it never angles past 55.1° from
+ * straight along the court, and it keeps its least speed along the court.
+ */
+export function sidewaysLimit(speed: number, helper: boolean) {
+  "worklet";
+  const floor = minVy(helper);
+  return Math.min(MAX_SIN * speed, Math.sqrt(Math.max(0, speed * speed - floor * floor)));
+}
+
+/**
+ * One tick of wind and spin on a moving ball. The sideways push `ax` (u/s²) turns the ball within
+ * its sideways limit and keeps its speed and its direction along the court.
+ */
+export function steer(vx: number, vy: number, ax: number, helper: boolean) {
+  "worklet";
+  const speed = Math.hypot(vx, vy),
+    limit = sidewaysLimit(speed, helper),
+    nx = clamp(vx + ax * TICK, -limit, limit);
+  return { vx: nx, vy: (vy < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - nx * nx)) };
+}
+
+/** The spin a return puts on the ball: the court's full spin for the widest edge or flick return. */
+export function returnSpin(sine: number, courtSpin: number) {
+  "worklet";
+  return (courtSpin * sine) / MAX_SIN;
+}
+
+/** Spin after one tick: it fades by exp(−1.8 × dt). */
+export const SPIN_KEEP = Math.exp(-SPIN_DECAY * TICK);
+
+/**
+ * The first moment a ball moving from (x0, y0) at (vx, vy) for `time` seconds touches the float
+ * ring, whose centre starts at `cx` on y = 300 and moves sideways at `cvx`. This is a swept
+ * circle-circle test in the ring's own frame, so a ball can never pass through the ring between
+ * ticks. It returns the time of the touch, or null for none. A ball already touching the ring
+ * touches at 0 only if it is moving into it.
+ */
+export function ringTime(x0: number, y0: number, vx: number, vy: number, time: number, cx: number, cvx: number): number | null {
+  "worklet";
+  const dx = x0 - cx,
+    dy = y0 - RING_Y,
+    wx = vx - cvx,
+    wy = vy,
+    a = wx * wx + wy * wy,
+    b = 2 * (dx * wx + dy * wy),
+    c = dx * dx + dy * dy - RING_REACH * RING_REACH;
+  // Moving away from the ring, or alongside it, never touches it.
+  if (b >= 0 || a === 0) return null;
+  if (c <= 0) return 0;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t <= time ? Math.max(0, t) : null;
+}
+
+/**
+ * A float ring hit. The ball sits on the ring, 44 u from its centre, and bounces off it as off a
+ * wall moving at the ring's own speed. It keeps at least 0.85 of its serve speed, never goes above
+ * the cap, never angles past 55.1° from straight along the court and keeps its least speed along the
+ * court, and it always leaves the ring. When the plain bounce would break one of those, the ball
+ * leaves along the steepest allowed angle that takes it furthest from the ring.
+ */
+export function ringBounce(x: number, y: number, vx: number, vy: number, cx: number, cvx: number, serve: number, helper: boolean) {
+  "worklet";
+  const gap = Math.hypot(x - cx, y - RING_Y),
+    nx = gap > 0 ? (x - cx) / gap : 0,
+    ny = gap > 0 ? (y - RING_Y) / gap : vy < 0 ? 1 : -1,
+    // Only the part of the ball's motion into the ring, in the ring's own frame, turns around.
+    into = Math.min(0, (vx - cvx) * nx + vy * ny),
+    rx = vx - 2 * into * nx,
+    ry = vy - 2 * into * ny,
+    raw = Math.hypot(rx, ry) || 1,
+    speed = clamp(raw, WALL_SPEED_FLOOR * serve, speedCap(helper)),
+    limit = sidewaysLimit(speed, helper),
+    along = Math.sqrt(Math.max(0, speed * speed - limit * limit)),
+    away = (ax: number, ay: number) => (ax - cvx) * nx + ay * ny;
+  // The plain bounce, turned within the allowed angles and kept at the allowed speed.
+  const bx = clamp((rx * speed) / raw, -limit, limit),
+    by = (ry === 0 ? (ny < 0 ? -1 : 1) : ry < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - bx * bx));
+  let out = { vx: bx, vy: by };
+  if (away(bx, by) < RING_LEAVE) {
+    // The steepest allowed angles, up and down the court and to either side: one always leaves the ring.
+    let best = -Infinity;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1]) {
+        const d = away(sx * limit, sy * along);
+        if (d > best) {
+          best = d;
+          out = { vx: sx * limit, vy: sy * along };
+        }
+      }
+  }
+  return { x: cx + nx * RING_REACH, y: RING_Y + ny * RING_REACH, vx: out.vx, vy: out.vy };
 }

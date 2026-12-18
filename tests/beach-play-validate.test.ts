@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { BREATH_TICKS, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
 import { validState } from "../src/arcade/games/beach-ball/play/validate";
-import { rally, send, start, tick, type Options } from "./helpers/beach-play";
+import { rally, send, servedAt, start, tick, type Options } from "./helpers/beach-play";
 
 type Loose = Record<string, any>;
 const clone = (s: BeachPlayState): Loose => JSON.parse(JSON.stringify(s));
@@ -143,7 +143,7 @@ const BREAKS: Break[] = [
   ["a finger on Bibi's seat", solo, (v) => (v.paddles[1].finger = { id: 8, x: v.paddles[1].x })],
   ["Bibi told where to stand in a two-player match", twoPlayer, (v) => (v.bibi.aim = 100)],
   // The balls.
-  ["a ball with an extra key", solo, (v) => (v.balls[0].spin = 0)],
+  ["a ball with an extra key", solo, (v) => (v.balls[0].curl = 0)],
   ["a ball speed that is not a number", solo, (v) => (v.balls[0].vx = String(v.balls[0].vx))],
   ["a ball waiting longer than a serve", waiting, (v) => (v.balls[0].wait = SERVE_WAIT_TICKS + 1)],
   ["a fractional wait", waiting, (v) => (v.balls[0].wait = 3.5)],
@@ -193,12 +193,14 @@ const toTop = (o: Options, points: [number, number]) => untilPoint(send(rally({ 
 /** Two balls about to leave the court on the same tick: Ball 2 at the top when `up`, otherwise at the bottom. */
 function pairGoal(o: Options, points: [number, number], up: boolean) {
   const s = start(o),
+    // A ball that has ended points was last served after the latest of them.
+    serve = (goals: number, ball: number) => (goals === 0 ? s.balls[ball].serve : servedAt(s, points[0] + points[1])),
     placed: BeachPlayState = {
       ...s,
       ...story(o, points),
       balls: [
-        { ...s.balls[0], wait: 0, goals: points[0], x: 60, y: -10, vx: 0, vy: -300 },
-        { ...s.balls[1], wait: 0, goals: points[1], x: 300, y: up ? -10 : 610, vx: 0, vy: up ? -300 : 300 },
+        { ...s.balls[0], wait: 0, goals: points[0], serve: serve(points[0], 0), x: 60, y: -10, vx: 0, vy: -300 },
+        { ...s.balls[1], wait: 0, goals: points[1], serve: serve(points[1], 1), x: 300, y: up ? -10 : 610, vx: 0, vy: up ? -300 : 300 },
       ],
     };
   expect(validBeachPlay(placed)).toBe(true);

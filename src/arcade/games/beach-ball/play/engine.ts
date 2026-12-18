@@ -12,19 +12,23 @@
  *   1. pick Bibi's threat from the state at tick start (BB1.04 fills this in);
  *   2. count down her reaction delay (BB1.04 fills this in);
  *   3. move the paddles;
- *   4. move the balls, splitting the step at each wall contact (BB1.03 adds the float ring);
+ *   4. move the balls: the wind and the ball's spin turn it, then it travels, splitting the step at
+ *      each side-wall and float-ring contact;
  *   5. check swept paddle contact against the paddles' tick-end positions;
  *   6. check goals.
+ * The float ring moves with the tide on its own clock, which counts only ticks of play.
  * Paddle contact always runs before the goal check, so a ball that touches a paddle and would cross
  * the goal line in the same frame is a clean save.
  */
 import { nextRandom, type ArcadeEngine, type ArcadeLevel, type LevelId } from "../../../types";
 import {
   BREATH_TICKS,
+  BREEZE_RATE,
   COUNT_TICKS,
   GOAL_BOTTOM,
   GOAL_POINTS,
   GOAL_TOP,
+  GUST_RATE,
   HELPER_SPEED,
   HIT_POINTS,
   LOCK,
@@ -41,10 +45,26 @@ import {
   WALL_LO,
 } from "./constants";
 import { claimSeat, clampRail, dragPaddle, liftPaddle, pressPaddle, seatOf, stepPaddle, type Mode, type Seat } from "./controls";
-import { serveSpeed, serveSpot } from "./court";
+import { ringX, serveSpeed, serveSpot, type Court } from "./court";
 import { latestBreath } from "./breath";
 import { ballAt, blankState, idlePaddle, pointAt } from "./shape";
-import { contactOffset, flickOf, humanReturn, minVy, returnSine, returned, speedCap, sweptCapsule, wallBounce, wallTime } from "./physics";
+import {
+  SPIN_KEEP,
+  contactOffset,
+  flickOf,
+  humanReturn,
+  minVy,
+  returnSine,
+  returnSpin,
+  returned,
+  ringBounce,
+  ringTime,
+  speedCap,
+  steer,
+  sweptCapsule,
+  wallBounce,
+  wallTime,
+} from "./physics";
 import {
   bibiReturn,
   courtOf,
@@ -79,13 +99,14 @@ function emit(s: BeachPlayState, cue: BeachCue) {
 
 /**
  * Ball `index` back on its serve spot, waiting `wait` ticks and then moving toward `toward` at the
- * court's serve speed. `goals` and `point` carry the points this ball has ended.
+ * court's serve speed for the points played so far. `goals` and `point` carry the points this ball
+ * has ended.
  */
 function serve(s: BeachPlayState, index: number, toward: Seat, wait: number, goals: number, point: BallPoint | null): Ball {
   const court = courtOf(s),
     [x, y] = serveSpot(court, index),
     [rng, r] = nextRandom(s.rng),
-    speed = serveSpeed(court, s.helper),
+    speed = serveSpeed(court, s.helper, s.points[0] + s.points[1]),
     vx = (r - 0.5) * speed * SERVE_SPREAD;
   s.rng = rng;
   return ballAt(x, y, vx, (toward === 0 ? 1 : -1) * Math.sqrt(speed * speed - vx * vx), wait, speed, goals, point);
@@ -117,53 +138,108 @@ function movePaddles(s: BeachPlayState) {
   s.paddles[1] = isBibi(s, 1) ? idlePaddle(clampRail(s.bibi.aim, paddleWidth(s, 1))) : stepPaddle(s.paddles[1]);
 }
 
-/** One straight piece of a ball's move within a tick, and the wall it ends on (0 for none). */
-type Leg = { x0: number; y0: number; x1: number; y1: number; vx: number; vy: number; time: number; wall: -1 | 0 | 1 };
+/** A leg of a ball's move ends on no contact, on a side wall, or on the float ring. */
+export const NO_CONTACT = 0;
+export const WALL_CONTACT = 1;
+export const RING_CONTACT = 2;
+/** One straight piece of a ball's move within a tick, and the contact it ends on. */
+export type Leg = { x0: number; y0: number; x1: number; y1: number; vx: number; vy: number; time: number; contact: number };
+/** The float ring this tick: its centre x at the tick's start and its sideways speed, or null on a court with no ring. */
+type Ring = { x: number; vx: number } | null;
 
-/** Tick order step 4: the ball's move over `time` seconds, split at every side-wall contact. */
-function travel(b: Ball, time: number, helper: boolean): { legs: Leg[]; ball: Ball } {
+/** Where the float ring is over this tick. The tide moves it in a straight line within one tick. */
+function ringNow(s: BeachPlayState, court: Court): Ring {
+  if (!court.pool) return null;
+  const x0 = ringX(court, s.tideClock),
+    x1 = ringX(court, s.tideClock + 1);
+  return { x: x0, vx: (x1 - x0) / TICK };
+}
+
+/**
+ * Tick order step 4: the ball's move over `time` seconds, starting `at` seconds into the tick,
+ * split at every side-wall and float-ring contact. A wall sends the ball inward at 24 u/s or more
+ * and the ring sends it away, and the two are far apart, so a few legs always cover a tick.
+ */
+function travel(b: Ball, at: number, time: number, ring: Ring, helper: boolean): { legs: Leg[]; ball: Ball } {
   let { x, y, vx, vy } = b,
-    left = time;
+    left = time,
+    used = at;
   const legs: Leg[] = [];
-  // Each bounce sends the ball inward at 24 u/s or more, so it meets at most one wall per tick.
-  for (let k = 0; k < 4 && left > 0; k++) {
+  for (let k = 0; k < 6 && left > 0; k++) {
     const x1 = x + vx * left,
       y1 = y + vy * left,
-      t = wallTime(x, x1);
-    if (t === null) {
-      legs.push({ x0: x, y0: y, x1, y1, vx, vy, time: left, wall: 0 });
+      wall = wallTime(x, x1),
+      tw = wall === null ? null : wall * left,
+      tr = ring === null ? null : ringTime(x, y, vx, vy, left, ring.x + ring.vx * used, ring.vx);
+    if (tw === null && tr === null) {
+      legs.push({ x0: x, y0: y, x1, y1, vx, vy, time: left, contact: NO_CONTACT });
       x = x1;
       y = y1;
       left = 0;
       break;
     }
-    const wall: -1 | 1 = x1 < x ? -1 : 1,
-      cy = y + (y1 - y) * t;
-    legs.push({ x0: x, y0: y, x1: x + (x1 - x) * t, y1: cy, vx, vy, time: left * t, wall });
-    const after = wallBounce(wall, vx, vy, b.serve, helper);
+    if (tr === null || (tw !== null && tw <= tr)) {
+      const side: -1 | 1 = x1 < x ? -1 : 1,
+        cy = y + vy * tw!,
+        after = wallBounce(side, vx, vy, b.serve, helper);
+      legs.push({ x0: x, y0: y, x1: x + vx * tw!, y1: cy, vx, vy, time: tw!, contact: WALL_CONTACT });
+      x = after.x;
+      y = cy;
+      vx = after.vx;
+      vy = after.vy;
+      left -= tw!;
+      used += tw!;
+      continue;
+    }
+    const px = x + vx * tr,
+      py = y + vy * tr,
+      after = ringBounce(px, py, vx, vy, ring!.x + ring!.vx * (used + tr), ring!.vx, b.serve, helper);
+    legs.push({ x0: x, y0: y, x1: px, y1: py, vx, vy, time: tr, contact: RING_CONTACT });
     x = after.x;
-    y = cy;
+    y = after.y;
     vx = after.vx;
     vy = after.vy;
-    left -= left * t;
+    left -= tr;
+    used += tr;
   }
   return { legs, ball: { ...b, x, y, vx, vy } };
 }
 
 /**
- * Tick order step 5: the first paddle touch along the ball's legs, against the paddle it is moving
- * toward at its tick-end position. A touch sends the ball back and it travels on for the rest of
- * the tick; wall hits after the touch point on the old path never happened.
+ * Tick order step 4, before the ball travels: the wind and the ball's spin turn it for one tick,
+ * keeping its speed, and the spin fades. The sea breeze turns over on each ball's own phase; World
+ * 5's gusts reverse every ball together. The wind runs on the play clock, so it freezes with a pause.
  */
-function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball): Ball {
-  const seat: Seat = b.vy > 0 ? 0 : 1,
-    paddle = s.paddles[seat],
-    width = paddleWidth(s, seat);
+function steered(b: Ball, index: number, court: Court, now: number, helper: boolean): Ball {
+  if (court.wind === 0 && b.spin === 0) return b;
+  const wind = court.wind * (court.gust ? Math.sin(now * GUST_RATE) : Math.sin(now * BREEZE_RATE + index)),
+    v = steer(b.vx, b.vy, wind + b.spin, helper);
+  return { ...b, vx: v.vx, vy: v.vy, spin: b.spin * SPIN_KEEP };
+}
+
+/** The cue a leg's contact raises, if any. */
+function contactCue(s: BeachPlayState, leg: Leg) {
+  if (leg.contact === WALL_CONTACT) emit(s, "wall");
+  else if (leg.contact === RING_CONTACT) emit(s, "ring");
+}
+
+/**
+ * Tick order step 5: the first paddle touch along the ball's legs, against the paddle each leg is
+ * moving toward, at its tick-end position. A touch sends the ball back with the spin of its return
+ * and it travels on for the rest of the tick; contacts after the touch point on the old path never
+ * happened.
+ */
+function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring, court: Court): Ball {
+  let at = 0;
   for (let k = 0; k < legs.length; k++) {
     const leg = legs[k],
+      seat: Seat = leg.vy > 0 ? 0 : 1,
+      paddle = s.paddles[seat],
+      width = paddleWidth(s, seat),
       t = sweptCapsule(leg.x0, leg.y0, leg.x1, leg.y1, paddle.x, seat, width);
     if (t === null) {
-      if (leg.wall !== 0) emit(s, "wall");
+      contactCue(s, leg);
+      at += leg.time;
       continue;
     }
     const x = leg.x0 + (leg.x1 - leg.x0) * t,
@@ -176,12 +252,12 @@ function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball): Ball {
       v = returned(seat, Math.hypot(leg.vx, leg.vy), sine, multiplier, speedCap(s.helper));
     let left = leg.time * (1 - t);
     for (let j = k + 1; j < legs.length; j++) left += legs[j].time;
-    const after = travel({ ...b, x, y, vx: v.vx, vy: v.vy, rally: b.rally + 1 }, left, s.helper);
+    const after = travel({ ...b, x, y, vx: v.vx, vy: v.vy, spin: returnSpin(sine, court.spin), rally: b.rally + 1 }, at + leg.time * t, left, ring, s.helper);
     s.hits++;
     s.ballRally = Math.max(s.ballRally, after.ball.rally);
     s.score = Math.min(MAX_SCORE, s.score + HIT_POINTS);
     emit(s, "paddle");
-    for (const l of after.legs) if (l.wall !== 0) emit(s, "wall");
+    for (const l of after.legs) contactCue(s, l);
     return after.ball;
   }
   return moved;
@@ -247,6 +323,9 @@ function ribbon(s: BeachPlayState) {
 }
 
 function playTick(s: BeachPlayState) {
+  const court = courtOf(s),
+    now = s.tick * TICK,
+    ring = ringNow(s, court);
   s.tick++;
   pickBibiThreat(s);
   countBibiReaction(s);
@@ -258,9 +337,11 @@ function playTick(s: BeachPlayState) {
       s.balls[i] = { ...b, wait: b.wait - 1, point: b.wait === 1 ? null : b.point };
       continue;
     }
-    const path = travel(b, TICK, s.helper);
-    s.balls[i] = touch(s, b, path.legs, path.ball);
+    const turned = steered(b, i, court, now, s.helper),
+      path = travel(turned, 0, TICK, ring, s.helper);
+    s.balls[i] = touch(s, turned, path.legs, path.ball, ring, court);
   }
+  if (court.tide) s.tideClock++;
   for (let i = 0; i < s.balls.length; i++) goal(s, i);
   judge(s);
   ribbon(s);
@@ -318,14 +399,13 @@ function resume(s: BeachPlayState): BeachPlayState {
 
 /**
  * The Helper switch, during play or a breath. The human paddles change width and stay on their
- * rails, every ball speeds up or slows down by 0.84 within the new cap and keeps its least speed
- * along the court, and `helped` stays set for the rest of the match. Bibi's paddle stays 86 u.
+ * rails, every ball and its serve speed up or slow down by 0.84 within the new cap, each ball keeps
+ * its least speed along the court, and `helped` stays set for the rest of the match. Bibi's paddle
+ * stays 86 u.
  */
 function setHelper(s: BeachPlayState, on: boolean): BeachPlayState {
   if (on === s.helper) return s;
   const next = copy(s),
-    court = courtOf(s),
-    speed = serveSpeed(court, on),
     cap = speedCap(on),
     floor = minVy(on),
     scale = on ? HELPER_SPEED : 1 / HELPER_SPEED;
@@ -344,8 +424,9 @@ function setHelper(s: BeachPlayState, on: boolean): BeachPlayState {
     }
   }
   next.balls = next.balls.map((b) => {
-    const was = Math.hypot(b.vx, b.vy);
-    // A waiting ball is served at the new serve speed; a moving one is scaled within the new cap.
+    const was = Math.hypot(b.vx, b.vy),
+      speed = b.serve * scale;
+    // A waiting ball is served at its serve speed for the new setting; a moving one is scaled within the new cap.
     const now = live(b) ? Math.min(cap, was * scale) : speed;
     let vx = (b.vx * now) / was,
       vy = (b.vy * now) / was;
