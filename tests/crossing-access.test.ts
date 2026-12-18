@@ -16,7 +16,7 @@ import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
 import { ArrowPresses, keyHop } from '../src/arcade/games/crab-crossing/play/keys';
 import { SURFACE_ACTIONS, surfaceAction } from '../src/arcade/games/crab-crossing/play/touchSurface';
 import { SWIPE_PX } from '../src/arcade/games/crab-crossing/play/gesture';
-import { checkAhead, checkAheadWords, CrossingAnnouncer, hopOutcome } from '../src/arcade/games/crab-crossing/play/voice';
+import { checkAhead, checkAheadWords, CrossingAnnouncer, hopOutcome, WAIT_TICKS, type Ahead } from '../src/arcade/games/crab-crossing/play/voice';
 import { HOP_AND_REACT, nextGoal, planCrossing } from '../src/arcade/games/crab-crossing/crossing/bot';
 import { createCrossing, crossingReduce, crossingStep, crossingView, crossingWorld, type CrossingState } from '../src/arcade/games/crab-crossing/crossing/engine';
 import { countingLevels, crossingLevel, crossingSeed, type CrossingLevel } from '../src/arcade/games/crab-crossing/crossing/levels';
@@ -67,6 +67,83 @@ function untrue(s: CrossingState): string | null {
   }
   if (answer === 'wait' && harmed(s, crossingStep(s, TICK, 1))) return '"Wait." but standing is hit within a second';
   return null;
+}
+
+/**
+ * Every move from `s` weighed by the test's own look at the engine, the way the brief defines a
+ * fully safe move: for a hop, at a reply every 1/960 s from 0 to 0.5 s the Islander stands safely
+ * until then, the hop lands and stands the reaction time unhurt, and from there they carry on (a
+ * rest strip, staying safe until they could ask again and hop, or a hop on or back safe 0, 0.25 or
+ * 0.5 s later). Replies that meet the engine on the same tick share one result. For waiting:
+ * staying is safe until the child could ask again and hop (WAIT_TICKS).
+ */
+type Weighed = { moves: Map<Direction, { safe: number; of: number }>; waitSafe: boolean };
+const SAMPLES = Array.from({ length: 481 }, (_, i) => i / 960);
+const ticksOn = (s: CrossingState, n: number) => (n > 0 ? crossingStep({ ...s, carry: 0 }, TICK, n / TICKS_PER_SECOND) : s);
+function goesTo(s: CrossingState, dir: Direction): CrossingState | null {
+  const started = crossingReduce(s, { type: 'hop', direction: dir });
+  return started.event !== s.event && started.cue === 'blocked' ? null : started;
+}
+/** A hop from standing at `at` that lands and stands the reaction time unhurt: the moment after, or null. */
+function landsSafely(at: CrossingState, dir: Direction): CrossingState | null {
+  const started = goesTo(at, dir);
+  if (!started) return null;
+  const after = ticksOn(started, HOP_TICKS + REACTION_TICKS);
+  return harmed(at, after) ? null : after;
+}
+function carriesOnFrom(after: CrossingState): boolean {
+  if (after.phase !== 'play' || crossingWorld(after).row(after.row).kind === 'rest') return true;
+  if (!harmed(after, ticksOn(after, WAIT_TICKS))) return true;
+  return (['up', 'down'] as const).some((dir) =>
+    [0, 0.25, 0.5].some((d) => {
+      const at = ticksOn(after, d * TICKS_PER_SECOND);
+      return !harmed(after, at) && landsSafely(at, dir) !== null;
+    }),
+  );
+}
+function weigh(s: CrossingState): Weighed {
+  const replies = new Map<number, CrossingState>();
+  for (const r of SAMPLES) {
+    const at = r ? crossingStep(s, TICK, r) : s;
+    if (!replies.has(at.tick)) replies.set(at.tick, at);
+  }
+  const moves = new Map<Direction, { safe: number; of: number }>();
+  for (const dir of ['up', 'down', 'left', 'right'] as const) {
+    if (!goesTo(s, dir)) continue;
+    let safe = 0;
+    for (const at of replies.values()) {
+      if (harmed(s, at)) continue;
+      const after = landsSafely({ ...at, carry: 0 }, dir);
+      if (after && carriesOnFrom(after)) safe++;
+    }
+    moves.set(dir, { safe, of: replies.size });
+  }
+  return { moves, waitSafe: !harmed(s, ticksOn(s, WAIT_TICKS)) };
+}
+const NAMED: Record<Ahead, Direction | 'wait' | null> = { clear: 'up', forward: 'up', back: 'down', left: 'left', right: 'right', wait: 'wait', blocked: null };
+/**
+ * What breaks the brief's rules in check ahead's answer at `s` (a standing moment):
+ * (a) when any move is fully safe, it names a fully safe one, or "Wait." where waiting is safe;
+ * (b) when none is, it names a move safe at the most reply ticks and says "Not safe here.";
+ * (c) never "Clear." into a hit, never "Wait." while about to be hit, never two ways in one breath.
+ */
+function judge(where: string, s: CrossingState): string[] {
+  if (s.hop || s.phase !== 'play') return [];
+  const answer = checkAhead(s)!,
+    words = checkAheadWords(s),
+    w = weigh(s),
+    named = answer === 'blocked' ? ((words.match(/Hop (left|right)\.$/)?.[1] ?? null) as Direction | null) : NAMED[answer],
+    full = [...w.moves].filter(([, m]) => m.safe === m.of).map(([d]) => d),
+    most = Math.max(-1, ...[...w.moves.values()].map((m) => m.safe)),
+    seen = `${where} row ${s.row} x ${s.x.toFixed(2)} tick ${s.tick}: "${words}" (wait ${w.waitSafe ? 'safe' : 'hit'}; ${[...w.moves].map(([d, m]) => `${d} ${m.safe}/${m.of}`).join(', ')})`,
+    bad: string[] = [];
+  if (waysIn(words).size > 1) bad.push(`(c) two ways: ${seen}`);
+  if (answer === 'clear' && REPLY_TIMES.some((r) => forwardAt(s, r))) bad.push(`(c) "Clear." into a hit: ${seen}`);
+  if (answer === 'wait' && !w.waitSafe) bad.push(`(c) "Wait." into a hit: ${seen}`);
+  if (full.length || w.waitSafe) {
+    if (named === 'wait' ? !w.waitSafe : !named || !full.includes(named)) bad.push(`(a) not a fully safe move: ${seen}`);
+  } else if (named === 'wait' || !named || w.moves.get(named)?.safe !== most || !words.includes('Not safe here.')) bad.push(`(b) not the move safe at most reply ticks with "Not safe here.": ${seen}`);
+  return bad;
 }
 
 type Said = { at: number; words: string };
@@ -537,18 +614,26 @@ describe('VoiceOver alone', () => {
     expect(waits).toBeGreaterThan(200);
   });
 
-  it('on the lane the review found waiting forever, says "Clear." when a hop is safe at every reply time', () => {
-    // W5-8, the sand at the start, column 4: the road ahead leaves safe half seconds. The old check
-    // asked for about 1.25 s of gap and said "Wait." every time.
+  it('on the lane the review found waiting forever, says "Clear." only when forward is safe at every reply and leads on, and waits safely otherwise', () => {
+    // W5-8, the sand at the start, column 4. The first review found "Wait." every time; the second
+    // round said "Clear." at 186 of 3,000 moments, checking whether the landing carries on only every
+    // 12th reply tick. Checked at every reply tick, forward is safe at a few moments, and from each
+    // landing on the fast road (row 1) a forward hop is never safe for a whole reply while back is:
+    // "Clear." there would send the child onto the road and straight back. So it waits, and honestly.
     const level = crossingLevel('w5-8')!;
-    let s = createCrossing(level, 2627043071, false);
-    const answers = new Map<string, number>();
-    for (let q = 0; q < 3000; q++) {
-      const a = checkAhead(s)!;
-      answers.set(a, (answers.get(a) ?? 0) + 1);
-      s = crossingStep(s, TICK, 6 / TICKS_PER_SECOND);
+    let s = createCrossing(level, 2627043071, false),
+      fullForward = 0;
+    for (let q = 0; q < 400; q++) {
+      const a = checkAhead(s)!,
+        w = weigh(s),
+        up = w.moves.get('up')!;
+      fullForward += Number(up.safe === up.of);
+      expect(['clear', 'wait'], `tick ${s.tick}`).toContain(a);
+      if (a === 'clear') expect(up.safe, `tick ${s.tick}`).toBe(up.of);
+      else expect(w.waitSafe, `tick ${s.tick}`).toBe(true);
+      s = crossingStep(s, TICK, 45 / TICKS_PER_SECOND);
     }
-    expect(answers.get('clear')).toBeGreaterThan(50);
+    expect(fullForward).toBeGreaterThan(0);
   });
 
   it('never says "Wait." into the tram, and says to hop off the track while a way is open', () => {
@@ -590,7 +675,7 @@ describe('Check ahead keeps to one honest way (the review\'s recheck)', () => {
       const s = standingAt(id, seed, tick, row, x),
         answer = checkAhead(s)!,
         where = `${id} ${seed} row ${row} x ${x} tick ${tick}: ${answer}`;
-      expect(checkAheadWords(s), where).toMatch(/^A rock is in the way\. (Wait|Hop (left|right|back))\.$/);
+      expect(checkAheadWords(s), where).toMatch(/^A rock is in the way\. (Wait|(Not safe here\. )?Hop (left|right|back))\.$/);
       expect(answer, where).not.toBe('blocked');
       if (answer === 'wait') expect(harmed(s, crossingStep(s, TICK, 1)), where).toBe(false);
       else {
@@ -770,17 +855,14 @@ describe('Check ahead keeps to one honest way (the review\'s recheck)', () => {
   it('never sends a child back and forth: no square is reached again and again without a new row', { timeout: 600_000 }, () => {
     const loops: string[] = [];
     for (const [id, seed] of BACK_AND_FORTH) {
-      if (id === 'w5-8' && seed === 2627043071) continue;
       const { most, state } = follow(id, seed, 800);
       if (most > REVISITS) loops.push(`${id} ${seed}: a square reached ${most} times, at row ${state.row}`);
     }
     expect(loops, loops.join('\n')).toEqual([]);
-    // W5-8 seed 2627043071 went back from row 1 forever; it now gets past rows 0 and 1. Still open:
-    // between two road lanes further on (rows 10 and 11) "Clear." from the first lane lands where
-    // the only honest way on is back, about once every three seconds. Pinned here, not fixed.
+    // W5-8 seed 2627043071 went back from row 1 forever, then (5c858790) back and forth between the
+    // road lanes at rows 10 and 11. It now waits on the first sand: see the test above.
     const w58 = follow('w5-8', 2627043071, 800);
-    expect(w58.state.furthest).toBeGreaterThan(1);
-    expect(w58.most).toBeLessThanOrEqual(12);
+    expect(w58.most).toBeLessThanOrEqual(REVISITS);
   });
 
   it('never names two ways in one breath, on any level a child plays by ear', { timeout: 600_000 }, () => {
@@ -789,6 +871,152 @@ describe('Check ahead keeps to one honest way (the review\'s recheck)', () => {
       for (const words of follow(id, seed, 300).said) if (waysIn(words).size > 1) twice.push(`${id} ${seed}: ${words}`);
     }
     expect(twice, twice.slice(0, 5).join('\n')).toEqual([]);
+  });
+});
+
+describe('Check ahead weighs every move by one check (the review\'s third round)', () => {
+  /** The review's moments: a fully safe way left out, or the way safe at fewer reply ticks named, with no "Not safe here.". */
+  const REVIEW: readonly [string, number, number, number, number, string][] = [
+    ['w1-3', 2432023677, 0, 18, 8, 'left is safe at every reply; it said "Hop forward."'],
+    ['w5-8', 2627043071, 0, 30, 4, 'left is safe at every reply'],
+    ['w6-4', 152442007, 635, 48, 0, 'right is safe at every reply; it said "Hop back." at 0'],
+    ['w6-4', 152442007, 762, 34, 0, 'it said "Hop back." at 0 replies'],
+    ['w1-1', 2084817824, 576, 25, 4, 'back 98, left 115 of 121 reply ticks'],
+    ['w1-1', 2242325798, 384, 20, 2, 'the way toward the open column was dropped'],
+    ['w1-1', 2242325798, 1056, 5, 1, 'no "Not safe here."'],
+  ];
+
+  it('names a fully safe move whenever one exists, else the move safe at most reply ticks with "Not safe here.", at the review\'s moments', () => {
+    const bad: string[] = [];
+    for (const [id, seed, tick, row, x, why] of REVIEW) bad.push(...judge(`${id} ${seed} (${why})`, standingAt(id, seed, tick, row, x)));
+    expect(bad, bad.join('\n')).toEqual([]);
+    // W6-4 row 34: forward lands safely at every reply, but on row 35 nothing carries on at 119 of
+    // 121 reply ticks; forward is still the move safe at most of them, and never "Clear.".
+    expect(checkAheadWords(standingAt('w6-4', 152442007, 762, 34, 0))).toBe('Not safe here. Hop forward.');
+    expect(checkAheadWords(standingAt('w1-1', 2084817824, 576, 25, 4))).toBe('A rock is in the way. Not safe here. Hop left.');
+  });
+
+  /** A child who goes only by the words, as by ear: every moment they ask at is judged, and the most returns to one square without progress counted. */
+  function byEarJudged(where: string, start: CrossingRun, asks: number) {
+    const run = start,
+      act = (name: string) => surfaceAction(name, { hop: (d) => run.hop(d), check: () => {} }),
+      visits = new Map<string, number>(),
+      bad: string[] = [];
+    let most = 0,
+      furthest = run.state.furthest,
+      hits = run.state.lives.hit,
+      at = '';
+    for (let i = 0; i < asks && run.state.phase === 'play'; i++) {
+      bad.push(...judge(where, run.state));
+      const answer = run.checkAhead();
+      wait(run, 0.35);
+      if (answer === 'Clear.' || answer.endsWith('Hop forward.')) act('activate');
+      else if (answer.endsWith('Hop back.')) act('back');
+      else if (answer.endsWith('Hop left.')) act('left');
+      else if (answer.endsWith('Hop right.')) act('right');
+      wait(run, 0.3);
+      const s = run.state;
+      if (s.furthest > furthest || s.lives.hit !== hits) {
+        [furthest, hits] = [s.furthest, s.lives.hit];
+        visits.clear();
+      }
+      const square = `${s.row},${Math.round(s.x)}`;
+      if (square !== at) {
+        const n = (visits.get(square) ?? 0) + 1;
+        visits.set(square, n);
+        most = Math.max(most, n);
+        at = square;
+      }
+    }
+    return { bad, most, state: run.state };
+  }
+  const runOf = (level: CrossingLevel | 'endless', seed: number, helper = false) => {
+    const run = new CrossingRun(level, seed, helper);
+    run.configure({ active: true, helper, onHud: () => {}, onSound: () => {}, onEnd: () => {} });
+    return run;
+  };
+  /** One level of every world, the review's seeds, Helper on, and deep in Endless. */
+  const PLAYS: readonly [string, CrossingLevel | 'endless', number, boolean][] = [
+    ['w1-3', crossingLevel('w1-3')!, 2432023677, false],
+    ['w2-8 Helper', crossingLevel('w2-8')!, 4271103357, true],
+    ['w3-5', crossingLevel('w3-5')!, 249897956, false],
+    ['w4-4', crossingLevel('w4-4')!, 3043649839, false],
+    ['w5-8', crossingLevel('w5-8')!, 2627043071, false],
+    ['w6-4', crossingLevel('w6-4')!, 152442007, false],
+    ['w6-1', crossingLevel('w6-1')!, 3914744538, false],
+  ];
+  /** How many times one square may be reached again before a new row or a lost heart: a few honest retreats, never a loop. */
+  const RETURNS = 6;
+
+  it('holds (a), (b) and (c) at every moment a child by ear asks, in every world, with Helper on and deep in Endless, and never loops', { timeout: 900_000 }, () => {
+    const bad: string[] = [],
+      loops: string[] = [];
+    for (const [where, level, seed, helper] of PLAYS) {
+      const r = byEarJudged(`${where} ${seed}`, runOf(level, seed, helper), 120);
+      bad.push(...r.bad);
+      if (r.most > RETURNS) loops.push(`${where} ${seed}: a square reached ${r.most} times, at row ${r.state.row}`);
+    }
+    // Deep in Endless: from row 150, where the lanes are fastest.
+    const deep = runOf('endless', crossingSeed('endless', 3));
+    const world = crossingWorld(deep.state);
+    let rest = 150;
+    while (world.row(rest).kind !== 'rest') rest++;
+    deep.state = { ...deep.state, row: rest, x: 4, furthest: rest, lastRest: rest };
+    const r = byEarJudged('endless deep', deep, 120);
+    bad.push(...r.bad);
+    if (r.most > RETURNS) loops.push(`endless deep: a square reached ${r.most} times`);
+    expect(bad, bad.slice(0, 5).join('\n')).toEqual([]);
+    expect(loops, loops.join('\n')).toEqual([]);
+  });
+
+  it('a hop asked mid-hop that moves the Islander out of the way of a hit is a way, never "blocked"', () => {
+    // W1-1 seed 2084817824, a hop from row 0 to row 1 started at tick 20: standing where it lands is
+    // hit, and a hop queued behind it lands safely. The engine had it moving; check ahead called it blocked.
+    let s = crossingReduce(crossingStep(createCrossing(crossingLevel('w1-1')!, 2084817824, false), TICK, 20 / TICKS_PER_SECOND), { type: 'hop', direction: 'up' }),
+      found = 0;
+    const span = (2 * HOP_TICKS + REACTION_TICKS) / TICKS_PER_SECOND;
+    for (let t = 0; t < HOP_TICKS && s.hop; t++) {
+      for (const dir of ['up', 'down', 'left', 'right'] as const) {
+        const engine = crossingStep(crossingReduce(s, { type: 'hop', direction: dir }), TICK, span),
+          alone = crossingStep(s, TICK, span);
+        if (!harmed(s, alone) || harmed(s, engine)) continue;
+        expect(hopOutcome(s, dir), `${dir} at hop tick ${s.hop.t}`).toBe('safe');
+        found++;
+      }
+      s = crossingStep(s, TICK, 1 / TICKS_PER_SECOND);
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
+  it('with the tram\'s bell ringing ahead and no time to wait, takes a safe way back over the track', () => {
+    // W6-1 seed 3914744538, row 6 (road) before the track, column 4: it said "Tram bell ahead. Clear.".
+    const s = standingAt('w6-1', 3914744538, 2270, 6, 4);
+    expect(judge('w6-1 bell', s)).toEqual([]);
+    expect(checkAhead(s)).toBe('back');
+  });
+
+  it('lets the child on from the sand the review found stalling, keeps W1-1 clean, and waits honestly where no way on opens', { timeout: 600_000 }, () => {
+    // W3-1 seed 3818823347 and W4-1 seed 2724222282 waited on the sand at row 6 for good.
+    for (const [id, seed] of [
+      ['w3-1', 3818823347],
+      ['w4-1', 2724222282],
+    ] as const) {
+      const r = byEarJudged(`${id} ${seed}`, runOf(crossingLevel(id)!, seed), 600);
+      expect(r.bad, r.bad.slice(0, 3).join('\n')).toEqual([]);
+      expect(r.state.furthest, `${id} ${seed}`).toBeGreaterThan(6);
+    }
+    for (const seed of crossingLevel('w1-1')!.seeds) {
+      const r = byEarJudged(`w1-1 ${seed}`, runOf(crossingLevel('w1-1')!, seed), 600);
+      expect([r.state.phase, r.state.lives.hit], `w1-1 ${seed}`).toEqual(['cleared', 0]);
+    }
+    // W2-8 seed 4271103357 with Helper on, row 13: from row 14 a forward hop is safe for at most
+    // 134 ticks in a row, but that stretch always opens 90 to 100 ticks after the last moment a
+    // "Wait." on row 14 is true. A child sent onto row 14 would be told "Hop back." in between.
+    // It waits on the sand, and every answer on the way there is true (one heart is lost on the way,
+    // after a "Not safe here." that named the way safe at the most reply ticks).
+    const helped = byEarJudged('w2-8 Helper', runOf(crossingLevel('w2-8')!, 4271103357, true), 200);
+    expect(helped.bad, helped.bad.slice(0, 3).join('\n')).toEqual([]);
+    expect([helped.state.phase, helped.state.furthest, helped.most]).toEqual(['play', 13, 1]);
   });
 });
 

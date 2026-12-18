@@ -3,10 +3,10 @@
  * go in, a few short, kind words come out, and only when something happens: a landing, the tram's
  * bell, a hit, a heart, a goal. Never one on every frame.
  *
- * "Check ahead" never copies a rule. It plays the hop through the engine itself and looks at what
- * happened, so its "clear" or "wait" is the game's own answer, true for a reply at any tick of the
- * half second after it. When waiting where the Islander stands is not safe for long (a car coming
- * down this road, the tram's bell), it says to hop back, or along a log, while that way is open.
+ * "Check ahead" never copies a rule. It plays every move the child can make through the engine
+ * itself and looks at what happened. One function, `decide`, weighs them all the same way and picks
+ * by one rule: "Clear." or "Wait." while they are safe, else a way that is safe at every tick of the
+ * half second a reply can take, else the way safe at most of them, with "Not safe here." in front.
  * Every answer names one way, and one breath never names two.
  */
 import type { Direction } from '../../grid/rules';
@@ -17,8 +17,8 @@ import { isSolid, stoneAt, tramBell, type BlockerKind, type Row, type World } fr
 import { describeCountingStep } from './learning';
 
 /**
- * Go, wait, hop back or to one side because staying is not safe, hop forward because that is the
- * least bad way when none is safe ("forward", never "clear"), or step aside from what stands in the way.
+ * Go, wait, or hop back, forward or to one side because staying is not safe ("forward", never
+ * "clear", when it is not safe at every reply), or step aside on a rest strip from what stands in the way.
  */
 export type Ahead = 'clear' | 'wait' | 'back' | 'left' | 'right' | 'forward' | 'blocked';
 
@@ -31,21 +31,19 @@ const UP = { type: 'hop', direction: 'up' } as const;
 export const REPLY_SECONDS = 0.5;
 const REPLY_TICKS = Math.round(REPLY_SECONDS * TICKS_PER_SECOND);
 /** How long "wait" must keep the Islander safe where they stand: until they could ask again and hop. */
-const WAIT_TICKS = REPLY_TICKS + HOP_TICKS + REACTION_TICKS;
+export const WAIT_TICKS = REPLY_TICKS + HOP_TICKS + REACTION_TICKS;
 /** On a lane, staying put this long is always worth a "wait". */
 const LONG_TICKS = 3 * TICKS_PER_SECOND;
 /** A child who hears "wait" asks again within this long. */
 const ASK_TICKS = REPLY_TICKS;
-/** The later questions a long wait is made of, each with its whole reply time inside it. */
-const WAIT_LATER = Array.from({ length: Math.floor((LONG_TICKS - REPLY_TICKS) / ASK_TICKS) }, (_, k) => (k + 1) * ASK_TICKS);
+/** A rough look asks whether a wait ends with a way on every this many ticks. */
+const WAIT_STEP = 60;
 /** After landing and the proving bot's reaction time, a way on or back that is safe at any of these. */
-const ESCAPE_SECONDS = [0, 0.25, 0.5] as const;
-/** Where a hop lands changes slowly: whether the Islander can carry on from there is asked every this many reply ticks. */
-const CARRY_TICKS = 12;
-/** How far a rough look follows where hops land: the landing, and the one after it. */
-const LOOK_ON = 2;
+const ESCAPE_TICKS = [0, 0.25, 0.5].map((t) => Math.round(t * TICKS_PER_SECOND));
 /** Where a rough look asks whether a forward hop leads on: at once, mid-reply and at the end of the reply time. */
 const LOOK_REPLIES = [0, REPLY_TICKS / 2, REPLY_TICKS].map(Math.round);
+/** Standing still is followed this many ticks at a time, then tick by tick where something happened. */
+const CHUNK = 12;
 
 /** The round's rules over its own world, built once for each question. */
 type Rules = ReturnType<typeof crossingIn>;
@@ -56,63 +54,120 @@ const later = (e: Rules, s: CrossingState, n: number): CrossingState => (n > 0 ?
 /** Something happened to the Islander between `a` and `b`: a hit, a splash, or the end of the hearts. */
 const hurt = (a: CrossingState, b: CrossingState) => b.impact !== a.impact || b.lives.hit !== a.lives.hit || b.phase === 'ending' || b.phase === 'over';
 
+/** Ticks from `s` that standing still stays safe, up to `limit`: whole if the round ends first. */
+function safeFor(e: Rules, s: CrossingState, limit: number): number {
+  let at = s,
+    n = 0;
+  while (n < limit) {
+    const step = Math.min(CHUNK, limit - n),
+      next = later(e, at, step);
+    if (!hurt(s, next)) {
+      if (next.phase !== 'play') return limit;
+      [at, n] = [next, n + step];
+      continue;
+    }
+    // Something happened within this chunk: find the tick.
+    for (let k = 1; k <= step; k++) {
+      const one = later(e, at, k);
+      if (hurt(s, one)) return n + k - 1;
+      if (one.phase !== 'play') return limit;
+    }
+    return n + step;
+  }
+  return limit;
+}
+
 /** The row the Islander stands on, or the one the hop in the air lands on. */
 const standRow = (s: CrossingState) => (s.hop ? s.hop.toRow : s.row);
 const standCol = (s: CrossingState) => Math.max(0, Math.min(COLS - 1, Math.round(s.hop ? s.hop.toX : s.x)));
 
 type Try = { result: 'safe' | 'hit' | 'blocked'; after: CrossingState; land?: CrossingState };
-/** A hop started `delay` seconds from `s`, played by the engine until it lands and the Islander has stood a moment. */
-function tryHop(e: Rules, s: CrossingState, direction: Direction, delay = 0): Try {
-  const at = later(e, s, Math.round(delay * TICKS_PER_SECOND));
+/**
+ * A hop started `delay` ticks from `s`, played by the engine until it lands and the Islander has
+ * stood a moment. The moment it lands is kept only when asked for (`landing`).
+ */
+function tryHop(e: Rules, s: CrossingState, direction: Direction, delay = 0, landing = false): Try {
+  const at = later(e, s, delay);
   if (hurt(s, at)) return { result: 'hit', after: at };
   // A hop asked for in the air waits its turn behind the ones queued; past QUEUE_MAX it is dropped.
   if (at.hop && at.queue.length >= QUEUE_MAX) return { result: 'blocked', after: at };
   const started = e.reduce(at, { type: 'hop', direction });
   if (started.event !== at.event && started.cue === 'blocked') return { result: 'blocked', after: at };
   const ticks = (at.hop ? HOP_TICKS - at.hop.t + at.queue.length * HOP_TICKS : 0) + HOP_TICKS,
-    land = later(e, started, ticks),
-    after = later(e, land, REACTION_TICKS);
+    land = landing ? later(e, started, ticks) : undefined,
+    after = land ? later(e, land, REACTION_TICKS) : later(e, started, ticks + REACTION_TICKS);
   if (hurt(at, after)) return { result: 'hit', after };
   if (after.phase === 'cleared' || !at.hop) return { result: 'safe', after, land };
-  // From the air the hop starts when the ones before it land: it moved if it made a start and a
-  // landing (two events) beyond what the round does without it, never a bump at a rock or the edge.
-  return { result: after.event - later(e, at, ticks + REACTION_TICKS).event >= 2 ? 'safe' : 'blocked', after, land };
+  // From the air the hop starts when the ones before it land. It moved if, without it, standing
+  // would have been hit, or if it made a start and a landing (two events) beyond what the round
+  // does without it; never a bump at a rock or the edge.
+  const alone = later(e, at, ticks + REACTION_TICKS);
+  return { result: hurt(at, alone) || after.event - alone.event >= 2 ? 'safe' : 'blocked', after, land };
 }
 
 /**
- * After a hop and the reaction time, the Islander still has a safe move: a rest strip, a place to
- * wait, or a hop on or back that is safe then or a moment later. A hop that lands in a trap is not safe.
+ * Standing still from `base` on, as the engine plays it, until the first hit. Where the Islander
+ * stands still the engine moves only the lanes, so what happens next depends on the square (or the
+ * ride) and the time alone: every landing there in one question shares one look (Moments.stand),
+ * and a hop from there at a given tick is worked out once.
  */
-function carriesOn(e: Rules, world: World, s: CrossingState): boolean {
-  if (s.phase !== 'play' || world.row(s.row).kind === 'rest') return true;
-  if (!hurt(s, later(e, s, WAIT_TICKS))) return true;
-  return (['up', 'down'] as const).some((dir) => ESCAPE_SECONDS.some((d) => tryHop(e, s, dir, d).result === 'safe'));
-}
-
-/**
- * A hop forward is worth making only if check ahead, asked as it lands, lets the child on at once:
- * forward, a step toward the open way, or a long safe wait that ends with a way on. An answer that
- * sends them back, or a short wait on a lane that ends in "Hop back.", would take them back and
- * forth over the same lane. Asked roughly (every fourth reply tick, and one landing further at
- * most, LOOK_ON): this only chooses between "Clear." and the other answers, and never makes a hop
- * that is not safe sound safe.
- */
-function goesOn(e: Rules, world: World, land: CrossingState, depth = 1): boolean {
-  if (land.phase !== 'play' || world.row(standRow(land)).kind === 'rest') return true;
-  const a = decide(e, world, land, false, depth);
-  switch (a.ahead) {
-    case 'back':
-      return false;
-    case 'wait':
-      // Only a long wait that ends with a way on.
-      return a.long;
-    case 'left':
-    case 'right':
-      return a.inWay || land.ride !== null;
-    default:
-      return true;
+class Stand {
+  /** The moment every CHUNK ticks from the base, as far as standing has been followed. */
+  private readonly marks: CrossingState[];
+  private readonly hops = new Map<string, boolean>();
+  /** The tick of the first hit, once found. */
+  private hit = Infinity;
+  constructor(
+    readonly e: Rules,
+    readonly base: CrossingState,
+  ) {
+    this.marks = [base];
+  }
+  /** Standing is safe from the base through tick `t`. */
+  safeTo(t: number): boolean {
+    while (this.hit === Infinity && this.base.tick + (this.marks.length - 1) * CHUNK < t) {
+      const last = this.marks[this.marks.length - 1];
+      // The round has ended (the finish): nothing more happens.
+      if (last.phase !== 'play') return true;
+      const next = later(this.e, last, CHUNK);
+      if (!hurt(this.base, next)) {
+        this.marks.push(next);
+        continue;
+      }
+      // Something happened within this chunk: find the tick.
+      for (let k = 1; k <= CHUNK; k++)
+        if (hurt(this.base, later(this.e, last, k))) {
+          this.hit = last.tick + k;
+          break;
+        }
+    }
+    return t < this.hit;
+  }
+  /** Ticks standing stays safe from tick `t`, up to `limit`. */
+  safeFor(t: number, limit: number): number {
+    return this.safeTo(t + limit) ? limit : Math.max(0, this.hit - 1 - t);
+  }
+  /** The moment at tick `t`, standing safely until then. */
+  at(t: number): CrossingState {
+    const i = Math.min(Math.floor((t - this.base.tick) / CHUNK), this.marks.length - 1),
+      mark = this.marks[i];
+    return mark.phase === 'play' ? later(this.e, mark, t - mark.tick) : mark;
+  }
+  /** A hop `dir` made at tick `t`, after standing safely until then, lands safely and stands the reaction time. */
+  hop(m: Moments, dir: Direction, t: number): boolean {
+    if (!this.safeTo(t)) return false;
+    const key = `${dir}|${t}`;
+    let safe = this.hops.get(key);
+    if (safe === undefined) {
+      safe = hopFrom(m, this.at(t), dir).result === 'safe';
+      this.hops.set(key, safe);
+    }
+    return safe;
   }
 }
+/** Nothing in the air, nothing queued, no protection counting down: the same square and tick is the same moment. */
+const plain = (s: CrossingState) => !s.hop && !s.queue.length && s.lives.invulnerable === 0 && s.phase === 'play';
+const squareKey = (s: CrossingState) => `${s.row}|${s.ride ? `${s.ride.item},${s.ride.offset}` : s.x}`;
 
 /**
  * One question to check ahead: the round as it will be each tick from now, worked out once and
@@ -120,12 +175,12 @@ function goesOn(e: Rules, world: World, land: CrossingState, depth = 1): boolean
  */
 class Moments {
   private readonly states: CrossingState[];
+  private readonly stands = new Map<string, Stand[]>();
+  private readonly replies = new Map<string, boolean>();
   constructor(
     readonly e: Rules,
     readonly world: World,
     readonly now: CrossingState,
-    /** Every reply tick and the look further on, for an answer; or every fourth one and no further, for a rough look. */
-    readonly fine = true,
   ) {
     this.states = [now];
   }
@@ -135,13 +190,60 @@ class Moments {
   }
   /** Ticks from now the Islander stays safe standing where they are (or where the hop in the air lands), up to `limit`. */
   stay(limit: number): number {
-    for (let n = 1; n <= limit; n++) {
-      const s = this.at(n);
-      if (hurt(this.now, s)) return n - 1;
-      if (s.phase !== 'play') return limit;
-    }
-    return limit;
+    return safeFor(this.e, this.now, limit);
   }
+  /** Standing still from `s`: shared with every other moment on the same square that stands safely until then. */
+  stand(s: CrossingState): Stand {
+    if (!plain(s)) return new Stand(this.e, s);
+    const key = squareKey(s),
+      list = this.stands.get(key) ?? [];
+    let found = list.find((g) => g.base.tick <= s.tick && g.safeTo(s.tick));
+    if (!found) {
+      found = new Stand(this.e, s);
+      list.push(found);
+      this.stands.set(key, list);
+    }
+    return found;
+  }
+  /** A hop `dir` made `n` ticks from now lands safely and the Islander can carry on from there. */
+  reply(dir: Direction, n: number): boolean {
+    const key = `${dir}|${n}`;
+    let safe = this.replies.get(key);
+    if (safe === undefined) {
+      const t = hopFrom(this, this.at(n), dir);
+      safe = t.result === 'safe' && carriesOn(this, t.after);
+      this.replies.set(key, safe);
+    }
+    return safe;
+  }
+}
+
+/**
+ * `tryHop` from standing, with the reaction time after the landing taken from the question's shared
+ * look at standing on that square (Moments.stand): the same engine, worked out once for every hop
+ * that lands there.
+ */
+function hopFrom(m: Moments, at: CrossingState, dir: Direction): Try {
+  if (at.hop) return tryHop(m.e, at, dir);
+  const started = m.e.reduce(at, { type: 'hop', direction: dir });
+  if (started.event !== at.event && started.cue === 'blocked') return { result: 'blocked', after: at };
+  const land = later(m.e, started, HOP_TICKS);
+  if (hurt(at, land)) return { result: 'hit', after: land };
+  if (land.phase !== 'play') return { result: 'safe', after: land, land };
+  const g = m.stand(land),
+    t = land.tick + REACTION_TICKS;
+  return g.safeTo(t) ? { result: 'safe', after: g.at(t), land } : { result: 'hit', after: land };
+}
+
+/**
+ * After a hop and the reaction time, the Islander still has a safe move: a rest strip, a place to
+ * wait, or a hop on or back that is safe then or a moment later. A hop that lands in a trap is not safe.
+ */
+function carriesOn(m: Moments, s: CrossingState): boolean {
+  if (s.phase !== 'play' || m.world.row(s.row).kind === 'rest') return true;
+  const g = m.stand(s);
+  if (g.safeTo(s.tick + WAIT_TICKS)) return true;
+  return ESCAPE_TICKS.some((d) => g.hop(m, 'up', s.tick + d) || g.hop(m, 'down', s.tick + d));
 }
 
 /** Every reply tick of the half second, the ends and middles first: a way that fails usually fails early in this order. */
@@ -160,32 +262,18 @@ const REPLY_ORDER: readonly number[] = (() => {
 /** Every fourth reply tick of the half second, for a rough look. */
 const SOME_REPLIES: readonly number[] = REPLY_ORDER.filter((n) => n % 4 === 0);
 
-/** A hop made `n` ticks after `from`: safe only if the Islander stands safely until then, lands safely and can carry on. */
-function replyAt(m: Moments, from: number, n: number, dir: Direction): Try['result'] {
-  const at = m.at(from + n);
-  if (hurt(m.at(from), at)) return 'hit';
-  const t = tryHop(m.e, at, dir);
-  // The hop itself is tried at every tick; whether the Islander can carry on is asked every CARRY_TICKS.
-  if (t.result !== 'safe' || n % CARRY_TICKS !== 0 || !m.fine) return t.result;
-  return carriesOn(m.e, m.world, t.after) ? 'safe' : 'hit';
-}
-/** A hop `dir` asked for `from` ticks from now is safe at every reply tick of the half second. */
-const everyReply = (m: Moments, dir: Direction, from = 0) => (m.fine ? REPLY_ORDER : SOME_REPLIES).every((n) => replyAt(m, from, n, dir) === 'safe');
-/** A forward hop already safe at every reply tick also leads on wherever it lands, looked at three reply times (LOOK_REPLIES). */
-const leadsOn = (m: Moments, depth: number) => LOOK_REPLIES.every((n) => goesOn(m.e, m.world, tryHop(m.e, m.at(n), 'up').land!, depth + 1));
-/** How many of the reply ticks, every fourth one counted, a hop `dir` is safe at: only to pick the least bad way when none is safe. */
-function mostReplies(m: Moments, dir: Direction): number {
-  let safe = 0;
-  for (let n = 0; n <= REPLY_TICKS; n += 4) if (replyAt(m, 0, n, dir) === 'safe') safe++;
-  return safe;
-}
 /**
- * The later questions worth waiting for, in ticks from now: the next time the child asks, and the
- * last time they can ask while staying is still safe until they could hop. Never more than these two.
+ * The one check every move gets. A hop made `n` ticks after `from` is safe only if the Islander
+ * stands safely until then, the hop lands safely, and from there they can carry on.
  */
-function laterAsks(stay: number): number[] {
-  const last = stay - WAIT_TICKS;
-  return last <= 0 ? [] : last <= ASK_TICKS ? [last] : [ASK_TICKS, last];
+const replyAt = (m: Moments, from: number, n: number, dir: Direction) => !hurt(m.at(from), m.at(from + n)) && m.reply(dir, from + n);
+/** A hop `dir` asked for `from` ticks from now is safe at every reply tick of the half second. */
+const everyReply = (m: Moments, dir: Direction, from = 0) => REPLY_ORDER.every((n) => replyAt(m, from, n, dir));
+/** How many reply ticks a hop `dir` is safe at, or fewer than `beat` once it can no longer reach it. */
+function safeReplies(m: Moments, dir: Direction, beat: number): number {
+  let missed = 0;
+  for (const n of REPLY_ORDER) if (!replyAt(m, 0, n, dir) && REPLY_ORDER.length - ++missed < beat) break;
+  return REPLY_ORDER.length - missed;
 }
 
 /**
@@ -211,81 +299,122 @@ function openSide(world: World, s: CrossingState): 'left' | 'right' | null {
 }
 
 /**
- * Check ahead's whole answer: the way, whether something stands straight ahead, the side to step
- * to then, and whether staying is safe for a long while.
+ * A forward hop is worth making only if check ahead, asked as it lands, lets the child on: forward
+ * at once, a wait that ends with forward safe, or, past what stands in the way or along a ride, a
+ * step to one side. An answer that sends them back would take them back and forth over the same
+ * lane. A rough look (every fourth reply tick, and no further than the landing): this only
+ * chooses between "Clear." and "Wait." on a rest strip, and never makes a hop sound safe that is not.
  */
-type Answer = { ahead: Ahead; inWay: boolean; side: 'left' | 'right' | null; long: boolean };
+function goesOn(m: Moments, land: CrossingState): boolean {
+  if (land.phase !== 'play' || m.world.row(standRow(land)).kind === 'rest') return true;
+  const g = m.stand(land),
+    t = land.tick,
+    stay = g.safeFor(t, LONG_TICKS),
+    inWay = tryHop(m.e, land, 'up').result === 'blocked',
+    bell = stay >= WAIT_TICKS && tramBell(m.world.row(standRow(land) + 1), tau(land)),
+    // A step aside leads on only past what stands in the way, or along a ride.
+    ways: Direction[] = [...(inWay ? [] : (['up'] as const)), ...(inWay || land.ride ? (['left', 'right'] as const) : [])],
+    on = (from: number) => ways.some((dir) => SOME_REPLIES.every((n) => g.hop(m, dir, t + from + n)));
+  if (!bell && on(0)) return true;
+  // A wait leads on when staying is safe until the child could hop and a way on is safe from a later question.
+  for (let from = WAIT_STEP; from <= stay - WAIT_TICKS; from += WAIT_STEP) if (on(from)) return true;
+  return false;
+}
+/** A forward hop from a rest strip, safe at every reply tick, also leads on wherever it lands, looked at three reply times (LOOK_REPLIES). */
+const leadsOn = (m: Moments) => LOOK_REPLIES.every((n) => goesOn(m, tryHop(m.e, m.at(n), 'up', 0, true).land!));
+
+/**
+ * The later questions worth waiting for, in ticks from now: the next time the child asks, and the
+ * last time they can ask while staying is still safe until they could hop. None if staying would
+ * not be safe until the next question: a wait shorter than that is no wait.
+ */
+function laterAsks(stay: number): number[] {
+  const last = stay - WAIT_TICKS;
+  return last < ASK_TICKS ? [] : last === ASK_TICKS ? [last] : [ASK_TICKS, last];
+}
+
+/**
+ * Check ahead's whole answer: the way; whether that way is safe at every reply tick; whether
+ * something stands straight ahead; and on a rest strip, the side to step to then.
+ */
+type Answer = { ahead: Ahead; safe: boolean; inWay: boolean; side: 'left' | 'right' | null };
 const toAhead = (dir: Direction): Ahead => (dir === 'down' ? 'back' : dir === 'up' ? 'forward' : dir);
 
 /**
- * Check ahead's answer at `s`. `fine` is the answer itself, tried at every reply tick; a rough
- * look (`fine` false, `depth` landings on) only tells whether a hop leads somewhere.
+ * Check ahead's answer at `s`: every move the child can make (up, down, left and right where they
+ * go somewhere, and waiting), each weighed by the same check (`everyReply`), and one rule to pick:
+ *
+ * 1. Forward safe at every reply tick says "Clear." (from a rest strip, only if it leads on). The
+ *    tram's bell ahead says "Wait." while waiting is safe, and otherwise a safe way back first.
+ * 2. Staying safe until the child could ask again and hop says "Wait.", or takes a way on that is
+ *    safe now before it closes.
+ * 3. Otherwise a way safe at every reply tick, in this order: forward onto a rest strip, toward the
+ *    open column, back, then the other side.
+ * 4. Otherwise the way safe at the most reply ticks, in the same order, never called safe.
+ *
+ * "Blocked" is only for a rest strip with something straight ahead.
  */
-function decide(e: Rules, world: World, s: CrossingState, fine = true, depth = 0): Answer {
-  let long = true;
-  const answer = (ahead: Ahead, inWay = false, side: 'left' | 'right' | null = null): Answer => ({ ahead, inWay, side, long });
+function decide(e: Rules, world: World, s: CrossingState): Answer {
+  const answer = (ahead: Ahead, safe: boolean, inWay = false, side: 'left' | 'right' | null = null): Answer => ({ ahead, safe, inWay, side });
   if (crossingView(s).counting) {
     const started = e.reduce(s, UP);
-    return started.event !== s.event && started.cue === 'blocked' ? answer('blocked', true, openSide(world, s)) : answer('clear');
+    return started.event !== s.event && started.cue === 'blocked' ? answer('blocked', true, true, openSide(world, s)) : answer('clear', true);
   }
   const here = world.row(standRow(s)),
     next = world.row(standRow(s) + 1),
     inWay = tryHop(e, s, 'up').result === 'blocked';
   // On a rest strip nothing moves: step aside toward the open way.
-  if (inWay && here.kind === 'rest') return answer('blocked', true, openSide(world, s));
-  const m = new Moments(e, world, s, fine),
-    stay = m.stay(LONG_TICKS),
-    // The tram's bell on the row ahead says wait; check ahead never says otherwise while waiting is safe.
-    bell = stay >= WAIT_TICKS && tramBell(next, tau(s)),
+  if (inWay && here.kind === 'rest') return answer('blocked', true, true, openSide(world, s));
+  const m = new Moments(e, world, s),
+    // A rest strip stands still: staying there is safe for as long as anyone asks.
+    stay = here.kind === 'rest' && !s.hop ? LONG_TICKS : m.stay(LONG_TICKS),
+    waits = stay >= WAIT_TICKS,
+    bellAhead = tramBell(next, tau(s)),
     // On a track whose bell rings, the way off is taken while it is open, never waited for.
     ringing = here.kind === 'tram' && tramBell(here, tau(s)),
-    // Safe at every reply tick; worth saying "Clear." for only if it also leads on (goesOn), unless nothing else is safe.
-    clear = !inWay && !bell && everyReply(m, 'up');
-  long = stay >= LONG_TICKS;
-  // From a rest strip "Clear." also needs the hop to lead on (goesOn), or the child would go back
-  // and forth over the lane ahead. On a lane a safe way on is taken. A rough look follows the
-  // landing one hop further (LOOK_ON).
-  if (clear && (fine ? here.kind !== 'rest' || leadsOn(m, depth) : depth >= LOOK_ON || leadsOn(m, depth))) return answer('clear');
-  if (long && !inWay) {
-    // A rough look also asks whether the long wait ends with a way on: a question every half second while staying is safe.
-    if (!fine) long = WAIT_LATER.some((from) => everyReply(m, 'up', from) && (depth >= LOOK_ON || goesOn(e, world, tryHop(e, m.at(from), 'up').land!, depth + 1)));
-    return answer('wait');
+    // The side to prefer: toward the open column past what stands in the way, or along a ride,
+    // against its current, away from the edge it carries the Islander to.
+    toward = inWay ? openSide(world, s) : s.ride && here.lane ? (here.lane.dir > 0 ? 'left' : 'right') : null,
+    other = (['left', 'right'] as const).filter((d) => d !== toward),
+    order: Direction[] = [...(next.kind === 'rest' ? (['up'] as const) : []), ...(toward ? [toward] : []), 'down', ...other, ...(next.kind === 'rest' ? [] : (['up'] as const))],
+    moves = order.filter((dir) => (dir === 'up' ? !inWay : tryHop(e, s, dir).result !== 'blocked')),
+    known = new Map<Direction, boolean>(),
+    full = (dir: Direction) => {
+      let safe = known.get(dir);
+      if (safe === undefined) known.set(dir, (safe = moves.includes(dir) && everyReply(m, dir)));
+      return safe;
+    };
+
+  // 1. Clear, or wait.
+  if (full('up')) {
+    if (bellAhead && waits) return answer('wait', true);
+    // With the bell ringing ahead and no time to wait, a safe way back beats the track.
+    if (bellAhead && full('down')) return answer('back', true);
+    if (here.kind !== 'rest' || leadsOn(m)) return answer('clear', true);
   }
-  const back = tryHop(e, s, 'down').result !== 'blocked';
-  let ways: Direction[];
-  if (inWay) {
-    // On a lane with something straight ahead: toward the open way, waiting for it while staying is safe; else the other side or back.
-    const toward = openSide(world, s);
-    if (toward) {
-      if (everyReply(m, toward)) return answer(toward, true);
-      if (stay >= WAIT_TICKS && !ringing && laterAsks(stay).some((from) => everyReply(m, toward, from))) return answer('wait', true);
-    }
-    ways = [...(['left', 'right'] as const).filter((d) => d !== toward), 'down'];
-  } else {
-    // Sideways only along a ride, away from its edge, or where the way back is shut.
-    ways = s.ride || !back ? ['down', 'left', 'right'] : ['down'];
+  // 2. Staying is safe until the child could ask again and hop: "Wait.", unless a way on (forward, or
+  // a step aside past what stands in the way or along a ride) is safe now and nothing will be at a
+  // later question while staying is still safe; then it is taken before it closes. Back, or a step
+  // aside on a lane, waits until staying is no longer safe: before then it sends a child back and forth.
+  if (waits) {
+    const onward = (dir: Direction) => dir === 'up' || ((inWay || s.ride !== null) && dir !== 'down'),
+      now = here.kind === 'rest' || stay >= LONG_TICKS ? undefined : moves.find((dir) => onward(dir) && full(dir));
+    if (!now || (!ringing && laterAsks(stay).some((from) => moves.some((dir) => everyReply(m, dir, from))))) return answer('wait', true, inWay);
+    return answer(toAhead(now), true, inWay);
   }
-  const open = ways.find((dir) => everyReply(m, dir));
-  if (open) {
-    // Wait only if a way on or off will still open at a later question while staying is still safe;
-    // otherwise take this one now, before it closes.
-    if (!inWay && !ringing) for (const from of laterAsks(stay)) if (everyReply(m, 'up', from) || ways.some((dir) => everyReply(m, dir, from))) return answer('wait');
-    return answer(toAhead(open), inWay);
-  }
-  if (stay >= WAIT_TICKS) return answer('wait', inWay);
-  if (clear) return answer('clear');
-  // No way is safe at every reply tick and staying is not safe either: the way safe at most of
-  // them. Never "clear", and never "wait" where waiting is hit. Forward onto a rest strip counts,
-  // and wins a tie with back, so a child is never sent back and forth over the same lane.
-  const tries: Direction[] = [...(!inWay && next.kind === 'rest' ? (['up'] as const) : []), ...ways.filter((dir) => dir !== 'down' || back)];
+
+  // 3. Staying is not safe: a way safe at every reply tick, in the order above.
+  const open = moves.find(full);
+  if (open) return answer(toAhead(open), true, inWay);
+
+  // 4. Nothing is safe at every reply tick: the way safe at the most of them, in the same order.
   let best: Direction | null = null,
     most = -1;
-  for (const dir of tries) {
-    if (dir !== 'down' && dir !== 'up' && tryHop(e, s, dir).result === 'blocked') continue;
-    const n = mostReplies(m, dir);
+  for (const dir of moves) {
+    const n = safeReplies(m, dir, most + 1);
     if (n > most) [best, most] = [dir, n];
   }
-  return best ? answer(toAhead(best), inWay) : answer('wait', inWay);
+  return best ? answer(toAhead(best), false, inWay) : answer('wait', false, inWay);
 }
 
 /** One answer per moment: a landing's words and the "Check ahead" that follows share it. */
@@ -336,8 +465,11 @@ function rowName(row: Row): string {
   }
 }
 
-/** The one way an answer names. "Not safe here." only where nothing else has said why to move. */
-function wayWords(a: Answer, why: boolean): string {
+/**
+ * The one way an answer names, in words built from the answer alone. A hop is "Not safe here."
+ * unless it is safe at every reply tick and what stands in the way is why.
+ */
+function wayWords(a: Answer): string {
   switch (a.ahead) {
     case 'clear':
       return 'Clear.';
@@ -346,7 +478,7 @@ function wayWords(a: Answer, why: boolean): string {
     case 'blocked':
       return a.side ? `Hop ${a.side}.` : 'Hop left or right.';
     default:
-      return `${why ? 'Not safe here. ' : ''}Hop ${a.ahead}.`;
+      return `${a.safe && a.inWay ? '' : 'Not safe here. '}Hop ${a.ahead}.`;
   }
 }
 
@@ -363,12 +495,12 @@ export function aheadWords(s: CrossingState, bell: Bell | null = null): string {
   const next = crossingWorld(s).row(standRow(s) + 1);
   if (a.inWay) {
     const blocker = next.blockers.find((b) => b.col === standCol(s));
-    const words = `${blocker ? BLOCKERS[blocker.kind] : 'Something'} is in the way. ${wayWords(a, false)}`;
+    const words = `${blocker ? BLOCKERS[blocker.kind] : 'Something'} is in the way. ${wayWords(a)}`;
     return bell === 'here' ? `Tram bell! ${words}` : bell ? `Tram bell. ${words}` : words;
   }
-  if (bell === 'here') return `Tram bell! ${a.ahead === 'clear' ? `${rowName(next)} ahead. ` : ''}${wayWords(a, false)}`;
-  if (bell === 'ahead') return `Tram bell ahead. ${wayWords(a, true)}`;
-  return `${bell === 'far' ? 'Tram bell. ' : ''}${rowName(next)} ahead. ${wayWords(a, true)}`;
+  if (bell === 'here') return `Tram bell! ${a.ahead === 'clear' ? `${rowName(next)} ahead. ` : ''}${wayWords(a)}`;
+  if (bell === 'ahead') return `Tram bell ahead. ${wayWords(a)}`;
+  return `${bell === 'far' ? 'Tram bell. ' : ''}${rowName(next)} ahead. ${wayWords(a)}`;
 }
 
 /** The number straight ahead in Number Lagoon, or what to do when there is only water. */
@@ -397,7 +529,7 @@ export function checkAheadWords(s: CrossingState): string {
   if (!a) return '';
   if (crossingView(s).counting) return numberAhead(s);
   if (a.inWay) return aheadWords(s);
-  return wayWords(a, true);
+  return wayWords(a);
 }
 
 /**
