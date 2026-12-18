@@ -6,7 +6,9 @@ import { endlessBest } from './best';
 import { PALM_3D, palm3DLevel, playsPalm3D, type PalmSwitch } from './choose';
 import { palmHeaderMode } from './header';
 import { resetPalmTally } from './meter';
+import { palmWorldNote } from './notes';
 import { GROVE_GOAL, GROVE_HELPER, numberGrove3D, SCREEN_HELPER } from './numberGrove';
+import { sceneryCycle } from './scenery';
 import { PATROL_GOAL } from './words';
 
 /**
@@ -21,7 +23,7 @@ export const NumberGroveBoard3D = React.lazy(() => import('./GroveBoard').then(m
 /**
  * Palm Patrol's arcade entry with the off switch applied (spec: Off switch). `today` is the 2D entry exactly as
  * it plays now. A world in `on` plays the 3D grove with its own level card (no printed time limit), goal,
- * board, Pause-sheet frame meter and header; every other world, Number Grove and Endless keep all of today's.
+ * world note, board and scenery, Pause-sheet frame meter and header; every other world, Number Grove and Endless keep all of today's.
  * Number Grove in `on` plays the 3D Number Grove board with its own card, goal and Helper line; only then does
  * the entry carry a Helper line at all, and every other level's is the shared screen's own, word for word.
  * With the switch empty, as it ships, the entry is today's own object, unchanged. Only fields `ArcadePlay`
@@ -37,6 +39,8 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     level: id => own(today.level(id)),
     goal: (level, together) => (playsPalm3D(level, on) ? (level !== 'endless' && level.world === 'learn' ? GROVE_GOAL : PATROL_GOAL) : today.goal ? today.goal(level, together) : ''),
     headerMode: (level, view) => palmHeaderMode(level, view, on),
+    // A world the switch plays in 3D shows its 3D note on the level map; every other world keeps today's.
+    worldNote: world => palmWorldNote(world, on) ?? today.worldNote?.(world),
     // Every swapped field asks the level, never the game: a world off keeps today's, field by field.
     PauseExtra: ({ level }) => (playsPalm3D(level, on) ? <Suspense fallback={null}><PalmPauseMeter3D level={level} on={on}/></Suspense> : null),
     // The level map resets the frame meter's tally, which only 3D rounds count into: a no-op for every other round.
@@ -51,7 +55,7 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
       const level = p.level === 'endless' ? p.level : (palm3DLevel(p.level, on) as PatrolLevel);
       return <Suspense fallback={null}><PatrolBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere}
         onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}
-        best={level === 'endless' ? endlessBest(p.scores, p.family.names[0] ?? '') : null}/></Suspense>;
+        best={level === 'endless' ? endlessBest(p.scores, p.family.names[0] ?? '') : null} scenery={sceneryCycle(level, on)}/></Suspense>;
     },
   };
 }

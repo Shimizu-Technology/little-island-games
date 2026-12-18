@@ -127,8 +127,8 @@ function expectTodayFor(entry: Entry, level: (typeof today.levels)[number] | 'en
   }
   todayBoard(entry, level === 'endless' ? level : entry.level(level.id));
 }
-/** The fields that are the same for every level. */
-function expectTodayWords(entry: Entry) {
+/** The fields that are the same for every level. A switched entry may add a world note that keeps today's note (none). */
+function expectTodayWords(entry: Entry, switched = false) {
   expect(entry.speech(false)).toBe('arcade-palm-intro');
   expect(entry.speech(true)).toBe('arcade-palm-math');
   expect(entry.speech(false, true)).toBe('arcade-palm-intro');
@@ -146,7 +146,9 @@ function expectTodayWords(entry: Entry) {
     expect(teach.type).toBe(Demo);
     expect(teach.props).toEqual({ palm: true, learning });
   }
-  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'worldNote', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
+  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
+  if (!switched) expect(entry.worldNote).toBeUndefined();
+  for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(entry.worldNote?.(world), world).toBeUndefined();
 }
 
 describe('with PALM_3D empty, as it ships', () => {
@@ -233,6 +235,8 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : patrolLevel(level.id), seed: 12345, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 700, best: null,
+        // Only World 1 of the arcade worlds is on, so Endless stays in Coconut Cove (PP1.12 cycles the worlds that are on).
+        scenery: ['w1'],
       });
     }
     for (const id of ['w2-1', 'w3-4', 'w6-8', 'learn-1', 'learn-8'] as const) todayBoard(on, on.level(id));
@@ -329,7 +333,7 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
 describe('with one world on (World 1 alone): every swapped field decides per level', () => {
   const W1_ONLY = new Set<WorldId | 'endless'>(['w1']);
   const mixed = withPalm3D(today, W1_ONLY);
-  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
+  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap', 'worldNote'];
 
   it('passes every other field through as today\'s own, and adds only fields ArcadePlay already has', () => {
     const fields = arcadePlayFields();
@@ -338,7 +342,8 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
     const changed = Object.keys(mixed).filter(k => mixed[k as keyof Entry] !== today[k as keyof Entry]).sort();
     expect(changed).toEqual(SWAPPED);
     for (const k of fields) if (!SWAPPED.includes(k)) expect(mixed[k as keyof Entry], k).toBe(today[k as keyof Entry]);
-    expectTodayWords(mixed);
+    // World 1 keeps today's world note in 3D, so with World 1 alone every world shows today's note.
+    expectTodayWords(mixed, true);
   });
 
   it('plays World 1 in 3D with its own card, goal, header, board and Pause meter', () => {
@@ -383,7 +388,7 @@ describe('with a test\'s own set holding Number Grove (PP1.13; the exported set 
       expect(own).not.toBe(old.palmLevel(level.id));
       expect(on.levels.find(l => l.id === level.id)).toBe(own);
       expect([own.id, own.name, own.goals]).toEqual([level.id, old.palmLevel(level.id).name, old.palmLevel(level.id).goals]);
-      expect((own as { facts: number }).facts).toBe(old.palmLevel(level.id).facts);
+      expect((own as unknown as { facts: number }).facts).toBe(old.palmLevel(level.id).facts);
       for (const together of [false, true]) expect(on.goal!(own, together)).toBe(grove3D.GROVE_GOAL);
       const helper = on.helperDetail as (learning: boolean, level?: unknown) => string;
       expect(helper(true, own)).toBe(grove3D.GROVE_HELPER);
@@ -431,11 +436,13 @@ describe('with a test\'s own set holding Number Grove (PP1.13; the exported set 
     for (const level of [...today.levels.filter(l => l.world !== 'learn'), 'endless' as const]) expectTodayFor(on, level);
   });
 
-  it('(d) swaps only ArcadePlay\'s own fields: today\'s seven, plus the Helper line only while Number Grove is on', () => {
+  it('(d) swaps only ArcadePlay\'s own fields: today\'s eight, plus the Helper line only while Number Grove is on', () => {
     const fields = arcadePlayFields();
     for (const k of Object.keys(on)) expect(fields.has(k), k).toBe(true);
     const changed = Object.keys(on).filter(k => on[k as keyof Entry] !== today[k as keyof Entry]).sort();
-    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap']);
+    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap', 'worldNote']);
+    // Number Grove's world note on the level map stays today's, word for word.
+    for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(on.worldNote?.(world), world).toBe(today.worldNote?.(world));
     for (const k of fields) if (!changed.includes(k)) expect(on[k as keyof Entry], k).toBe(today[k as keyof Entry]);
     // With every world but Number Grove on, there is no Helper line at all, as today.
     const allButLearn = withPalm3D(today, new Set<WorldId | 'endless'>(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']));

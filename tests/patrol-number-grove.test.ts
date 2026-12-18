@@ -19,7 +19,6 @@ import {
   groveHint,
   groveLevel,
   groveLevels,
-  groveReduce,
   groveResult,
   groveSkill,
   groveStep,

@@ -7,6 +7,7 @@ import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
+import { useStore } from '../../../../state/Store';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
@@ -14,11 +15,14 @@ import type { Direction } from '../../grid/rules';
 import { live } from '../parade/engine';
 import { paradeServedSeed, type ParadeLevel } from '../parade/levels';
 import { colToX, projectPoint, rowToZ } from '../three';
+import { announce, useScreenReader } from './announce';
+import { PAD_WIDTH, ParadeArrows } from './Arrows';
 import { ParadeRun, type ParadeEnding } from './controller';
 import { paradeKey } from './keys';
 import { FrameClock, showFrameMeter } from './meter';
 import { paradeSounds } from './reactions';
 import { ParadeStage } from './scene';
+import { railArrowsSaved, railArrowsShown } from './settings';
 import { ParadeSurface } from './Surface';
 import { paradeTerminal, surfaceLabel } from './words';
 
@@ -51,12 +55,26 @@ export const ARROW_AHEAD = 1.35;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
+ * The GL buffer's size in points. GLStage reports pixels (2× on an iPad, 3× on most phones), while
+ * `width` and `height` are the board's points. The ratio comes from the areas, so a buffer that has not
+ * caught up with a turn yet (still the old way round) keeps its own shape and is framed for it.
+ */
+export function framePoints(w: number, h: number, width: number, height: number): { width: number; height: number } {
+  const scale = width > 0 && height > 0 && w > 0 && h > 0 ? Math.sqrt((w * h) / (width * height)) : 1;
+  return { width: w / scale, height: h / scale };
+}
+
+/**
  * World 1 and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
  * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
  * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
  */
 export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, best = null, overlayTop = 0, width, height }: ParadeBoardProps) {
   const reduced = useReducedMotion();
+  const reader = useScreenReader();
+  // Rail Parade's own arrows setting, hidden unless switched on; a screen reader shows the pad anyway
+  // and leaves the saved choice alone.
+  const arrows = railArrowsShown(railArrowsSaved(useStore().save.settings), reader);
   // The leader is the child's own Islander; a round keeps the look and outfit it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -78,8 +96,10 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
       active: running, helper, onHud: setHud, onEnd: setEnding, onDone: () => setDone(true),
       // Each sound starts on the frame its moment happens, with no wait.
       onSound: sound => { for (const p of paradeSounds(sound, run.state.direction)) onTone(p.key, p.haptic); },
+      // A screen reader hears the start, turns, chicks, the snake row, bumps, hearts and the result.
+      onSay: reader ? announce : null,
     });
-  }, [run, running, helper, onTone]);
+  }, [run, running, helper, onTone, reader]);
 
   // Turning the device (or any change of size) holds a moving parade, as Pause does.
   const size = useRef({ width, height });
@@ -89,13 +109,16 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     run.hold();
   }, [run, width, height]);
 
+  // The GL surface reports its buffer in pixels; the garden's framing (the pad's band, the top bar)
+  // is in points, as the pad and everything else React draws is.
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
     const s = run.state;
-    stage.update(s, dt, w, h, reduced, run.cheers);
+    const p = framePoints(w, h, width, height);
+    stage.update(s, dt, p.width, p.height, reduced, run.cheers, arrows);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && live(s) && !s.hold);
-  }, [run, stage, reduced, meter]);
+  }, [run, stage, reduced, meter, arrows, width, height]);
 
   // The round's result is fixed as soon as the engine reports it, before the ending's beat.
   useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);
@@ -149,7 +172,8 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
         <Text maxFontSizeMultiplier={1.3} style={styles.big}>{chicks}</Text>
         <Text maxFontSizeMultiplier={1.3} style={styles.small}>CHICKS</Text>
       </View>
-      <View style={styles.pill} testID="parade-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
+      {/* No live region: the announcement says the hearts once, on every platform. */}
+      <View style={styles.pill} testID="parade-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>
         <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
       </View>
       <View style={styles.pill} testID="parade-score" accessible accessibilityLabel={`Score ${hud.score}`}>
@@ -167,7 +191,8 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
       style={[styles.arrow, { left: arrowAt.x - 22, top: arrowAt.y - 22 }]}>
       <Text maxFontSizeMultiplier={1} style={styles.arrowGlyph}>{ARROW[hud.heading]}</Text>
     </View> : null}
-    <View pointerEvents="box-none" style={styles.corner}>
+    {arrows ? <ParadeArrows active={running} landscape={width > height} onTurn={turn}/> : null}
+    <View pointerEvents="box-none" style={arrows && width <= height ? [styles.corner, styles.cornerBeside] : styles.corner}>
       {hud.waiting && !hud.hold && !ending ? <View pointerEvents="none" testID="parade-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Text maxFontSizeMultiplier={1.4} style={styles.hint}>Swipe to go</Text>
       </View> : null}
@@ -191,5 +216,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   arrow: { position: 'absolute', width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,248,232,.85)' },
   arrowGlyph: { color: '#173D4A', fontSize: 28, fontWeight: '900' },
   corner: { position: 'absolute', left: 10, bottom: 12, right: 10, gap: 8, alignItems: 'flex-start' },
+  // In portrait the pad sits at the bottom right: the hint and Finish keep to its left.
+  cornerBeside: { right: 10 + PAD_WIDTH + 10 },
   hint: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
 };
