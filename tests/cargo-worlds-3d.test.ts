@@ -37,6 +37,7 @@ import {
   screenToGrid,
   texturesOf,
   worldPieceKinds,
+  type HarborMode,
   type HarborScenery,
   type HarborWorldId,
 } from '../src/arcade/games/canoe-cargo/three';
@@ -218,7 +219,7 @@ describe('the frame budget with CC1.09\'s effects at their peak', () => {
         const tag = scenery.from === scenery.to ? scenery.from : `${scenery.from}>${scenery.to}`;
         for (const d of DEVICES) {
           // Worlds 2 to 6 play the normal hold and Free Play; Number Voyage (its numbered badges) keeps Picnic Harbor, and is measured there too.
-          const modes = [['normal', false], ['normal', true], ['endless', false], ['endless', true], ...(scenery.from === 'w1' && scenery.to === 'w1' ? [['number-voyage', false], ['number-voyage', true]] : [])] as const;
+          const modes: [HarborMode, boolean][] = [['normal', false], ['normal', true], ['endless', false], ['endless', true], ...(scenery.from === 'w1' && scenery.to === 'w1' ? [['number-voyage', false], ['number-voyage', true]] as [HarborMode, boolean][] : [])];
           for (const [mode, showButtons] of modes) {
             for (const [label, board] of boards) {
               world.update(frame(d, { ...maxLoad(board, kind), mode, showButtons, atmosphere, outfit: 'starlight', scenery }));
@@ -335,7 +336,7 @@ describe('opening stacks and tides drawn where the rules put them', () => {
     const view: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'normal' };
     const report: Record<string, { samples: number; tides: number; worst: number; widths: number[] }> = {};
     for (const w of LATER) {
-      const r = report[w] = { samples: 0, tides: 0, worst: 0, widths: [] };
+      const r = report[w] = { samples: 0, tides: 0, worst: 0, widths: [] as number[] };
       for (let n = 1; n <= 8; n++) {
         const level = cargo3DLevel(cargoLevel(`${w}-${n}` as const), ALL_ON)!;
         expect(level.seeds, level.id).toBe(provedCargo.levels[level.id]);
