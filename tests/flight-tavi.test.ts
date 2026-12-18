@@ -192,6 +192,23 @@ describe('where Tavi flies', () => {
             rb.setFromObject(world.rider.root);
             const where = `${size.label} ${level === 'endless' ? 'Endless' : 'W1-1'}${reduced ? ' (Reduce Motion)' : ''} frame ${frames}`;
             frames++;
+            // Never covers, as drawn on the screen.
+            screenRect(tb, camera, tr);
+            for (const f of v.fruit) {
+              if (f.taken || f.fading || f.x < v.x - v.body.rx) continue;
+              const r = reach[f.kind];
+              kb.min.set(f.x * WORLD_H - r, f.y * WORLD_H - r, 0);
+              kb.max.set(f.x * WORLD_H + r, f.y * WORLD_H + r, 0);
+              expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers a ${f.kind} fruit`).toBe(false);
+              checked++;
+            }
+            if (v.next) {
+              const half = (v.next.width / 2) * WORLD_H;
+              kb.min.set(v.next.x * WORLD_H - half, (v.next.mid - v.next.open / 2) * WORLD_H, 0);
+              kb.max.set(v.next.x * WORLD_H + half, (v.next.mid + v.next.open / 2) * WORLD_H, 0);
+              expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers the next opening`).toBe(false);
+              checked++;
+            }
             // Behind, a glider length away (centre to centre), and never touching.
             expect(tavi.position.x, `${where}: behind`).toBeLessThan(rider.worldX);
             const apart = Math.hypot(tavi.position.x - rider.worldX, tavi.position.y - rider.worldY);
@@ -204,23 +221,6 @@ describe('where Tavi flies', () => {
             expect(rb.max.x - rider.worldX).toBeLessThanOrEqual(RIDER_BOX.front);
             expect(rb.min.y - rider.worldY).toBeGreaterThanOrEqual(-RIDER_BOX.below);
             expect(rb.max.y - rider.worldY).toBeLessThanOrEqual(RIDER_BOX.above);
-            // Never covers, as drawn on the screen.
-            screenRect(tb, camera, tr);
-            if (v.next) {
-              const half = (v.next.width / 2) * WORLD_H;
-              kb.min.set(v.next.x * WORLD_H - half, (v.next.mid - v.next.open / 2) * WORLD_H, 0);
-              kb.max.set(v.next.x * WORLD_H + half, (v.next.mid + v.next.open / 2) * WORLD_H, 0);
-              expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers the next opening`).toBe(false);
-              checked++;
-            }
-            for (const f of v.fruit) {
-              if (f.taken || f.fading || f.x < v.x - v.body.rx) continue;
-              const r = reach[f.kind];
-              kb.min.set(f.x * WORLD_H - r, f.y * WORLD_H - r, 0);
-              kb.max.set(f.x * WORLD_H + r, f.y * WORLD_H + r, 0);
-              expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers a ${f.kind} fruit`).toBe(false);
-              checked++;
-            }
             // On the screen, under the header, and above the Islander, most of the time.
             const top = 1 - 2 * stage.world.currentView.playfieldTopScreenY;
             if (tr.x0 >= -1 && tr.y1 <= top + 1e-9) shown++;
