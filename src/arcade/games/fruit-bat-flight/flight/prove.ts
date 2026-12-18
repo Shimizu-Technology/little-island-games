@@ -19,6 +19,7 @@ import {
   trailBand,
   trailInBand,
   TRAIL_SHARE,
+  TRAIL_LEAD,
   trailXs,
   windIn,
   type Course,
@@ -137,7 +138,7 @@ export function placeTrails(
   for (const g of order) {
     if (placed === want) break;
     if (banned.has(g)) continue;
-    const xs = trailXs(trees(g), trees(g + 1), counts[g]),
+    const xs = trailXs(trees(g), trees(g + 1), counts[g], rule ? TRAIL_LEAD : 0),
       ys = xs?.map((x) => pathAt(path, x));
     if (!xs || !ys || !ys.every((y) => y !== null)) continue;
     if (rule) {

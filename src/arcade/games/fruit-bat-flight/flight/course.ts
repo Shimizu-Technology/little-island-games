@@ -89,12 +89,20 @@ const TRAIL_ROOM = 0.05;
 /** A wave that moves at most `speed` (H/s) at its fastest, with amplitude `amp`. */
 const waveOf = (amp: number, speed: number, phase: number): Wave => ({ amp, period: (2 * Math.PI * amp) / speed, phase });
 
-/** Where a trail's fruit sit across the gap from tree a to tree b: evenly, clear of both trunks. */
-export function trailXs(a: CourseTree, b: CourseTree, count: number): number[] | null {
+/**
+ * How far Worlds 2 to 6 move a trail toward the next tree, in spaces between its fruit: there the
+ * last fruit sits on the clear line before the next trunk, so the line leads into the opening.
+ */
+export const TRAIL_LEAD = 1;
+/**
+ * Where a trail's fruit sit across the gap from tree a to tree b: evenly, clear of both trunks,
+ * moved `lead` spaces toward b (World 1 and Endless: none).
+ */
+export function trailXs(a: CourseTree, b: CourseTree, count: number, lead = 0): number[] | null {
   const x0 = a.x + a.width / 2 + TRAIL_CLEAR,
     x1 = b.x - b.width / 2 - TRAIL_CLEAR;
   if (x1 - x0 < TRAIL_ROOM) return null;
-  return Array.from({ length: count }, (_, j) => x0 + ((x1 - x0) * (j + 1)) / (count + 1));
+  return Array.from({ length: count }, (_, j) => x0 + ((x1 - x0) * (j + 1 + lead)) / (count + 1));
 }
 /** Which gaps would carry a trail, and how many fruit: the same seeded draw for plain and proved trails. */
 export function trailPlan(seed: number) {
@@ -217,7 +225,8 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
   };
   // Worlds 4 to 6 lay their gusts along the level, past its last tree (World 1 and Endless keep their own).
   const first = recipeAt(0),
-    spans = even && first.heights && first.gust ? levelWind(first, seed, grow(total! - 1).x + first.spacing) : null;
+    spans = even && first.heights && first.gust ? levelWind(first, seed, grow(total! - 1).x + first.spacing) : null,
+    lead = even && first.heights ? TRAIL_LEAD : 0;
   const course: Course = {
     total,
     tree: grow,
@@ -231,11 +240,11 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
           { has, count } = plan();
         if (trailYs) {
           const ys = trailYs(k),
-            xs = ys && trailXs(a, b, ys.length);
+            xs = ys && trailXs(a, b, ys.length, lead);
           trails.push(ys && xs ? ys.map((y, j) => ({ x: xs[j], y })) : null);
           continue;
         }
-        const xs = trailXs(a, b, count);
+        const xs = trailXs(a, b, count, lead);
         trails.push(has && xs ? xs.map((x, j) => ({ x, y: a.mid + ((b.mid - a.mid) * (j + 1)) / (count + 1) })) : null);
       }
       return trails[i];
