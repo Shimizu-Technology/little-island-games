@@ -94,4 +94,4 @@ export const shieldRound = (id: LevelId, seed: number, helper: boolean) => botRo
  * then plays on. A toss never made is never a miss, so only the tosses made count toward aim.
  */
 export const heartsRound = (id: LevelId, seed: number, helper: boolean, hearts: number) =>
-  botRound(id, seed, helper, { hold: (s) => s.lives.hit < hearts, spare: (s) => s.lives.hit < hearts });
+  botRound(id, seed, helper, { hold: (s) => s.lives.hit < hearts });

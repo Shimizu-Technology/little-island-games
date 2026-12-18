@@ -22,7 +22,7 @@ import { endlessBest } from '../src/arcade/games/palm-patrol/play/best';
 import { launcherFor } from '../src/arcade/games/palm-patrol/play/launchers';
 import { patrolTerminal } from '../src/arcade/games/palm-patrol/play/words';
 import { LAUNCHER_DESIGNS } from '../src/arcade/games/palm-patrol/three/launcher';
-import { arcadeLearner, gameProgress, validArcade, type ArcadeSave } from '../src/arcade/progress';
+import { arcadeLearner, gameProgress, validArcade, type ArcadeSave, type OutfitId } from '../src/arcade/progress';
 import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
 import { starCount, type ArcadeResult, type LevelId } from '../src/arcade/types';
 import { selectLearner } from '../src/learn/learners';
@@ -46,7 +46,8 @@ vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) 
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/patrol-saves/${name}`, 'utf8');
 const programBuild = fixture('program-4.0-5b2dc8dd.json'), familyBuild = fixture('family-3.0.0-28.json');
-const AIM_60 = 4032, AIM_70 = 4033, OUTFITS = ['island', 'sunhat', 'explorer', 'starlight'];
+const AIM_60 = 4032, AIM_70 = 4033;
+const OUTFITS: readonly OutfitId[] = ['island', 'sunhat', 'explorer', 'starlight'];
 const PALM_STICKERS = ['coconut', 'sun-coral'] as const;
 
 let store: ReturnType<typeof useStore>, root: ReturnType<typeof TestRenderer.create> | undefined;
@@ -134,7 +135,7 @@ describe('a save from an earlier version', () => {
   });
 
   it('draws every saved outfit as its own launcher design', () => {
-    for (const outfit of OUTFITS) expect(LAUNCHER_DESIGNS[launcherFor(outfit as never)].id).toBe(outfit);
+    for (const outfit of OUTFITS) expect(LAUNCHER_DESIGNS[launcherFor(outfit)].id).toBe(outfit);
   });
 });
 
@@ -177,10 +178,27 @@ describe('playing on in the 3D grove from an earlier save', () => {
   });
 });
 
+/**
+ * The previous version's rules read only Arcade and Challenge, so the rest of a written save is held to the program/4.0
+ * save's shape: the same envelope version, the same top-level keys, the settings it started with (Palm Patrol adds none),
+ * and no saved session. Returns each difference; none means the envelope is unchanged.
+ */
+function envelopeProblems(whole: Record<string, unknown>, before: string): string[] {
+  const out: string[] = [];
+  if (whole.version !== 3) out.push(`envelope version ${String(whole.version)}`);
+  const keys = Object.keys(whole).sort(), want = Object.keys(JSON.parse(programBuild)).sort();
+  if (keys.join() !== want.join()) out.push(`top-level keys ${keys.join(' ')}`);
+  if (JSON.stringify(whole.settings) !== JSON.stringify(JSON.parse(before).settings)) out.push(`settings ${JSON.stringify(whole.settings)}`);
+  if (JSON.stringify(whole.sessions) !== '{}') out.push(`sessions ${JSON.stringify(whole.sessions)}`);
+  return out;
+}
+
 describe('a save written by the new version, read by the previous version\'s own rules', () => {
   const people = (save: Save) => save.learning!.people.map((p) => p.id);
   it.each([['program/4.0', programBuild], ['3.0.0', familyBuild]])('accepts every learner\'s progress from %s, and can play on', async (_name, raw) => {
     const encoded = encodeSave(playOn(encodeSave(await open(raw)))), save = parseSave(encoded);
+    // The 3.0.0 save comes back from its one upgrade with its keys in another order, so keys are compared sorted.
+    expect(envelopeProblems(JSON.parse(encoded), raw)).toEqual([]);
     expect(previous.validArcade(save.arcade)).toBe(true);
     expect(previous.migrateArcade(save.arcade!)).toBe(save.arcade);
     const catalog = previous.arcadeDareCatalog();
@@ -193,10 +211,20 @@ describe('a save written by the new version, read by the previous version\'s own
     expect(next.people.nova.games['palm-patrol']!.stars).toEqual({ ...gameProgress(arcadeLearner(save.arcade, 'nova'), 'palm-patrol').stars, 'w4-1': 1 });
   });
 
+  it('notices a version bump, a new top-level key, a new setting or a stray session in a written save', async () => {
+    const encoded = encodeSave(playOn(encodeSave(await open(programBuild)))), whole = JSON.parse(encoded) as Record<string, unknown>;
+    expect(envelopeProblems(whole, programBuild)).toEqual([]);
+    expect(envelopeProblems({ ...whole, version: 4 }, programBuild)).toEqual(['envelope version 4']);
+    expect(envelopeProblems({ ...whole, patrol: {} }, programBuild)).toHaveLength(1);
+    expect(envelopeProblems({ ...whole, settings: { ...(whole.settings as object), palmAim: true } }, programBuild)).toHaveLength(1);
+    expect(envelopeProblems({ ...whole, sessions: { 'palm-patrol': { round: 'mid-1' } } }, programBuild)).toHaveLength(1);
+  });
+
   it('would refuse a field those rules don\'t know, and any Palm Patrol round saved mid-play', () => {
     const arcade = JSON.parse(programBuild).arcade;
     expect(previous.validArcade(arcade)).toBe(true);
     expect(previous.validArcade({ ...arcade, patrol: 1 })).toBe(false);
+    expect(previous.validArcade({ ...arcade, people: { ...arcade.people, nova: { ...arcade.people.nova, patrol: 1 } } })).toBe(false);
     const midRound = { ...arcade, people: { ...arcade.people, nova: { ...arcade.people.nova, session: { version: 1, game: 'palm-patrol', round: 'mid-1', state: {} } } } };
     expect(previous.validArcade(midRound)).toBe(false);
     expect(validArcade(midRound)).toBe(false);
