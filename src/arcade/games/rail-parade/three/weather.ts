@@ -1,14 +1,16 @@
 /**
  * The Home weather, drawn softly in the garden: a few small flecks of rain, snow, leaves or
- * fireflies, high above the lawn or out past the fence, so they never hide a square for long.
+ * fireflies, high above the lawn or low and out past the fence, so they never hide a square for long.
  * One instanced draw call at most; nothing at all for clear skies. Reduce Motion holds them still.
  */
 import { InstancedMesh, Matrix4, Euler, Quaternion, Vector3, type BufferGeometry, type Scene } from 'three';
 import { ball, box, merge, type SceneMaterials } from '../../../kit3d/paint';
 import type { WeatherKind } from './look';
-import { hash } from './pieces';
+import { FENCE_GAP, hash } from './pieces';
 
 export const WEATHER_FLECKS = 18;
+/** How far past the fence the fireflies above and below the garden hover, beyond their drift. */
+const FIREFLY_CLEAR = 0.7;
 
 const geometryFor = (kind: Exclude<WeatherKind, 'clear'>): BufferGeometry => {
   switch (kind) {
@@ -64,11 +66,21 @@ export class WeatherField {
           break;
         }
         case 'fireflies': {
-          // Out past the fence and low, drifting gently.
-          const side = i % 2 ? 1 : -1;
-          x = side * (cols / 2 + 0.7 + fx * 1.8) + Math.sin(t * 0.7 + i) * 0.25;
-          z = (fz - 0.5) * (rows + 2) + Math.cos(t * 0.5 + i * 1.7) * 0.3;
+          // Low and out past the fence, drifting gently. A third glow beside the garden (seen on a
+          // wide screen), a third beyond the far fence and a third beyond the near one (seen on a
+          // tall one), so every screen shows some and none ever hangs over a square.
           y = 0.5 + fy * 0.8 + Math.sin(t * 1.1 + i) * 0.12;
+          const band = i % 3, driftX = Math.sin(t * 0.7 + i) * 0.25, driftZ = Math.cos(t * 0.5 + i * 1.7) * 0.25;
+          if (band === 0) {
+            const side = Math.floor(i / 3) % 2 ? 1 : -1;
+            x = side * (cols / 2 + 0.7 + fx * 1.8) + driftX;
+            z = (fz - 0.5) * (rows + 2) + driftZ;
+          } else {
+            // Far enough past the fence that even the highest firefly drawn at 65° stays off the lawn.
+            const end = band === 1 ? -1 : 1;
+            x = (fx - 0.5) * (cols + 1) + driftX;
+            z = end * (rows / 2 + FENCE_GAP + FIREFLY_CLEAR + fz * 1.1) + driftZ;
+          }
           break;
         }
         default:

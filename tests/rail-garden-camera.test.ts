@@ -28,7 +28,11 @@ const ARCADE_TABLE: Row[] = [
 
 // spec.md: Clever Chicks' 10 × 10 garden frames at 86–92% W in portrait and 75–82% H in iPad landscape.
 const LEARN_TABLE: Row[] = [
+  // The spec gives these three portrait sizes their width share only; the cell and height share follow from it.
+  { label: 'compact phone portrait', w: 375, h: 667, widthShare: [0.86, 0.92], heightShare: [0.43, 0.47], cell: [32.2, 34.5] },
+  { label: 'standard phone portrait', w: 390, h: 844, widthShare: [0.86, 0.92], heightShare: [0.36, 0.39], cell: [33.5, 35.9] },
   { label: 'large phone portrait', w: 430, h: 932, widthShare: [0.86, 0.92], heightShare: [0.36, 0.39], cell: [37.0, 39.6] },
+  { label: 'iPad 10.9 portrait', w: 820, h: 1180, widthShare: [0.86, 0.92], heightShare: [0.54, 0.58], cell: [70.5, 75.5] },
   { label: 'iPad mini 6 portrait', w: 744, h: 1133, widthShare: [0.86, 0.92], heightShare: [0.51, 0.55], cell: [64.0, 68.4] },
   { label: 'iPad mini 6 landscape', w: 1133, h: 744, widthShare: [0, 1], heightShare: [0.75, 0.82], cell: [61.6, 67.3] },
   { label: 'iPad 10.9 landscape', w: 1180, h: 820, widthShare: [0, 1], heightShare: [0.75, 0.82], cell: [67.9, 74.2] },
@@ -150,6 +154,27 @@ describe('Rail Parade fixed view', () => {
     }
     // The compact phone has to step back; most screens just move the garden up.
     expect(steppedBack).toBeGreaterThan(0);
+  });
+
+  it('stays finite and the right way up on a tiny or not yet measured screen, arrows on or off', () => {
+    for (const [w, h] of [[0, 0], [1, 1], [10, 10], [50, 120], [120, 50], [200, 150], [375, 180]] as [number, number][]) {
+      for (const [cols, rows, learning] of [[ARCADE_COLS, ARCADE_ROWS, false], [LEARN_COLS, LEARN_ROWS, true]] as const) {
+        for (const arrows of [false, true]) {
+          const f = railFraming({ width: w, height: h, cols, rows, arrows, learning });
+          const label = `${w}x${h} ${cols}x${rows}${arrows ? ' with arrows' : ''}`;
+          const numbers = [f.cell, f.left, f.right, f.top, f.bottom, ...f.position, ...f.target, f.board.x, f.board.y, f.board.w, f.board.h];
+          expect(numbers.every(Number.isFinite), label).toBe(true);
+          expect(f.cell, label).toBeGreaterThan(0);
+          expect(f.left, label).toBeLessThan(f.right);
+          expect(f.bottom, label).toBeLessThan(f.top);
+          expect(f.near, label).toBeLessThan(f.far);
+          const camera = new OrthographicCamera();
+          applyRailCamera(camera, f);
+          expect(camera.projectionMatrix.elements.every(Number.isFinite), label).toBe(true);
+          expect(camera.matrixWorld.elements.every(Number.isFinite), label).toBe(true);
+        }
+      }
+    }
   });
 
   it('is a pure function of the screen size, garden size and arrows switch', () => {

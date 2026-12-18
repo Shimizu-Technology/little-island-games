@@ -25,10 +25,11 @@ export const FOOTPRINT = {
 } as const;
 
 /**
- * The fence runs this far outside the playable squares: far enough that the Islander, turned to
- * the child on the far row, never puts their hair through it.
+ * The fence runs this far outside the playable squares: far enough that the Islander, mid-stride
+ * on an edge square or turned to the child on the far row, never puts a foot, hand or hair
+ * through it. Its outer post and ink line still sit inside the view's SIDE_REACH.
  */
-export const FENCE_GAP = 0.36;
+export const FENCE_GAP = 0.39;
 
 const PI = Math.PI;
 const _box = new Box3(), _size = new Vector3();
@@ -319,7 +320,8 @@ function fern(look: GardenLook, x: number, z: number, s: number, turn: number): 
   const out: BufferGeometry[] = [];
   for (let i = 0; i < 5; i++) {
     const a = turn + (i / 5) * PI * 2;
-    out.push(ball(0.17 * s, [x + Math.sin(a) * 0.2 * s, 0.14 * s, z + Math.cos(a) * 0.2 * s], i % 2 ? look.fern : look.fernDark, 4, [0.55, 0.3, 1.6]).rotateY(0));
+    // Each frond is built pointing along +z at the origin, turned to its angle, then moved into place.
+    out.push(ball(0.17 * s, [0, 0, 0.2 * s], i % 2 ? look.fern : look.fernDark, 4, [0.55, 0.3, 1.6]).rotateY(a).translate(x, 0.14 * s, z));
   }
   return out;
 }

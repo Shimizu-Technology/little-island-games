@@ -248,6 +248,19 @@ export class RailGarden {
     this.scene.add(this.islander.root);
   }
 
+  /**
+   * Forget the walk so far: the stride, the idle wait, the facing and the tail trails. For a new
+   * run, or a line that jumps; the next frame starts the Islander mid-pose wherever it stands.
+   */
+  restart(): void {
+    this.idle = 0;
+    this.travelled = 0;
+    this.lastHead.set = false;
+    this.yawSet = false;
+    this.trail.reset();
+    this.snakeTrail.reset();
+  }
+
   /** Rilla wears one of her four outfits. */
   setOutfit(outfit: OutfitId): void {
     if (outfit === this.outfit) return;
@@ -326,7 +339,7 @@ export class RailGarden {
     const { cols, rows } = frame;
     this.buildGarden(cols, rows);
     const f = this.framing;
-    if (!f || f.width !== Math.max(1, frame.width) || f.height !== Math.max(1, frame.height) || f.cols !== cols || f.rows !== rows || (f.pad !== null) !== frame.arrows) {
+    if (!f || f.width !== Math.max(1, frame.width) || f.height !== Math.max(1, frame.height) || f.cols !== cols || f.rows !== rows || (f.pad !== null) !== frame.arrows || f.learning !== frame.learning) {
       this.framing = railFraming({ width: frame.width, height: frame.height, cols, rows, arrows: frame.arrows, learning: frame.learning });
       applyRailCamera(this.camera, this.framing);
     }
@@ -380,6 +393,8 @@ export class RailGarden {
       const x = X(s.col), z = Z(s.row);
       const size = Math.max(FOOTPRINT.chickTail, FOOTPRINT.chick - CHICK_TAPER * (i - 2)) / FOOTPRINT.chick;
       const grow = joining ? smooth(Math.min(1, eased / 0.7)) : 1;
+      // Not drawn at all until it has some size: a zero-scale matrix has no normal to light.
+      if (grow <= 1e-4) continue;
       const phase = this.travelled * Math.PI * 1.6 + i * 0.7;
       const waddle = moving && !reduce && !joining;
       const hop = waddle ? Math.abs(Math.sin(phase)) * 0.04 : 0;

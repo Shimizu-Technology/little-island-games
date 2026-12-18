@@ -18,7 +18,7 @@ import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook 
 import { outfitIds } from '../src/arcade/progress';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import type { WorldId } from '../src/arcade/types';
-import { BOTTOM_REACH, projectPoint, railFraming, SIDE_REACH, TOP_REACH, type RailFraming } from '../src/arcade/games/rail-parade/three/camera';
+import { BOTTOM_REACH, COS_EL, projectPoint, railFraming, SIDE_REACH, SIN_EL, TOP_REACH, type RailFraming } from '../src/arcade/games/rail-parade/three/camera';
 import {
   ARCADE_COLS,
   ARCADE_ROWS,
@@ -30,11 +30,13 @@ import {
   type RailSquare,
 } from '../src/arcade/games/rail-parade/three/frame';
 import { RailGarden } from '../src/arcade/games/rail-parade/three/GardenWorld';
+import { poseParadeIslander } from '../src/arcade/games/rail-parade/three/pose';
 import { drawable, labelGeometry, LABEL_MAX_WIDTH } from '../src/arcade/games/rail-parade/three/glyphs';
 import { ACTOR_COLOURS, GARDEN_LOOKS, SKY_LIGHT, WEAR } from '../src/arcade/games/rail-parade/three/look';
 import {
   chickModel,
   decorLayout,
+  decorModel,
   FENCE_GAP,
   fenceModel,
   FOOTPRINT,
@@ -317,51 +319,150 @@ describe('Rail Parade garden scene', () => {
     // Without a chick joining, the line is just the squares it holds.
     g.update(arcadeFrame({ body, next, progress: 0.5, tailHold: false }), 0);
     expect(chicks.count).toBe(body.length - 2);
+    // At the very start of the joining step the new chick has no size yet, so nothing is drawn for it:
+    // no zero-scale chick, ink or shadow.
+    const pools = g as unknown as { chickInk: { mesh: InstancedMesh }; shadows: { mesh: InstancedMesh } };
+    g.update(arcadeFrame({ body, next, progress: 0.5, tailHold: false }), 0);
+    const shadowsWithout = pools.shadows.mesh.count;
+    g.update(arcadeFrame({ body, next, progress: 0, tailHold: true }), 0);
+    expect(chicks.count).toBe(body.length - 2);
+    expect(pools.chickInk.mesh.count).toBe(body.length - 2);
+    expect(pools.shadows.mesh.count).toBe(shadowsWithout);
+    for (const mesh of [chicks, pools.chickInk.mesh, pools.shadows.mesh]) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        m.decompose(p, new Quaternion(), s);
+        expect(Math.min(s.x, s.y, s.z), `instance ${i}`).toBeGreaterThan(1e-4);
+      }
+    }
     g.dispose();
   });
 
-  it('never lets a character clip the fence or leave the screen at any of the four garden edges', () => {
-    const edgeLines = (cols: number, rows: number): { label: string; body: RailSquare[] }[] => [
-      { label: 'top', body: Array.from({ length: 8 }, (_, i) => ({ col: 9 - i, row: 0 })) },
-      { label: 'bottom', body: Array.from({ length: 8 }, (_, i) => ({ col: i + 1, row: rows - 1 })) },
-      { label: 'left', body: Array.from({ length: 8 }, (_, i) => ({ col: 0, row: i + 1 })) },
-      { label: 'right', body: Array.from({ length: 8 }, (_, i) => ({ col: cols - 1, row: rows - 2 - i })) },
-      { label: 'top-left corner', body: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 2, row: 1 }] },
-      { label: 'bottom-right corner', body: [{ col: cols - 1, row: rows - 1 }, { col: cols - 2, row: rows - 1 }, { col: cols - 3, row: rows - 1 }] },
+  it('frames the garden afresh when the screen, the arrows or the learning switch change', () => {
+    const g = new RailGarden({ world: 'learn', look: defaultLook, outfit: 'island' });
+    const frame = learnFrame({ width: 430, height: 932 });
+    for (const over of [{}, { learning: false }, { learning: true }, { arrows: true }, { width: 390, height: 844 }] as Partial<RailGardenFrame>[]) {
+      const next = { ...frame, ...over };
+      g.update(next, 0);
+      expect(g.framing, JSON.stringify(over)).toEqual(railFraming({ width: next.width, height: next.height, cols: next.cols, rows: next.rows, arrows: next.arrows, learning: next.learning }));
+    }
+    g.dispose();
+  });
+
+  it('never lets a character clip the fence or leave its room on screen at any of the four garden edges', () => {
+    type Pose = { label: string; body: RailSquare[]; next: RailSquare | null; progress: number };
+    const inside = (cols: number, rows: number, q: RailSquare) => q.col >= 0 && q.col < cols && q.row >= 0 && q.row < rows;
+    const STEPS: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    /** A short line behind `head`, never through `ahead`: Rilla and a few chicks on squares the Islander left. */
+    const lineFrom = (cols: number, rows: number, head: RailSquare, ahead: RailSquare | null, length = 5): RailSquare[] => {
+      const body = [head];
+      const taken = (q: RailSquare) => body.some(b => b.col === q.col && b.row === q.row) || (!!ahead && ahead.col === q.col && ahead.row === q.row);
+      while (body.length < length) {
+        const at = body[body.length - 1];
+        const options = STEPS.map(([dc, dr]) => ({ col: at.col + dc, row: at.row + dr })).filter(q => inside(cols, rows, q) && !taken(q));
+        if (!options.length) break;
+        body.push(options[0]);
+      }
+      return body;
+    };
+    /** Every edge square: the middles of each side and all four corners. */
+    const edgeSquares = (cols: number, rows: number): RailSquare[] => [
+      { col: 0, row: 0 }, { col: cols - 1, row: 0 }, { col: 0, row: rows - 1 }, { col: cols - 1, row: rows - 1 },
+      { col: cols >> 1, row: 0 }, { col: cols >> 1, row: rows - 1 }, { col: 0, row: rows >> 1 }, { col: cols - 1, row: rows >> 1 },
     ];
-    for (const look of [defaultLook, HEAVY_LOOK, { ...defaultLook, hairStyle: 'long-wavy', hat: 'captain-cap', accessory: 'coder-headset' } as IslanderLook]) {
+    const poses = (cols: number, rows: number): Pose[] => {
+      const out: Pose[] = [];
+      for (const edge of edgeSquares(cols, rows)) {
+        for (const [dc, dr] of STEPS) {
+          const from = { col: edge.col - dc, row: edge.row - dr };
+          // Arriving on the edge square from each neighbour, the step finished: facing the fence.
+          if (inside(cols, rows, from)) out.push({ label: `onto ${edge.col},${edge.row} from ${from.col},${from.row}`, body: lineFrom(cols, rows, from, edge), next: edge, progress: 1 });
+          // Leaving it toward each neighbour, the step just begun: back to the fence (or facing the child on the far row).
+          const to = { col: edge.col + dc, row: edge.row + dr };
+          if (inside(cols, rows, to)) out.push({ label: `off ${edge.col},${edge.row} to ${to.col},${to.row}`, body: lineFrom(cols, rows, edge, to), next: to, progress: 0 });
+        }
+        out.push({ label: `waiting on ${edge.col},${edge.row}`, body: lineFrom(cols, rows, edge, null), next: null, progress: 0 });
+      }
+      return out;
+    };
+    const LOOKS: IslanderLook[] = [
+      defaultLook,
+      HEAVY_LOOK,
+      { ...defaultLook, hairStyle: 'top-knot', hat: 'none', outfit: 'tutu-set', build: 'girl' },
+      { ...defaultLook, hairStyle: 'afro-puffs', hat: 'bookworm-beanie', outfit: 'comet-gown', accessory: 'backpack' },
+      { ...defaultLook, hairStyle: 'long-wavy', hat: 'captain-cap', outfit: 'captain-coat', accessory: 'coder-headset', build: 'boy' },
+    ];
+    let walked = 0;
+    for (const [li, look] of LOOKS.entries()) {
       for (const [cols, rows, learning] of [[ARCADE_COLS, ARCADE_ROWS, false], [LEARN_COLS, LEARN_ROWS, true]] as const) {
-        const g = new RailGarden({ world: learning ? 'learn' : 'w1', look, outfit: 'sunhat' });
-        for (const { label, body } of edgeLines(cols, rows)) {
-          for (const pose of ['walking', 'waiting'] as const) {
-            for (const [width, height] of VIEWPORTS) {
-              const frame: RailGardenFrame = {
-                ...arcadeFrame(), cols, rows, body, next: null, progress: 0, tailHold: false, snake: null, hedges: [], pickup: null,
-                learning, width, height, reduceMotion: false,
-              };
-              // Walking: the stride at its widest; waiting: turned to the child after standing still.
-              g.update(frame, 0);
-              if (pose === 'waiting') for (let i = 0; i < 6; i++) g.update(frame, 0.25);
-              const f = g.framing!;
-              const fenceX = cols / 2 + FENCE_GAP - 0.075, fenceZ = rows / 2 + FENCE_GAP - 0.075;
-              for (const { label: who, box } of paradeBoxes(g)) {
-                const where = `${label} ${pose} ${who} ${width}x${height} ${look.hairStyle}`;
-                expect(box.min.x, where).toBeGreaterThan(-fenceX);
-                expect(box.max.x, where).toBeLessThan(fenceX);
-                expect(box.min.z, where).toBeGreaterThan(-fenceZ);
-                expect(box.max.z, where).toBeLessThan(fenceZ);
+        const g = new RailGarden({ world: learning ? 'learn' : 'w1', look, outfit: outfitIds[li % outfitIds.length] });
+        const checkBoxes = (poseLabel: string, boxes: { label: string; box: Box3 }[]) => {
+          const fenceX = cols / 2 + FENCE_GAP - 0.075, fenceZ = rows / 2 + FENCE_GAP - 0.075;
+          for (const { label: who, box } of boxes) {
+            const where = `${poseLabel} ${who} ${look.hairStyle}/${look.hat}/${look.outfit} ${cols}x${rows}`;
+            expect(box.min.x, where).toBeGreaterThan(-fenceX);
+            expect(box.max.x, where).toBeLessThan(fenceX);
+            expect(box.min.z, where).toBeGreaterThan(-fenceZ);
+            expect(box.max.z, where).toBeLessThan(fenceZ);
+          }
+          // The framing never depends on the pose, so each screen is checked against the same world boxes.
+          for (const [width, height] of VIEWPORTS) {
+            for (const arrows of [false, true]) {
+              const f = railFraming({ width, height, cols, rows, arrows, learning });
+              for (const { label: who, box } of boxes) {
+                const where = `${poseLabel} ${who} ${look.hairStyle}/${look.hat}/${look.outfit} ${cols}x${rows} on ${width}x${height}${arrows ? ' with arrows' : ''}`;
                 const sb = screenBox(f, box);
+                // Inside the room the view keeps round the garden, so inside the screen and under the top bar.
+                expect(sb.left, where).toBeGreaterThanOrEqual(f.board.x - SIDE_REACH * f.cell - 1e-6);
+                expect(sb.right, where).toBeLessThanOrEqual(f.board.x + f.board.w + SIDE_REACH * f.cell + 1e-6);
+                expect(sb.top, `${where} reach above the far row`).toBeGreaterThanOrEqual(f.board.y - TOP_REACH * f.cell - 1e-6);
+                expect(sb.bottom, where).toBeLessThanOrEqual(f.board.y + f.board.h + BOTTOM_REACH * f.cell + 1e-6);
                 expect(sb.left, where).toBeGreaterThanOrEqual(0);
                 expect(sb.right, where).toBeLessThanOrEqual(width);
                 expect(sb.top, `${where} under the top bar`).toBeGreaterThanOrEqual(f.header);
                 expect(sb.bottom, where).toBeLessThanOrEqual(height);
+                if (f.pad && width > height) expect(sb.right, `${where} beside the pad`).toBeLessThanOrEqual(f.pad.x + 1e-6);
+                if (f.pad && width <= height) expect(sb.bottom, `${where} above the pad`).toBeLessThanOrEqual(f.pad.y + 1e-6);
               }
             }
           }
+        };
+        // Every look meets every Rilla outfit somewhere in the run.
+        for (const [pi, pose] of poses(cols, rows).entries()) {
+          g.setOutfit(outfitIds[(li + pi) % outfitIds.length]);
+          g.restart();
+          const frame: RailGardenFrame = {
+            ...arcadeFrame(), cols, rows, body: pose.body, next: pose.next, progress: pose.progress, tailHold: false,
+            snake: null, hedges: [], pickup: null, learning, reduceMotion: false,
+          };
+          if (pose.next) {
+            // Half a square earlier on the same step, so the stride is at its widest on the edge square.
+            g.update({ ...frame, progress: 0.5 }, 0);
+            g.update(frame, 0);
+            const rig = g.islander;
+            expect(Math.abs(rig.thighL.rotation.x), `${pose.label} mid-stride`).toBeCloseTo(0.55, 3);
+            walked++;
+          } else {
+            g.update(frame, 0);
+            for (let i = 0; i < 6; i++) g.update(frame, 0.25);
+            expect(Math.cos(g.islander.root.rotation.y - Math.PI), `${pose.label} turned to the child`).toBeCloseTo(1, 3);
+          }
+          checkBoxes(pose.label, paradeBoxes(g));
+        }
+        // The worst stride on every edge square, whatever way the Islander faces: the trailing foot reaches
+        // furthest, so this bounds every real step past an edge, turns included.
+        for (const edge of edgeSquares(cols, rows)) {
+          for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+            poseParadeIslander(g.islander, { x: colToX(cols, edge.col), z: rowToZ(rows, edge.row), yaw, moving: true, travelled: 0.5, reduceMotion: false });
+            g.islander.root.updateMatrixWorld(true);
+            checkBoxes(`stride on ${edge.col},${edge.row} facing ${yaw.toFixed(2)}`, [{ label: 'Islander', box: new Box3().setFromObject(g.islander.root, true) }]);
+          }
         }
         g.dispose();
+
       }
     }
+    expect(walked).toBeGreaterThan(100);
   });
 
   it('keeps the fence, ink line included, inside the room the view frames round the garden', () => {
@@ -478,7 +579,7 @@ describe('Rail Parade garden scene', () => {
           mesh.getMatrixAt(i, m);
           p.setFromMatrixPosition(m);
           // Up in the air over the garden, or low but out past the fence.
-          const outside = Math.abs(p.x) > ARCADE_COLS / 2 + FENCE_GAP + 0.3;
+          const outside = Math.abs(p.x) > ARCADE_COLS / 2 + FENCE_GAP + 0.3 || Math.abs(p.z) > ARCADE_ROWS / 2 + FENCE_GAP + 0.3;
           expect(p.y > 0.4 || outside, `${weather} fleck ${i}`).toBe(true);
         }
       }
@@ -499,6 +600,46 @@ describe('Rail Parade garden scene', () => {
     }
   });
 
+  it('shows some of every Home weather on portrait phones and iPads both ways, fireflies never over a square', () => {
+    const SCREENS: [number, number][] = [[430, 932], [375, 667], [390, 844], [744, 1133], [820, 1180], [1133, 744], [1180, 820]];
+    const m = new Matrix4(), p = new Vector3();
+    for (const weather of weatherKinds) {
+      if (weather === 'clear') continue;
+      for (const learning of [false, true]) {
+        const g = new RailGarden({ world: learning ? 'learn' : 'w1', look: defaultLook, outfit: 'island', atmosphere: { timeOfDay: 'night', weather } });
+        const mesh = (g as unknown as { weather: { mesh: InstancedMesh } }).weather.mesh;
+        for (const [width, height] of SCREENS) {
+          for (const arrows of [false, true]) {
+            const frame = learning ? learnFrame({ width, height, arrows }) : arcadeFrame({ width, height, arrows });
+            for (const [t, reduceMotion] of [[0, true], [0.4, false], [2.3, false], [5.1, false]] as const) {
+              g.update({ ...frame, reduceMotion }, t);
+              const f = g.framing!;
+              const where = `${weather} ${learning ? 'learning' : 'arcade'} on ${width}x${height}${arrows ? ' with arrows' : ''} at ${t}`;
+              let seen = 0;
+              for (let i = 0; i < mesh.count; i++) {
+                mesh.getMatrixAt(i, m);
+                p.setFromMatrixPosition(m);
+                const at = projectPoint(f, p.x, p.y, p.z);
+                const onScreen = at.x >= 0 && at.x <= width && at.y >= f.header && at.y <= (f.pad && width <= height ? f.pad.y : height) && (!f.pad || width <= height || at.x <= f.pad.x);
+                if (onScreen) seen++;
+                if (weather === 'fireflies') {
+                  // A firefly's glow (radius 0.08) never sits over the playable squares on screen.
+                  const r = 0.08 * f.cell;
+                  const over = at.x + r > f.board.x && at.x - r < f.board.x + f.board.w && at.y + r > f.board.y && at.y - r < f.board.y + f.board.h;
+                  expect(over, `${where} firefly ${i} at ${at.x.toFixed(0)},${at.y.toFixed(0)}`).toBe(false);
+                }
+              }
+              expect(seen, `${where}: flecks on screen`).toBeGreaterThan(0);
+              // Without the arrow pad hiding the near band, a good few fireflies glow on every screen.
+              if (weather === 'fireflies' && !arrows) expect(seen, `${where}: fireflies on screen`).toBeGreaterThanOrEqual(4);
+            }
+          }
+        }
+        g.dispose();
+      }
+    }
+  });
+
   it('grows the scenery beyond the fence without covering a playable square on any screen', () => {
     for (const world of WORLDS) {
       for (const [cols, rows] of [[ARCADE_COLS, ARCADE_ROWS], [LEARN_COLS, LEARN_ROWS]] as const) {
@@ -514,6 +655,25 @@ describe('Rail Parade garden scene', () => {
             }
           }
         }
+      }
+    }
+  });
+
+  it('keeps every vertex of the real scenery, fern fronds included, off the playable squares on screen', () => {
+    // The board on screen is the projection of the ground rectangle, so a point at height y covers a
+    // square exactly when its ground point slid back by y·cot 65° lies inside the garden: on every screen.
+    const back = COS_EL / SIN_EL, v = new Vector3();
+    for (const world of WORLDS) {
+      for (const [cols, rows] of [[ARCADE_COLS, ARCADE_ROWS], [LEARN_COLS, LEARN_ROWS]] as const) {
+        const decor = decorModel(GARDEN_LOOKS[world], cols, rows);
+        const pos = decor.getAttribute('position');
+        let covering = 0;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          if (Math.abs(v.x) < cols / 2 && Math.abs(v.z - v.y * back) < rows / 2) covering++;
+        }
+        expect(covering, `${world} ${cols}x${rows}`).toBe(0);
+        decor.dispose();
       }
     }
   });

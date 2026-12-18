@@ -40,9 +40,12 @@ export type RailGardenFrame = {
   /** 0 to 1, the linear share of the current step done; 0 whenever the parade is not moving. */
   readonly progress: number;
   /**
-   * True on a step where the tail stays put because a chick joined. Everyone already in the line
-   * advances; the new chick grows in on the old tail square, so the end of the line stays where it
-   * is and the drawing is continuous when the step commits with one more square in `body`.
+   * True on a step where the tail stays put because a chick joined: the step after the pickup,
+   * whose commit grows `body` from n to n + 1 squares by keeping the tail (p1.01's engine sets it
+   * as `moving && grow`). During that step `body` still has n squares. Everyone already in the
+   * line advances; the new chick grows in on the old tail square, so the end of the line stays
+   * where it is and the drawing is continuous when the step commits with one more square in
+   * `body`. The new chick is not drawn until it has grown past zero size.
    */
   readonly tailHold: boolean;
   readonly snake: RailSnakeFrame | null;
