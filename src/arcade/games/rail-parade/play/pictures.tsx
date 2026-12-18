@@ -127,15 +127,15 @@ export function RailCompanionArt({ size, outfit, happy, alone }: { size: number;
   const look = useIslanderLook();
   if (alone) {
     return <View testID="rail-hero-alone" style={{ width: size, height: size }}>
-      <View style={{ position: 'absolute', left: size * 0.6, top: size * 0.54 }}><ChickArt size={size * 0.36} /></View>
-      <View style={{ position: 'absolute', left: size * 0.02, top: size * 0.12 }}><RillaArt size={size * 0.78} outfit={outfit} cheer={happy} /></View>
+      <View style={{ position: 'absolute', left: size * 0.66, top: size * 0.58 }}><ChickArt size={size * 0.32} /></View>
+      <View style={{ position: 'absolute', left: 0, top: size * 0.14 }}><RillaArt size={size * 0.72} outfit={outfit} cheer={happy} /></View>
     </View>;
   }
-  const tall = size * 0.86;
+  const tall = size * 0.8;
   return <View testID="rail-hero-pair" style={{ width: size, height: size }}>
-    <View style={{ position: 'absolute', left: size * 0.72, top: size * 0.66 }}><ChickArt size={size * 0.24} /></View>
-    <View style={{ position: 'absolute', left: size * 0.38, top: size * 0.44 }}><RillaArt size={size * 0.46} outfit={outfit} cheer={happy} /></View>
-    <View style={{ position: 'absolute', left: size * 0.02, top: size * 0.04 }}>
+    <View style={{ position: 'absolute', left: size * 0.7, top: size * 0.64 }}><ChickArt size={size * 0.25} /></View>
+    <View style={{ position: 'absolute', left: size * 0.3, top: size * 0.33 }}><RillaArt size={size * 0.56} outfit={outfit} cheer={happy} /></View>
+    <View style={{ position: 'absolute', left: 0, top: size * 0.08 }}>
       <Islander view="front" pose={happy ? 'cheer' : 'idle'} look={look} size={tall} />
     </View>
   </View>;
