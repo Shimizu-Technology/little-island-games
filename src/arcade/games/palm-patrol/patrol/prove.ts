@@ -15,7 +15,7 @@ import { createPatrolIn, patrolAim, patrolIn, patrolStars, type PatrolInput, typ
 import { diveStep, marchCap, rxOf, ryOf, slotAt, swayBounds, swayStep } from "./grove";
 import { courseFor, dropOf, hpOf, type Course, type PatrolLevel, type PatrolWave, type Slot } from "./levels";
 import { beatOf, BUBBLE_STEP, living, playOver, TERMINAL, type Bubble } from "./state";
-import { BREATH_TICKS, BREATHER_TICKS, BURST_TICKS, CATCH_BOTTOM, EDGE_HI, EDGE_LO, END_BEAT_TICKS, FLOOR_TOP, SHIELD_BUMPS, SHIELD_Y, TICKS_PER_SECOND } from "./tuning";
+import { BREATH_TICKS, BREATHER_TICKS, BURST_TICKS, CATCH_BOTTOM, CATCH_TOP, EDGE_HI, EDGE_LO, END_BEAT_TICKS, FLOOR_TOP, SHIELD_BUMPS, SHIELD_Y, TICKS_PER_SECOND } from "./tuning";
 import { validState } from "./validate";
 
 export const HELPERS = [false, true] as const;
@@ -756,7 +756,7 @@ export function worldProblems(entries: readonly LevelEntry[], seed = 1): string[
         if (!near(d.every, specEvery(step))) add(`${id}: dives every ${d.every} s, spec ${specEvery(step)}`);
         if (!near(d.speed, specDiveSpeed(step))) add(`${id}: dives at ${d.speed} u/s, spec ${specDiveSpeed(step)}`);
         if (d.max !== specDivers(id)) add(`${id}: at most ${d.max} divers at once, spec ${specDivers(id)}`);
-        if (d.aimed !== world >= 4) add(`${id}: dives ${d.aimed ? "aimed at the Islander" : "on S-curves"}, spec ${world >= 4 ? "aimed" : "S-curves"}`);
+        if (d.aimed !== (world >= 4)) add(`${id}: dives ${d.aimed ? "aimed at the Islander" : "on S-curves"}, spec ${world >= 4 ? "aimed" : "S-curves"}`);
       }
       const drop = dropOf(course, w),
         plan = specDrop(id, w, waves.length);
@@ -824,8 +824,9 @@ export function w21Drop(level: PatrolLevel, seed: number, helper: boolean, pace:
         const now = s.bubbles.find((b) => b.wave === 1 && b.kind === mine!.kind);
         if (s.phase === "clearing" && now) Object.assign(f, { fate: "glide", wave: s.wave, stage: "clear beat", seconds: s.tick / TICKS_PER_SECOND, shots: s.shots, landed: s.landed, aim: patrolAim(s) });
         else if (!now && s.tick > prev.tick) {
-          // Gone above the bottom of the catch band while play goes on: the Islander caught it. Past the band, or at the end of play, it is lost.
-          const caught = s.phase === "play" && mine.y + BUBBLE_STEP <= CATCH_BOTTOM;
+          // Gone inside the catch band while play goes on: the Islander caught it. Gone anywhere else, or at the end of play, it is lost.
+          const y = mine.y + BUBBLE_STEP,
+            caught = s.phase === "play" && y >= CATCH_TOP && y <= CATCH_BOTTOM;
           Object.assign(f, { fate: caught ? "caught" : "lost", wave: s.wave, stage: s.stage, seconds: s.tick / TICKS_PER_SECOND });
         } else if (now) mine = now;
       }

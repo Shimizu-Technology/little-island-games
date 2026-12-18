@@ -53,8 +53,20 @@ describe("AR-00 Arcade boundary table", () => {
   it("binds each note to the largest easing that was reviewed", () => {
     // Review probe: Palm W4-1's nets set to zero must not hide behind its 13.2% post-Crown workload rest beat.
     expect(boundaryIssues(restBeats, edit("palm-patrol", "w4-1", "nets", 0))).toContain("Easing larger than reviewed: palm-patrol w3-8 → w4-1 nets 38 → 0 eases 100%, reviewed up to 13.2%");
-    // The bound covers the peak column too: a bigger reset at the hardest point needs a fresh review.
-    expect(boundaryIssues(restBeats, edit("canoe-cargo", "w4-1", "garbagePeak", 9))).toContain("Easing larger than reviewed: canoe-cargo w3-8 → w4-1 garbagePeak 7 → 9 eases 28.6%, reviewed up to 14.3%");
+    // The bound covers the peak column too: a bigger reset at the hardest point needs a fresh review. A small
+    // made-up table keeps this probe free of any one game's numbers.
+    const peaked = (peak: number): GameTable[] => [{
+      game: "palm-patrol",
+      metrics: [
+        { id: "pace", label: "Pace at start", harder: "up", kind: "reaction", param: "pace" },
+        { id: "pacePeak", label: "Pace at its hardest", harder: "up", kind: "reaction", param: "pace" },
+      ],
+      rows: [{ level: "w1-1", values: { pace: 10, pacePeak: 12 } }, { level: "w1-2", values: { pace: 9, pacePeak: peak } }],
+      helper: [],
+    }];
+    const paceBeat: EasingNote = { game: "palm-patrol", level: "w1-2", metric: "pace", upTo: 10, restBeat: { teaches: "a made-up skill", reason: "A made-up rest beat for this probe." } };
+    expect(boundaryIssues([paceBeat], peaked(12))).toEqual([]);
+    expect(boundaryIssues([paceBeat], peaked(9))).toEqual(["Easing larger than reviewed: palm-patrol w1-1 → w1-2 pacePeak 12 → 9 eases 25%, reviewed up to 10%"]);
     // The reviewed drop itself passes, up to its bound: W4-1's 33 nets after W3-8's 38.
     expect(boundaryIssues(restBeats, edit("palm-patrol", "w4-1", "nets", 33))).toEqual([]);
     const unbounded = restBeats.map(n => n.game === "palm-patrol" && n.level === "w4-1" ? { ...n, upTo: undefined } as unknown as EasingNote : n);

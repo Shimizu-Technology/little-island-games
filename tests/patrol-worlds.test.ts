@@ -3,7 +3,7 @@
  * "Power-ups", "Formations", Testing Decision 9). The world rules hold on all 48 levels, and every rule
  * fails on a deliberately broken case, for the reason it names. The drop watch that runs in every level
  * proof refuses a broken drop. W2-1's guaranteed bubble reaches the child at every pace (the timing rule
- * pending Leon's approval in spec-approval-palm-patrol-2). World 1 and Endless keep PP1.04's saved runs
+ * pending spec approval in spec-approval-palm-patrol-2). World 1 and Endless keep PP1.04's saved runs
  * byte for byte, and the difficulty table reads the new rules with Helper strictly easier.
  */
 import { createHash } from "node:crypto";
