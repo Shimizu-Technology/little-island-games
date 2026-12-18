@@ -6,20 +6,25 @@
  * Every check takes the engine as a parameter, so a test can hand it a deliberately broken engine and
  * see the check fail. CC1.07 extends PROVED_LEVELS and DARE_ROWS to Worlds 2 to 6, and adds the
  * world checks below: each level's fall time, opening rows, tide rows and time-to-act windows are
- * measured on the engine's real hold and clock, never read back from the rule tables.
+ * measured on the engine's real hold and clock, never read back from the rule tables. CC1.13 adds
+ * Number Voyage's eight levels (VOYAGE_LEVELS) and their three-star rule.
  */
 import { allLevelIds, type LevelId } from "../../../types";
 import { cargoCadence as todayCadence, cargoLevel as todayLevel, cargoStep as stepToday, createCargo as createToday } from "../engine";
 import { advance, beatLeft, botPlay, realEngine, replay, REACTION_MS, ACTION_MS, type BotInput, type BotRun, type CargoEngine } from "./bot";
-import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, type CargoParcel, type CargoState } from "./engine";
+import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, voyageMissed, type CargoParcel, type CargoState } from "./engine";
 import { ENDLESS_TIER_MS, ENDLESS_TIER_ROWS, endlessTier, fallMs, tideRule, type CargoLevelId } from "./pace";
 import { CLOCK_PER_TICK, COLS, COUNT_MS, HELPER_LOCK_MS, LOCK_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHIFT_STEP, SPAWN_COL } from "./tuning";
 
 export const HELPERS = [false, true] as const;
 /** Served seeds per level. */
 export const POOL = 8;
-/** The levels whose seed pools are proved here: all 48 arcade levels, w1-1 to w6-8 (Number Voyage comes with CC1.13). */
+/** The arcade levels whose seed pools are proved here with recovery and their dares: all 48, w1-1 to w6-8. */
 export const PROVED_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => !id.startsWith("learn-"));
+/** Number Voyage's eight levels, learn-1 to learn-8, proved for three stars with no missed sum (CC1.13). */
+export const VOYAGE_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => id.startsWith("learn-"));
+/** Every level with a served seed pool, in the order proved.ts lists them: the 48 arcade levels, then Number Voyage. */
+export const SERVED_LEVELS: readonly LevelId[] = [...PROVED_LEVELS, ...VOYAGE_LEVELS];
 /** Dares proved on every served seed of their level: at least this many rows sent by one bundle. */
 export const DARE_ROWS: Readonly<Partial<Record<LevelId, number>>> = { "w1-6": 2, "w5-2": 3 };
 /** Endless's speed cap starts at 60 rows; the proof plays 80 rows past it. */
@@ -55,6 +60,27 @@ export function levelProblems(level: LevelId, helper: boolean, s: CargoState): s
 export function proveLevelRun(level: LevelId, seed: number, helper: boolean, engine: CargoEngine = realEngine): Proof {
   const run = botPlay(engine, createCargo3D(level, seed, helper), { rows: DARE_ROWS[level] });
   return proof(run, levelProblems(level, helper, run.state));
+}
+
+/**
+ * Problems with a finished Number Voyage run: it must be cleared with three stars, no "Tide makes room!"
+ * wave, every full row making the sum, and helped only where Helper was on.
+ */
+export function voyageProblems(level: LevelId, helper: boolean, s: CargoState): string[] {
+  const out: string[] = [],
+    result = cargoResult(s);
+  if (s.phase !== "cleared" || !result) out.push(`ended in ${s.phase}`);
+  if (result && result.stars !== 3) out.push(`${result.stars} stars`);
+  if (s.rescues !== 0) out.push(`${s.rescues} waves`);
+  if (voyageMissed(s) !== 0) out.push(`${voyageMissed(s)} rows missed the sum`);
+  if (result && result.helped !== helper) out.push(`helped ${result.helped}`);
+  if (!level.startsWith("learn-")) out.push(`${level} is not a Number Voyage level`);
+  return out;
+}
+/** The bot plays one Number Voyage seed and must earn an actual three-star result. */
+export function proveVoyageRun(level: LevelId, seed: number, helper: boolean, engine: CargoEngine = realEngine): Proof {
+  const run = botPlay(engine, createCargo3D(level, seed, helper));
+  return proof(run, voyageProblems(level, helper, run.state));
 }
 
 /**
