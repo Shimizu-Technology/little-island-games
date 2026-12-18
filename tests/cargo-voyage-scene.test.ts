@@ -220,7 +220,7 @@ describe('a real Number Voyage round in the harbor', () => {
   });
 
   it('numbers the settled parcels, the falling bundle and the rows mid-clear exactly as the rules have them', () => {
-    const run = voyageRun();
+    const run = voyageRun('learn-1', true);
     const d = DEVICES[1];
     const f0 = harborFrame(run, view(d), true, 'island');
     const s = run.state;
@@ -228,9 +228,10 @@ describe('a real Number Voyage round in the harbor', () => {
     const settled = f0.board.map(c => c.value), want = s.board.flatMap(p => (p ? [p.value] : []));
     expect(settled).toEqual(want);
     expect(f0.active!.every(c => c.value === s.piece.value)).toBe(true);
-    // Drop bundles until one sends rows: every parcel drawn during the clear beat still carries its number.
+    // Place bundles where Helper's hint says until one sends rows: every parcel drawn during the clear beat still carries its number.
     let seen = false;
     for (let i = 0; i < 60 && !seen; i++) {
+      for (const a of cargoHint(run.state)?.actions ?? []) run.press(a as 'left' | 'right' | 'rotate');
       run.press('drop');
       for (let k = 0; k < 4; k++) {
         const f = harborFrame(run, view(d), true, 'island');
@@ -240,6 +241,7 @@ describe('a real Number Voyage round in the harbor', () => {
       }
       if (run.state.phase === 'wait') run.wake();
     }
+    expect(seen).toBe(true);
   });
 
   it('lights Helper\'s golden shimmer on exactly CC1.13\'s hint cells, and only with Helper on in Number Voyage', () => {
