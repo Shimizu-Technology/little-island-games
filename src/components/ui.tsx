@@ -23,7 +23,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as fonts from "../ui/fonts";
-import { ALL_ORIENTATIONS } from "../ui/orientations";
+import { SHEET_ORIENTATIONS } from "../ui/orientations";
 import { Icon, IconName } from "./Icon";
 import { easeOut, nativeDriver, useReducedMotion } from "./motion";
 import { sendReaderTo } from "./readerFocus";
@@ -578,7 +578,7 @@ export function Sheet({
       {body}
     </View>
   ) : null;
-  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ALL_ORIENTATIONS}>{body}</Modal>;
+  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent supportedOrientations={SHEET_ORIENTATIONS}>{body}</Modal>;
 }
 export function Status({ title, detail, success = false }: { title: string; detail?: string; success?: boolean }) {
   return (

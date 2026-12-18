@@ -533,9 +533,9 @@ describe("Sheet", () => {
     expect(r.findAll(n => n.props.testID === "sheet")).toHaveLength(0);
   });
 
-  it.each(["dim", "large"] as const)("keeps the screen's orientation: the %s sheet's Modal takes all five", async mode => {
+  it.each(["dim", "large"] as const)("keeps the screen's orientation: the %s sheet's Modal takes every one an iPhone screen can", async mode => {
     const r = await mount(<Sheet visible mode={mode} onClose={() => {}}><Text>x</Text></Sheet>);
-    expect(host(r, "dialog").map(m => m.props.supportedOrientations)).toEqual([["portrait", "portrait-upside-down", "landscape", "landscape-left", "landscape-right"]]);
+    expect(host(r, "dialog").map(m => m.props.supportedOrientations)).toEqual([["portrait", "landscape", "landscape-left", "landscape-right"]]);
   });
 });
 
