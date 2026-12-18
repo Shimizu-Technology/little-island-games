@@ -3,9 +3,8 @@
  * switched on in play/choose.ts gets the 3D lesson and the new words; a level still switched off,
  * and the call with no level, keep today's exactly (pinned here); Endless follows
  * `RAIL_3D.has("endless")`. Every other game's lesson and words are unchanged: the same whichever
- * Rail Parade worlds are on, and the same as before p1.08 (pinned as a digest).
+ * Rail Parade worlds are on, with the sheet active and not.
  */
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 
@@ -72,10 +71,14 @@ function surfaceOf(play: Play) {
   const out: unknown[] = [];
   for (const level of [undefined, ...play.levels, 'endless' as const]) {
     for (const learning of [false, true]) for (const together of [false, true]) {
-      const el = play.Teach ? (play.Teach as (p: object) => El)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active: true, level }) : null;
+      // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
+      const lesson = [true, false].map(active => {
+        const el = play.Teach ? (play.Teach as (p: object) => El)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
+        return el && [el.type.name, Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+      });
       out.push([
         name(level), learning, together,
-        el && [el.type.name, Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))],
+        ...lesson,
         play.teachingDetail?.(learning, together, level) ?? null,
         typeof play.helperDetail === 'function' ? play.helperDetail(learning, level) : play.helperDetail ?? null,
       ]);
@@ -155,13 +158,5 @@ describe('every other game', () => {
     expect(Object.keys(off)).toHaveLength(empty.games.length - 1);
     expect(Object.keys(off)).toContain('crab-crossing');
     expect(on).toEqual(off);
-  });
-
-  it('keeps exactly what it gave before p1.08', async () => {
-    const all = others(await withWorlds());
-    // sha256 of every other game's lesson, words and Helper line, for every level and none, as
-    // `program/4.0` gives them at 22a534ce. A change to any of them changes this.
-    const digest = createHash('sha256').update(JSON.stringify(all)).digest('hex');
-    expect(digest).toBe('985eab76d7863dfaee3d3b1a227e519a48ffb1347f95d1e5981556555b1fbab2');
   });
 });

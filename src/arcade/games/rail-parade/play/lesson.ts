@@ -74,9 +74,13 @@ export class ParadeLessonRound {
     this.carry = Math.max(0, this.carry - whole);
     this.run(Math.min(whole, this.lesson.end - this.state.time));
   }
-  /** Straight to `tick` (never back), for the still. */
+  /**
+   * Straight to `tick` (never back), for the still. The target is a whole tick, so the engine is only
+   * ever given whole ticks and keeps no part of one over: no later step can come a tick early.
+   */
   seek(tick: number) {
-    this.run(Math.max(0, Math.min(tick, this.lesson.end) - this.state.time));
+    const target = Math.floor(Math.min(tick, this.lesson.end));
+    this.run(Math.max(0, target - this.state.time));
   }
   private run(ticks: number) {
     const swipes = this.lesson.swipes;

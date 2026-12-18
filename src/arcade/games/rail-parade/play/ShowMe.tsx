@@ -12,8 +12,11 @@ import { ParadeStage } from './scene';
 export const LESSON_REST = 1.2;
 /** Seconds of each fade between one showing and the next. */
 export const LESSON_FADE = 0.3;
-/** The still is laid out in steps this long, so the camera and the walk have settled on it. */
-const STILL_STEP = 1 / 60;
+/**
+ * The still is laid out in steps of this many whole engine ticks (about a frame each), so the
+ * camera and the walk have settled on it.
+ */
+const STILL_TICKS = 16;
 const PAPER = '#FFFDF8';
 
 type Showing = { round: ParadeLessonRound; stage: ParadeStage; rest: number; covered: boolean };
@@ -59,8 +62,10 @@ export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: Ou
       if (reduced) {
         // One still: the rules and the garden are run up to it, and it is drawn once.
         for (let i = 0; i < 2000 && s.round.tick < RAIL_LESSON.still; i++) {
-          s.round.seek(Math.min(RAIL_LESSON.still, s.round.tick + STILL_STEP * 1000));
-          s.stage.update(s.round.state, STILL_STEP, w, h, true);
+          const before = s.round.tick;
+          s.round.seek(Math.min(RAIL_LESSON.still, before + STILL_TICKS));
+          // The garden gets exactly the time the rules took.
+          s.stage.update(s.round.state, (s.round.tick - before) / 1000, w, h, true);
         }
       }
     } else if (!reduced && s.round.done) {

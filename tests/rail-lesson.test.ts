@@ -28,7 +28,10 @@ function everyTick(lesson: ParadeLessonScript) {
   const round = new ParadeLessonRound(lesson),
     states: ParadeState[] = [round.state];
   while (!round.done) {
-    round.seek(round.tick + 1);
+    const before = round.tick;
+    round.seek(before + 1);
+    // A script that ends the round early must fail its checks, not hang.
+    if (round.tick === before) break;
     states.push(round.state);
   }
   return states;
@@ -120,6 +123,25 @@ describe('the Rail Parade lesson', () => {
     round.advance(1);
     expect(round.state).toBe(end);
     expect(round.tick).toBe(RAIL_LESSON.end);
+  });
+
+  it('seeks only to whole ticks: a fractional target leaves the engine no part of a tick and never overshoots', () => {
+    const round = new ParadeLessonRound(RAIL_LESSON),
+      exact = everyTick(RAIL_LESSON);
+    // About a frame at a time, as a still laid out at 60 frames a second would ask for.
+    for (let target = 1000 / 60; round.tick < RAIL_LESSON.still; target += 1000 / 60) {
+      round.seek(Math.min(RAIL_LESSON.still, target));
+      expect(round.state.carry, `seek ${target}`).toBe(0);
+      expect(round.tick, `seek ${target}`).toBe(Math.floor(Math.min(RAIL_LESSON.still, target)));
+      // Every swipe was still made on its own tick: the state matches the one-tick-at-a-time run.
+      expect(round.state, `seek ${target}`).toEqual(exact[round.tick]);
+    }
+    round.seek(16.9);
+    expect(round.tick).toBe(RAIL_LESSON.still);
+    const fresh = new ParadeLessonRound(RAIL_LESSON);
+    fresh.seek(16.9);
+    expect(fresh.tick).toBe(16);
+    expect(fresh.state.carry).toBe(0);
   });
 
   it('takes each swipe on its own tick: a turn one tick late comes a square too late and misses the mango', () => {
