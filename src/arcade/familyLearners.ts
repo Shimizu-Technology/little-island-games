@@ -47,10 +47,10 @@ export type FamilyPartner = { learner: string | null; look: IslanderLook };
  * compared with every saved name, before and apart from the 16-character cut that `newMatch` makes, and it matches
  * only when exactly one saved learner has that name. Player 1's look is never read or changed here.
  */
-export function partnerFor(save: Pick<Save, "learning" | "personalization">, choice: PartnerChoice): FamilyPartner {
+export function partnerFor(save: Save, choice: PartnerChoice): FamilyPartner {
   const people = savedLearners(save);
-  if (choice.learner !== undefined && people.some(p => p.id === choice.learner)) return { learner: choice.learner, look: personFor(save as Save, choice.learner).look };
+  if (choice.learner !== undefined && people.some(p => p.id === choice.learner)) return { learner: choice.learner, look: personFor(save, choice.learner).look };
   const key = choice.text === undefined ? "" : nameKey(choice.text);
   const matches = key ? people.filter(p => nameKey(p.name) === key) : [];
-  return matches.length === 1 ? { learner: matches[0].id, look: personFor(save as Save, matches[0].id).look } : { learner: null, look: coralIslander };
+  return matches.length === 1 ? { learner: matches[0].id, look: personFor(save, matches[0].id).look } : { learner: null, look: coralIslander };
 }
