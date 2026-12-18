@@ -41,6 +41,13 @@ const FROZEN_DETAILS: Readonly<Record<string, string>> = {
   'crab-crossing/w3': 'Follow the moon to your burrow.',
   'crab-crossing/w6': 'Hop between small islands and moving logs.',
 };
+/**
+ * Fruit Bat Flight's tagline as it was when children found words in it. The shelf shows a newer one once the
+ * whole new game is on (src/arcade/registry.ts), so the list reads this copy whatever that switch says.
+ */
+const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
+  'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
+};
 let lexicon: ReadonlySet<string> | undefined;
 let trie: TrieNode | undefined;
 /** Existing human-facing Library, Explore, game help, Word Rescue, science and maths prose only.
@@ -116,7 +123,7 @@ export function getWordLexicon(): ReadonlySet<string> {
     for (const entry of pack.words) prose(entry.word);
   }
   for (const game of arcadeGames) {
-    prose(game.name); prose(game.tagline);
+    prose(game.name); prose(FROZEN_TAGLINES[game.id] ?? game.tagline);
     // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
     // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
     for (const world of game.worlds) { prose(world.name); prose(FROZEN_DETAILS[`${game.id}/${world.id}`] ?? world.detail); }
