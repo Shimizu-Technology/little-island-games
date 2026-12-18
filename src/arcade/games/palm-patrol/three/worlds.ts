@@ -19,8 +19,8 @@ type SkyLight = Pick<GroveSky, 'hemiSky' | 'hemiGround' | 'hemiIntensity' | 'amb
 /** Breezy Palms: a windy morning on pale coral sand, a bright cyan lagoon and sunny lime fronds. */
 const BREEZY_DAY: GroveSky = {
   background: '#8FDCF0',
-  sand: '#FBF3DC',
-  sandRipple: '#EDE0BC',
+  sand: '#FDF7E6',
+  sandRipple: '#EFE4C4',
   groveFloor: '#D5C894',
   wetSand: '#E3D2A2',
   foam: '#FFFFFF',
@@ -79,8 +79,8 @@ const MOONLIT_DAY: GroveSky = {
 /** Breadfruit Ridge: golden upland sand over red limestone soil, a teal sea and deep broad-leaf greens. */
 const RIDGE_DAY: GroveSky = {
   background: '#7CC9B5',
-  sand: '#F5DDA6',
-  sandRipple: '#E8CB8C',
+  sand: '#F7E3B0',
+  sandRipple: '#EAD096',
   groveFloor: '#B98A5A',
   wetSand: '#D8B07A',
   foam: '#FFF6E6',
@@ -114,17 +114,17 @@ const RAIN_DAY: GroveSky = {
   groveFloor: '#9DAA86',
   wetSand: '#C9C3A2',
   foam: '#F4FAF6',
-  shallows: '#7FD3C0',
-  sea: '#3E9E96',
-  seaDeep: '#2C7672',
+  shallows: '#8FC8B0',
+  sea: '#5E9A84',
+  seaDeep: '#3E7462',
   glint: '#EAF8F4',
   trunk: '#8A7A5C',
   trunkRing: '#625640',
-  frondLight: '#8ED07A',
-  frond: '#4FAE5E',
-  frondDeep: '#2E8448',
+  frondLight: '#7AD08E',
+  frond: '#38AC6A',
+  frondDeep: '#1F8450',
   coconut: '#6A5A36',
-  sprout: '#4FAE5E',
+  sprout: '#38AC6A',
   plantedStrip: '#CFCAAC',
   driftShadow: 0.13,
   hemiSky: '#EAF2F0',
@@ -172,7 +172,7 @@ const DAYS: Record<Exclude<GroveWorldId, 'w1'>, GroveSky> = { w2: BREEZY_DAY, w3
 /** How a Home sky turns a world's day: the tint mixed in, how much of it, and how much light is left. */
 const SKY_TURN = {
   sunset: { tint: '#FFA36E', share: 0.16, keep: 0.97, background: '#F4B08A' },
-  night: { tint: '#A3AAD8', share: 0.45, keep: 0.9, background: '#1F2C4A' },
+  night: { tint: '#A3AAD8', share: 0.45, keep: 0.98, background: '#1F2C4A' },
 } as const;
 
 const channel = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);

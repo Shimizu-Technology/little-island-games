@@ -16,11 +16,19 @@ export type GroveScenery = { readonly from: GroveWorldId; readonly to: GroveWorl
 /** How much of a world is in the scenery now, 0 to 1. */
 export const shareIn = (b: GroveScenery, world: GroveWorldId) => (b.from === world ? 1 - b.t : 0) + (b.to === world ? b.t : 0);
 
+/**
+ * How big a world's own pieces stand now, 0 to 1. The pieces of the world eased from shrink away over the
+ * first half of the ease and the next world's grow over the second half, so one world's pieces at most are
+ * drawn at once and every ease stays within the frame budget.
+ */
+export const propShareIn = (b: GroveScenery, world: GroveWorldId) => {
+  if (b.from === b.to) return b.from === world ? 1 : 0;
+  if (b.from === world) return Math.max(0, 1 - 2 * b.t);
+  return b.to === world ? Math.max(0, 2 * b.t - 1) : 0;
+};
+
 /** How far the palm crowns toss in the breeze, eased with the scenery. */
 export const crownSwayOf = (b: GroveScenery) => CROWN_SWAY[b.from] * (1 - b.t) + CROWN_SWAY[b.to] * b.t;
-
-/** Most pieces of one kind on screen at once: the widest iPad in landscape shows fewer than this. */
-export const PROP_POOL = 48;
 
 type Built = { readonly kind: PropKind; readonly batch: Batch; readonly places: readonly PropPlace[] };
 
@@ -44,7 +52,7 @@ export class WorldProps {
         const g = kind.build();
         this.geometries.push(g);
         const places = kind.places();
-        const batch = makeBatch(`${world}.${kind.name}`, this.parent, g, kind.material === 'glow' ? this.materials.glow : this.materials.lit, Math.min(PROP_POOL, places.length), kind.renderOrder);
+        const batch = makeBatch(`${world}.${kind.name}`, this.parent, g, kind.material === 'glow' ? this.materials.glow : this.materials.lit, places.length, kind.renderOrder);
         this.all.push(batch);
         return { kind, batch, places };
       });
@@ -63,7 +71,7 @@ export class WorldProps {
     for (const b of this.all) reset(b);
     const worlds = scenery.from === scenery.to ? [scenery.from] : [scenery.from, scenery.to];
     for (const world of worlds) {
-      const share = shareIn(scenery, world);
+      const share = propShareIn(scenery, world);
       if (share <= 1e-4) continue;
       for (const { kind, batch, places } of this.ensure(world)) {
         for (const p of places) {

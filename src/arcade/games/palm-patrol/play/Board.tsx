@@ -23,7 +23,7 @@ import { FrameClock, showFrameMeter } from './meter';
 import { cheerFor, patrolTone } from './reactions';
 import { stageInsets } from './framing';
 import { PatrolStage } from './scene';
-import { sceneryAt, type SceneryWorld } from './scenery';
+import type { SceneryWorld } from './scenery';
 import { patrolServedSeed } from './seeds';
 import { PatrolSurface } from './Surface';
 import { dismissTip, TIP_FADE, tipGone } from './tip';
@@ -53,8 +53,6 @@ export type PatrolBoardProps = {
   scenery?: readonly SceneryWorld[];
 };
 
-/** A board given no worlds plays in Coconut Cove. */
-const COVE: readonly SceneryWorld[] = ['w1'];
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Room the "controls" bar keeps for Back and Pause at either end. */
 const BAR_SIDE = 66;
@@ -65,17 +63,16 @@ const BAR_SIDE = 66;
  * frame; React draws the slim bar, the words over the grove, the hit flashes and Finish from what the round
  * publishes.
  */
-export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null, scenery = COVE }: PatrolBoardProps) {
+export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height, best = null, scenery }: PatrolBoardProps) {
   const reduced = useReducedMotion();
   // The hero is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [run] = useState(() => new PatrolRun(level, patrolServedSeed(level, seed), helper));
   const launcher = launcherFor(outfit);
-  // A round keeps the worlds it started with.
-  const [worlds] = useState(scenery);
+  // A round keeps the worlds it started with: the stage is built once, and follows the wave through them.
   const stage = useMemo(
-    () => new PatrolStage(look, { launcher, atmosphere, worlds }),
+    () => new PatrolStage(look, { launcher, atmosphere, worlds: scenery }),
     // One stage per round: the board is keyed by round. A new sky is lit in place, not rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -140,10 +137,10 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     const live = effects.live(t, reduced);
     setFx(previous => (previous.length === 0 && live.length === 0 ? previous : live));
     const c = cheer.current;
-    stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher, scenery: sceneryAt(v, worlds) });
+    stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher });
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && s.phase === 'play');
-  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher, worlds]);
+  }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher]);
 
   // The round's result, `helped` included, is fixed the moment play is over, before any beat plays.
   useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);

@@ -137,11 +137,11 @@ export const LANTERN_AT: V3 = [7, 30, 0];
 export function lanternPostGeometry(): BufferGeometry {
   const bamboo = '#A08850', node = '#7A6436', cage = '#7A5A30';
   const parts: BufferGeometry[] = [cyl(1.5, 1.9, 38, [0, 19, 0], bamboo, 6), box(12, 1.6, 1.6, [4, 36, 0], bamboo)];
-  for (const y of [9, 19, 29]) parts.push(cyl(2.1, 2.1, 1, [0, y, 0], node, 6));
+  for (const y of [12, 26]) parts.push(cyl(2.1, 2.1, 1, [0, y, 0], node, 6));
   // The lantern's woven cage around the light: a top and a bottom cap and four ribs.
   parts.push(cyl(2.6, 3.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] + 4.6, 0], cage, 6), cyl(3.6, 2.6, 1.4, [LANTERN_AT[0], LANTERN_AT[1] - 4.6, 0], cage, 6));
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
     parts.push(box(0.9, 9, 0.9, [LANTERN_AT[0] + Math.cos(a) * 4.4, LANTERN_AT[1], Math.sin(a) * 4.4], cage));
   }
   return merge(parts);
@@ -149,8 +149,8 @@ export function lanternPostGeometry(): BufferGeometry {
 
 /** A lantern's warm light, inside its cage, with a soft glow on the sand below the post. */
 export function lanternLightGeometry(): BufferGeometry {
-  const pool = flatDisc(14, '#FFE3A0', '#F2C66E').scale(11, 1, 8).translate(LANTERN_AT[0], 0.3, 2);
-  return merge([ball(3.8, LANTERN_AT, '#FFE9A0', 8), ball(2.2, [LANTERN_AT[0], LANTERN_AT[1] + 0.6, 1.6], '#FFF8DA', 6), pool]);
+  const pool = flatDisc(12, '#FFE3A0', '#F2C66E').scale(11, 1, 8).translate(LANTERN_AT[0], 0.3, 2);
+  return merge([ball(3.8, LANTERN_AT, '#FFF1C0', 5), pool]);
 }
 
 /** The moon's silver path on the sea, a band of shimmering ovals lying on the water (about 180 u long). */
@@ -170,19 +170,19 @@ export function moonPathGeometry(): BufferGeometry {
 /** A breadfruit tree: a stout trunk, a dome of big lobed leaves and round green fruit hanging under it. */
 export function breadfruitTreeGeometry(): BufferGeometry {
   const bark = '#6E5034', leafDeep = '#2F7A3A', leaf = '#3F8F44', leafLight = '#6CBF55', fruit = '#A8D45A';
-  const parts: BufferGeometry[] = [cyl(4.2, 6.4, 56, [0, 28, 0], bark, 7), cyl(2, 3, 20, [5, 46, 0], bark, 5, [0, 0, -0.7]), cyl(2, 3, 20, [-5, 44, 0], bark, 5, [0, 0, 0.75])];
+  const parts: BufferGeometry[] = [cyl(4.2, 6.4, 56, [0, 28, 0], bark, 6)];
   const dome: [number, number, number, number, string][] = [
-    [0, 70, 0, 22, leaf], [-17, 62, 4, 16, leafDeep], [17, 62, -3, 16, leafDeep], [6, 64, 15, 15, leaf], [-6, 64, -15, 15, leafDeep], [0, 82, 2, 14, leafLight],
+    [0, 70, 0, 23, leaf], [-17, 62, 4, 16, leafDeep], [17, 62, -3, 16, leafDeep], [0, 82, 2, 14, leafLight],
   ];
-  for (const [x, y, z, r, c] of dome) parts.push(ball(r, [x, y, z], c, 8, [1, 0.78, 1]));
+  for (const [x, y, z, r, c] of dome) parts.push(ball(r, [x, y, z], c, 5, [1, 0.78, 1]));
   // Big lobed leaves lying over the dome's edge.
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    parts.push(ball(1, [Math.cos(a) * 24, 60, Math.sin(a) * 24], i % 2 ? leafLight : leaf, 6, [9, 1.8, 5]).rotateY(-a));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    parts.push(ball(1, [Math.cos(a) * 24, 60, Math.sin(a) * 24], i % 2 ? leafLight : leaf, 4, [9, 1.8, 5]).rotateY(-a));
   }
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    parts.push(ball(4.6, [Math.cos(a) * 15, 50 + (i % 2) * 4, Math.sin(a) * 15], fruit, 6));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.3;
+    parts.push(ball(4.6, [Math.cos(a) * 15, 50 + (i % 2) * 4, Math.sin(a) * 15], fruit, 4));
   }
   return merge(parts);
 }
@@ -190,11 +190,9 @@ export function breadfruitTreeGeometry(): BufferGeometry {
 /** A cluster of pale limestone rocks from the ridge, with moss on their tops. */
 export function limestoneGeometry(): BufferGeometry {
   return merge([
-    ball(1, [0, 6, 0], '#D9D1BD', 7, [13, 9, 10]),
-    ball(1, [12, 4, 5], '#BEB39A', 6, [8, 6, 7]),
-    ball(1, [-11, 3.5, 6], '#CFC6AE', 6, [7, 5, 6]),
-    ball(1, [-2, 13.5, -1], '#7FA05A', 6, [7, 2, 5]),
-    ball(1, [12, 9, 4], '#8DB066', 5, [4, 1.4, 3]),
+    ball(1, [0, 6, 0], '#D9D1BD', 5, [13, 9, 10]),
+    ball(1, [12, 4, 5], '#BEB39A', 4, [8, 6, 7]),
+    ball(1, [-2, 13.5, -1], '#7FA05A', 4, [7, 2, 5]),
   ]);
 }
 
@@ -204,14 +202,14 @@ export function limestoneGeometry(): BufferGeometry {
 
 /** A clump of big heart-shaped taro leaves on tall stalks, with a spike of red ginger. */
 export function taroGeometry(): BufferGeometry {
-  const stalk = '#8FBF6A', leaf = '#3E9A52', leafLight = '#5DBA62', ginger = '#D8434C', gingerTip = '#F2A0A4';
+  const stalk = '#8FBF6A', leaf = '#3E9A52', leafLight = '#5DBA62', ginger = '#D8434C';
   const parts: BufferGeometry[] = [];
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.2, h = 18 + (i % 3) * 5, r = 9;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.2, h = 18 + (i % 3) * 5, r = 9;
     parts.push(cyl(0.9, 1.3, h, [Math.cos(a) * 3, h / 2, Math.sin(a) * 3], stalk, 4, [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35]));
-    parts.push(ball(1, [0, 0, 0], i % 2 ? leafLight : leaf, 8, [11, 1.6, 8]).rotateZ(0.35).rotateY(-a).translate(Math.cos(a) * r, h + 1, Math.sin(a) * r));
+    parts.push(ball(1, [0, 0, 0], i % 2 ? leafLight : leaf, 4, [11, 1.6, 8]).rotateZ(0.35).rotateY(-a).translate(Math.cos(a) * r, h + 1, Math.sin(a) * r));
   }
-  parts.push(cyl(0.9, 1.1, 16, [0, 8, 0], stalk, 4), cone(3.2, 11, [0, 20, 0], ginger, 6), ball(1.4, [0, 26, 0], gingerTip, 5));
+  parts.push(cyl(0.9, 1.1, 16, [0, 8, 0], stalk, 4), cone(3.2, 13, [0, 21, 0], ginger, 5));
   return merge(parts);
 }
 
@@ -273,30 +271,30 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w3':
       return [
         kind({ name: 'lanternPost', material: 'lit', build: lanternPostGeometry, reach: 40,
-          places: () => [...row(31, -960, 1320, 96, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 120, shore, shoreJitter, [0.9, 1]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...row(31, -960, 1320, 132, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 150, shore, shoreJitter, [0.72, 0.78]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
         kind({ name: 'lanternLight', material: 'glow', build: lanternLightGeometry, reach: 40, motion: 'flicker', renderOrder: 1,
-          places: () => [...row(31, -960, 1320, 96, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 120, shore, shoreJitter, [0.9, 1]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...row(31, -960, 1320, 132, canopyFront - 4, 3, [1, 1]), ...row(32, -900, 1260, 150, shore, shoreJitter, [0.72, 0.78]), ...sides(33, SIDE_YS, [1, 1.1])].map(p => ({ ...p, ry: 0 })) }),
         kind({ name: 'moonPath', material: 'glow', build: moonPathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];
     case 'w4':
       return [
         kind({ name: 'breadfruit', material: 'lit', build: breadfruitTreeGeometry, reach: 95, motion: 'sway',
-          places: () => [...row(41, -922, 1282, 152, canopyTop + 22, 10, [0.9, 1.1]), ...sides(42, SIDE_YS, [0.9, 1.05])] }),
+          places: () => [...row(41, -922, 1282, 230, canopyTop + 22, 10, [1, 1.2]), ...sides(42, [250], [1, 1.15])] }),
         kind({ name: 'limestone', material: 'lit', build: limestoneGeometry, reach: 26,
-          places: () => [...row(43, -900, 1260, 110, canopyFront - 4, 3, [0.9, 1.2]), ...row(44, -900, 1260, 90, shore, shoreJitter, [0.7, 1]), ...sides(45, SIDE_YS, [1, 1.4])] }),
+          places: () => [...row(43, -900, 1260, 280, canopyFront - 4, 3, [0.9, 1.2]), ...row(44, -900, 1260, 170, shore, shoreJitter, [0.5, 0.65]), ...sides(45, SIDE_YS, [1, 1.4])] }),
       ];
     case 'w5':
       return [
         kind({ name: 'taro', material: 'lit', build: taroGeometry, reach: 34, motion: 'sway',
-          places: () => [...row(51, -900, 1260, 58, canopyFront - 4, 3, [0.9, 1.15]), ...row(52, -900, 1260, 64, shore, shoreJitter, [0.75, 0.95]), ...sides(53, SIDE_YS, [1, 1.3])] }),
+          places: () => [...row(51, -900, 1260, 110, canopyFront - 4, 3, [0.9, 1.15]), ...row(52, -900, 1260, 120, shore, shoreJitter, [0.75, 0.95], x => x > -40 && x < 400), ...sides(53, [170, 360], [1, 1.3])] }),
         kind({ name: 'puddle', material: 'lit', build: puddleGeometry, reach: 24, lift: 0.25, renderOrder: -1,
           places: () => [...row(54, -880, 1240, 120, shore, shoreJitter * 0.6, [9, 14]), ...sides(55, [170, 360], [14, 22])] }),
       ];
     case 'w6':
       return [
         kind({ name: 'latte', material: 'lit', build: latteGeometry, reach: 36,
-          places: () => [...row(61, -960, 1320, 132, canopyFront - 6, 3, [1, 1.1]), ...row(62, -900, 1260, 180, shore, shoreJitter, [0.75, 0.85], x => x > 60 && x < 300), ...sides(63, SIDE_YS, [1.1, 1.3])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...row(61, -960, 1320, 132, canopyFront - 6, 3, [1, 1.1]), ...row(62, -900, 1260, 180, shore, shoreJitter, [0.75, 0.85], x => x > -40 && x < 400), ...sides(63, SIDE_YS, [1.1, 1.3])].map(p => ({ ...p, ry: 0 })) }),
         kind({ name: 'sunrisePath', material: 'glow', build: sunrisePathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];
