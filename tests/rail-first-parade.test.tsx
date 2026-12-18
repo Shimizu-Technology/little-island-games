@@ -183,6 +183,8 @@ function profile(played = false) {
   db.raw = JSON.stringify({ ...emptySave(), learning, ...(arcade ? { arcade } : {}) });
 }
 const press = async (node: ReactTestInstance) => { await act(async () => { node.props.onPress(); }); };
+/** The sheet loads the 3D lesson the first time it draws it (play/lazy.tsx). Waiting for that is no tap or swipe. */
+const lessonLoads = async () => { await act(async () => { await import("../src/arcade/games/rail-parade/play/ShowMe"); }); };
 const button = (label: RegExp, within: ReactTestInstance = root!.root) => {
   const found = within.findAll(n => typeof n.props.onPress === "function" && label.test(textOf(n)) && !n.props.disabled);
   expect(found.length, String(label)).toBeGreaterThan(0);
@@ -226,6 +228,7 @@ describe("Journey 1: from opening Rail Parade to the first parade move", () => {
     await press(root!.root.findByProps({ testID: "level-w1-1" }));
     taps++;
     await press(button(/Show me & play/, root!.root.findByProps({ testID: "arcade-start-dock" })));
+    await lessonLoads();
     // The sheet shows the 3D lesson: the real parade, with no reading needed, and its sounds are its own to keep.
     expect(openSheet()[0].findAllByProps({ testID: "parade-lesson" }).length).toBeGreaterThan(0);
     expect(surfaces()).toEqual(["parade-lesson-gl"]);
@@ -278,6 +281,7 @@ describe("a profile that already finished today's Show me", () => {
     await open();
     await press(root!.root.findByProps({ testID: "level-w1-1" }));
     await press(button(/How to play · show me/));
+    await lessonLoads();
     expect(openSheet()[0].findAllByProps({ testID: "parade-lesson" }).length).toBeGreaterThan(0);
     expect(surfaces()).toEqual(["parade-lesson-gl"]);
     drawLesson(1);

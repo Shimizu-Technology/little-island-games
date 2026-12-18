@@ -19,7 +19,6 @@ vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null 
 vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
-vi.mock('../src/arcade/games/rail-parade/play/ShowMe', () => ({ ParadeLesson: function ParadeLesson() { return null; } }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
@@ -108,10 +107,10 @@ describe('with World 1 and Endless switched on in a test', () => {
   it('gives World 1 the 3D lesson, with the outfit and active passed through and no sound hook', async () => {
     const { play } = await withWorlds('w1', 'endless');
     for (const id of ['w1-1', 'w1-4', 'w1-5', 'w1-8'] as const) {
-      expect(teach(play, play.level(id)), id).toEqual({ type: 'ParadeLesson', props: { outfit: 'sunhat', active: true } });
-      expect(teach(play, play.level(id), 'starlight', false), id).toEqual({ type: 'ParadeLesson', props: { outfit: 'starlight', active: false } });
+      expect(teach(play, play.level(id)), id).toEqual({ type: 'LazyParadeLesson', props: { outfit: 'sunhat', active: true } });
+      expect(teach(play, play.level(id), 'starlight', false), id).toEqual({ type: 'LazyParadeLesson', props: { outfit: 'starlight', active: false } });
     }
-    expect(teach(play, 'endless')).toEqual({ type: 'ParadeLesson', props: { outfit: 'sunhat', active: true } });
+    expect(teach(play, 'endless')).toEqual({ type: 'LazyParadeLesson', props: { outfit: 'sunhat', active: true } });
   });
 
   it('gives World 1 the new words: no snake until the fifth level, and the snake in Endless', async () => {
@@ -141,9 +140,9 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(teach(w1Only, 'endless').type).toBe('GridTeaching');
     expect(words(w1Only, 'endless')).toBe(TODAY_TEACH);
     expect(helper(w1Only, 'endless')).toBe(TODAY_HELPER);
-    expect(teach(w1Only, w1Only.level('w1-1')).type).toBe('ParadeLesson');
+    expect(teach(w1Only, w1Only.level('w1-1')).type).toBe('LazyParadeLesson');
     const endlessOnly = (await withWorlds('endless')).play;
-    expect(teach(endlessOnly, 'endless').type).toBe('ParadeLesson');
+    expect(teach(endlessOnly, 'endless').type).toBe('LazyParadeLesson');
     expect(words(endlessOnly, 'endless')).toBe(SNAKE);
     expect(helper(endlessOnly, 'endless')).toBe(NEW_HELPER);
     expect(teach(endlessOnly, endlessOnly.level('w1-1')).type).toBe('GridTeaching');

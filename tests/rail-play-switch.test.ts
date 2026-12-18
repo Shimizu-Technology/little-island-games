@@ -24,7 +24,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: 
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
-vi.mock('../src/arcade/games/rail-parade/play/ShowMe', () => ({ ParadeLesson: function ParadeLesson() { return null; } }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: function GridTeaching() { return null; } }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
