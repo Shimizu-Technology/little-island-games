@@ -277,6 +277,45 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     expect(sent().map(n => n.label)).toEqual(['Pause', 'Continue. Then 3, 2, 1.']);
   });
 
+  it('after a Big Wave Rescue and then Pause, lands on the rescue\'s Continue after the shared call, and a quick re-pause leaves nothing behind', async () => {
+    await playing('w1-1');
+    // Bundles are dropped straight down until the hold fills and a Big Wave Rescue waits on Continue.
+    for (let i = 0; i < 400 && !gl.run!.state.rescues; i++) {
+      await act(async () => { gl.run!.press('drop'); });
+      await frames(12);
+    }
+    expect(gl.run!.state.rescues).toBe(1);
+    for (let i = 0; i < 600 && gl.run!.currentHud.waiting !== 'rescue'; i++) await frames(1);
+    const rescue = 'Continue. Big Wave Rescue. 2 hearts left.';
+    expect(byTestID('cargo3d-continue')[0].props.accessibilityLabel).toBe(rescue);
+    expect(sent().at(-1)).toMatchObject({ testID: 'cargo3d-continue', label: rescue });
+
+    // Paused during the rescue wait, and resumed: the round goes back to the same wait, with no count.
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS);
+    expect(byTestID('cargo3d-continue')).toEqual([]);
+    reader.sent = [];
+    await tap(button(/^Resume play$/));
+    await wait(0);
+    expect(sent().map(n => n.label)).toEqual(['Pause', rescue]);
+    await wait(SHEET_MS);
+    await frames(30);
+    expect(sent()).toHaveLength(2);
+    expect(gl.run!.currentHud.waiting).toBe('rescue');
+
+    // Paused again and resumed, then paused again at once. The rescue's move is made as the wait comes back, with no
+    // timer to outlive the second Pause, and the reopened sheet then takes the reader to its title.
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS);
+    reader.sent = [];
+    await act(async () => { button(/^Resume play$/).props.onPress(); });
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS);
+    await frames(10);
+    expect(sent().map(n => n.label)).toEqual(['Pause', rescue, 'Your game is paused']);
+    expect(sent().at(-1)).toMatchObject({ type: 'Text' });
+  }, 60_000);
+
   it('paused again before the board moved the reader, it leaves the reader on the open sheet', async () => {
     await playing('w1-1');
     await tap(labelled('Pause'));

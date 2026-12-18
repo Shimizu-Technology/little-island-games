@@ -2,13 +2,15 @@
   "version": 1,
   "sources": {
     "src/arcade/games/rail-parade/parade/bot.ts": "1c9bac42b2ef971847bd0fc6d7870b5d9b7f9b31fb32f4ded46b012bcc7bd711",
-    "src/arcade/games/rail-parade/parade/engine.ts": "9fdd003b1b0402916e8aa417666d4d8bb70d4d8cdbb4efd59e88b07838311a88",
-    "src/arcade/games/rail-parade/parade/garden.ts": "66dd7b4b57f1a99c728293129ea870d21b2ade4f68f668cfbc48bf145c82131b",
-    "src/arcade/games/rail-parade/parade/levels.ts": "71aab2517db155b1bcf157099dbed9b59a7a7068f70734f086e99a76e7843c34",
-    "src/arcade/games/rail-parade/parade/prove.ts": "cceda979704efce40591e6ebf59b0a1193a356437be0bb9d24c214f8debd78a2",
-    "src/arcade/games/rail-parade/parade/proved.ts": "488696b1e162a0273a2d425771d26101540c6cb0c3d5c69a0f4bee075ad3c407",
+    "src/arcade/games/rail-parade/parade/coach.ts": "35232604d246b379901cd6225d0da60b4eac74b51b923b342f9ca6988235e536",
+    "src/arcade/games/rail-parade/parade/engine.ts": "4490264246ea1b90c22d8083b9c8a61f3929f0c92d206dbf9342bb94cd027d2b",
+    "src/arcade/games/rail-parade/parade/garden.ts": "7562e31fc5c86565b74c0a7356e6cb55449d7024eec5b96d5636289cb5cbc06e",
+    "src/arcade/games/rail-parade/parade/learn.ts": "4867bcbcb12f85db3f8a5ec209934f0963382cda872d8bdaa6f3161bad0a73e9",
+    "src/arcade/games/rail-parade/parade/levels.ts": "b16839041763e3230a8a76528ba7775d43f22f10090dc4693a4fc9e4978f57a6",
+    "src/arcade/games/rail-parade/parade/prove.ts": "cf7a8741387d54640a3d9aed49d3cf66c652a5b529500a98073f8df1a088a983",
+    "src/arcade/games/rail-parade/parade/proved.ts": "391ab8151b9bc61a545c3e359173ca6343f8eb81daaee0c6b17ea5fee1d7fa7a",
     "src/arcade/games/rail-parade/parade/spawn.ts": "2269d19ef47d3f2a66c42512f81c9004519ab5197067a5af4d99e31e43aa418a",
-    "src/arcade/games/rail-parade/parade/tuning.ts": "309af564fdb094916a047bca24e9a8641d746ea3aba4bc6f70ae498861619adb"
+    "src/arcade/games/rail-parade/parade/tuning.ts": "9107be7526e74a12342b5ca7ea9d9615b80795acf54504917b3e50d658f22ca9"
   },
   "result": {
     "levels": {
@@ -208,7 +210,49 @@
     "endless": {
       "seeds": 8
     },
-    "runs": 12270,
-    "cpuSeconds": 270
+    "learn": {
+      "learn-1": {
+        "seeds": 8,
+        "states": 532244,
+        "unfolds": 1525
+      },
+      "learn-2": {
+        "seeds": 8,
+        "states": 745420,
+        "unfolds": 2390
+      },
+      "learn-3": {
+        "seeds": 8,
+        "states": 3162873,
+        "unfolds": 16344
+      },
+      "learn-4": {
+        "seeds": 8,
+        "states": 3422448,
+        "unfolds": 19292
+      },
+      "learn-5": {
+        "seeds": 8,
+        "states": 174222,
+        "unfolds": 511
+      },
+      "learn-6": {
+        "seeds": 8,
+        "states": 130213,
+        "unfolds": 371
+      },
+      "learn-7": {
+        "seeds": 8,
+        "states": 160850,
+        "unfolds": 463
+      },
+      "learn-8": {
+        "seeds": 8,
+        "states": 145813,
+        "unfolds": 434
+      }
+    },
+    "runs": 12462,
+    "cpuSeconds": 428
   }
 }
