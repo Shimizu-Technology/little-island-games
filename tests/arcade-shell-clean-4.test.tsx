@@ -131,7 +131,7 @@ beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   fonts.loaded = false;
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
-  db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Stassie", "stassie"), "stassie") });
+  db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Kailani", "kailani"), "kailani") });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });

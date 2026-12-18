@@ -65,7 +65,7 @@ it('a first-time person starts on Easy, and one tap on Hard is remembered as the
 });
 
 it('clears a Cove-only identity when the route loses focus through Back', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); fixture.save = { ...emptySave(), cove: { version: 1, active: 'cove-leon', people: { 'cove-leon': { name: 'Leon', challenge: emptyChallenge(true) } } } };
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); fixture.save = { ...emptySave(), cove: { version: 1, active: 'cove-mika', people: { 'cove-mika': { name: 'Mika', challenge: emptyChallenge(true) } } } };
   fixture.local = { data: emptyLocal(), ready: false, error: '', load: vi.fn(), reset: vi.fn(), change: vi.fn() };
   fixture.covePerson.mockReset(); let screen!: ReactTestRenderer;
   try {

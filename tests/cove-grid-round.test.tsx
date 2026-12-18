@@ -71,11 +71,11 @@ it('2 resets a persisted adult identity to the current learner on relaunch', asy
   const entry = fixture('digits'); registerSaveContent(entry.catalog, catalogManifest(entry.catalog)); let screen!: ReactTestRenderer;
   try {
     await act(async () => { screen = create(<StoreProvider><Probe/></StoreProvider>); });
-    await act(async () => { await store.covePerson({ type: 'add', name: 'Leon', id: 'cove-leon' }, store.epoch); });
-    const original = db.raw; expect(selectedOwner(store.save)).toBe('cove-leon');
+    await act(async () => { await store.covePerson({ type: 'add', name: 'Mika', id: 'cove-mika' }, store.epoch); });
+    const original = db.raw; expect(selectedOwner(store.save)).toBe('cove-mika');
     await act(async () => screen.unmount());
     await act(async () => { screen = create(<StoreProvider><Probe/></StoreProvider>); });
-    expect(selectedOwner(store.save)).toBe('a'); expect(store.save.cove!.people['cove-leon'].name).toBe('Leon'); expect(db.raw).toBe(original);
+    expect(selectedOwner(store.save)).toBe('a'); expect(store.save.cove!.people['cove-mika'].name).toBe('Mika'); expect(db.raw).toBe(original);
   } finally { if (screen) await act(async () => screen.unmount()); }
 });
 
@@ -105,7 +105,7 @@ it('2 retries blur identity cleanup after an in-flight launch boundary', async (
   const entry = fixture('digits'); registerSaveContent(entry.catalog, catalogManifest(entry.catalog)); let screen!: ReactTestRenderer, release!: () => void;
   try {
     await act(async () => { screen = create(<StoreProvider><Probe/></StoreProvider>); });
-    await act(async () => { await store.covePerson({ type: 'add', name: 'Leon', id: 'cove-leon' }, store.epoch); });
+    await act(async () => { await store.covePerson({ type: 'add', name: 'Mika', id: 'cove-mika' }, store.epoch); });
     const epoch = store.epoch, owner = selectedOwner(store.save), session = entry.start(entry.puzzles[0].ref, owner, 'boundary-test', progressFor(store.save, owner)!, { supportOff: false, ownRead: false }, []);
     db.envelopeHold = new Promise<void>(resolve => { release = resolve; });
     let launch!: Promise<boolean>, blur!: Promise<boolean>;

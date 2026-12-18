@@ -204,7 +204,7 @@ describe('Scale-Holder privacy across handover, force-close resume & role swap (
       id: 'scale-together-test',
       revision: 0,
       options: { mode: 'together', pace: 'hard' },
-      names: ['Stassie', 'Dad'],
+      names: ['Kailani', 'Dad'],
       starter: 0,
       state,
     });
@@ -230,21 +230,21 @@ describe('Scale-Holder privacy across handover, force-close resume & role swap (
     // 1. Guesser screen: ZERO hidden weights anywhere in tree or accessibility labels!
     const guesserText = allText();
     expect(guesserText).not.toContain('Lightest to heaviest:');
-    expect(guesserText).not.toContain("Stassie's secret scale");
+    expect(guesserText).not.toContain("Kailani's secret scale");
 
-    // 2. Guesser stages shell 0 vs shell 1 and taps Ask Stassie -> handover cover hides everything.
+    // 2. Guesser stages shell 0 vs shell 1 and taps Ask Kailani -> handover cover hides everything.
     act(() => byId('scale-shell-0').props.onPress());
     act(() => findBtn('Left pan')!.props.onPress());
     act(() => byId('scale-shell-1').props.onPress());
     act(() => findBtn('Right pan')!.props.onPress());
-    act(() => findBtn('Ask Stassie')!.props.onPress());
+    act(() => findBtn('Ask Kailani')!.props.onPress());
     act(() => root!.update(render()));
     expect(state.phase).toBe('cover-to-holder');
     expect(byId('scale-cover-holder')).toBeDefined();
     expect(allText()).not.toContain('Lightest to heaviest:');
 
     // 3. Holder unlocks secret screen -> secret is now visible ONLY to Holder!
-    act(() => findBtn("I'm Stassie: show secret")!.props.onPress());
+    act(() => findBtn("I'm Kailani: show secret")!.props.onPress());
     act(() => root!.update(render()));
     expect(state.phase).toBe('holder');
     expect(byId('scale-holder-secret')).toBeDefined();
@@ -258,7 +258,7 @@ describe('Scale-Holder privacy across handover, force-close resume & role swap (
     expect(allText()).not.toContain('Lightest to heaviest:');
 
     // Unlock again, then simulate OS AppState background -> privacy cover MUST immediately hide secret!
-    act(() => findBtn("I'm Stassie: show secret")!.props.onPress());
+    act(() => findBtn("I'm Kailani: show secret")!.props.onPress());
     act(() => root!.update(render()));
     expect(byId('scale-holder-secret')).toBeDefined();
     act(() => {
@@ -268,7 +268,7 @@ describe('Scale-Holder privacy across handover, force-close resume & role swap (
     expect(allText()).not.toContain('Lightest to heaviest:');
 
     // Unlock again, then simulate `active = false` -> privacy cover MUST immediately hide secret and stay locked on `active = true`!
-    act(() => findBtn("I'm Stassie: show secret")!.props.onPress());
+    act(() => findBtn("I'm Kailani: show secret")!.props.onPress());
     act(() => root!.update(render()));
     expect(byId('scale-holder-secret')).toBeDefined();
     active = false;
@@ -276,12 +276,12 @@ describe('Scale-Holder privacy across handover, force-close resume & role swap (
     expect(byId('scale-cover-holder')).toBeDefined();
     expect(allText()).not.toContain('Lightest to heaviest:');
 
-    // Resume (`active = true`) -> STILL locked until Stassie taps unlock!
+    // Resume (`active = true`) -> STILL locked until Kailani taps unlock!
     active = true;
     act(() => root!.update(render()));
     expect(byId('scale-cover-holder')).toBeDefined();
     expect(allText()).not.toContain('Lightest to heaviest:');
-    act(() => findBtn("I'm Stassie: show secret")!.props.onPress());
+    act(() => findBtn("I'm Kailani: show secret")!.props.onPress());
     act(() => root!.update(render()));
     const truth = weighOnScale(
       { kind: 'sort', n: 4, cast: [...(state.puzzles[0][2] as string)].map(Number), weights: [...(state.puzzles[0][3] as string)].map(Number) },

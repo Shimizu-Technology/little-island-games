@@ -9,7 +9,7 @@ export const outfitIds = ["island", "sunhat", "explorer", "starlight"] as const;
 export type OutfitId = typeof outfitIds[number];
 export const outfitNames: Record<OutfitId, string> = { island: "Island friend", sunhat: "Sun hat", explorer: "Ocean explorer", starlight: "Starlight" };
 export const outfitStars: Record<OutfitId, number> = { island: 0, sunhat: 12, explorer: 30, starlight: 60 };
-/** `openWorlds` is historical derived metadata kept valid for old saves. Play never reads it (Leon's D1: every world, level and Endless is open). */
+/** `openWorlds` is historical derived metadata kept valid for old saves. Play never reads it (spec decision D1: every world, level and Endless is open). */
 export type GameProgress = { stars: Partial<Record<LevelId, Stars>>; openWorlds: WorldId[]; best: number; outfit: OutfitId; unlockedOutfits: OutfitId[]; coached: boolean };
 export type ChestOffer = { game: ArcadeId; level: LevelId; round: string; sticker: StickerId };
 /** `dare` is the launch descriptor's chosen dare, kept so a resumed reef finishes the same attempt. */

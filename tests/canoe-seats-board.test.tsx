@@ -83,7 +83,7 @@ describe('Canoe Seats board', () => {
     expect(calls.check).toBe(1);
   });
   it('clue keepers: the other keeper’s cards lie face down, and the hand-over cover hides them all', () => {
-    const keepers = { names: ['Stassie', 'Mom'] as const, keeper: 0 as const, cover: false, owner: (i: number) => (i % 2 ? 1 : 0) as 0 | 1, onPass: vi.fn(), onReveal: vi.fn() };
+    const keepers = { names: ['Kailani', 'Mom'] as const, keeper: 0 as const, cover: false, owner: (i: number) => (i % 2 ? 1 : 0) as 0 | 1, onPass: vi.fn(), onReveal: vi.fn() };
     mount({ keepers });
     expect(byId('canoe-clue-0')).toBeDefined();
     expect(byId('canoe-clue-hidden-1').props.accessibilityLabel).toBe("Mom's clue, face down");
@@ -93,7 +93,7 @@ describe('Canoe Seats board', () => {
     expect(JSON.stringify(root!.toJSON())).toContain('Pass to Mom');
   });
   it('clears outgoing keeper caption, heard, and picked state across pass -> cover -> reveal', () => {
-    const k = { names: ['Stassie', 'Mom'] as const, keeper: 0 as 0 | 1, cover: false, owner: (i: number) => (i % 2 ? 1 : 0) as 0 | 1, onPass: vi.fn(), onReveal: vi.fn() };
+    const k = { names: ['Kailani', 'Mom'] as const, keeper: 0 as 0 | 1, cover: false, owner: (i: number) => (i % 2 ? 1 : 0) as 0 | 1, onPass: vi.fn(), onReveal: vi.fn() };
     const props: CanoeBoardProps = {
       puzzle, pos: [-1, -1, -1, -1], used: 0, lights: true, won: false, missed: false, canCheck: false, active: true, width: 337, title: 'Four friends',
       hear: () => false, onPlace: () => true, onToggleUsed: () => {}, onUndo: () => {}, onReset: () => {}, canUndo: false, canReset: false, keepers: k,
@@ -207,7 +207,7 @@ describe('Canoe Seats help', () => {
     let state: CanoeState = startRound(3, () => 0.4);
     const makeSession = (): LearnSession<CanoeState> => ({
       game: 'canoe-seats', version: 1, id: 'canoe-test', revision: 0,
-      options: { mode: 'together', pace: 'hard' }, names: ['Stassie', 'Mom'], starter: 0, state,
+      options: { mode: 'together', pace: 'hard' }, names: ['Kailani', 'Mom'], starter: 0, state,
     });
     const render = () => <SchoolBoard session={makeSession()} update={next => { state = next; }} skills={{}} practice={() => {}} cheer={() => {}} active width={337} height={600} sound={() => {}} stopSound={() => {}} soundOn={false} coach={{ active: false, done: () => {} }} />;
     act(() => { root = create(render()); });

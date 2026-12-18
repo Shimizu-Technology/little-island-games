@@ -72,7 +72,12 @@ describe("Explicit family-preview admission", () => {
       execFileSync(process.execPath, [tool, "--file", decisionFile, "--approve"], { cwd: temp, stdio: "pipe" });
       const promoted = JSON.parse(readFileSync(join(temp, "content/library/items.json"), "utf8"))[0];
       expect(promoted.review.status).toBe("approved");
-      expect(promoted.review.familyReviewer).toBe("isolated fixture reviewer");
+      // The answered file names who reviewed; the record stores only the role (content/ is publicly exported).
+      expect(promoted.review.familyReviewer).toBe("family reviewer");
+      expect(promoted.review.familyDecision.reviewer).toBe("family reviewer");
+      expect(promoted.layers.deep[0].audio.reviewer).toBe("family reviewer");
+      expect(promoted.review.scope).toContain("accepted by the family reviewer on 2026-11-02.");
+      expect(JSON.stringify(promoted)).not.toContain("isolated fixture reviewer");
       expect(promoted.layers.deep[0].audio.status).toBe("ready");
       expect(promoted.review.familyDecision.scope).toBe("reconciled recommendations");
       const finalContent = structuredClone(promoted); delete finalContent.review.familyReviewer; delete finalContent.review.familyDecision;

@@ -75,7 +75,7 @@ describe('Gate Crab UI boards, Together privacy, row reading, and AX5 layouts', 
     const p = puzzleAt(state)!;
     const rule = RULE_BY_ID.get(p.ruleId)!;
     const makeProps = (st: GateCrabState) => ({
-      session: { version: 1 as const, id: 's1', game: 'gate-crab' as const, options: { mode: 'together' as const, pace: 'medium' as const }, names: ['Stassie', 'Leon'] as [string, string], state: st, revision: 0 },
+      session: { version: 1 as const, id: 's1', game: 'gate-crab' as const, options: { mode: 'together' as const, pace: 'medium' as const }, names: ['Kailani', 'Mika'] as [string, string], state: st, revision: 0 },
       update: (next: GateCrabState) => { state = next; },
       practice: vi.fn(),
       notePractice: vi.fn(),
@@ -93,7 +93,7 @@ describe('Gate Crab UI boards, Together privacy, row reading, and AX5 layouts', 
 
     // 1. cover-maker: secret rule NOT shown
     await act(async () => { root = create(<SchoolBoard {...makeProps(state)} />); });
-    expect(textOf(root!.root)).toContain('Rule maker: Stassie');
+    expect(textOf(root!.root)).toContain('Rule maker: Kailani');
     expect(textOf(root!.root)).not.toContain(rule.label);
 
     // 2. pick-rule -> lock -> cover-guesser: secret rule NOT shown on cover-guesser!
@@ -217,7 +217,7 @@ describe('Gate Crab UI boards, Together privacy, row reading, and AX5 layouts', 
     await act(async () => {
       root = create(
         <SchoolBoard
-          session={{ version: 1, id: 's-l5', game: 'gate-crab', options: { mode: 'together', pace: 'hard' }, names: ['Stassie', 'Leon'], state, revision: 0 }}
+          session={{ version: 1, id: 's-l5', game: 'gate-crab', options: { mode: 'together', pace: 'hard' }, names: ['Kailani', 'Mika'], state, revision: 0 }}
           update={vi.fn()}
           practice={vi.fn()}
           notePractice={vi.fn()}
