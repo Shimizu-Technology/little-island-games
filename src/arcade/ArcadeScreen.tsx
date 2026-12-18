@@ -18,9 +18,9 @@ import type { ReefState } from "./games/reef-builder/engine";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { newMatch, settle } from "../games/match";
+import { newMatch, settle, type Match } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
-import { partnerChips, partnerFor, type PartnerChoice } from "./familyLearners";
+import { partnerChips, partnerFor, savedLearners, type PartnerChoice } from "./familyLearners";
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
 import { router, useNavigation } from "expo-router";
@@ -186,10 +186,20 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const [match, setMatch] = useState(() => newMatch(store.save.players));
   const together = !!play.familyMatch && mode === "together";
   // This holds Player 2's saved-learner choice, which counts only where the play entry turns on `familyLearners` for this level.
+  // The choice is kept for the session across the map and other levels, where it is not used, and shows again on the next such level.
   const [partner, setPartner] = useState<PartnerChoice>({}), learnersOn = together && !!level && !!play.familyLearners?.(level);
-  // Leaving the saved-learner control (solo, the map or a level without it) drops the choice, so it never outlives a 2D name.
-  const [partnerShown, setPartnerShown] = useState(learnersOn);
-  if (partnerShown !== learnersOn) { setPartnerShown(learnersOn); if (!learnersOn) setPartner({}); }
+  // Turning 2 players off drops the choice. A change of learner or restore drops it in the identity effect below.
+  const [wasTogether, setWasTogether] = useState(together);
+  if (wasTogether !== together) { setWasTogether(together); if (!together) setPartner({}); }
+  // A picked learner who is no longer saved drops the choice too, so a later restore can never bring that pick back.
+  if (partner.learner !== undefined && !savedLearners(store.save).some(p => p.id === partner.learner)) setPartner({});
+  // On a level without the saved-learner chips, editing Player 2's name drops the held choice as typing does on the chips' level.
+  // Tidying the names when the input closes, as `newMatch` does, is not an edit, and neither is the tidy that Start makes.
+  const editMatch = (next: React.SetStateAction<Match>) => {
+    const after = typeof next === "function" ? next(match) : next;
+    if (!learnersOn && after.names[1] !== newMatch(match.names).names[1]) setPartner(previous => previous.text === undefined && previous.learner === undefined ? previous : {});
+    setMatch(next);
+  };
   const seat1 = useMemo(() => learnersOn ? partnerFor(store.save, partner) : undefined, [learnersOn, store.save, partner]);
   const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]], ...(seat1 && { partner: seat1 }) };
   const helperUsed = useRef(person.helper);
@@ -869,7 +879,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               <DareChoice dares={daresFor(game.id, level.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
             )}
 
-            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={setMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
+            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={editMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
 
             {level === "endless" && !together && (
               <View style={{ width: "100%", gap: 10 }}>
