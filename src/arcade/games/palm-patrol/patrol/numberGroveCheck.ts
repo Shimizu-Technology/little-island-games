@@ -52,7 +52,8 @@ function validState(v: unknown): v is GroveState {
   if (v.carry !== 0 && v.phase !== "play" && v.phase !== "clearing") return false;
   if (!int(v.tick, 0, MAX_GROVE_TICKS) || !int(v.timer, 0, MAX_GROVE_TICKS) || v.timer > v.tick) return false;
   if (!int(v.matched, 0, level.facts) || !int(v.shots, 0, Number.MAX_SAFE_INTEGER) || !int(v.misses, 0, Number.MAX_SAFE_INTEGER)) return false;
-  if (v.misses > v.shots || !int(v.score, 0, MAX_SCORE) || v.score !== Math.min(MAX_SCORE, v.matched * POINTS_PER_FACT)) return false;
+  // Every net and every miss followed a toss of its own.
+  if (v.matched + v.misses > v.shots || !int(v.score, 0, MAX_SCORE) || v.score !== Math.min(MAX_SCORE, v.matched * POINTS_PER_FACT)) return false;
   if (!num(v.launcher, RAIL_MIN, RAIL_MAX)) return false;
   // Helper, Help and a wrong answer each mark the round helped.
   if ((v.helper || v.hint || v.misses > 0) && !v.helped) return false;

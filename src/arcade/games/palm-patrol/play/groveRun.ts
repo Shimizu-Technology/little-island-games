@@ -10,6 +10,7 @@
  */
 import {
   createGrove,
+  groveFixedResult,
   groveOver,
   groveResult,
   groveStep,
@@ -43,6 +44,39 @@ export function groveKey(code: string, target: Focus): GroveKey | null {
 }
 export function groveKeyUp(code: string): GroveKey | null {
   return PICK_KEYS[code] !== undefined ? null : patrolKeyUp(code);
+}
+
+/**
+ * A click with no pointer behind it. On the web that is VoiceOver's activation, because a pointer's own click
+ * counts one or more in `detail`. On Android, TalkBack and Switch Access press with a bare event, which has no
+ * DOM type and none of the touches a finger's release carries. This follows Crab Crossing's own rule.
+ */
+export const assistiveClick = (e: { nativeEvent?: unknown } | null | undefined) => {
+  if (!e) return false;
+  const n = (e.nativeEvent ?? {}) as { type?: unknown; detail?: unknown; touches?: unknown };
+  if (n.type === undefined) return n.touches === undefined;
+  return n.type === 'click' && n.detail === 0;
+};
+
+/** A click this long after a press-in belongs to a new press. */
+export const PRESS_SPAN_MS = 1000;
+
+/**
+ * One beetle button. Its press-in answers: a touch, a mouse, or Space and Enter on the focused button. The click
+ * that may follow answers only when no press-in began it, which is a screen reader's activation, so a beetle is
+ * never answered twice by one press, however long the finger is held.
+ */
+export class BeetlePresses {
+  private at = -Infinity;
+  pressIn(now: number) {
+    this.at = now;
+    return true;
+  }
+  press(e: { nativeEvent?: unknown } | null | undefined, now: number) {
+    const began = now - this.at < PRESS_SPAN_MS;
+    this.at = -Infinity;
+    return !began && assistiveClick(e);
+  }
 }
 
 /** What one frame of the round sounds and shows: read from the state change, so two together are both told. */
@@ -100,8 +134,8 @@ export class GroveRun {
   helper: boolean;
   onHud: (hud: GroveHud) => void = () => {};
   onMoment: (moment: GroveMoment, s: GroveState) => void = () => {};
-  /** Play is over (the clearing beat began): the round's result, `helped` included, is fixed from here. */
-  onEnd: () => void = () => {};
+  /** Play is over (the clearing beat began): the round's result, `helped` included, is fixed from here and passed on. */
+  onEnd: (end: GroveEnding) => void = () => {};
   /** The round has ended: the result card may show. */
   onDone: (end: GroveEnding) => void = () => {};
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
@@ -121,7 +155,7 @@ export class GroveRun {
   get currentHud() {
     return this.hud;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: GroveHud) => void; onMoment: (m: GroveMoment, s: GroveState) => void; onEnd: () => void; onDone: (end: GroveEnding) => void }) {
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: GroveHud) => void; onMoment: (m: GroveMoment, s: GroveState) => void; onEnd: (end: GroveEnding) => void; onDone: (end: GroveEnding) => void }) {
     const was = this.active;
     this.active = o.active;
     this.onHud = o.onHud;
@@ -225,10 +259,11 @@ export class GroveRun {
       this.hud = hud;
       this.onHud(hud);
     }
-    if (groveOver(s) && !this.ended) {
+    const fixed = this.ended ? null : groveFixedResult(s);
+    if (fixed) {
       this.ended = true;
       this.release();
-      this.onEnd();
+      this.onEnd({ result: fixed, matched: s.matched, misses: s.misses });
     }
     const result = groveResult(s);
     if (result && !this.done) {

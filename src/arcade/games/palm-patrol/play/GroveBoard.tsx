@@ -17,7 +17,7 @@ import { GROVE_ACTORS } from '../three/look';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { stageInsets } from './framing';
-import { groveKey, groveKeyUp, GroveRun, type GroveEnding, type GroveMoment } from './groveRun';
+import { BeetlePresses, groveKey, groveKeyUp, GroveRun, type GroveEnding, type GroveMoment } from './groveRun';
 import { NumberGroveStage } from './groveScene';
 import { launcherFor } from './launchers';
 import { FrameClock, showFrameMeter } from './meter';
@@ -36,7 +36,8 @@ export type NumberGroveBoardProps = {
   atmosphere?: Atmosphere;
   /** `helped` is the rules' own: Help, Helper or a wrong answer came at some point in this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  /** Play is over: the result is fixed and passed on, so leaving during the clearing beat still saves it. */
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   /** Where the board's framing starts below its top (the header's "controls" bar, or 0 beside a "side" header). */
   overlayTop?: number;
@@ -51,7 +52,6 @@ const BAR_SIDE = 66;
 export const PROMPT_Y = 20;
 export const NOTICE_Y = 222;
 export const HELP_Y = 296;
-export const HINT_Y = 344;
 /** The number badge each beetle wears: a disc this wide (u), centred this far above the beetle's middle. */
 export const BADGE_U = 40;
 export const BADGE_LIFT = 6;
@@ -83,7 +83,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   useEffect(() => { stage.grove.setAtmosphere(atmosphere ?? defaultAtmosphere); }, [stage, atmosphere]);
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [hud, setHud] = useState(() => run.currentHud);
-  const [ended, setEnded] = useState(false);
+  const [ended, setEnded] = useState<GroveEnding | null>(null);
+  const [presses] = useState(() => COLUMNS.map(() => new BeetlePresses()));
   const [ending, setEnding] = useState<GroveEnding | null>(null);
   const running = active && !ended;
 
@@ -95,7 +96,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   const onMoment = useCallback((m: GroveMoment) => {
     const t = m === 'wrong' ? WRONG_ANSWER : m === 'toss' || m === 'net' || m === 'clear' ? patrolTone(m) : null;
     if (t) onTone(t.tone, t.haptic);
-    const say = SAY[m];
+    // Help reads its worked hint aloud too: VoiceOver on iOS does not read a live region by itself.
+    const say = m === 'help' ? run.view.hint?.text : SAY[m];
     if (say) AccessibilityInfo.announceForAccessibility?.(say);
     if (m === 'net') {
       // The sparkle ring where the beetle was netted; the grove draws none under Reduce Motion.
@@ -107,7 +109,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     if (reason) cheer.current = { reason, at: clock.current };
   }, [onTone, run]);
   useLayoutEffect(() => {
-    run.configure({ active, helper, onHud: setHud, onMoment, onEnd: () => setEnded(true), onDone: setEnding });
+    run.configure({ active, helper, onHud: setHud, onMoment, onEnd: setEnded, onDone: setEnding });
   }, [run, active, helper, onMoment]);
 
   // Turning the device lets go of every finger and key; Number Grove simply carries on.
@@ -135,7 +137,12 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     meter?.frame(now(), dt > 0 && run.state.phase === 'play');
   }, [run, stage, reduced, meter, width, height, overlayTop, atmosphere, launcher]);
 
-  useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
+  const told = useRef(false);
+  useEffect(() => {
+    if (!ended || told.current) return;
+    told.current = true;
+    onEnd?.({ result: groveTerminal(ended.result, ended.matched, ended.misses), helped: ended.result.helped });
+  }, [ended, onEnd]);
   const delivered = useRef(false);
   useEffect(() => {
     if (!ending || !active || delivered.current) return;
@@ -201,7 +208,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     </View>
     {COLUMNS.map(([x0, x1], i) => {
       const b = hud.beetles[i], slot = i as Slot;
-      return <Pressable key={i} testID={`grove-beetle-${i + 1}`} disabled={!running} onPressIn={() => run.pick(slot)}
+      return <Pressable key={i} testID={`grove-beetle-${i + 1}`} disabled={!running} onPressIn={() => { if (presses[i].pressIn(now())) run.pick(slot); }}
+        onPress={e => { if (presses[i].press(e, now())) run.pick(slot); }}
         accessible accessibilityRole="button" accessibilityLabel={beetleLabel(i, b.value)} accessibilityState={{ disabled: !running }}
         accessibilityActions={[{ name: 'activate', label: 'Toss a net' }]} onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'activate') run.pick(slot); }}
         style={[styles.column, { left: boxLeft + x0 * scale, width: (x1 - x0) * scale, top: at(PICK_TOP), height: (PICK_BOTTOM - PICK_TOP) * scale }]}>
@@ -216,16 +224,15 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     {hud.notice ? <View pointerEvents="none" testID="grove-notice" style={[styles.center, { top: at(NOTICE_Y), left: boxLeft, width: boxWidth }]} accessibilityLiveRegion="polite">
       <Text maxFontSizeMultiplier={1.4} style={styles.notice}>{hud.notice}</Text>
     </View> : null}
-    {!hud.over ? <View pointerEvents="box-none" testID="grove-help" style={[styles.center, { top: at(HELP_Y), left: boxLeft, width: boxWidth }]}>
+    {/* Help and its worked hint share one column, so the hint always stacks below the button at any size and text size. */}
+    {!hud.over ? <View pointerEvents="box-none" testID="grove-help" style={[styles.helpColumn, { top: at(HELP_Y), left: boxLeft + 8, width: Math.max(0, boxWidth - 16) }]}>
       <Button quiet compact disabled={!running || !hud.canHelp} onPress={() => run.help()} maxFontSizeMultiplier={1.4}>Help · count it together</Button>
-    </View> : null}
-    {hud.hint ? <View pointerEvents="none" testID="grove-hint" accessibilityLiveRegion="polite" style={[styles.center, { top: at(HINT_Y), left: boxLeft + 8, width: Math.max(0, boxWidth - 16) }]}>
-      <View style={styles.hint}>
+      {hud.hint ? <View pointerEvents="none" testID="grove-hint" accessibilityLiveRegion="polite" style={styles.hint}>
         <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{hud.hint.text}</Text>
         {hud.hint.groups.map((g, i) => <View key={i} accessible accessibilityLabel={`${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`} style={styles.dots}>
           {g.map((v, j) => <Text key={j} maxFontSizeMultiplier={1.2} style={[styles.dot, { color: v ? (i ? '#99452F' : '#246858') : '#89796E' }]}>{v ? '●' : '×'}</Text>)}
         </View>)}
-      </View>
+      </View> : null}
     </View> : null}
     {!hud.tossed && !hud.over ? <View pointerEvents="none" testID="grove-tip" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.center, { top: framing.islanderY + 34 * scale, left: 0, right: 0 }]}>
@@ -248,6 +255,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   badgeGlow: { borderColor: '#FFD34D', borderWidth: 4, shadowColor: '#FFD34D', shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   badgeText: { color: GROVE_ACTORS.badgeDigit, fontWeight: '900', fontVariant: ['tabular-nums'] },
   center: { position: 'absolute', alignItems: 'center' },
+  // Help and the worked hint stack in one column with a gap, as in the 2D grove, so they never overlap.
+  helpColumn: { position: 'absolute', alignItems: 'center', flexDirection: 'column', gap: 6 },
   notice: { color: '#173D4A', fontSize: 20, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.9)', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, overflow: 'hidden' },
   hint: { backgroundColor: '#FFF5D8', padding: 10, borderRadius: 18, gap: 5, maxWidth: 430 },
   hintText: { color: '#294D43', fontSize: 16, textAlign: 'center' },

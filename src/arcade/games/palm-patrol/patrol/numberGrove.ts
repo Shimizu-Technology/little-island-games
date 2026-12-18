@@ -424,7 +424,15 @@ export const groveStars = (misses: number): 1 | 2 | 3 => (misses === 0 ? 3 : mis
 
 /** The result once the round has ended; null before. The result line is the board's (play/numberGrove.ts). */
 export function groveResult(s: GroveState): GroveResult | null {
-  if (s.phase !== "cleared") return null;
+  return s.phase === "cleared" ? groveFixedResult(s) : null;
+}
+
+/**
+ * The result as soon as play is over, when the clearing beat starts; null while play goes on. Nothing in the
+ * beat can change it (Help and Helper are ignored once play is over), so the screen may save it at once.
+ */
+export function groveFixedResult(s: GroveState): GroveResult | null {
+  if (!groveOver(s)) return null;
   return {
     cleared: true,
     outcome: "cleared",

@@ -61,8 +61,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/Surface', () => ({
   },
 }));
 
-const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
-const { groveLevel, HOVER_Y, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
+const { groveLevel, HOVER_Y, PICK_BOTTOM, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
 const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
 const { groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine');
@@ -235,16 +235,55 @@ describe('answering', () => {
     const f = facts()[0], right = f.values.indexOf(f.answer);
     const help = all(n => (n.type as unknown) === 'Button')[0];
     expect(text(help)).toBe('Help · count it together');
+    const hint = palmWorkedHint(f);
+    expect(runtime.said).not.toContain(hint.text);
     await act(async () => (help.props.onPress as () => void)());
     await frame();
-    const hint = palmWorkedHint(f);
     expect(text(byId('grove-hint'))).toContain(hint.text);
-    expect(all(n => n.parent?.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
+    // VoiceOver on iOS reads no live region by itself, so the board says the worked hint aloud, once.
+    expect(runtime.said.filter(x => x === hint.text)).toHaveLength(1);
+    expect(all(n => n.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
       hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
     expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
     expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
   });
+
+  for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [667, 375, 0], [844, 390, 0], [932, 430, 0]] as const)
+    it(`stacks the worked hint below Help in one column, clear of the beetles, at ${w} x ${h} and the largest text`, async () => {
+      await mount({ width: w, height: h, overlayTop: top });
+      await untilAsking();
+      const f = groveFraming(w, h, stageInsets(top));
+      const help = () => all(n => (n.type as unknown) === 'Button')[0];
+      await act(async () => (help().props.onPress as () => void)());
+      await frame();
+      const column = byId('grove-help'), hint = byId('grove-hint');
+      const style = flat(column.props.style);
+      // One absolutely placed column under the beetles' tap columns; Help first, then the hint, a gap between.
+      expect(style.position).toBe('absolute');
+      expect(Number(style.top)).toBeCloseTo(f.boxTop + HELP_Y * f.scale, 6);
+      const beetles = flat(byId('grove-beetle-1').props.style);
+      expect(Number(style.top)).toBeGreaterThanOrEqual(Number(beetles.top) + Number(beetles.height) - 1e-6);
+      expect(Number(beetles.top) + Number(beetles.height)).toBeCloseTo(f.boxTop + PICK_BOTTOM * f.scale, 6);
+      expect(style.flexDirection ?? 'column').toBe('column');
+      expect(Number(style.gap)).toBeGreaterThan(0);
+      const kids = column.children as ReactTestInstance[];
+      expect(kids.map(k => (typeof k.type === 'string' ? k.type : 'composite'))).toEqual(['Button', 'View']);
+      expect(kids[0]).toBe(help());
+      expect(kids[1]).toBe(hint);
+      // Neither is placed on its own, so however tall Help grows with the text, the hint starts below it.
+      for (const k of kids) {
+        const own = flat(k.props.style);
+        expect(own.position, k.props.testID).toBeUndefined();
+        expect(own.top, k.props.testID).toBeUndefined();
+      }
+      // The largest text the board allows here: Help and the hint at 1.4 times, the dots at 1.2 times.
+      expect(help().props.maxFontSizeMultiplier).toBe(1.4);
+      const texts = hint.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text');
+      expect(texts.length).toBeGreaterThan(1);
+      for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.4);
+      expect(Number(style.width)).toBeCloseTo(Math.max(0, f.boxWidth - 16), 6);
+    });
 
   it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {
     const results: [unknown, boolean][] = [];
@@ -253,6 +292,69 @@ describe('answering', () => {
     const f = facts()[0];
     expect(v.beetles.map(b => b.glow)).toEqual(f.values.map(n => n === f.answer));
     expect(has('grove-hint')).toBe(false);
+  });
+});
+
+describe('beetle buttons for every kind of press', () => {
+  const button = (slot: number) => byId(`grove-beetle-${slot + 1}`);
+  async function count(answer: (slot: number) => Promise<void>) {
+    const tones: string[] = [];
+    await mount({ onTone: t => tones.push(t) });
+    await untilAsking();
+    const f = facts()[0], wrong = (f.values.indexOf(f.answer) + 1) % 3;
+    await answer(wrong);
+    await frames(2);
+    return { tosses: tones.filter(t => t === 'palm-toss').length, misses: tones.filter(t => t === 'palm-boop').length };
+  }
+
+  it('answers once for a finger, even held two seconds before its release', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onPressIn as () => void)());
+      await frames(2);
+      await act(async () => (button(slot).props.onPress as (e: unknown) => void)({ nativeEvent: { touches: [], changedTouches: [{}] } }));
+    })).toEqual({ tosses: 1, misses: 1 });
+  });
+
+  it('answers once for a mouse click on the web, whose press-in already answered', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onPressIn as () => void)());
+      await act(async () => (button(slot).props.onPress as (e: unknown) => void)({ nativeEvent: { type: 'click', detail: 1 } }));
+    })).toEqual({ tosses: 1, misses: 1 });
+  });
+
+  it('answers once for a screen reader\'s click on the web, which has no press-in', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onPress as (e: unknown) => void)({ nativeEvent: { type: 'click', detail: 0 } }));
+    })).toEqual({ tosses: 1, misses: 1 });
+  });
+
+  it('answers once for TalkBack or Switch Access on Android, which press with a bare event', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onPress as (e: unknown) => void)({ nativeEvent: {} }));
+    })).toEqual({ tosses: 1, misses: 1 });
+  });
+
+  it('answers once for VoiceOver\'s activate action on iOS', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onAccessibilityAction as (e: unknown) => void)({ nativeEvent: { actionName: 'activate' } }));
+    })).toEqual({ tosses: 1, misses: 1 });
+  });
+
+  it('ignores a stray pointer click that no press-in began', async () => {
+    expect(await count(async slot => {
+      await act(async () => (button(slot).props.onPress as (e: unknown) => void)({ nativeEvent: { type: 'click', detail: 1 } }));
+    })).toEqual({ tosses: 0, misses: 0 });
+  });
+
+  it('answers a screen reader\'s right beetle with the net', async () => {
+    const tones: string[] = [];
+    await mount({ onTone: t => tones.push(t) });
+    await untilAsking();
+    const f = facts()[0];
+    await act(async () => (button(f.values.indexOf(f.answer)).props.onPress as (e: unknown) => void)({ nativeEvent: { type: 'click', detail: 0 } }));
+    await frames(1);
+    expect(tones.filter(t => t === 'palm-net')).toHaveLength(1);
+    expect(text(byId('grove-score'))).toBe('100');
   });
 });
 
@@ -271,6 +373,29 @@ describe('the round', () => {
     expect(result).toEqual({ cleared: true, outcome: 'cleared', stars: 3, score: LEVEL.facts * 100, detail: `Facts matched ${LEVEL.facts} · 0 retries`, facts: { aim: 0 } });
     expect(helped).toBe(false);
     expect(runtime.said).toContain('Every fact matched!');
+  });
+
+  it('passes the fixed result to onEnd as the beat starts, the same one the result card then gets', async () => {
+    const fixed: { result: unknown; helped: boolean }[] = [], results: [unknown, boolean][] = [];
+    await mount({ onEnd: x => fixed.push(x), onResult: (r, h) => results.push([r, h]) });
+    const all = facts();
+    for (const [i, f] of all.entries()) {
+      await untilAsking();
+      // The first fact is answered wrong once, then right.
+      if (i === 0) {
+        await press((f.values.indexOf(f.answer) + 1) % 3);
+        await frames(2);
+      }
+      await press(f.values.indexOf(f.answer));
+      await frames(1.3);
+    }
+    expect(fixed).toHaveLength(1);
+    expect(results).toHaveLength(0);
+    const expected = { cleared: true, outcome: 'cleared', stars: 2, score: LEVEL.facts * 100, detail: `Facts matched ${LEVEL.facts} · 1 retry`, facts: { aim: 0 } };
+    expect(fixed[0]).toEqual({ result: expected, helped: true });
+    await frames(1);
+    expect(results).toEqual([[expected, true]]);
+    expect(fixed).toHaveLength(1);
   });
 
   it('pauses and comes straight back with no count, and lets go of a held finger', async () => {

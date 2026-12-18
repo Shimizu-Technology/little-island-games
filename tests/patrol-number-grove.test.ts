@@ -476,6 +476,8 @@ describe('the validator', () => {
     let netting = tick(send(ask, { type: 'pick', slot: rightSlot(ask) }), GLIDE_TICKS);
     while (netting.stage !== 'net') netting = tick(netting);
     const done = playWith(L(1), 7, []);
+    // One wrong toss and one right one: the second fact is asked, with one match, one miss and two tosses.
+    const second = settle(send(settle(send(ask, { type: 'pick', slot: wrongSlot(ask) })), { type: 'pick', slot: rightSlot(ask) }));
     const cases: [string, GroveState, (s: GroveState) => unknown][] = [
       ['extra key', ask, s => ({ ...s, hearts: 3 })],
       ['missing key', ask, s => { const c: Partial<GroveState> = { ...s }; delete c.wrong; return c; }],
@@ -488,6 +490,8 @@ describe('the validator', () => {
       ['score without facts', ask, s => ({ ...s, score: 100 })],
       ['matched past the level', ask, s => ({ ...s, matched: 9 })],
       ['misses beyond tosses', ask, s => ({ ...s, misses: 1, helped: true })],
+      ['a net and a miss from one toss', second, s => ({ ...s, shots: 1 })],
+      ['a net with no toss', second, s => ({ ...s, shots: 0, misses: 0 })],
       ['a miss not marked helped', bounced, s => ({ ...s, helped: false })],
       ['Helper not marked helped', ask, s => ({ ...s, helper: true })],
       ['Help not marked helped', ask, s => ({ ...s, hint: true })],
