@@ -111,6 +111,45 @@ export function badgeGeometry(): BufferGeometry {
   return merge([disc, rim]);
 }
 
+/** The numerals sit just in front of their badge, so they are drawn over the cream disc. */
+export const DIGIT_Z = BADGE_Z + 0.006;
+/** The numeral's height and stroke on the badge, in cells: bold enough to read at the smallest 21 pt cell. */
+export const DIGIT_HEIGHT = 0.3;
+export const DIGIT_STROKE = 0.068;
+
+type Stroke = readonly (readonly [number, number])[];
+/**
+ * The strokes of the numerals 1, 2 and 3, in that order, on a box 2 wide and 4 tall with y up. They
+ * are our own rounded strokes, drawn as geometry because expo-gl has no canvas to paint text into.
+ */
+const DIGIT_STROKES: readonly (readonly Stroke[])[] = [
+  [[[0.35, 3.1], [1.1, 3.95], [1.1, 0.05]], [[0.35, 0.05], [1.85, 0.05]]],
+  [[[0.1, 3.2], [0.6, 3.9], [1.4, 3.9], [1.95, 3.3], [1.9, 2.5], [0.05, 0.05], [1.95, 0.05]]],
+  [[[0.1, 3.5], [0.6, 3.95], [1.4, 3.95], [1.9, 3.4], [1.85, 2.6], [1.3, 2.1], [0.7, 2.1]], [[1.3, 2.1], [1.95, 1.55], [1.95, 0.6], [1.4, 0.05], [0.6, 0.05], [0.05, 0.5]]],
+];
+
+/**
+ * One Number Voyage numeral (1, 2 or 3) as dark rounded strokes, centred on the badge and facing the
+ * camera. Each stroke is a run of flat bars with a round cap at every joint, so the corners read soft.
+ */
+export function digitGeometry(value: number): BufferGeometry {
+  const strokes = DIGIT_STROKES[Math.max(1, Math.min(3, Math.round(value))) - 1];
+  const s = DIGIT_HEIGHT / 4, t = DIGIT_STROKE;
+  const at = (x: number, y: number): [number, number] => [(x - 1) * s, (y - 2) * s];
+  const parts: BufferGeometry[] = [];
+  for (const stroke of strokes) {
+    stroke.forEach(([gx, gy], i) => {
+      const [x, y] = at(gx, gy);
+      parts.push(new CircleGeometry(t / 2, 8).translate(x, y, DIGIT_Z));
+      if (i === 0) return;
+      const [px, py] = at(stroke[i - 1][0], stroke[i - 1][1]);
+      const length = Math.hypot(x - px, y - py);
+      parts.push(new PlaneGeometry(length, t).rotateZ(Math.atan2(y - py, x - px)).translate((x + px) / 2, (y + py) / 2, DIGIT_Z));
+    });
+  }
+  return merge(parts.map(g => paint(g, HARBOR_ACTORS.badgeDigit)));
+}
+
 function roundedSquare(size: number, radius: number): Shape {
   const h = size / 2, r = radius, s = new Shape();
   s.moveTo(-h + r, -h);
@@ -133,6 +172,33 @@ export function lanternCellGeometry(): BufferGeometry {
   const glow = paint(new ShapeGeometry(roundedSquare(LANTERN_GLOW, 0.16), 3), HARBOR_ACTORS.lantern);
   const core = paint(new ShapeGeometry(roundedSquare(LANTERN_CORE, 0.18), 3).translate(0, 0, 0.004), HARBOR_ACTORS.lanternCore);
   return merge([glow, core]);
+}
+
+/** The Helper shimmer is drawn just in front of the lantern landing light, so both read where they meet. */
+export const HINT_Z = LANTERN_Z + 0.03;
+/** These are the sizes of the Helper shimmer in a cell: a warm ring around the cell and two small sparkles. */
+export const HINT_OUTER = 0.94;
+export const HINT_INNER = 0.66;
+
+/**
+ * This is one cell of Helper's golden lantern shimmer in Number Voyage. It is a soft gold ring around
+ * the cell with a faint warm fill and two small four-point sparkles, so it reads apart from the
+ * filled lantern landing light, and it is built from filled triangles only.
+ */
+export function hintCellGeometry(): BufferGeometry {
+  const ring = roundedSquare(HINT_OUTER, 0.2);
+  ring.holes.push(roundedSquare(HINT_INNER, 0.14));
+  const band = paint(new ShapeGeometry(ring, 3), HARBOR_ACTORS.hint);
+  const fill = paint(new ShapeGeometry(roundedSquare(HINT_INNER, 0.14), 3).translate(0, 0, -0.002), HARBOR_ACTORS.hint);
+  const sparkle = (x: number, y: number, r: number) => {
+    const star = new Shape();
+    star.moveTo(x, y + r); star.lineTo(x + r * 0.28, y + r * 0.28); star.lineTo(x + r, y); star.lineTo(x + r * 0.28, y - r * 0.28);
+    star.lineTo(x, y - r); star.lineTo(x - r * 0.28, y - r * 0.28); star.lineTo(x - r, y); star.lineTo(x - r * 0.28, y + r * 0.28);
+    return paint(new ShapeGeometry(star, 1).translate(0, 0, 0.004), HARBOR_ACTORS.hintCore);
+  };
+  const g = merge([band, fill, sparkle(0.33, 0.33, 0.16), sparkle(-0.3, -0.31, 0.11)]);
+  // The ring and sparkles are solid; the fill inside the ring stays faint so the hold behind it still shows.
+  return withAlpha(g, (x, y, z) => (z < -0.001 && Math.abs(x) < HINT_INNER / 2 && Math.abs(y) < HINT_INNER / 2 ? 0.28 : 1));
 }
 
 /** This gives a geometry an alpha for each vertex, which is a function of its position. */

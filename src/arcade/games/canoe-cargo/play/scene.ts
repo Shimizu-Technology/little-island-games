@@ -9,6 +9,7 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { cellsAt, landingCells, type CargoState } from '../cargo/engine';
+import { isVoyage } from '../cargo/pace';
 import { COLS } from '../cargo/tuning';
 import type { HarborCell, HarborGridPoint, HarborSceneFrame } from '../three/frame';
 import { HarborWorld } from '../three/HarborWorld';
@@ -24,11 +25,12 @@ export type CargoView = { readonly width: number; readonly height: number; reado
 /** The arena already sits inside the safe area, so the harbor frames it with no insets of its own. */
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
-/** Settled parcels and stuck crates, at their grid cells. */
-export function settledCells(s: Pick<CargoState, 'board'>): HarborCell[] {
+/** Settled parcels and stuck crates, at their grid cells. In Number Voyage each one carries its number. */
+export function settledCells(s: Pick<CargoState, 'board' | 'level'>): HarborCell[] {
   const out: HarborCell[] = [];
+  const numbered = isVoyage(s.level);
   s.board.forEach((p, i) => {
-    if (p) out.push({ row: Math.floor(i / COLS), col: i % COLS, kind: p.kind, ...(p.stuck ? { stuck: true } : {}) });
+    if (p) out.push({ row: Math.floor(i / COLS), col: i % COLS, kind: p.kind, ...(p.stuck ? { stuck: true } : {}), ...(numbered ? { value: p.value } : {}) });
   });
   return out;
 }
@@ -40,9 +42,10 @@ export const bundleShown = (s: Pick<CargoState, 'phase'>) => s.phase === 'play' 
  * The active bundle's cells, ceiling rows included: a Bamboo Plank or Canoe Mast turned on its first
  * frame reaches row -1, and the harbor draws it there.
  */
-export function activeCells(s: Pick<CargoState, 'phase' | 'piece' | 'row' | 'col'>): HarborCell[] {
+export function activeCells(s: Pick<CargoState, 'phase' | 'piece' | 'row' | 'col' | 'level'>): HarborCell[] {
   if (!bundleShown(s)) return [];
-  return cellsAt(s.piece, s.row, s.col).map(([row, col]) => ({ row, col, kind: s.piece.kind }));
+  const value = isVoyage(s.level) ? { value: s.piece.value } : {};
+  return cellsAt(s.piece, s.row, s.col).map(([row, col]) => ({ row, col, kind: s.piece.kind, ...value }));
 }
 
 /** The lantern landing light: exactly (landingRow(s) + r, s.col + c) for every cell of the bundle. */
@@ -50,6 +53,12 @@ export function landingPoints(s: Pick<CargoState, 'phase' | 'board' | 'piece' | 
   if (!bundleShown(s)) return [];
   return landingCells(s).map(([row, col]) => ({ row, col }));
 }
+
+/** How long one breath of Helper's shimmer takes (s), and its faintest and brightest strengths. */
+export const HINT_SHIMMER = { period: 1.6, low: 0.55, high: 1 } as const;
+/** Helper's shimmer strength at `clock` seconds: a slow breath, never dark, and steady under Reduce Motion. */
+export const hintGlow = (clock: number, reduced: boolean) =>
+  reduced ? HINT_SHIMMER.high : HINT_SHIMMER.low + (HINT_SHIMMER.high - HINT_SHIMMER.low) * (0.5 + 0.5 * Math.cos((2 * Math.PI * clock) / HINT_SHIMMER.period));
 
 export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere): HarborSceneFrame {
   const s = run.state;
@@ -65,6 +74,8 @@ export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, ou
     board: board ?? settledCells(s),
     active: activeCells(s),
     landing: landingPoints(s),
+    // Helper's golden shimmer on the hint's spot (Number Voyage with Helper on); it breathes softly, and holds steady under Reduce Motion.
+    hint: run.hintCells ? { cells: run.hintCells, glow: hintGlow(run.time, reduced) } : null,
     ...fx,
     islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift, wave },
     outfit,

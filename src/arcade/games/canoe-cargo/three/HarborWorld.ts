@@ -27,6 +27,9 @@ import { HARBOR_WEATHER, PARTICLE, resolveHarborLook, type HarborWeather, type R
 import {
   BADGE_Z,
   badgeGeometry,
+  digitGeometry,
+  HINT_Z,
+  hintCellGeometry,
   dockDeckGeometry,
   dropColumnGeometry,
   hash01,
@@ -74,7 +77,7 @@ import {
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56, flash: 4, spray: 32 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, hint: 4, canoes: 4, pilings: 24, weather: 56, flash: 4, spray: 32 } as const;
 
 /** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
@@ -144,6 +147,8 @@ export class HarborWorld {
   private readonly flashMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   private readonly glowMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   private readonly spotMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  /** Helper's shimmer in Number Voyage, on its own material so its strength can breathe each frame. */
+  private readonly hintMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
 
   /** Geometries this world built and still holds (freed on replace and on dispose). */
   private readonly owned = new Set<BufferGeometry>();
@@ -160,7 +165,10 @@ export class HarborWorld {
   private readonly parcels: Record<CargoKind, OutlinedBatch>;
   private readonly stuck: OutlinedBatch;
   private readonly badges: Batch;
+  /** The numerals 1, 2 and 3 on Number Voyage badges, one pool for each, in that order. */
+  private readonly digits: readonly Batch[];
   private readonly lantern: Batch;
+  private readonly hint: Batch;
   private readonly canoeBodies: OutlinedBatch;
   private readonly canoeSails: Batch;
   private readonly dropColumn: Mesh;
@@ -209,7 +217,9 @@ export class HarborWorld {
     this.parcels = Object.fromEntries(cargoKinds.map(kind => [kind, makeInkedBatch(`parcel.${kind}`, this.scene, own(parcelGeometry(kind)), parcelInk, m.lit, m.ink, HARBOR_POOLS.parcels)])) as Record<CargoKind, OutlinedBatch>;
     this.stuck = makeInkedBatch('stuck', this.scene, own(stuckCrateGeometry()), parcelInk, m.lit, m.ink, HARBOR_POOLS.parcels);
     this.badges = makeBatch('badges', this.scene, own(badgeGeometry()), m.glow, HARBOR_POOLS.parcels);
+    this.digits = [1, 2, 3].map(n => makeBatch(`digits.${n}`, this.scene, own(digitGeometry(n)), m.glow, HARBOR_POOLS.parcels));
     this.lantern = makeBatch('lantern', this.scene, own(lanternCellGeometry()), this.lanternMat, HARBOR_POOLS.lantern, 1);
+    this.hint = makeBatch('hint', this.scene, own(hintCellGeometry()), this.hintMat, HARBOR_POOLS.hint, 1);
 
     const canoe = sailingCanoeGeometry();
     this.canoeBodies = makeInkedBatch('canoes', this.scene, own(canoe.body), own(inflate(canoe.body, CARGO_INK)), m.lit, m.ink, HARBOR_POOLS.canoes);
@@ -392,7 +402,13 @@ export class HarborWorld {
     if (c.stuck) pushOutlined(this.stuck, x, y, z, 0, 0, 0, 1, ROW_STRETCH, 1);
     else pushOutlined(this.parcels[c.kind] ?? this.parcels.crate, x, y, z, 0, 0, 0, 1, ROW_STRETCH, 1);
     // The badge sits on the parcel's front face: lift it by its depth so it is drawn on the cell centre.
-    if (voyage && c.value !== undefined) push(this.badges, x, y + (BADGE_Z * SIN_PITCH) / COS_PITCH, z, 0, 0, 0, 1, ROW_STRETCH, 1);
+    if (voyage && c.value !== undefined) {
+      const by = y + (BADGE_Z * SIN_PITCH) / COS_PITCH;
+      push(this.badges, x, by, z, 0, 0, 0, 1, ROW_STRETCH, 1);
+      // The numeral rides on its badge with the same lift, so it is centred on the cell too.
+      const digits = this.digits[c.value - 1];
+      if (digits) push(digits, x, by, z, 0, 0, 0, 1, ROW_STRETCH, 1);
+    }
   }
 
   update(frame: HarborSceneFrame): void {
@@ -411,11 +427,13 @@ export class HarborWorld {
     for (const kind of cargoKinds) resetOutlined(this.parcels[kind]);
     resetOutlined(this.stuck);
     reset(this.badges);
+    for (const d of this.digits) reset(d);
     for (const c of frame.board) this.pushCell(c, voyage);
     for (const c of frame.active ?? []) this.pushCell(c, voyage);
     for (const kind of cargoKinds) finishOutlined(this.parcels[kind]);
     finishOutlined(this.stuck);
     finish(this.badges);
+    for (const d of this.digits) finish(d);
 
     // Lantern landing light: one warm cell glow per landing cell, nothing else.
     reset(this.lantern);
@@ -424,6 +442,18 @@ export class HarborWorld {
       push(this.lantern, x, y, z, 0, 0, 0, 1, ROW_STRETCH, 1);
     }
     finish(this.lantern);
+
+    // Helper's golden lantern shimmer: a warm ring on each cell of the hint's spot, in Number Voyage only.
+    reset(this.hint);
+    const hint = voyage ? frame.hint : null;
+    if (hint && hint.glow > 0) {
+      this.hintMat.opacity = Math.min(1, hint.glow);
+      for (const g of hint.cells) {
+        const [x, y, z] = cellToWorld(g.row, g.col, HINT_Z);
+        push(this.hint, x, y, z, 0, 0, 0, 1, ROW_STRETCH, 1);
+      }
+    }
+    finish(this.hint);
 
     // Sailing canoes float on the lagoon behind the hold, each with its waterline on its row's lower edge.
     resetOutlined(this.canoeBodies);
@@ -542,7 +572,7 @@ export class HarborWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.lanternMat, this.fxMat, this.amberMat, this.flashMat, this.glowMat, this.spotMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.lanternMat, this.hintMat, this.fxMat, this.amberMat, this.flashMat, this.glowMat, this.spotMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
 

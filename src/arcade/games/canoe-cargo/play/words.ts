@@ -2,10 +2,16 @@
  * The 3D game's own words (spec: "Everything around the game"): its goal lines, Helper words, the
  * first-bundle hint and the Continue prompt. Today's 2D board keeps its own words in plays.tsx.
  */
+import { isVoyage, voyageSum } from '../cargo/pace';
+import type { CargoRowPreview } from '../cargo/voyage';
 import { CARGO_3D, playsCargo3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
 
 /** Helper on the start card and Pause sheet for the 3D worlds and Free Play. */
 export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. Same stars.';
+/** Helper on the start card and Pause sheet for Number Voyage in 3D: the golden shimmer on a helpful spot. */
+export const VOYAGE_HELPER = 'Highlights a helpful spot. Same stars.';
+/** The words over the hold when a full hold in Number Voyage washes its top rows away. */
+export const TIDE_ROOM = 'Tide makes room!';
 
 /** The quiet hint under the hold, until the first bundle lands. */
 export const CARGO_HINT = 'Tap to turn · drag to slide · flick down to land';
@@ -31,12 +37,51 @@ export const streakBadge = (streak: number) => `Streak ×${streak}`;
 
 /** The goal line spoken and shown for a 3D round. */
 export function cargoGoal(level: Cargo3DLevel | 'endless'): string {
-  return level === 'endless' ? 'Pack full rows and keep your hearts. How far can you sail?' : `Pack full rows. Send ${level.target} canoes sailing.`;
+  if (level === 'endless') return 'Pack full rows and keep your hearts. How far can you sail?';
+  if (isVoyage(level.id)) return `Pack rows that add up to ${voyageSum(level.id)}. Send ${level.target} canoes sailing.`;
+  return `Pack full rows. Send ${level.target} canoes sailing.`;
 }
 
-/** What VoiceOver hears on the touch surface. */
-export function surfaceLabel(endless: boolean): string {
-  return `Canoe Cargo${endless ? ', Free Play' : ''}. Tap to turn the bundle. Drag sideways to slide it. Pull down slowly to lower it, or flick down to land it.`;
+/** What VoiceOver hears on the touch surface. Number Voyage also names its sum. */
+export function surfaceLabel(endless: boolean, sum: number | null = null): string {
+  const where = endless ? ', Free Play' : sum ? `, Number Voyage. Make rows that add up to ${sum}` : '';
+  return `Canoe Cargo${where}. Tap to turn the bundle. Drag sideways to slide it. Pull down slowly to lower it, or flick down to land it.`;
+}
+
+/**
+ * One Number Voyage row as the sum band and card show it. A full row that makes the sum is marked
+ * with a check mark and the word "match", so it reads without its gold; a full row that misses says
+ * so; a row still filling shows its running total and the spaces left.
+ */
+export function rowWords(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>, sum: number): string {
+  if (r.match) return `${r.sum} ✓ match · 2 canoes`;
+  if (r.complete) return `${r.sum}, not ${sum} · 1 canoe`;
+  return `${r.sum} so far · ${r.missing} left`;
+}
+
+/** The short form for the 2 by 2 grid of pills (3 or 4 rows), where each pill is half as wide. */
+export function rowWordsShort(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>, sum: number): string {
+  if (r.match) return `${r.sum} ✓ match`;
+  if (r.complete) return `${r.sum}, not ${sum}`;
+  return `${r.sum} · ${r.missing} left`;
+}
+
+/** The sum band's one line while no bundle is there to place: the level's sum. */
+export const sumGoalLine = (sum: number) => `Make each row ${sum}`;
+
+/** What VoiceOver hears for the live row sums, every row in one sentence. */
+export function rowsLabel(rows: readonly Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>[], sum: number): string {
+  if (!rows.length) return `Make rows that add up to ${sum}.`;
+  const done = rows.filter((r) => r.complete).length;
+  const head = done ? `This bundle fills ${done} ${done === 1 ? 'row' : 'rows'}.` : 'This bundle fills no row yet.';
+  return `${head} ${rows.map((r, i) => `Row ${i + 1}: ${r.match ? `${r.sum}, matches ${sum}, 2 canoes` : r.complete ? `${r.sum}, not ${sum}, 1 canoe` : `${r.sum} so far, ${r.missing} left`}.`).join(' ')}`;
+}
+
+/** What VoiceOver hears on Continue after a full hold: the rescue and hearts left, or Number Voyage's wave, which costs nothing. */
+export function continueLabel(waiting: 'rescue' | 'pause', wave: boolean, hearts: number): string {
+  if (waiting === 'pause') return 'Continue. Then 3, 2, 1.';
+  if (wave) return `Continue. ${TIDE_ROOM} The top rows washed away. Keep packing.`;
+  return `Continue. Big Wave Rescue. ${hearts} ${hearts === 1 ? 'heart' : 'hearts'} left.`;
 }
 
 /** Helper on the start card and Pause sheet for today's 2D board. */
@@ -44,5 +89,6 @@ export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.'
 
 /** Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D, today's words otherwise. */
 export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
-  return playsCargo3D(level, on) ? CARGO_HELPER : CARGO_HELPER_2D;
+  if (!playsCargo3D(level, on)) return CARGO_HELPER_2D;
+  return level !== 'endless' && isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
 }

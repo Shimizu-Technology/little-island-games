@@ -36,6 +36,11 @@ export type HarborSceneFrame = {
   /** Lantern landing light: the exact cells where the active bundle will come to rest. */
   readonly landing?: readonly HarborGridPoint[];
   /**
+   * Helper's golden lantern shimmer in Number Voyage: the hold cells of the hint's spot, and how
+   * bright the shimmer is (0..1). Drawing it never changes play or stars.
+   */
+  readonly hint?: { readonly cells: readonly HarborGridPoint[]; readonly glow: number } | null;
+  /**
    * Sailing canoes on the lagoon behind the hold: `col` across, and each canoe's waterline drawn on
    * `row`'s lower edge (rows may be fractional), so a canoe launched from a cleared row sails level with it.
    */
