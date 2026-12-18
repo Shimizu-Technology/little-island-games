@@ -20,7 +20,7 @@ import { CrabBoard } from "./games/crab-crossing/View";
 import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
-import { CrossingPauseMeter } from "./games/crab-crossing/play/PauseMeter";
+import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
@@ -69,6 +69,8 @@ export type ArcadeBoardProps = {
   family: ArcadeFamily;
   /** The family free-play board; a game may mark the chosen name's best. */
   scores: ArcadeSave["scores"];
+  /** Crab Crossing's on-screen arrows (the app setting the Pause sheet switches); shown unless set off. */
+  arrows?: boolean;
 };
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
@@ -218,11 +220,11 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Teach: p => <CrossingLesson learning={p.learning} outfit={p.outfit} active={p.active}/>,
     teachingDetail: learning => learning ? "Walk along the sand, then tap to hop onto the next number stone. A wrong stone bounces you back gently. No timer, no traffic, no lost hearts." : "Tap anywhere to hop forward. Swipe sideways or back. Wait on the sand, look for traffic gaps, and ride the wide logs. The small arrows work too.",
     learningSkill: () => ({ skill: "num.number-line", config: practice("math") }),
-    PauseExtra: CrossingPauseMeter, onMap: resetCrossingTally,
+    PauseExtra: CrossingPauseExtra, onMap: resetCrossingTally,
     Board: p => {
       if (playsCrossing3D(p.level)) {
         const level = p.level === "endless" ? p.level : crossing3DLevel(p.level)!;
-        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop}/>;
+        return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
       }
       // Scored levels play a certified traffic phase from the level's pool (AR-04); Endless keeps free RNG.
       const level = p.level === "endless" ? p.level : crabLevel(p.level.id);

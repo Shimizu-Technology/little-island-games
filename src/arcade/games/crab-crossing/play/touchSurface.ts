@@ -12,14 +12,29 @@ export type CrossingSurfaceProps = {
   cancel: (id: number | null) => void;
   /** VoiceOver and keyboard activation: hop without a touch. */
   hop: (direction: Direction) => void;
+  /** VoiceOver's "Check ahead" action: says whether the way forward is clear. */
+  check: () => void;
 };
+/** Double-tap hops forward; the other hops and "Check ahead" are VoiceOver's actions on the game. */
 export const SURFACE_ACTIONS = [
   { name: 'activate', label: 'Hop forward' },
   { name: 'left', label: 'Hop left' },
   { name: 'right', label: 'Hop right' },
   { name: 'back', label: 'Hop back' },
+  { name: 'check', label: 'Check ahead' },
 ] as const;
 export const ACTION_DIRECTION: Record<string, Direction> = { activate: 'up', left: 'left', right: 'right', back: 'down' };
+/** VoiceOver hears this after the game's name: where the other hops are. */
+export const SURFACE_HINT = 'Double-tap to hop forward. Hop left, right, back and Check ahead are in actions.';
+/** One VoiceOver action on the game surface. */
+export function surfaceAction(name: string, to: Pick<CrossingSurfaceProps, 'hop' | 'check'>) {
+  if (name === 'check') {
+    to.check();
+    return;
+  }
+  const d = ACTION_DIRECTION[name];
+  if (d) to.hop(d);
+}
 
 /** One native touch event, as the gesture's UI-thread callbacks receive it. */
 export type TouchKind = 'down' | 'move' | 'up' | 'cancel' | 'finalize';
