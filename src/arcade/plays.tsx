@@ -15,7 +15,8 @@ import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choo
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
 import { resetRailTally } from "./games/rail-parade/play/meter";
-import { paradeGoal } from "./games/rail-parade/play/words";
+import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
+import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
@@ -242,8 +243,10 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     headerMode: level => playsRail3D(level) ? "overlay" : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
-    Teach: p => <GridTeaching learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    // "Show me", its words and the Helper line follow the level: a switched-on level shows the 3D lesson; every other, and no level, keeps today's.
+    Teach: p => p.level && playsRail3D(p.level) ? <LazyParadeLesson outfit={p.outfit} active={p.active}/> : <GridTeaching learning={p.learning}/>,
+    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    helperDetail: (_learning, level) => level && playsRail3D(level) ? PARADE_HELPER : "Slower play. Five hearts. Same stars.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,
     // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
