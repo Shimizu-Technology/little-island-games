@@ -101,6 +101,17 @@ export function proveEndlessRun(seed: number, helper: boolean, engine: CargoEngi
   if (run.state.rescues) out.push(`${run.state.rescues} rescues`);
   return proof(run, out);
 }
+/**
+ * Measure the tide row that just rose, on the keel row of the hold: the replay stops each step where a
+ * beat ends, so the new row is still the keel row here. `loads` is left for the caller to count.
+ */
+function keelTide(s: CargoState): Omit<SeenTide, "loads"> {
+  const keel = s.board.slice((ROWS - 1) * COLS),
+    open = keel.flatMap((p, c) => (p ? [] : [c])),
+    gap = open.length ? open[0] : -1,
+    wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
+  return { lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed };
+}
 /** Replay an Endless run and note its tiers, and measure every tide row on the keel row of the hold. */
 export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: readonly BotInput[]): EndlessSeen {
   const tiers = new Set<number>(),
@@ -110,13 +121,8 @@ export function endlessSeen(engine: CargoEngine, start: CargoState, inputs: read
   replay(engine, start, inputs, (s) => {
     tiers.add(endlessTier(s.lines));
     if (s.tides > prev.tides) {
-      // The replay stops each step where a beat ends, so the new row is still the keel row here.
-      const keel = s.board.slice((ROWS - 1) * COLS),
-        open = keel.flatMap((p, c) => (p ? [] : [c])),
-        gap = open.length ? open[0] : -1,
-        wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
       // The first tide counts loads from when tides began; later ones from the tide before.
-      tides.push({ lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed, loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
+      tides.push({ ...keelTide(s), loads: lastTideLoads < 0 ? -1 : s.loads - lastTideLoads });
       lastTideLoads = s.loads;
     }
     prev = s;
@@ -547,12 +553,16 @@ export function fallProblems(spec: readonly WorldSpec[], engine: CargoEngine = r
 
 /** One opening row as found in the hold, counted up from the keel: its stuck crates, its open columns, and which walls its crates touch. */
 export type SeenOpening = { crates: number; open: number[]; left: boolean; right: boolean; stuck: boolean };
-/** The opening rows of a hold: every row from the keel up that holds a parcel. */
+/**
+ * The opening rows of a hold: every row from the keel up to the highest one that holds a parcel. A
+ * stray parcel above an empty row is still read, with the empty rows below it, so it shows as extra rows.
+ */
 export function openingSeen(start: Pick<CargoState, "board">): SeenOpening[] {
-  const out: SeenOpening[] = [];
-  for (let row = ROWS - 1; row >= 0; row--) {
+  const out: SeenOpening[] = [],
+    first = start.board.findIndex(Boolean),
+    top = first < 0 ? ROWS : Math.floor(first / COLS);
+  for (let row = ROWS - 1; row >= top; row--) {
     const line = start.board.slice(row * COLS, (row + 1) * COLS);
-    if (!line.some(Boolean)) break;
     out.push({
       crates: line.filter(Boolean).length,
       open: line.flatMap((p, c) => (p ? [] : [c])),
@@ -589,11 +599,7 @@ export function levelSeen(engine: CargoEngine, start: CargoState, inputs: readon
     sailed: readonly [number, number] | null = null;
   replay(engine, start, inputs, (s) => {
     if (s.tides > prev.tides) {
-      const keel = s.board.slice((ROWS - 1) * COLS),
-        open = keel.flatMap((p, c) => (p ? [] : [c])),
-        gap = open.length ? open[0] : -1,
-        wellFormed = open.length > 0 && open[open.length - 1] - gap === open.length - 1 && keel.every((p) => p === null || (p.stuck && p.kind === "crate"));
-      tides.push({ lines: s.lines, width: open.length, gap, stateGap: s.gap, wellFormed, loads: s.loads - lastTideLoads });
+      tides.push({ ...keelTide(s), loads: s.loads - lastTideLoads });
       lastTideLoads = s.loads;
     }
     if (s.phase === "sail" && prev.phase !== "sail") sailed = [prev.lines, s.lines];

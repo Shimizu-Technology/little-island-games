@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { botPlay, decodeInputs, encodeInputs, realEngine, replay, type CargoEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
+import { botPlay, decodeInputs, encodeInputs, realEngine, replay, type BotInput, type CargoEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
 import { cargoResult, createCargo3D, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
 import {
@@ -36,6 +36,22 @@ const runOf = (pair: Pair, helper: boolean) => decodeInputs(helper ? pair.on : p
 /** The open cells on the keel row just after a tide rose. */
 const tideWidth = (s: CargoState) => s.board.slice((ROWS - 1) * COLS).filter((p) => p === null).length;
 
+/**
+ * Replay a saved run and check every state it passes through, in plain code: one assertion per run,
+ * not one per state, keeps the file quick. The message names the first invalid state.
+ */
+function replayValid(start: CargoState, inputs: readonly BotInput[]): { end: CargoState; invalid: string | null } {
+  let count = 0,
+    first: string | null = null;
+  const end = replay(realEngine, start, inputs, (s) => {
+    // The guard narrows a valid state away, so the fields the message needs are read first.
+    const { tick, phase, loads } = s;
+    if (validCargo3D(s)) return;
+    count++;
+    first ??= `tick ${tick} in ${phase} after ${loads} loads`;
+  });
+  return { end, invalid: first && `${count} invalid states, the first at ${first}` };
+}
 const W1 = PROVED_LEVELS.slice(0, 8);
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 /** The load counts a level's kept recovery runs were forced after: every one in World 1, as CC1.04 saved them. */
@@ -71,7 +87,8 @@ describe("the proved seed pool for all 48 arcade levels", () => {
       for (const helper of [false, true]) {
         const start = createCargo3D(level, seed, helper),
           inputs = runOf(proofs.levels[level][seed], helper),
-          end = replay(realEngine, start, inputs, (s) => expect(validCargo3D(s)).toBe(true));
+          { end, invalid } = replayValid(start, inputs);
+        expect(invalid, `${level}:${seed} Helper ${helper}`).toBeNull();
         expect(levelProblems(level, helper, end), `${level}:${seed} Helper ${helper}`).toEqual([]);
         expect(cargoResult(end)).toMatchObject({ cleared: true, stars: 3, helped: helper });
         expect(end.rescues).toBe(0);
@@ -103,6 +120,16 @@ describe("the proved seed pool for all 48 arcade levels", () => {
         expect(encodeInputs(proveLevelRun(level, seed, helper).inputs), `${level} Helper ${helper}`).toBe(helper ? saved.on : saved.off);
       }
     }
+  });
+
+  it("names the first invalid state a replay passes through (broken case)", () => {
+    const level = "w2-3" as LevelId,
+      seed = provedCargo.levels[level][0],
+      inputs = runOf(proofs.levels[level][seed], false);
+    expect(replayValid(createCargo3D(level, seed), inputs).invalid).toBeNull();
+    // A round that claims a canoe it never sailed is invalid from its first state on.
+    const { invalid } = replayValid({ ...createCargo3D(level, seed), canoes: 1 }, inputs);
+    expect(invalid).toMatch(/^\d+ invalid states, the first at tick \d+ in play after 0 loads$/);
   });
 
   it("a run replayed on the wrong seed, or with its last drop missing, is not a proof (broken cases)", () => {
@@ -187,7 +214,8 @@ describe(`Endless: ${ENDLESS_PROOF_ROWS - ENDLESS_CAP_ROWS} rows past the ${ENDL
     for (const helper of [false, true]) {
       const start = createCargo3D("endless", seed, helper),
         inputs = runOf(proofs.endless.seeds[seed], helper),
-        end = replay(realEngine, start, inputs, (s) => expect(validCargo3D(s)).toBe(true));
+        { end, invalid } = replayValid(start, inputs);
+      expect(invalid, `endless ${seed} Helper ${helper}`).toBeNull();
       expect(end.lines, `Helper ${helper}`).toBeGreaterThanOrEqual(ENDLESS_PROOF_ROWS);
       expect(end.rescues).toBe(0);
       expect(timingProblems(realEngine, start, inputs)).toEqual([]);

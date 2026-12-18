@@ -30,7 +30,7 @@ export const endlessTier = (lines: number) => Math.min(ENDLESS_TIER_MS.length - 
 export function fallMs(level: CargoLevelId, lines: number): number | null {
   if (level === "endless") return ENDLESS_TIER_MS[endlessTier(lines)];
   if (isVoyage(level)) return null;
-  const world = Number(worldOf(level).slice(1)) - 1;
+  const world = worldIndex(level);
   return WORLD_START_MS[world] - (levelNumber(level) - 1) * WORLD_STEP_MS[world];
 }
 

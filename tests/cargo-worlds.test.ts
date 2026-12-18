@@ -87,7 +87,10 @@ describe("steady fall times, measured 1 ms at a time", () => {
     expect(fallProblems(SPEC, ramp)).toEqual(["w3-4 Helper off: 525 ms a row at the start but 457 ms one row short of the target, not steady", "w3-4 Helper on: 657 ms a row at the start but 572 ms one row short of the target, not steady"]);
     // One level's spec number written differently: the measured ladder no longer matches it.
     const moved = SPEC.map((w, i) => (i === 4 ? { ...w, stepMs: 6 } : w));
-    expect(fallProblems(moved).every((p) => /^w5-\d Helper o(n|ff): \d+ ms a row, spec \d+ ms$/.test(p))).toBe(true);
+    const problems = fallProblems(moved);
+    // W5's 8 levels move Helper off and on, less w5-1 whose start number is unchanged: 14 in all.
+    expect(problems).toHaveLength(14);
+    expect(problems.every((p) => /^w5-\d Helper o(n|ff): \d+ ms a row, spec \d+ ms$/.test(p))).toBe(true);
     // W6-8 falling at today's speed breaks the cap and today's comparison, and nothing earlier.
     const today: CargoEngine = { ...realEngine, step: (s, input, dt) => realEngine.step(s, input, s.level === "w6-8" ? dt * 3 : dt) };
     expect(fallProblems(SPEC, today).filter((p) => p.startsWith("w6-8 Helper off"))).toEqual([
@@ -147,6 +150,15 @@ describe("opening rows, read from the real starting hold", () => {
     expect(openingProblems("w6-2", SPEC[5], openingSeen({ board: holed }))).toEqual(["w6-2: opening row 1 is not 5 stuck crates around one 4-wide gap", "w6-2: opening row 1 is not on the right edge"]);
     const flipped = [...s.board.slice(0, (ROWS - 2) * COLS), ...s.board.slice((ROWS - 1) * COLS), ...s.board.slice((ROWS - 2) * COLS, (ROWS - 1) * COLS)];
     expect(openingProblems("w6-2", SPEC[5], openingSeen({ board: flipped }))).toEqual(["w6-2: opening row 0 is not on the left edge", "w6-2: opening row 1 is not on the right edge"]);
+    // One stuck crate on the left wall two rows above the opening hold, with an empty row between.
+    const stray = [...s.board];
+    stray[(ROWS - 7) * COLS] = s.board[(ROWS - 1) * COLS];
+    expect(openingProblems("w6-2", SPEC[5], openingSeen({ board: stray }))).toEqual([
+      "w6-2: 7 opening rows, spec 5",
+      "w6-2: opening row 5 is not 5 stuck crates around one 4-wide gap",
+      "w6-2: opening row 5 is not on the right edge",
+      "w6-2: opening row 6 is not 5 stuck crates around one 4-wide gap",
+    ]);
   });
 });
 
@@ -228,7 +240,7 @@ describe("time to act in every world, measured 1 ms at a time (spec floors at Wo
   it("measures World 6-8 at the spec's numbers: 2.00 s over the opening stack, 1.10 s mid-stack, 0.50 s plus 15 restarts at the high-water line", () => {
     expect(levelWindows("w6-8", false)).toEqual({ stack: 2000, opening: 2000, mid: 1100, high: 500, highResets: 15, twoTall: [1100, 1100, 1100] });
     expect(levelWindows("w6-8", true)).toEqual({ stack: 2625, opening: 2625, mid: 1500, high: 750, highResets: 15, twoTall: [1500, 1500, 1500] });
-    // World 6's own opening hold: the tallest column is the middle one that both edges cover.
+    // World 6's own opening hold ends on a left-edge row, so the mast stands over column 0 (col -2), the first of the tallest columns.
     const s = openingPosition("w6-1", false);
     expect(timeToAct(s)).toBe(5 * 328 + 500);
     expect(validCargo3D(levelPosition("w4-2", true, 6, 4, 1))).toBe(true);
