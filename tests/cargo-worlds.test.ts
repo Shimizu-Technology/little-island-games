@@ -310,7 +310,7 @@ describe("the Arcade difficulty table for Canoe Cargo", () => {
     // Every Canoe Cargo note is a reviewed rest beat: no easing note is left.
     const notes = restBeats.filter((n) => n.game === "canoe-cargo");
     expect(notes.map((n) => `${n.level} ${n.metric}`)).toEqual(["w4-1 tide", "w5-1 tide", "w6-1 tide"]);
-    expect(notes.every((n) => n.restBeat && !n.owner)).toBe(true);
+    expect(notes.every((n) => "restBeat" in n && !("owner" in n))).toBe(true);
   });
 
   it("makes Helper strictly easier on every Helper metric of every level: fall time ×1.25 and 2 more loads between tides", () => {
