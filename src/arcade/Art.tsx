@@ -209,8 +209,15 @@ function LagoonRunnerArt({ size }: { size: number }) {
   return <View testID="lagoon-medallion-islander"><Islander view="back" pose={3} look={look} size={size * .82} /></View>;
 }
 
-/** A game whose hero walks with the child's Islander may draw its own "pair" and "alone" pictures; Crab Crossing's are Kiko's, below. */
-const companionArt: Partial<Record<ArcadeId, typeof RailCompanionArt>> = { "rail-parade": RailCompanionArt };
+/** What a game's own companion picture is given: `alone` is true where the Islander already stands beside it. */
+type CompanionArtProps = { size: number; outfit: OutfitId; happy: boolean; alone: boolean };
+
+/**
+ * A game whose hero walks with the child's Islander may draw its own "pair" and "alone" pictures;
+ * Crab Crossing's are Kiko's, below. A module listed here is drawing code only: no 3D scene, game
+ * engine, save store or sound (tests/arcade-art-imports.test.ts guards this).
+ */
+const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt };
 
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
