@@ -11,6 +11,8 @@ import { flightIn, hearing, type FlightCue, type FlightInput, type FlightResult,
 import { courseFor } from '../flight/course';
 import { flightSeed, type FlightLevel } from '../flight/levels';
 import { DT } from '../flight/tuning';
+import type { FlightCheerReason } from '../three/companion';
+import { cheerFor } from './cheers';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
 import { momentsOf, type FlightMoment } from './moments';
 import { movingPhase } from './phases';
@@ -28,6 +30,8 @@ export type FlightOptions = {
   /** Every cue, each on its own, even when several come on one tick. */
   onSound: (cue: FlightCue, moment: FlightMoment) => void;
   onEnd: (result: FlightResult) => void;
+  /** Tavi cheers (play/cheers.ts): every 10 trees, a level's last tree, or passing the name's own best in Endless. */
+  onCheer?: (reason: FlightCheerReason) => void;
 };
 
 export class FlightRun {
@@ -39,10 +43,15 @@ export class FlightRun {
   private onHud: (hud: FlightHud) => void = () => {};
   private onSound: (cue: FlightCue, moment: FlightMoment) => void = () => {};
   private onEnd: (result: FlightResult) => void = () => {};
+  private onCheer: (reason: FlightCheerReason) => void = () => {};
   private readonly rules: ReturnType<typeof flightIn>;
   private readonly course: ReturnType<typeof courseFor>;
   /** What the last drawn frame brought, in order: the scene starts its effects from these. Emptied in place at the start of each frame. */
   readonly moments: FlightMoment[] = [];
+  /** Tavi's cheers the last drawn frame brought (at most one); emptied in place at the start of each frame. */
+  readonly cheers: FlightCheerReason[] = [];
+  /** In Endless, the best on the family board for the name on the card; null for a name with none, and in a level. */
+  readonly best: number | null;
   /** The cues of one call of the rules; emptied in place. */
   private readonly heard: FlightCue[] = [];
   private readonly treeX = (i: number) => this.course.tree(i).x;
@@ -52,9 +61,10 @@ export class FlightRun {
   private hud: FlightHud;
   private ended = false;
 
-  /** `entropy` picks one of the level's proved seeds. */
-  constructor(level: FlightLevel | 'endless', entropy: number, helper: boolean) {
+  /** `entropy` picks one of the level's proved seeds. `best` is Endless's own best for the name on the card. */
+  constructor(level: FlightLevel | 'endless', entropy: number, helper: boolean, best: number | null = null) {
     this.level = level;
+    this.best = level === 'endless' ? best : null;
     this.seed = flightSeed(level, entropy);
     this.course = courseFor(level, this.seed);
     this.rules = flightIn(this.course, level === 'endless' ? null : level);
@@ -79,6 +89,7 @@ export class FlightRun {
     this.onHud = o.onHud;
     this.onSound = o.onSound;
     this.onEnd = o.onEnd;
+    this.onCheer = o.onCheer ?? (() => {});
     if (o.active === this.active) return;
     this.active = o.active;
     if (o.active) {
@@ -122,6 +133,8 @@ export class FlightRun {
   step(dt: number) {
     if (!(dt > 0) || !this.active) return;
     this.moments.length = 0;
+    this.cheers.length = 0;
+    const was = this.state;
     let s = this.state;
     if (s.helper !== this.helper) s = this.reduce(s, { type: 'helper', value: this.helper });
     for (let i = 0; i < this.waiting.length; i++) s = this.reduce(s, this.waiting[i]);
@@ -134,6 +147,11 @@ export class FlightRun {
       left -= chunk;
     }
     this.state = s;
+    const cheer = cheerFor(was, s, this.goals.target, this.best);
+    if (cheer) {
+      this.cheers.push(cheer);
+      this.onCheer(cheer);
+    }
     this.publish();
   }
   private advance(s: FlightState, dt: number) {
