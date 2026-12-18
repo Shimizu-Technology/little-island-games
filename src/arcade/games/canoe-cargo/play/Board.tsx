@@ -10,10 +10,16 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
+import type { CargoDragFeel } from '../../../../state/validation';
 import { harborFraming } from '../three/view';
+import { buttonArea, buttonRects } from './buttonLayout';
+import { CargoButtons } from './Buttons';
 import { DeckCard, NextCard } from './Cards';
 import { cargoScoredSeed, type Cargo3DLevel } from './choose';
-import { CargoRun, ending, live, type CargoCue, type CargoResult } from './controller';
+import { CargoRun, ending, live, wakeable, type CargoCue, type CargoResult } from './controller';
+import { dragScale } from './feel';
+import { CargoPresses, type PressAction } from './held';
+import { handleCargoKey } from './keys';
 import { finishPlace, hintPlace, miniCell } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
@@ -43,6 +49,12 @@ export type CargoBoardProps = {
   height: number;
   /** Later tickets (Poko's cheer) listen here; the board plays its own tones either way. */
   onCue?: (cue: CargoCue) => void;
+  /** The saved "Show buttons" setting: the optional five-button bar (portrait) or cluster (landscape). Off when omitted. */
+  showButtons?: boolean;
+  /** The saved "Drag feel" setting. Standard when omitted. */
+  dragFeel?: CargoDragFeel;
+  /** Opens the Pause sheet, as the header's Pause button does: the web's P and Escape keys. */
+  onPause?: () => void;
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
@@ -56,7 +68,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
  * 3, 2, 1 count and Finish from what the round publishes.
  */
-export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue }: CargoBoardProps) {
+export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, best, onResult, onEnd, onTone, overlayTop = 0, width, height, onCue, showButtons = false, dragFeel, onPause }: CargoBoardProps) {
   const reduced = useReducedMotion();
   // The loader is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
@@ -80,10 +92,16 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     run.configure({ active, helper, onHud: setHud, onCue: cue, onEnd: setEnded, onDone: setDone });
   }, [run, active, helper, cue]);
   useEffect(() => () => run.release(), [run]);
+  // Held buttons and keys (held.ts). Pause, another sheet or the board going away lets go of all of them.
+  const [presses] = useState(() => new CargoPresses(run));
+  useEffect(() => {
+    if (!active) presses.releaseAll();
+  }, [active, presses]);
+  useEffect(() => () => presses.releaseAll(), [presses]);
 
   const endless = level === 'endless';
-  const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : 'normal' }), [width, height, overlayTop, endless]);
-  const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, false, view.mode), [width, height, overlayTop, view.mode]);
+  const view = useMemo<CargoView>(() => ({ width, height, overlayTop, mode: endless ? 'endless' : 'normal', showButtons }), [width, height, overlayTop, endless, showButtons]);
+  const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, showButtons, view.mode), [width, height, overlayTop, showButtons, view.mode]);
   // Turning the device mid-round freezes the hold behind Continue and 3, 2, 1, as Pause does. Only a real
   // flip between portrait and landscape counts: the shared screen's first layout fixes the arena's
   // height without turning it, so a fresh round still opens straight into play.
@@ -114,27 +132,40 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     onResult(done, done.helped);
   }, [done, active, onResult]);
 
-  // On the web, Space and Enter choose Continue while the round waits for it (and never land a bundle).
-  const waiting = hud.waiting !== null;
+  // On the web, the keyboard plays (keys.ts) while the board is active: never while the Pause sheet or another sheet is open.
+  // While the round waits for Continue, Space and Enter only wake it, and never land a bundle.
+  const pauseRef = useRef(onPause);
+  useLayoutEffect(() => { pauseRef.current = onPause; }, [onPause]);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active || !waiting) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-      if ((e.target as HTMLElement | null)?.matches?.('input,textarea,select')) return;
-      e.preventDefault();
-      if (!e.repeat) run.wake();
-    };
+    if (Platform.OS !== 'web' || !active) return;
+    const handler = (e: KeyboardEvent) => { handleCargoKey(run, presses, pauseRef.current, e); };
     window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [active, waiting, run]);
+    window.addEventListener('keyup', handler);
+    return () => {
+      window.removeEventListener('keydown', handler);
+      window.removeEventListener('keyup', handler);
+    };
+  }, [active, run, presses]);
 
-  // On the web, a window that loses focus mid-drag never sees the pointer lift: let go of the touch so no slide or pull stays held.
+  // On the web, a window that loses focus mid-drag never sees the pointer or key lift: let go of the touch and every held button or key.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const letGo = () => run.release();
+    const letGo = () => {
+      run.release();
+      presses.releaseAll();
+    };
     window.addEventListener('blur', letGo);
     return () => window.removeEventListener('blur', letGo);
-  }, [run]);
+  }, [run, presses]);
+
+  // A button pressed while the round waits for Continue only wakes it, as a touch on the play area does.
+  const buttonDown = useCallback((id: string, action: PressAction) => {
+    if (wakeable(run.state)) run.wake();
+    else presses.down(id, action);
+  }, [run, presses]);
+  const buttonUp = useCallback((id: string) => presses.up(id), [presses]);
+  const rects = useMemo(() => buttonRects(framing), [framing]);
+  const area = useMemo(() => buttonArea(framing), [framing]);
 
   const touch = useMemo(() => ({
     begin: () => run.touchBegin(),
@@ -152,7 +183,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const hearts = <Text maxFontSizeMultiplier={1.2} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
-    <CargoSurface active={playing} cell={framing.cell} label={label} top={overlayTop} {...touch}/>
+    <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch}/>
     {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
     <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { height: Math.max(44, overlayTop) }]}>
       {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
@@ -166,6 +197,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     </View>
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
     <NextCard rect={next.rect} next={hud.next} cell={mini}/>
+    {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp}/> : null}
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.hint, hint]}>
       <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>
