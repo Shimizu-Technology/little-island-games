@@ -69,7 +69,7 @@ export const GARDEN_LOOKS: Record<WorldId, GardenLook> = {
 
 /** The characters, pickups and lane: the same in every world, so a child learns them once. */
 export const ACTOR_COLOURS = {
-  // Rilla the Guam rail: olive-brown back, rufous head, grey brow, black-and-white barred belly.
+  // Rilla is a Guam rail. She is olive-brown on top with a rufous head, and is barred in black and white underneath.
   railBack: '#7A5634',
   railBackDark: '#5E412A',
   railHead: '#94603A',
