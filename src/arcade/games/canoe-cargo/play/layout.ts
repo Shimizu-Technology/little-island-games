@@ -164,3 +164,96 @@ export function sumLayout(f: HarborFraming, count: number): SumLayout | null {
   const font = Math.min(sumFont(area.width, SUM_LINE_CHARS), gridsHere ? sumFont((area.width - SUM_GAP) / 2, SUM_PILL_CHARS) : SUM_FONT.max);
   return { area, slots, font, grid };
 }
+
+// ---- Larger text sizes (spec: "Controls, accessibility and sound"; CC1.15) ----
+
+/**
+ * A heavy glyph's width as a share of its size, a little wider than the real glyphs, so text measured
+ * with it is never narrower than it is drawn: a capital, any other letter or digit, a space, and the
+ * star or heart.
+ */
+export const GLYPH_EM = { capital: 0.74, other: 0.64, space: 0.32, symbol: 1.05 } as const;
+/** How wide `text` is drawn at `size` points, by GLYPH_EM. */
+export function textWidth(text: string, size: number): number {
+  let em = 0;
+  for (const ch of text) em += ch === ' ' ? GLYPH_EM.space : ch === '★' || ch === '♥' ? GLYPH_EM.symbol : ch >= 'A' && ch <= 'Z' ? GLYPH_EM.capital : GLYPH_EM.other;
+  return em * size;
+}
+
+/**
+ * The slim bar's pills (Board.tsx): canoes, hearts or Number Voyage's sum, and score. Each text is
+ * `big` or `small` on a line of `line` points, so a pill is `line × scale + 2 × padY` tall. The bar
+ * keeps clear of the header's Back and Pause (`side` on each side) and ends 2 points above the dock
+ * cards, or above the hold in landscape.
+ */
+export const HUD = { big: 16, small: 10, heart: 15, heartSpacing: 1, line: 20, padX: 9, padY: 2, inner: 4, columnGap: 6, rowGap: 2, side: 14 + 44 + 8, scales: [1.2, 1.1, 1] } as const;
+/** One pill's words: a large and a small text, or a row of hearts. */
+export type HudPill = { readonly big?: string; readonly small?: string; readonly hearts?: number };
+
+/** A pill's width at `scale` times its text size. */
+export function hudPillWidth(p: HudPill, scale: number): number {
+  const parts: number[] = [];
+  if (p.big !== undefined) parts.push(textWidth(p.big, HUD.big * scale));
+  if (p.small !== undefined) parts.push(textWidth(p.small, HUD.small * scale));
+  if (p.hearts !== undefined) parts.push(p.hearts * (GLYPH_EM.symbol * HUD.heart * scale + HUD.heartSpacing));
+  return 2 * HUD.padX + parts.reduce((a, b) => a + b, 0) + HUD.inner * Math.max(0, parts.length - 1);
+}
+/** A pill's height at `scale`. */
+export const hudPillHeight = (scale: number) => HUD.line * scale + 2 * HUD.padY;
+
+/**
+ * The room the slim bar has: between Back and Pause, from the board's top to 2 points above the dock
+ * card, control or hold under it. The pier is the 3D Islander's and Poko's place, not a control.
+ */
+export function hudRoom(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>): Rect {
+  const left = HUD.side, right = f.width - HUD.side;
+  const under = f.items.filter((i) => i.id !== 'pier' && i.rect.x < right && i.rect.x + i.rect.width > left).map((i) => i.rect.y);
+  return { x: left, y: 0, width: Math.max(0, right - left), height: Math.min(f.hold.y, ...under) - 2 };
+}
+
+/** How many rows the pills wrap into across `width` at `scale`, as a wrapping row lays them out. */
+export function hudRows(pills: readonly HudPill[], width: number, scale: number): number {
+  let rows = 1, used = 0;
+  for (const p of pills) {
+    const w = hudPillWidth(p, scale);
+    if (used > 0 && used + HUD.columnGap + w > width) {
+      rows++;
+      used = w;
+    } else used += (used > 0 ? HUD.columnGap : 0) + w;
+  }
+  return rows;
+}
+
+export type HudFit = { readonly scale: number; readonly rows: number; readonly height: number };
+/**
+ * The largest text the slim bar allows for these pills: up to 1.2 times while they fit one row, and
+ * otherwise their own size in as many rows as they need. Any larger system text stops there, so the
+ * bar never grows into the Deck and Next cards or the hold.
+ */
+export function hudFit(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>, pills: readonly HudPill[]): HudFit {
+  const room = hudRoom(f);
+  const one = HUD.scales.find((s) => hudRows(pills, room.width, s) === 1);
+  const scale = one ?? 1, rows = one ? 1 : hudRows(pills, room.width, 1);
+  return { scale, rows, height: rows * hudPillHeight(scale) + (rows - 1) * HUD.rowGap };
+}
+
+/** The first-bundle hint's text: its size, line, padding and the most it grows (Board.tsx). */
+export const HINT_TEXT = { size: 14, line: 17, padX: 10, padY: 5, scale: 1.2 } as const;
+/** The hint's lines in a pill `width` wide at its largest text. */
+export const hintLines = (text: string, width: number) =>
+  Math.max(1, Math.ceil(textWidth(text, HINT_TEXT.size * HINT_TEXT.scale) / Math.max(1, width - 2 * HINT_TEXT.padX)));
+/** The hint pill's height at its largest text. */
+export const hintHeight = (text: string, width: number) => hintLines(text, width) * HINT_TEXT.line * HINT_TEXT.scale + 2 * HINT_TEXT.padY;
+
+/**
+ * The Continue prompt (Board.tsx): the button's words and the line under it grow to 1.4 times at most.
+ * It sits in the middle of the board, and is never wider than 320 points or than the room between the
+ * side docks in landscape, so it never covers the Deck, the Next card or a button.
+ */
+export const PROMPT = { max: 320, padX: 14, padY: 16, gap: 10, scale: 1.4, title: 22, titleScale: 1.4, go: 20, goPadX: 20, goMin: 48, text: 15, line: 1.25 } as const;
+export function promptWidth(f: Pick<HarborFraming, 'width' | 'orientation' | 'hold' | 'items'>): number {
+  if (f.orientation === 'portrait') return Math.min(PROMPT.max, f.width - 2 * 2 * EDGE);
+  const left = Math.max(0, ...f.items.filter((i) => i.rect.x < f.hold.x).map((i) => i.rect.x + i.rect.width));
+  const right = Math.min(f.width, ...f.items.filter((i) => i.rect.x >= f.hold.x + f.hold.width).map((i) => i.rect.x));
+  return Math.min(PROMPT.max, right - left - 2 * EDGE);
+}

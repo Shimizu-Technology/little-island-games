@@ -22,7 +22,7 @@ import { cargoTarget, voyageSkill } from '../src/arcade/games/canoe-cargo/cargo/
 import { recordPracticeNote } from '../src/practice/notes';
 import { applyWarmup } from '../src/state/warmupAction';
 import { emptySave, type Save } from '../src/state/validation';
-import { CARGO_HELPER, CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from '../src/arcade/games/canoe-cargo/play/words';
+import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from '../src/arcade/games/canoe-cargo/play/words';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -187,9 +187,12 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     for (const on of [['w1'], ['endless'], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
       const { play } = switched(...on);
       const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
-      expect(keys.filter((k) => play[k] !== today[k])).toEqual(SWAPPED);
+      // Free Play in 3D also asks the shared screen to show its own Free Play Helper line (CC1.15).
+      const swapped = on.includes('endless') ? [...SWAPPED, 'helperDetailInFreePlay'].sort() : SWAPPED;
+      expect(keys.filter((k) => play[k] !== today[k])).toEqual(swapped);
       // speech, startSpeech, helperDetail, Scene, Teach, teachingDetail, learningSkill and the rest.
-      for (const key of keys.filter((k) => !SWAPPED.includes(k))) expect(play[key], key).toBe(today[key]);
+      for (const key of keys.filter((k) => !swapped.includes(k))) expect(play[key], key).toBe(today[key]);
+      expect(play.helperDetailInFreePlay, on.join()).toBe(on.includes('endless') ? true : undefined);
     }
   });
 
@@ -228,8 +231,9 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     }
     // Asked with no level (an older caller), the words are today's.
     expect(helperOf(play, false)).toBe(CARGO_HELPER_2D);
-    // With Free Play on too, Free Play gets the 3D words.
-    expect(helperOf(switched('w1', 'endless').play, false, 'endless')).toBe(CARGO_HELPER);
+    // With Free Play on too, Free Play gets the 3D Helper's own Free Play words, which promise no stars (CC1.15).
+    expect(helperOf(switched('w1', 'endless').play, false, 'endless')).toBe(CARGO_FREE_PLAY_HELPER);
+    expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/Same stars/);
     // The same choice, straight from the words module.
     const on = new Set<WorldId | 'endless'>(['w1', 'endless']);
     expect(cargoHelperFor(old.cargoLevel('w1-1'), on)).toBe(CARGO_HELPER);

@@ -23,7 +23,7 @@ const runtime = vi.hoisted(() => ({
   listeners: new Map<string, Set<() => void>>(),
   meter: false,
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native', () => ({ AccessibilityInfo: {}, View: 'View', Platform: { get OS() { return runtime.os; } } }));
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));

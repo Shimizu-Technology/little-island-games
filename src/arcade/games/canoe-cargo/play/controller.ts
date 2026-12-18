@@ -28,6 +28,7 @@ import { cargoHint, cargoRowPreview, type CargoRowPreview } from '../cargo/voyag
 import { touchDown, touchInputs, type CargoGesture, type CargoTouch } from '../cargo/touch';
 import type { Cargo3DLevel } from './choose';
 import { CargoEffects, CHEER_EVERY_ROWS, type CargoCallout } from './effects';
+import { CargoAnnouncer, resultWords } from './voice';
 
 const TICK: CargoInput = { type: 'tick' };
 /** How fast the Islander's lean and lift settle back (per second). */
@@ -197,6 +198,11 @@ export type CargoRunOptions = {
   onEnd?: (result: CargoResult) => void;
   /** The beat is over and the result is final. Called once. */
   onDone?: (result: CargoResult) => void;
+  /**
+   * Words for a screen reader (voice.ts), or null while none is on. The words of one change come as one
+   * announcement, and a bundle's column and row totals come once it has stayed put.
+   */
+  onSay?: ((words: string) => void) | null;
 };
 
 /** The round is moving: not frozen on Continue or the count, and no bundle waiting for Continue. */
@@ -216,6 +222,10 @@ export class CargoRun {
   private onCue: (cue: CargoCue) => void = () => {};
   private onEnd: (result: CargoResult) => void = () => {};
   private onDone: (result: CargoResult) => void = () => {};
+  private onSay: ((words: string) => void) | null = null;
+  private readonly voice: CargoAnnouncer;
+  /** Seconds the board has drawn while active, paused or not: the announcer's clock. */
+  private sayClock = 0;
   private hud: CargoHud;
   private touch: CargoTouch | null = null;
   /** The touch as it was just before its lift: a tap the recognisers report after the lift still turns the bundle. */
@@ -232,6 +242,7 @@ export class CargoRun {
     this.helper = helper;
     this.best = level === 'endless' && best !== null && best > 0 ? best : null;
     this.hud = hudOf(this.state, this.target, false);
+    this.voice = new CargoAnnouncer(this.target);
   }
   get target() {
     return this.level === 'endless' ? null : this.level.target;
@@ -264,6 +275,7 @@ export class CargoRun {
     this.onCue = o.onCue ?? (() => {});
     this.onEnd = o.onEnd ?? (() => {});
     this.onDone = o.onDone ?? (() => {});
+    this.onSay = o.onSay ?? null;
     this.helper = o.helper;
     if (o.active === this.active) return;
     this.active = o.active;
@@ -373,11 +385,16 @@ export class CargoRun {
   step(dt: number) {
     this.syncHelper();
     if (!(dt > 0) || !this.active) return;
+    this.sayClock += dt;
     // A hold frozen on Continue, the count or the rescue wait stays still: its drop wake, canoes and water wait too.
     if (live(this.state)) this.time += dt;
     this.apply(cargoStep(this.state, TICK, dt));
     this.pose.steer *= Math.exp(-STEER_SETTLE * dt);
     this.pose.lift = this.state.soft ? Math.max(0.45, this.pose.lift * Math.exp(-LIFT_SETTLE * dt)) : this.pose.lift * Math.exp(-LIFT_SETTLE * dt);
+    if (this.onSay) {
+      const words = this.voice.due(this.state, this.sayClock);
+      if (words) this.onSay(words);
+    }
   }
 
   /** Take a new state: cues, the Islander's motion, effects, the HUD and the round's end. */
@@ -385,7 +402,8 @@ export class CargoRun {
     const was = this.state;
     if (next === was) return;
     this.state = next;
-    for (const cue of cuesBetween(was, next)) {
+    const cues = cuesBetween(was, next);
+    for (const cue of cues) {
       // A slide kept through a beat moves the new bundle from where it appeared.
       if (cue.kind === 'slide') this.pose.steer = next.col > (next.token === was.token ? was.col : SPAWN_COL) ? 1 : -1;
       if (cue.kind === 'lock') this.pose.lift = 1;
@@ -403,6 +421,10 @@ export class CargoRun {
       this.effects.cheer(this.time);
       this.cue({ kind: 'cheer' });
     }
+    if (this.onSay) {
+      const words = this.voice.next(was, next, cues, this.sayClock);
+      if (words) this.onSay(words);
+    }
     const hud = hudOf(next, this.target, this.passed, this.effects.callout(this.time));
     if (!sameHud(hud, this.hud)) {
       this.hud = hud;
@@ -415,7 +437,9 @@ export class CargoRun {
     }
     if (!this.finished && cargoDone(next)) {
       this.finished = true;
-      this.onDone(this.resultOf(next));
+      const result = this.resultOf(next);
+      this.onSay?.(resultWords(result, this.level === 'endless'));
+      this.onDone(result);
     }
   }
   private syncHelper() {
