@@ -53,7 +53,9 @@ describe("lesson and Helper copy by level", () => {
           // The Helper words are the entry's text, or what its short call gives, or the screen's own line.
           const helperBefore = typeof play.helperDetail === "function" ? play.helperDetail(learning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
           const helperAfter = typeof play.helperDetail === "function" ? play.helperDetail(learning, level) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
-          expect(helperAfter, where).toBe(helperBefore);
+          // A game that gives its own Free Play line (helperDetailInFreePlay) answers "endless" differently on purpose;
+          // tests/free-play-helper.test.tsx holds every game's Free Play line.
+          if (!(level === "endless" && play.helperDetailInFreePlay)) expect(helperAfter, where).toBe(helperBefore);
           // The lesson hands its own drawing exactly the same inputs whether or not it is told the level.
           if (play.Teach) {
             expect(typeof play.Teach, where).toBe("function");

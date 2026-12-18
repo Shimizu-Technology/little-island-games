@@ -1,14 +1,13 @@
-import { closetTitle, stickerSections } from "./presentation";
+import { closetCopy, stickerSections } from "./presentation";
 import React from "react";
 import { View } from "react-native";
 import { Button, Copy, Heading } from "../components/ui";
 import { useNunitoLoaded } from "../ui/fonts";
 import { theme } from "../ui/theme";
 import { ArcadeArt, KikoArt, StickerArt, stickerNames } from "./Art";
-import { type ArcadeLearner, gameProgress, outfitIds, outfitNames, outfitStars, stickerIds, type OutfitId } from "./progress";
+import { type ArcadeLearner, gameProgress, outfitIds, outfitStars, stickerIds, type OutfitId } from "./progress";
 import type { ArcadeGame } from "./types";
 import { KiteArt } from "./games/lagoon-run/KiteArt";
-import { KITES } from "./games/lagoon-run/kites";
 
 const INK = theme.colors.frame;
 const SUBTLE_INK = "#6A5246";
@@ -96,16 +95,18 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
     ? ({ fontFamily: theme.fontFamily["800"], fontWeight: "normal" } as const)
     : ({ fontWeight: "800" } as const);
   const p = gameProgress(person, game.id);
+  // The game's own closet words (presentation.ts), or the outfit closet's.
+  const words = closetCopy(game);
   return (
     <View style={{ gap: 16 }}>
       <View style={{ gap: 4 }}>
-        <Heading style={{ ...headingFace, fontSize: 26, color: INK }}>{closetTitle(game)}</Heading>
-        <Copy style={{ color: SUBTLE_INK }}>{game.id === "lagoon-run" ? "Kites open with your stars. Your Islander flies one in Kite Glide." : "Outfits open with your stars."} They are just for fun. Helper earns the same stars.</Copy>
+        <Heading style={{ ...headingFace, fontSize: 26, color: INK }}>{words.title}</Heading>
+        <Copy style={{ color: SUBTLE_INK }}>{words.intro} They are just for fun. Helper earns the same stars.</Copy>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
         {outfitIds.map(id => {
           // Lagoon Run unlocks kites: the runner is always the child's own Islander. Crab Crossing dresses Kiko.
-          const kites = game.id === "lagoon-run", name = kites ? KITES[id].name : outfitNames[id];
+          const kites = game.id === "lagoon-run", name = words.name(id);
           const unlocked = p.unlockedOutfits.includes(id);
           const wearing = p.outfit === id;
           return (
@@ -123,14 +124,14 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
                 boxShadow: "0 3px 0 rgba(61, 43, 36, 0.1)",
               }}
             >
-              {kites ? <KiteArt outfit={id} size={96} /> : game.id === "crab-crossing" ? <KikoArt outfit={id} size={96} /> : <ArcadeArt game={game.id} size={96} outfit={id} />}
+              {kites ? <KiteArt outfit={id} size={96} /> : game.id === "crab-crossing" ? <KikoArt outfit={id} size={96} /> : <ArcadeArt game={game.id} size={96} outfit={id} {...(words.picture ? { companion: words.picture } : {})} />}
               <Copy style={{ fontSize: 15, lineHeight: 20, fontWeight: "800", textAlign: "center", color: INK }}>{name}</Copy>
               <Button
                 quiet
                 compact
                 selected={wearing}
                 disabled={!unlocked}
-                label={`${name}, ${unlocked ? (wearing ? (kites ? "flying" : "wearing") : (kites ? "choose kite" : "choose outfit")) : `opens at ${outfitStars[id]} stars`}`}
+                label={`${name}, ${unlocked ? (wearing ? words.chosenLabel : words.chooseLabel) : `opens at ${outfitStars[id]} stars`}`}
                 onPress={() => onSelect(id)}
                 style={{
                   width: "100%",
@@ -142,7 +143,7 @@ export function OutfitCloset({ game, person, onSelect }: { game: ArcadeGame; per
                 }}
                 textStyle={{ color: INK, fontSize: 14, fontWeight: "800" }}
               >
-                {unlocked ? (wearing ? (kites ? "Flying" : "Wearing") : (kites ? "Fly it" : "Wear it")) : `${outfitStars[id]} stars`}
+                {unlocked ? (wearing ? words.chosen : words.choose) : `${outfitStars[id]} stars`}
               </Button>
             </View>
           );

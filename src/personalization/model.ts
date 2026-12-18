@@ -49,6 +49,18 @@ export function personFor(save: Save, owner = save.learning?.active ?? 'family')
   const people = save.personalization?.people;
   return people && Object.hasOwn(people, owner) ? people[owner] : starterPerson(owner === 'family');
 }
+/** "Make your islander" opens by itself only for a learner with no islander who has not chosen "Make it later". */
+export function islanderPromptDue(save: Save, owner = save.learning?.active ?? 'family'): boolean {
+  return !personFor(save, owner).made && !save.settings.islanderLater?.includes(owner);
+}
+/** Remembers "Make it later" for the expected learner. Changes nothing else, and nothing once the learner has an islander. */
+export function withIslanderLater(save: Save, expected: IdentityExpected, epoch: number): Save {
+  const owner = save.learning?.active ?? 'family';
+  if (expected.epoch !== epoch || expected.learner !== owner || !islanderPromptDue(save, owner)) return save;
+  const learners = (save.learning ?? familyLearners()).people.map(p => p.id);
+  const islanderLater = [...(save.settings.islanderLater ?? []).filter(id => learners.includes(id)), owner];
+  return { ...save, settings: { ...save.settings, islanderLater } };
+}
 export function applyPersonalization(save: Save, patch: Partial<Pick<Person, 'look' | 'made' | 'home' | 'unseen'>>, expected: IdentityExpected, epoch: number): Save {
   if (Object.keys(patch).some(key => !['look','made','home','unseen'].includes(key))) return save;
   if (expected.epoch !== epoch || expected.learner !== (save.learning?.active ?? 'family')) return save;
@@ -66,6 +78,7 @@ export function withoutLearner(save: Save, id: string): Save {
   const next: Save = { ...save, learning: { active: learning.active === id ? 'family' : learning.active, people } };
   if (save.settings.learningBridges) next.settings = {...(next.settings ?? save.settings),learningBridges:Object.fromEntries(Object.entries(save.settings.learningBridges).filter(([owner])=>owner!==id))};
   if (save.settings.learningComfort) next.settings = {...(next.settings ?? save.settings),learningComfort:Object.fromEntries(Object.entries(save.settings.learningComfort).filter(([owner])=>owner!==id))};
+  if (save.settings.islanderLater?.includes(id)) next.settings = {...(next.settings ?? save.settings),islanderLater:save.settings.islanderLater.filter(owner=>owner!==id)};
   if (save.library) next.library = { ...save.library, profiles: Object.fromEntries(Object.entries(save.library.profiles).filter(([owner]) => owner !== id)) };
   if (save.personalization) next.personalization = { ...save.personalization, people: Object.fromEntries(Object.entries(save.personalization.people).filter(([owner]) => owner !== id)) };
   if (save.roundOwners) {

@@ -3,22 +3,22 @@
  * with its own card, goal line, Helper words and rules; every other world, Number Voyage included,
  * keeps today's 2D Canoe Cargo, its card and its header exactly as they are.
  *
- * The set is the only switch, and it ships empty until the family asks to try the new game. Every
- * helper here takes the set as its last argument, so tests prove the 3D board with a set of their own
- * while the exported one stays empty.
+ * The set is the only switch, and it ships empty until the family asks to try the new game. It lives
+ * in play/switch.ts, which loads nothing else, and is re-exported here. Every helper here takes the
+ * set as its last argument, so tests prove the 3D board with a set of their own while the exported
+ * one stays empty.
  *
  * A level plays in 3D only when its world is switched on and the planning bot has proved its seeds
  * (cargo/proved.ts). That file decides which levels can be served, so the board serves whatever it
  * holds (World 1 now, every world later) with no change here, and never serves an unproved seed.
  */
 import type { ArcadeHeaderMode } from '../../../plays';
-import type { ArcadeLevel, WorldId } from '../../../types';
-import { cargoTarget } from '../cargo/pace';
+import type { ArcadeLevel } from '../../../types';
+import { cargoTarget, isVoyage, voyageSum } from '../cargo/pace';
 import { provedCargo } from '../cargo/proved';
+import { CARGO_3D, type Cargo3DSwitch } from './switch';
 
-export type Cargo3DSwitch = ReadonlySet<WorldId | 'endless'>;
-
-export const CARGO_3D: Cargo3DSwitch = new Set<WorldId | 'endless'>();
+export { CARGO_3D, type Cargo3DSwitch };
 
 /** A level as the 3D game plays it: today's id, world and name, with hearts-based star goals and its proved seeds. */
 export type Cargo3DLevel = ArcadeLevel & {
@@ -43,8 +43,16 @@ export function cargo3DLevel(level: Pick<ArcadeLevel, 'id' | 'world' | 'index' |
     name: level.name,
     target,
     seeds,
-    goals: [`Send ${target} canoes`, 'Need one wave rescue at most', 'Need no wave rescue'],
+    goals: isVoyage(level.id) ? voyageGoals(target, voyageSum(level.id)) : [`Send ${target} canoes`, 'Need one wave rescue at most', 'Need no wave rescue'],
   };
+}
+
+/**
+ * Number Voyage's three star goals on its level card (spec decision Q8): send the canoes; miss the sum
+ * in one row at most, with no wave; make the sum in every row, with no wave. They never mention hearts.
+ */
+export function voyageGoals(target: number, sum: number): [string, string, string] {
+  return [`Send ${target} canoes`, `Miss ${sum} in one row at most, with no wave`, `Make ${sum} in every row, with no wave`];
 }
 
 /** Free Play plays in 3D when it is switched on; it needs no seed pool. */

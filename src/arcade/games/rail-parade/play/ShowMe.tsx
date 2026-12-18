@@ -5,7 +5,7 @@ import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
-import { ParadeLessonRound, RAIL_LESSON } from './lesson';
+import { ParadeLessonRound, RAIL_LEARN_LESSON, RAIL_LESSON, type ParadeLessonScript } from './lesson';
 import { ParadeStage } from './scene';
 
 /** Seconds the finished garden rests before it fades and starts again. */
@@ -21,8 +21,8 @@ const PAPER = '#FFFDF8';
 
 type Showing = { round: ParadeLessonRound; stage: ParadeStage; rest: number; covered: boolean };
 
-function show(look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId): Showing {
-  const round = new ParadeLessonRound(RAIL_LESSON);
+function show(look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId, script: ParadeLessonScript): Showing {
+  const round = new ParadeLessonRound(script);
   return { round, stage: new ParadeStage({ world: round.level.world, look, outfit }), rest: 0, covered: false };
 }
 
@@ -35,8 +35,10 @@ function show(look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId):
  * or the sheet closing) there is no GL surface at all, only the plain background, and becoming
  * active again starts the lesson from the beginning.
  */
-export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: OutfitId; active?: boolean }) {
+export function ParadeLesson({ outfit = 'island', active = true, learning = false }: { outfit?: OutfitId; active?: boolean; learning?: boolean }) {
   const reduced = useReducedMotion();
+  // Clever Chicks shows one untimed swipe onto the next tile; every other level, the parade's turn into a mango.
+  const script = learning ? RAIL_LEARN_LESSON : RAIL_LESSON;
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every
   // render, and the look can't change while the sheet is open (as in the board).
   const islander = useActiveIslanderLook();
@@ -50,7 +52,7 @@ export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: Ou
     showing.current = null;
     cover.stopAnimation();
     cover.setValue(0);
-  }, [look, outfit, reduced, active, cover]);
+  }, [look, outfit, reduced, active, cover, script]);
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
   }, [cover]);
@@ -58,12 +60,12 @@ export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: Ou
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     let s = showing.current;
     if (!s) {
-      s = showing.current = show(look, outfit);
+      s = showing.current = show(look, outfit, script);
       if (reduced) {
         // One still: the rules and the garden are run up to it, and it is drawn once.
-        for (let i = 0; i < 2000 && s.round.tick < RAIL_LESSON.still; i++) {
+        for (let i = 0; i < 2000 && s.round.tick < script.still; i++) {
           const before = s.round.tick;
-          s.round.seek(Math.min(RAIL_LESSON.still, before + STILL_TICKS));
+          s.round.seek(Math.min(script.still, before + STILL_TICKS));
           // The garden gets exactly the time the rules took.
           s.stage.update(s.round.state, (s.round.tick - before) / 1000, w, h, true);
         }
@@ -75,7 +77,7 @@ export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: Ou
         fade(1);
       } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
         s.stage.dispose();
-        s = showing.current = show(look, outfit);
+        s = showing.current = show(look, outfit, script);
         fade(0);
       }
     }
@@ -83,10 +85,12 @@ export function ParadeLesson({ outfit = 'island', active = true }: { outfit?: Ou
     // A finished showing holds its last pose: the garden gets no time while it rests.
     s.stage.update(s.round.state, reduced || s.round.done ? 0 : dt, w, h, reduced);
     s.stage.render(renderer);
-  }, [look, outfit, reduced, fade]);
+  }, [look, outfit, reduced, fade, script]);
 
   return <View testID="parade-lesson" accessible accessibilityRole="image"
-    accessibilityLabel="Your Islander leads Rilla and a chick across the garden. A swipe turns them into a mango, and each mango brings one more chick into the parade."
+    accessibilityLabel={learning
+      ? 'Your Islander waits in the garden. One swipe steps them one square and they wait again; one more swipe steps them onto the 1, and a chick joins the parade.'
+      : 'Your Islander leads Rilla and a chick across the garden. A swipe turns them into a mango, and each mango brings one more chick into the parade.'}
     style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: 420, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="parade-lesson-gl"/>}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>

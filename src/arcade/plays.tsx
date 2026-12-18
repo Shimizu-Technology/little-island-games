@@ -15,12 +15,12 @@ import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choo
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { LazyRailPauseExtra } from "./games/rail-parade/play/lazy";
 import { resetRailTally } from "./games/rail-parade/play/meter";
-import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
+import { LEARN_HELPER, LEARN_TEACHING, learnGoal, PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
 import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
-import { flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
-import { FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
+import { canopy3DLevel, flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
@@ -145,9 +145,14 @@ export type ArcadePlay = {
   /**
    * What Helper does in this game, shown on the level-start card and in pause. The screen also passes the
    * current level, so a game may describe Helper differently from one world to another. Free Play keeps the
-   * screen's own Helper line whatever this returns.
+   * screen's own Helper line whatever this returns, unless the game sets `helperDetailInFreePlay`.
    */
   helperDetail?: string | ((learning: boolean, level?: ArcadeLevel | "endless") => string);
+  /**
+   * Set when this game gives its own Helper line for Free Play. Free Play asks `helperDetail(learning, "endless")`
+   * only when this is set and `helperDetail` is a function; otherwise the screen shows its own Free Play line.
+   */
+  helperDetailInFreePlay?: true;
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
   Board: (props: ArcadeBoardProps) => React.ReactElement;
@@ -220,9 +225,9 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
-    levels: flightLevels.map(l => flight3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? l; },
+    levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
     speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
-    clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail,
+    clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
     // The 3D flight draws behind the header to the screen's edges: in portrait under the see-through header, and in
     // landscape under only Back and Pause, so the highest openings are never covered at any text size.
@@ -235,6 +240,9 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,
     Board: p => {
+      // Number Canopy switched on chooses rings; it plays any seed, as today, and reports `helped` itself.
+      const canopy = p.level === "endless" ? null : canopy3DLevel(p.level);
+      if (canopy) return <CanopyBoard3D level={canopy} seed={p.seed} helper={p.helper} active={p.active} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} width={p.width} height={p.height}/>;
       if (playsFlight3D(p.level)) {
         // The 3D flight reports `helped` itself: Helper was on at some point in the flight.
         const level = p.level === "endless" ? p.level : flight3DLevel(p.level)!;
@@ -265,12 +273,12 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     clearedTitle: "Parade party!", fullBleed: true,
     // The 3D levels draw under the header; the old 2D levels keep the header above them.
     headerMode: level => playsRail3D(level) ? "overlay" : undefined,
-    goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
+    goal: level => level !== "endless" && level.world === "learn" ? playsRail3D(level) ? learnGoal(railLevel(level.id).word) : railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
     // "Show me", its words and the Helper line follow the level: a switched-on level shows the 3D lesson; every other, and no level, keeps today's.
-    Teach: p => p.level && playsRail3D(p.level) ? <LazyParadeLesson outfit={p.outfit} active={p.active}/> : <GridTeaching learning={p.learning}/>,
-    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
-    helperDetail: (_learning, level) => level && playsRail3D(level) ? PARADE_HELPER : "Slower play. Five hearts. Same stars.",
+    Teach: p => p.level && playsRail3D(p.level) ? <LazyParadeLesson outfit={p.outfit} active={p.active} {...(p.level !== "endless" && p.level.world === "learn" ? { learning: true } : {})}/> : <GridTeaching learning={p.learning}/>,
+    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? learning ? LEARN_TEACHING : paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
+    helperDetail: (learning, level) => level && playsRail3D(level) ? learning ? LEARN_HELPER : PARADE_HELPER : "Slower play. Five hearts. Same stars.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: LazyRailPauseExtra, onMap: resetRailTally,
     // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
