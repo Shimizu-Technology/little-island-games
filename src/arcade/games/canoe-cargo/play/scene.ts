@@ -2,7 +2,8 @@
  * The round drawn in the 3D harbor. `harborFrame` turns the engine's state into the plain frame
  * three/HarborWorld draws, read fresh every drawn frame, so the lantern light and the falling bundle
  * are always where the rules have them, with no frame of lag. `CargoStage` owns one harbor per round
- * and frees it when the round goes.
+ * and frees it when the round goes. It shows the round's own world, or in Free Play eases from one
+ * world's harbor to the next as the rows are sent (play/scenery.ts); either way it only reads the round.
  */
 import type { WebGLRenderer } from 'three';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -13,8 +14,11 @@ import { isVoyage } from '../cargo/pace';
 import { COLS } from '../cargo/tuning';
 import type { HarborCell, HarborGridPoint, HarborSceneFrame } from '../three/frame';
 import { HarborWorld } from '../three/HarborWorld';
+import type { HarborWorldId } from '../three/look';
 import type { HarborMode } from '../three/view';
+import type { HarborScenery } from '../three/worldScenery';
 import type { CargoRun } from './controller';
+import { SceneryEase } from './scenery';
 
 /**
  * What the board knows about the screen, in points: the arena's size, where its framing starts below
@@ -60,7 +64,7 @@ export const HINT_SHIMMER = { period: 1.6, low: 0.55, high: 1 } as const;
 export const hintGlow = (clock: number, reduced: boolean) =>
   reduced ? HINT_SHIMMER.high : HINT_SHIMMER.low + (HINT_SHIMMER.high - HINT_SHIMMER.low) * (0.5 + 0.5 * Math.cos((2 * Math.PI * clock) / HINT_SHIMMER.period));
 
-export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere): HarborSceneFrame {
+export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere, scenery?: HarborScenery): HarborSceneFrame {
   const s = run.state;
   const { board, wave, ...fx } = run.effects.frame(s, run.time, reduced);
   return {
@@ -82,6 +86,7 @@ export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, ou
     clock: run.time,
     reducedMotion: reduced,
     atmosphere,
+    ...(scenery ? { scenery } : {}),
   };
 }
 
@@ -89,16 +94,19 @@ export class CargoStage {
   readonly world: HarborWorld;
   private readonly outfit: OutfitId;
   private last: HarborSceneFrame | null = null;
-  constructor(look: IslanderLook, outfit: OutfitId, atmosphere?: Atmosphere) {
+  private readonly ease: SceneryEase;
+  /** `worlds` is the round's harbor cycle: a level's own world, or Free Play's worlds in order (Picnic Harbor when not given). */
+  constructor(look: IslanderLook, outfit: OutfitId, atmosphere?: Atmosphere, worlds: readonly HarborWorldId[] = ['w1']) {
     this.outfit = outfit;
-    this.world = new HarborWorld(look, { outfit, atmosphere });
+    this.ease = new SceneryEase(worlds);
+    this.world = new HarborWorld(look, { outfit, atmosphere, world: worlds[0] ?? 'w1', worlds });
   }
   /** The frame last drawn, for tests. */
   get frame() {
     return this.last;
   }
   update(run: CargoRun, view: CargoView, reduced: boolean, atmosphere?: Atmosphere) {
-    this.last = harborFrame(run, view, reduced, this.outfit, atmosphere);
+    this.last = harborFrame(run, view, reduced, this.outfit, atmosphere, this.ease.at(run.state.lines, run.time));
     this.world.update(this.last);
   }
   render(renderer: WebGLRenderer) {

@@ -8,11 +8,11 @@
  * inside the frame budget.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
+import { Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
-import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
+import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
-import { cargoKinds, cargoLevel, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
 import type { LevelId } from '../src/arcade/types';
 import { cargoResult, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { cargoHint } from '../src/arcade/games/canoe-cargo/cargo/voyage';
@@ -36,6 +36,7 @@ import {
   type HarborSceneFrame,
 } from '../src/arcade/games/canoe-cargo/three';
 import { contrast, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
+import { heaviestKind, heaviestLook } from './helpers/cargo-harbor';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -103,38 +104,6 @@ const coloursOf = (mesh: InstancedMesh): Rgb[] => {
   for (let i = 0; i < c.count; i++) { const t: Rgb = [c.getX(i), c.getY(i), c.getZ(i)]; seen.set(t.map(v => v.toFixed(4)).join(), t); }
   return [...seen.values()];
 };
-
-const triangles = (g: BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
-
-/** The heaviest Islander a child can choose, one category at a time, counted in the harbor's own rig. */
-function heaviestLook(): IslanderLook {
-  const count = (look: IslanderLook) => {
-    const world = new HarborWorld(look);
-    let t = 0;
-    world.rig.root.traverse(o => { const m = o as Mesh; if (m.isMesh) t += triangles(m.geometry); });
-    world.dispose();
-    return t;
-  };
-  let look: IslanderLook = { ...defaultLook };
-  const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
-    let best = options[0], most = -1;
-    for (const option of options) { const t = count({ ...look, [key]: option }); if (t > most) { most = t; best = option; } }
-    look = { ...look, [key]: best };
-  };
-  pick('hairStyle', hairStyles); pick('hat', hats); pick('outfit', outfits); pick('accessory', accessories);
-  pick('top', tops); pick('bottom', bottoms); pick('build', builds); pick('shoes', shoes);
-  pick('brows', brows); pick('lashes', lashes); pick('freckles', freckles); pick('cheeks', cheeks);
-  return look;
-}
-
-/** The commodity whose parcel model has the most triangles. */
-function heaviestKind(): CargoKind {
-  const world = new HarborWorld(defaultLook);
-  const parcels = (world as unknown as { parcels: Record<CargoKind, { lit: Batch }> }).parcels;
-  const kind = [...cargoKinds].sort((a, b) => triangles(parcels[b].lit.mesh.geometry) - triangles(parcels[a].lit.mesh.geometry))[0];
-  world.dispose();
-  return kind;
-}
 
 const ON = new Set(['learn'] as const);
 const voyageLevel = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;

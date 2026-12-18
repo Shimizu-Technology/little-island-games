@@ -32,7 +32,7 @@ import { arcadeIds, validArcade, migrateArcade, type ArcadeId, type ArcadeSave }
 import { validPersonalization, type Personalization } from "../personalization/model";
 import { validProfiles, projectProfile, type Profiles } from "./profiles";
 import { validSchool, validSchoolTogether, type SchoolProgress, type SchoolTogetherProgress } from "../learn/schoolProgress";
-export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; /** Rail Parade's on-screen arrows; absent means hidden. Older builds ignore it. */ railArrows?: boolean; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm"; showCargoButtons?: boolean; cargoDragFeel?: CargoDragFeel };
+export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; /** Rail Parade's on-screen arrows; absent means hidden. Older builds ignore it. */ railArrows?: boolean; /** Learners who chose "Make it later" on the first islander sheet; absent means none. Older builds ignore it. */ islanderLater?: string[]; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm"; showCargoButtons?: boolean; cargoDragFeel?: CargoDragFeel };
 /** Canoe Cargo drag sensitivity, a family preference; read through `cargoSettings` so omitted means `"standard"`. */
 export type CargoDragFeel = "gentle" | "standard" | "snappy";
 export const cargoDragFeels: readonly CargoDragFeel[] = ["gentle", "standard", "snappy"];
@@ -431,6 +431,7 @@ export function parseSave(raw: string): Save {
     (v.settings.practice !== undefined && !validPracticeSettings(v.settings.practice)) ||
     !validLearningBridges(v.settings.learningBridges, validLearners(v.learning) ? v.learning.people.map(p=>p.id) : ['family']) ||
     !validLearningComfort(v.settings.learningComfort, validLearners(v.learning) ? v.learning.people.map(p=>p.id) : ['family']) ||
+    !validIslanderLater(v.settings.islanderLater) ||
     (v.practiceNotes !== undefined && !validPracticeNotes(v.practiceNotes)) ||
     (v.board !== undefined && !validBoardSessions(v.board)) ||
     (v.recentBoard !== undefined && v.recentBoard !== null && !isBoardId(v.recentBoard)) ||
@@ -484,6 +485,10 @@ function validLearningOwners(learn: unknown, learning: unknown): boolean {
 /** Grown-up policy lives in existing settings; Challenge session/progress schemas are unchanged. */
 export function validLearningComfort(value: unknown, owners: string[]): boolean {
   return value === undefined || obj(value) && Object.keys(value).length <= 5 && Object.entries(value).every(([owner,p]) => owners.includes(owner) && obj(p) && Object.keys(p).sort().join() === 'offers,opening,youngChild' && typeof p.offers === 'boolean' && typeof p.youngChild === 'boolean' && [1,2,3,4,5].includes(p.opening as number));
+}
+/** Learner ids only. Not held to today's learners: an older build that removes a learner keeps this list as it was. */
+export function validIslanderLater(value: unknown): boolean {
+  return value === undefined || Array.isArray(value) && value.length <= 5 && new Set(value).size === value.length && value.every(id => typeof id === 'string' && /^[a-z0-9-]{1,40}$/.test(id));
 }
 export const learningComfort = (save: Save, owner = save.learning?.active ?? 'family'): Comfort => save.settings.learningComfort?.[owner] ?? defaultComfort;
 /** Canoe Cargo settings are optional and never written on load: an omitted field reads as its default. */
