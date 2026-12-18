@@ -8,9 +8,6 @@ export function railHeading(body: readonly { x: number; y: number }[], index: nu
   }
   return fallback === "left" ? Math.PI : fallback === "up" ? -Math.PI / 2 : fallback === "down" ? Math.PI / 2 : 0;
 }
-export function crabHopFrame(age: number | undefined, duration: number): number {
-  return age === undefined ? 0 : Math.min(4, 1 + Math.floor(age / duration * 4));
-}
 type BallPose = { x: number; y: number; vx: number; vy: number; wait: number };
 /** Observe an existing reflection; exclude serves and paddle/turtle reversals away from a rail. */
 export function beachWallContact(before: BallPose, after: BallPose, dt: number): { x: number; y: number } | null {

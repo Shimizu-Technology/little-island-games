@@ -59,8 +59,8 @@ describe('validated device-local Cove choices', () => {
   });
   it('pins quietly without discarding an earlier full set, hides without touching content', () => {
     let data = emptyLocal();
-    for (let i = 0; i < 8; i++) data = localAction(data, { type: 'pin', to: 'cove-leon', pin: { from: 'family', ref: cards[i].ref } });
-    expect(localAction(data, { type: 'pin', to: 'cove-leon', pin: { from: 'family', ref: cards[9].ref } })).toBe(data);
+    for (let i = 0; i < 8; i++) data = localAction(data, { type: 'pin', to: 'cove-kona', pin: { from: 'family', ref: cards[i].ref } });
+    expect(localAction(data, { type: 'pin', to: 'cove-kona', pin: { from: 'family', ref: cards[9].ref } })).toBe(data);
     const hidden = localAction(data, { type: 'hide', hash: cards[0].ref.hash }); expect(hidden.hidden).toEqual([cards[0].ref.hash]); expect(hidden.pins).toBe(data.pins);
     expect(localAction(hidden, { type: 'unhide' }).hidden).toEqual([]);
   });
