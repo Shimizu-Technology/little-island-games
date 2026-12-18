@@ -67,7 +67,11 @@ const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'help
 /** ArcadePlay fields Canoe Cargo has never set. */
 const ABSENT = ['Teach', 'teachingDetail', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /** The fields withCargo3D swaps when a world is on, each deciding by level. */
-const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
+const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap'];
+
+/** Helper's words as the shared screen asks for them: Number Voyage or not, and the level. */
+const helperOf = (play: ArcadePlay, learning: boolean, level?: ArcadeLevel | 'endless') =>
+  typeof play.helperDetail === 'function' ? play.helperDetail(learning, level) : play.helperDetail;
 
 /** One level (or Free Play) gets every one of today's fields from the switched entry. */
 function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
@@ -80,6 +84,7 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
   expect(play.headerMode!(level, VIEW), name).toBeUndefined();
   expect(play.headerMode!(level, { width: 844, height: 390, players: 1 }), name).toBeUndefined();
   expect((play.PauseExtra as (p: { level: ArcadeLevel | 'endless' }) => unknown)({ level }), name).toBeNull();
+  for (const learning of [false, true]) expect(helperOf(play, learning, level), name).toBe(CARGO_HELPER_2D);
   expectOldBoard(play, level);
   expectOldBoard(play, level, true);
 }
@@ -94,6 +99,8 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
     const entry = { ...today };
     expect(withCargo3D(entry)).toBe(entry);
     expect(withCargo3D(entry, new Set())).toBe(entry);
+    expect(withCargo3D(entry).helperDetail).toBe(today.helperDetail);
+    for (const level of ALL) expect(helperOf(withCargo3D(entry), false, level)).toBe(CARGO_HELPER_2D);
     expect(entry).toEqual(today);
   });
 
@@ -196,14 +203,22 @@ describe('(b) mixed switch: every swapped field decides level by level', () => {
     for (const level of old.cargoLevels.filter((l) => l.world !== 'w1')) expectToday(play, level);
   });
 
-  it('keeps today\'s Helper words on every level: ArcadePlay.helperDetail takes no level to decide by', () => {
-    for (const on of [['w1'], ['endless'], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
-      expect(switched(...on).play.helperDetail).toBe(CARGO_HELPER_2D);
+  it('gives a switched-on level the 3D Helper words, and every other level, Number Voyage and Free Play today\'s', () => {
+    const { play } = switched('w1');
+    for (const id of ['w1-1', 'w1-8'] as const) {
+      expect(helperOf(play, false, play.level(id))).toBe('Five hearts, slower falling, extra landing time and gentler tides. Same stars.');
+      expect(helperOf(play, false, play.level(id))).toBe(CARGO_HELPER);
     }
-    // The per-level words, ready for the day the shared type passes the level.
+    for (const level of [play.level('w2-1'), play.level('w6-8'), play.level('learn-1'), 'endless' as const]) {
+      expect(helperOf(play, level !== 'endless' && level.world === 'learn', level), level === 'endless' ? level : level.id).toBe(CARGO_HELPER_2D);
+    }
+    // Asked with no level (an older caller), the words are today's.
+    expect(helperOf(play, false)).toBe(CARGO_HELPER_2D);
+    // With Free Play on too, Free Play gets the 3D words.
+    expect(helperOf(switched('w1', 'endless').play, false, 'endless')).toBe(CARGO_HELPER);
+    // The same choice, straight from the words module.
     const on = new Set<WorldId | 'endless'>(['w1', 'endless']);
-    expect(cargoHelperFor(old.cargoLevel('w1-1'), on)).toBe('Five hearts, slower falling, extra landing time and gentler tides. Same stars.');
-    expect(cargoHelperFor('endless', on)).toBe(CARGO_HELPER);
+    expect(cargoHelperFor(old.cargoLevel('w1-1'), on)).toBe(CARGO_HELPER);
     for (const id of ['w2-1', 'learn-1'] as const) expect(cargoHelperFor(old.cargoLevel(id), on)).toBe(CARGO_HELPER_2D);
     expect(cargoHelperFor(old.cargoLevel('w1-1'))).toBe(CARGO_HELPER_2D);
   });

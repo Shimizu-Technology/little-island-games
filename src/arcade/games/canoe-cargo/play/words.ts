@@ -28,12 +28,7 @@ export function surfaceLabel(endless: boolean): string {
 /** Helper on the start card and Pause sheet for today's 2D board. */
 export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.';
 
-/**
- * Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D,
- * today's words otherwise. The shared screen asks only "is this Number Voyage?" (ArcadePlay.helperDetail
- * takes no level), so the entry cannot use this yet: it keeps today's words everywhere until the shared
- * type passes the level, and this is the one line that then goes in.
- */
+/** Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D, today's words otherwise. */
 export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
   return playsCargo3D(level, on) ? CARGO_HELPER : CARGO_HELPER_2D;
 }
