@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, DataTexture, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Raycaster, Vector2, Vector3, type InstancedMesh, type Material, type Object3D, type Texture } from 'three';
+import { Box3, BufferGeometry, DataTexture, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Raycaster, Vector2, Vector3, type InstancedMesh, type Material, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
@@ -13,6 +13,7 @@ import {
   CROWN_HALF_H,
   CROWN_HALF_W,
   DEFENSE_Y,
+  DRIFT_REACH,
   DRIFT_SPEED,
   driftShadowAt,
   GROVE_ACTORS,
@@ -23,7 +24,10 @@ import {
   ISLANDER_Y,
   LAUNCHER_DESIGNS,
   LAUNCHER_HANDLE,
+  BARREL_SWEEP,
+  CART_DECK_HALF_W,
   launcherCartGeometry,
+  launcherCartParts,
   resolveGroveLook,
   SHIELD_HALF_W,
   SHIELD_XS,
@@ -36,7 +40,7 @@ import {
   type GroveBeetle,
   type GroveSceneFrame,
 } from '../src/arcade/games/palm-patrol/three';
-import { contrast, lightOn, lit, rgb } from './helpers/crossing-colour';
+import { contrast, hexOf, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -60,7 +64,7 @@ type Internals = {
   beetles: Outlined; armored: Outlined; crownBeetles: Outlined; crownHats: Outlined; husks: Outlined;
   bubbles: Batch; goldens: Batch; fronds: Batch; rims: Batch; shadows: Batch; drift: Batch; weather: Batch; crowns: Batch; trunks: Batch;
   shields: Record<1 | 2 | 3, Outlined>; slots: Outlined; sprouts: Outlined;
-  breeze: Mesh; swoops: [Mesh, Mesh]; launcher: Object3D; barrels: { group: Object3D }[];
+  breeze: Mesh; swoops: [Mesh, Mesh]; launcher: Object3D; barrels: { group: Object3D; lit: Mesh; ink: Mesh }[];
   cart: { lit: Mesh; ink: Mesh; glow: Mesh };
 };
 const inside = (w: GroveWorld) => w as unknown as Internals;
@@ -179,6 +183,40 @@ describe('Palm Patrol grove: full-bleed Coconut Cove', () => {
     world.dispose();
   });
 
+  it('keeps every drifting shadow exactly as dark as the sky asks, overlapping lobes and neighbours included', () => {
+    const world = new GroveWorld(defaultLook);
+    const w = inside(world);
+    // One geometry, lobes painted by their darkest (not summed): the peak alpha is exactly 1.
+    const colour = w.drift.mesh.geometry.getAttribute('color');
+    const alphas = Array.from({ length: colour.count }, (_, i) => colour.getW(i));
+    expect(Math.max(...alphas)).toBeCloseTo(1, 9);
+    expect(Math.min(...alphas)).toBeGreaterThanOrEqual(0);
+    for (const timeOfDay of timesOfDay) {
+      world.update(frame(DEVICES[2], { atmosphere: { timeOfDay, weather: 'clear' } }));
+      const material = w.drift.mesh.material as MeshBasicMaterial;
+      expect(material.opacity * Math.max(...alphas), timeOfDay).toBeCloseTo(resolveGroveLook({ timeOfDay, weather: 'clear' }).sky.driftShadow, 9);
+    }
+    // No two shadows ever overlap, at any moment of the wrap: sunlight is only blocked once.
+    for (let t = 0; t < 1300 / DRIFT_SPEED; t += 0.5) {
+      const all = Array.from({ length: 9 }, (_, i) => driftShadowAt(i, t, false));
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          const a = all[i], b = all[j];
+          // Reach is measured on the sand: logical y is world z × sin 70°.
+          const apart = Math.hypot(a.x - b.x, (a.y - b.y) / SIN_EL);
+          expect(apart, `shadows ${i} and ${j} at ${t}s`).toBeGreaterThan(DRIFT_REACH * (a.scale + b.scale));
+        }
+      }
+    }
+    // Every triangle that carries any shadow lies within DRIFT_REACH of the geometry's middle.
+    const pos = w.drift.mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i += 3) {
+      if (Math.max(colour.getW(i), colour.getW(i + 1), colour.getW(i + 2)) === 0) continue;
+      for (let k = i; k < i + 3; k++) expect(Math.hypot(pos.getX(k), pos.getZ(k))).toBeLessThanOrEqual(DRIFT_REACH);
+    }
+    world.dispose();
+  });
+
   it('drifts high cloud and leaf shadows down the beach at 3.0% H/s, and holds them still under Reduce Motion', () => {
     expect(DRIFT_SPEED).toBeCloseTo(18, 9);
     for (let i = 0; i < 9; i++) {
@@ -196,7 +234,11 @@ describe('Palm Patrol grove: full-bleed Coconut Cove', () => {
       return Array.from({ length: w.drift.mesh.count }, (_, i) => { const p = instancePosition(w.drift.mesh, i); return worldToGrove(p.x, p.y, p.z); });
     };
     const before = at(3, false), after = at(4, false);
-    const moved = before.map(p => after.find(q => q.x === p.x)).filter(Boolean).map((q, k) => q!.y - before[k].y).filter(dy => dy > 0);
+    // Pair each shadow with itself one second later (same x), dropping any that wrapped to the top.
+    const moved = before.flatMap(p => {
+      const q = after.find(r => r.x === p.x);
+      return q && q.y > p.y ? [q.y - p.y] : [];
+    });
     expect(moved.length).toBeGreaterThan(0);
     for (const dy of moved) expect(dy).toBeCloseTo(18, 3);
     expect(at(3, true)).toEqual(at(9, true));
@@ -416,6 +458,52 @@ describe('Palm Patrol grove: models', () => {
     world.dispose();
   });
 
+  it('keeps both Twin Toss barrels mounted on Coco along the whole rail, clear of every design\'s trimmings', () => {
+    const world = new GroveWorld(defaultLook);
+    const w = inside(world);
+    const box = new Box3();
+    // Cart-space extent of a barrel mesh as drawn (its group sits at the barrel's offset).
+    const extent = (m: Mesh, dx: number) => { m.geometry.computeBoundingBox(); return box.copy(m.geometry.boundingBox!).translate(new Vector3(dx, 0, 0)).clone(); };
+    for (const id of outfitIds) {
+      // No trimming of this design reaches into the space the barrels and their arms sweep.
+      const { decor, glow } = launcherCartParts(LAUNCHER_DESIGNS[id]);
+      for (const part of [...decor, ...glow]) {
+        part.computeBoundingBox();
+        const b = part.boundingBox!;
+        const clear = b.min.z >= BARREL_SWEEP.z[1] || b.max.z <= BARREL_SWEEP.z[0] || b.min.y >= BARREL_SWEEP.y[1] || b.max.x <= BARREL_SWEEP.x[0] || b.min.x >= BARREL_SWEEP.x[1];
+        expect(clear, `${id} trimming at z ${b.min.z.toFixed(1)}..${b.max.z.toFixed(1)}, y ${b.min.y.toFixed(1)}..${b.max.y.toFixed(1)}`).toBe(true);
+        part.dispose();
+      }
+      for (let x = 28; x <= 332; x += 2) {
+        world.update(frame(DEVICES[0], { islander: { x }, launcher: id, twinToss: false }));
+        // One barrel: plain, on the middle of the deck.
+        const solo = extent(w.barrels[0].lit, w.barrels[0].group.position.x);
+        expect(solo.min.x).toBeGreaterThanOrEqual(-CART_DECK_HALF_W);
+        expect(solo.max.x).toBeLessThanOrEqual(CART_DECK_HALF_W);
+        world.update(frame(DEVICES[0], { islander: { x }, launcher: id, twinToss: true }));
+        const pair = twinTossXs(x);
+        expect(w.barrels.map(b => w.launcher.position.x + b.group.position.x)).toEqual(pair);
+        w.barrels.forEach((b, i) => {
+          const offset = b.group.position.x, lit = extent(b.lit, offset), ink = extent(b.ink, offset);
+          const at = `${id} x ${x} barrel ${i} at ${offset.toFixed(1)}`;
+          // Its crossbar arm runs at least 8 u into the deck, toward the middle and not past it.
+          const into = offset < 0 ? lit.max.x : -lit.min.x;
+          expect(into, at).toBeGreaterThanOrEqual(-CART_DECK_HALF_W + 8);
+          expect(Math.abs(offset < 0 ? lit.max.x : lit.min.x), at).toBeLessThanOrEqual(CART_DECK_HALF_W - 2);
+          // Past the deck's edge, it stands on its own outrigger wheel.
+          if (Math.abs(offset) > CART_DECK_HALF_W) expect(lit.min.y, at).toBeLessThanOrEqual(0.01);
+          // And the whole barrel, outline included, stays inside the sweep the trimmings keep clear of.
+          expect(ink.min.z, at).toBeGreaterThanOrEqual(BARREL_SWEEP.z[0]);
+          expect(ink.max.z, at).toBeLessThanOrEqual(BARREL_SWEEP.z[1]);
+          expect(ink.max.y, at).toBeLessThanOrEqual(BARREL_SWEEP.y[1]);
+          expect(ink.min.x, at).toBeGreaterThanOrEqual(BARREL_SWEEP.x[0]);
+          expect(ink.max.x, at).toBeLessThanOrEqual(BARREL_SWEEP.x[1]);
+        });
+      }
+    }
+    world.dispose();
+  });
+
   it('shows three wear states and the empty slot for the leaf shields', () => {
     const world = new GroveWorld(defaultLook);
     const w = inside(world);
@@ -459,10 +547,59 @@ describe('Palm Patrol grove: models', () => {
   });
 });
 
+/**
+ * The tones a built model shows the camera and how much of its drawn area each covers: its
+ * triangles rasterised straight down the 70° view at a quarter unit, nearest face winning.
+ */
+function visibleTones(g: BufferGeometry): { rgb: [number, number, number]; share: number }[] {
+  const geo = g.index ? g.toNonIndexed() : g;
+  const p = geo.getAttribute('position'), c = geo.getAttribute('color'), res = 4;
+  const pts: [number, number, number][] = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    pts.push([x * res, (z * SIN_EL - y * COS_EL) * res, y * SIN_EL + z * COS_EL]);
+  }
+  const x0 = Math.min(...pts.map(q => q[0])), y0 = Math.min(...pts.map(q => q[1]));
+  const W = Math.ceil(Math.max(...pts.map(q => q[0])) - x0) + 2, H = Math.ceil(Math.max(...pts.map(q => q[1])) - y0) + 2;
+  const depth = new Float32Array(W * H).fill(-Infinity), owner = new Int32Array(W * H).fill(-1);
+  for (let i = 0; i < p.count; i += 3) {
+    const [a, b, d] = [pts[i], pts[i + 1], pts[i + 2]];
+    const area = (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1]);
+    if (Math.abs(area) < 1e-9) continue;
+    for (let py = Math.floor(Math.min(a[1], b[1], d[1]) - y0); py <= Math.ceil(Math.max(a[1], b[1], d[1]) - y0); py++) {
+      for (let px = Math.floor(Math.min(a[0], b[0], d[0]) - x0); px <= Math.ceil(Math.max(a[0], b[0], d[0]) - x0); px++) {
+        const X = px + x0 + 0.5, Y = py + y0 + 0.5;
+        const w0 = ((b[0] - X) * (d[1] - Y) - (d[0] - X) * (b[1] - Y)) / area, w1 = ((d[0] - X) * (a[1] - Y) - (a[0] - X) * (d[1] - Y)) / area, w2 = 1 - w0 - w1;
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        const z = w0 * a[2] + w1 * b[2] + w2 * d[2], k = py * W + px;
+        if (z > depth[k]) { depth[k] = z; owner[k] = i; }
+      }
+    }
+  }
+  const tones = new Map<string, { rgb: [number, number, number]; n: number }>();
+  let total = 0;
+  for (const i of owner) {
+    if (i < 0) continue;
+    const rgb: [number, number, number] = [c.getX(i), c.getY(i), c.getZ(i)];
+    const key = rgb.map(v => v.toFixed(5)).join();
+    const t = tones.get(key) ?? { rgb, n: 0 };
+    t.n++; tones.set(key, t); total++;
+  }
+  if (geo !== g) geo.dispose();
+  return [...tones.values()].map(t => ({ rgb: t.rgb, share: t.n / total })).sort((a, b) => b.share - a.share);
+}
+
 describe('Palm Patrol grove: every Home sky and weather', () => {
-  it('applies each sky and weather while beetles, husks, shields and numbers stay high-contrast on the lit sand', () => {
+  it('applies each sky and weather while the built beetles, husks, shields and outlines stay high-contrast on the lit sand', () => {
     const world = new GroveWorld(defaultLook);
     const w = inside(world);
+    // Colours read from the geometries the scene actually draws, not from the palette.
+    const bodies = { beetle: w.beetles, armored: w.armored, crown: w.crownBeetles, husk: w.husks };
+    const shields = ([1, 2, 3] as const).map(wear => [`shield wear ${wear}`, visibleTones(w.shields[wear].lit.mesh.geometry)] as const);
+    const shieldTones = new Set(shields.flatMap(([, tones]) => tones.map(t => hexOf(t.rgb))));
+    // Every leaf tone shows in some wear state, and wear 1 is olive and dried brown, no fresh green.
+    for (const leaf of [GROVE_ACTORS.shieldDeep, GROVE_ACTORS.shieldMid, GROVE_ACTORS.shieldLight, GROVE_ACTORS.shieldWorn]) expect(shieldTones.has(leaf.toLowerCase()), leaf).toBe(true);
+    expect(shields[0][1].map(t => hexOf(t.rgb))).not.toContain(GROVE_ACTORS.shieldDeep.toLowerCase());
     const sands = new Set<string>();
     const report: Record<string, number> = {};
     for (const timeOfDay of timesOfDay) {
@@ -476,16 +613,19 @@ describe('Palm Patrol grove: every Home sky and weather', () => {
         // Colours as the scene's own lights show them on an upward face (the camera looks down at 70°).
         const light = lightOn(world.scene);
         const sand = lit(look.sky.sand, light);
-        const pairs: [string, string][] = [
-          ['beetle', GROVE_ACTORS.beetleShell], ['armored', GROVE_ACTORS.armorShell], ['crown', GROVE_ACTORS.crownShell],
-          ['husk', GROVE_ACTORS.huskShell], ['shield', GROVE_ACTORS.shieldDeep], ['number badge rim', GROVE_ACTORS.badgeRim],
-        ];
-        for (const [name, colour] of pairs) {
-          const c = contrast(lit(colour, light), sand);
+        const check = (name: string, colour: Rgb, lighting: Rgb | null = light) => {
+          const c = contrast(lighting ? lit(colour, lighting) : colour, sand);
           report[`${timeOfDay}/${weather} ${name}`] = Math.round(c * 100) / 100;
           expect(c, `${name} on ${timeOfDay} ${weather} sand`).toBeGreaterThanOrEqual(3);
-        }
-        // Number Grove digits on their badges: drawn flat over the scene.
+        };
+        // Each actor's body: the tone covering most of what the camera sees of it.
+        for (const [name, b] of Object.entries(bodies)) check(`${name} body ${hexOf(visibleTones(b.lit.mesh.geometry)[0].rgb)}`, visibleTones(b.lit.mesh.geometry)[0].rgb);
+        // Shields: every tone of every wear state (leaves, coir cord and stakes), since wear shows by tone.
+        for (const [name, tones] of shields) for (const t of tones) check(`${name} ${hexOf(t.rgb)} (${Math.round(t.share * 100)}%)`, t.rgb);
+        // Smaller accents (eyes, wings, the husk's net) sit inside the dark outline every actor wears.
+        check('ink outline', rgb(`#${world.materials.ink.color.getHexString()}`), null);
+        // Number Grove badges have no geometry yet (they arrive with the overlay): their palette.
+        check('number badge rim', rgb(GROVE_ACTORS.badgeRim));
         expect(contrast(rgb(GROVE_ACTORS.badgeDigit), rgb(GROVE_ACTORS.badge))).toBeGreaterThanOrEqual(7);
       }
     }

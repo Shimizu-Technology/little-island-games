@@ -68,12 +68,17 @@ export const GROVE_ACTORS = {
   /** Woven coconut-net husk. */
   huskShell: '#6B4325',
   huskWeave: '#FFF0C8',
-  /** Woven palm-frond leaf shields, fresh to worn, and the empty slot's stakes. */
-  shieldDeep: '#1F6B2E',
-  shieldMid: '#2F8A3C',
-  shieldLight: '#58B04A',
-  shieldWorn: '#8C7A3A',
-  shieldBinding: '#E9C57A',
+  /**
+   * Woven palm-frond leaf shields, fresh to worn, bound with brown coir cord, and the empty slot's
+   * stakes. Every shield tone keeps at least 3:1 against the lit sand under every sky and weather
+   * (seen from 70°, the cord along the top is a third of a fresh shield), so wear shows by hue:
+   * fresh greens, then olive, then dried gold-brown, along with the chewed cells.
+   */
+  shieldDeep: '#1A5E2A',
+  shieldMid: '#56661E',
+  shieldLight: '#2C7024',
+  shieldWorn: '#7A6228',
+  shieldBinding: '#5E3F22',
   slotStake: '#7A5434',
   slotRope: '#D8B675',
   /** Power-up bubbles: golden coconut (Twin Toss) and emerald frond (Leaf Repair). */

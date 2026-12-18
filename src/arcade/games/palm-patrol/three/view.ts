@@ -9,6 +9,11 @@ import type { OrthographicCamera } from 'three';
  * y down the screen. A logical point (x, y) hovering at altitude `alt` sits at the world position
  * (x, alt, (y + alt * cos θ) / sin θ), so the orthographic camera draws it at exactly (x, y) whatever
  * its altitude, and its contact shadow on the sand (alt = 0) lands at y + alt * cos θ.
+ *
+ * Screen sizes and safe insets are logical points (pt): the unit of React Native layout and
+ * `useSafeAreaInsets`, never device pixels. The framing rules compare against 450 pt and subtract a
+ * 48 pt HUD bar and 8 pt side pads, so pixel sizes frame wrongly. GLStage hands its frame callback
+ * the drawing buffer in pixels: divide by the pixel ratio first (`screenPointsFromPixels`).
  */
 
 /** Logical playfield, the same on every device and orientation. */
@@ -48,7 +53,7 @@ export const TWIN_TOSS_HALF_GAP = 14;
 export const TWIN_TOSS_CENTER_MIN = 38;
 export const TWIN_TOSS_CENTER_MAX = 322;
 
-/** Safe-area framing constants. */
+/** Safe-area framing constants, in logical points. */
 export const HUD_BAR_PT = 48;
 export const SIDE_PAD_PT = 8;
 /** Share of spare vertical space put above the playfield; the other 75% goes below, for the thumb. */
@@ -56,7 +61,17 @@ export const SPARE_ABOVE = 0.25;
 /** Phones on their side no taller than this move the header and HUD into the side margins. */
 export const SHORT_LANDSCAPE_MAX_H = 450;
 
+/** Top and bottom safe-area insets in logical points, as `useSafeAreaInsets` gives them. */
 export type SafeInsets = { readonly top: number; readonly bottom: number };
+
+/**
+ * A drawing-buffer size in device pixels (what GLStage's frame callback receives) as the logical
+ * points groveFraming expects. `pixelRatio` is React Native's `PixelRatio.get()`.
+ */
+export function screenPointsFromPixels(widthPx: number, heightPx: number, pixelRatio: number): { width: number; height: number } {
+  const r = pixelRatio > 0 ? pixelRatio : 1;
+  return { width: widthPx / r, height: heightPx / r };
+}
 
 export type GroveFraming = {
   readonly width: number;
@@ -99,7 +114,8 @@ export type GroveFraming = {
 const NO_INSETS: SafeInsets = { top: 0, bottom: 0 };
 
 /**
- * Pure framing from the screen size and its top and bottom safe insets (spec framing table).
+ * Pure framing from the screen size and its top and bottom safe insets (spec framing table), all in
+ * logical points (pt), never pixels: see `screenPointsFromPixels`.
  * The playfield fits `availW = width - 16` and `availH = height - topHud - bottom`, sits centred
  * across, and puts 25% of the spare height above it and 75% below, for thumb room.
  */

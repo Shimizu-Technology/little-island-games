@@ -45,7 +45,12 @@ export type GroveSceneFrame = {
   readonly breezeShield?: boolean;
   /** Warm amber warning before a swoop enters from an upper side. */
   readonly swoopGlow?: 'left' | 'right' | 'both' | null;
-  /** Viewport size (pt or px, any consistent unit) and its top and bottom safe insets. */
+  /**
+   * Viewport size and its top and bottom safe insets, in logical points (pt): the unit of React
+   * Native layout and `useSafeAreaInsets`. Not pixels: GLStage's frame callback gives the drawing
+   * buffer in pixels, so convert with `screenPointsFromPixels(w, h, PixelRatio.get())` first. The
+   * framing compares against 450 pt and takes a 48 pt HUD bar and 8 pt side pads.
+   */
   readonly width: number;
   readonly height: number;
   readonly insets?: SafeInsets;

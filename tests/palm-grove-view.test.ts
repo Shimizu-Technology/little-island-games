@@ -10,6 +10,7 @@ import {
   groveFraming,
   groveToScreen,
   groveToWorld,
+  screenPointsFromPixels,
   screenToGrove,
   shadowY,
   SIN_EL,
@@ -93,6 +94,20 @@ describe('Palm Patrol grove framing', () => {
       expect(f.topHud, row.label).toBe(short ? row.top : row.top + 48);
       if (short) expect(f.sideMargin, row.label).toBeGreaterThanOrEqual(220);
     }
+  });
+
+  it('frames in logical points: a GLStage pixel buffer converts to the same framing as its points', () => {
+    for (const row of TABLE) {
+      for (const ratio of [2, 3]) {
+        const pts = screenPointsFromPixels(row.w * ratio, row.h * ratio, ratio);
+        expect(pts).toEqual({ width: row.w, height: row.h });
+        expect(groveFraming(pts.width, pts.height, { top: row.top, bottom: row.bottom })).toEqual(groveFraming(row.w, row.h, { top: row.top, bottom: row.bottom }));
+      }
+    }
+    // Pixels passed by mistake frame wrongly: a short phone on its side gets its side HUD in points only.
+    const landscape = TABLE.find(r => r.w > r.h && r.h <= 450)!;
+    expect(groveFraming(landscape.w, landscape.h).sideHud).toBe(true);
+    expect(groveFraming(landscape.w * 3, landscape.h * 3).sideHud).toBe(false);
   });
 });
 

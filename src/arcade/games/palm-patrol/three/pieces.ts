@@ -302,10 +302,16 @@ export function softShadowGeometry(): BufferGeometry {
   return paintAlpha(g, '#1C2B33', (x, _y, z) => .3 * (1 - Math.min(1, Math.hypot(x, z)) ** 2));
 }
 
-/** A drifting high cloud or leaf-cluster shadow on the sand (radius about 1 before scaling). */
+/**
+ * A drifting high cloud or leaf-cluster shadow on the sand (radius about 1 before scaling). Four soft
+ * lobes painted onto one grid, each vertex taking the darkest lobe rather than their sum: the peak
+ * alpha is exactly 1 and overlapping lobes never darken past it, so the material's opacity is the
+ * shadow's strength.
+ */
+export const DRIFT_LOBES = [[0, 0, 1], [.7, .25, .7], [-.65, .3, .75], [.2, -.45, .6]] as const;
 export function driftShadowGeometry(): BufferGeometry {
-  const parts = [[0, 0, 1], [.7, .25, .7], [-.65, .3, .75], [.2, -.45, .6]] as const;
-  return merge(parts.map(([x, z, r]) => paintAlpha(new CircleGeometry(r, 18).rotateX(-Math.PI / 2).translate(x, 0, z), '#24402E', (vx, _y, vz) => {
+  const g = new PlaneGeometry(2.8, 2.1, 16, 12).rotateX(-Math.PI / 2);
+  return paintAlpha(g, '#24402E', (vx, _y, vz) => Math.max(0, ...DRIFT_LOBES.map(([x, z, r]) => {
     const d = Math.hypot(vx - x, vz - z) / r;
     return 1 - d * d;
   })));

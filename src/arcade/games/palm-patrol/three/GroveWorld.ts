@@ -22,7 +22,7 @@ import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/pa
 import { finish, finishOutlined, makeBatch, makeInkedBatch, makeOutlinedBatch, push, pushOutlined, reset, resetOutlined, INK, type Batch, type OutlinedBatch } from './batches';
 import { disposeGrove } from './dispose';
 import type { GroveSceneFrame, GroveShield } from './frame';
-import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type LauncherDesignId } from './launcher';
+import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type BarrelMount, type LauncherDesignId } from './launcher';
 import { resolveGroveLook, WEATHER_COLOURS, type ResolvedGroveLook } from './look';
 import {
   armoredBeetleGeometry,
@@ -77,6 +77,9 @@ import {
 /** Altitudes the grove draws each actor at (u). Every one is altitude-compensated (see view.ts). */
 export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, weather: 150 } as const;
 
+/** Contact shadows sit this far above the sand (u): over the ripples (0.15) and planted strip (0.2). */
+export const GROVE_SHADOW_LIFT = 0.35;
+
 /** Pool sizes: the spec's maximum load (15 beetles, 12 husks, 3 power-ups) with room to spare. */
 export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72 } as const;
 
@@ -89,11 +92,18 @@ export function driftOffset(clock: number, reducedMotion: boolean): number {
   return reducedMotion ? 0 : clock * DRIFT_SPEED;
 }
 
-/** Where drifting shadow `i` sits (logical units, wrapping down the beach). */
-export function driftShadowAt(i: number, clock: number, reducedMotion: boolean): { x: number; y: number; scale: number } {
-  const base = hash01(i * 7 + 3) * DRIFT_SPAN;
+/**
+ * Where drifting shadow `i` sits (logical units, wrapping down the beach), how big it is and how it
+ * is turned. The nine sit in three columns of three, so no two ever overlap (every triangle that
+ * carries any shadow lies within DRIFT_REACH × scale of its middle): sunlight is blocked once, and
+ * a shadow is never darker than the sky's `driftShadow`.
+ */
+export const DRIFT_REACH = 1.66;
+export function driftShadowAt(i: number, clock: number, reducedMotion: boolean): { x: number; y: number; scale: number; turn: number } {
+  const col = i % 3, row = Math.floor(i / 3) % 3;
+  const base = (row * DRIFT_SPAN) / 3 + (col * DRIFT_SPAN) / 9 + (hash01(i * 7 + 3) - 0.5) * 20;
   const y = DRIFT_TOP + ((((base + driftOffset(clock, reducedMotion)) % DRIFT_SPAN) + DRIFT_SPAN) % DRIFT_SPAN);
-  return { x: -560 + hash01(i * 7 + 4) * 1480, y, scale: 70 + hash01(i * 7 + 5) * 70 };
+  return { x: -560 + (1480 * (col + 0.5)) / 3 + (hash01(i * 7 + 4) - 0.5) * 40, y, scale: 70 + hash01(i * 7 + 5) * 50, turn: hash01(i) * 3 };
 }
 
 /** Put a new geometry on a mesh, freeing the one it replaces (a placeholder, or one already freed). */
@@ -158,6 +168,8 @@ export class GroveWorld {
   private sceneryGeometries: BufferGeometry[] = [];
   /** Launcher geometries, rebuilt when the design changes. */
   private launcherGeometries: BufferGeometry[] = [];
+  private barrelModels!: Record<'plain' | BarrelMount, { lit: BufferGeometry; ink: BufferGeometry }>;
+  private barrelPlaceholdersFreed = false;
   /** The current weather piece, rebuilt when the weather changes. */
   private weatherGeometry: BufferGeometry | null = null;
 
@@ -279,6 +291,9 @@ export class GroveWorld {
   private buildRig(look: IslanderLook): IslanderRig {
     const rig = buildIslander(look, { face: true, materials: this.materials });
     rig.root.scale.setScalar(ISLANDER_SCALE);
+    // The rig's contact shadow lies at its feet (y = 0), on the sand itself: lift it 0.35 u like
+    // every other actor's shadow so it never fights the sand, ripples or planted strip for depth.
+    rig.shadow.position.y = GROVE_SHADOW_LIFT / ISLANDER_SCALE;
     this.scene.add(rig.root);
     // Measure the drawn centre and the hands in the stance pose, with the root at the origin.
     rig.root.position.set(0, 0, 0);
@@ -314,8 +329,9 @@ export class GroveWorld {
   setAtmosphere(next: Atmosphere): void {
     const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
     const weatherChanged = next.weather !== this.look.atmosphere.weather;
+    if (!skyChanged && !weatherChanged) return;
     this.look = resolveGroveLook(next);
-    if (skyChanged || weatherChanged) this.applyLook(skyChanged);
+    this.applyLook(skyChanged);
   }
 
   setLauncher(id: LauncherDesignId): void {
@@ -335,7 +351,8 @@ export class GroveWorld {
     this.sun.color.set(S.sunColor);
     this.sun.intensity = L.light.sunIntensity;
     this.sun.position.set(S.sunPosition[0], S.sunPosition[1], S.sunPosition[2]);
-    this.driftMat.opacity = S.driftShadow / 0.3;
+    // The drift geometry's peak alpha is 1, so the opacity is the shadow's strength.
+    this.driftMat.opacity = S.driftShadow;
     if (rebuildScenery) {
       for (const g of this.sceneryGeometries) g.dispose();
       const own = (g: BufferGeometry) => { this.sceneryGeometries.push(g); return g; };
@@ -364,14 +381,22 @@ export class GroveWorld {
     const d = launcherDesignFor(this.launcherId);
     const { body, glow } = launcherCartGeometry(d);
     const bodyInk = inflate(body, INK);
-    const barrel = launcherBarrelGeometry(d), barrelInk = inflate(barrel, INK);
-    this.launcherGeometries.push(body, bodyInk, barrel, barrelInk);
+    this.launcherGeometries.push(body, bodyInk);
+    // A plain barrel on the deck, and the two Twin Toss barrels on their crossbar arms.
+    const inked = (g: BufferGeometry) => { const ink = inflate(g, INK); this.launcherGeometries.push(g, ink); return { lit: g, ink }; };
+    this.barrelModels = { plain: inked(launcherBarrelGeometry(d)), left: inked(launcherBarrelGeometry(d, 'left')), right: inked(launcherBarrelGeometry(d, 'right')) };
     swap(this.cart.lit, body);
     swap(this.cart.ink, bodyInk);
     if (glow) this.launcherGeometries.push(glow);
     this.cart.glow.visible = !!glow;
     if (glow) swap(this.cart.glow, glow);
-    for (const b of this.barrels) { swap(b.lit, barrel); swap(b.ink, barrelInk); }
+    // The barrels' first geometries are placeholders; the models are shared, so set them directly.
+    for (const b of this.barrels) {
+      if (!this.barrelPlaceholdersFreed) { b.lit.geometry.dispose(); b.ink.geometry.dispose(); }
+      b.lit.geometry = this.barrelModels.plain.lit;
+      b.ink.geometry = this.barrelModels.plain.ink;
+    }
+    this.barrelPlaceholdersFreed = true;
   }
 
   /** Draw one frame of the grove from the rules' plain data. */
@@ -390,7 +415,7 @@ export class GroveWorld {
     reset(this.shadows);
     const shadow = (x: number, y: number, alt: number, rx: number, rz = rx) => {
       groveToWorld(x, y, alt, at);
-      push(this.shadows, at[0], 0.35, at[2], 0, 0, 0, rx, 1, rz);
+      push(this.shadows, at[0], GROVE_SHADOW_LIFT, at[2], 0, 0, 0, rx, 1, rz);
     };
 
     // Beetles.
@@ -451,11 +476,17 @@ export class GroveWorld {
     const rootX = x - this.islanderCentre.x, rootZ = (ISLANDER_Y - this.islanderCentre.y) / SIN_EL;
     this.islander.root.position.set(rootX, 0, rootZ);
     this.launcher.position.set(x, 0, rootZ + this.handleFromRoot.z - LAUNCHER_HANDLE[2]);
+    // Twin Toss: two barrels right under the pair of launch points, each on its own crossbar arm.
     const pair = frame.twinToss ? twinTossXs(x) : [x];
+    const models = this.barrelModels;
     for (let i = 0; i < this.barrels.length; i++) {
       const b = this.barrels[i];
       b.group.visible = i < pair.length;
-      if (b.group.visible) b.group.position.set(pair[i] - x, 0, 0);
+      if (!b.group.visible) continue;
+      const model = pair.length === 1 ? models.plain : i === 0 ? models.left : models.right;
+      b.lit.geometry = model.lit;
+      b.ink.geometry = model.ink;
+      b.group.position.set(pair[i] - x, 0, 0);
     }
     shadow(x, worldToGrove(0, 0, this.launcher.position.z).y, 0, 22, 17);
     finish(this.shadows);
@@ -500,8 +531,9 @@ export class GroveWorld {
     reset(this.drift);
     for (let i = 0; i < DRIFT_COUNT; i++) {
       const d = driftShadowAt(i, clock, rm);
-      if (!inView(d.x - d.scale, d.x + d.scale, d.y - d.scale, d.y + d.scale)) continue;
-      push(this.drift, d.x, 0.45, d.y / SIN_EL, 0, hash01(i) * 3, 0, d.scale, 1, d.scale * 0.8);
+      const reach = DRIFT_REACH * d.scale;
+      if (!inView(d.x - reach, d.x + reach, d.y - reach, d.y + reach)) continue;
+      push(this.drift, d.x, 0.45, d.y / SIN_EL, 0, d.turn, 0, d.scale, 1, d.scale * 0.8);
     }
     finish(this.drift);
 
