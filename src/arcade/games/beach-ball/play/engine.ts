@@ -536,6 +536,14 @@ export function beachPlayFixed(s: BeachPlayState): BeachFixed | null {
   return { result, helped: result.helped, winner: result.winner };
 }
 
+/**
+ * The speed the next serve goes at, from the points played so far and the Helper setting. The
+ * difficulty table reads it at a match's start and at its last serve before match point.
+ */
+export function beachNextServe(s: Pick<BeachPlayState, "level" | "mode" | "tier" | "helper" | "points">) {
+  return serveSpeed(courtOf(s), s.helper, s.points[0] + s.points[1]);
+}
+
 /** Refuses anything a real match cannot reach. */
 export function validBeachPlay(v: unknown): v is BeachPlayState {
   try {

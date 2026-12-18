@@ -3,7 +3,10 @@
  * state damaged in just its way.
  */
 import { describe, expect, it } from "vitest";
-import { BREATH_TICKS, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
+import { BREATH_TICKS, RING_REACH, RING_Y, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
+import { courtFor, ringX } from "../src/arcade/games/beach-ball/play/court";
+import { allLevelIds } from "../src/arcade/types";
+import { stressTwists } from "./helpers/beach-stress";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
 import { validState } from "../src/arcade/games/beach-ball/play/validate";
 import { rally, send, servedAt, start, tick, type Options } from "./helpers/beach-play";
@@ -310,6 +313,82 @@ describe("BB1.02's rules", () => {
       damage(v);
       expect(validBeachPlay(v)).toBe(false);
     });
+});
+
+/** A World 6 match well under way, with the tide having carried the ring 59 u right of the middle. */
+const tideMid = () => tick(start({ level: "w6-3" }), 900);
+/** A World 4 return off the paddle's right side, so the ball carries spin. */
+const spun = () => {
+  let s = rally({ x: 220, y: 505, vx: 0, vy: 300 }, { level: "w4-1" });
+  for (let k = 0; k < 40 && s.hits === 0; k++) s = tick(s);
+  expect(s.balls[0].spin).toBeGreaterThan(0);
+  return s;
+};
+const nearRing = () => rally({ x: 180, y: 400, vx: 0, vy: -300 }, { level: "w2-1" });
+/** Sets a waiting ball's serve to another speed, moving it at that speed too. */
+const reserve = (b: Loose, speed: number) => {
+  const k = speed / b.serve;
+  b.serve = speed;
+  b.vx *= k;
+  b.vy *= k;
+};
+
+const TWIST_BREAKS: Break[] = [
+  // The court's tier.
+  ["a second tier on a level", waiting, (v) => (v.tier = 1)],
+  ["a Free Play tier nothing has stepped up to yet", () => start({ level: "endless" }), (v) => (v.tier = 2)],
+  ["a fractional tier", waiting, (v) => (v.tier = 0.5)],
+  // The tide's own clock.
+  ["a tide clock on a ring that stands still", () => tick(start({ level: "w2-1" }), 30), (v) => (v.tideClock = 5)],
+  ["a tide clock behind the play clock on World 6", tideMid, (v) => (v.tideClock -= 1)],
+  ["a tide clock ahead of the play clock on World 6", tideMid, (v) => (v.tideClock += 1)],
+  ["a fractional tide clock", tideMid, (v) => ((v.tideClock += 0.5), (v.tick += 0.5))],
+  // The float ring and the napping turtle.
+  ["a ball on the turtle, inside the ring", nearRing, (v) => (v.balls[0].y = 330)],
+  ["a ball just inside the ring's 44 u reach", nearRing, (v) => (v.balls[0].y = RING_Y + RING_REACH - 0.01)],
+  ["a ball overlapping the ring where the tide has carried it", tideMid, (v) => {
+    const x = ringX(courtFor("w6-3", "solo"), v.tideClock);
+    expect(x).toBeGreaterThan(230);
+    // 40 u from the moving ring, but well clear of where a still ring would stand.
+    v.balls[0].x = x;
+    v.balls[0].y = RING_Y + 40;
+    v.balls[0].vy = Math.abs(v.balls[0].vy);
+  }],
+  ["a ring cue on a court with no ring", solo, (v) => (v.cue = "ring")],
+  // Spin.
+  ["spin on a court with no spin", solo, (v) => (v.balls[0].spin = 5)],
+  ["spin past the court's own", spun, (v) => (v.balls[0].spin = 34.3)],
+  ["spin that is not a number", spun, (v) => (v.balls[0].spin = "1")],
+  ["a waiting ball with spin", () => start({ level: "w4-2" }), (v) => (v.balls[0].spin = 1)],
+  // The serve's ramp.
+  ["a serve faster than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] + 1))],
+  ["a serve slower than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] - 1))],
+  ["an opening serve at a ramped speed", waiting, (v) => reserve(v.balls[0], v.balls[0].serve * 1.01)],
+  // How many balls are in play.
+  ["Free Play with a second ball its tier does not have", () => start({ level: "endless" }), (v) => v.balls.push({ ...v.balls[0] })],
+  ["Free Play with no ball", () => start({ level: "endless" }), (v) => (v.balls = [])],
+];
+
+describe("BB1.03's rules", () => {
+  for (const [name, make, damage] of TWIST_BREAKS)
+    it(`refuse ${name}`, () => {
+      const base = make();
+      expect(validBeachPlay(base), "the undamaged state").toBe(true);
+      const v = clone(base);
+      damage(v);
+      expect(validBeachPlay(v)).toBe(false);
+    });
+
+  it("accept every state reached on every level and Free Play, solo and together, Helper off and on", () => {
+    let ticks = 0;
+    for (const level of [...allLevelIds, "endless" as const])
+      for (const [mode, helper] of [["solo", false], ["together", true]] as const) {
+        const r = stressTwists(level, helper, mode, 1500, level.endsWith("-8") ? 1 / 60 : TICK);
+        expect(r.invalid, `${level} ${mode} ${helper}`).toBe(0);
+        ticks += r.ticks;
+      }
+    expect(ticks).toBeGreaterThanOrEqual(57 * 2 * 1500);
+  });
 });
 
 describe("each damaged state is refused", () => {
