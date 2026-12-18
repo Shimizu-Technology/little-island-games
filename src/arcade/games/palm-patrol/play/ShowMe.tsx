@@ -15,7 +15,7 @@ import type { CheerReason } from '../three/stance';
 import { groveFraming, groveToScreen, ISLANDER_Y, screenPointsFromPixels, type GroveFraming } from '../three/view';
 import { Effects } from './effects';
 import { stageInsets } from './framing';
-import { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, PROMPT_Y } from './GroveBoard';
+import { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, PROMPT_Y } from './groveLayout';
 import { NumberGroveStage } from './groveScene';
 import { launcherFor } from './launchers';
 import { GroveLessonRound, GROVE_LESSON, PatrolLessonRound, PATROL_LESSON } from './lesson';

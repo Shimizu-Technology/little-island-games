@@ -17,6 +17,7 @@ import { GROVE_ACTORS } from '../three/look';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { stageInsets } from './framing';
+import { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y, NOTICE_Y, PROMPT_Y } from './groveLayout';
 import { BeetlePresses, groveKey, groveKeyUp, GroveRun, type GroveEnding, type GroveMoment } from './groveRun';
 import { NumberGroveStage } from './groveScene';
 import { launcherFor } from './launchers';
@@ -48,15 +49,8 @@ export type NumberGroveBoardProps = {
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Room the "controls" bar keeps for Back and Pause at either end. */
 const BAR_SIDE = 66;
-/** Where things sit in the playfield (logical units): the prompt near the top, the notice and Help under the beetles. */
-export const PROMPT_Y = 20;
-export const NOTICE_Y = 222;
-export const HELP_Y = 296;
-/** The number badge each beetle wears: a disc this wide (u), centred this far above the beetle's middle. */
-export const BADGE_U = 40;
-export const BADGE_LIFT = 6;
-/** Badges are never smaller than this on screen (pt), however small the grove is drawn. */
-export const BADGE_MIN_PT = 34;
+/** Where things sit in the playfield (groveLayout.ts), kept there so the "Show me" lesson draws them the same way. */
+export { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y, NOTICE_Y, PROMPT_Y } from './groveLayout';
 
 /** Each beetle's tap column, left to right, in logical x: halfway between neighbours, edge to edge. */
 const COLUMNS: readonly [number, number][] = [[0, PICK_SPLITS[0]], [PICK_SPLITS[0], PICK_SPLITS[1]], [PICK_SPLITS[1], 360]];
