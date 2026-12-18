@@ -41,6 +41,15 @@ const FROZEN_DETAILS: Readonly<Record<string, string>> = {
   'crab-crossing/w3': 'Follow the moon to your burrow.',
   'crab-crossing/w6': 'Hop between small islands and moving logs.',
 };
+/**
+ * Canoe Cargo's two dares (src/arcade/dares.ts, slots 4064 and 4065) as their title and detail read when
+ * children found words in them. The 3D canoe hold words their details differently, so the list reads these
+ * frozen copies, keeping every word of today's text and adding none from the new.
+ */
+const FROZEN_DARES: Readonly<Record<number, readonly [title: string, detail: string]>> = {
+  4064: ['Two canoes at once', 'Send two canoes with one piece.'],
+  4065: ['Three canoes at once', 'Send three canoes with one piece.'],
+};
 let lexicon: ReadonlySet<string> | undefined;
 let trie: TrieNode | undefined;
 /** Existing human-facing Library, Explore, game help, Word Rescue, science and maths prose only.
@@ -125,7 +134,8 @@ export function getWordLexicon(): ReadonlySet<string> {
     // Crab Crossing's two dares change their words with the board that plays their level. A saved round is
     // checked against this list, so a word must not come or go with them. They add none of their own.
     if (dare.game === 'crab-crossing') continue;
-    prose(dare.title); prose(dare.detail);
+    const [title, detail] = FROZEN_DARES[dare.slot] ?? [dare.title, dare.detail];
+    prose(title); prose(detail);
   }
   for (const habitat of HABITATS) {
     prose(habitat.animal); prose(habitat.home); prose(habitat.why);

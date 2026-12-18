@@ -1,9 +1,9 @@
 /**
  * Canoe Cargo's arcade entry with the off switch applied (spec: "Off switch"). `today` is the 2D entry
  * exactly as it plays now. A level whose world is in `on` plays the 3D hold with its own card, goal
- * line, Helper words, learning skill (Number Voyage), world note, harbors, board, header and
- * Pause-sheet controls; every other world, Number Voyage and Free Play keep all of today's, field by
- * field and level by level.
+ * line, Helper words, learning skill (Number Voyage), world note, harbors, board, header,
+ * Pause-sheet controls and pictures (the child's Islander with Poko, `heroWithIslander`); every other
+ * world, Number Voyage and Free Play keep all of today's, field by field and level by level.
  * With the switch empty, as it ships, the entry is today's own object, unchanged.
  *
  * Nothing here or in what it imports runs at load: the 3D board and meter load lazily (lazy.tsx), the
@@ -49,6 +49,12 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
         return credit && skill ? { ...credit, skill } : credit;
       },
     } : {}),
+    // A world whose levels play the 3D hold pictures the child's Islander with Poko on the level card, map
+    // and Pause sheet, and Poko alone beside the shared Islander on the result; every other keeps today's picture.
+    heroWithIslander: (world) => {
+      const first = world === 'endless' ? world : today.levels.find(l => l.world === world);
+      return first !== undefined && playsCargo3D(first, on);
+    },
     // The 3D hold draws under the slim "controls" bar; a 2D level keeps today's header.
     headerMode: (level, view) => cargoHeaderMode(level, on) ?? today.headerMode?.(level, view),
     PauseExtra: ({ level }) => (playsCargo3D(level, on) ? <CargoPauseExtra level={level} on={on}/> : TodayExtra ? <TodayExtra level={level}/> : null),
