@@ -31,22 +31,17 @@ import {
 import type { Paddle, Seat } from "./controls";
 import { serveSpeed, serveSpot } from "./court";
 import { minVy, speedCap } from "./physics";
+import { BALL_FIELDS, BIBI_FIELDS, FINGER_FIELDS, PADDLE_FIELDS, POINT_FIELDS, STATE_FIELDS } from "./shape";
 import {
-  BALL_KEYS,
-  BIBI_KEYS,
   courtOf,
-  FINGER_KEYS,
   fingerId,
   isBibi,
-  KEYS,
   live,
   longestWait,
   matchPoint,
   openingToward,
   openingWait,
-  PADDLE_KEYS,
   paddleWidth,
-  POINT_KEYS,
   winCue,
   won as wonPhase,
   wonBy,
@@ -65,7 +60,7 @@ const num = (v: unknown, lo = -Infinity, hi = Infinity): v is number => typeof v
 const whole = (v: unknown, hi = MAX_SCORE): v is number => num(v, 0, hi) && Number.isInteger(v);
 
 export function validState(v: unknown): v is BeachPlayState {
-  if (!exact(v, KEYS) || v.version !== 1) return false;
+  if (!exact(v, STATE_FIELDS) || v.version !== 1) return false;
   // The level and the mode rebuild the court every other rule is checked against.
   if (!(v.level === "endless" || validLevelId(v.level))) return false;
   if (!(v.mode === "solo" || v.mode === "together")) return false;
@@ -81,7 +76,7 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!whole(v.tick, MAX_TICKS) || !whole(v.hits) || !whole(v.ballRally) || !whole(v.score) || !whole(v.event)) return false;
   if (!Array.isArray(v.points) || v.points.length !== 2 || !v.points.every((n) => whole(n))) return false;
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
-  if (!exact(v.bibi, BIBI_KEYS)) return false;
+  if (!exact(v.bibi, BIBI_FIELDS)) return false;
   const s = v as BeachPlayState;
   return validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBalls(s);
 }
@@ -156,12 +151,12 @@ export function reachableScore(points: readonly [number, number], target: number
 }
 
 function validPaddle(s: BeachPlayState, seat: Seat, p: unknown): p is Paddle {
-  if (!exact(p, PADDLE_KEYS) || typeof p.glide !== "boolean") return false;
+  if (!exact(p, PADDLE_FIELDS) || typeof p.glide !== "boolean") return false;
   const width = paddleWidth(s, seat);
   // A paddle stays on its rail, and its smoothed speed within 600 u/s.
   if (!num(p.x, railMin(width), railMax(width)) || !num(p.pvx, -PVX_MAX, PVX_MAX)) return false;
   if (p.finger === null) return p.pvx === 0 && !p.glide;
-  if (!exact(p.finger, FINGER_KEYS) || !fingerId(p.finger.id) || !num(p.finger.x, railMin(width), railMax(width))) return false;
+  if (!exact(p.finger, FINGER_FIELDS) || !fingerId(p.finger.id) || !num(p.finger.x, railMin(width), railMax(width))) return false;
   // A gliding paddle has no flick speed, and locks 1:1 once within 18 u of its finger.
   return !p.glide || (p.pvx === 0 && Math.abs((p.finger.x as number) - p.x) > LOCK);
 }
@@ -180,7 +175,7 @@ function validPaddles(s: BeachPlayState): boolean {
 }
 
 function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
-  if (!exact(v, BALL_KEYS)) return false;
+  if (!exact(v, BALL_FIELDS)) return false;
   if (![v.x, v.y, v.vx, v.vy].every((n) => num(n))) return false;
   const court = courtOf(s);
   if (!whole(v.wait, longestWait(court.balls)) || !whole(v.rally) || (v.rally as number) > s.ballRally || !whole(v.goals)) return false;
@@ -191,7 +186,7 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   if (b.vy === 0 || speed > speedCap(s.helper) + EPS) return false;
   // A ball carries its last point only through that point's breath.
   if ((b.point !== null) !== (b.wait > 0 && b.goals > 0)) return false;
-  if (b.point !== null && (!exact(b.point, POINT_KEYS) || !(b.point.seat === 0 || b.point.seat === 1) || !num(b.point.x, WALL_LO, WALL_HI))) return false;
+  if (b.point !== null && (!exact(b.point, POINT_FIELDS) || !(b.point.seat === 0 || b.point.seat === 1) || !num(b.point.x, WALL_LO, WALL_HI))) return false;
   if (b.wait > 0) {
     // A waiting ball sits on its own serve spot at its serve speed, with no hits yet.
     const [x, y] = serveSpot(court, index);

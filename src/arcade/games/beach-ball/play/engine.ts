@@ -31,7 +31,6 @@ import {
   MAX_SCORE,
   MAX_STEP_SECONDS,
   MAX_TICKS,
-  MID_X,
   PARTY_TICKS,
   RIBBON_TICKS,
   SERVE_SPREAD,
@@ -41,9 +40,10 @@ import {
   WALL_HI,
   WALL_LO,
 } from "./constants";
-import { claimSeat, clampRail, dragPaddle, liftPaddle, pressPaddle, seatOf, stepPaddle, type Mode, type Paddle, type Seat } from "./controls";
+import { claimSeat, clampRail, dragPaddle, liftPaddle, pressPaddle, seatOf, stepPaddle, type Mode, type Seat } from "./controls";
 import { serveSpeed, serveSpot } from "./court";
 import { latestBreath } from "./breath";
+import { ballAt, blankState, idlePaddle, pointAt } from "./shape";
 import { contactOffset, flickOf, humanReturn, minVy, returnSine, returned, speedCap, sweptCapsule, wallBounce, wallTime } from "./physics";
 import {
   bibiReturn,
@@ -72,8 +72,6 @@ import { validState } from "./validate";
 export * from "./state";
 export { breathView, latestBreath, ribbonShown, type BreathView } from "./breath";
 
-const idle = (x: number): Paddle => ({ x, pvx: 0, finger: null, glide: false });
-
 function emit(s: BeachPlayState, cue: BeachCue) {
   s.cue = cue;
   s.event++;
@@ -90,7 +88,7 @@ function serve(s: BeachPlayState, index: number, toward: Seat, wait: number, goa
     speed = serveSpeed(court, s.helper),
     vx = (r - 0.5) * speed * SERVE_SPREAD;
   s.rng = rng;
-  return { x, y, vx, vy: (toward === 0 ? 1 : -1) * Math.sqrt(speed * speed - vx * vx), wait, serve: speed, rally: 0, goals, point };
+  return ballAt(x, y, vx, (toward === 0 ? 1 : -1) * Math.sqrt(speed * speed - vx * vx), wait, speed, goals, point);
 }
 
 export function createBeachPlay(
@@ -101,35 +99,7 @@ export function createBeachPlay(
   strength: Strength = "gentle",
   opening: Seat = 0
 ): BeachPlayState {
-  const id = typeof level === "string" ? level : level.id;
-  const s: BeachPlayState = {
-    version: 1,
-    level: id,
-    seed: seed >>> 0,
-    rng: seed >>> 0,
-    mode,
-    strength,
-    helper,
-    helped: helper,
-    // A solo match always opens toward the child.
-    opening: mode === "solo" ? 0 : opening === 1 ? 1 : 0,
-    phase: "play",
-    hold: "none",
-    count: 0,
-    party: 0,
-    carry: 0,
-    tick: 0,
-    paddles: [idle(MID_X), idle(MID_X)],
-    bibi: { aim: MID_X },
-    balls: [],
-    points: [0, 0],
-    hits: 0,
-    ballRally: 0,
-    winner: null,
-    score: 0,
-    cue: "ready",
-    event: 0,
-  };
+  const s = blankState(typeof level === "string" ? level : level.id, seed, helper, mode, strength, opening);
   // The opening faceoff: Ball 1 drops in toward the opening seat, and Ball 2 drops in 0.60 s later
   // on the other lane, toward the other seat.
   for (let i = 0; i < courtOf(s).balls; i++) s.balls.push(serve(s, i, openingToward(s.opening, i), openingWait(i), 0, null));
@@ -144,7 +114,7 @@ function countBibiReaction(_s: BeachPlayState) {}
 /** Tick order step 3: human paddles follow their fingers; Bibi's paddle goes where she is told. */
 function movePaddles(s: BeachPlayState) {
   s.paddles[0] = stepPaddle(s.paddles[0]);
-  s.paddles[1] = isBibi(s, 1) ? idle(clampRail(s.bibi.aim, paddleWidth(s, 1))) : stepPaddle(s.paddles[1]);
+  s.paddles[1] = isBibi(s, 1) ? idlePaddle(clampRail(s.bibi.aim, paddleWidth(s, 1))) : stepPaddle(s.paddles[1]);
 }
 
 /** One straight piece of a ball's move within a tick, and the wall it ends on (0 for none). */
@@ -229,7 +199,7 @@ function goal(s: BeachPlayState, i: number) {
   s.points[scorer]++;
   if (scorer === 0 || s.mode === "together") s.score = Math.min(MAX_SCORE, s.score + GOAL_POINTS);
   emit(s, "point");
-  const point = { seat: scorer, x: Math.max(WALL_LO, Math.min(WALL_HI, b.x)) };
+  const point = pointAt(scorer, Math.max(WALL_LO, Math.min(WALL_HI, b.x)));
   s.balls[i] = serve(s, i, scorer === 0 ? 1 : 0, BREATH_TICKS, b.goals + 1, point);
 }
 

@@ -14,9 +14,9 @@ import { courtFor, type Court } from "./court";
 /** Bibi's strength, the same three choices as today's family setup. */
 export type Strength = "gentle" | "steady" | "zippy";
 /**
- * play: the match runs. celebrate: the winning point has landed and the 1.60 s celebration runs,
- * with the result already fixed. cleared: a solo win or any two-player win. over: Bibi won.
- * stopped: Finish.
+ * The match's phase. While it plays, the match runs. Once the winning point lands it celebrates
+ * for 1.60 s with its result already fixed, and then it ends cleared after a solo win or any
+ * two-player win, or over when Bibi won. Finish stops Free Play at once.
  */
 export type BeachPhase = "play" | "celebrate" | "cleared" | "over" | "stopped";
 /** The point a ball has just ended: the seat that won it, and where along the end line it left. */
@@ -38,9 +38,9 @@ export type Ball = {
   point: BallPoint | null;
 };
 /**
- * How play is held. none: it runs. paused: the Pause sheet is open and everything is frozen.
- * tap: back from a pause mid-rally, frozen until a tap. count: the 3, 2, 1 count before the
- * rally goes on.
+ * How play is held. With no hold it runs. While paused, the Pause sheet is open and everything
+ * is frozen. Back from a pause mid-rally, it stays frozen until a tap, and then runs the 3, 2, 1
+ * count before the rally goes on.
  */
 export type BeachHold = "none" | "paused" | "tap" | "count";
 /** Bibi's paddle in a solo match. `aim` is where she is told to stand; BB1.04 adds her own choices. */
@@ -100,16 +100,6 @@ export type BeachPlayInput =
 export type BeachPlayResult = ArcadeResult & { helped: boolean; winner: Seat | null };
 /** The result fixed when the celebration starts, in the shape of the shared board's `onEnd`. */
 export type BeachFixed = { result: BeachPlayResult; helped: boolean; winner: Seat | null };
-
-export const KEYS = [
-  "version", "level", "seed", "rng", "mode", "strength", "helper", "helped", "opening", "phase", "hold", "count", "party",
-  "carry", "tick", "paddles", "bibi", "balls", "points", "hits", "ballRally", "winner", "score", "cue", "event",
-];
-export const BALL_KEYS = ["x", "y", "vx", "vy", "wait", "serve", "rally", "goals", "point"];
-export const POINT_KEYS = ["seat", "x"];
-export const PADDLE_KEYS = ["x", "pvx", "finger", "glide"];
-export const FINGER_KEYS = ["id", "x"];
-export const BIBI_KEYS = ["aim"];
 
 /** The match is over and its result is final. The celebration is not terminal yet. */
 export const terminal = (phase: BeachPhase) => phase !== "play" && phase !== "celebrate";
