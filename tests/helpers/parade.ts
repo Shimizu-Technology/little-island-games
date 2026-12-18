@@ -1,7 +1,8 @@
 /** Shared helpers for the Rail Parade parade-engine tests (tests/parade-*.test.ts). */
 import { expect } from "vitest";
-import { advance, type Engine } from "../../src/arcade/games/rail-parade/parade/bot";
+import { advance, type BotRun, type Engine } from "../../src/arcade/games/rail-parade/parade/bot";
 import { paradeIn, type Direction, type ParadeGarden, type ParadeInput, type ParadeState, type Square } from "../../src/arcade/games/rail-parade/parade/engine";
+import { servedProblems } from "../../src/arcade/games/rail-parade/parade/prove";
 import { ARCADE_COLS, ARCADE_ROWS } from "../../src/arcade/games/rail-parade/parade/tuning";
 
 export const tick = { type: "tick" } as const;
@@ -79,4 +80,12 @@ export function draw(g: ParadeGarden, s: ParadeState): string {
     rows.push(out);
   }
   return rows.join("\n");
+}
+
+/** The served engine replays the bot's swipes to the same end, every state on the way valid, and the bot reacted to every real pickup. */
+export function served(run: BotRun, start: ParadeState) {
+  const { problems, end } = servedProblems(run, start);
+  expect(problems).toEqual([]);
+  expect(end).toEqual(run.state);
+  return end;
 }
