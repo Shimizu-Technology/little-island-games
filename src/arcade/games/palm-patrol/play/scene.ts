@@ -11,7 +11,9 @@ import type { GroveBeetle, GrovePowerUp, GroveSceneFrame, GroveShield } from '..
 import { GroveWorld } from '../three/GroveWorld';
 import type { LauncherDesignId } from '../three/launcher';
 import type { CheerReason } from '../three/stance';
+import type { GroveWorldId } from '../three/look';
 import { stageInsets } from './framing';
+import type { SceneryBlend } from './scenery';
 
 export type StageView = {
   /** The board's size in points. */
@@ -25,6 +27,8 @@ export type StageView = {
   cheer: { reason: CheerReason; t: number } | null;
   atmosphere?: Atmosphere;
   launcher: LauncherDesignId;
+  /** The world whose scenery shows, or the ease between two (play/scenery.ts); the grove keeps its own when absent. */
+  scenery?: SceneryBlend;
 };
 
 export function groveFrameOf(v: PatrolView, o: StageView): GroveSceneFrame {
@@ -53,13 +57,15 @@ export function groveFrameOf(v: PatrolView, o: StageView): GroveSceneFrame {
     reducedMotion: o.reducedMotion,
     atmosphere: o.atmosphere,
     launcher: o.launcher,
+    ...(o.scenery ? { scenery: o.scenery } : {}),
   };
 }
 
 export class PatrolStage {
   readonly grove: GroveWorld;
-  constructor(look: IslanderLook, o: { launcher: LauncherDesignId; atmosphere?: Atmosphere }) {
-    this.grove = new GroveWorld(look, { launcher: o.launcher, atmosphere: o.atmosphere });
+  /** `worlds` are the worlds the round may show, the first its start (a level's own world, or Endless's cycle). */
+  constructor(look: IslanderLook, o: { launcher: LauncherDesignId; atmosphere?: Atmosphere; worlds?: readonly GroveWorldId[] }) {
+    this.grove = new GroveWorld(look, { launcher: o.launcher, atmosphere: o.atmosphere, world: o.worlds?.[0], worlds: o.worlds });
   }
   update(v: PatrolView, o: StageView) {
     this.grove.update(groveFrameOf(v, o));
