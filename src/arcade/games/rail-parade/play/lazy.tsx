@@ -15,7 +15,8 @@ import { playsRail3D } from './choose';
 const Lesson = lazy(() => import('./ShowMe').then((m) => ({ default: m.ParadeLesson })));
 const Extra = lazy(() => import('./PauseExtra').then((m) => ({ default: m.RailPauseExtra })));
 
-export function LazyParadeLesson(p: { outfit?: OutfitId; active?: boolean }) {
+/** `learning`: Clever Chicks' lesson, one untimed swipe onto the next tile, instead of the parade's. */
+export function LazyParadeLesson(p: { outfit?: OutfitId; active?: boolean; learning?: boolean }) {
   return <Suspense fallback={null}><Lesson {...p}/></Suspense>;
 }
 

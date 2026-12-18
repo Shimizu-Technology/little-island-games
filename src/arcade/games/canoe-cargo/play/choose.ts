@@ -14,7 +14,7 @@
  */
 import type { ArcadeHeaderMode } from '../../../plays';
 import type { ArcadeLevel } from '../../../types';
-import { cargoTarget } from '../cargo/pace';
+import { cargoTarget, isVoyage, voyageSum } from '../cargo/pace';
 import { provedCargo } from '../cargo/proved';
 import { CARGO_3D, type Cargo3DSwitch } from './switch';
 
@@ -43,8 +43,16 @@ export function cargo3DLevel(level: Pick<ArcadeLevel, 'id' | 'world' | 'index' |
     name: level.name,
     target,
     seeds,
-    goals: [`Send ${target} canoes`, 'Need one wave rescue at most', 'Need no wave rescue'],
+    goals: isVoyage(level.id) ? voyageGoals(target, voyageSum(level.id)) : [`Send ${target} canoes`, 'Need one wave rescue at most', 'Need no wave rescue'],
   };
+}
+
+/**
+ * Number Voyage's three star goals on its level card (spec decision Q8): send the canoes; miss the sum
+ * in one row at most, with no wave; make the sum in every row, with no wave. They never mention hearts.
+ */
+export function voyageGoals(target: number, sum: number): [string, string, string] {
+  return [`Send ${target} canoes`, `Miss ${sum} in one row at most, with no wave`, `Make ${sum} in every row, with no wave`];
 }
 
 /** Free Play plays in 3D when it is switched on; it needs no seed pool. */

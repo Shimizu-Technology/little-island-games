@@ -8,13 +8,18 @@
  * A world the new rules don't yet describe (flight/levels.ts) keeps the old game even when listed.
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
+import { canopyLevel, type CanopyLevel } from '../flight/canopy';
 import { flightLevel, type FlightLevel } from '../flight/levels';
 
 export const FLIGHT_3D: ReadonlySet<WorldId | 'endless'> = new Set<WorldId | 'endless'>([]);
 
-/** The new game's own level for this one, or null when the old 2D flight plays it. */
+/** The new game's own level for this one, or null when the old 2D flight plays it. Number Canopy has its own (canopy3DLevel). */
 export function flight3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): FlightLevel | null {
-  return FLIGHT_3D.has(level.world) ? flightLevel(level.id) ?? null : null;
+  return level.world !== 'learn' && FLIGHT_3D.has(level.world) ? flightLevel(level.id) ?? null : null;
+}
+/** Number Canopy's new level (p2.10: choose a ring) once 'learn' is in the set, or null when today's math world plays it. */
+export function canopy3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): CanopyLevel | null {
+  return level.world === 'learn' && FLIGHT_3D.has('learn') ? canopyLevel(level.id) ?? null : null;
 }
 export const playsFlight3D = (level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless') =>
-  level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null;
+  level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null || canopy3DLevel(level) !== null;

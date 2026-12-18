@@ -3,6 +3,7 @@ import type { OutfitId } from '../../../progress';
 import type { CargoKind } from '../engine';
 import type { HarborIslanderPose } from './stance';
 import type { HarborInsets, HarborMode } from './view';
+import type { HarborScenery } from './worldScenery';
 
 /**
  * What the rules hand the harbor each frame. Cells are grid coordinates (row 0 at the top, -3..-1
@@ -35,6 +36,11 @@ export type HarborSceneFrame = {
   readonly active?: readonly HarborCell[];
   /** Lantern landing light: the exact cells where the active bundle will come to rest. */
   readonly landing?: readonly HarborGridPoint[];
+  /**
+   * Helper's golden lantern shimmer in Number Voyage: the hold cells of the hint's spot, and how
+   * bright the shimmer is (0..1). Drawing it never changes play or stars.
+   */
+  readonly hint?: { readonly cells: readonly HarborGridPoint[]; readonly glow: number } | null;
   /**
    * Sailing canoes on the lagoon behind the hold: `col` across, and each canoe's waterline drawn on
    * `row`'s lower edge (rows may be fractional), so a canoe launched from a cleared row sails level with it.
@@ -71,4 +77,9 @@ export type HarborSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /**
+   * The world whose harbor shows, or `t` of the way from one world's harbor to the next (Free Play).
+   * The harbor keeps the world it shows when not given.
+   */
+  readonly scenery?: HarborScenery;
 };

@@ -1,7 +1,7 @@
 /**
  * Canoe Cargo's rules as a pure engine (spec: "Our own shapes", "Controls, landing feel and clear
  * choreography", "High-water warning, hearts and Big Wave Rescue", "Pausing and Helper mid-round",
- * "Goals, score, saves and dares"; issues CC1.02 and CC1.03).
+ * "Goals, score, saves and dares", "Number Voyage"; issues CC1.02, CC1.03 and CC1.13).
  *
  * Seam: create, step, reduce, result, validate, the same as Crab Crossing's. No clock, no
  * Math.random: time comes in through `step` and is simulated in whole ticks of 1 ms (tuning.ts),
@@ -16,12 +16,17 @@
  * sending the level's target starts the 1.0 s `sail` beat and then `cleared`; Endless's Finish
  * goes straight to `finished`. Pause sits beside the phase in `pause`, so it freezes any of them.
  *
+ * Number Voyage (`learn-1` to `learn-8`) runs on the same phases. Its bundles never fall on their own,
+ * it has no hearts and no tides, and a full hold always gets the gentle "Tide makes room!" wave (the
+ * same rescue), so it never ends in a loss. Every full row either makes the level's sum and sails two
+ * canoes, or misses it and sails one; a missed row or a wave marks the round helped.
+ *
  * Today's 2D Canoe Cargo (../engine.ts) is separate and unchanged.
  */
 import type { ArcadeResult } from "../../../types";
 import { bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type CargoKind, type CargoPiece, type Cell } from "./bundles";
 import { nextRandom } from "../../../types";
-import { cargoTarget, fallMs, isVoyage, OPENING_GAP, openingGap, openingRows, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
+import { cargoTarget, fallMs, isVoyage, OPENING_GAP, openingGap, openingRows, openingValue, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
 import {
   BREATH_MS,
   CEILING,
@@ -74,7 +79,10 @@ export type CargoState = {
   level: CargoLevelId;
   seed: number;
   helper: boolean;
-  /** Helper was on at some point this round; never cleared. */
+  /**
+   * Helper was on at some point this round; never cleared. In Number Voyage a full row that missed
+   * the sum, or a "Tide makes room!" wave, marks it too.
+   */
   helped: boolean;
   phase: CargoPhase;
   /** Milliseconds simulated. */
@@ -209,15 +217,22 @@ export const lockPoints = (rows: number, bonus: number, combo: number) => rows *
 /**
  * The hold a level opens with: its opening rows of stuck crates on the keel, each with a 4-wide gap
  * (pace.ts). They use no random numbers, so a level's bundles come in the same order with or without them.
+ * Number Voyage's crates carry the level's opening number (pace.ts `openingValue`); every other is worth 1.
  */
 export function openingHold(level: CargoLevelId): (CargoParcel | null)[] {
-  const board: (CargoParcel | null)[] = Array(COLS * ROWS).fill(null);
+  const board: (CargoParcel | null)[] = Array(COLS * ROWS).fill(null),
+    value = openingValue(level);
   for (let j = 0; j < openingRows(level); j++) {
     const gap = openingGap(level, j);
-    for (let c = 0; c < COLS; c++) if (c < gap || c >= gap + OPENING_GAP) board[(ROWS - 1 - j) * COLS + c] = { kind: "crate", value: 1, stuck: true };
+    for (let c = 0; c < COLS; c++) if (c < gap || c >= gap + OPENING_GAP) board[(ROWS - 1 - j) * COLS + c] = { kind: "crate", value, stuck: true };
   }
   return board;
 }
+
+/** Number Voyage: full rows that made the level's sum (each sailed a second canoe). */
+export const voyageMatched = (s: Pick<CargoState, "level" | "lines" | "canoes">) => (isVoyage(s.level) ? s.canoes - s.lines : 0);
+/** Number Voyage: full rows that missed the level's sum. Every full row there either makes it or misses it. */
+export const voyageMissed = (s: Pick<CargoState, "level" | "lines" | "canoes">) => (isVoyage(s.level) ? s.lines - voyageMatched(s) : 0);
 
 export function createCargo3D(level: CargoLevelId, seed: number, helper = false): CargoState {
   if (!validCargoLevel(level)) throw new Error(`${String(level)} is not a cargo level`);
@@ -417,6 +432,8 @@ function lock(s: CargoState, drop: CargoDrop | null) {
   s.lastBonus = bonus;
   s.lastPoints = points;
   s.lastDrop = drop;
+  // A full row that missed the sum keeps the round from counting as independent learning credit.
+  if (sum && bonus < rows.length) s.helped = true;
   s.soft = false;
   s.clock = 0;
   s.grounded = 0;
@@ -600,17 +617,34 @@ export function cargoStars(s: Pick<CargoState, "phase" | "rescues">): 0 | 1 | 2 
   if (s.phase !== "cleared") return 0;
   return s.rescues === 0 ? 3 : s.rescues === 1 ? 2 : 1;
 }
+/**
+ * Number Voyage: 1 star for sending the target (a round that needed a "Tide makes room!" wave stays
+ * at 1), 2 with at most one row that missed the sum and no wave, 3 when every full row made the sum
+ * and no wave came. Helper's hints never change stars.
+ */
+export function voyageStars(s: Pick<CargoState, "phase" | "rescues" | "level" | "lines" | "canoes">): 0 | 1 | 2 | 3 {
+  if (s.phase !== "cleared") return 0;
+  if (s.rescues > 0) return 1;
+  const missed = voyageMissed(s);
+  return missed === 0 ? 3 : missed === 1 ? 2 : 1;
+}
 export function cargoResult(s: CargoState): (ArcadeResult & { helped: boolean }) | null {
   if (!cargoDone(s)) return null;
   const cleared = s.phase === "cleared",
+    voyage = isVoyage(s.level),
     parts = [`${s.canoes} canoe${s.canoes === 1 ? "" : "s"} sailed`];
-  if (!isVoyage(s.level)) parts.push(`${s.rescues} rescue${s.rescues === 1 ? "" : "s"}`);
-  // Crates freed are worth a line only where stuck crates came in: opening rows or tide rows.
-  if (openingRows(s.level) > 0 || s.tides > 0 || s.freed > 0) parts.push(`${s.freed} crate${s.freed === 1 ? "" : "s"} freed`);
+  if (voyage) {
+    const matched = voyageMatched(s);
+    parts.push(`${matched} matching sum${matched === 1 ? "" : "s"}`);
+  } else {
+    parts.push(`${s.rescues} rescue${s.rescues === 1 ? "" : "s"}`);
+    // Crates freed are worth a line only where stuck crates came in: opening rows or tide rows.
+    if (openingRows(s.level) > 0 || s.tides > 0 || s.freed > 0) parts.push(`${s.freed} crate${s.freed === 1 ? "" : "s"} freed`);
+  }
   return {
     cleared,
     outcome: cleared ? "cleared" : s.phase === "finished" ? "stopped" : "game-over",
-    stars: cargoStars(s),
+    stars: voyage ? voyageStars(s) : cargoStars(s),
     score: s.score,
     detail: parts.join(" · "),
     facts: { rows: s.bestRows },
@@ -635,14 +669,14 @@ function validPiece(v: unknown, numbered: boolean, turned: boolean): v is CargoP
     int(v.value, 1, numbered ? 3 : 1)
   );
 }
-function validParcel(v: unknown, numbered: boolean): v is CargoParcel {
+function validParcel(v: unknown, level: CargoLevelId): v is CargoParcel {
   return (
     exact(v, ["kind", "value", "stuck"]) &&
     cargoKinds.includes(v.kind as CargoKind) &&
-    int(v.value, 1, numbered ? 3 : 1) &&
+    int(v.value, 1, isVoyage(level) ? 3 : 1) &&
     typeof v.stuck === "boolean" &&
-    // Stuck parcels are always weathered crates.
-    (!v.stuck || v.kind === "crate")
+    // Stuck parcels are always weathered crates, carrying the level's opening number.
+    (!v.stuck || (v.kind === "crate" && v.value === openingValue(level)))
   );
 }
 function validDrop(v: unknown): v is CargoDrop {
@@ -673,7 +707,7 @@ function validState(v: unknown): v is CargoState {
   if (!cargoRunning(v as CargoState) && v.carry !== 0) return false;
 
   // The hold: parcels only, never a full row (a full row always sails at once).
-  if (!Array.isArray(v.board) || v.board.length !== COLS * ROWS || !v.board.every((p) => p === null || validParcel(p, numbered))) return false;
+  if (!Array.isArray(v.board) || v.board.length !== COLS * ROWS || !v.board.every((p) => p === null || validParcel(p, level))) return false;
   for (let row = 0; row < ROWS; row++) if (v.board.slice(row * COLS, (row + 1) * COLS).every(Boolean)) return false;
 
   // Pieces: the bag of six, the queue, the Deck.
@@ -690,6 +724,8 @@ function validState(v: unknown): v is CargoState {
   if (s.lastRows.some((r, i) => i > 0 && r <= s.lastRows[i - 1])) return false;
   if (s.lines > s.loads * 4 || s.bestRows > s.lines || s.bestRows < s.lastRows.length || s.freed > s.lines * COLS || s.lastCombo > s.loads) return false;
   if (s.lastBonus > s.lastRows.length || s.canoes < s.lines || s.canoes > s.lines * 2 || (!numbered && (s.canoes !== s.lines || s.lastBonus !== 0))) return false;
+  // The last lock's matching rows are among every matching row the round has sailed.
+  if (numbered && s.lastBonus > voyageMatched(s)) return false;
   if ((s.lastCombo > 0) !== (s.lastRows.length > 0)) return false;
   // The streak is the last lock's, unless a rescue has since reset it.
   if (s.combo !== s.lastCombo && !(s.combo === 0 && s.rescues > 0)) return false;
@@ -724,7 +760,10 @@ function validState(v: unknown): v is CargoState {
 
   // Hearts: 3 (5 with Helper) less one a rescue; the last one spent only on the way out.
   if (numbered) {
-    if (s.hearts !== 0 || (s.rescues > 0 && !s.helped)) return false;
+    // A wave or a full row that missed the sum always marks the round helped.
+    if (s.hearts !== 0 || ((s.rescues > 0 || voyageMissed(s) > 0) && !s.helped)) return false;
+    // The only stuck crates are the opening row's, so no more can have been freed.
+    if (s.freed > openingRows(level) * (COLS - OPENING_GAP)) return false;
   } else {
     const left = maxHearts(s) - s.rescues;
     if (!int(s.rescues, 0, HELPER_HEARTS - 1)) return false;
