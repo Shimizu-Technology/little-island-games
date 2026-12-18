@@ -8,6 +8,7 @@
  */
 import { flightLevel as oldLevel } from "../../scrolling/content";
 import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
+import { provedFlight } from "./proved";
 import { GUST_MAX, MIN_TREE_SECONDS, MOVE_MAX, OPEN_MIN } from "./tuning";
 
 /** A gust schedule, in seconds of flying: calm, then streaks for `warn`, then wind for `blow`. */
@@ -46,6 +47,8 @@ export type FlightLevel = ArcadeLevel & {
   readonly recipe: FlightRecipe;
   readonly counting: boolean;
   readonly rulesVersion: 1;
+  /** The seeds this level may serve: only those the planning bot proved (proved.ts). */
+  readonly seeds: readonly number[];
 };
 
 export const LEVELS_PER_WORLD = 8;
@@ -103,11 +106,18 @@ function makeLevel(id: LevelId): FlightLevel | null {
     // Level ids, names and tree counts don't change.
     { name, target } = oldLevel(id),
     fruitGoal = Math.ceil(target * 0.85);
-  return { id, world, index, name, step, target, fruitGoal, goals: flightGoals(target, fruitGoal), recipe: recipe(step), counting: false, rulesVersion: 1 };
+  const seeds = (provedFlight.levels[id] ?? []).map((entry) => Number(entry.split(":")[0]) >>> 0);
+  return { id, world, index, name, step, target, fruitGoal, goals: flightGoals(target, fruitGoal), recipe: recipe(step), counting: false, rulesVersion: 1, seeds };
 }
 
 export const flightLevels: readonly FlightLevel[] = Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`w1-${i + 1}`)!);
 export const flightLevel = (id: LevelId): FlightLevel | undefined => flightLevels.find((l) => l.id === id);
+/** The seed a round plays. Only a proved seed is ever served, Endless too; with none the round cannot start. */
+export function flightSeed(level: FlightLevel | "endless", entropy: number): number {
+  const seeds = level === "endless" ? provedFlight.endlessSeeds : level.seeds;
+  if (!seeds.length) throw new Error(`${level === "endless" ? "Endless" : level.id} has no proved seeds`);
+  return seeds[(entropy >>> 0) % seeds.length];
+}
 
 /** Endless gets harder in six even steps, one every ten trees, until tree 60; then it holds. */
 export const ENDLESS_STEPS = 6;

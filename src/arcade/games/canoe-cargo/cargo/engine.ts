@@ -21,7 +21,7 @@
 import type { ArcadeResult } from "../../../types";
 import { bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type CargoKind, type CargoPiece, type Cell } from "./bundles";
 import { nextRandom } from "../../../types";
-import { cargoTarget, fallMs, isVoyage, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
+import { cargoTarget, fallMs, isVoyage, OPENING_GAP, openingGap, openingRows, tideRule, validCargoLevel, voyageSum, type CargoLevelId, type TideRule } from "./pace";
 import {
   BREATH_MS,
   CEILING,
@@ -206,6 +206,19 @@ export function rowClock(s: Pick<CargoState, "level" | "lines" | "helper" | "sof
 /** Points for one lock: rows × 100 + bonus × 100 + streak + multi-row extra + 5, before the cap. */
 export const lockPoints = (rows: number, bonus: number, combo: number) => rows * 100 + bonus * 100 + Math.max(0, combo - 1) * 40 + (rows > 1 ? rows * 40 : 0) + 5;
 
+/**
+ * The hold a level opens with: its opening rows of stuck crates on the keel, each with a 4-wide gap
+ * (pace.ts). They use no random numbers, so a level's bundles come in the same order with or without them.
+ */
+export function openingHold(level: CargoLevelId): (CargoParcel | null)[] {
+  const board: (CargoParcel | null)[] = Array(COLS * ROWS).fill(null);
+  for (let j = 0; j < openingRows(level); j++) {
+    const gap = openingGap(level, j);
+    for (let c = 0; c < COLS; c++) if (c < gap || c >= gap + OPENING_GAP) board[(ROWS - 1 - j) * COLS + c] = { kind: "crate", value: 1, stuck: true };
+  }
+  return board;
+}
+
 export function createCargo3D(level: CargoLevelId, seed: number, helper = false): CargoState {
   if (!validCargoLevel(level)) throw new Error(`${String(level)} is not a cargo level`);
   const numbered = isVoyage(level);
@@ -225,7 +238,7 @@ export function createCargo3D(level: CargoLevelId, seed: number, helper = false)
     phase: "play",
     tick: 0,
     carry: 0,
-    board: Array(COLS * ROWS).fill(null),
+    board: openingHold(level),
     piece,
     row: spawnRow(piece),
     col: SPAWN_COL,
@@ -592,8 +605,8 @@ export function cargoResult(s: CargoState): (ArcadeResult & { helped: boolean })
   const cleared = s.phase === "cleared",
     parts = [`${s.canoes} canoe${s.canoes === 1 ? "" : "s"} sailed`];
   if (!isVoyage(s.level)) parts.push(`${s.rescues} rescue${s.rescues === 1 ? "" : "s"}`);
-  // Crates freed are worth a line only where stuck crates came in.
-  if (s.tides > 0 || s.freed > 0) parts.push(`${s.freed} crate${s.freed === 1 ? "" : "s"} freed`);
+  // Crates freed are worth a line only where stuck crates came in: opening rows or tide rows.
+  if (openingRows(s.level) > 0 || s.tides > 0 || s.freed > 0) parts.push(`${s.freed} crate${s.freed === 1 ? "" : "s"} freed`);
   return {
     cleared,
     outcome: cleared ? "cleared" : s.phase === "finished" ? "stopped" : "game-over",

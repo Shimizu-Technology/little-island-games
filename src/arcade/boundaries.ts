@@ -10,6 +10,8 @@
 import { reefLevels } from "./games/reef-builder/engine";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
 import { createRail, railLevels, railTick } from "./games/rail-parade/engine";
+import { stepMsFor } from "./games/rail-parade/parade/garden";
+import { RAIL_3D, rail3DLevel } from "./games/rail-parade/play/choose";
 import { levelWorld } from "./games/crab-crossing/crossing/course";
 import { createCrossing, crossingPace } from "./games/crab-crossing/crossing/engine";
 import { longestRun } from "./games/crab-crossing/crossing/fairness";
@@ -19,7 +21,10 @@ import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
 import { flightLevels, runLevels } from "./games/scrolling/content";
-import { cargoCadence, cargoGravity, cargoLevels, createCargo } from "./games/canoe-cargo/engine";
+import { cargoLevels } from "./games/canoe-cargo/engine";
+import { createCargo3D, rowClock, tideEvery } from "./games/canoe-cargo/cargo/engine";
+import { cargoTarget, tideRule } from "./games/canoe-cargo/cargo/pace";
+import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { allLevelIds, arcadeIds, type ArcadeId, type LevelId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
@@ -96,12 +101,20 @@ function table(game: ArcadeId): GameTable {
         { id: "hedges", label: "Hedge cells", harder: "up", kind: "hazard" },
         { id: "snake", label: "Moving snake span", harder: "up", kind: "hazard" },
       ],
+      // Each level reads the version it plays (play/choose.ts): a world switched on plays the new
+      // parade, whose step stays steady from the first chick to the nest.
       rows: railLevels.map(l => {
+        const p = rail3DLevel(l);
+        if (p) return { level: l.id, values: { tick: round(stepMsFor(p, 0, false) / 1000), tickPeak: round(stepMsFor(p, p.target - 1, false) / 1000), food: p.target, hedges: p.hedges.length, snake: p.snake?.span ?? 0 } };
         // The step quickens as the parade collects food; the last stop is its hardest point.
         const s = createRail(l, 42, false);
         return { level: l.id, values: { tick: round(railTick(s)), tickPeak: round(railTick({ ...s, collected: l.target })), food: l.target, hedges: l.hedges.length, snake: l.snakeSpan } };
       }),
-      helper: railLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "tick", off: round(railTick(createRail(l, 42, false))), on: round(railTick(createRail(l, 42, true))), harder: "down" as const })),
+      helper: railLevels.filter(l => ordinary(l.id)).map(l => {
+        const p = rail3DLevel(l);
+        if (p) return { level: l.id, metric: "tick", off: round(stepMsFor(p, 0, false) / 1000), on: round(stepMsFor(p, 0, true) / 1000), harder: "down" as const };
+        return { level: l.id, metric: "tick", off: round(railTick(createRail(l, 42, false))), on: round(railTick(createRail(l, 42, true))), harder: "down" as const };
+      }),
     };
     case "crab-crossing": {
       // Reads the new crossing table for all 48 ordinary levels (p1.05). Number Lagoon (learn-1..8)
@@ -213,22 +226,38 @@ function table(game: ArcadeId): GameTable {
       }),
       helper: runLevels.map(l => ({ level: l.id, metric: "speed", off: round(runSpeed(createRun(l, 42, false))), on: round(runSpeed(createRun(l, 42, true))), harder: "up" as const })),
     };
-    case "canoe-cargo": return {
-      game, metrics: [
-        ...runtime("fall", "Fall time per row", "down", "reaction", "s"),
-        { id: "canoes", label: "Canoes to send", harder: "up", kind: "workload" },
-        { id: "junk", label: "Opening junk rows", harder: "up", kind: "hazard" },
-        ...runtime("garbage", "Garbage every N loads", "down", "spawn"),
-        { id: "sum", label: "Learn target sum", harder: "up", kind: "workload" },
-      ],
-      rows: cargoLevels.map(l => {
-        if (!ordinary(l.id)) return { level: l.id, values: { fall: null, fallPeak: null, canoes: l.target, junk: l.opening, garbage: null, garbagePeak: null, sum: l.targetSum } };
-        // Gravity quickens with canoes sent; garbage tightens from halfway. The last canoe is the hardest point.
-        const s = createCargo(l, 42, false), late = { ...s, canoes: l.target }, garbage = (v: number) => v || null;
-        return { level: l.id, values: { fall: round(cargoGravity(s)), fallPeak: round(cargoGravity(late)), canoes: l.target, junk: l.opening, garbage: garbage(cargoCadence(s)), garbagePeak: garbage(cargoCadence(late)), sum: null } };
-      }),
-      helper: cargoLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "fall", off: round(cargoGravity(createCargo(l, 42, false))), on: round(cargoGravity(createCargo(l, 42, true))), harder: "down" as const })),
-    };
+    case "canoe-cargo": {
+      // Worlds 1–6 read the new rules (cargo/): one steady fall time and one steady tide cadence per
+      // level, each read at the start and one row short of the target and refused if they differ.
+      // Opening rows are counted on the real starting hold. Number Voyage keeps today's descriptors
+      // until CC1.13 gives it its own rules.
+      const steady = (id: LevelId, what: string, read: (lines: number) => number | null) => {
+        const start = read(0), late = read(cargoTarget(id)! - 1);
+        if (start !== late) throw new Error(`Canoe Cargo ${id} ${what} is not steady: ${start} at the start, ${late} one row short of the target`);
+        return start;
+      };
+      const fall = (id: LevelId, helper: boolean) => steady(id, "fall time", lines => round(rowClock({ level: id, lines, helper, soft: false })! / CLOCK_PER_TICK / 1000));
+      const tide = (id: LevelId, helper: boolean) => steady(id, "tide cadence", lines => { const rule = tideRule(id, lines); return rule && tideEvery(rule, helper); });
+      const opening = (id: LevelId) => { const board = createCargo3D(id, 42).board; let rows = 0; while (rows < board.length / COLS && board.slice(board.length - (rows + 1) * COLS, board.length - rows * COLS).some(p => p?.stuck)) rows++; return rows; };
+      const worlds = allLevelIds.filter(ordinary);
+      return {
+        game, metrics: [
+          { id: "fall", label: "Steady fall time per row", harder: "down", kind: "reaction", unit: "s" },
+          { id: "canoes", label: "Canoes to send", harder: "up", kind: "workload" },
+          { id: "opening", label: "Opening rows", harder: "up", kind: "hazard" },
+          { id: "tide", label: "Steady tide row every N loads", harder: "down", kind: "spawn" },
+          { id: "sum", label: "Learn target sum", harder: "up", kind: "workload" },
+        ],
+        rows: [
+          ...worlds.map(id => ({ level: id, values: { fall: fall(id, false), canoes: cargoTarget(id), opening: opening(id), tide: tide(id, false), sum: null } })),
+          ...cargoLevels.filter(l => !ordinary(l.id)).map(l => ({ level: l.id, values: { fall: null, canoes: l.target, opening: l.opening, tide: null, sum: l.targetSum } })),
+        ],
+        helper: worlds.flatMap(id => [
+          { level: id, metric: "fall", off: fall(id, false)!, on: fall(id, true)!, harder: "down" as const },
+          ...(tide(id, false) === null ? [] : [{ level: id, metric: "tide", off: tide(id, false)!, on: tide(id, true)!, harder: "down" as const }]),
+        ]),
+      };
+    }
   }
 }
 
@@ -328,7 +357,8 @@ export function boundaryMarkdown(notes: readonly EasingNote[], tables = boundary
     "",
     "Generated by `npm run arcade:boundaries` from the real level descriptors and engine curve functions (AR-00). Do not edit by hand.",
     "",
-    "Each game lists every ordinary level (W1-1 to W6-8, one chain) and the Learn world (its own chain). Reaction and spawn values come from the engine's runtime functions, at the start of a level and at its hardest point in play. ↓ marks a value that is easier than the level before it. Crab Crossing's longest hazard run is judged world by world instead, because its proved seeds go up and down by a row inside a world. Every ↓ is named below, either as a rest beat that teaches something or as a known easing with a reason and the ledger row that owns it, and each note states the largest easing that was reviewed. An unnamed easing, an easing larger than its review, a stale note or a Helper value that is harder than Helper off fails `npm test`.",
+    "Each game lists every ordinary level (W1-1 to W6-8, one chain) and the Learn world (its own chain). Reaction and spawn values come from the engine's runtime functions, at the start of a level and at its hardest point in play. ↓ marks a value that is easier than the level before it. Crab Crossing's longest hazard run is judged world by world instead, because its proved seeds go up and down by a row inside a world. Every ↓ is named below, either as a rest beat that teaches something or as a known easing with a reason and the ledger row that owns it, and each note states the largest easing that was reviewed. An unnamed easing, an easing larger than its review, a stale note or a Helper value that is harder than Helper off fails `npm test`." +
+      " Rail Parade reads each level from the version it plays (the RAIL_3D switch in its play/choose.ts): a world switched on shows the new parade, whose step stays steady inside a level, and every other world shows today's board. Worlds switched on in this table: " + ([...RAIL_3D].filter(w => w !== "endless").join(" ") || "none") + ".",
     "",
   ];
   for (const t of tables) {

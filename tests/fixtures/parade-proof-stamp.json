@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "sources": {
+    "src/arcade/games/rail-parade/parade/bot.ts": "1c9bac42b2ef971847bd0fc6d7870b5d9b7f9b31fb32f4ded46b012bcc7bd711",
+    "src/arcade/games/rail-parade/parade/engine.ts": "9fdd003b1b0402916e8aa417666d4d8bb70d4d8cdbb4efd59e88b07838311a88",
+    "src/arcade/games/rail-parade/parade/garden.ts": "66dd7b4b57f1a99c728293129ea870d21b2ade4f68f668cfbc48bf145c82131b",
+    "src/arcade/games/rail-parade/parade/levels.ts": "71aab2517db155b1bcf157099dbed9b59a7a7068f70734f086e99a76e7843c34",
+    "src/arcade/games/rail-parade/parade/prove.ts": "cceda979704efce40591e6ebf59b0a1193a356437be0bb9d24c214f8debd78a2",
+    "src/arcade/games/rail-parade/parade/proved.ts": "488696b1e162a0273a2d425771d26101540c6cb0c3d5c69a0f4bee075ad3c407",
+    "src/arcade/games/rail-parade/parade/spawn.ts": "2269d19ef47d3f2a66c42512f81c9004519ab5197067a5af4d99e31e43aa418a",
+    "src/arcade/games/rail-parade/parade/tuning.ts": "309af564fdb094916a047bca24e9a8641d746ea3aba4bc6f70ae498861619adb"
+  },
+  "result": {
+    "levels": {
+      "w1-1": {
+        "seeds": 8,
+        "regroups": 96
+      },
+      "w1-2": {
+        "seeds": 8,
+        "regroups": 94
+      },
+      "w1-3": {
+        "seeds": 8,
+        "regroups": 112
+      },
+      "w1-4": {
+        "seeds": 8,
+        "regroups": 110
+      },
+      "w1-5": {
+        "seeds": 8,
+        "regroups": 126
+      },
+      "w1-6": {
+        "seeds": 8,
+        "regroups": 128
+      },
+      "w1-7": {
+        "seeds": 8,
+        "regroups": 144
+      },
+      "w1-8": {
+        "seeds": 8,
+        "regroups": 140
+      },
+      "w2-1": {
+        "seeds": 8,
+        "regroups": 144
+      },
+      "w2-2": {
+        "seeds": 8,
+        "regroups": 139
+      },
+      "w2-3": {
+        "seeds": 8,
+        "regroups": 160
+      },
+      "w2-4": {
+        "seeds": 8,
+        "regroups": 160
+      },
+      "w2-5": {
+        "seeds": 8,
+        "regroups": 176
+      },
+      "w2-6": {
+        "seeds": 8,
+        "regroups": 176
+      },
+      "w2-7": {
+        "seeds": 8,
+        "regroups": 192
+      },
+      "w2-8": {
+        "seeds": 8,
+        "regroups": 192
+      },
+      "w3-1": {
+        "seeds": 8,
+        "regroups": 192
+      },
+      "w3-2": {
+        "seeds": 8,
+        "regroups": 192
+      },
+      "w3-3": {
+        "seeds": 8,
+        "regroups": 208
+      },
+      "w3-4": {
+        "seeds": 8,
+        "regroups": 207
+      },
+      "w3-5": {
+        "seeds": 8,
+        "regroups": 224
+      },
+      "w3-6": {
+        "seeds": 8,
+        "regroups": 224
+      },
+      "w3-7": {
+        "seeds": 8,
+        "regroups": 240
+      },
+      "w3-8": {
+        "seeds": 8,
+        "regroups": 238
+      },
+      "w4-1": {
+        "seeds": 8,
+        "regroups": 236
+      },
+      "w4-2": {
+        "seeds": 8,
+        "regroups": 240
+      },
+      "w4-3": {
+        "seeds": 8,
+        "regroups": 256
+      },
+      "w4-4": {
+        "seeds": 8,
+        "regroups": 256
+      },
+      "w4-5": {
+        "seeds": 8,
+        "regroups": 270
+      },
+      "w4-6": {
+        "seeds": 8,
+        "regroups": 271
+      },
+      "w4-7": {
+        "seeds": 8,
+        "regroups": 288
+      },
+      "w4-8": {
+        "seeds": 8,
+        "regroups": 288
+      },
+      "w5-1": {
+        "seeds": 8,
+        "regroups": 286
+      },
+      "w5-2": {
+        "seeds": 8,
+        "regroups": 288
+      },
+      "w5-3": {
+        "seeds": 8,
+        "regroups": 303
+      },
+      "w5-4": {
+        "seeds": 8,
+        "regroups": 303
+      },
+      "w5-5": {
+        "seeds": 8,
+        "regroups": 320
+      },
+      "w5-6": {
+        "seeds": 8,
+        "regroups": 320
+      },
+      "w5-7": {
+        "seeds": 8,
+        "regroups": 336
+      },
+      "w5-8": {
+        "seeds": 8,
+        "regroups": 336
+      },
+      "w6-1": {
+        "seeds": 8,
+        "regroups": 336
+      },
+      "w6-2": {
+        "seeds": 8,
+        "regroups": 335
+      },
+      "w6-3": {
+        "seeds": 8,
+        "regroups": 351
+      },
+      "w6-4": {
+        "seeds": 8,
+        "regroups": 350
+      },
+      "w6-5": {
+        "seeds": 8,
+        "regroups": 368
+      },
+      "w6-6": {
+        "seeds": 8,
+        "regroups": 368
+      },
+      "w6-7": {
+        "seeds": 8,
+        "regroups": 384
+      },
+      "w6-8": {
+        "seeds": 8,
+        "regroups": 383
+      }
+    },
+    "endless": {
+      "seeds": 8
+    },
+    "runs": 12270,
+    "cpuSeconds": 270
+  }
+}

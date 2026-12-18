@@ -48,7 +48,7 @@ describe("determinism", () => {
   });
 
   it("gives the same long tidy round however time is cut, with rows sent along the way", () => {
-    for (const level of ["w2-5", "endless", "endless@20"] as const) {
+    for (const level of ["w6-8", "endless", "endless@20"] as const) {
       const ends = Object.entries(slicers).map(([name, make]) => {
         const slice = make();
         let s = level === "endless@20" ? endlessAt(20, 31) : createCargo3D(level, 31, false),
@@ -66,8 +66,10 @@ describe("determinism", () => {
         return { name, s };
       });
       for (const e of ends.slice(1)) expect(comparable(e.s), `${level} ${e.name}`).toEqual(comparable(ends[0].s));
-      expect(ends[0].s.lines, level).toBeGreaterThan(20);
+      // World 6's last level, with its opening rows and tides, sails at its 17-canoe target; Endless runs on past 20 rows.
+      expect(ends[0].s.lines, level).toBeGreaterThan(level === "w6-8" ? 16 : 20);
       expect(ends[0].s.bestRows, level).toBeGreaterThanOrEqual(2);
+      if (level === "w6-8") expect([ends[0].s.phase, ends[0].s.tides > 2]).toEqual(["cleared", true]);
     }
   });
 

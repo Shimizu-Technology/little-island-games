@@ -1,0 +1,30 @@
+/**
+ * The 3D grove's own cards and copy (spec: "Everything around the game"). Today's 2D levels keep their
+ * cards, goals and dare copy; only a level the off switch plays in 3D reads these.
+ */
+import type { ArcadeResult } from '../../../types';
+import type { PatrolResult } from '../patrol/engine';
+
+/** The goal line on the level card and at the start of a 3D round. */
+export const PATROL_GOAL = 'Slide your Islander. Hold to toss nets at the beetles!';
+/** The first-toss tip, which fades away for good after the child's first toss. */
+export const TOSS_TIP = '← Slide · hold to toss ↑';
+/** What a screen reader hears on the grove itself. */
+export const surfaceLabel = (endless: boolean) =>
+  `Palm grove${endless ? ', Endless' : ''}. Slide anywhere to move your Islander. Hold to keep tossing nets.`;
+
+/** "Wave 2/3" in a level, "Wave 7" in Endless. */
+export const waveLine = (wave: number, waves: number | null) => (waves === null ? `Wave ${wave}` : `Wave ${wave}/${waves}`);
+
+/**
+ * The result line: beetles netted, aim and hearts lost (the time limit is gone). The result card shows it
+ * under the stars.
+ */
+export function patrolDetail(caught: number, aim: number, heartsLost: number) {
+  return `Beetles netted ${caught} · ${aim}% aim · ${heartsLost} ${heartsLost === 1 ? 'heart' : 'hearts'} lost`;
+}
+
+/** The shared screen's result from the engine's, with the 3D result line and nothing the shared card doesn't read. */
+export function patrolTerminal(r: PatrolResult, caught: number, aim: number, heartsLost: number): ArcadeResult {
+  return { cleared: r.cleared, outcome: r.outcome, stars: r.stars, score: r.score, detail: patrolDetail(caught, aim, heartsLost), ...(r.facts ? { facts: r.facts } : {}) };
+}

@@ -1,0 +1,28 @@
+/**
+ * Which Palm Patrol a level plays (spec: "Off switch (`PALM_3D`) lifecycle"). A world in this set plays
+ * the 3D grove, with its own cards, goals and rules; every other world, Number Grove and Endless keep
+ * today's 2D board, cards and rules. The set ships empty until the family asks to try the 3D grove.
+ * Every question here takes the set to read, so a test can pass its own while the exported one stays empty.
+ */
+import type { ArcadeLevel, WorldId } from '../../../types';
+import { patrolLevel, type PatrolLevel } from '../patrol/levels';
+import { numberGrove3D } from './numberGrove';
+import { provedPool } from './seeds';
+
+export type PalmSwitch = ReadonlySet<WorldId | 'endless'>;
+
+export const PALM_3D: PalmSwitch = new Set();
+
+/** The 3D grove's own level for this one, or null when today's 2D board plays it. */
+export function palm3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>, on: PalmSwitch = PALM_3D): PatrolLevel | null {
+  if (!on.has(level.world)) return null;
+  if (level.world === 'learn') return numberGrove3D(level);
+  const own = patrolLevel(level.id);
+  // Only a level with proved seeds is served in 3D.
+  return own && provedPool(own).length ? own : null;
+}
+
+/** True when this level, or Endless, plays the 3D grove. */
+export function playsPalm3D(level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless', on: PalmSwitch = PALM_3D): boolean {
+  return level === 'endless' ? on.has('endless') && provedPool('endless').length > 0 : palm3DLevel(level, on) !== null;
+}
