@@ -57,7 +57,7 @@ const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const { buttonRects } = await import('../src/arcade/games/canoe-cargo/play/buttonLayout');
 const { ARR_MS, DAS_MS } = await import('../src/arcade/games/canoe-cargo/play/held');
-const { SPAWN_COL } = await import('../src/arcade/games/canoe-cargo/cargo/tuning');
+const { COUNT_MS, SPAWN_COL } = await import('../src/arcade/games/canoe-cargo/cargo/tuning');
 
 const ON = new Set(['w1', 'endless'] as const);
 const W1 = cargo3DLevel(cargoLevel('w1-2'), ON)!;
@@ -215,6 +215,97 @@ describe('the buttons', () => {
     update({ active: true });
     act(() => { vi.advanceTimersByTime(DAS_MS + 4 * ARR_MS); });
     expect(run().state.col).toBe(3);
+  });
+
+  it('move nothing for a button held through the 3, 2, 1 count, until a fresh press', () => {
+    const { update } = mount({ showButtons: true });
+    frames(10);
+    pauseAndReturn(update);
+    act(() => byId('cargo3d-continue')[0].props.onPress());
+    roomy();
+    // Pressed and held 100 ms before the count ends.
+    frames(Math.round((COUNT_MS - 100) / 1000 / FRAME));
+    expect(byId('cargo3d-count')).toHaveLength(1);
+    const left = byId('cargo3d-button-0')[0];
+    act(() => left.props.onPressIn());
+    expect(run().state.col).toBe(4);
+    frames(12);
+    expect(byId('cargo3d-count')).toEqual([]);
+    act(() => { vi.advanceTimersByTime(DAS_MS + 8 * ARR_MS); });
+    expect(run().state.col).toBe(4);
+    act(() => { left.props.onPressOut(); vi.advanceTimersByTime(1); });
+    act(() => byId('cargo3d-button-0')[0].props.onPressIn());
+    expect(run().state.col).toBe(3);
+  });
+
+  it('let go of every held button and key when the device turns mid-hold, and the same button presses again', () => {
+    runtime.os = 'web';
+    const { update } = mount({ showButtons: true });
+    frames(10);
+    roomy();
+    act(() => byId('cargo3d-button-0')[0].props.onPressIn());
+    key('keydown', 'ArrowRight');
+    expect(run().state.col).toBe(4);
+    // The bar moves to the right dock: its Left never sees a lift.
+    update(SIDEWAYS);
+    expect(byId('cargo3d-continue-pause')).toHaveLength(1);
+    act(() => byId('cargo3d-continue')[0].props.onPress());
+    frames(Math.round(COUNT_MS / 1000 / FRAME) + 6);
+    expect(byId('cargo3d-count')).toEqual([]);
+    act(() => { vi.advanceTimersByTime(DAS_MS + 8 * ARR_MS); });
+    expect(run().state.col).toBe(4);
+    // Left in its new place presses at once: nothing is left held under its id.
+    act(() => byId('cargo3d-button-0')[0].props.onPressIn());
+    expect(run().state.col).toBe(3);
+    act(() => byId('cargo3d-button-0')[0].props.onPressOut());
+    // The arrow key, still physically down, only repeats until a fresh press.
+    key('keydown', 'ArrowRight', true);
+    expect(run().state.col).toBe(3);
+    key('keyup', 'ArrowRight');
+    key('keydown', 'ArrowRight');
+    expect(run().state.col).toBe(4);
+  });
+
+  it('take a tap between two buttons on the bar itself, so it never reaches the play area', () => {
+    mount({ showButtons: true });
+    frames(1);
+    const [bar] = byId('cargo3d-buttons');
+    expect(bar.props.pointerEvents).toBeUndefined();
+    expect(bar.props.onStartShouldSetResponder()).toBe(true);
+    expect(bar.props.accessibilityElementsHidden).toBe(true);
+    expect(bar.props.importantForAccessibility).toBe('no-hide-descendants');
+    // The bar is drawn first, so every button sits over it.
+    const all = tree!.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('cargo3d-button'));
+    expect(all[0].props.testID).toBe('cargo3d-buttons');
+  });
+
+  it('take one step for an accessibility activation: ↓ lowers one row, Left slides once, and a finger\'s own press never counts twice', () => {
+    mount({ showButtons: true });
+    frames(1);
+    roomy();
+    const row = run().state.row;
+    act(() => byId('cargo3d-button-3')[0].props.onAccessibilityTap());
+    expect(run().state.soft).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      frames(1);
+      act(() => { vi.advanceTimersByTime(1000 / 60); });
+    }
+    expect(run().state.soft).toBe(false);
+    expect(run().state.row).toBe(row + 1);
+    // TalkBack reports only the press: one slide, no repeats.
+    act(() => byId('cargo3d-button-0')[0].props.onPress());
+    expect(run().state.col).toBe(3);
+    act(() => { vi.advanceTimersByTime(DAS_MS + 4 * ARR_MS); });
+    expect(run().state.col).toBe(3);
+    // A finger's press in, lift and the press that follows in the same release: one slide.
+    const left = byId('cargo3d-button-0')[0];
+    act(() => { left.props.onPressIn(); left.props.onPressOut(); left.props.onPress(); });
+    expect(run().state.col).toBe(2);
+    // A press cancelled with no onPress leaves nothing behind: the next activation still steps.
+    act(() => { left.props.onPressIn(); left.props.onPressOut(); vi.advanceTimersByTime(1); });
+    expect(run().state.col).toBe(1);
+    act(() => left.props.onPress());
+    expect(run().state.col).toBe(0);
   });
 
   it('only wake the round while it waits for Continue, as a touch does', () => {

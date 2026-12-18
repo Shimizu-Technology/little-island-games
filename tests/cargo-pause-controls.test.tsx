@@ -95,7 +95,10 @@ describe('the Pause sheet of a 3D round', () => {
     expect(toggle.props.value).toBe(false);
     expect(chips().map((c) => c.props.label)).toEqual(['Gentle 0.80×', 'Standard 1.00×', 'Snappy 1.25×']);
     expect(chosen()).toEqual(['Standard 1.00×']);
-    expect(root!.root.findAll((n) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'Drag feel')).toHaveLength(1);
+    const group = root!.root.findAll((n) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'Drag feel');
+    expect(group).toHaveLength(1);
+    // The three chips wrap onto a second line at large text sizes rather than running off the sheet.
+    expect(group[0].props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expect(byType('CargoPauseMeter')).toHaveLength(1);
     // Opening the sheet writes nothing.
     expect(db.writes).toBe(0);

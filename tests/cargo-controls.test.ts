@@ -7,13 +7,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
 import { createCargo3D, spawnRow, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
-import { BREATH_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
+import { BREATH_MS, COUNT_MS, HELPER_SOFT_MS, SOFT_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { CARGO_3D, cargo3DLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { dragFeelLabel, dragScale } from '../src/arcade/games/canoe-cargo/play/feel';
 import { panStart, panStep, readDrag, STANDARD_DRAG } from '../src/arcade/games/canoe-cargo/play/gesture';
-import { ARR_MS, CargoPresses, DAS_MS, heldMoves } from '../src/arcade/games/canoe-cargo/play/held';
-import { cargoKey, handleCargoKey } from '../src/arcade/games/canoe-cargo/play/keys';
+import { ARR_MS, CargoPresses, DAS_MS, heldMoves, softStepMs } from '../src/arcade/games/canoe-cargo/play/held';
+import { BUTTONS, cargoKey, handleCargoKey, TEXT_FIELDS } from '../src/arcade/games/canoe-cargo/play/keys';
 import { cargoDragFeels } from '../src/state/validation';
 import { holdOf } from './helpers/cargo';
 
@@ -247,6 +247,89 @@ describe('held buttons and keys', () => {
     presses.up('button-4');
   });
 
+  /** Pause and Continue, then run the 3, 2, 1 count up to `msLeft` before its end. */
+  function countingDown(run: CargoRun, msLeft: number) {
+    frames(run, 0.3);
+    run.configure({ active: false, helper: false });
+    run.configure({ active: true, helper: false });
+    roomy(run);
+    run.wake();
+    expect(run.state.pause).toBe('count');
+    frames(run, (COUNT_MS - msLeft) / 1000);
+    expect(run.state.pause).toBe('count');
+  }
+
+  it('never repeats a slide held from the 3, 2, 1 count into play: the count ends with the bundle where it froze', () => {
+    for (const action of ['left', 'right'] as const) {
+      for (const msLeft of [100, 10, 400]) {
+        const run = start();
+        countingDown(run, msLeft);
+        const presses = new CargoPresses(run);
+        const frozen = { col: run.state.col, token: run.state.token };
+        presses.down('button-0', action);
+        expect(run.state.col).toBe(frozen.col);
+        // The count ends while the press is still held, then DAS and ARR would have fired several times.
+        frames(run, msLeft / 1000 + 0.05);
+        expect(run.state.pause).toBe('none');
+        expect(run.state.token).toBe(frozen.token);
+        vi.advanceTimersByTime(DAS_MS + 8 * ARR_MS);
+        expect(run.state.col, `${action} ${msLeft} ms`).toBe(frozen.col);
+        // Moving again takes a fresh press.
+        presses.down('button-0', action);
+        expect(run.state.col).toBe(frozen.col);
+        presses.up('button-0');
+        presses.down('button-0', action);
+        expect(run.state.col).toBe(frozen.col + (action === 'left' ? -1 : 1));
+        presses.up('button-0');
+      }
+    }
+  });
+
+  it('never lowers for a ↓ held from the 3, 2, 1 count, and the held Space key lands nothing either', () => {
+    const run = start();
+    countingDown(run, 100);
+    const presses = new CargoPresses(run);
+    presses.down('button-3', 'soft');
+    handleCargoKey(run, presses, undefined, key('Space'));
+    frames(run, 0.2);
+    expect(run.state.pause).toBe('none');
+    expect(run.state.soft).toBe(false);
+    expect(run.state.loads).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect(run.state.soft).toBe(false);
+  });
+
+  it('takes one accessibility step: one slide with no repeats, and one row lowered by ↓', () => {
+    const run = start();
+    roomy(run);
+    const presses = new CargoPresses(run);
+    presses.step('button-0', 'left');
+    expect(run.state.col).toBe(3);
+    expect(presses.holding('button-0')).toBe(false);
+    vi.advanceTimersByTime(DAS_MS + 4 * ARR_MS);
+    expect(run.state.col).toBe(3);
+    expect(softStepMs(false)).toBeGreaterThan(SOFT_MS);
+    expect(softStepMs(false)).toBeLessThan(2 * SOFT_MS);
+    expect(softStepMs(true)).toBeGreaterThan(HELPER_SOFT_MS);
+    expect(softStepMs(true)).toBeLessThan(2 * HELPER_SOFT_MS);
+    for (const helper of [false, true]) {
+      const r = start();
+      r.configure({ active: true, helper });
+      roomy(r);
+      frames(r, FRAME);
+      const p = new CargoPresses(r), row = r.state.row;
+      p.step('button-3', 'soft');
+      expect(r.state.soft).toBe(true);
+      // Frames and the timer run together, one drawn frame at a time.
+      for (let t = 0; t < 400; t += 1000 / 60) {
+        r.step(FRAME);
+        vi.advanceTimersByTime(1000 / 60);
+      }
+      expect(r.state.soft).toBe(false);
+      expect(r.state.row, `helper ${helper}`).toBe(row + 1);
+    }
+  });
+
   it('lets go of everything on releaseAll, and presses nothing while the round is paused', () => {
     const run = start();
     roomy(run);
@@ -395,17 +478,44 @@ describe('the web keyboard', () => {
     expect(run.state.loads).toBe(loads + 1);
   });
 
-  it('leaves keys typed into a text field and browser shortcuts alone', () => {
+  /** A focused element that matches only the given selector, as `closest` finds it. */
+  const focused = (selector: string | null) => ({ closest: (s: string) => (s === selector ? {} : null) });
+
+  it('leaves keys typed into a text field, Space and Enter on a focused control, and browser shortcuts alone', () => {
     const run = start();
+    roomy(run);
     const presses = new CargoPresses(run);
-    const field = { matches: (s: string) => s.includes('input') };
-    const typed = key('Space', 'keydown', { target: field });
-    expect(handleCargoKey(run, presses, undefined, typed)).toBe(false);
-    expect(typed.prevented).toBe(false);
-    expect(handleCargoKey(run, presses, undefined, key('Space', 'keydown', { target: { isContentEditable: true } }))).toBe(false);
+    for (const code of ['Space', 'ArrowLeft', 'KeyP']) {
+      const typed = key(code, 'keydown', { target: focused(TEXT_FIELDS) });
+      expect(handleCargoKey(run, presses, undefined, typed), code).toBe(false);
+      expect(typed.prevented).toBe(false);
+    }
+    // Space and Enter on a focused control are that control's; the arrows still play.
+    for (const code of ['Space', 'Enter']) expect(handleCargoKey(run, presses, undefined, key(code, 'keydown', { target: focused(BUTTONS) }))).toBe(false);
+    expect(handleCargoKey(run, presses, undefined, key('ArrowLeft', 'keydown', { target: focused(BUTTONS) }))).toBe(true);
+    handleCargoKey(run, presses, undefined, key('ArrowLeft', 'keyup'));
+    expect(run.state.col).toBe(3);
+    // The play area is the board's own surface, so it is left out of the controls.
+    expect(BUTTONS).toContain('[role="button"]:not([data-testid="cargo3d-touch"])');
+    expect(handleCargoKey(run, presses, undefined, key('Space', 'keydown', { target: focused(null) }))).toBe(true);
+    expect(run.state.loads).toBe(1);
     for (const mod of ['ctrlKey', 'metaKey', 'altKey']) expect(handleCargoKey(run, presses, undefined, key('KeyP', 'keydown', { [mod]: true }))).toBe(false);
     expect(handleCargoKey(run, presses, undefined, key('KeyA'))).toBe(false);
-    expect(run.state.loads).toBe(0);
+  });
+
+  it('lets go of a held key on its keyup even after focus moved into a text field', () => {
+    const run = start();
+    roomy(run);
+    const presses = new CargoPresses(run);
+    handleCargoKey(run, presses, undefined, key('ArrowLeft'));
+    handleCargoKey(run, presses, undefined, key('ArrowDown'));
+    expect(run.state.soft).toBe(true);
+    for (const code of ['ArrowLeft', 'ArrowDown']) expect(handleCargoKey(run, presses, undefined, key(code, 'keyup', { target: focused(TEXT_FIELDS) }))).toBe(true);
+    expect(run.state.soft).toBe(false);
+    vi.advanceTimersByTime(DAS_MS + 4 * ARR_MS);
+    expect(run.state.col).toBe(3);
+    // A keyup for a key the game is not holding is left to the page.
+    expect(handleCargoKey(run, presses, undefined, key('Space', 'keyup'))).toBe(false);
   });
 
   it('works in Free Play too', () => {

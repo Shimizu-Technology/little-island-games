@@ -104,13 +104,16 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const framing = useMemo(() => harborFraming(width, height, NO_INSETS, overlayTop, showButtons, view.mode), [width, height, overlayTop, showButtons, view.mode]);
   // Turning the device mid-round freezes the hold behind Continue and 3, 2, 1, as Pause does. Only a real
   // flip between portrait and landscape counts: the shared screen's first layout fixes the arena's
-  // height without turning it, so a fresh round still opens straight into play.
+  // height without turning it, so a fresh round still opens straight into play. The buttons move between
+  // the bottom bar and the right dock on a turn, so every held button or key is let go first.
   const shape = useRef({ width, height });
   useLayoutEffect(() => {
     const was = shape.current;
     shape.current = { width, height };
-    if (was.width > was.height !== width > height) run.hold();
-  }, [width, height, run]);
+    if (was.width > was.height === width > height) return;
+    presses.releaseAll();
+    run.hold();
+  }, [width, height, run, presses]);
   const viewRef = useRef(view);
   const atmosphereRef = useRef(atmosphere);
   useLayoutEffect(() => { viewRef.current = view; atmosphereRef.current = atmosphere; }, [view, atmosphere]);
@@ -164,6 +167,11 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     else presses.down(id, action);
   }, [run, presses]);
   const buttonUp = useCallback((id: string) => presses.up(id), [presses]);
+  // An accessibility activation acts once, and the soft-drop button lowers one row; waiting, it only wakes.
+  const buttonStep = useCallback((id: string, action: PressAction) => {
+    if (wakeable(run.state)) run.wake();
+    else presses.step(id, action);
+  }, [run, presses]);
   const rects = useMemo(() => buttonRects(framing), [framing]);
   const area = useMemo(() => buttonArea(framing), [framing]);
 
@@ -197,7 +205,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     </View>
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()}/>
     <NextCard rect={next.rect} next={hud.next} cell={mini}/>
-    {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp}/> : null}
+    {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp} step={buttonStep}/> : null}
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.hint, hint]}>
       <Text maxFontSizeMultiplier={1.4} style={styles.hintText}>{CARGO_HINT}</Text>

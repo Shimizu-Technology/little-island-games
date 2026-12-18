@@ -74,30 +74,49 @@ export function cargoKey(e: Pick<KeyboardEvent, 'key' | 'code'>): CargoKeyAction
 
 type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey' | 'preventDefault'> & { type: string; target?: unknown };
 
-/** A key typed into a text field, or a browser shortcut, is not the game's. */
-function notOurs(e: KeyEventLike): boolean {
-  const target = e.target as { matches?: (selector: string) => boolean; isContentEditable?: boolean } | null | undefined;
-  if (target?.isContentEditable || target?.matches?.('input,textarea,select')) return true;
-  return e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey);
+/** Fields a key types into, as the other 3D games' keyboards have them. */
+export const TEXT_FIELDS = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+/**
+ * Focused controls that Space and Enter activate themselves, as the other 3D games' keyboards have them.
+ * The play area is a button for screen readers, but a key on it is the game's (it is the board's own touch surface).
+ */
+export const BUTTONS = 'button, a[href], [role="button"]:not([data-testid="cargo3d-touch"]), [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
+
+type Focus = { closest?: (selector: string) => unknown } | null | undefined;
+
+/**
+ * A keydown the game leaves alone: typed into a text field, Space or Enter on a focused control (that
+ * control's own activation), or a browser shortcut.
+ */
+function notOurs(e: KeyEventLike, action: CargoKeyAction): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return true;
+  const target = e.target as Focus;
+  if (typeof target?.closest !== 'function') return false;
+  if (target.closest(TEXT_FIELDS)) return true;
+  return (action === 'space' || action === 'enter') && !!target.closest(BUTTONS);
 }
 
 /** The id a held key presses under, apart from the buttons' ids. */
 const keyId = (e: Pick<KeyboardEvent, 'key' | 'code'>) => `key-${e.code || e.key}`;
 
 /**
- * One keydown or keyup for the round. Returns true when the game used the key. A key the game uses
- * has its default (page scrolling, a focused button's click) prevented.
+ * One keydown or keyup for the round. Returns true when the game used the key, and prevents its
+ * default (such as Space scrolling the page). A keyup always lets go of a key the game is holding,
+ * wherever focus has moved since, so no slide or lowering stays held from inside a text field.
  */
 export function handleCargoKey(run: CargoRun, presses: CargoPresses, onPause: (() => void) | undefined, e: KeyEventLike): boolean {
-  if (notOurs(e)) return false;
   const action = cargoKey(e);
   if (action === null) return false;
-  e.preventDefault();
   if (e.type === 'keyup') {
-    presses.up(keyId(e));
+    const id = keyId(e);
+    if (!presses.holding(id)) return false;
+    presses.up(id);
+    e.preventDefault();
     return true;
   }
-  if (e.type !== 'keydown' || e.repeat) return true;
+  if (e.type !== 'keydown' || notOurs(e, action)) return false;
+  e.preventDefault();
+  if (e.repeat) return true;
   if (action === 'pause') {
     presses.releaseAll();
     onPause?.();
