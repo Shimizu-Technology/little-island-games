@@ -108,9 +108,9 @@ export function LauncherArt({ size = 100, design = 'island', tossing = false }: 
         <Circle cx={x} cy={81} r={3.2} fill={d.hub} stroke={INK} strokeWidth={1.2} />
       </G>)}
       {tossing && <G>
-        <Path d="M84 22Q88 15 92 10" fill="none" stroke={NET} strokeWidth={2} strokeDasharray="2 3" strokeLinecap="round" />
-        <Husk x={92} y={9} r={5} />
-        <Path d="M88 6L96 12M88 12L96 6" stroke={NET} strokeWidth={1.4} strokeLinecap="round" />
+        <Path d="M83 23Q85 18 87 15" fill="none" stroke={NET} strokeWidth={2} strokeDasharray="2 3" strokeLinecap="round" />
+        <Husk x={89} y={10} r={4.6} />
+        <Path d="M85.5 7L92.5 13M85.5 13L92.5 7" stroke={NET} strokeWidth={1.3} strokeLinecap="round" />
       </G>}
     </Svg>
   </View>;
