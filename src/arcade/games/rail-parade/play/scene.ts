@@ -36,6 +36,8 @@ export class ParadeStage {
   private readonly rilla: Rilla;
   private readonly frame: Mutable<RailGardenFrame>;
   private head: Square | null = null;
+  private length = 0;
+  private event = -1;
 
   constructor(setup: ParadeStageSetup) {
     this.garden = new RailGarden({ world: setup.world, look: setup.look, outfit: setup.outfit, atmosphere: setup.atmosphere });
@@ -50,14 +52,21 @@ export class ParadeStage {
   /**
    * Lay out one frame. `dt` is 0 while paused: nothing moves and the garden is redrawn as it was.
    * The engine keeps a held step's frozen pose in its view, so this draws exactly what it is given.
+   * A held round ("Tap to go" and the 3, 2, 1 count, after Pause or a turn of the screen) gets live
+   * frames, but its garden stays frozen too: no sway, bob or easing until the count ends.
    */
   update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean) {
     const v = paradeView(s),
-      f = this.frame;
-    // A line that jumps (a regroup) starts its walk afresh where it now stands.
+      f = this.frame,
+      still = s.hold ? 0 : dt;
+    // A line that regroups starts its walk afresh where it now stands: on the regroup's own cue,
+    // whenever the line gets shorter, and whenever the head jumps more than one square.
     const head = v.body[0];
-    if (this.head && head && !near(this.head, head)) this.garden.restart();
+    const regrouped = s.event !== this.event && (s.cue === 'regroup' || s.cue === 'soft');
+    if (this.head && head && (regrouped || v.body.length < this.length || !near(this.head, head))) this.garden.restart();
     this.head = head ? { col: head.col, row: head.row } : null;
+    this.length = v.body.length;
+    this.event = s.event;
     f.cols = v.cols;
     f.rows = v.rows;
     f.body = v.body;
@@ -72,9 +81,9 @@ export class ParadeStage {
     f.reduceMotion = reduced;
     f.width = Math.max(1, width);
     f.height = Math.max(1, height);
-    this.garden.update(f, dt);
-    this.rilla.update(s, dt, reduced);
-    this.reactions.update(s, dt, reduced);
+    this.garden.update(f, still);
+    this.rilla.update(s, still, reduced);
+    this.reactions.update(s, still, reduced);
   }
 
   render(renderer: WebGLRenderer) {

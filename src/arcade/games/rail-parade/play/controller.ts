@@ -70,9 +70,15 @@ export class ParadeRun {
       if (was) this.apply({ type: 'pause' });
     }
   }
-  /** The screen turned or changed size: hold the parade as Pause does. */
+  /**
+   * The screen turned or changed size: hold the parade as Pause does. A finger left down through
+   * the turn and what waits are let go, so lifting it is not the tap that ends "Tap to go".
+   */
   hold() {
-    if (this.active) this.apply({ type: 'pause' });
+    if (!this.active) return;
+    const before = this.state;
+    this.apply({ type: 'pause' });
+    if (this.state !== before) this.release();
   }
   touchDown(id: number, x: number, y: number) {
     if (this.active) this.gesture.start(id, x, y);
@@ -115,9 +121,12 @@ export class ParadeRun {
     const waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
-    const event = this.state.event;
+    const event = this.state.event, collected = this.state.collected;
     this.state = paradeStep(this.state, TICK, dt);
-    if (this.state.event !== event) this.onSound(this.state.cue);
+    // A chick gathered on a square where the parade turns or meets a wall still chirps.
+    const cue = this.state.cue;
+    if (this.state.collected > collected && cue !== 'mango' && cue !== 'nest') this.onSound('mango');
+    if (this.state.event !== event) this.onSound(cue);
     this.publish();
     if (this.ended && !this.done) {
       this.beat -= dt;
