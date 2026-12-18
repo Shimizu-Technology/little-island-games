@@ -8,6 +8,7 @@ import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
+import { RAIL_3D } from "./games/rail-parade/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -52,6 +53,24 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-chirp": () => require("../../assets/arcade/rail-sfx/chirp.wav"),
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
 };
+/**
+ * The 3D garden's own sounds (scripts/art/rail-premium-sounds.mjs), loaded only while a world plays
+ * the 3D parade (RAIL_3D), so the 2D board pays nothing for them. One voice each: every clip is
+ * short, and the same turn swoosh comes again at most every second step.
+ */
+const rail3DTones: Record<string, () => AudioSource> = {
+  "rail-mango": () => require("../../assets/arcade/rail-sfx/mango.wav"),
+  "rail-chick": () => require("../../assets/arcade/rail-sfx/chick.wav"),
+  "rail-cozy": () => require("../../assets/arcade/rail-sfx/cozy.wav"),
+  "rail-swoosh-up": () => require("../../assets/arcade/rail-sfx/swoosh-up.wav"),
+  "rail-swoosh-right": () => require("../../assets/arcade/rail-sfx/swoosh-right.wav"),
+  "rail-swoosh-down": () => require("../../assets/arcade/rail-sfx/swoosh-down.wav"),
+  "rail-swoosh-left": () => require("../../assets/arcade/rail-sfx/swoosh-left.wav"),
+  "rail-bonk": () => require("../../assets/arcade/rail-sfx/bonk.wav"),
+  "rail-boop": () => require("../../assets/arcade/rail-sfx/boop.wav"),
+  "rail-rustle": () => require("../../assets/arcade/rail-sfx/rustle.wav"),
+  "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
+};
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -74,7 +93,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
-      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones : {};
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones) : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
