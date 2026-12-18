@@ -1,16 +1,19 @@
 /**
  * Tavi the Mariana fruit bat in the forest (spec: Tavi; p2.09, issue #193). He flies a little behind
- * and above the Islander, on a circle around them a glider length and more away, so the two never
- * touch. He moves aside so he never covers the next opening, its golden fruit or a trail the child can
- * still collect, on every screen size. He can't be hit and changes nothing in the game: he only reads
- * the frame he is given, and the rules never see him. He wears no hat.
+ * and above the Islander, his centre more than a glider length from theirs, and never touches them. He
+ * moves aside so he never covers the next opening, its golden fruit or a trail the child can still
+ * collect, on every screen size. He can't be hit and changes nothing in the game: he only reads the
+ * frame he is given, and the rules never see him. He wears no hat.
  *
- * Where he sits: an angle on that circle, measured from straight above the Islander and turning back
- * behind them (0 above, 90 straight behind, 180 below). He prefers 32 (behind and above), or 148
- * (behind and below) when the Islander flies too high for him to fit above. On his way he glides round
- * the back of the circle, never across the Islander. A place that would cover the next opening or a
- * fruit still to collect is never drawn: he swings further back until it is clear. Straight behind is
- * always clear, because all of those lie at or ahead of the Islander's back edge.
+ * Where he sits: a place around the Islander, given as an angle from straight above them, turning
+ * back behind them (0 above, 90 straight behind, 180 below), and a distance. His home is a little
+ * behind and above them: up to 32 degrees back on the circle, less where the screen shows less behind
+ * the Islander (a tall phone), and high enough to clear them; below, mirrored, when the Islander flies
+ * too high for him to fit above. When his home would
+ * cover something, or the Islander, he takes the nearest place that covers nothing, keeping to the
+ * screen when he can; he moves round the back of the circle, never across the Islander, and a place
+ * that would cover something is never drawn. Far straight behind is always clear, because everything
+ * he must not cover lies at or ahead of the Islander's back edge.
  */
 import { ExtrudeGeometry, Group, Shape, type BufferGeometry } from 'three';
 import { ball, cone, merge, outlined, paint, type SceneMaterials } from '../../../kit3d/paint';
@@ -19,41 +22,60 @@ import type { FlightFruitData } from './frame';
 import { TAVI_COLOURS as C } from './taviLook';
 import { ISLANDER_OVAL_W, WORLD_H } from './view';
 
-/** One glider length (world units): the woven leaf runs from about -1.0 to +1.06 along the flight. */
-export const GLIDER_LENGTH = 2.06;
-/** Tavi's distance from the Islander's body centre (world units): more than a glider length. */
-export const TAVI_RADIUS = 2.5;
-/** Every part of Tavi, flapping, bobbing and cheering, stays within this square around his centre. */
+/** One glider length (world units): the woven leaf, tip to tail, ink included (tests/flight-tavi.test.ts measures it). */
+export const GLIDER_LENGTH = 2.12;
+/** Tavi's drawn size: about half the glider's length, wing tip to wing tip. */
+export const TAVI_SIZE = 0.8;
+/** Tavi's home distance from the Islander's drawn centre (world units): more than a glider length, bob and all. */
+export const TAVI_RADIUS = 2.4;
+/** Further places he may take to keep clear (world units added to the radius). */
+const FURTHER = [0, 0.5, 1, 1.5] as const;
+/** Every part of Tavi, flapping, bobbing aside, and cheering, stays within this square around his centre. */
 export const TAVI_REACH = 0.62;
 /** Behind the rider's plane, so trunks, fruit and the Islander always draw in front of him. */
 export const TAVI_Z = -0.6;
-/** Preferred angles on the circle (degrees from straight above, turning back). */
+/** His home angle at most (degrees from straight above, turning back), and the least he ever takes. */
 export const TAVI_ABOVE_DEG = 32;
-export const TAVI_BELOW_DEG = 180 - TAVI_ABOVE_DEG;
-/** Room kept clear of the playfield's top and bottom (world units). */
+const LEAST_DEG = 8;
+/** Room kept clear of the playfield's top and bottom, and of the screen's left edge (world units). */
 const EDGE_ROOM = 0.1;
-/** Room kept between Tavi and anything he must not cover (world units). */
+/** Room kept between Tavi and anything he must not cover (world units): his bob is inside it. */
 export const TAVI_CLEARANCE = 0.12;
+/**
+ * The Islander and their glider as drawn, around the drawn centre (world units), ink, nose turns and
+ * wobble included, measured across real flights (tests/flight-tavi.test.ts).
+ */
+export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.6 } as const;
 /** A cheer lasts this long (seconds). */
 export const CHEER_SECONDS = 0.9;
 
 /** A rectangle in world units (x along the flight, y up). */
 export type TaviBox = { minX: number; maxX: number; minY: number; maxY: number };
+/** A place on the circle: angle (degrees from straight above, turning back) and distance (world units). */
+export type TaviPlace = { deg: number; r: number };
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
-/** Tavi's centre for an angle on the circle around the Islander's drawn body centre (world units). */
-export function taviCentre(riderX: number, riderY: number, deg: number, out: { x: number; y: number } = { x: 0, y: 0 }) {
-  out.x = riderX - TAVI_RADIUS * Math.sin(rad(deg));
-  out.y = riderY + TAVI_RADIUS * Math.cos(rad(deg));
+/** Tavi's centre for a place on the circle around the Islander's drawn centre (world units). */
+export function taviCentre(riderX: number, riderY: number, deg: number, out: { x: number; y: number } = { x: 0, y: 0 }, r: number = TAVI_RADIUS) {
+  out.x = riderX - r * Math.sin(rad(deg));
+  out.y = riderY + r * Math.cos(rad(deg));
   return out;
 }
 
 /**
- * What Tavi must never cover, in world units: the next opening (its whole height, tree width wide),
- * its golden fruit, and every fruit still to collect, at or ahead of the Islander's back edge. Fruit
- * already behind the Islander can't be collected and isn't listed. `out` is filled and returned.
+ * What Tavi must never cover, in world units: the Islander and glider, the next opening (its whole
+ * height, tree width wide), its golden fruit, and every fruit still to collect, at or ahead of the
+ * Islander's back edge. Fruit already behind the Islander can't be collected and isn't listed.
+ * `riderFlightX` is the rules' x (H); `riderX`, `riderY` the drawn centre (world). `out` is filled and returned.
  */
-export function taviKeepOut(next: FlightNextOpening | null | undefined, fruit: readonly FlightFruitData[], riderFlightX: number, out: TaviBox[]): TaviBox[] {
+export function taviKeepOut(
+  next: FlightNextOpening | null | undefined,
+  fruit: readonly FlightFruitData[],
+  riderFlightX: number,
+  riderX: number,
+  riderY: number,
+  out: TaviBox[],
+): TaviBox[] {
   let n = 0;
   const put = (minX: number, maxX: number, minY: number, maxY: number) => {
     const b = out[n] ?? (out[n] = { minX: 0, maxX: 0, minY: 0, maxY: 0 });
@@ -63,6 +85,7 @@ export function taviKeepOut(next: FlightNextOpening | null | undefined, fruit: r
     b.maxY = maxY;
     n++;
   };
+  put(riderX - RIDER_BOX.back, riderX + RIDER_BOX.front, riderY - RIDER_BOX.below, riderY + RIDER_BOX.above);
   if (next) {
     const half = next.width * 0.5 * WORLD_H,
       x = next.x * WORLD_H;
@@ -71,8 +94,8 @@ export function taviKeepOut(next: FlightNextOpening | null | undefined, fruit: r
   const back = riderFlightX - ISLANDER_OVAL_W / 2;
   for (const f of fruit) {
     if (f.taken || f.fading || f.x < back) continue;
-    // A drawn fruit, bobbing, is well inside this square (the golden mango is the larger).
-    const r = f.kind === 'golden' ? 0.34 : 0.26;
+    // A drawn fruit, ink and bob included, fits in this square (the golden mango is the larger).
+    const r = f.kind === 'golden' ? 0.4 : 0.3;
     put(f.x * WORLD_H - r, f.x * WORLD_H + r, f.y * WORLD_H - r, f.y * WORLD_H + r);
   }
   out.length = n;
@@ -86,27 +109,82 @@ export function taviClear(x: number, y: number, keepOut: readonly TaviBox[]): bo
   return true;
 }
 
-/** The side Tavi prefers for the Islander's height: above unless he can't fit, then below. Keeps `was` while both fit. */
-export function taviSide(riderY: number, was: 'above' | 'below'): 'above' | 'below' {
-  const lift = TAVI_RADIUS * Math.cos(rad(TAVI_ABOVE_DEG)) + TAVI_REACH;
-  const fitsAbove = riderY + lift <= WORLD_H - EDGE_ROOM,
-    fitsBelow = riderY - lift >= EDGE_ROOM;
-  if (was === 'above') return fitsAbove || !fitsBelow ? 'above' : 'below';
-  // Back above as soon as there is room again, with a little margin so he doesn't swap back and forth.
-  return riderY + lift <= WORLD_H - EDGE_ROOM - 0.4 || !fitsBelow ? 'above' : 'below';
+/** Room between Tavi's home and the Islander's box, his bob included (world units). */
+const HOME_GAP = TAVI_REACH + TAVI_CLEARANCE + 0.06;
+/** How far back his home is: 32 degrees round the circle, or less where the screen shows less behind the Islander (a tall phone). */
+function homeBack(behind: number): number {
+  return Math.max(0.3, Math.min(TAVI_RADIUS * Math.sin(rad(TAVI_ABOVE_DEG)), behind - TAVI_REACH - EDGE_ROOM));
+}
+/** How far above (or below) the Islander his home is: on or beyond the circle, and clear of their box. */
+function homeRise(back: number, side: 'above' | 'below'): number {
+  const onCircle = Math.sqrt(Math.max(0, TAVI_RADIUS * TAVI_RADIUS - back * back));
+  return Math.max(onCircle, (side === 'above' ? RIDER_BOX.above : RIDER_BOX.below) + HOME_GAP);
 }
 
 /**
- * The nearest clear angle from `deg` toward straight behind (90), in small steps. Straight behind is
- * always clear (see the file's note), so this always finds one.
+ * Tavi's home for the room the screen shows behind the Islander (world units) and his side: a little
+ * behind and above (or below), clear of the Islander's box, at least the circle's distance away.
  */
-export function taviClearAngle(riderX: number, riderY: number, deg: number, keepOut: readonly TaviBox[], at = { x: 0, y: 0 }): number {
-  const step = deg < 90 ? 1 : -1;
-  for (let d = deg; step > 0 ? d < 90 : d > 90; d += step) {
-    taviCentre(riderX, riderY, d, at);
-    if (taviClear(at.x, at.y, keepOut)) return d;
+export function taviHome(behind: number, side: 'above' | 'below', out: TaviPlace = { deg: 0, r: 0 }): TaviPlace {
+  const back = homeBack(behind),
+    rise = homeRise(back, side);
+  out.r = Math.hypot(back, rise);
+  const deg = (Math.atan2(back, rise) * 180) / Math.PI;
+  out.deg = side === 'above' ? deg : 180 - deg;
+  return out;
+}
+
+/** The side Tavi prefers for the Islander's height: above unless he can't fit, then below. Keeps `was` while both fit. */
+export function taviSide(riderY: number, was: 'above' | 'below', behind: number): 'above' | 'below' {
+  const back = homeBack(behind);
+  const fitsAbove = riderY + homeRise(back, 'above') + TAVI_REACH <= WORLD_H - EDGE_ROOM,
+    fitsBelow = riderY - homeRise(back, 'below') - TAVI_REACH >= EDGE_ROOM;
+  if (was === 'above') return fitsAbove || !fitsBelow ? 'above' : 'below';
+  // Back above as soon as there is room again, with a little margin so he doesn't swap back and forth.
+  return riderY + homeRise(back, 'above') + TAVI_REACH <= WORLD_H - EDGE_ROOM - 0.4 || !fitsBelow ? 'above' : 'below';
+}
+
+/**
+ * Where Tavi should be: `home` when it covers nothing and shows, else the place that covers nothing
+ * nearest to where he is now (`now`), leaning toward home, keeping to the screen and the playfield
+ * when he can. `leftEdge` is the screen's left edge (world x). Far straight behind always covers
+ * nothing, so there is always an answer. `out` is filled and returned.
+ */
+export function taviPlace(
+  riderX: number,
+  riderY: number,
+  home: TaviPlace,
+  now: TaviPlace,
+  keepOut: readonly TaviBox[],
+  leftEdge: number,
+  out: TaviPlace = { deg: 0, r: 0 },
+): TaviPlace {
+  const c = { x: 0, y: 0 },
+    h = taviCentre(riderX, riderY, home.deg, { x: 0, y: 0 }, home.r),
+    n = taviCentre(riderX, riderY, now.deg, { x: 0, y: 0 }, now.r);
+  const shows = (p: { x: number; y: number }) =>
+    p.x - TAVI_REACH >= leftEdge + EDGE_ROOM && p.y - TAVI_REACH >= EDGE_ROOM && p.y + TAVI_REACH <= WORLD_H - EDGE_ROOM;
+  if (taviClear(h.x, h.y, keepOut) && shows(h)) {
+    out.deg = home.deg;
+    out.r = home.r;
+    return out;
   }
-  return 90;
+  let best = Infinity;
+  out.deg = 90;
+  out.r = TAVI_RADIUS + FURTHER[FURTHER.length - 1];
+  for (const more of FURTHER) {
+    for (let deg = LEAST_DEG; deg <= 180 - LEAST_DEG; deg += 2) {
+      taviCentre(riderX, riderY, deg, c, TAVI_RADIUS + more);
+      if (!taviClear(c.x, c.y, keepOut)) continue;
+      const cost = Math.hypot(c.x - n.x, c.y - n.y) + 0.5 * Math.hypot(c.x - h.x, c.y - h.y) + (shows(c) ? 0 : 100);
+      if (cost < best) {
+        best = cost;
+        out.deg = deg;
+        out.r = TAVI_RADIUS + more;
+      }
+    }
+  }
+  return out;
 }
 
 /** One wing: a scalloped membrane between three fingers, spanning up from the shoulder and back. */
@@ -199,7 +277,7 @@ export function poseTavi(rig: TaviRig, clock: number, hovering: boolean, reduced
   // A cheer: one happy roll about his own body (Reduce Motion: wings spread wide and held).
   rig.body.rotation.x = 0.42 + (reduced ? 0 : Math.sin(u * Math.PI) * 0.6);
   const grow = cheering ? 1 + 0.08 * Math.sin(u * Math.PI) : 1;
-  rig.root.scale.setScalar(grow);
+  rig.root.scale.setScalar(TAVI_SIZE * grow);
 }
 
 /**
@@ -210,8 +288,10 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
   const rig = buildTavi(materials);
   const keepOut: TaviBox[] = [];
   const at = { x: 0, y: 0 };
-  let deg = TAVI_ABOVE_DEG,
-    side: 'above' | 'below' = 'above',
+  const now: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS },
+    home: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS },
+    want: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS };
+  let side: 'above' | 'below' = 'above',
     placed = false,
     lastClock = 0,
     cheerStart: number | null = null,
@@ -219,7 +299,7 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
   return {
     root: rig.root,
     update(ctx) {
-      const { frame, rider, step } = ctx;
+      const { frame, rider, step, view } = ctx;
       const extra: FlightCompanionExtra | undefined = ctx.extra;
       if (placed && frame.clock < lastClock) placed = false;
       lastClock = frame.clock;
@@ -228,15 +308,27 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
         cheerClock = extra.cheer.clock;
         cheerStart = frame.clock;
       }
-      side = taviSide(rider.worldY, placed ? side : 'above');
-      const want = side === 'above' ? TAVI_ABOVE_DEG : TAVI_BELOW_DEG;
-      // Glide round the back of the circle toward the side he wants, never across the Islander.
-      if (!placed) deg = want;
-      else if (step > 0) deg += (want - deg) * (1 - Math.exp(-step / 0.3));
-      if (Math.abs(want - deg) < 0.05) deg = want;
-      taviKeepOut(extra?.next, frame.fruit, rider.x, keepOut);
-      deg = taviClearAngle(rider.worldX, rider.worldY, deg, keepOut, at);
-      taviCentre(rider.worldX, rider.worldY, deg, at);
+      const behind = view.behindH * WORLD_H;
+      side = taviSide(rider.worldY, placed ? side : 'above', behind);
+      taviHome(behind, side, home);
+      taviKeepOut(extra?.next, frame.fruit, rider.x, rider.worldX, rider.worldY, keepOut);
+      taviPlace(rider.worldX, rider.worldY, home, placed ? now : home, keepOut, rider.worldX - behind, want);
+      if (!placed) {
+        now.deg = want.deg;
+        now.r = want.r;
+      } else if (step > 0) {
+        // Round the back of the circle (by angle), never across the Islander.
+        const k = 1 - Math.exp(-step / 0.25);
+        now.deg += (want.deg - now.deg) * k;
+        now.r += (want.r - now.r) * k;
+      }
+      taviCentre(rider.worldX, rider.worldY, now.deg, at, now.r);
+      // On the way, a place that would cover something is never drawn: he goes straight to where he is going.
+      if (!taviClear(at.x, at.y, keepOut)) {
+        now.deg = want.deg;
+        now.r = want.r;
+        taviCentre(rider.worldX, rider.worldY, now.deg, at, now.r);
+      }
       const bob = frame.reducedMotion ? 0 : Math.sin(frame.clock * 3.1 + 1.3) * 0.05;
       rig.root.position.set(at.x, at.y + bob, TAVI_Z);
       const age = cheerStart === null ? null : frame.clock - cheerStart;

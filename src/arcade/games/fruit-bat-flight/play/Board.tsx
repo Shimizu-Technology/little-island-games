@@ -30,9 +30,9 @@ export type FlightBoardProps = {
   active: boolean;
   atmosphere?: Atmosphere;
   /** The saved outfit: the Islander flies the glider it opens (three/gliders.ts). Their own look never changes. */
-  outfit: OutfitId;
+  outfit?: OutfitId;
   /** Endless only: the best on the family board for the name on the card, or null for a name with none. */
-  best: number | null;
+  best?: number | null;
   /** `helped` is the engine's own: Helper was on at some point in this flight. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
   /** The engine has a result: called before the result's beat, so a later Helper switch can't change it. */
@@ -56,7 +56,7 @@ const RESULT_BEAT: Record<NonNullable<ArcadeResult['outcome']>, number> = { clea
  * glider. The flight lives outside React (controller.ts); React draws the HUD, "Tap to fly", the
  * 3, 2, 1 count and Finish from what the flight publishes.
  */
-export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit, best, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
+export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', best = null, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
   const reduced = useReducedMotion();
   // The pilot is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();

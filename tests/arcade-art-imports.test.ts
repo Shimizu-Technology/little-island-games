@@ -32,7 +32,13 @@ const islanderFiles = (file: string) =>
   (file.startsWith("src/islander/rig/") && file !== "src/islander/rig/RigGallery.tsx") ||
   file === "src/islander/look.ts" || file === "src/islander/lookContext.ts";
 /** Plain constant files (colours and numbers only). These are walked, so their own imports are checked too. */
-const constantFiles = new Set(["src/arcade/games/rail-parade/three/look.ts"]);
+const constantFiles = new Set([
+  "src/arcade/games/rail-parade/three/look.ts",
+  // Fruit Bat Flight's glider designs, Tavi's colours and the flat drawings both pictures share (#193).
+  "src/arcade/games/fruit-bat-flight/three/gliders.ts",
+  "src/arcade/games/fruit-bat-flight/three/taviLook.ts",
+  "src/arcade/games/fruit-bat-flight/play/drawing.ts",
+]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -174,6 +180,10 @@ vi.mock("react-native-svg", () => ({
 describe("the arcade medallion's imports", () => {
   it("finds Rail Parade's pictures in companionArt", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/rail-parade/play/pictures.tsx");
+  });
+
+  it("finds Fruit Bat Flight's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/fruit-bat-flight/play/pictures.tsx");
   });
 
   it("let a companion picture import only React, react-native, react-native-svg, the Islander and constants", () => {

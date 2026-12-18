@@ -1,6 +1,6 @@
 {
   "source": "scripts/art/flight-icon.ts",
-  "svgSha256": "fa83d129e0b2ace8864bc7c1b513ea6a9d6ada88aeb15bd1a405c239137bd903",
+  "svgSha256": "cdaa11b6d6802771060c190a00da5f30707fe45c266dc55e4c7d384ae91cd28a",
   "webp": "assets/art/arcade/fruit-bat-flight-glider.webp",
-  "webpSha256": "06a6e2bfe100a87a8ed7432389b94b4ab889cbaba0b4a56bbd8de8fa15f00408"
+  "webpSha256": "e85aab3b2927cb8693abc163a8b012ada9ef9802e03739629bd594bc5256803b"
 }
