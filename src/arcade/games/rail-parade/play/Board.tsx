@@ -17,7 +17,7 @@ import { colToX, projectPoint, rowToZ } from '../three';
 import { ParadeRun, type ParadeEnding } from './controller';
 import { paradeKey } from './keys';
 import { FrameClock, showFrameMeter } from './meter';
-import { paradeTone } from './reactions';
+import { paradeSounds } from './reactions';
 import { ParadeStage } from './scene';
 import { ParadeSurface } from './Surface';
 import { paradeTerminal, surfaceLabel } from './words';
@@ -35,6 +35,8 @@ export type ParadeBoardProps = {
   onResult: (result: ArcadeResult, helped: boolean) => void;
   onEnd?: () => void;
   onTone: (tone: string, haptic?: boolean) => void;
+  /** Endless: the chosen player's saved best on the family board, which Rilla cheers them past; null when they have none. */
+  best?: number | null;
   /** The shared header's height: the garden runs on under it, and the top bar sits just below. */
   overlayTop?: number;
   /** The board's size in points. */
@@ -44,6 +46,8 @@ export type ParadeBoardProps = {
 
 const ARROW: Record<Direction, string> = { up: '↑', right: '→', down: '↓', left: '←' };
 const STEP: Record<Direction, [number, number]> = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+/** The count's heading arrow sits this many squares ahead of where the Islander is drawn (PR #297 review N-2). */
+export const ARROW_AHEAD = 1.35;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
@@ -51,12 +55,12 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
  * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
  */
-export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height }: ParadeBoardProps) {
+export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, best = null, overlayTop = 0, width, height }: ParadeBoardProps) {
   const reduced = useReducedMotion();
   // The leader is the child's own Islander; a round keeps the look and outfit it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
-  const [run] = useState(() => new ParadeRun(level, paradeServedSeed(level, seed), helper));
+  const [run] = useState(() => new ParadeRun(level, paradeServedSeed(level, seed), helper, best));
   const stage = useMemo(
     () => new ParadeStage({ world: level === 'endless' ? 'w1' : level.world, look, outfit, atmosphere }),
     // One stage per round: the board is keyed by round. A new sky is lit below, not rebuilt.
@@ -72,7 +76,8 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   useLayoutEffect(() => {
     run.configure({
       active: running, helper, onHud: setHud, onEnd: setEnding, onDone: () => setDone(true),
-      onSound: cue => { const t = paradeTone(cue); if (t) onTone(t.tone, t.haptic); },
+      // Each sound starts on the frame its moment happens, with no wait.
+      onSound: sound => { for (const p of paradeSounds(sound, run.state.direction)) onTone(p.key, p.haptic); },
     });
   }, [run, running, helper, onTone]);
 
@@ -87,7 +92,7 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     run.step(dt);
     const s = run.state;
-    stage.update(s, dt, w, h, reduced);
+    stage.update(s, dt, w, h, reduced, run.cheers);
     stage.render(renderer);
     meter?.frame(now(), dt > 0 && live(s) && !s.hold);
   }, [run, stage, reduced, meter]);
@@ -126,13 +131,13 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
 
   const endless = level === 'endless';
   const label = useMemo(() => surfaceLabel(endless), [endless]);
-  // The heading arrow sits on the square ahead of the Islander, where the garden draws them.
+  // The heading arrow sits ahead of the Islander as the garden draws them, even held mid-step.
   const f = stage.garden.framing, cols = level === 'endless' ? 12 : level.cols, rows = level === 'endless' ? 16 : level.rows;
   const counting = hud.hold === 'count' && !ending;
   let arrowAt: { x: number; y: number } | null = null;
   if (counting && f) {
     const k = width / f.width, [dc, dr] = STEP[hud.heading];
-    const p = projectPoint(f, colToX(cols, hud.head.col + dc), 0, rowToZ(rows, hud.head.row + dr));
+    const p = projectPoint(f, colToX(cols, hud.at.col + dc * ARROW_AHEAD), 0, rowToZ(rows, hud.at.row + dr * ARROW_AHEAD));
     arrowAt = { x: p.x * k, y: p.y * k };
   }
   const chicks = hud.target === null ? `${hud.collected}` : `${hud.collected}/${hud.target}`;

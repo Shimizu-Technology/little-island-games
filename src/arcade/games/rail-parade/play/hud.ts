@@ -4,7 +4,8 @@
  */
 import type { Direction } from '../../grid/rules';
 import { COUNT_MS } from '../parade/tuning';
-import { live, type ParadeState, type Square } from '../parade/engine';
+import { live, paradeView, type ParadeState, type Square } from '../parade/engine';
+import { drawnHead } from './moments';
 
 export type ParadeHud = {
   collected: number;
@@ -21,8 +22,13 @@ export type ParadeHud = {
   count: number;
   /** The way the parade will go when the count ends: the child's pending choice, or straight on. */
   heading: Direction;
-  /** The Islander's square, for the heading arrow. */
+  /** The Islander's square. */
   head: Square;
+  /**
+   * Where the Islander is drawn, in decimal squares: part-way along a step held mid-stride. The
+   * heading arrow is placed ahead of this, so it never sits on the Islander.
+   */
+  at: { col: number; row: number };
   over: boolean;
 };
 
@@ -41,6 +47,7 @@ export function hudOf(s: ParadeState, target: number | null): ParadeHud {
     count: countOf(s),
     heading: headingOf(s),
     head: { col: s.body[0].col, row: s.body[0].row },
+    at: drawnHead(paradeView(s), { col: s.body[0].col, row: s.body[0].row }),
     over: !live(s),
   };
 }
