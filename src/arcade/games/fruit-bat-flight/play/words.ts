@@ -26,18 +26,18 @@ export const FLIGHT_CLEARED_TITLE = 'What a glide!';
 
 /** Today's words, kept word for word wherever the old flight plays. */
 export const TODAY_HELPER = 'Slower play. Five hearts. Same stars.';
-export const TODAY_ENDLESS_HELPER = 'Slower flight. One heart in free play. No level stars.';
 export const TODAY_CLEARED_TITLE = 'Golden wings!';
 
 /** The finish card's title for a level (ArcadePlay.clearedTitle). */
 export const flightClearedTitle = (level: Level) => (playsFlight3D(level) ? FLIGHT_CLEARED_TITLE : TODAY_CLEARED_TITLE);
 /**
- * What Helper does, on the card and the Pause sheet (ArcadePlay.helperDetail). The shared screen shows its own
- * Free Play line for Endless, so the Endless words here are only for a screen that asks.
+ * What Helper does, on the card and the Pause sheet (ArcadePlay.helperDetail). Where the old flight plays it is
+ * today's line, the same with or without a level. The shared screen shows its own Free Play line for Endless,
+ * so the switched-on Endless words here are only for a screen that asks.
  */
 export function flightHelperDetail(_learning: boolean, level?: Level) {
-  if (level === 'endless') return playsFlight3D(level) ? FLIGHT_ENDLESS_HELPER : TODAY_ENDLESS_HELPER;
-  return level && playsFlight3D(level) ? FLIGHT_HELPER : TODAY_HELPER;
+  if (!level || !playsFlight3D(level)) return TODAY_HELPER;
+  return level === 'endless' ? FLIGHT_ENDLESS_HELPER : FLIGHT_HELPER;
 }
 
 /**
