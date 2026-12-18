@@ -1,12 +1,14 @@
 /**
- * What it takes to prove a parade garden and its seeds (spec: Fairness). Pure; the seeds found
- * are written to proved.ts by tests/parade-proofs.test.ts in write mode, and the tests replay them.
+ * What it takes to prove a parade garden and its seeds (spec: Fairness). Pure; the seeds found are
+ * written to proved.ts by `npm run prove:parade -- search`, and `npm run prove:parade` proves every
+ * served seed again (tests replay a sample, and check the stamp that full run leaves).
  */
 import { nextRandom, type LevelId } from "../../../types";
-import { advance, botPlay, type BotInput, type BotRun } from "./bot";
-import { createParadeIn, live, paradeBumps, paradeIn, paradeStars, type ParadeState } from "./engine";
+import { advance, botPlay, reactionProblems, replay, type BotInput, type BotRun, type Engine } from "./bot";
+import { createParadeIn, live, paradeBumps, paradeEngine, paradeIn, paradeResult, paradeStars, validParade, type ParadeState } from "./engine";
 import { FOUR, inside, isHedge, openSquares, toward, type ParadeGarden } from "./garden";
 import { ENDLESS_GARDEN, type ParadeLevel } from "./levels";
+import { REACTION_MS, START_LENGTH } from "./tuning";
 
 export const HELPERS = [false, true] as const;
 /** Endless seeds are proved by gathering this many chicks with no bump. */
@@ -24,8 +26,11 @@ export const SEED_TRIES = 240;
 export function layoutProblems(g: ParadeGarden): string[] {
   const out: string[] = [],
     open = openSquares(g);
+  const hedged = new Set<string>();
   for (const h of g.hedges) {
-    if (!inside(g, h)) out.push(`hedge off the garden at ${h.col},${h.row}`);
+    if (!Number.isInteger(h.col) || !Number.isInteger(h.row) || !inside(g, h)) out.push(`hedge off the garden at ${h.col},${h.row}`);
+    if (hedged.has(`${h.col},${h.row}`)) out.push(`hedge twice at ${h.col},${h.row}`);
+    hedged.add(`${h.col},${h.row}`);
     if (h.row === 0 || h.col === 0 || h.row === g.rows - 1 || h.col === g.cols - 1) out.push(`hedge on the outer ring at ${h.col},${h.row}`);
     if (h.row >= g.rows - 2) out.push(`hedge in the bottom two rows at ${h.col},${h.row}`);
     if (g.snake && h.row === g.snake.row) out.push(`hedge on the snake's row at ${h.col},${h.row}`);
@@ -64,13 +69,19 @@ export function proveLevelRun(level: ParadeLevel, seed: number, helper: boolean)
 /** Longest a parade left to walk straight may take to meet something, in ms. */
 const BUMP_WITHIN_MS = 60000;
 /**
- * The regroup start after a real bump once `chicks` are gathered (spec: Fairness, recovery proof):
- * the proved swipes play on the real engine until the parade gathers `chicks`, then the child stops
- * steering. The parade walks on until it meets the fence, a hedge, itself or the snake; the grace
- * pause runs out, the bump commits, and the bonk ends in the regroup, waiting for a swipe. Null when
- * the parade reaches the nest first (no bump left to make).
+ * What happens once the child stops steering after `chicks` (spec: Fairness, recovery proof): a real
+ * bump that ends in the regroup start, a straight walk that reaches the nest first (no bump left to
+ * make), or a run that went wrong and proves nothing.
  */
-export function regroupAfter(level: ParadeLevel, start: ParadeState, inputs: readonly BotInput[], chicks: number): ParadeState | null {
+export type RegroupStart = { kind: "regroup"; state: ParadeState } | { kind: "nest" } | { kind: "failed"; reason: string };
+/**
+ * The regroup start after a real bump once `chicks` are gathered: the proved swipes play on the real
+ * engine until the parade gathers `chicks`, then the child stops steering. The parade walks on until
+ * it meets the fence, a hedge, itself or the snake; the grace pause runs out, the bump commits, and
+ * the bonk ends in the regroup, waiting for a swipe. Only a parade that walks straight into the nest
+ * has no bump to make; anything else that never reaches the regroup is a failed run.
+ */
+export function regroupAfter(level: ParadeLevel, start: ParadeState, inputs: readonly BotInput[], chicks: number): RegroupStart {
   const engine = paradeIn(level, level.id);
   let s = start,
     i = 0;
@@ -79,33 +90,39 @@ export function regroupAfter(level: ParadeLevel, start: ParadeState, inputs: rea
     const swipe = i < inputs.length ? inputs[i][0] : Infinity,
       arrival = s.phase === "step" && !s.hold ? s.time + s.move!.ms - s.move!.elapsed : Infinity,
       to = Math.min(swipe, arrival);
-    if (!live(s) || to === Infinity) return null;
+    if (!live(s) || to === Infinity) return { kind: "failed", reason: `the proved swipes stopped at ${s.collected} of ${chicks} chicks (phase ${s.phase})` };
     s = advance(engine, s, to - s.time);
     while (i < inputs.length && inputs[i][0] === s.time) s = engine.reduce(s, { type: "turn", direction: inputs[i++][1] });
   }
+  if (paradeBumps(s) > 0) return { kind: "failed", reason: `a bump before ${chicks} chicks` };
+  if (s.phase === "cleared") return { kind: "nest" };
   if (s.phase === "wait") s = engine.reduce(s, { type: "turn", direction: s.direction });
-  const hits = paradeBumps(s);
   for (let ms = 0; ms < BUMP_WITHIN_MS && live(s); ms += 20) {
     s = advance(engine, s, 20);
-    if (s.phase === "wait" && paradeBumps(s) > hits) return s;
+    if (s.phase === "wait" && paradeBumps(s) > 0) return { kind: "regroup", state: s };
   }
-  return null;
+  if (s.phase === "cleared") return { kind: "nest" };
+  return { kind: "failed", reason: `no bump within ${BUMP_WITHIN_MS / 1000} s of walking straight after ${chicks} chicks (phase ${s.phase})` };
 }
 export type RegroupProof = { ok: boolean; regroups: number; reason: string; runs: { chicks: number; start: ParadeState; run: BotRun }[] };
 /**
  * After a bump at every chick count of a proved run, the bot finishes from the regroup start with no
- * further bump. The bot sees nothing before the regroup shows it, as in any proved round.
+ * further bump. The bot sees nothing before the regroup shows it, as in any proved round. The proof
+ * fails if the proved run failed, or if any chick count gives neither a regroup nor a straight walk
+ * into the nest.
  */
 export function proveRegroups(level: ParadeLevel, proof: ProofRun, start: ParadeState): RegroupProof {
   const engine = paradeIn(level, level.id),
     runs: RegroupProof["runs"] = [];
+  if (!proof.ok) return { ok: false, regroups: 0, reason: `the proved run failed: ${proof.reason}`, runs };
   for (let chicks = 0; chicks < level.target; chicks++) {
     const from = regroupAfter(level, start, proof.inputs, chicks);
-    if (!from) continue;
-    const run = botPlay(engine, level, from, { chicks: level.target }),
-      ok = run.ok && run.state.phase === "cleared" && paradeBumps(run.state) === paradeBumps(from);
+    if (from.kind === "nest") continue;
+    if (from.kind === "failed") return { ok: false, regroups: runs.length, reason: `no regroup start at ${chicks} chicks: ${from.reason}`, runs };
+    const run = botPlay(engine, level, from.state, { chicks: level.target }),
+      ok = run.ok && run.state.phase === "cleared" && paradeBumps(run.state) === paradeBumps(from.state);
     if (!ok) return { ok, regroups: runs.length, reason: `after a bump at ${chicks} chicks: ${run.reason || `phase ${run.state.phase}, bumps ${paradeBumps(run.state)}`}`, runs };
-    runs.push({ chicks, start: from, run });
+    runs.push({ chicks, start: from.state, run });
   }
   // A bump happens at most chick counts; the nest can come first only near the end.
   if (runs.length < Math.ceil(level.target / 2)) return { ok: false, regroups: runs.length, reason: `only ${runs.length} regroups made`, runs };
@@ -139,11 +156,101 @@ export function candidates(name: LevelId | "endless", count: number): number[] {
   return out;
 }
 /** The first `want` candidate seeds the bot proves Helper off and on. */
-export function searchSeeds(name: LevelId | "endless", want: number, prove: (seed: number, helper: boolean) => ProofRun, tries = 64): number[] {
+export function searchSeeds(name: LevelId | "endless", want: number, prove: (seed: number, helper: boolean) => boolean, tries = 64): number[] {
   const out: number[] = [];
   for (const seed of candidates(name, tries)) {
-    if (HELPERS.every((h) => prove(seed, h).ok)) out.push(seed);
+    if (HELPERS.every((h) => prove(seed, h))) out.push(seed);
     if (out.length === want) return out;
   }
   throw new Error(`only ${out.length} of ${want} ${name} seeds proved in ${tries} tries`);
+}
+
+/** The served engine, as the app plays it. */
+const servedEngine: Engine = { step: paradeEngine.step!, reduce: paradeEngine.reduce };
+
+/** Every pickup on the served engine while the swipes play, as the ms it was gathered at. */
+function realPickups(start: ParadeState, inputs: readonly BotInput[], end: number): number[] {
+  const out: number[] = [];
+  let s = start;
+  const to = (t: number) => {
+    while (s.time < t && live(s)) {
+      // Arrival by arrival, so each pickup is seen at its own square.
+      const before = s.collected;
+      s = advance(servedEngine, s, s.phase === "step" && !s.hold ? Math.min(t - s.time, s.move!.ms - s.move!.elapsed) : t - s.time);
+      if (s.collected > before) out.push(s.time);
+    }
+  };
+  for (const [ms, direction] of inputs) {
+    to(ms);
+    s = servedEngine.reduce(s, { type: "turn", direction });
+  }
+  to(end);
+  return out;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined),
+    kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * The honesty check every proved run keeps (spec: Fairness): the served engine replays the bot's
+ * swipes to the same end, every state on the way valid; the bot's recorded moments are exactly the
+ * round's start and every real pickup; and no swipe comes within 0.35 s of one, or less than 0.25 s
+ * after the last. Returns what broke (empty when honest) and the served end.
+ */
+export function servedProblems(run: BotRun, start: ParadeState): { problems: string[]; end: ParadeState } {
+  const moments = [start.time, ...realPickups(start, run.inputs, run.state.time)],
+    problems: string[] = [];
+  if (!sameValue(run.appear, moments)) problems.push(`recorded moments ${JSON.stringify(run.appear)} are not the real pickups ${JSON.stringify(moments)}`);
+  problems.push(...reactionProblems(run.inputs, moments));
+  if (!run.inputs.length || run.inputs[0][0] < start.time + REACTION_MS) problems.push("no first swipe 0.35 s after the start");
+  let invalid = 0;
+  const end = replay(servedEngine, start, run.inputs, run.state.time - (run.inputs.at(-1)?.[0] ?? 0), (s) => {
+    if (!validParade(s)) invalid++;
+  });
+  if (invalid) problems.push(`${invalid} invalid states on the served engine`);
+  if (!sameValue(end, run.state)) problems.push("the served engine ends somewhere else");
+  return { problems, end };
+}
+
+/**
+ * Everything one served level seed must keep, Helper off or on (empty when it keeps it all): the bot
+ * clears it with no bump and three stars; after a real bump at every chick count it finishes from a
+ * real regroup start (waiting, three in a line, one bump spent, the chicks kept) with two stars; and
+ * every one of those runs passes `servedProblems`. The full proof, the seed search and the sampled
+ * test all use this.
+ */
+export function levelSeedProblems(level: ParadeLevel, seed: number, helper: boolean): { problems: string[]; regroups: number } {
+  const where = `${level.id}:${seed} helper ${helper}`,
+    // Not createParade: the seed search proves seeds before they are served.
+    start = createParadeIn(level, level.id, seed, helper),
+    run = proveLevelRun(level, seed, helper);
+  if (!run.ok) return { problems: [`${where}: ${run.reason}`], regroups: 0 };
+  const problems = servedProblems(run, start).problems.map((p) => `${where}: ${p}`),
+    result = paradeResult(run.state);
+  if (!result?.cleared || result.stars !== 3 || result.score !== level.target * 40 || result.helped !== helper || result.end !== "nest") problems.push(`${where}: ends ${JSON.stringify(result)}`);
+  const proof = proveRegroups(level, run, start);
+  if (!proof.ok) problems.push(`${where}: ${proof.reason}`);
+  for (const { chicks, start: from, run: after } of proof.runs) {
+    const at = `${where} after a bump at ${chicks}`;
+    if (!validParade(from) || from.phase !== "wait" || from.cue !== "regroup" || from.lives.hit !== 1 || from.body.length !== START_LENGTH || from.collected < chicks)
+      problems.push(`${at}: not a real regroup start`);
+    problems.push(...servedProblems(after, from).problems.map((p) => `${at}: ${p}`));
+    const end = paradeResult(after.state);
+    if (!end?.cleared || end.stars !== 2 || end.end !== "nest") problems.push(`${at}: ends ${JSON.stringify(end)}`);
+  }
+  return { problems, regroups: proof.runs.length };
+}
+/** Everything one served Endless seed must keep, Helper off or on: 60 chicks with no bump, played honestly. */
+export function endlessSeedProblems(seed: number, helper: boolean): string[] {
+  const where = `endless:${seed} helper ${helper}`,
+    run = proveEndlessRun(seed, helper);
+  if (!run.ok) return [`${where}: ${run.reason}`];
+  const { problems, end } = servedProblems(run, createParadeIn(ENDLESS_GARDEN, "endless", seed, helper));
+  if (end.collected < ENDLESS_PROOF_CHICKS || end.lives.hit !== 0) problems.push(`gathered ${end.collected}, bumps ${end.lives.hit}`);
+  return problems.map((p) => `${where}: ${p}`);
 }

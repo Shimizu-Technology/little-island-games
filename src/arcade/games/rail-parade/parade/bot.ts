@@ -98,12 +98,13 @@ function roomy(g: ParadeGarden, s: ParadeState, careful: boolean): boolean {
 
 /**
  * Going straight on from a square stays safe until a swipe made 0.35 s from now could turn: if
- * something new shows up on the way here, there is still time to react to it. Plays only what is
- * already on the garden.
+ * something new shows up on the way here, there is still time to react to it. Played blind, as
+ * `blindCoast` plays: the pickup is taken off the garden (a held tail stays held), so the coast
+ * never gathers it and never brings out the next one, which nobody has seen yet.
  */
 function coasts(engine: Engine, s: ParadeState): boolean {
   if (s.phase === "cleared") return true;
-  let t = s;
+  let t: ParadeState = { ...s, pickup: null };
   for (let i = Math.floor(REACTION_MS / s.move!.ms) + 1; i > 0 && t.phase === "step"; i--) {
     t = advance(engine, t, t.move!.ms - t.move!.elapsed);
     if (!fine(t)) return false;

@@ -1,8 +1,9 @@
 /** Shared helpers for the Rail Parade parade-engine tests (tests/parade-*.test.ts). */
 import { expect } from "vitest";
-import { advance, reactionProblems, replay, type BotRun, type Engine } from "../../src/arcade/games/rail-parade/parade/bot";
-import { live, paradeEngine, paradeIn, validParade, type Direction, type ParadeGarden, type ParadeInput, type ParadeState, type Square } from "../../src/arcade/games/rail-parade/parade/engine";
-import { ARCADE_COLS, ARCADE_ROWS, REACTION_MS } from "../../src/arcade/games/rail-parade/parade/tuning";
+import { advance, type BotRun, type Engine } from "../../src/arcade/games/rail-parade/parade/bot";
+import { paradeIn, type Direction, type ParadeGarden, type ParadeInput, type ParadeState, type Square } from "../../src/arcade/games/rail-parade/parade/engine";
+import { servedProblems } from "../../src/arcade/games/rail-parade/parade/prove";
+import { ARCADE_COLS, ARCADE_ROWS } from "../../src/arcade/games/rail-parade/parade/tuning";
 
 export const tick = { type: "tick" } as const;
 export const turn = (direction: Direction): ParadeInput => ({ type: "turn", direction });
@@ -81,36 +82,10 @@ export function draw(g: ParadeGarden, s: ParadeState): string {
   return rows.join("\n");
 }
 
-/** The served engine, as the app plays it. */
-const real: Engine = { step: paradeEngine.step!, reduce: paradeEngine.reduce };
-
-/** Every pickup on the served engine while the swipes play, as the ms it was gathered at. */
-function realPickups(start: ParadeState, inputs: BotRun["inputs"], end: number): number[] {
-  const out: number[] = [];
-  let s = start;
-  const to = (t: number) => {
-    while (s.time < t && live(s)) {
-      // Arrival by arrival, so each pickup is seen at its own square.
-      const before = s.collected;
-      s = advance(real, s, s.phase === "step" && !s.hold ? Math.min(t - s.time, s.move!.ms - s.move!.elapsed) : t - s.time);
-      if (s.collected > before) out.push(s.time);
-    }
-  };
-  for (const [ms, direction] of inputs) {
-    to(ms);
-    s = real.reduce(s, { type: "turn", direction });
-  }
-  to(end);
-  return out;
-}
-
 /** The served engine replays the bot's swipes to the same end, every state on the way valid, and the bot reacted to every real pickup. */
 export function served(run: BotRun, start: ParadeState) {
-  const moments = [start.time, ...realPickups(start, run.inputs, run.state.time)];
-  expect(run.appear).toEqual(moments);
-  expect(reactionProblems(run.inputs, moments)).toEqual([]);
-  expect(run.inputs[0][0]).toBeGreaterThanOrEqual(start.time + REACTION_MS);
-  const end = replay(real, start, run.inputs, run.state.time - (run.inputs.at(-1)?.[0] ?? 0), (s) => expect(validParade(s)).toBe(true));
+  const { problems, end } = servedProblems(run, start);
+  expect(problems).toEqual([]);
   expect(end).toEqual(run.state);
   return end;
 }

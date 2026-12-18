@@ -12,7 +12,7 @@ import { createParade, graceMsFor } from "../src/arcade/games/rail-parade/parade
 import { FOUR, inside, isHedge, openSquares, stepMsFor, toward, type ParadeGarden } from "../src/arcade/games/rail-parade/parade/garden";
 import { ENDLESS_GARDEN, PARADE_WORLDS, paradeLevel, paradeLevels, type ParadeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { proved } from "../src/arcade/games/rail-parade/parade/proved";
-import { SEEDS_PER_LEVEL } from "../src/arcade/games/rail-parade/parade/prove";
+import { layoutProblems, SEEDS_PER_LEVEL } from "../src/arcade/games/rail-parade/parade/prove";
 
 /** The spec's table: chick targets at levels 1 and 8, hedge squares, the snake, and step time at levels 1 and 8. */
 const SPEC = {
@@ -45,8 +45,12 @@ function easings(rows: readonly Row[]): string[] {
 
 /** What breaks the layout rules in a garden, each rule checked on its own. */
 function layoutBreaks(g: ParadeGarden): string[] {
-  const out: string[] = [];
+  const out: string[] = [],
+    hedged = new Set<string>();
   for (const h of g.hedges) {
+    if (!Number.isInteger(h.col) || !Number.isInteger(h.row) || !inside(g, h)) out.push(`hedge at ${h.col},${h.row} off the garden`);
+    if (hedged.has(`${h.col},${h.row}`)) out.push(`hedge at ${h.col},${h.row} twice`);
+    hedged.add(`${h.col},${h.row}`);
     if (h.row === 0 || h.col === 0 || h.col === g.cols - 1 || h.row >= g.rows - 2) out.push(`hedge at ${h.col},${h.row} off the open edge`);
     if (g.snake && h.row === g.snake.row) out.push(`hedge at ${h.col},${h.row} on the snake's lane`);
   }
@@ -145,6 +149,26 @@ describe("layout rules", () => {
     expect(layoutBreaks({ ...w2, hedges: [...w2.hedges, { col: 6, row: 14 }] })).toContain("hedge at 6,14 off the open edge");
     expect(layoutBreaks({ ...w2, hedges: [{ col: 1, row: 4 }, { col: 2, row: 5 }, { col: 1, row: 6 }] })).toContain("one-square dead end at 1,5");
     expect(layoutBreaks({ ...w2, hedges: [{ col: 4, row: 8 }, { col: 6, row: 8 }, { col: 5, row: 7 }, { col: 5, row: 9 }] })).toContain("1 open squares cut off");
+  });
+
+  it("catches a hedge square listed twice or off the garden, here and in the proof's own check", () => {
+    const w2 = paradeLevel("w2-1")!,
+      twice = { ...w2, hedges: [...w2.hedges, w2.hedges[0]] };
+    // Same count as the spec asks for, but one square fewer on the garden.
+    expect(twice.hedges).toHaveLength(w2.hedges.length + 1);
+    expect(layoutBreaks(twice)).toContain(`hedge at ${w2.hedges[0].col},${w2.hedges[0].row} twice`);
+    expect(layoutProblems(twice)).toContain(`hedge twice at ${w2.hedges[0].col},${w2.hedges[0].row}`);
+    for (const off of [
+      { col: -1, row: 6 },
+      { col: 6, row: -1 },
+      { col: 12, row: 6 },
+      { col: 6, row: 16 },
+      { col: 5.5, row: 6 },
+    ]) {
+      const g = { ...w2, hedges: [...w2.hedges, off] };
+      expect(layoutBreaks(g), JSON.stringify(off)).toContain(`hedge at ${off.col},${off.row} off the garden`);
+      expect(layoutProblems(g), JSON.stringify(off)).toContain(`hedge off the garden at ${off.col},${off.row}`);
+    }
   });
 });
 

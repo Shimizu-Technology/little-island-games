@@ -1,24 +1,16 @@
-import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+/**
+ * Rail Parade's proved seeds (spec: Fairness). The full proof of every served seed is too long for
+ * CI, so it is a script, `npm run prove:parade`, run whenever the parade's levels, engine, bot or
+ * pools change. Here: the stamp that full proof leaves still matches the sources it proved, every
+ * garden keeps the layout rules, only proved seeds are served, and Endless seeds are proved again
+ * on a sample (tests/parade-regroups.test.ts samples the levels).
+ */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createParade, paradeResult } from "../src/arcade/games/rail-parade/parade/engine";
+import { createParade } from "../src/arcade/games/rail-parade/parade/engine";
 import { ENDLESS_GARDEN, endlessSeeds, paradeLevels, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
-import { proved } from "../src/arcade/games/rail-parade/parade/proved";
-import {
-  ENDLESS_PROOF_CHICKS,
-  ENDLESS_SEEDS,
-  HELPERS,
-  layoutProblems,
-  proveEndlessRun,
-  proveLevelRun,
-  proveLevelSeed,
-  searchSeeds,
-  SEED_TRIES,
-  SEEDS_PER_LEVEL,
-} from "../src/arcade/games/rail-parade/parade/prove";
-import { served } from "./helpers/parade";
-
-const WRITE = process.env.LITTLE_ISLAND_WRITE_PARADE_PROOFS === "1";
+import { ENDLESS_SEEDS, endlessSeedProblems, HELPERS, layoutProblems, SEEDS_PER_LEVEL } from "../src/arcade/games/rail-parade/parade/prove";
+import { PARADE_PROOF_SOURCES, paradeSourceHashes, repoPath, STAMP_FILE, type ParadeStamp } from "../scripts/arcade/parade-stamp";
 
 describe("gardens", () => {
   it.each([...paradeLevels.map((l) => [l.id, l] as const), ["endless", ENDLESS_GARDEN] as const])("%s keeps the layout rules", (_, g) => {
@@ -26,30 +18,40 @@ describe("gardens", () => {
   });
 });
 
-describe.skipIf(WRITE)("proved seeds replayed through the served engine", () => {
-  it.each(paradeLevels.map((l) => [l.id, l] as const))("%s: the bot clears every served seed with no bump, Helper off and on", (_, level) => {
-    expect(level.seeds).toHaveLength(SEEDS_PER_LEVEL);
-    for (const seed of level.seeds)
-      for (const helper of HELPERS) {
-        const run = proveLevelRun(level, seed, helper);
-        expect(run.ok, `${level.id}:${seed} helper ${helper}: ${run.reason}`).toBe(true);
-        const end = served(run, createParade(level, seed, helper));
-        expect(paradeResult(end)).toMatchObject({ cleared: true, stars: 3, score: level.target * 40, helped: helper, end: "nest" });
-      }
+describe("the full proof's stamp", () => {
+  const stamp = JSON.parse(readFileSync(repoPath(STAMP_FILE), "utf8")) as ParadeStamp;
+
+  it("matches the levels, engine, bot and pools it proved (if not, run npm run prove:parade)", () => {
+    expect(stamp.version).toBe(1);
+    expect(Object.keys(stamp.sources).sort()).toEqual([...PARADE_PROOF_SOURCES].sort());
+    expect(paradeSourceHashes(), "the parade changed since the last full proof: run npm run prove:parade").toEqual(stamp.sources);
   });
 
-  it("Endless: the bot gathers 60 chicks with no bump on every served seed, Helper off and on", () => {
+  it("covers every served pool, all 48 levels and Endless, a regroup at most chick counts", () => {
+    expect(Object.keys(stamp.result.levels).sort()).toEqual(paradeLevels.map((l) => l.id).sort());
+    for (const l of paradeLevels) {
+      expect(stamp.result.levels[l.id].seeds, l.id).toBe(SEEDS_PER_LEVEL);
+      expect(stamp.result.levels[l.id].regroups, l.id).toBeGreaterThanOrEqual(SEEDS_PER_LEVEL * HELPERS.length * Math.ceil(l.target / 2));
+    }
+    expect(stamp.result.endless.seeds).toBe(ENDLESS_SEEDS);
+  });
+
+  it("goes stale when a proved source changes", () => {
+    const hashes = paradeSourceHashes(),
+      path = PARADE_PROOF_SOURCES.find((p) => p.endsWith("/bot.ts"))!;
+    expect({ ...hashes, [path]: "0".repeat(64) }).not.toEqual(stamp.sources);
+  });
+});
+
+describe("Endless seeds proved again, a sample", () => {
+  // Two served seeds, a different pair as the pool grows; the full proof covers all of them.
+  it.each([0, ENDLESS_SEEDS - 1])("seed slot %i: 60 chicks with no bump, played honestly, Helper off and on", (slot) => {
     expect(endlessSeeds).toHaveLength(ENDLESS_SEEDS);
-    for (const seed of endlessSeeds)
-      for (const helper of HELPERS) {
-        const run = proveEndlessRun(seed, helper);
-        expect(run.ok, `endless:${seed} helper ${helper}: ${run.reason}`).toBe(true);
-        const end = served(run, createParade("endless", seed, helper));
-        expect(end.collected).toBeGreaterThanOrEqual(ENDLESS_PROOF_CHICKS);
-        expect(end.lives.hit).toBe(0);
-      }
+    for (const helper of HELPERS) expect(endlessSeedProblems(endlessSeeds[slot], helper)).toEqual([]);
   });
+});
 
+describe("serving", () => {
   it("serves only proved seeds", () => {
     for (const level of [...paradeLevels, "endless" as const]) {
       const pool = level === "endless" ? endlessSeeds : level.seeds;
@@ -57,26 +59,5 @@ describe.skipIf(WRITE)("proved seeds replayed through the served engine", () => 
     }
     expect(() => createParade(paradeLevels[0], 12345)).toThrow(/not proved/);
     expect(() => createParade("endless", 12345)).toThrow(/not proved/);
-  });
-});
-
-/**
- * Write mode searches every level and Endless, or only the worlds named in
- * LITTLE_ISLAND_PARADE_WORLDS (worlds or levels, for example `w2,w3-4` or `endless`), keeping every other pool as it is,
- * so a long search can run in parts.
- */
-describe.runIf(WRITE)("write proved seeds", () => {
-  it("searches and writes src/arcade/games/rail-parade/parade/proved.ts", () => {
-    const only = process.env.LITTLE_ISLAND_PARADE_WORLDS?.split(",").filter(Boolean),
-      chosen = (...names: string[]) => !only || names.some((n) => only.includes(n));
-    const levels: Record<string, readonly number[]> = {};
-    for (const level of paradeLevels)
-      levels[level.id] = chosen(level.world, level.id) ? searchSeeds(level.id, SEEDS_PER_LEVEL, (seed, h) => proveLevelSeed(level, seed, h), SEED_TRIES) : proved.levels[level.id];
-    const endless = chosen("endless") ? searchSeeds("endless", ENDLESS_SEEDS, proveEndlessRun) : proved.endless;
-    const file = fileURLToPath(new URL("../src/arcade/games/rail-parade/parade/proved.ts", import.meta.url));
-    writeFileSync(
-      file,
-      `/** Generated by \`LITTLE_ISLAND_WRITE_PARADE_PROOFS=1 npx vitest run tests/parade-proofs.test.ts\`. Do not edit by hand. */\nexport const proved: { version: 1; levels: Record<string, readonly number[]>; endless: readonly number[] } = ${JSON.stringify({ version: 1, levels, endless })};\n`
-    );
   });
 });
