@@ -50,6 +50,7 @@ export function landingPoints(s: Pick<CargoState, 'phase' | 'board' | 'piece' | 
 
 export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere): HarborSceneFrame {
   const s = run.state;
+  const { board, wave, ...fx } = run.effects.frame(s, run.time, reduced);
   return {
     width: view.width,
     height: view.height,
@@ -57,11 +58,12 @@ export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, ou
     overlayTop: view.overlayTop,
     showButtons: false,
     mode: view.mode,
-    board: settledCells(s),
+    // While a clear beat runs, the effects draw the hold as the beat has it: the full rows flashing, then the collapse.
+    board: board ?? settledCells(s),
     active: activeCells(s),
     landing: landingPoints(s),
-    ...run.effects.frame(s, run.time, reduced),
-    islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift },
+    ...fx,
+    islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift, wave },
     outfit,
     clock: run.time,
     reducedMotion: reduced,

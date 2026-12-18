@@ -6,8 +6,8 @@
  * ships, the entry is today's own object, unchanged.
  *
  * Nothing here or in what it imports runs at load: the 3D board and meter load lazily (lazy.tsx), the
- * board's cues reuse the arcade's existing tones, and no sound, picture or engine starts until a round
- * plays in 3D.
+ * board's own sounds load with the arcade's player only while CARGO_3D has a world (audio.ts), and no
+ * sound, picture or engine starts until a round plays in 3D.
  */
 import React from 'react';
 import type { ArcadePlay } from '../../../plays';

@@ -9,6 +9,7 @@ import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { RAIL_3D } from "./games/rail-parade/play/choose";
+import { CARGO_3D } from "./games/canoe-cargo/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -71,6 +72,31 @@ const rail3DTones: Record<string, () => AudioSource> = {
   "rail-rustle": () => require("../../assets/arcade/rail-sfx/rustle.wav"),
   "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
 };
+/**
+ * Canoe Cargo's 3D hold sounds (scripts/art/cargo-premium-sounds.mjs), loaded only while a world plays the
+ * 3D hold (CARGO_3D), so today's 2D board loads nothing new. The slide click and the turn blip come back
+ * fastest, so each has two voices; every other cue has one.
+ */
+const cargo3DTones: Record<string, () => AudioSource> = {
+  "cargo-slide": () => require("../../assets/arcade/kit/cargo-slide.wav"),
+  "cargo-turn": () => require("../../assets/arcade/kit/cargo-turn.wav"),
+  "cargo-bump": () => require("../../assets/arcade/kit/cargo-bump.wav"),
+  "cargo-drop": () => require("../../assets/arcade/kit/cargo-drop.wav"),
+  "cargo-lock": () => require("../../assets/arcade/kit/cargo-lock.wav"),
+  "cargo-clear-1": () => require("../../assets/arcade/kit/cargo-clear-1.wav"),
+  "cargo-clear-2": () => require("../../assets/arcade/kit/cargo-clear-2.wav"),
+  "cargo-clear-3": () => require("../../assets/arcade/kit/cargo-clear-3.wav"),
+  "cargo-clear-4": () => require("../../assets/arcade/kit/cargo-clear-4.wav"),
+  "cargo-streak-1": () => require("../../assets/arcade/kit/cargo-streak-1.wav"),
+  "cargo-streak-2": () => require("../../assets/arcade/kit/cargo-streak-2.wav"),
+  "cargo-streak-3": () => require("../../assets/arcade/kit/cargo-streak-3.wav"),
+  "cargo-streak-4": () => require("../../assets/arcade/kit/cargo-streak-4.wav"),
+  "cargo-streak-5": () => require("../../assets/arcade/kit/cargo-streak-5.wav"),
+  "cargo-streak-6": () => require("../../assets/arcade/kit/cargo-streak-6.wav"),
+  "cargo-high": () => require("../../assets/arcade/kit/cargo-high.wav"),
+  "cargo-rescue": () => require("../../assets/arcade/kit/cargo-rescue.wav"),
+  "cargo-cheer": () => require("../../assets/arcade/kit/cargo-cheer.wav"),
+};
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -93,7 +119,8 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
-      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones) : {};
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones)
+      : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
@@ -103,7 +130,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       const fast = game === 'shell-song' && key.startsWith('shell-')
         || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'cargo-slide' || key === 'cargo-turn';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;

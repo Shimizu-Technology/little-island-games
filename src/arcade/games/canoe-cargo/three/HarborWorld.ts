@@ -40,15 +40,21 @@ import {
   parcelInkGeometry,
   pilingGeometry,
   RIM_HEIGHT,
+  lanternGlowGeometry,
   rescueFoamGeometry,
+  sailFlashGeometry,
   sailingCanoeGeometry,
+  spotlightGeometry,
+  sprayDropGeometry,
   skyGeometry,
   stuckCrateGeometry,
   WALL_THICK,
   WATER_Y,
   weatherParticleGeometry,
   HOLD_FRONT_Z,
+  HOLD_BACK_Z,
   CARGO_INK,
+  PARCEL_FRONT,
 } from './pieces';
 import { buildPoko, type PokoModel } from './poko';
 import { attachPaddle, poseHarborIslander, type Paddle } from './stance';
@@ -68,10 +74,17 @@ import {
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56, flash: 4, spray: 32 } as const;
 
 /** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
+
+/** Where the amber gunwale glow sits at rest (world y), along the top of the hold. */
+const HIGH_WATER_Y = (HOLD_ROWS / 2) * ROW_STRETCH + RIM_HEIGHT - 0.12;
+/** The sunset spotlight reaches this far above the hold's keel (world units): over the rim and into the sky. */
+const SPOTLIGHT_HEIGHT = HOLD_ROWS * ROW_STRETCH + 7;
+/** How far in front of a parcel's face the gold sail-flash is drawn. */
+const FLASH_Z = PARCEL_FRONT + 0.06;
 
 /** Dock pilings stand this far apart; each of the two rows holds at most this many (Poko's piling takes one slot). */
 export const PILING_STEP = 2.4;
@@ -126,6 +139,11 @@ export class HarborWorld {
   /** Transparent glows: the lantern light, and the foam column and high-water glow (vertex alpha). */
   private readonly lanternMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
   private readonly fxMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  /** The glows whose strength changes each frame, each on its own material: the amber gunwale, the gold sail-flash, the lantern glow and the sunset spotlight. */
+  private readonly amberMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly flashMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly glowMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly spotMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
 
   /** Geometries this world built and still holds (freed on replace and on dispose). */
   private readonly owned = new Set<BufferGeometry>();
@@ -148,6 +166,10 @@ export class HarborWorld {
   private readonly dropColumn: Mesh;
   private readonly highWater: Mesh;
   private readonly rescue: Mesh;
+  private readonly flash: Batch;
+  private readonly lanternGlow: Mesh;
+  private readonly spotlight: Mesh;
+  private readonly spray: Batch;
   private readonly weather: Batch;
   private weatherNow: HarborWeather = HARBOR_WEATHER.clear;
   private readonly islanderHolder = new Group();
@@ -195,11 +217,21 @@ export class HarborWorld {
 
     this.dropColumn = new Mesh(own(dropColumnGeometry()), this.fxMat);
     this.dropColumn.renderOrder = 2;
-    this.highWater = new Mesh(own(highWaterGlowGeometry()), this.fxMat);
+    this.highWater = new Mesh(own(highWaterGlowGeometry()), this.amberMat);
     this.highWater.renderOrder = 2;
-    this.highWater.position.set(0, (HOLD_ROWS / 2) * ROW_STRETCH + RIM_HEIGHT - 0.12, HOLD_FRONT_Z + 0.14);
+    this.highWater.position.set(0, HIGH_WATER_Y, HOLD_FRONT_Z + 0.14);
     this.rescue = new Mesh(own(rescueFoamGeometry()), m.glow);
-    for (const mesh of [this.dropColumn, this.highWater, this.rescue]) { mesh.visible = false; this.scene.add(mesh); }
+    this.lanternGlow = new Mesh(own(lanternGlowGeometry()), this.glowMat);
+    this.lanternGlow.renderOrder = 2;
+    this.lanternGlow.position.set(0, RIM_HEIGHT / 2, HOLD_FRONT_Z + 0.1);
+    // The spotlight falls on the back planks, behind the lantern light and every parcel, so the cargo stays as readable as ever.
+    this.spotlight = new Mesh(own(spotlightGeometry(SPOTLIGHT_HEIGHT)), this.spotMat);
+    this.spotlight.renderOrder = 1;
+    this.spotlight.position.set(0, -(HOLD_ROWS / 2) * ROW_STRETCH, HOLD_BACK_Z + 0.02);
+    for (const mesh of [this.dropColumn, this.highWater, this.rescue, this.lanternGlow, this.spotlight]) { mesh.visible = false; this.scene.add(mesh); }
+    // The gold sail-flash sits just in front of the parcels' faces, so a full row reads as one bright gold band.
+    this.flash = makeBatch('flash', this.scene, own(sailFlashGeometry()), this.flashMat, HARBOR_POOLS.flash, 3);
+    this.spray = makeBatch('spray', this.scene, own(sprayDropGeometry()), m.glow, HARBOR_POOLS.spray, 3);
 
     this.weather = makeBatch('weather', this.scene, placeholder(), m.glow, HARBOR_POOLS.weather);
 
@@ -419,8 +451,53 @@ export class HarborWorld {
       this.rescue.position.set(0, y - 0.5 * ROW_STRETCH, HOLD_FRONT_Z - 0.1);
     }
 
+    // The hull: the carved frame, its back planks and its gunwale glows move up and down together; the cargo stays on its cells.
+    const hullY = -(frame.hull ?? 0) * ROW_STRETCH;
+    for (const mesh of [this.holdBack, this.holdFrame, this.holdInk]) mesh.position.y = hullY;
+    this.lanternGlow.position.y = RIM_HEIGHT / 2 + hullY;
+    this.highWater.position.y = HIGH_WATER_Y + hullY;
+    this.amberMat.opacity = frame.highWater ? Math.max(0, Math.min(1, frame.amber ?? 1)) : 0;
+
+    // The gold sail-flash: a band across each full row, running from the left wall as the gold wave sweeps across.
+    reset(this.flash);
+    const flash = frame.flash;
+    if (flash && flash.sweep > 0 && flash.glow > 0) {
+      this.flashMat.opacity = Math.min(1, flash.glow);
+      for (const row of flash.rows) {
+        const [, y, z] = cellToWorld(row, 0, FLASH_Z);
+        push(this.flash, -HOLD_COLS / 2, y, z, 0, 0, 0, HOLD_COLS * Math.min(1, flash.sweep), ROW_STRETCH, 1);
+      }
+    }
+    finish(this.flash);
+    const glow = frame.lanternGlow ?? 0, spot = frame.spotlight ?? 0;
+    this.lanternGlow.visible = glow > 0;
+    this.glowMat.opacity = Math.min(1, glow);
+    this.spotlight.visible = spot > 0;
+    this.spotMat.opacity = Math.min(1, spot);
+
+    // Sea-foam spray drops, in front of the hold.
+    reset(this.spray);
+    for (const d of frame.spray ?? []) {
+      const [x, y] = cellToWorld(d.row, d.col);
+      push(this.spray, x, y, HOLD_FRONT_Z + 0.3, 0, 0, 0, Math.max(0.05, d.size));
+    }
+    finish(this.spray);
+
+    this.posePoko(frame.poko?.cheer ?? 0, frame.poko?.wave ?? 0, frame.clock, frame.reducedMotion);
     poseHarborIslander(this.rig, { ...(frame.islander ?? {}), clock: frame.clock, reducedMotion: frame.reducedMotion }, this.paddle);
     this.updateWeather(frame.clock, frame.reducedMotion);
+  }
+
+  /**
+   * Poko's cheer lifts both wings and flaps them with a little hop; the encouraging wave lifts the
+   * right wing and waves it slowly. Under Reduce Motion the wings rise and hold still.
+   */
+  private posePoko(cheer: number, wave: number, clock: number, still: boolean): void {
+    const c = Math.max(0, Math.min(1, cheer)), w = Math.max(0, Math.min(1, wave));
+    const flap = still ? 0 : Math.sin(clock * 18) * 0.35, sway = still ? 0 : Math.sin(clock * 6) * 0.4;
+    this.poko.wingL.rotation.z = -0.25 - c * (1.2 + flap);
+    this.poko.wingR.rotation.z = 0.25 + Math.max(c * (1.2 + flap), w * (1.7 + sway));
+    this.poko.body.position.y = still ? 0 : c * 0.08 * Math.abs(Math.sin(clock * 9));
   }
 
   private updateWeather(clock: number, still: boolean): void {
@@ -465,9 +542,12 @@ export class HarborWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.lanternMat, this.fxMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.lanternMat, this.fxMat, this.amberMat, this.flashMat, this.glowMat, this.spotMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
+
+  /** Poko's wing and hop pose this frame, for tests. */
+  get pokoPose() { return { wingL: this.poko.wingL.rotation.z, wingR: this.poko.wingR.rotation.z, hop: this.poko.body.position.y }; }
 
   /** Where Poko's own piling stands (world units), for tests and later choreography. */
   get pokoPerch() { return this.pokoPiling; }
