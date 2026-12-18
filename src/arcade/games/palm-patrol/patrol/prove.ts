@@ -326,7 +326,8 @@ export class EligibilityWatch {
         this.returned.set(path, (this.returned.get(path) ?? 0) + 1);
       }
       const path = this.home.get(b.id);
-      if (path && b.mode === "slot" && was.mode === "return") this.settled.set(path, (this.settled.get(path) ?? 0) + 1);
+      // Settling: back in its slot, or picked the very tick it arrived there (the pick below checks it is exactly in the slot).
+      if (path && was.mode === "return" && (b.mode === "slot" || b.mode === "tele")) this.settled.set(path, (this.settled.get(path) ?? 0) + 1);
       if (b.mode === "tele" && was.mode !== "tele") {
         // The pick: from its own slot, exactly where the slot is now, and no lower than y = 208.
         const at = slotAt(wave, wave.slots[b.id], next.form, next.marchX, next.marchY);

@@ -375,6 +375,8 @@ export type BotOptions = {
   catchBubbles?: boolean;
   /** While this says so, the bot leaves divers alone (to let one reach a shield or the palms on purpose). */
   spare?: (s: PatrolState) => boolean;
+  /** While this says so, the bot makes no tap at all (a test holding its fire on purpose). */
+  hold?: (s: PatrolState) => boolean;
   /** Stop once this holds (checked after every tick); default when the round ends. */
   until?: (s: PatrolState) => boolean;
   /** At most this many ticks of play, a safety net. */
@@ -425,7 +427,7 @@ export function botPlay(engine: BotEngine, course: Course, start: PatrolState, o
       const sight = eyes.last && eyes.last.tick === s.tick - REACTION_TICKS ? eyes.last : null,
         hand = handOf(s);
       // A plan is made only once a tap could toss on time: never sooner than the pace allows.
-      if (!plan && !hand.finger && hand.target === null && sight && s.tick + MAX_TRAVEL >= lastToss + pace) {
+      if (!plan && !hand.finger && hand.target === null && sight && s.tick + MAX_TRAVEL >= lastToss + pace && !(opts.hold?.(s) ?? false)) {
         const next = choose(eyes, sight, hand, {
           volleys,
           earliest: lastToss + pace,
