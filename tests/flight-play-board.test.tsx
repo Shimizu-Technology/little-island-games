@@ -18,6 +18,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   view: null as null | FlightView,
   stages: [] as { disposed: boolean; dt: number[]; clear: number[]; world: string; atmosphere: unknown }[],
+  moments: [] as string[][],
   surface: [] as FlightSurfaceProps[],
   clock: 0,
   meter: true,
@@ -44,8 +45,9 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', () => ({
       runtime.stages.push(this.record);
     }
     setClearTop(v: number) { this.record.clear.push(v); }
-    update(v: FlightView, dt: number) {
+    update(v: FlightView, dt: number, _w: number, _h: number, _r: boolean, _a: unknown, moments: readonly { cue: string }[] = []) {
       runtime.view = v;
+      runtime.moments.push(moments.map((m) => m.cue));
       this.record.dt.push(dt);
     }
     render() {}
@@ -71,7 +73,7 @@ const W11 = flightLevel('w1-1')!;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], clock: 0, meter: true });
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], moments: [], clock: 0, meter: true });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetFlightTally();
 });
@@ -151,7 +153,18 @@ describe('the board', () => {
       await tap();
       await frame();
     }
-    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
+  });
+
+  it('plays the flight\'s own sounds, buzzing only for a lift and a tree bump here, and hands the scene each frame\'s moments (p2.08)', async () => {
+    const tones: [string, boolean | undefined][] = [];
+    await mount({ onTone: (t, h) => tones.push([t, h]) });
+    // One tap, then nothing: the glider sinks to the leaves, brushes along them and bumps the first trunk.
+    await tap();
+    for (let i = 0; i < 60 * 12 && runtime.view?.phase !== 'hover'; i++) await frame();
+    expect(tones).toEqual([['flight3d-lift', true], ['flight3d-leaves', false], ['flight3d-bump', true]]);
+    expect(runtime.moments.filter((m) => m.length > 0)).toEqual([['lift'], ['leaves'], ['bump']]);
+    expect(has('flight3d-tap-to-fly')).toBe(true);
   });
 
   it('freezes exactly on Pause, then shows "Tap to fly"; that tap counts 3, 2, 1 and the flight carries on', async () => {
@@ -255,7 +268,7 @@ describe('the board', () => {
     await frame();
     await key('KeyS');
     await frame();
-    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
   });
 
   it('keeps the playfield below the header and HUD row in portrait, and below the header alone in landscape', async () => {
