@@ -24,8 +24,11 @@ export const FOOTPRINT = {
   snakeHead: 0.62,
 } as const;
 
-/** The fence runs this far outside the playable squares. */
-export const FENCE_GAP = 0.14;
+/**
+ * The fence runs this far outside the playable squares: far enough that the Islander, turned to
+ * the child on the far row, never puts their hair through it.
+ */
+export const FENCE_GAP = 0.36;
 
 const PI = Math.PI;
 const _box = new Box3(), _size = new Vector3();
@@ -256,13 +259,13 @@ export const TILE_TOP = 0.106;
 
 /** A trimmed hedge filling one square, never past its edges. */
 export function hedgeModel(look: GardenLook): BufferGeometry {
-  const parts: BufferGeometry[] = [rbox(0.9, 0.46, 0.9, [0, 0.23, 0], look.hedge, 0.14)];
+  const parts: BufferGeometry[] = [box(0.86, 0.42, 0.86, [0, 0.21, 0], look.hedge)];
   for (const [x, z] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]] as const) {
-    parts.push(ball(0.22, [x, 0.46, z], look.hedgeTop, 8, [1, 0.62, 1]));
+    parts.push(ball(0.24, [x, 0.42, z], look.hedgeTop, 6, [1, 0.66, 1]));
   }
-  parts.push(ball(0.2, [0, 0.52, 0], look.hedgeTop, 8, [1, 0.6, 1]));
-  parts.push(ball(0.06, [-0.12, 0.6, -0.16], look.hedgeLight, 5));
-  parts.push(ball(0.05, [0.18, 0.58, 0.05], look.hedgeLight, 5));
+  parts.push(ball(0.22, [0, 0.5, 0], look.hedgeTop, 6, [1, 0.6, 1]));
+  parts.push(ball(0.07, [-0.12, 0.6, -0.16], look.hedgeLight, 4));
+  parts.push(ball(0.06, [0.18, 0.57, 0.05], look.hedgeLight, 4));
   return fit(merge(parts), FOOTPRINT.hedge);
 }
 
@@ -380,7 +383,7 @@ export function decorLayout(look: GardenLook, cols: number, rows: number): Decor
   const hx = cols / 2 + FENCE_GAP, hz = rows / 2 + FENCE_GAP;
   const worldSeed = look.id.charCodeAt(look.id.length - 1);
   const STEP = 1.35;
-  for (let gz = -Math.ceil((hz + 13) / STEP); gz <= Math.ceil((hz + 11) / STEP); gz++) {
+  for (let gz = -Math.ceil((hz + 11.5) / STEP); gz <= Math.ceil((hz + 8.5) / STEP); gz++) {
     for (let gx = -Math.ceil((hx + 9) / STEP); gx <= Math.ceil((hx + 9) / STEP); gx++) {
       const h = hash(gx * 92821 + gz * 68917 + worldSeed * 7919);
       const x = (gx + ((h % 100) / 100 - 0.5) * 0.6) * STEP, z = (gz + (((h >>> 8) % 100) / 100 - 0.5) * 0.6) * STEP;
@@ -388,7 +391,7 @@ export function decorLayout(look: GardenLook, cols: number, rows: number): Decor
       const out1 = Math.max(outX, outZ);
       if (out1 < 0.55) continue;
       const roll = ((h >>> 16) % 1000) / 1000;
-      if (roll > 0.24) continue;
+      if (roll > 0.2) continue;
       const pick = ((h >>> 4) % 1000) / 1000;
       const front = z > hz && outX < 0.6;
       const limit = front ? frontHeightLimit(z - rows / 2 - 0.6) : Infinity;

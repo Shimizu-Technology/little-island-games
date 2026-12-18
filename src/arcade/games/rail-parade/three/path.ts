@@ -31,14 +31,20 @@ export class RoundedPath {
 
   /**
    * Lay the path through `head` (if any) then `squares`. `growth` (0..1) is how round the corner at
-   * the first of `squares` is when `head` is set: the Islander's step progress.
+   * the first of `squares` is when `head` is set: the Islander's step progress. `trail` is the
+   * square the tail last left, if the caller knows it: nobody stands there, but it says which way
+   * the tail's own square turns, so the last chick keeps its curve when a step commits.
    */
-  set(head: RailSquare | null, squares: readonly RailSquare[], growth: number): this {
-    const n = (head ? 1 : 0) + squares.length;
-    this.length = n;
+  set(head: RailSquare | null, squares: readonly RailSquare[], growth: number, trail: RailSquare | null = null): this {
+    let n = (head ? 1 : 0) + squares.length;
     let i = 0;
     if (head) { this.cols[0] = head.col; this.rows[0] = head.row; i = 1; }
     for (let j = 0; j < squares.length; j++, i++) { this.cols[i] = squares[j].col; this.rows[i] = squares[j].row; }
+    const last = squares[squares.length - 1];
+    if (trail && last && Math.abs(trail.col - last.col) + Math.abs(trail.row - last.row) === 1) {
+      this.cols[n] = trail.col; this.rows[n] = trail.row; n++;
+    }
+    this.length = n;
     for (let k = 0; k < n; k++) {
       let r = 0;
       if (k > 0 && k < n - 1) {
@@ -111,5 +117,39 @@ export const memberDistance = (index: number, moving: boolean, eased: number) =>
 
 /** Yaw that turns a model facing -z toward the travel direction (dirCol → +x, dirRow → +z). */
 export const headingYaw = (dirCol: number, dirRow: number) => Math.atan2(-dirCol, -dirRow);
+
+/**
+ * The square the tail last left, kept from frame to frame: when the line's tail moves on to a
+ * neighbouring square, the square it left becomes the trail. A line that jumps (a regroup) has none.
+ */
+export class TailTrail {
+  private col = 0;
+  private row = 0;
+  private known = false;
+  private tailCol = 0;
+  private tailRow = 0;
+  private hasTail = false;
+  private readonly square = { col: 0, row: 0 };
+
+  /** The trail for this frame's line, or null. */
+  update(body: readonly RailSquare[]): RailSquare | null {
+    const tail = body[body.length - 1];
+    if (!tail) { this.known = false; this.hasTail = false; return null; }
+    if (this.hasTail && (tail.col !== this.tailCol || tail.row !== this.tailRow)) {
+      const adjacent = Math.abs(tail.col - this.tailCol) + Math.abs(tail.row - this.tailRow) === 1;
+      this.known = adjacent;
+      this.col = this.tailCol;
+      this.row = this.tailRow;
+    } else if (!this.hasTail) {
+      this.known = false;
+    }
+    this.tailCol = tail.col; this.tailRow = tail.row; this.hasTail = true;
+    if (!this.known) return null;
+    this.square.col = this.col; this.square.row = this.row;
+    return this.square;
+  }
+
+  reset(): void { this.known = false; this.hasTail = false; }
+}
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);

@@ -29,9 +29,9 @@ export const HEIGHT_SHARE = 0.785;
  * character standing on the far row (the Islander in the tallest hat), the fence and its ink line on
  * the other three sides. `tests/rail-garden-scene.test.ts` measures the real models against them.
  */
-export const TOP_REACH = 1.1;
-export const BOTTOM_REACH = 0.3;
-export const SIDE_REACH = 0.3;
+export const TOP_REACH = 1.32;
+export const BOTTOM_REACH = 0.48;
+export const SIDE_REACH = 0.48;
 
 /** Room the optional arrow pad takes: a band along the bottom in portrait, down the right side in landscape. */
 export const PAD_BAND_PORTRAIT = 196;

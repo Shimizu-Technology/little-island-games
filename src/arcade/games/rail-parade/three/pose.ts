@@ -5,8 +5,8 @@
 import type { IslanderRig } from '../../../kit3d/islander';
 import { FOOTPRINT } from './pieces';
 
-/** The Islander rig's width (arms included) for the default look, in rig units. */
-export const RIG_WIDTH = 0.636;
+/** The Islander rig's width, arms at its sides as it stands in the parade, for the default look, in rig units. */
+export const RIG_WIDTH = 0.652;
 /** Scale that gives the Islander a 0.82-square footprint. */
 export const ISLANDER_SCALE = FOOTPRINT.islander / RIG_WIDTH;
 /** Chin lifted when facing the camera, so the face reads under any hat or fringe at 65°. */
@@ -38,8 +38,8 @@ export function poseParadeIslander(rig: IslanderRig, p: IslanderPose): void {
   rig.shinR.rotation.x = -Math.max(0, swing) * 0.6;
   rig.armL.rotation.x = -swing * 0.5;
   rig.armR.rotation.x = swing * 0.5;
-  rig.armL.rotation.z = -0.08;
-  rig.armR.rotation.z = 0.08;
+  rig.armL.rotation.z = -0.03;
+  rig.armR.rotation.z = 0.03;
   rig.foreL.rotation.x = -0.25;
   rig.foreR.rotation.x = -0.25;
   // Facing the child, the chin lifts so the face reads at 65°.

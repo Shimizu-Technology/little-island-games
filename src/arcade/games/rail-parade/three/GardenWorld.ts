@@ -36,7 +36,7 @@ import { applyRailCamera, railFraming, type RailFraming } from './camera';
 import { colToX, PARADE_SLOTS, rowToZ, type RailGardenFrame } from './frame';
 import { labelGeometry } from './glyphs';
 import { ACTOR_COLOURS, GARDEN_LOOKS, SKY_LIGHT, type GardenLook } from './look';
-import { createSample, easeStep, headingYaw, memberDistance, RoundedPath } from './path';
+import { createSample, easeStep, headingYaw, memberDistance, RoundedPath, TailTrail } from './path';
 import {
   apronModel,
   chickBuild,
@@ -169,6 +169,8 @@ export class RailGarden {
   // Per-frame state and scratch (no allocation while playing).
   private readonly path = new RoundedPath();
   private readonly snakePath = new RoundedPath();
+  private readonly trail = new TailTrail();
+  private readonly snakeTrail = new TailTrail();
   private readonly sample = createSample();
   private clock = 0;
   private idle = 0;
@@ -338,7 +340,7 @@ export class RailGarden {
 
     // The parade on its one rounded path.
     const body = frame.body.length > PARADE_SLOTS ? frame.body.slice(0, PARADE_SLOTS) : frame.body;
-    this.path.set(moving ? frame.next : null, body, eased);
+    this.path.set(moving ? frame.next : null, body, eased, this.trail.update(body));
     const s = this.sample;
     const n = body.length;
     const newcomer = moving && frame.tailHold && n >= 1 && n < PARADE_SLOTS;
@@ -397,7 +399,7 @@ export class RailGarden {
     this.snakeHead.visible = !!snake && snake.cells.length > 0;
     if (snake && snake.cells.length > 0) {
       const snakeMoving = snake.next !== null && moving;
-      this.snakePath.set(snakeMoving ? snake.next : null, snake.cells, eased);
+      this.snakePath.set(snakeMoving ? snake.next : null, snake.cells, eased, this.snakeTrail.update(snake.cells));
       const head = memberDistance(0, snakeMoving, eased);
       this.snakePath.sample(head, s);
       const hx = X(s.col), hz = Z(s.row);
