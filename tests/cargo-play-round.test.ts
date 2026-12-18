@@ -508,26 +508,105 @@ describe('the pan on the play area', () => {
     expect(panTap(0, false, false, 100)).toBe(false);
   });
 
-  it('ignores a second finger: the first one\'s drag holds, is not cancelled, and carries on after it lifts', () => {
-    const cell = 36;
-    let track = panStart(1000);
-    const one = (x: number, y: number, now: number, pointers = 1) => {
-      const r = panStep(track, { translationX: x, translationY: y, velocityY: 0, numberOfPointers: pointers }, now, cell);
+  /**
+   * A stand-in for gesture-handler's pan: the translation is how far the middle point of every finger
+   * down has travelled, and a finger coming down or lifting keeps that travel (an offset), so the
+   * translation does not jump unless `jump` says it does (some platforms report one on the lift).
+   */
+  function handler(start: number) {
+    const fingers = new Map<number, { x: number; y: number }>();
+    let tx = 0, ty = 0, track = panStart(start);
+    const mid = () => {
+      const all = [...fingers.values()];
+      return { x: all.reduce((n, f) => n + f.x, 0) / all.length, y: all.reduce((n, f) => n + f.y, 0) / all.length };
+    };
+    const send = (now: number, velocityY = 0) => {
+      const r = panStep(track, { translationX: tx, translationY: ty, velocityY, numberOfPointers: fingers.size }, now, 36);
       track = r.track;
       return r.send;
     };
-    expect(one(cell, 0, 1100)).toEqual({ slide: 1, flick: false, pull: null });
-    // A second finger comes down and both move: nothing reaches the round.
-    expect(one(5 * cell, 200, 1150, 2)).toEqual({ slide: null, flick: false, pull: null });
-    expect(track.columns).toBe(1);
-    // It lifts: the first finger steers again from where it is.
-    expect(one(2 * cell, 0, 1300)).toEqual({ slide: 2, flick: false, pull: null });
-    // A slow pull lowers the bundle.
-    expect(one(2 * cell, 90, 1700).pull).toBe(true);
-    // A new touch flicks; nothing after the flick moves the bundle.
-    track = panStart(2000);
-    expect(one(0, 60, 2040).flick).toBe(true);
-    expect(one(-3 * cell, 0, 2100)).toEqual({ slide: null, flick: false, pull: null });
+    return {
+      get track() { return track; },
+      down(id: number, x: number, y: number) { fingers.set(id, { x, y }); },
+      move(id: number, x: number, y: number, now: number, velocityY = 0) {
+        const was = mid();
+        fingers.set(id, { x, y });
+        const is = mid();
+        tx += is.x - was.x;
+        ty += is.y - was.y;
+        return send(now, velocityY);
+      },
+      up(id: number, now: number, jump = { x: 0, y: 0 }, velocityY = 0) {
+        fingers.delete(id);
+        tx += jump.x;
+        ty += jump.y;
+        return send(now, velocityY);
+      },
+    };
+  }
+  const NOTHING = { slide: null, flick: false, pull: null };
+
+  it('ignores a brushing second finger: no flick when it lifts, from the review\'s own translations', () => {
+    let track = panStart(1000);
+    const at = (x: number, y: number, now: number, pointers: number, velocityY = 0) => {
+      const r = panStep(track, { translationX: x, translationY: y, velocityY, numberOfPointers: pointers }, now, 36);
+      track = r.track;
+      return r.send;
+    };
+    expect(at(10, 5, 1020, 1)).toEqual(NOTHING);
+    expect(at(10, 60, 1030, 2)).toEqual(NOTHING);
+    // The second finger lifts; the handler keeps the 55 pt it moved the middle point as an offset.
+    expect(at(10, 61, 1050, 1, 3000)).toEqual(NOTHING);
+    expect(at(10, 63, 1060, 1, 3000)).toEqual(NOTHING);
+    expect(track.flicked).toBe(false);
+    expect(track.columns).toBe(0);
+  });
+
+  it('keeps the first finger\'s columns through a second finger\'s down, move and lift, and steers on after it', () => {
+    const h = handler(1000);
+    h.down(1, 100, 400);
+    expect(h.move(1, 136, 400, 1100)).toEqual({ ...NOTHING, slide: 1 });
+    // A palm comes down far to the right and drags further right and down: nothing reaches the round.
+    h.down(2, 300, 500);
+    expect(h.move(2, 444, 520, 1150)).toEqual(NOTHING);
+    expect(h.move(2, 480, 700, 1170, 4000)).toEqual(NOTHING);
+    // It lifts, keeping the middle point's 2.5 columns and 100 pt as the handler's offset.
+    expect(h.up(2, 1200)).toEqual(NOTHING);
+    expect(h.track.columns).toBe(1);
+    // The first finger steers on from where it is, one column per cell of its own travel.
+    expect(h.move(1, 140, 400, 1220)).toEqual(NOTHING);
+    expect(h.move(1, 176, 401, 1300)).toEqual({ ...NOTHING, slide: 2 });
+    expect(h.move(1, 104, 402, 1400)).toEqual({ ...NOTHING, slide: 0 });
+    expect(h.track.flicked).toBe(false);
+  });
+
+  it('takes in a jump some platforms report on the lift, and never reads it or its speed as a flick', () => {
+    const h = handler(1000);
+    h.down(1, 100, 400);
+    h.move(1, 100, 404, 1020);
+    h.down(2, 200, 420);
+    h.move(2, 210, 520, 1030);
+    // The lift jumps the translation 3 columns over and 80 pt down, with a burst of reported speed.
+    expect(h.up(2, 1040, { x: 108, y: 80 }, 6000)).toEqual(NOTHING);
+    expect(h.move(1, 100, 410, 1050, 6000)).toEqual(NOTHING);
+    expect(h.track.columns).toBe(0);
+    expect(h.track.flicked).toBe(false);
+    // A held pull carries on through it all, and the first finger can still pull and flick on its own.
+    expect(h.move(1, 100, 440, 1500).pull).toBe(true);
+    expect(h.move(1, 100, 900, 1510).flick).toBe(true);
+  });
+
+  it('starts a new touch with no offset, and nothing after a flick moves the bundle', () => {
+    let track = panStart(2000);
+    const at = (x: number, y: number, now: number) => {
+      const r = panStep(track, { translationX: x, translationY: y, velocityY: 0, numberOfPointers: 1 }, now, 36);
+      track = r.track;
+      return r.send;
+    };
+    expect(at(36, 0, 2100)).toEqual({ ...NOTHING, slide: 1 });
+    track = panStart(3000);
+    expect(at(0, 60, 3040).flick).toBe(true);
+    expect(at(-108, 0, 3100)).toEqual(NOTHING);
   });
 });
 

@@ -47,11 +47,23 @@ export function panTap(distance: number, flicked: boolean, ended: boolean, heldM
   return ended && !flicked && distance <= TAP_SLOP && heldMs <= TAP_MS;
 }
 
-/** One finger's drag so far, kept on the UI thread. */
-export type PanTrack = { start: number; time: number; y: number; columns: number; pull: boolean; flicked: boolean; distance: number };
+/**
+ * One finger's drag so far, kept on the UI thread. Gesture-handler measures a pan from the middle point
+ * of every finger down, and keeps what that point travelled as an offset when a finger lifts. `offX` and
+ * `offY` collect that second-finger travel so it is taken back out: the first finger's own drag is
+ * `translation - offset`. `rawX` and `rawY` are the last translation the handler reported.
+ */
+export type PanTrack = {
+  start: number; time: number; y: number; columns: number; pull: boolean; flicked: boolean; distance: number;
+  offX: number; offY: number; rawX: number; rawY: number;
+  /** A second finger was down on the last update: the next one-finger update only takes in the lift's jump. */
+  shared: boolean;
+  /** The handler's own velocity is trusted only until a second finger has touched the play area. */
+  trustVelocity: boolean;
+};
 export const panStart = (now: number): PanTrack => {
   'worklet';
-  return { start: now, time: now, y: 0, columns: 0, pull: false, flicked: false, distance: 0 };
+  return { start: now, time: now, y: 0, columns: 0, pull: false, flicked: false, distance: 0, offX: 0, offY: 0, rawX: 0, rawY: 0, shared: false, trustVelocity: true };
 };
 /** What one pan update sends to the round: changed columns, a flick, or a changed pull (null for nothing). */
 export type PanSend = { slide: number | null; flick: boolean; pull: boolean | null };
@@ -59,19 +71,28 @@ type PanEvent = { translationX: number; translationY: number; velocityY: number;
 
 /**
  * One pan update. A second finger on the play area is ignored: while it is down the first finger's
- * drag holds where it was (the pan is not cancelled, so a held pull or slide carries on), and nothing
- * after a flick moves the bundle.
+ * drag holds where it was (the pan is not cancelled, so a held pull carries on), all the middle point's
+ * travel in that time and the jump when a finger lifts go into the offset, and the first finger steers
+ * on from where it is. So a brushing thumb or palm never slides the bundle sideways or reads as a flick.
+ * Nothing after a flick moves the bundle.
  */
 export function panStep(old: PanTrack, e: PanEvent, now: number, cell: number): { track: PanTrack; send: PanSend } {
   'worklet';
   const none: PanSend = { slide: null, flick: false, pull: null };
-  if (old.flicked || e.numberOfPointers > 1) return { track: old, send: none };
-  const read = readDrag(e.translationX, e.translationY, now - old.start, cell, flickVelocity(e.translationY, old.y, now - old.time, e.velocityY));
+  if (old.flicked) return { track: old, send: none };
+  const moved = { offX: old.offX + e.translationX - old.rawX, offY: old.offY + e.translationY - old.rawY, rawX: e.translationX, rawY: e.translationY };
+  if (e.numberOfPointers > 1) return { track: { ...old, ...moved, shared: true, trustVelocity: false }, send: none };
+  if (old.shared) {
+    // The first one-finger update after a lift: take in the jump, and measure speed afresh from here.
+    return { track: { ...old, ...moved, shared: false, time: now, y: e.translationY - moved.offY }, send: none };
+  }
+  const dx = e.translationX - old.offX, dy = e.translationY - old.offY;
+  const read = readDrag(dx, dy, now - old.start, cell, flickVelocity(dy, old.y, now - old.time, old.trustVelocity ? e.velocityY : 0));
   const send: PanSend = {
     slide: read.columns !== old.columns ? read.columns : null,
     flick: read.flick,
     pull: !read.flick && read.pull !== old.pull ? read.pull : null,
   };
-  const track = { ...old, time: now, y: e.translationY, columns: read.columns, pull: read.pull && !read.flick, flicked: read.flick, distance: Math.max(old.distance, Math.hypot(e.translationX, e.translationY)) };
+  const track = { ...old, rawX: e.translationX, rawY: e.translationY, time: now, y: dy, columns: read.columns, pull: read.pull && !read.flick, flicked: read.flick, distance: Math.max(old.distance, Math.hypot(dx, dy)) };
   return { track, send };
 }
