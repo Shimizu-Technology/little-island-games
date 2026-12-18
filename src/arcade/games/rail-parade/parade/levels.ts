@@ -3,11 +3,13 @@
  * worlds as data over the same engine rules. The level card, the goals and the engine read these
  * same numbers.
  */
+import { wordEntry } from "../../../../learn/kit/reading";
 import type { ArcadeLevel, LevelId, WorldId } from "../../../types";
+import { songWords } from "../../shell-song/engine";
 import type { Direction } from "../../grid/rules";
 import type { ParadeGarden, Square } from "./garden";
 import { proved } from "./proved";
-import { ARCADE_COLS, ARCADE_ROWS } from "./tuning";
+import { ARCADE_COLS, ARCADE_ROWS, LEARN_COLS, LEARN_ROWS, LEARN_STEP_MS } from "./tuning";
 
 export type ParadeLevel = ArcadeLevel &
   ParadeGarden & {
@@ -119,7 +121,54 @@ function paradeLevelOf(w: ParadeWorld, index: number): ParadeLevel {
 }
 
 export const paradeLevels: readonly ParadeLevel[] = PARADE_WORLDS.flatMap((w) => Array.from({ length: 8 }, (_, i) => paradeLevelOf(w, i + 1)));
-export const paradeLevel = (id: LevelId): ParadeLevel | undefined => paradeLevels.find((l) => l.id === id);
+
+/** A Clever Chicks level: the tiles to gather in order, and the pictured word when spelling. */
+export type LearnLevel = ParadeLevel & { readonly learn: { readonly sequence: readonly string[]; readonly word: string | null } };
+/** Where Clever Chicks starts: three in a line on row 7, facing right, waiting for a swipe. */
+export const LEARN_START: ParadeGarden["start"] = {
+  body: [
+    { col: 2, row: 7 },
+    { col: 1, row: 7 },
+    { col: 0, row: 7 },
+  ],
+  direction: "right" as Direction,
+};
+/**
+ * The tiles of a Clever Chicks level, exactly as the 2D board has them: levels 1 to 4 count on by
+ * ones (1 and 2), twos (3) and fives (4), four or five numbers long; levels 5 to 8 spell the shell
+ * song's pictured three-letter words, one letter a tile.
+ */
+export function learnSequence(index: number): { sequence: string[]; word: string | null } {
+  const word = index > 4 ? songWords[index - 5] : null;
+  if (word) return { sequence: [...wordEntry(word)!.tiles], word };
+  const by = index === 3 ? 2 : index === 4 ? 5 : 1;
+  return { sequence: Array.from({ length: 4 + Math.floor(index / 3) }, (_, n) => String((n + 1) * by)), word: null };
+}
+function learnLevelOf(index: number): LearnLevel {
+  const id = `learn-${index}` as LevelId,
+    { sequence, word } = learnSequence(index);
+  return {
+    id,
+    world: "learn",
+    index,
+    name: word ? `Spell ${word}` : index === 3 ? "Two by two" : index === 4 ? "Fives in the garden" : "Counting chicks",
+    goals: [`Collect ${sequence.join(" → ")} · no timer`, "At most one wrong tile", "No wrong tiles"],
+    cols: LEARN_COLS,
+    rows: LEARN_ROWS,
+    hedges: [],
+    snake: null,
+    start: LEARN_START,
+    firstPickup: null,
+    target: sequence.length,
+    stepMs: LEARN_STEP_MS,
+    seeds: proved.levels[id] ?? [],
+    rulesVersion: 3,
+    learn: { sequence, word },
+  };
+}
+/** Clever Chicks' eight levels in the 3D garden: no timer, no snake, no hedges, no hearts. */
+export const learnLevels: readonly LearnLevel[] = Array.from({ length: 8 }, (_, i) => learnLevelOf(i + 1));
+export const paradeLevel = (id: LevelId): ParadeLevel | undefined => paradeLevels.find((l) => l.id === id) ?? learnLevels.find((l) => l.id === id);
 
 /** Endless: one fixed open figure-eight (two 2-square fern clumps) and a 4-square snake on row 2. */
 export const ENDLESS_GARDEN: ParadeGarden = {
