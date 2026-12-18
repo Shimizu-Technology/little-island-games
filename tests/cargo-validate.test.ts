@@ -293,6 +293,12 @@ describe("damaged states are refused", () => {
     ["hearts in Number Voyage", voyageRescue, put(voyageRescue, { hearts: 1 })],
     ["a Number Voyage rescue not marked helped", voyageRescue, put(voyageRescue, { helped: false })],
     ["a Number Voyage row that missed the sum, not marked helped", voyageMiss, put(voyageMiss, { helped: false })],
+    // One row sailed one canoe, so it missed the sum: the last lock cannot also count it as matching.
+    [
+      "a Number Voyage last lock with more matching rows than the round has sailed",
+      voyageMiss,
+      put(voyageMiss, { lastBonus: 1, lastPoints: lockPoints(1, 1, voyageMiss.lastCombo), score: voyageMiss.score - voyageMiss.lastPoints + lockPoints(1, 1, voyageMiss.lastCombo) }),
+    ],
     ["a Number Voyage opening crate with the wrong number", voyage7, with_(voyage7, (c) => (c.board[c.board.length - 1]!.value = 1))],
     ["a learn-1 opening crate worth 2", voyage, with_(voyage, (c) => (c.board[c.board.length - 1]!.value = 2))],
     ["more Number Voyage crates freed than the opening row holds", voyageClear, put(voyageClear, { freed: 6 })],

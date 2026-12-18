@@ -387,6 +387,21 @@ describe("Number Voyage's learning credit, behind the off switch", () => {
     expect(on.learningSkill(VOYAGE_LEVELS[1])?.skill).toBe("num.add-within-10");
   });
 
+  it('with "learn" on beside World 1, swaps learningSkill too, and every non-Voyage level passes today\'s credit through', () => {
+    const { on, play } = switched("w1", "learn");
+    const keys = [...new Set([...Object.keys(today), ...Object.keys(play)])].sort() as (keyof ArcadePlay)[];
+    expect(keys.filter((k) => play[k] !== today[k])).toEqual([...SWAPPED, "learningSkill"].sort());
+    for (const key of keys.filter((k) => !SWAPPED.includes(k) && k !== "learningSkill")) expect(play[key], key).toBe(today[key]);
+    for (const level of today.levels) {
+      const credit = play.learningSkill(play.level(level.id));
+      if (level.id.startsWith("learn-")) expect(credit?.skill, level.id).toBe(voyageSkill(level.id));
+      else expect(credit, level.id).toEqual(today.learningSkill(level));
+    }
+    // A World 1 level plays 3D, and its credit is still today's.
+    expect(playsCargo3D(play.level("w1-1"), on)).toBe(true);
+    expect(play.learningSkill(play.level("w1-1"))).toEqual(today.learningSkill(today.level("w1-1")));
+  });
+
   it("keeps today's credit for every Number Voyage level while any other world is switched on, and for every other world's level", () => {
     for (const worlds of [["w1"], ["w1", "endless"], ["w1", "w2", "w3", "w4", "w5", "w6", "endless"]] as (WorldId | "endless")[][]) {
       const { play } = switched(...worlds);

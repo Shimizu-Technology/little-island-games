@@ -19,7 +19,7 @@ import {
 } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { cargoTarget, fallMs, openingRows, openingValue, tideRule, VOYAGE_SUMS, VOYAGE_TARGETS, voyageSkill, voyageSum } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { cargoHint, cargoRowPreview, reachable, voyagePlacements } from "../src/arcade/games/canoe-cargo/cargo/voyage";
-import { BREATH_MS, CLEAR_MS, COLS, RESCUE_MS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
+import { BREATH_MS, CLEAR_MS, COLS, RESCUE_MS, RESCUE_ROWS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
 import { idx, land, press, rng, run } from "./helpers/cargo";
 
 const VOYAGE = allLevelIds.filter((id) => id.startsWith("learn-"));
@@ -266,7 +266,8 @@ describe("the live row-sum preview (cargoRowPreview)", () => {
   });
 
   it("agrees with the drop it projects on every bundle of random rounds in every level", () => {
-    let checked = 0;
+    let checked = 0,
+      rescued = 0;
     for (const id of VOYAGE)
       for (let seed = 1; seed <= 6; seed++) {
         const r = rng(seed * 31 + id.length);
@@ -282,11 +283,16 @@ describe("the live row-sum preview (cargoRowPreview)", () => {
             after = press(s, { type: "drop" }),
             complete = preview.filter((p) => p.complete);
           // The rows it lists are the rows the drop fills, or, when it fills none, every row it touches.
-          expect(complete.map((p) => p.row)).toEqual(after.phase === "rescue" ? complete.map((p) => p.row) : after.lastRows);
+          // A lock that ends in a wave still records its rows, canoes and matching rows before the wave.
+          expect(complete.map((p) => p.row)).toEqual(after.lastRows);
           if (!complete.length) expect(preview.map((p) => p.row)).toEqual([...new Set(landing.map(([y]) => y))].sort((a, z) => a - z));
-          if (after.phase !== "rescue") {
-            expect(complete.reduce((n, p) => n + p.canoes, 0)).toBe(after.canoes - s.canoes);
-            expect(complete.filter((p) => p.match).length).toBe(after.lastBonus);
+          expect(complete.reduce((n, p) => n + p.canoes, 0)).toBe(after.canoes - s.canoes);
+          expect(complete.filter((p) => p.match).length).toBe(after.lastBonus);
+          if (after.phase === "rescue") {
+            // Tide makes room: one more rescue, the round marked helped, the streak reset and the top rows emptied.
+            expect([after.rescues, after.helped, after.combo]).toEqual([s.rescues + 1, true, 0]);
+            expect(after.board.slice(0, RESCUE_ROWS * COLS).every((p) => p === null)).toBe(true);
+            rescued++;
           }
           for (const p of preview) expect(p.sum).toBe(p.values.reduce((n, v) => n + v, 0));
           checked++;
@@ -294,6 +300,8 @@ describe("the live row-sum preview (cargoRowPreview)", () => {
         }
       }
     expect(checked).toBeGreaterThan(500);
+    // Careless drops fill the hold in some rounds, so the rescue checks above are exercised.
+    expect(rescued).toBeGreaterThan(0);
   });
 
   it("shows nothing while no bundle is there to place, and reads the waiting bundle after a wave", () => {

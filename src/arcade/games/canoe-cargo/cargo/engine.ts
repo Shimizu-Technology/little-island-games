@@ -724,6 +724,8 @@ function validState(v: unknown): v is CargoState {
   if (s.lastRows.some((r, i) => i > 0 && r <= s.lastRows[i - 1])) return false;
   if (s.lines > s.loads * 4 || s.bestRows > s.lines || s.bestRows < s.lastRows.length || s.freed > s.lines * COLS || s.lastCombo > s.loads) return false;
   if (s.lastBonus > s.lastRows.length || s.canoes < s.lines || s.canoes > s.lines * 2 || (!numbered && (s.canoes !== s.lines || s.lastBonus !== 0))) return false;
+  // The last lock's matching rows are among every matching row the round has sailed.
+  if (numbered && s.lastBonus > voyageMatched(s)) return false;
   if ((s.lastCombo > 0) !== (s.lastRows.length > 0)) return false;
   // The streak is the last lock's, unless a rescue has since reset it.
   if (s.combo !== s.lastCombo && !(s.combo === 0 && s.rescues > 0)) return false;
