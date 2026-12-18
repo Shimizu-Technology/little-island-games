@@ -62,7 +62,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/Surface', () => ({
 }));
 
 const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
-const { groveLevel, HOVER_Y, PICK_BOTTOM, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+const { groveLevel, groveLevels, HOVER_Y, PICK_BOTTOM, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+const { DOTS_ROOMY, dotsPerRow, HINT_MAX_W, HINT_PAD } = await import('../src/arcade/games/palm-patrol/play/groveFit');
 const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
 const { groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine');
@@ -249,7 +250,8 @@ describe('answering', () => {
     expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
   });
 
-  for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [667, 375, 0], [844, 390, 0], [932, 430, 0]] as const)
+  // On a short landscape phone the hint moves into the right margin instead (PP1.14): see the test after this one.
+  for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [375, 667, 68], [1133, 744, 72]] as const)
     it(`stacks the worked hint below Help in one column, clear of the beetles, at ${w} x ${h} and the largest text`, async () => {
       await mount({ width: w, height: h, overlayTop: top });
       await untilAsking();
@@ -283,6 +285,66 @@ describe('answering', () => {
       expect(texts.length).toBeGreaterThan(1);
       for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.4);
       expect(Number(style.width)).toBeCloseTo(Math.max(0, f.boxWidth - 16), 6);
+    });
+
+  // The served round that reaches a worked hint with more dots in a group than fit across the card soonest.
+  function longHintRound() {
+    let best: { level: (typeof groveLevels)[number]; seed: number; index: number } | null = null;
+    for (const level of groveLevels) for (let seed = 0; seed < 40; seed++) {
+      const index = roundFacts(level, groveServedSeed(level, seed)).findIndex(f => Math.max(...palmWorkedHint(f).groups.map(g => g.length)) >= 13);
+      if (index >= 0 && (!best || index < best.index)) best = { level, seed, index };
+    }
+    if (!best) throw new Error('no served round shows a 13-dot hint');
+    return { ...best, facts: roundFacts(best.level, groveServedSeed(best.level, best.seed)) };
+  }
+
+  for (const [w, h] of [[744, 1133], [820, 1180]] as const)
+    it(`keeps every row of a long hint's dots inside its cream card on an iPad in portrait (${w} x ${h}), at the largest text`, async () => {
+      const { level, seed, index, facts: round } = longHintRound();
+      const fact = round[index];
+      await mount({ width: w, height: h, overlayTop: 72, level, seed });
+      await untilAsking();
+      // Match the facts before it, as a child would, to reach the long hint.
+      for (let k = 0; k < index; k++) {
+        await press(round[k].values.indexOf(round[k].answer));
+        await frames(0.7);
+        await untilAsking();
+      }
+      expect(text(byId('grove-prompt'))).toBe(fact.prompt);
+      const f = groveFraming(w, h, stageInsets(72));
+      await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)());
+      await frame();
+      const card = flat(byId('grove-hint').props.style);
+      expect(card.maxWidth).toBe(HINT_MAX_W);
+      // Help's column is far wider than the card here; the rows are counted for the card, never for the column.
+      expect(dotsPerRow(f.boxWidth - 16, DOTS_ROOMY)).toBeGreaterThan(dotsPerRow(HINT_MAX_W, DOTS_ROOMY));
+      const rows = all(n => n.props.testID === 'grove-dot-row');
+      const widest = Math.max(...rows.map(r => r.children.length));
+      expect(widest).toBe(dotsPerRow(HINT_MAX_W, DOTS_ROOMY));
+      expect(widest * DOTS_ROOMY.cell + (widest - 1) * DOTS_ROOMY.gap + 2 * HINT_PAD).toBeLessThanOrEqual(HINT_MAX_W);
+      const groups = palmWorkedHint(fact).groups;
+      expect(rows).toHaveLength(groups.reduce((n, g) => n + Math.ceil(g.length / widest), 0));
+    });
+
+  for (const [w, h] of [[667, 375], [844, 390], [932, 430]] as const)
+    it(`puts the worked hint in the right margin under the stats, with Help under the beetles, at ${w} x ${h} and the largest text`, async () => {
+      await mount({ width: w, height: h, overlayTop: 0 });
+      await untilAsking();
+      const f = groveFraming(w, h, stageInsets(0));
+      const help = () => all(n => (n.type as unknown) === 'Button')[0];
+      await act(async () => (help().props.onPress as () => void)());
+      await frame();
+      const column = byId('grove-help'), hint = byId('grove-hint');
+      expect(Number(flat(column.props.style).top)).toBeCloseTo(f.boxTop + HELP_Y * f.scale, 6);
+      expect((column.children as ReactTestInstance[]).map(k => (typeof k.type === 'string' ? k.type : 'composite'))).toEqual(['Button']);
+      const own = flat(hint.props.style);
+      expect(own.position).toBe('absolute');
+      expect(Number(own.left)).toBeGreaterThanOrEqual(f.boxLeft + f.boxWidth);
+      expect(Number(own.left) + Number(own.width)).toBeLessThanOrEqual(w);
+      const stats = flat(byId('grove-hud').props.style);
+      expect(Number(own.top)).toBeGreaterThan(Number(stats.top));
+      // Every dot row is a fixed number of fixed cells, so the hint's height is known at any text size.
+      expect(all(n => n.props.testID === 'grove-dot-row').length).toBeGreaterThan(0);
     });
 
   it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {

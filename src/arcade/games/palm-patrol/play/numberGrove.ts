@@ -43,6 +43,12 @@ export const GROVE_TIP = 'Tap a beetle, or slide and tap ↑';
 export const GROVE_SURFACE_LABEL = 'Number Grove beach. Slide to move your Islander, or press to toss a net.';
 /** A beetle button for a screen reader: "Beetle 1: 4". */
 export const beetleLabel = (slot: number, value: number) => `Beetle ${slot + 1}: ${value}`;
+/** A math prompt as a screen reader says it: "3 + 2 = ?" is "3 plus 2 equals what?". */
+export const spokenPrompt = (prompt: string) => prompt.replace('= ?', 'equals what?').replace('+', 'plus').replace('−', 'minus');
+/** Said as the next fact is asked, after a right answer. */
+export const nextFactWords = (prompt: string) => `Next: ${spokenPrompt(prompt)}`;
+/** Said as the last fact is matched. */
+export const GROVE_DONE = 'Every fact matched!';
 /** The fact line in the slim bar: "Fact 2/4". */
 export const factLine = (matched: number, facts: number) => `Fact ${Math.min(facts, matched + 1)}/${facts}`;
 
