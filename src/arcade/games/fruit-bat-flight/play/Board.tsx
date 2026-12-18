@@ -74,11 +74,15 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
     });
   }, [run, active, helper, onTone]);
 
-  // Turning the device (or any change of size) freezes a moving flight, as Pause does.
-  const size = useRef({ width, height });
+  // Turning the device (or any later change of size) freezes a moving flight, as Pause does. The arena's
+  // first measurement as the flight appears is no turn: it only settles the estimated size, keeping the
+  // same orientation, so it never freezes a flight a quick first tap has already started.
+  const size = useRef({ width, height, settled: false });
   useEffect(() => {
-    if (size.current.width === width && size.current.height === height) return;
-    size.current = { width, height };
+    const was = size.current;
+    if (was.width === width && was.height === height) return;
+    size.current = { width, height, settled: true };
+    if (!was.settled && was.width > was.height === width > height) return;
     run.hold();
   }, [run, width, height]);
 
@@ -116,11 +120,17 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
   // The playfield starts below the header, and in portrait below the HUD row too; in landscape the HUD stands at the left, behind the Islander.
-  useEffect(() => { if (wide) stage.setClearTop((overlayTop + 4) / Math.max(1, height)); }, [stage, wide, overlayTop, height]);
+  // The HUD row's last measured bottom is kept, so a new board height or header re-divides it even when the row itself doesn't move.
+  const hudBottom = useRef<number | null>(null);
+  useEffect(() => {
+    if (wide) stage.setClearTop((overlayTop + 4) / Math.max(1, height));
+    else if (hudBottom.current !== null) stage.setClearTop(hudBottom.current / Math.max(1, height));
+  }, [stage, wide, overlayTop, height]);
   const onHudLayout = useCallback((e: LayoutChangeEvent) => {
     if (wide) return;
     const { y, height: h } = e.nativeEvent.layout;
-    stage.setClearTop((y + h + 4) / Math.max(1, height));
+    hudBottom.current = y + h + 4;
+    stage.setClearTop(hudBottom.current / Math.max(1, height));
   }, [stage, wide, height]);
 
   const hearts = <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;

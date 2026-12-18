@@ -12,13 +12,13 @@ import { courseFor } from '../flight/course';
 import { flightSeed, type FlightLevel } from '../flight/levels';
 import { DT } from '../flight/tuning';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
+import { movingPhase } from './phases';
 
 const TAP: FlightInput = { type: 'tap' };
 const FINISH: FlightInput = { type: 'finish' };
 const PAUSE: FlightInput = { type: 'pause' };
 const RESUME: FlightInput = { type: 'resume' };
 const TICK: FlightInput = { type: 'tick' };
-const MOVING = new Set(['fly', 'count', 'landing']);
 
 export type FlightOptions = {
   active: boolean;
@@ -72,7 +72,12 @@ export class FlightRun {
     this.onEnd = o.onEnd;
     if (o.active === this.active) return;
     this.active = o.active;
-    if (o.active) this.apply(RESUME);
+    if (o.active) {
+      // A Helper change made on the Pause sheet counts before the flight comes back: turning it off
+      // after three or more hits ends the flight here, with no "Tap to fly" in between.
+      if (this.state.helper !== o.helper) this.apply({ type: 'helper', value: o.helper });
+      this.apply(RESUME);
+    }
     else {
       this.waiting.length = 0;
       this.apply(PAUSE);
@@ -99,7 +104,7 @@ export class FlightRun {
   }
   /** True while the world moves: flying, counting or landing. */
   get moving() {
-    return MOVING.has(this.state.phase);
+    return movingPhase(this.state.phase);
   }
   /**
    * One drawn frame: Helper and waiting input first, then `dt` seconds, a tick at a time so every
@@ -113,7 +118,7 @@ export class FlightRun {
     this.waiting.length = 0;
     // Whole ticks, then the rest: the engine keeps what is left under a tick, so the cut changes nothing.
     let left = dt;
-    while (left > 1e-12 && MOVING.has(s.phase)) {
+    while (left > 1e-12 && movingPhase(s.phase)) {
       const chunk = Math.min(left, DT);
       s = this.advance(s, chunk);
       left -= chunk;

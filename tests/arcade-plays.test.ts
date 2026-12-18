@@ -32,7 +32,8 @@ describe("one play table for the arcade", () => {
     for (const game of arcadeGames) {
       const play = arcadePlays[game.id];
       expect(play.clearedTitle.length).toBeGreaterThan(0);
-      expect(play.fullBleed).toBe(true);
+      // As it ships, no round draws out past the safe areas: `fullBleed` is each game's own per-level choice.
+      for (const level of [...play.levels, "endless" as const]) expect(play.fullBleed?.(level) ?? false).toBe(false);
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {
         expect(play.level(level.id)).toEqual(level);

@@ -188,6 +188,21 @@ describe('the board', () => {
     expect(has('flight3d-tap-to-fly')).toBe(true);
   });
 
+  it('does not freeze for the arena settling its first measured size as the flight appears, but does for any later change', async () => {
+    await mount();
+    await tap();
+    await frames(0.3);
+    // The shared screen's first estimate of the arena settles to its measured size: same way up.
+    await update({ width: 390, height: 790 });
+    let v = await frames(0.2);
+    expect(v.phase).toBe('fly');
+    expect(has('flight3d-tap-to-fly')).toBe(false);
+    // Any later change of size freezes it, as a turn does.
+    await update({ width: 390, height: 760 });
+    v = await frames(0.2);
+    expect(v.phase).toBe('ready');
+  });
+
   it('calls onEnd as soon as the engine has a result, before onResult, and reports helped from the engine', async () => {
     vi.useFakeTimers();
     const order: string[] = [];
@@ -251,6 +266,14 @@ describe('the board', () => {
     expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(64 / 390, 12);
     // In landscape the HUD is a column at the left, behind the Islander.
     expect(byId('flight3d-hud').props.style).toEqual(expect.arrayContaining([expect.objectContaining({ alignItems: 'flex-start' })]));
+  });
+
+  it('re-divides the HUD row\'s last measured bottom when the board\'s height changes and the row doesn\'t move', async () => {
+    await mount({ overlayTop: 120 });
+    await act(async () => byId('flight3d-hud').props.onLayout({ nativeEvent: { layout: { x: 10, y: 126, width: 370, height: 40 } } }));
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(170 / 844, 12);
+    await update({ overlayTop: 120, height: 900 });
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(170 / 900, 12);
   });
 
   it('frees the forest when the board goes', async () => {

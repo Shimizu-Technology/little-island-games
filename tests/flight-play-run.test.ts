@@ -217,6 +217,26 @@ describe('the end of a flight', () => {
     expect(r.ends[0].helped).toBe(true);
   });
 
+  it('ends at once when Helper is turned off on the Pause sheet after three hits, with no "Tap to fly" in between', () => {
+    const r = setUp(W11, true);
+    for (let i = 0; i < 60 * 120 && r.run.state.lives.hearts > 2; i++) {
+      if (r.run.state.phase === 'start' || r.run.state.phase === 'hover') r.run.tap();
+      r.run.step(FRAME);
+    }
+    expect(r.run.state.lives.hearts).toBe(2);
+    r.configure(false, true);
+    expect(r.run.state.phase).toBe('paused');
+    // Helper off on the Pause sheet, then Resume.
+    r.configure(false, false);
+    const shown = r.huds.length;
+    r.configure(true, false);
+    expect(r.ends).toHaveLength(1);
+    expect(r.ends[0]).toMatchObject({ outcome: 'game-over', end: 'helper', helped: true });
+    expect(r.run.state.phase).toBe('over');
+    expect(r.run.currentHud).toMatchObject({ over: true });
+    expect(r.huds.slice(shown).some((h) => h.tapToFly && !h.over)).toBe(false);
+  });
+
   it('gives Endless hearts too, and Finish ends it keeping the score', () => {
     const r = setUp('endless');
     expect(r.run.currentHud).toMatchObject({ target: null, fruitGoal: null, hearts: 3, max: 3 });

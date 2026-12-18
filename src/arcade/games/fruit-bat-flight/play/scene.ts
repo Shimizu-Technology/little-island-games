@@ -12,6 +12,7 @@ import type { WorldId } from '../../../types';
 import type { FlightView as RulesView } from '../flight/engine';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTreeData, FlightWindData } from '../three/frame';
+import { frozenPhase, movingPhase } from './phases';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'wind'> & {
@@ -20,7 +21,6 @@ type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'w
   fruit: Mutable<FlightFruitData>[];
   wind: Mutable<FlightWindData> | null;
 };
-const MOVING = new Set(['fly', 'count', 'landing']);
 
 export type FlightStageOptions = {
   /** The scenery: a level's own world; Endless stays Sunset Forest in this build. */
@@ -68,11 +68,15 @@ export class FlightStage {
     return this.clearTop;
   }
 
-  /** Lay out one frame. `dt` is 0 while paused: nothing moves, the frame is redrawn as it was. */
+  /**
+   * Lay out one frame. While the flight is frozen (paused, "Tap to fly", the 3, 2, 1 count) the forest
+   * takes no time either, so clouds, fruit, wind and weather stay exactly where they are.
+   */
   update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere) {
     const f = this.frame;
-    this.clock += dt;
-    if (!this.drawn || !MOVING.has(v.phase)) this.clearTop = this.wantClear;
+    const step = frozenPhase(v.phase) ? 0 : dt;
+    this.clock += step;
+    if (!this.drawn || !movingPhase(v.phase)) this.clearTop = this.wantClear;
     this.drawn = true;
     const isl = f.islander;
     isl.x = v.x;
@@ -116,7 +120,7 @@ export class FlightStage {
     f.clock = this.clock;
     f.reducedMotion = reduced;
     if (atmosphere) f.atmosphere = atmosphere;
-    this.world.update(f, dt);
+    this.world.update(f, step);
   }
 
   render(renderer: WebGLRenderer) {

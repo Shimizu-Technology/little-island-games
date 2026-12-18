@@ -75,6 +75,13 @@ const TODAY_DARES = [
   ['w1-6', 'Collect 15 fruit', 'Fly through the fruit. Bumps are fine.'],
   ['w4-4', 'Collect 28 fruit', 'Fly through the fruit in the gusts. Bumps are fine.'],
 ];
+const TODAY_HELPER = 'Slower play. Five hearts. Same stars.';
+/** The finish title the shared screen shows for a level (ArcadePlay.clearedTitle, a word or a function of the level). */
+const title = (m: Loaded, level: Loaded['play']['levels'][number] | 'endless') =>
+  typeof m.play.clearedTitle === 'string' ? m.play.clearedTitle : m.play.clearedTitle(level);
+/** What the shared screen asks the entry for under Helper on the card and the Pause sheet (helperDetail, #310). */
+const helper = (m: Loaded, learning: boolean, level: Loaded['play']['levels'][number] | 'endless') =>
+  typeof m.play.helperDetail === 'function' ? m.play.helperDetail(learning, level) : m.play.helperDetail;
 const flightDares = (m: Loaded) => m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight').map((d) => [d.level, d.title, d.detail]);
 
 describe('with the switch empty, as it ships', () => {
@@ -99,12 +106,21 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.worldNote!('w3')).toBe('Storm trails from level 5');
     expect(m.play.worldNote!('w1')).toBeUndefined();
     expect(m.choose.playsFlight3D('endless')).toBe(false);
+    // Today's header above the board, inside the safe areas, everywhere.
+    for (const level of [...m.play.levels, 'endless' as const]) {
+      for (const view of [{ width: 390, height: 844, players: 1 as const }, { width: 844, height: 390, players: 1 as const }]) expect(m.play.headerMode!(level, view)).toBeUndefined();
+      expect(m.play.fullBleed!(level)).toBe(false);
+    }
   });
 
   it('keeps today\'s finish title, Helper text, intro keys, lesson and its words, and dares', async () => {
     const m = await withWorlds();
-    expect(m.play.clearedTitle).toBe('Golden wings!');
-    expect(m.play.helperDetail).toBeUndefined();
+    for (const level of [...m.play.levels, 'endless' as const]) {
+      const id = typeof level === 'string' ? level : level.id;
+      expect(title(m, level), id).toBe('Golden wings!');
+      // The screen's own default on program/4.0, word for word (Endless keeps the screen's own Free Play line).
+      if (level !== 'endless') for (const learning of [false, true]) expect(helper(m, learning, level), id).toBe(TODAY_HELPER);
+    }
     expect(m.play.speech(false)).toBe('arcade-flight-intro');
     expect(m.play.speech(true)).toBe('arcade-flight-math');
     expect(m.play.startSpeech).toBeUndefined();
@@ -113,7 +129,6 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.Rehearsal);
-    for (const level of [...m.play.levels, 'endless' as const]) expect(m.words.flightScreenWords(level)).toBeNull();
     expect(flightDares(m)).toEqual(TODAY_DARES);
     // The recorded intros' new keys are only a place for now.
     expect(m.words.FLIGHT_INTRO_KEYS).toEqual({ flying: null, math: null });
@@ -131,11 +146,12 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.PauseExtra).toBe(m.FlightPauseMeter);
     for (const level of [...m.play.levels, 'endless' as const]) expect(m.FlightPauseMeter({ level }), typeof level === 'string' ? level : level.id).toBeNull();
     expect(m.play.onMap).toBe(m.meter.resetFlightTally);
+  });
+
+  it('reaches the shared screen only through its own play entry: the screen imports nothing of the new flight', () => {
     const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
-    // The screen changes only for a level the switch plays: edge to edge, the slim landscape header, and the words.
-    expect(screen).toContain('const flight3D = playing && game.id === "fruit-bat-flight" && !!level && playsFlight3D(level);');
-    expect(screen).toContain('flightWords?.clearedTitle ?? play.clearedTitle');
-    expect(screen.match(/flightWords\?\.helper \?\? \(level === "endless" \? \(game\.id === "fruit-bat-flight" \? "Slower flight\. One heart in free play\. No level stars\."/g)).toHaveLength(2);
+    expect(screen).not.toMatch(/fruit-bat-flight\/(play|flight|three)\//);
+    for (const name of ['playsFlight3D', 'flightScreenWords', 'flightClearedTitle', 'flightHelperDetail', 'FLIGHT_3D']) expect(screen).not.toContain(name);
   });
 });
 
@@ -159,6 +175,16 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     expect(m.play.goal!(m.play.level('learn-2'), false)).toBe('Fly through the answer.');
     // Firefly Grove's note stays until its world switches on.
     expect(m.play.worldNote!('w3')).toBe('Storm trails from level 5');
+    // Edge to edge behind the header: see-through in portrait, only Back and Pause in landscape.
+    for (const level of [m.play.level('w1-1'), m.play.level('w1-8'), 'endless' as const]) {
+      expect(m.play.fullBleed!(level)).toBe(true);
+      expect(m.play.headerMode!(level, { width: 390, height: 844, players: 1 })).toBe('overlay');
+      expect(m.play.headerMode!(level, { width: 844, height: 390, players: 1 })).toBe('controls');
+    }
+    for (const id of ['w2-1', 'w6-8', 'learn-1'] as const) {
+      expect(m.play.fullBleed!(m.play.level(id)), id).toBe(false);
+      expect(m.play.headerMode!(m.play.level(id), { width: 844, height: 390, players: 1 }), id).toBeUndefined();
+    }
   });
 
   it('gives each level the board of its own version, the new one reporting helped itself', async () => {
@@ -178,13 +204,17 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
 
   it('switches the words of World 1 and Endless, and no other world\'s: Helper, finish title, dares', async () => {
     const m = await withWorlds('w1', 'endless');
-    expect(m.words.flightScreenWords(m.play.level('w1-3'))).toEqual({ helper: m.words.FLIGHT_HELPER, clearedTitle: 'What a glide!' });
-    expect(m.words.flightScreenWords('endless')!.helper).not.toMatch(/one heart/i);
-    expect(m.words.flightScreenWords('endless')!.helper).toMatch(/Wider openings, a gentler fall/);
-    for (const id of ['w2-1', 'w4-4', 'learn-1'] as const) expect(m.words.flightScreenWords(m.play.level(id)), id).toBeNull();
+    for (const learning of [false, true]) expect(helper(m, learning, m.play.level('w1-3'))).toBe(m.words.FLIGHT_HELPER);
+    expect(title(m, m.play.level('w1-3'))).toBe('What a glide!');
+    expect(title(m, 'endless')).toBe('What a glide!');
+    expect(m.words.flightHelperDetail(false, 'endless')).not.toMatch(/one heart/i);
+    expect(m.words.flightHelperDetail(false, 'endless')).toMatch(/Wider openings, a gentler fall/);
+    for (const id of ['w2-1', 'w4-4', 'learn-1'] as const) {
+      expect(helper(m, false, m.play.level(id)), id).toBe(TODAY_HELPER);
+      expect(title(m, m.play.level(id)), id).toBe('Golden wings!');
+    }
     expect(flightDares(m)).toEqual([['w1-6', 'Collect 15 golden fruit', 'Fly through the golden fruit. Bumps are fine.'], TODAY_DARES[1]]);
     // Whole-game surfaces and the lesson and intro (later tickets) stay as today.
-    expect(m.play.clearedTitle).toBe('Golden wings!');
     expect(m.play.speech(false)).toBe('arcade-flight-intro');
     expect(m.play.speech(true)).toBe('arcade-flight-math');
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
@@ -202,7 +232,21 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
   it('keeps a world off until its own name is in the set', async () => {
     const m = await withWorlds('endless');
     expect(m.play.level('w1-3')).toBe(m.old.flightLevel('w1-3'));
+    expect(m.play.fullBleed!(m.play.level('w1-3'))).toBe(false);
     expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.FlightBoard3D);
     oldBoard(m, m.play.level('w1-1'));
+  });
+
+  it('keeps a world the new rules don\'t yet describe on the old flight and its note, even when listed', async () => {
+    const worlds = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
+    const m = await withWorlds(...worlds);
+    // Until #189 describes them all, at least one of these has no level in flight/levels.ts.
+    for (const world of worlds.filter((w) => !m.rules.flightLevel(`${w}-1`))) {
+      const level = m.play.level(`${world}-5`);
+      expect(m.choose.playsFlight3D(level), world).toBe(false);
+      expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
+      expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
+      expect(m.play.fullBleed!(level), world).toBe(false);
+    }
   });
 });

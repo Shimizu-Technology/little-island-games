@@ -33,7 +33,7 @@ export const FlightSurface = memo(function FlightSurface({ children, active, lab
   }, [active, tap]);
   return <GestureDetector gesture={gesture}>
     <View testID="flight3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label} accessibilityActions={[...SURFACE_ACTIONS]}
-      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'activate') tap(); }}
+      onAccessibilityAction={e => { if (active && e.nativeEvent.actionName === 'activate') tap(); }}
       style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>{children}</View>
   </GestureDetector>;
 });

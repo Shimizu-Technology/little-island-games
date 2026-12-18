@@ -75,3 +75,22 @@ describe('on a phone', async () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('a screen reader\'s activation while paused', async () => {
+  const { FlightSurface: Native } = await import('../src/arcade/games/fruit-bat-flight/play/Surface.native');
+  const { FlightSurface: Fallback } = await import('../src/arcade/games/fruit-bat-flight/play/Surface');
+  it('takes no tap on a phone or in the fallback while the board is paused, and one while it plays', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    for (const Surface of [Native, Fallback]) {
+      const tap = vi.fn();
+      for (const active of [false, true]) {
+        let tree: ReturnType<typeof create> | undefined;
+        act(() => { tree = create(<Surface {...props(tap, active)}/>); });
+        tree!.root.find((n) => n.props.testID === 'flight3d-touch').props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } });
+        act(() => tree!.unmount());
+      }
+      expect(tap).toHaveBeenCalledTimes(1);
+    }
+    vi.unstubAllGlobals();
+  });
+});
