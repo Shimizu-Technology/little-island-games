@@ -48,8 +48,11 @@ const ENDLESS_TRIES = 240;
 export const ENDLESS_SAMPLE = 12;
 /** Endless seeds whose Helper switches the fixture keeps (the script proves them for every served seed). */
 export const SWITCH_SAMPLE = 2;
-/** Candidates tried at most per level or step: the harder worlds reject more of them. */
-const TRIES = 240;
+/**
+ * Candidates tried at most per level or step: the harder worlds reject most of them (Dawn Canopy's
+ * last levels keep about one in twenty). The seeds kept are the first that pass, whatever this is.
+ */
+const TRIES = 800;
 /** Plain comparison of keys, the same on every machine and locale: numbers by value, the rest by code unit. */
 export function byKey(a: string, b: string): number {
   const na = Number(a),
@@ -234,17 +237,25 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
       const ids = flightLevels.map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id)),
         // Every level's search at once, the longest levels queued first, so the cores stay busy to the end.
         longest = [...ids].sort((a, b) => flightLevel(b)!.target - flightLevel(a)!.target || byKey(a, b));
+      // A level that cannot be proved is reported once every other level has finished; nothing of it is saved.
+      const failed: string[] = [];
       await Promise.all(
         longest.map(async (id) => {
-          const n = flightLevels.findIndex((l) => l.id === id),
-            { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id, true);
-          table.levels[id] = kept.map((r) => r.entry);
-          proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
-          proofs.samples[id] = kept[0].sample;
-          save(table, proofs);
-          console.log(`${id}: proved ${kept.length} of ${tried} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+          const n = flightLevels.findIndex((l) => l.id === id);
+          try {
+            const { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id, true);
+            table.levels[id] = kept.map((r) => r.entry);
+            proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
+            proofs.samples[id] = kept[0].sample;
+            save(table, proofs);
+            console.log(`${id}: proved ${kept.length} of ${tried} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+          } catch (e) {
+            failed.push(`${(e as Error).message}`);
+            console.log(`${id}: ${(e as Error).message}`);
+          }
         }),
       );
+      if (failed.length) throw new Error(`levels not proved: ${failed.join("; ")}`);
     } else if (st === "stretches") {
       const steps = Array.from({ length: STRETCH_STEPS }, (_, s) => s).filter((s) => stage === "all" || !filter.length || filter.includes(String(s)));
       for (const step of steps) {
