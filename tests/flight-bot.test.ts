@@ -139,6 +139,27 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
   });
 });
 
+describe("after a pause", () => {
+  // A flight comes back to "Tap to fly" and a countdown; a tap for flying that lands before it ends is
+  // lost. Paused every 74 flying ticks over the middle of W1-3, Helper switched on at each pause.
+  it("wastes no tap on the countdown, and flies on", () => {
+    const level = flightLevel("w1-3")!,
+      seed = level.seeds[0],
+      e = engineOn(courseFor(level, seed), level);
+    for (let at = 1200; at < 2400; at += 74) {
+      const states: FlightState[] = [],
+        run = fly(e.engine, e.create(seed, false), { interrupt: { when: (s) => s.phase === "fly" && s.time >= at, helper: true }, watch: (s) => states.push(s) }),
+        // states[w] is the world after wall tick w: the pause came at the start of that tick.
+        paused = states.findIndex((s) => s.phase === "ready");
+      expect(paused, `pause at ${at}`).toBeGreaterThan(0);
+      expect(run.state.phase, `pause at ${at}`).toBe("cleared");
+      // Every tap decided once the pause had come landed (but one due after the flight ended).
+      const lost = run.decided.filter((d) => d > paused + SHAKE && d < states.length && !run.meant.includes(d));
+      expect(lost, `pause at ${at}`).toEqual([]);
+    }
+  });
+});
+
 describe("the bot taps at most four times a second", () => {
   it("in the first, middle and last World 1 levels, Helper off and on, with a steady hand and a shaky one (the saved runs of every level are checked too)", () => {
     for (const level of [flightLevels[0], flightLevels[4], flightLevels[7]])
