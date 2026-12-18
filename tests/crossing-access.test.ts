@@ -16,7 +16,7 @@ import { CrossingStage } from '../src/arcade/games/crab-crossing/play/scene';
 import { ArrowPresses, keyHop } from '../src/arcade/games/crab-crossing/play/keys';
 import { SURFACE_ACTIONS, surfaceAction } from '../src/arcade/games/crab-crossing/play/touchSurface';
 import { SWIPE_PX } from '../src/arcade/games/crab-crossing/play/gesture';
-import { aheadWords, checkAhead, checkAheadWords, CrossingAnnouncer, hopOutcome, WAIT_TICKS, type Ahead } from '../src/arcade/games/crab-crossing/play/voice';
+import { aheadWords, ASK_WINDOW, checkAhead, checkAheadWords, CrossingAnnouncer, hopOutcome, WAIT_TICKS, type Ahead } from '../src/arcade/games/crab-crossing/play/voice';
 import { HOP_AND_REACT, nextGoal, planCrossing } from '../src/arcade/games/crab-crossing/crossing/bot';
 import { createCrossing, crossingReduce, crossingStep, crossingView, crossingWorld, tau, type CrossingState } from '../src/arcade/games/crab-crossing/crossing/engine';
 import { tramBell } from '../src/arcade/games/crab-crossing/crossing/world';
@@ -161,20 +161,30 @@ const HEAR_TICKS = Math.round(0.35 * TICKS_PER_SECOND),
   NEXT_TICKS = HEAR_TICKS + Math.round(0.3 * TICKS_PER_SECOND);
 /** Staying this long is a wait worth taking whatever comes after (check ahead's LONG_TICKS, 3 s). */
 const LONG_STAY = 3 * TICKS_PER_SECOND;
-/** A child who hears "Wait." asks again within half a second. */
-const ASK_AGAIN = TICKS_PER_SECOND / 2;
+/**
+ * A child who hears "Wait." asks again 0.5 to 0.65 s later (by ear: 0.35 s to hear it, 0.3 s more),
+ * looked at the start, the middle and the end of that window, as check ahead's ASK_WINDOW is.
+ */
+const ASK_AGAIN = [0.5, 0.575, 0.65].map((t) => Math.round(t * TICKS_PER_SECOND));
 const HOPS: Record<Ahead, Direction | null> = { clear: 'up', forward: 'up', back: 'down', left: 'left', right: 'right', wait: null, blocked: null };
 /**
  * (d) How many times one square may be reached again before a new row or a lost heart. Under (e)
  * a child whose wait leads nowhere hops back while that is safe, rather than wait into a hit, and
  * every such retreat is checked to be one the rule asks for (the PLAYS sweep below). Where forward
- * rarely opens, a child by ear who asks on a fixed beat retreats and tries again each tram or
- * traffic cycle: the W4-2 seed 2552346607 sand, tram and road (rows 14 to 16) reach 29 returns in
- * 250 asks, and W6-8 seed 2447921019 rows 7 to 9 reach 22. This is what holds across the runs
- * here; it is a count of honest retries over about 160 s, not a promise that no level loops.
+ * rarely opens, a child by ear who asks on a fixed beat used to retreat and try again each tram or
+ * traffic cycle: 29 returns in 250 asks at W4-2 seed 2552346607, 442 in 3,000 at W3-8 seed
+ * 60218306. From sand the child has been past, check ahead now looks deeper before "Clear." (the
+ * fifth round), and the runs here stay at or under 10 (the review's loop seeds over 3,000 asks:
+ * LOOP_SEEDS). It is a count of honest retries, not a promise that no level loops.
  */
-const RETURNS = 30;
+const RETURNS = 10;
 const someHopSafe = (w: Weighed) => [...w.moves.values()].some((m) => m.safe === m.of);
+/** A hop fully safe at `s` that gets the Islander somewhere: on a track whose bell rings, only forward or back, since sideways stays on it. */
+function wayOn(s: CrossingState, w: Weighed): boolean {
+  const row = crossingWorld(s).row(s.row),
+    ringing = row.kind === 'tram' && tramBell(row, tau(s));
+  return [...w.moves].some(([dir, m]) => m.safe === m.of && (!ringing || dir === 'up' || dir === 'down'));
+}
 const movesOf = (w: Weighed) => [...w.moves].map(([d, m]) => `${d} ${m.safe}/${m.of}`).join(', ');
 /** Ticks standing at `s` stays safe, up to `limit`. */
 function stayOf(s: CrossingState, limit: number): number {
@@ -193,14 +203,22 @@ function stayOf(s: CrossingState, limit: number): number {
 }
 /**
  * Standing at `s` leads somewhere, as the brief's rule puts it: staying is safe for a long wait
- * (3 s), or at a later question while staying is still safe until the child could hop (half a
- * second on, and the last such moment) some hop is fully safe.
+ * (3 s), or at every time the child may ask again (ASK_AGAIN) they have a way: a hop fully safe
+ * that gets them somewhere (`wayOn`), or staying safe until they could hop again, and that wait
+ * leading somewhere in turn. Each moment is weighed once (`seen`, by tick).
  */
-function waitLeads(s: CrossingState): boolean {
-  const stay = stayOf(s, LONG_STAY);
+function waitLeads(s: CrossingState, stay = stayOf(s, LONG_STAY), seen = new Map<number, boolean>()): boolean {
   if (stay >= LONG_STAY) return true;
-  const last = stay - WAIT_TICKS;
-  return [...new Set(last < ASK_AGAIN ? [] : [ASK_AGAIN, last])].some((d) => someHopSafe(weigh(ticksOn(s, d))));
+  return ASK_AGAIN.every((d) => {
+    const at = ticksOn(s, d),
+      left = stay - d;
+    let ok = seen.get(at.tick);
+    if (ok === undefined) {
+      ok = left >= 0 && (wayOn(at, weigh(at)) || (left >= WAIT_TICKS && waitLeads(at, left, seen)));
+      seen.set(at.tick, ok);
+    }
+    return ok;
+  });
 }
 /** Where a child stands at their next question after hopping `dir` from `s`: they tap 0.35 s after the answer and ask again as they land. */
 const followed = (s: CrossingState, dir: Direction) => ticksOn(crossingReduce(ticksOn(s, HEAR_TICKS), { type: 'hop', direction: dir }), HOP_TICKS);
@@ -214,7 +232,7 @@ function leadsSomewhere(s: CrossingState, option: Direction | null): boolean {
   const next = followed(s, option);
   if (harmed(s, next)) return false;
   if (next.phase !== 'play' || next.hop || crossingWorld(next).row(next.row).kind === 'rest') return true;
-  return someHopSafe(weigh(next)) || waitLeads(next);
+  return wayOn(next, weigh(next)) || waitLeads(next);
 }
 /**
  * (e) Never into a dead end: where some hop is fully safe, the answer leads somewhere whenever any
@@ -746,6 +764,47 @@ describe('VoiceOver alone', () => {
   });
 });
 
+/**
+ * A child who goes only by the words, as by ear above, on the seeds the review found going back
+ * and forth. Returns the most times one square was reached again without a new row, and every
+ * utterance VoiceOver made.
+ */
+function follow(id: string, seed: number, asks: number) {
+  const level = crossingLevel(id as never)!,
+    run = new CrossingRun(level, seed, false),
+    said: string[] = [];
+  run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {}, onSay: (w) => said.push(w) });
+  const act = (name: string) => surfaceAction(name, { hop: (d) => run.hop(d), check: () => {} });
+  const visits = new Map<string, number>();
+  let most = 0,
+    furthest = 0,
+    hits = 0,
+    at = '';
+  for (let i = 0; i < asks && run.state.phase === 'play'; i++) {
+    const answer = run.checkAhead();
+    said.push(answer);
+    wait(run, 0.35);
+    if (answer === 'Clear.' || answer.endsWith('Hop forward.')) act('activate');
+    else if (answer.endsWith('Hop back.')) act('back');
+    else if (answer.endsWith('Hop left.')) act('left');
+    else if (answer.endsWith('Hop right.')) act('right');
+    wait(run, 0.3);
+    const s = run.state;
+    if (s.furthest > furthest || s.lives.hit !== hits) {
+      [furthest, hits] = [s.furthest, s.lives.hit];
+      visits.clear();
+    }
+    const square = `${s.row},${Math.round(s.x)}`;
+    if (square !== at) {
+      const n = (visits.get(square) ?? 0) + 1;
+      visits.set(square, n);
+      most = Math.max(most, n);
+      at = square;
+    }
+  }
+  return { most, said, state: run.state };
+}
+
 describe('Check ahead keeps to one honest way (the review\'s recheck)', () => {
   /** Whether a hop `dir` from `s` is safe at every reply time, as the test sees it: twice as fine as check ahead looks. */
   const safeAtEveryReply = (s: CrossingState, dir: Direction) => REPLY_TIMES.every((r) => moveAt(s, r, dir) === null);
@@ -886,46 +945,6 @@ describe('Check ahead keeps to one honest way (the review\'s recheck)', () => {
     expect(checked).toBeGreaterThan(HOP_TICKS);
   });
 
-  /**
-   * A child who goes only by the words, as by ear above, on the seeds the review found going back
-   * and forth. Returns the most times one square was reached again without a new row, and every
-   * utterance VoiceOver made.
-   */
-  function follow(id: string, seed: number, asks: number) {
-    const level = crossingLevel(id as never)!,
-      run = new CrossingRun(level, seed, false),
-      said: string[] = [];
-    run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {}, onSay: (w) => said.push(w) });
-    const act = (name: string) => surfaceAction(name, { hop: (d) => run.hop(d), check: () => {} });
-    const visits = new Map<string, number>();
-    let most = 0,
-      furthest = 0,
-      hits = 0,
-      at = '';
-    for (let i = 0; i < asks && run.state.phase === 'play'; i++) {
-      const answer = run.checkAhead();
-      said.push(answer);
-      wait(run, 0.35);
-      if (answer === 'Clear.' || answer.endsWith('Hop forward.')) act('activate');
-      else if (answer.endsWith('Hop back.')) act('back');
-      else if (answer.endsWith('Hop left.')) act('left');
-      else if (answer.endsWith('Hop right.')) act('right');
-      wait(run, 0.3);
-      const s = run.state;
-      if (s.furthest > furthest || s.lives.hit !== hits) {
-        [furthest, hits] = [s.furthest, s.lives.hit];
-        visits.clear();
-      }
-      const square = `${s.row},${Math.round(s.x)}`;
-      if (square !== at) {
-        const n = (visits.get(square) ?? 0) + 1;
-        visits.set(square, n);
-        most = Math.max(most, n);
-        at = square;
-      }
-    }
-    return { most, said, state: run.state };
-  }
   /** The seeds the review found going back and forth: blocker clumps, and "Clear." then "Hop back." over one lane. */
   const BACK_AND_FORTH: readonly [string, number][] = [
     ['w4-1', 2459894360],
@@ -1182,17 +1201,114 @@ describe('Check ahead never waits into a dead end (the review\'s fourth round)',
           const words = checkAheadWords(s),
             where = `${id} row ${row} tick ${tick}: ${words}`;
           checked++;
-          expect(words, where).not.toMatch(/in the way/);
-          // Where the hops in the air and the queue are hit, "Wait." would be a lie.
-          if (harmed(s, ticksOn(s, WAIT_TICKS))) {
-            hit++;
-            expect(words, where).not.toMatch(/Wait\./);
-          }
+          // Nothing more can be queued, so no hop is named: "Wait." where staying is safe until the
+          // child could hop, and otherwise "Not safe here." alone, never "Wait." into a hit.
+          const unsafe = harmed(s, ticksOn(s, WAIT_TICKS));
+          hit += Number(unsafe);
+          expect(words, where).toBe(unsafe ? 'Not safe here.' : 'Wait.');
         }
       }
     }
     expect(checked).toBeGreaterThan(20);
     expect(hit).toBeGreaterThan(0);
+  });
+});
+
+describe('Check ahead at every time a child asks again (the review\'s fifth round)', () => {
+  it('looks at the same times to ask again as a child by ear does: 0.5 s, 0.575 s and 0.65 s on', () => {
+    expect(ASK_WINDOW).toEqual(ASK_AGAIN);
+  });
+
+  /** The review's moments: "Wait." led somewhere 0.5 s on, and nowhere 0.65 s on, when a child by ear asks again. */
+  const SHORT_WAITS: readonly [string, number, number, number, number, string][] = [
+    ['w3-2', 2342310147, 13, 4, 4212, 'road'],
+    ['w5-1', 2137679476, 40, 8, 29484, 'road'],
+    ['w5-1', 452747075, 41, 6, 40092, 'tram track'],
+    ['w5-8', 2931732644, 29, 5, 38376, 'tram track'],
+  ];
+  it('says "Wait." on a lane only where it leads somewhere at every time the child may ask again, 0.5 to 0.65 s on', { timeout: 300_000 }, () => {
+    const bad: string[] = [];
+    for (const [id, seed, row, x, tick, why] of SHORT_WAITS) {
+      const s = standingAt(id, seed, tick, row, x),
+        where = `${id} ${seed} row ${row} (${why}) tick ${tick}`,
+        w = weigh(s),
+        words = checkAheadWords(s);
+      bad.push(...judge(where, s, w), ...deadEnd(where, s, w));
+      // While some hop is fully safe now, a "Wait." must leave the child a way at 0.5, 0.575 and 0.65 s.
+      if (checkAhead(s) === 'wait' && someHopSafe(w) && !waitLeads(s)) bad.push(`${where}: "${words}" leads nowhere at some time the child asks again (${movesOf(w)})`);
+    }
+    expect(bad, bad.join('\n')).toEqual([]);
+  });
+
+  /**
+   * The review's worst loops: sand, then lanes where forward rarely opens, then back to the sand,
+   * once each tram or traffic cycle. Most returns to one square in 3,000 asks (about 33 minutes) at
+   * 0a7eb79e. Now: 4, 1, 2 and 3, and W4-2 seed 2552346607 reaches 11. There the child waits on the
+   * sand at row 14 and tries the tram track about once every two minutes; each try waits on the
+   * track and hops back, safely, as the bell rings. The cap over 3,000 asks is set just above that.
+   */
+  const LOOP_RETURNS = 12;
+  const LOOP_SEEDS: readonly [string, number, number][] = [
+    ['w3-8', 60218306, 442],
+    ['w3-8', 3934714950, 289],
+    ['w4-8', 2528938150, 46],
+    ['w6-8', 2447921019, 44],
+    ['w4-2', 2552346607, 130],
+  ];
+  for (const [id, seed, before] of LOOP_SEEDS)
+    it(`${id} seed ${seed}: from sand the child has been past, no loop back to one square more than ${LOOP_RETURNS} times in 3,000 asks (was ${before})`, { timeout: 600_000 }, () => {
+      const { most, said } = follow(id, seed, 3000);
+      expect(most).toBeLessThanOrEqual(LOOP_RETURNS);
+      expect(said.filter((w) => waysIn(w).size > 1)).toEqual([]);
+    });
+
+  /**
+   * A first visit to the sand is answered exactly as before the deeper look (0b9c1293): each row,
+   * with the Islander on column `x`, asked every 97 ticks over the first 10 s. C is "Clear.", W "Wait.".
+   * On every row here, the same moments from sand the child has been past are answered otherwise.
+   */
+  const FIRST_VISIT: readonly [string, number, number, number, string][] = [
+    ['w4-2', 2552346607, 1, 4, 'CWWCCCWWWWWWWWWWWCCCCCCCC'],
+    ['w4-2', 2552346607, 1, 14, 'CCCCCWWWWWWWWWWCCCCCCCCWW'],
+    ['w4-2', 2552346607, 1, 20, 'WWWWWWWWWWWWWWWCCWWWWWWWW'],
+    ['w4-8', 2528938150, 5, 5, 'CWWWWWWCCCCCCWWWWWWWCWWCW'],
+    ['w4-8', 2528938150, 5, 10, 'CCCCCCCCWWWWWWWCCCCCCCCWW'],
+    ['w3-1', 3818823347, 4, 6, 'WWWWWWWWWWWWWWWWWWWWWWWWC'],
+    ['w5-1', 2205075241, 4, 9, 'WCCCCCCWWWWWWWWWWWWWWWWWW'],
+    ['w6-8', 2447921019, 1, 4, 'WWWCCCWWWWCWWWCWWWWWWCCCC'],
+    ['w6-8', 2447921019, 1, 7, 'CWWWWWWWWWCWWWWWWWWWWWWWW'],
+  ];
+  const CODE: Record<Ahead, string> = { clear: 'C', wait: 'W', back: 'B', left: 'L', right: 'R', forward: 'F', blocked: 'X' };
+  it('answers a first visit to the sand exactly as before the deeper look', () => {
+    let deeper = 0;
+    for (const [id, seed, x, row, before] of FIRST_VISIT) {
+      let s = createCrossing(crossingLevel(id as never)!, seed, false),
+        first = '',
+        again = '';
+      for (let tick = 0; tick < 2400; tick += 97) {
+        s = ticksOn(s, tick - s.tick);
+        const at = { ...s, row, x, furthest: row, lastRest: row };
+        first += CODE[checkAhead(at)!];
+        again += CODE[checkAhead({ ...at, furthest: row + 3 })!];
+      }
+      expect(first, `${id} ${seed} row ${row}`).toBe(before);
+      deeper += Number(again !== first);
+    }
+    expect(deeper).toBe(FIRST_VISIT.length);
+  });
+
+  it('with the hop queue full mid-hop before a bush or rock, names no hop: "Not safe here." where staying is not safe', () => {
+    // W1-1 seed 2084817824: a hibiscus bush on row 11 ahead of column 6, a rock on row 14 ahead of
+    // column 2. It said "Not safe here. Hop forward." into them, a hop the engine would drop.
+    for (const [row, x] of [
+      [10, 6],
+      [13, 2],
+    ] as const) {
+      let s = standingAt('w1-1', 2084817824, 0, row, x);
+      for (const dir of ['left', 'right', 'left'] as const) s = crossingReduce(s, { type: 'hop', direction: dir });
+      expect([s.hop !== null, s.queue.length]).toEqual([true, 2]);
+      expect(checkAheadWords(s), `row ${row} column ${x}`).toBe(harmed(s, ticksOn(s, WAIT_TICKS)) ? 'Not safe here.' : 'Wait.');
+    }
   });
 });
 

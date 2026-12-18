@@ -35,14 +35,21 @@ const REPLY_TICKS = Math.round(REPLY_SECONDS * TICKS_PER_SECOND);
 export const WAIT_TICKS = REPLY_TICKS + HOP_TICKS + REACTION_TICKS;
 /** On a lane, staying put this long is always worth a "wait". */
 const LONG_TICKS = 3 * TICKS_PER_SECOND;
-/** A child who hears "wait" asks again within this long. */
-const ASK_TICKS = REPLY_TICKS;
+/**
+ * A child who hears "wait" asks again 0.5 to 0.65 s later (by ear: 0.35 s to hear it, 0.3 s more).
+ * A wait leads somewhere only if it does at the start, the middle and the end of that window.
+ */
+export const ASK_WINDOW: readonly number[] = [0.5, 0.575, 0.65].map((t) => Math.round(t * TICKS_PER_SECOND));
 /** A rough look asks whether a wait ends with a way on every this many ticks. */
 const WAIT_STEP = 60;
 /** After landing and the proving bot's reaction time, a way on or back that is safe at any of these. */
 const ESCAPE_TICKS = [0, 0.25, 0.5].map((t) => Math.round(t * TICKS_PER_SECOND));
 /** Where a rough look asks whether a forward hop leads on: at once, mid-reply and at the end of the reply time. */
 const LOOK_REPLIES = [0, REPLY_TICKS / 2, REPLY_TICKS].map(Math.round);
+/** Where the deeper look from the sand (`goesOn`, deep) follows a forward hop: mid-reply and at the end of the reply time. */
+const DEEP_REPLIES = [REPLY_TICKS / 2, REPLY_TICKS].map(Math.round);
+/** How many rows the deeper look from the sand follows, at least and at most. */
+const DEEP_ROWS = { min: 2, max: 4 } as const;
 /** Standing still is followed this many ticks at a time, then tick by tick where something happened. */
 const CHUNK = 12;
 
@@ -166,6 +173,8 @@ class Moments {
   private readonly states: CrossingState[];
   private readonly stands = new Map<string, Stand[]>();
   private readonly replies = new Map<string, boolean>();
+  /** The deeper look's answers (`goesOn`), by square, tick and rows still to follow. */
+  readonly goes = new Map<string, boolean>();
   constructor(
     readonly e: Rules,
     readonly world: World,
@@ -291,55 +300,91 @@ function openSide(world: World, s: CrossingState): 'left' | 'right' | null {
  * A forward hop is worth making only if check ahead, asked as it lands, lets the child on: forward
  * at once, a wait that ends with forward safe, or, past what stands in the way or along a ride, a
  * step to one side. An answer that sends them back would take them back and forth over the same
- * lane. A rough look (every fourth reply tick, and no further than the landing): this only
- * chooses between "Clear." and "Wait." on a rest strip, and never makes a hop sound safe that is not.
+ * lane. A rough look (every fourth reply tick): this only chooses between "Clear." and "Wait." on a
+ * rest strip, and never makes a hop sound safe that is not.
+ *
+ * At `deep` 0 it looks no further than the landing. From the sand the child has already been past
+ * (`deep` rows), it looks deeper: the way on must also carry on where it lands (`Stand.on`), a wait
+ * on a tram track ends as the bell rings, and a forward hop's own landings, mid-reply and at the end
+ * of it (DEEP_REPLIES), must go on in turn: by this deeper look for `deep` rows, then by the first
+ * visit's look one row more, or to the next rest strip. A child who has retreated is not sent back
+ * into a stretch that never opens.
  */
-function goesOn(m: Moments, land: CrossingState): boolean {
+function goesOn(m: Moments, land: CrossingState | undefined, deep = 0): boolean {
+  if (!land) return false;
   if (land.phase !== 'play' || m.world.row(standRow(land)).kind === 'rest') return true;
+  const key = deep && plain(land) ? `${squareKey(land)}|${land.tick}|${deep}` : null,
+    known = key ? m.goes.get(key) : undefined;
+  if (known !== undefined) return known;
   const g = m.stand(land),
     t = land.tick,
+    row = m.world.row(standRow(land)),
     stay = g.safeFor(t, LONG_TICKS),
     inWay = tryHop(m.e, land, 'up').result === 'blocked',
     bell = stay >= WAIT_TICKS && tramBell(m.world.row(standRow(land) + 1), tau(land)),
     // A step aside leads on only past what stands in the way, or along a ride.
     ways: Direction[] = [...(inWay ? [] : (['up'] as const)), ...(inWay || land.ride ? (['left', 'right'] as const) : [])],
-    on = (from: number) => ways.some((dir) => SOME_REPLIES.every((n) => g.hop(m, dir, t + from + n)));
-  if (!bell && on(0)) return true;
-  // A wait leads on when staying is safe until the child could hop and a way on is safe from a later question.
-  for (let from = WAIT_STEP; from <= stay - WAIT_TICKS; from += WAIT_STEP) if (on(from)) return true;
-  return false;
+    safe = (dir: Direction, at: number) => (deep ? g.on(m, dir, at) : g.hop(m, dir, at)),
+    // Deeper: wherever the forward hop lands, it goes on too.
+    further = (dir: Direction, at: number) => !deep || dir !== 'up' || DEEP_REPLIES.every((n) => goesOn(m, hopFrom(m, g.at(at + n), 'up').land, deep - 1)),
+    on = (from: number) => ways.some((dir) => SOME_REPLIES.every((n) => safe(dir, t + from + n)) && further(dir, t + from));
+  let goes = !bell && on(0);
+  // A wait leads on when staying is safe until the child could hop and a way on is safe from a later
+  // question. Deeper, a wait on a track ends once its bell rings: the tram is coming.
+  for (let from = WAIT_STEP; !goes && from <= stay - WAIT_TICKS; from += WAIT_STEP) {
+    if (deep && row.kind === 'tram' && tramBell(row, tau(g.at(t + from)))) break;
+    goes = on(from);
+  }
+  if (key) m.goes.set(key, goes);
+  return goes;
 }
-/** A forward hop from a rest strip, safe at every reply tick, also leads on wherever it lands, looked at three reply times (LOOK_REPLIES). */
-const leadsOn = (m: Moments) => LOOK_REPLIES.every((n) => goesOn(m, tryHop(m.e, m.at(n), 'up', true).land!));
+/**
+ * A forward hop from a rest strip, safe at every reply tick, also leads on wherever it lands: looked
+ * at three reply times (LOOK_REPLIES), or, from sand the child has been past, `deep` rows deep at two.
+ */
+const leadsOn = (m: Moments, deep = 0) => (deep ? DEEP_REPLIES : LOOK_REPLIES).every((n) => goesOn(m, tryHop(m.e, m.at(n), 'up', true).land, deep));
 
 const WAYS: readonly Direction[] = ['up', 'down', 'left', 'right'];
+/** On a track whose bell rings, only forward or back gets off it: sideways stays on the track. */
+const offTrack = (ringing: boolean, dir: Direction) => !ringing || dir === 'up' || dir === 'down';
+/**
+ * Asked `t` ticks on, standing still (safe for `stay` ticks from the start), the child has a way:
+ * `wayAt(t)`, or staying is safe until they could hop and they have a way at every time they may
+ * ask again after that (ASK_WINDOW), in turn. Each moment is worked out once.
+ */
+function askedAgain(stay: number, wayAt: (t: number) => boolean): (t: number) => boolean {
+  const known = new Map<number, boolean>();
+  const at = (t: number): boolean => {
+    let ok = known.get(t);
+    if (ok === undefined) {
+      ok = t <= stay && (wayAt(t) || (stay - t >= WAIT_TICKS && ASK_WINDOW.every((d) => at(t + d))));
+      known.set(t, ok);
+    }
+    return ok;
+  };
+  return at;
+}
+
 /**
  * A hop `dir` leads somewhere, by a rough look (three reply times, every fourth reply tick): the
- * child lands and asks again there, and is finished, on a rest strip, or has a way (any of the
- * four) safe at every reply tick looked at, at once or from a later question while staying is safe
- * (`laterAsks`), or staying is safe a long while. Among ways safe at every reply tick, one that
- * leads somewhere comes first: the others run into a question where nothing is safe.
+ * child lands and asks again there, and is finished, on a rest strip, or staying is safe a long
+ * while, or has a way (any of the four, sideways not on a ringing track) safe at every reply tick
+ * looked at, at once or by a wait that leads somewhere (`askedAgain`). Among ways safe at every
+ * reply tick, one that leads somewhere comes first: the others run into a question where nothing is safe.
  */
 function landsOn(m: Moments, dir: Direction): boolean {
   return LOOK_REPLIES.every((n) => {
     const { result, land } = hopFrom(m, m.at(n), dir);
     if (result !== 'safe' || !land) return false;
-    if (land.phase !== 'play' || m.world.row(standRow(land)).kind === 'rest') return true;
+    const row = m.world.row(standRow(land));
+    if (land.phase !== 'play' || row.kind === 'rest') return true;
     const g = m.stand(land),
       t = land.tick,
       stay = g.safeFor(t, LONG_TICKS);
-    return stay >= LONG_TICKS || [0, ...laterAsks(stay)].some((d) => WAYS.some((way) => SOME_REPLIES.every((r) => g.on(m, way, t + d + r))));
+    if (stay >= LONG_TICKS) return true;
+    const ringing = (d: number) => row.kind === 'tram' && tramBell(row, tau(g.at(t + d)));
+    return askedAgain(stay, (d) => WAYS.some((way) => offTrack(ringing(d), way) && SOME_REPLIES.every((r) => g.on(m, way, t + d + r))))(0);
   });
-}
-
-/**
- * The later questions worth waiting for, in ticks from now: the next time the child asks, and the
- * last time they can ask while staying is still safe until they could hop. None if staying would
- * not be safe until the next question: a wait shorter than that is no wait.
- */
-function laterAsks(stay: number): number[] {
-  const last = stay - WAIT_TICKS;
-  return last < ASK_TICKS ? [] : last === ASK_TICKS ? [last] : [ASK_TICKS, last];
 }
 
 /**
@@ -355,12 +400,15 @@ const toAhead = (dir: Direction): Ahead => (dir === 'down' ? 'back' : dir === 'u
  *
  * 1. On a track whose bell rings, a way off (forward, then back) safe at every reply tick is taken:
  *    the tram is coming or passing, and sideways stays on the track. With something straight ahead
- *    on a lane, the step toward the open column is taken while it is safe: waiting never moves a rock.
- * 2. Forward safe at every reply tick says "Clear." (from a rest strip, only if it leads on). The
- *    tram's bell ahead says "Wait." while a wait leads somewhere, and otherwise a safe way back first.
+ *    on a lane, the step toward the open column is taken while it is safe and leads somewhere:
+ *    waiting never moves a rock.
+ * 2. Forward safe at every reply tick says "Clear." (from a rest strip, only if it leads on, looked
+ *    at deeper from sand the child has been past). The tram's bell ahead says "Wait." while a wait
+ *    leads somewhere, and otherwise a safe way back first, unless only forward leads somewhere.
  * 3. "Wait." only where it leads somewhere: on a rest strip, where staying is safe for a long while
- *    (LONG_TICKS), or where some way is safe at every reply tick from a later question while staying
- *    is still safe (`laterAsks`). A wait that only runs out is a dead end.
+ *    (LONG_TICKS), or where the child has a way at every time they may ask again (ASK_WINDOW): a
+ *    way safe at every reply tick then (sideways never counts on a ringing track), or a wait that
+ *    leads somewhere in turn. A wait that only runs out is a dead end.
  * 4. Otherwise a way safe at every reply tick, in this order: forward onto a rest strip, toward the
  *    open column, back, then the other side (off a ringing track: forward, then back).
  * 5. Otherwise, while staying is safe, "Wait.": no way is safe now, and none is later either.
@@ -394,7 +442,8 @@ function decide(e: Rules, world: World, s: CrossingState): Answer {
     order: Direction[] = ringing
       ? ['up', 'down', ...(toward ? [toward] : []), ...other]
       : [...(next.kind === 'rest' ? (['up'] as const) : []), ...(toward ? [toward] : []), 'down', ...other, ...(next.kind === 'rest' ? [] : (['up'] as const))],
-    moves = order.filter((dir) => (dir === 'up' ? !inWay : tryHop(e, s, dir).result !== 'blocked')),
+    // With the queue full nothing more can be asked for: no hop is a move.
+    moves = queueFull ? [] : order.filter((dir) => (dir === 'up' ? !inWay : tryHop(e, s, dir).result !== 'blocked')),
     known = new Map<Direction, boolean>(),
     full = (dir: Direction) => {
       let safe = known.get(dir);
@@ -403,20 +452,28 @@ function decide(e: Rules, world: World, s: CrossingState): Answer {
     },
     // The first way in `dirs` safe at every reply tick that leads somewhere, else the first safe one.
     pick = (dirs: readonly Direction[]) => dirs.find((dir) => full(dir) && landsOn(m, dir)) ?? dirs.find(full),
-    // A wait leads somewhere: a rest strip, a long while, or a way safe from a later question.
-    leads = () => here.kind === 'rest' || stay >= LONG_TICKS || laterAsks(stay).some((from) => moves.some((dir) => everyReply(m, dir, from)));
+    // Asked again `t` ticks from now, the child has a hop safe at every reply tick that gets them
+    // somewhere (on a ringing track, forward or back), or a wait that leads somewhere in turn.
+    askAt = askedAgain(stay, (t) => {
+      const ringingThen = here.kind === 'tram' && tramBell(here, tau(m.at(t)));
+      return moves.some((dir) => offTrack(ringingThen, dir) && everyReply(m, dir, t));
+    }),
+    // A wait leads somewhere: a rest strip, a long while, or a way at every time the child may ask again (ASK_WINDOW).
+    leads = () => here.kind === 'rest' || stay >= LONG_TICKS || ASK_WINDOW.every(askAt);
 
   // 1. Off a ringing track, or around what stands in the way, while that way is safe.
   const off = ringing ? pick(['up', 'down']) : undefined;
   if (off) return answer(off === 'up' ? 'clear' : 'back', true);
-  if (inWay && toward && full(toward)) return answer(toward, true, true);
+  if (inWay && toward && full(toward) && landsOn(m, toward)) return answer(toward, true, true);
   // 2. Clear, or wait for the bell.
   if (full('up')) {
     if (bellAhead && waits && leads()) return answer('wait', true);
     // With the bell ringing ahead and no wait that leads, a safe way back beats the track.
-    if (bellAhead && full('down')) return answer('back', true);
+    if (bellAhead && full('down') && (landsOn(m, 'down') || !landsOn(m, 'up'))) return answer('back', true);
     if (here.kind === 'rest') {
-      if (leadsOn(m)) return answer('clear', true);
+      // From sand the child has been past, look deeper: they came back from a stretch that may never open.
+      const deep = s.furthest > standRow(s) ? Math.min(DEEP_ROWS.max, Math.max(DEEP_ROWS.min, s.furthest - standRow(s))) : 0;
+      if (leadsOn(m, deep)) return answer('clear', true);
     } else {
       // Forward that runs into a question with nothing safe gives way to a wait that leads, or
       // another safe way that leads; where nothing leads, forward is still safe at every reply.
