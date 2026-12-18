@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import { sendReaderTo } from '../../../../components/readerFocus';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -198,6 +199,17 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     lift: () => run.lift(),
   }), [run]);
   const label = useMemo(() => surfaceLabel(endless), [endless]);
+  // When a paused timed round comes back to the board, VoiceOver moves to Continue, which names the 3, 2, 1 count.
+  // The Pause sheet closing also makes the shared screen send the reader to the game's name or its Pause button in
+  // that same moment, so the board waits until that call has gone and then moves the reader, and Continue keeps it.
+  // A turn of the device that freezes the hold behind Continue moves the reader there too; no sheet closes then.
+  const continueRef = useRef(null);
+  const pauseWait = active && hud.waiting === 'pause' && !hud.ending;
+  useEffect(() => {
+    if (!pauseWait) return;
+    const later = setTimeout(() => sendReaderTo(continueRef.current), 0);
+    return () => clearTimeout(later);
+  }, [pauseWait]);
   const playing = active && !hud.ending;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
@@ -230,6 +242,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
       <View pointerEvents="box-none" style={styles.prompt} accessibilityLiveRegion="polite">
         <PressableScale testID="cargo3d-continue" accessibilityRole="button" onPress={() => { run.wake(); }} style={styles.go}
+          {...{ ref: continueRef }}
           accessibilityLabel={hud.waiting === 'rescue' ? `Continue. Big Wave Rescue. ${hud.hearts} ${hud.hearts === 1 ? 'heart' : 'hearts'} left.` : 'Continue. Then 3, 2, 1.'}>
           <Text maxFontSizeMultiplier={1.6} style={styles.goText}>Continue</Text>
         </PressableScale>
