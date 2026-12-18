@@ -150,7 +150,7 @@ describe("a moving opening", () => {
     let fastest = 0;
     for (let i = 0; i < 12; i++) {
       const tree = course.tree(i),
-        edge = (t: number, side: 1 | -1) => midAt(tree, t) + (side * openAt(tree, tree.open, t)) / 2;
+        edge = (t: number, side: 1 | -1) => midAt(tree, t, 0) + (side * openAt(tree, tree.open, t, 0)) / 2;
       for (const side of [1, -1] as const) for (let t = 0; t < 200; t += 0.05) fastest = Math.max(fastest, Math.abs(edge(t + 1e-4, side) - edge(t, side)) / 1e-4);
     }
     expect(edgeSpeed(recipe)).toBeCloseTo(0.08, 12);
@@ -332,7 +332,8 @@ describe("height changes between openings", () => {
       const course = courseFor("endless", seed);
       for (let i = 0; i < 100; i++)
         for (let t = 0; t < 20; t += 0.37) {
-          const m = midAt(course.tree(i), t);
+          // Endless openings go by where the Islander is: t seconds at the step pace either side of the tree.
+          const m = midAt(course.tree(i), t, course.tree(i).x + (t - 10) * course.recipe(i).speed);
           expect(m).toBeGreaterThanOrEqual(0.25 - 1e-12);
           expect(m).toBeLessThanOrEqual(0.75 + 1e-12);
         }
