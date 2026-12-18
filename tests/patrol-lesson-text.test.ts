@@ -156,8 +156,8 @@ describe('the spoken intros', () => {
   });
 
   it('change no other line, Palm Patrol\'s 2D lines included', () => {
-    // A line another game has changed and listed in UNRECORDED waits for its recording by design;
-    // tests/arcade-unrecorded.test.tsx holds those lines to the truth.
+    // A line still waiting for its recordings (listed in src/arcade/unrecorded.ts) has no clip yet, so it is left out;
+    // every recorded line must still read exactly as its clip.
     for (const [key, text] of Object.entries(lines)) if (!PALM_KEYS.includes(key) && !UNRECORDED.has(key)) expect(text, key).toBe(clips[key]);
   });
 });
