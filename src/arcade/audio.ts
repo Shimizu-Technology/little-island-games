@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSoundControls } from "../components/Audio";
 import { useReducedMotion } from "react-native-reanimated";
 import { createVoicePool } from "./voicePool";
+import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
@@ -119,6 +120,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     return cue;
   }, [play]);
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
-  const say = useCallback((key: string, automatic = false) => speech.play(key, automatic), [speech]);
+  // A line whose words changed after it was recorded stays quiet until it is recorded again (unrecorded.ts).
+  const say = useCallback((key: string, automatic = false) => !UNRECORDED.has(key) && speech.play(key, automatic), [speech]);
   return { tone, play, playCombo, say, stop: speech.stop };
 }
