@@ -13,7 +13,7 @@ it('P2-7 build gate rejects changes to a committed bank length, hash or order an
   const file=join(root,'src/state/save-catalog.json');
   const bank={slot:0,engine:'proof',rules:1,cove:true,awards:[3,3],entries:[{ordinal:0,hash:'a'.repeat(64)},{ordinal:1,hash:'b'.repeat(64)}]};
   const snapshot={version:1,banks:[bank],dares:[],contexts:[]};const write=(v:unknown)=>writeFileSync(file,JSON.stringify(v));write(snapshot);
-  const git=(...args:string[])=>execFileSync('git',args,{cwd:root,stdio:'pipe'});git('init','-q');git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@invalid.local','commit','-qm','Freeze catalog');publish(git);
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:root,stdio:'pipe'});git('init','-q');git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@example.invalid','commit','-qm','Freeze catalog');publish(git);
   const check=()=>execFileSync(process.execPath,['--experimental-strip-types','scripts/check-save-catalog.mjs'],{cwd:root,stdio:'pipe'});
   expect(()=>check()).not.toThrow();
   for(const entries of [[...bank.entries,{ordinal:2,hash:'c'.repeat(64)}],[...bank.entries].reverse(),bank.entries.map((e,i)=>i?e:{...e,hash:'c'.repeat(64)})]){write({...snapshot,banks:[{...bank,entries}]});expect(()=>check()).toThrow();}
@@ -40,10 +40,10 @@ it('history verifies the packaged chain before converting inline hashes to range
   const entries=Array.from({length:b.count},(_,i)=>({ordinal:b.first+i,hash:f.session('family',0,i).puzzle.hash}));
   const old={version:1,banks:[{slot:b.slot,engine:b.engine,rules:b.rules,cove:b.cove,awards:Array(100).fill(3),entries}],dares:[],contexts:[]};
   const file=join(root,'src/state/save-catalog.json'),write=(v:unknown)=>writeFileSync(file,JSON.stringify(v));write(old);
-  const git=(...args:string[])=>execFileSync('git',args,{cwd:root,stdio:'pipe'});git('init','-q');git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@invalid.local','commit','-qm','Freeze inline catalog');publish(git);
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:root,stdio:'pipe'});git('init','-q');git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@example.invalid','commit','-qm','Freeze inline catalog');publish(git);
   const next={...old,version:2,banks:[b]};write(next);
   const check=()=>execFileSync(process.execPath,['--experimental-strip-types','scripts/check-save-catalog.mjs'],{cwd:root,stdio:'pipe'});
-  expect(()=>check()).not.toThrow();git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@invalid.local','commit','-qm','Freeze packed catalog');publish(git);
+  expect(()=>check()).not.toThrow();git('add','.');git('-c','user.name=Save Test','-c','user.email=save-test@example.invalid','commit','-qm','Freeze packed catalog');publish(git);
   for(const bank of [{...b,count:99},{...b,cove:false},{...b,awards:1},{...b,packHash:'f'.repeat(64)}]){write({...next,banks:[bank]});expect(()=>check()).toThrow();}
   write(next);const pack=join(root,'src/content/puzzles/assets/p100.lipuzzle');writeFileSync(pack,readFileSync(pack,'utf8').replace('"a"','"b"'));expect(()=>check()).toThrow();
  }finally{rmSync(root,{recursive:true,force:true});}
@@ -56,7 +56,7 @@ function published(){
  for(const file of ['scripts/check-save-catalog.mjs','scripts/published-refs.mjs','src/state/catalogManifest.ts'])writeFileSync(join(cwd,file),readFileSync(file));
  const bank=(slot:number,hash:string)=>({slot,engine:'proof',rules:1,cove:true,awards:[3],entries:[{ordinal:slot,hash:hash.repeat(64)}]});
  const write=(hash?:string)=>writeFileSync(join(cwd,'src/state/save-catalog.json'),JSON.stringify({version:1,banks:[bank(0,'a'),...(hash?[bank(1,hash)]:[])],dares:[],contexts:[]}));
- const git=(...args:string[])=>execFileSync('git',['-c','user.name=Save Test','-c','user.email=save-test@invalid.local','-c','commit.gpgsign=false',...args],{cwd,encoding:'utf8',stdio:'pipe'});
+ const git=(...args:string[])=>execFileSync('git',['-c','user.name=Save Test','-c','user.email=save-test@example.invalid','-c','commit.gpgsign=false',...args],{cwd,encoding:'utf8',stdio:'pipe'});
  const commit=(msg:string)=>{git('add','-A');git('commit','-qm',msg);return git('rev-parse','HEAD').trim();};
  git('init','-q','-b','main');write();commit('published base');publish(git);git('checkout','-q','-b','work');write('b');const first=commit('branch adds slot 1');
  const check=()=>execFileSync(process.execPath,['--experimental-strip-types','scripts/check-save-catalog.mjs'],{cwd,encoding:'utf8',stdio:'pipe'});
