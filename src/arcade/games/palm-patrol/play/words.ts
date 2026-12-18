@@ -8,12 +8,22 @@ import type { PatrolResult } from '../patrol/engine';
 /** The goal line on the level card and at the start of a 3D round. */
 export const PATROL_GOAL = 'Slide your Islander. Hold to toss nets at the beetles!';
 /**
- * The words under "Show me" for a level that plays the 3D grove. They tell the child to move their own
- * Islander, never Coco, which is the launcher the Islander uses (spec decision Q1), and to hold to toss,
- * as the goal line above them says (spec decision Q3). These are the interim words until PP1.15 replaces
- * them with the final lesson's teaching text.
+ * The words under "Show me" for an arcade level or Endless that plays the 3D grove, matching the lesson above
+ * them (play/lesson.ts): the thumb slides on the sand below the Islander, with room there for it, and holds to
+ * keep tossing. They tell the child to move their own Islander, never Coco, which is the launcher the Islander
+ * uses (spec decision Q1), and to hold to toss, as the goal line says (spec decision Q3). Then they tell what the
+ * leaf shields do and that a netted beetle is only wrapped gently.
  */
-export const PATROL_TEACHING = 'Slide anywhere to move your Islander. Hold to toss.';
+export const PATROL_TEACHING =
+  'Put your thumb on the sand below your Islander and slide. Hold to keep tossing coconut nets, and lift to stop. ' +
+  'Leaf shields bounce diving beetles back up. Every beetle you net is wrapped gently and floats away.';
+/**
+ * The words under "Show me" for a Number Grove level that plays in 3D, matching its lesson: a tap right on the
+ * beetle wearing the answer, or a slide below it and a tap, as the goal line says.
+ */
+export const GROVE_TEACHING =
+  'Tap the beetle wearing the answer, and your Islander glides under it and tosses a coconut net. ' +
+  'You can also slide below a beetle and tap. A wrong number bounces the net back gently. No timer and no lost hearts.';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
 /** What a screen reader hears on the grove itself. */
