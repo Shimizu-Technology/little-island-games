@@ -24,6 +24,7 @@ import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { GridTeaching } from "./games/grid/Teaching";
 import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
+import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
@@ -260,6 +261,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     levels: palmLevels, level: palmLevel,
     speech: learning => learning ? "arcade-palm-math" : "arcade-palm-intro",
     clearedTitle: "Happy palms!", fullBleed: true,
+    headerMode: (level, view) => palmHeaderMode(level, view),
     goal: level => actionInstruction(true, level !== "endless" && level.world === "learn"),
     Scene: p => <ActionScene palm {...p}/>,
     Teach: p => <Demo palm learning={p.learning}/>,
