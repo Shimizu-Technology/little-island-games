@@ -122,7 +122,7 @@ export function exportPublic(target) {
       .matchAll(/require\(["']\.\.\/\.\.\/assets\/(arcade\/kit\/[a-z0-9-]+\.wav)["']\)/g)].map(m => m[1]);
     const tones = new Set([...arcadeKitTones, 'audio/tap.wav', 'audio/match.wav', 'audio/win.wav', ...homeTones,
       ...['song-loop', 'reef-loop', 'sticker', 'coral', 'clear', ...Array.from({ length: 6 }, (_, i) => `shell-${i}`)].map(n => `arcade/${n}.wav`),
-      ...['goal', 'hop', 'splash'].map(n => `arcade/crab-sfx/${n}.wav`),
+      'arcade/crab-sfx/goal.wav',
       ...['blocked', 'car-bump', 'car-pass', 'land', 'milestone', 'splash', 'tram-bell', 'tram-bump', 'tram-pass'].map(n => `arcade/crossing-sfx/${n}.wav`),
       ...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`),
       ...['snap', 'shell', 'power', 'thump'].map(n => `arcade/lagoon-sfx/${n}.wav`),

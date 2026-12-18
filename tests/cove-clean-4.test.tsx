@@ -170,7 +170,7 @@ describe('Puzzles home', () => {
     expect(fixture.rounds.at(-1)!.card).toBe(pick.card);
   });
   it('Reef Sweep clears a Puzzles-only identity, then opens /challenge?game=reef-sweep', async () => {
-    fixture.save = { ...emptySave(), cove: { version: 1, active: 'cove-mika', people: { 'cove-mika': { name: 'Mika', challenge: emptyChallenge(true) } } } };
+    fixture.save = { ...emptySave(), cove: { version: 1, active: 'cove-kona', people: { 'cove-kona': { name: 'Kona', challenge: emptyChallenge(true) } } } };
     await mount();
     await act(async () => { byTestID('cove-tile-reef-sweep')[0].props.onPress(); await Promise.resolve(); });
     expect(fixture.covePerson).toHaveBeenCalledWith({ type: 'select', id: null }, 1);

@@ -3,8 +3,7 @@
  * The card, the goals and the engine read these same numbers. All six crossing worlds (48 levels)
  * and Number Lagoon's eight counting levels (read from the same source as today) are served.
  */
-import { levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
-import { crabLevels } from "../engine";
+import { allLevelIds, levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
 import type { Recipe } from "./generator";
 import { proved } from "./proved";
 import { LANE_BAND_MAX, ROWS_PER_SHELL, TRAVEL_PER_SECOND } from "./tuning";
@@ -258,13 +257,28 @@ function makeLevel(id: LevelId): CrossingLevel {
 export const crossingLevels: readonly CrossingLevel[] = (Object.keys(RECIPES) as WorldId[]).flatMap((w) =>
   Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}` as LevelId)),
 );
-/** Number Lagoon's eight counting levels, read from the same source as today (`crabLevels`). */
-export const countingLevels: readonly CrossingLevel[] = crabLevels
-  .filter((l) => l.world === "learn")
-  .map((l) => makeCountingLevel(l.id, l.index, l.name, l.numbers));
+/**
+ * Number Lagoon's eight counting patterns, unchanged since 2.x: levels 2, 5 and 8 count back, levels 3–5
+ * count by 2 and levels 6–8 by 5, nine numbers each. The names are the ones saves and cards have always shown.
+ */
+export function countingPattern(index: number): { name: string; numbers: number[] } {
+  const back = [2, 5, 8].includes(index),
+    skip = index >= 6 ? 5 : index >= 3 ? 2 : 1;
+  return {
+    name: `${back ? "Count back" : "Count on"}${skip > 1 ? ` by ${skip}` : ""}`,
+    numbers: Array.from({ length: 9 }, (_, i) => (back ? 9 - i : i + 1) * skip),
+  };
+}
+/** Number Lagoon's eight counting levels. */
+export const countingLevels: readonly CrossingLevel[] = Array.from({ length: LEVELS_PER_WORLD }, (_, i) => {
+  const { name, numbers } = countingPattern(i + 1);
+  return makeCountingLevel(`learn-${i + 1}` as LevelId, i + 1, name, numbers);
+});
 
 export const crossingLevel = (id: LevelId): CrossingLevel | undefined =>
   crossingLevels.find((l) => l.id === id) ?? countingLevels.find((l) => l.id === id);
+/** Every Crab Crossing level in the arcade's level order: Worlds 1–6, then Number Lagoon. */
+export const allCrossingLevels: readonly CrossingLevel[] = allLevelIds.map((id) => crossingLevel(id)!);
 /** Every ordinary level's recipe, proved or not: the proving script searches these. */
 export const candidateLevel = makeLevel;
 

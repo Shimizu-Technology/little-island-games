@@ -4,7 +4,8 @@ import { Text } from "../../../components/Text";
 import { Heading } from "../../../board/WarmUI";
 import { nativeDriver, useReducedMotion } from "../../../components/motion";
 import { GridHero } from "./Art";
-export function GridTeaching({ crab, learning }: { crab: boolean; learning: boolean }) {
+/** Rail Parade's "Show me": Mama hen walks a tile toward a chick, or toward a number in the Learn world. */
+export function GridTeaching({ learning }: { learning: boolean }) {
   const reduced = useReducedMotion(),
     [v] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -30,7 +31,7 @@ export function GridTeaching({ crab, learning }: { crab: boolean; learning: bool
         height: 130,
         alignSelf: "center",
         borderRadius: 24,
-        backgroundColor: crab ? "#E8D8BE" : "#E8F1D8",
+        backgroundColor: "#E8F1D8",
         justifyContent: "center",
         overflow: "hidden",
       }}
@@ -48,7 +49,7 @@ export function GridTeaching({ crab, learning }: { crab: boolean; learning: bool
           alignItems: "center",
         }}
       >
-        {learning ? <Heading>1</Heading> : <GridHero chick={!crab} crab={crab} size={50} />}
+        {learning ? <Heading>1</Heading> : <GridHero chick size={50} />}
       </View>
       <Animated.View
         style={{
@@ -56,7 +57,7 @@ export function GridTeaching({ crab, learning }: { crab: boolean; learning: bool
           transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [20, 120] }) }],
         }}
       >
-        <GridHero crab={crab} size={75} />
+        <GridHero size={75} />
       </Animated.View>
     </View>
   );

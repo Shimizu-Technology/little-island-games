@@ -44,9 +44,9 @@ describe('Cove round real Store acceptance', () => {
       const accepted = store.save.challenge!.paused[0]; await act(async () => { await store.backup(); screen.unmount(); });
       await act(async () => { screen = create(<StoreProvider><Probe/><Ready/></StoreProvider>); });
       expect(store.save.challenge!.paused[0]).toEqual(accepted);
-      await act(async () => { await store.covePerson({ type: 'add', name: 'Mika', id: 'cove-mika' }, store.epoch); });
-      expect(selectedOwner(store.save)).toBe('cove-mika'); expect(progressFor(store.save, 'a')!.paused[0]).toEqual(accepted);
-      expect(store.save.cove!.people['cove-mika'].challenge.paused[0].id).not.toBe(first.id);
+      await act(async () => { await store.covePerson({ type: 'add', name: 'Kona', id: 'cove-kona' }, store.epoch); });
+      expect(selectedOwner(store.save)).toBe('cove-kona'); expect(progressFor(store.save, 'a')!.paused[0]).toEqual(accepted);
+      expect(store.save.cove!.people['cove-kona'].challenge.paused[0].id).not.toBe(first.id);
     } finally { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); }
   });
   it('credits both Together people atomically without a helped finish', async () => {

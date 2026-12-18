@@ -3,7 +3,7 @@ import type { ReadingLevel, StepId } from "./scope";
 
 /**
  * Where a record stands in this tree. Nothing here can be "reviewed": review is detached W1 evidence (two blind
- * reviewers, the lead's reconciliation and the family sample) checked by `scripts/words`, and a record that passes
+ * reviewers, the lead's reconciliation and the family's own sample) checked by `scripts/words`, and a record that passes
  * ships only as the runtime projection of a manifest-registered bank (`content/words`). No field in this file is
  * approval, and no test or tool writes one.
  * - inherited: shipped in 3.0.0 before this process, pinned by a digest of the exact shipped data.

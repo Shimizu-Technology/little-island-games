@@ -14,7 +14,7 @@ const finish = (game: string, level: LevelId | "endless", round: string, stars: 
 /** Everything a child earned: stars, outfits worn and earned, stickers, chests, bests and the family board. */
 const earned = (a: ArcadeSave) => ({ scores: a.scores, people: Object.fromEntries(Object.entries(a.people).map(([id, p]) => [id, { stickers: p.stickers, chest: p.chest, games: Object.fromEntries(Object.entries(p.games).map(([g, v]) => [g, { stars: v.stars, outfit: v.outfit, unlockedOutfits: v.unlockedOutfits, best: v.best }])) }])) });
 
-describe("AR-13 every Arcade world, level and Endless is open (spec decision D1)", () => {
+describe("AR-13 every Arcade world, level and Endless is open (family decision D1)", () => {
   it("keeps the frozen shipped fixture byte-identical", () => {
     expect(createHash("sha256").update(fixtureText).digest("hex")).toBe("7b8407f170b67eafd18d053de4e59d74edaa937b5b63bc731bf5bb6e5bb76441");
     expect(fixtureText.length).toBe(2548);

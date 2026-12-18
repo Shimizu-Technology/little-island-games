@@ -34,11 +34,10 @@ The dev entry is an interaction harness, not a shipping route or a proof of Stor
 
 ## Real bake (lead)
 
-After the family reviewer attaches actual family evidence to each adopted W2 review batch, run from the private repository:
+After the family's reviewer attaches actual family evidence to each adopted W2 review batch, run from the private repository:
 
 ```sh
-# ARTIFACTS is the private little-island-games-artifacts checkout beside this repository.
-ARTIFACTS=../little-island-games-artifacts
+ARTIFACTS=<path to the private little-island-games-artifacts checkout>
 export LITTLE_ISLAND_WORD_POLICY_LOCK="$ARTIFACTS/v4/w2-words/private/policy/policy-lock.private.json"
 W2="$ARTIFACTS/v4/w2-words"
 G6="$ARTIFACTS/v4/g6-words"

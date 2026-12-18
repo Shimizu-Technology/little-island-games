@@ -127,7 +127,7 @@ async function start(
   initial: BeachState,
   options: { reduced?: boolean; width?: number; height?: number; helper?: boolean; names?: [string, string] } = {}
 ) {
-  const { reduced = false, width = 360, height = 600, helper = initial.helper, names = ["Kailani", "Bibi"] } = options;
+  const { reduced = false, width = 360, height = 600, helper = initial.helper, names = ["Kalani", "Bibi"] } = options;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runtime.reduced = reduced;
   const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn();
@@ -380,7 +380,7 @@ it.each([
 ])("keeps Learn count badge and two-digit score pills single-line with 1.3× font-scale safety in %i × %i landscape", async (width, height) => {
   const learn = beachLevels.find((level) => level.id === "learn-8")!;
   const state = { ...createBeach(learn, 42), points: [4, 3] as [number, number] };
-  await start(state, { width, height, names: ["Kailani-May", "Bibi"] });
+  await start(state, { width, height, names: ["Kalani-May", "Bibi"] });
 
   const badge = host("beach-learn-badge");
   const badgeText = badge.find((node) => String(node.type) === "Text");
@@ -426,7 +426,7 @@ it.each([
   async (width, height, mode) => {
     const learn = beachLevels.find((level) => level.id === "learn-8")!;
     const state = { ...createBeach(learn, 42, false, mode), points: [4, 3] as [number, number] };
-    await start(state, { width, height, names: ["Kailani-May", "Bibi"] });
+    await start(state, { width, height, names: ["Kalani-May", "Bibi"] });
 
     const stack = host("beach-top-hud");
     const stackStyle = styles(stack);
@@ -462,7 +462,7 @@ it.each([
 it("keeps tall portrait letterbox Learn badge clear above the top score pill at 390 × 844 under 1.3× text scale", async () => {
   const learn = beachLevels.find((level) => level.id === "learn-8")!;
   const state = { ...createBeach(learn, 42), points: [4, 3] as [number, number] };
-  await start(state, { width: 390, height: 844, names: ["Kailani-May", "Bibi"] });
+  await start(state, { width: 390, height: 844, names: ["Kalani-May", "Bibi"] });
 
   const stackStyle = styles(host("beach-top-hud"));
   const learnBadge = host("beach-learn-badge");

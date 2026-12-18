@@ -12,7 +12,7 @@ No game uses these yet.
 | `manifest.json` | Id, word, category, VoiceOver alt text, byte size and SHA-256 of each file; the only file the app reads |
 | `sources.json` | W1 record id, allowlist queue, the meaning drawn and any other common meaning, and provenance for the cut-down Library icons |
 | `allowlist.json` | The result of checking each word against the W1 word pipeline: queue, record id and reader level. No private policy or list data |
-| `approvals.json` | Empty `family` decision fields for the family reviewer, bound to each file's hash. A redraw clears the decision |
+| `approvals.json` | Empty decision fields for the family's reviewer, bound to each file's hash. A redraw clears the decision |
 | `STYLE.md` | The rules every picture follows |
 
 ## Making and checking
@@ -41,7 +41,7 @@ node scripts/art/pictures/allowlist.mjs <W1 queues dir> <new private receipt>   
 
 ## Review
 
-A machine can check the files, not whether a picture is the thing it says. Each round, a fresh reviewer that has never seen the word list names every picture from shuffled, numbered 44 pt sheets, then compares its names with the key. Pictures it names wrongly or hesitates on are redrawn, until at least 97% are named right. The family reviewer then reviews the labelled sheets and fills in `approvals.json`. No picture is approved by an agent.
+A machine can check the files, not whether a picture is the thing it says. Each round, a fresh reviewer that has never seen the word list names every picture from shuffled, numbered 44 pt sheets, then compares its names with the key. Pictures it names wrongly or hesitates on are redrawn, until at least 97% are named right. The family's reviewer then reviews the labelled sheets and fills in `approvals.json`. No picture is approved by an agent.
 
 ## Before a game uses these
 

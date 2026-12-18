@@ -78,4 +78,4 @@ Island words are drawn as they look on Guam today: a breadfruit tree's bumpy fru
 
 ## What is drawn by hand, not checked by machine
 
-Whether a picture is the thing it says. That is checked by a fresh blind reviewer naming each picture from a contact sheet, and then by the family reviewer. See `README.md`.
+Whether a picture is the thing it says. That is checked by a fresh blind reviewer naming each picture from a contact sheet, and then by the family's reviewer. See `README.md`.
