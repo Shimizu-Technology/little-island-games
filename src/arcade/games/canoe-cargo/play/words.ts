@@ -15,6 +15,20 @@ export const RESCUE_CONTINUE = 'Tap anywhere or press Space / Enter to keep pack
 /** Continue after Pause, before the 3, 2, 1 count. */
 export const PAUSE_CONTINUE = 'Tap or press Space / Enter';
 
+/**
+ * The words over the hold when one bundle sends two or more rows; a single row needs none, because its
+ * gold wave and canoe say it.
+ */
+export function sailCallout(rows: number): string | null {
+  if (rows >= 4) return 'Full Voyage!';
+  if (rows === 3) return 'Triple Sail!';
+  if (rows === 2) return 'Double Sail!';
+  return null;
+}
+
+/** The badge for clears in a row: the second clear in a row shows "Streak ×2". */
+export const streakBadge = (streak: number) => `Streak ×${streak}`;
+
 /** The goal line spoken and shown for a 3D round. */
 export function cargoGoal(level: Cargo3DLevel | 'endless'): string {
   return level === 'endless' ? 'Pack full rows and keep your hearts. How far can you sail?' : `Pack full rows. Send ${level.target} canoes sailing.`;

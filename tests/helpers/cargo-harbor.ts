@@ -146,8 +146,8 @@ export function heaviestLook(): IslanderLook {
 /**
  * CC1.09's effects all at their peak at once (PR #337): a Full Voyage's gold flash on four rows, the
  * lantern glow and the sunset spotlight, the amber gunwale, the hull moving, Poko cheering, and a full
- * pool of spray drops. Before #337 merges, the harbor ignores these fields, so the figures then are
- * this branch's alone; once it merges they are the true combined peak.
+ * pool of spray drops. With them on top of the spec's maximum load, the budget test measures the true
+ * combined peak.
  */
 export const CC109_PEAK = {
   flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 },
@@ -157,7 +157,7 @@ export const CC109_PEAK = {
   hull: 0.05,
   poko: { cheer: 1, wave: 1 },
   spray: Array.from({ length: 32 }, (_, i) => ({ row: (i * 5) % 14 - 2, col: i % 9, size: 1.2 })),
-} as unknown as Partial<HarborSceneFrame>;
+} satisfies Partial<HarborSceneFrame>;
 
 /** The spec's maximum load: a full hold plus a bundle in the ceiling rows, its landing light, four canoes, the drop column, high water and the rescue wave. */
 export function maxLoad(board: readonly HarborCell[], kind: CargoKind): Partial<HarborSceneFrame> {

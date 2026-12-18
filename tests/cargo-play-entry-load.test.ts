@@ -51,7 +51,7 @@ describe('(c) the entry has no load-time side effects', () => {
   });
 
   it('keeps every module the entry loads free of top-level calls into audio, assets or engines', () => {
-    for (const file of ['entry.tsx', 'lazy.tsx', 'choose.ts', 'words.ts', 'best.ts', 'meter.ts']) {
+    for (const file of ['entry.tsx', 'lazy.tsx', 'choose.ts', 'switch.ts', 'words.ts', 'best.ts', 'meter.ts']) {
       const src = readFileSync(`src/arcade/games/canoe-cargo/play/${file}`, 'utf8');
       expect(src, file).not.toMatch(/preload|loadAsync|Asset\.|createAudioPlayer|new HarborWorld|createCargo3D/);
     }

@@ -3,10 +3,13 @@
  * state damaged in just its way.
  */
 import { describe, expect, it } from "vitest";
-import { BREATH_TICKS, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
+import { BREATH_TICKS, RING_REACH, RING_Y, SERVE_WAIT_TICKS, TICK } from "../src/arcade/games/beach-ball/play/constants";
+import { courtFor, ringX, serveSpeed } from "../src/arcade/games/beach-ball/play/court";
+import { allLevelIds } from "../src/arcade/types";
+import { stressTwists } from "./helpers/beach-stress";
 import { beachPlayStep, validBeachPlay, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
 import { validState } from "../src/arcade/games/beach-ball/play/validate";
-import { rally, send, start, tick, type Options } from "./helpers/beach-play";
+import { rally, send, servedAt, start, tick, type Options } from "./helpers/beach-play";
 
 type Loose = Record<string, any>;
 const clone = (s: BeachPlayState): Loose => JSON.parse(JSON.stringify(s));
@@ -143,7 +146,7 @@ const BREAKS: Break[] = [
   ["a finger on Bibi's seat", solo, (v) => (v.paddles[1].finger = { id: 8, x: v.paddles[1].x })],
   ["Bibi told where to stand in a two-player match", twoPlayer, (v) => (v.bibi.aim = 100)],
   // The balls.
-  ["a ball with an extra key", solo, (v) => (v.balls[0].spin = 0)],
+  ["a ball with an extra key", solo, (v) => (v.balls[0].curl = 0)],
   ["a ball speed that is not a number", solo, (v) => (v.balls[0].vx = String(v.balls[0].vx))],
   ["a ball waiting longer than a serve", waiting, (v) => (v.balls[0].wait = SERVE_WAIT_TICKS + 1)],
   ["a fractional wait", waiting, (v) => (v.balls[0].wait = 3.5)],
@@ -193,12 +196,14 @@ const toTop = (o: Options, points: [number, number]) => untilPoint(send(rally({ 
 /** Two balls about to leave the court on the same tick: Ball 2 at the top when `up`, otherwise at the bottom. */
 function pairGoal(o: Options, points: [number, number], up: boolean) {
   const s = start(o),
+    // A ball that has ended points was last served after the latest of them.
+    serve = (goals: number, ball: number) => (goals === 0 ? s.balls[ball].serve : servedAt(s, points[0] + points[1])),
     placed: BeachPlayState = {
       ...s,
       ...story(o, points),
       balls: [
-        { ...s.balls[0], wait: 0, goals: points[0], x: 60, y: -10, vx: 0, vy: -300 },
-        { ...s.balls[1], wait: 0, goals: points[1], x: 300, y: up ? -10 : 610, vx: 0, vy: up ? -300 : 300 },
+        { ...s.balls[0], wait: 0, goals: points[0], serve: serve(points[0], 0), x: 60, y: -10, vx: 0, vy: -300 },
+        { ...s.balls[1], wait: 0, goals: points[1], serve: serve(points[1], 1), x: 300, y: up ? -10 : 610, vx: 0, vy: up ? -300 : 300 },
       ],
     };
   expect(validBeachPlay(placed)).toBe(true);
@@ -308,6 +313,87 @@ describe("BB1.02's rules", () => {
       damage(v);
       expect(validBeachPlay(v)).toBe(false);
     });
+});
+
+/** A World 6 match well under way, with the tide having carried the ring 59 u right of the middle. */
+const tideMid = () => tick(start({ level: "w6-3" }), 900);
+/** A World 4 return off the paddle's right side, so the ball carries spin. */
+const spun = () => {
+  let s = rally({ x: 220, y: 505, vx: 0, vy: 300 }, { level: "w4-1" });
+  for (let k = 0; k < 40 && s.hits === 0; k++) s = tick(s);
+  expect(s.balls[0].spin).toBeGreaterThan(0);
+  return s;
+};
+const nearRing = () => rally({ x: 180, y: 400, vx: 0, vy: -300 }, { level: "w2-1" });
+/** Sets a ball's serve to another speed, moving it at that speed too. */
+const reserve = (b: Loose, speed: number) => {
+  const k = speed / b.serve;
+  b.serve = speed;
+  b.vx *= k;
+  b.vy *= k;
+};
+
+/** A Free Play rally on its first tier, with its one ball well past its opening drop-in. */
+const freeRally = () => rally({ x: 120, y: 450, vx: 0, vy: -300 }, { level: "endless" }, { tick: 2000 });
+
+const TWIST_BREAKS: Break[] = [
+  // A level has only its first tier, and Free Play has not stepped past its first one yet.
+  ["a second tier on a level", waiting, (v) => (v.tier = 1)],
+  // The ball is moved to the second tier's serve, so only the tier itself is wrong.
+  ["a Free Play tier nothing has stepped up to yet", freeRally, (v) => ((v.tier = 1), reserve(v.balls[0], serveSpeed(courtFor("endless", "solo", 1), false)))],
+  ["a fractional tier", waiting, (v) => (v.tier = 0.5)],
+  // The tide's own clock runs only while the float ring moves, and only in whole ticks.
+  ["a tide clock on a ring that stands still", () => tick(start({ level: "w2-1" }), 30), (v) => (v.tideClock = 5)],
+  ["a tide clock behind the play clock on World 6", tideMid, (v) => (v.tideClock -= 1)],
+  ["a tide clock ahead of the play clock on World 6", tideMid, (v) => (v.tideClock += 1)],
+  ["a fractional tide clock", tideMid, (v) => (v.tideClock += 0.5)],
+  // No ball may overlap the float ring or touch the napping turtle inside it.
+  ["a ball on the turtle, inside the ring", nearRing, (v) => (v.balls[0].y = 330)],
+  ["a ball just inside the ring's 44 u reach", nearRing, (v) => (v.balls[0].y = RING_Y + RING_REACH - 0.01)],
+  ["a ball overlapping the ring where the tide has carried it", tideMid, (v) => {
+    const x = ringX(courtFor("w6-3", "solo"), v.tideClock);
+    expect(x).toBeGreaterThan(230);
+    // 40 u from the moving ring, but well clear of where a still ring would stand.
+    v.balls[0].x = x;
+    v.balls[0].y = RING_Y + 40;
+    v.balls[0].vy = Math.abs(v.balls[0].vy);
+  }],
+  ["a ring cue on a court with no ring", solo, (v) => ((v.event = 1), (v.cue = "ring"))],
+  // A ball carries spin only on a court with spin, and never more than the court's own.
+  ["spin on a court with no spin", solo, (v) => (v.balls[0].spin = 5)],
+  ["spin past the court's own", spun, (v) => (v.balls[0].spin = 34.3)],
+  ["spin that is not a number", spun, (v) => (v.balls[0].spin = "1")],
+  ["a waiting ball with spin", () => start({ level: "w4-2" }), (v) => (v.balls[0].spin = 1)],
+  // Each serve is at the speed the points played so far allow.
+  ["a serve faster than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] + 1))],
+  ["a serve slower than the points so far allow", breath, (v) => reserve(v.balls[0], servedAt(breath(), v.points[0] + v.points[1] - 1))],
+  ["an opening serve at a ramped speed", waiting, (v) => reserve(v.balls[0], v.balls[0].serve * 1.01)],
+  // Free Play keeps between one ball and as many as its tier has. The second ball here flies well
+  // after its own drop-in could have ended, so only the count is wrong.
+  ["Free Play with a second ball its tier does not have", freeRally, (v) => v.balls.push({ ...v.balls[0], x: 240 })],
+  ["Free Play with no ball", () => start({ level: "endless" }), (v) => (v.balls = [])],
+];
+
+describe("BB1.03's rules", () => {
+  for (const [name, make, damage] of TWIST_BREAKS)
+    it(`refuse ${name}`, () => {
+      const base = make();
+      expect(validBeachPlay(base), "the undamaged state").toBe(true);
+      const v = clone(base);
+      damage(v);
+      expect(validBeachPlay(v)).toBe(false);
+    });
+
+  it("accept every state reached on every level and Free Play, solo and together, Helper off and on", () => {
+    let ticks = 0;
+    for (const level of [...allLevelIds, "endless" as const])
+      for (const [mode, helper] of [["solo", false], ["together", true]] as const) {
+        const r = stressTwists(level, helper, mode, 1500, level.endsWith("-8") ? 1 / 60 : TICK);
+        expect(r.invalid, `${level} ${mode} ${helper}`).toBe(0);
+        ticks += r.ticks;
+      }
+    expect(ticks).toBeGreaterThanOrEqual(57 * 2 * 1500);
+  });
 });
 
 describe("each damaged state is refused", () => {
