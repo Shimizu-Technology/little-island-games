@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BAG_CELLS, bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type Cell } from "../src/arcade/games/canoe-cargo/cargo/bundles";
-import { createCargo3D } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cellsAt, createCargo3D, spawnRow } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
 
 /** A shape moved to its top-left corner, as a comparable string. */
@@ -115,8 +115,13 @@ describe("the six-bundle bag", () => {
     expect(createCargo3D("endless", 9).next).toHaveLength(3);
   });
 
-  it("starts every bundle with its turning box at row 0, column 3", () => {
-    const s = createCargo3D("w1-1", 4);
-    expect([s.row, s.col, s.token, s.phase]).toEqual([0, 3, 1, "play"]);
+  it("starts every bundle unturned with its top parcels on row 0 and its turning box at spawnRow, column 3", () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seen.size < bundles.length; seed++) {
+      const s = createCargo3D("w1-1", seed);
+      seen.add(s.piece.bundle);
+      expect([s.row, s.col, s.token, s.phase]).toEqual([spawnRow(s.piece), 3, 1, "play"]);
+      expect(Math.min(...cellsAt(s.piece, s.row, s.col).map(([r]) => r))).toBe(0);
+    }
   });
 });

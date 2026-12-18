@@ -6,6 +6,7 @@ import type { Lives } from "../../../lives";
 import type { ArcadeResult, LevelId } from "../../../types";
 import { courseFor, patrolLevel, type Course, type PatrolLevel, type PatrolWave } from "./levels";
 import {
+  BUBBLE_SPEED,
   ENTRY_TICKS,
   HELPER_ENTRY_TICKS,
   HELPER_TELEGRAPH_TICKS,
@@ -22,11 +23,18 @@ import {
 
 /**
  * play: the round runs (its `stage` says which part). paused: frozen. ready: back from a pause
- * mid-wave, "Tap to continue". count: the 3, 2, 1 count. Then cleared, over or stopped.
+ * mid-wave, "Tap to continue". count: the 3, 2, 1 count. clearing: the 0.6 s clear beat, while a
+ * cleared level's falling bubbles glide to the Islander. ending: the 1.0 s ending beat once the hearts
+ * are gone. Then cleared, over or stopped. The round's result is fixed when a beat starts.
  */
-export type PatrolPhase = "play" | "paused" | "ready" | "count" | "cleared" | "over" | "stopped";
-/** What a pause returns to. PP1.03 adds the clear and ending beats. */
-export type PauseBack = "play";
+export type PatrolPhase = "play" | "paused" | "ready" | "count" | "clearing" | "ending" | "cleared" | "over" | "stopped";
+export type PatrolBeat = "clearing" | "ending";
+/**
+ * What a pause returns to. "play" returns through "Tap to continue" mid-wave. A beat that was running when the
+ * round was paused finishes at once. "queued" is an ending beat that began behind the Pause sheet (Helper switched
+ * off after three or more hits): the round is already over and locked, and closing the sheet plays the full 1.0 s beat.
+ */
+export type PauseBack = "play" | PatrolBeat | "queued";
 /**
  * entry: the wave swoops in. fight: the formation sways and dives. breather: the 2 s rest after 15 s
  * of play. break: the 2 s between waves (the Crown banner plays in the one before a Crown wave).
@@ -62,8 +70,12 @@ export type Beetle = {
 export type Husk = { x: number; y: number; volley: number; landed: boolean };
 /** The one finger the Islander follows. */
 export type Finger = { id: number; x: number };
-/** A breeze shield guarding the palms: at the start of the round, or after a lost heart. PP1.03 adds Leaf Repair's. */
-export type Breeze = { kind: "start" | "heart"; left: number };
+/** A breeze shield guarding the palms: at the start of the round, after a lost heart, or from Leaf Repair. */
+export type Breeze = { kind: "start" | "heart" | "repair"; left: number };
+/** twin: Twin Toss (golden coconut). repair: Leaf Repair (emerald frond). */
+export type PowerUp = "twin" | "repair";
+/** A power-up bubble falling straight down from where the beetle that dropped it was netted, and the wave that dropped it. */
+export type Bubble = { kind: PowerUp; wave: number; x: number; y: number };
 export type PatrolCue =
   | "ready"
   | "toss"
@@ -78,7 +90,11 @@ export type PatrolCue =
   | "wave"
   | "clear"
   | "over"
-  | "finish";
+  | "finish"
+  | "drop"
+  | "twin"
+  | "repair"
+  | "pop";
 export type PatrolState = {
   version: 1;
   level: LevelId | "endless";
@@ -129,6 +145,12 @@ export type PatrolState = {
   /** Bumps left on the three leaf shields (x = 72, 180, 288). */
   shields: number[];
   breeze: Breeze | null;
+  /** Power-up bubbles still falling, oldest wave first. */
+  bubbles: Bubble[];
+  /** Ticks of Twin Toss left (0 when it isn't running); it counts down only in an entry or a fight. */
+  twin: number;
+  /** Ticks left in the clear or ending beat; 0 outside them. */
+  beat: number;
   lives: Lives;
   /** Volleys tossed, and volleys that netted or bonked at least one beetle. */
   shots: number;
@@ -154,11 +176,22 @@ export type PatrolResult = ArcadeResult & { helped: boolean; end: PatrolEnd };
 export const KEYS = [
   "version", "level", "seed", "helper", "helped", "phase", "back", "end", "carry", "tick", "count", "stage", "wave", "entry",
   "entryTotal", "burst", "wait", "form", "marchX", "marchY", "marchDir", "diveClock", "rng", "launcher", "finger", "target",
-  "cooldown", "buffered", "husks", "beetles", "shields", "breeze", "lives", "shots", "landed", "caught", "score", "cue", "event",
+  "cooldown", "buffered", "husks", "beetles", "shields", "breeze", "bubbles", "twin", "beat", "lives", "shots", "landed", "caught", "score", "cue", "event",
 ];
 export const BEETLE_KEYS = ["id", "hp", "mode", "x", "y", "left", "total", "x0", "y0", "side", "slope"];
 export const TERMINAL: readonly PatrolPhase[] = ["cleared", "over", "stopped"];
+export const BEATS: readonly PatrolPhase[] = ["clearing", "ending"];
+/** The beat a round is in, paused or not, or null. */
+export const beatOf = (s: Pick<PatrolState, "phase" | "back">): PatrolBeat | null => {
+  if (s.phase === "clearing" || s.phase === "ending") return s.phase;
+  if (s.phase !== "paused") return null;
+  // A queued ending beat counts as the ending beat: play is over and its result is fixed, though it hasn't run yet.
+  return s.back === "clearing" || s.back === "ending" ? s.back : s.back === "queued" ? "ending" : null;
+};
+/** Play is over: a beat has started (its result is fixed) or the round has ended. */
+export const playOver = (s: Pick<PatrolState, "phase" | "back">) => TERMINAL.includes(s.phase) || beatOf(s) !== null;
 export const SPRINT_STEP = SPRINT_SPEED / TICKS_PER_SECOND;
+export const BUBBLE_STEP = BUBBLE_SPEED / TICKS_PER_SECOND;
 export const HUSK_STEP = HUSK_SPEED / TICKS_PER_SECOND;
 export const RETURN_STEP = RETURN_SPEED / TICKS_PER_SECOND;
 export const NET_STEP = NET_RISE / TICKS_PER_SECOND;
