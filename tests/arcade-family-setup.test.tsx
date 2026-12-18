@@ -321,7 +321,7 @@ describe('the arcade screen', () => {
     const family = await start(r);
     expect(family.names).toEqual(['Player 1', 'Coral Bay']);
     expect(family.partner).toEqual({ learner: 'kid-a', look: kidALook });
-    // Pausing and resuming re-render the screen; the board keeps the same partner.
+    // Pausing re-renders the screen, and the board keeps the same partner object.
     await act(async () => { board(r)!.props.onPause(); });
     expect(board(r)!.props.active).toBe(false);
     expect(board(r)!.props.family.partner).toBe(family.partner);
