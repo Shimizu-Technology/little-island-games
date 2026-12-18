@@ -372,9 +372,9 @@ describe('a bump', () => {
   });
 
   it('circles the dizzy stars clear above the head\'s real top, in the tallest hair and hats too (review S-1)', () => {
-    const looks = [{ look: defaultLook }, ...tallestLooks(3)];
+    const tallest = tallestLooks(3), looks = [{ look: defaultLook }, ...tallest];
     // The tallest reach well past the neck joint the stars once circled from.
-    expect(looks[1].top).toBeGreaterThan(2.4);
+    expect(tallest[0].top).toBeGreaterThan(2.4);
     for (const reduced of [false, true]) for (const { look } of looks) {
       const where = `${look.hairStyle}/${look.hat}${reduced ? ' (Reduce Motion)' : ''}`;
       const r = round(W1, { look, reduced });
