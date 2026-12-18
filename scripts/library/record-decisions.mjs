@@ -3,6 +3,9 @@ import { Buffer } from "node:buffer";
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+// Records store the reviewer's role, never a person's name: content/ ships in the public source export,
+// and the export privacy guard refuses private names. The answered file still has to name who reviewed.
+const FAMILY_REVIEWER = 'family reviewer';
 const args = process.argv.slice(2), option = name => args[args.indexOf(name) + 1];
 const path = 'content/library/items.json';
 const items = JSON.parse(readFileSync(path, 'utf8'));
@@ -26,7 +29,7 @@ if (args.includes('--template')) {
     if (value.speechKey && value.text && value.audio) {
       const clip = receipt.clips[value.speechKey];
       if (!clip || clip.path !== `assets/audio/${value.speechKey}.m4a` || clip.transcriptSha256 !== hash(value.text) || clip.sha256 !== hash(readFileSync(clip.path))) throw new Error(`Stale or missing recording: ${value.speechKey}`);
-      value.audio = { status: 'ready', path: clip.path, sha256: clip.sha256, transcriptSha256: clip.transcriptSha256, reviewer: input.reviewer, date: input.date,
+      value.audio = { status: 'ready', path: clip.path, sha256: clip.sha256, transcriptSha256: clip.transcriptSha256, reviewer: FAMILY_REVIEWER, date: input.date,
         rights: { ...item.rights, creator: `${item.rights.creator}; local Kokoro-82M v1.0 / af_heart narration`, changes: `Locally generated narration of credited text; Kokoro Apache-2.0, kokoro-onnx MIT. ${item.rights.changes}` } };
     } else for (const child of Object.values(value)) publishSentences(child, item);
   }
@@ -35,15 +38,15 @@ if (args.includes('--template')) {
     if (!d || d.decision === 'pending') continue;
     if (!['Yes', 'Change'].includes(d.decision) || d.contentSha256 !== contentHash(items.find(i => i.id === item.id))) throw new Error(`Invalid or stale decision: ${item.id}`);
     if (d.decision === 'Change' && !d.note?.trim()) throw new Error(`Describe the requested change: ${item.id}`);
-    item.review.familyDecision = { decision: d.decision, note: d.note ?? '', reviewer: input.reviewer, date: input.date, ...(input.scope?.trim() ? { scope: input.scope.trim() } : {}), contentSha256: d.contentSha256, audioAccepted: d.audioAccepted === true, pronunciationAccepted: d.pronunciationAccepted === true };
-    if (d.decision === 'Yes') item.review.familyReviewer = input.reviewer;
+    item.review.familyDecision = { decision: d.decision, note: d.note ?? '', reviewer: FAMILY_REVIEWER, date: input.date, ...(input.scope?.trim() ? { scope: input.scope.trim() } : {}), contentSha256: d.contentSha256, audioAccepted: d.audioAccepted === true, pronunciationAccepted: d.pronunciationAccepted === true };
+    if (d.decision === 'Yes') item.review.familyReviewer = FAMILY_REVIEWER;
     else { delete item.review.familyReviewer; item.review.status = item.type === 'collection' ? 'draft' : 'in-review'; }
     if (approve) {
       if (!item.review.factualReviewer && item.type !== 'collection') throw new Error(`Missing independent factual review: ${item.id}`);
-      if (item.type === 'collection') item.review.factualReviewer = input.reviewer; // Explicit collection-membership decision, not a science review.
+      if (item.type === 'collection') item.review.factualReviewer = FAMILY_REVIEWER; // Explicit collection-membership decision, not a science review.
       publishSentences(item, item);
       item.review.status = 'approved';
-      item.review.scope += ` Family, pronunciation and generated narration accepted by ${input.reviewer} on ${input.date}.`;
+      item.review.scope += ` Family, pronunciation and generated narration accepted by the ${FAMILY_REVIEWER} on ${input.date}.`;
       // Promotion changes audio/review metadata after the supplied hash check.
       // Keep the stored decision bound to the final atomically validated record.
       item.review.familyDecision.contentSha256 = contentHash(item);
