@@ -350,12 +350,12 @@ describe("Player 2's saved learner", () => {
     await start(r);
     expect(board(r)!.props.family.partner.learner).toBe('bay-kid');
     await finish(r, 1);
-    // After the round starts, the name field is reached only through the map, and the level card shows it again.
-    await act(async () => { buttonText(r, 'Map')!.props.onPress(); });
-    await act(async () => { press(r, 'Choose w1-1'); });
-    if (r.root.findAllByType('button').some(n => n.children.includes('Choose dare'))) await act(async () => { press(r, 'Choose dare'); });
+    // Next level opens the next 3D level's card with the pin still held, shown as that learner's picked chip.
+    await act(async () => { buttonText(r, 'Next level')!.props.onPress(); });
+    const picked = () => hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children);
+    expect(picked()).toEqual(['Coral Bay']);
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Sunny Pal'); });
-    expect(hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children)).toEqual([]);
+    expect(picked()).toEqual([]);
     await start(r);
     expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
   });
