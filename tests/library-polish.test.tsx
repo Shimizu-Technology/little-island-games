@@ -11,6 +11,7 @@ import type { LibraryItem, Rights, Sentence } from "../src/library/schema";
 vi.mock("react-native-gesture-handler", async () => (await import("./helpers/maker-gestures")).gestureMock());
 vi.mock("react-native", () => ({
   Keyboard: { dismiss: vi.fn() },
+  Platform: { OS: "ios", isPad: true },
   View: "View",
   TextInput: "TextInput",
   Pressable: "Pressable",
