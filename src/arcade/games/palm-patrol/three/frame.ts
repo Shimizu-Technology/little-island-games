@@ -26,6 +26,8 @@ export type GroveBeetle = {
   readonly pips?: { readonly on: number; readonly of: number } | null;
   /** Netted: how far through its 0.45 s float (0..1). Drawn wrapped in a net, dizzy, the Crown still crowned. */
   readonly netted?: number;
+  /** Number Grove: the warm golden glow round the beetle with the answer (Help, or Helper on). */
+  readonly glow?: boolean;
 };
 
 /** A sparkle burst: its kind, its point (logical units, at an altitude the grove picks) and seconds since it began. */

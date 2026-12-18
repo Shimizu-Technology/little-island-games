@@ -598,6 +598,8 @@ export class GroveWorld {
         groveToWorld(b.x, b.y, GROVE_ALT.beetle, at);
       }
       if (tele >= 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1 : 1 + 0.06 * Math.sin(clock * 18)));
+      // Number Grove's golden glow is the same warm rim, a little wider, breathing slowly (steady under Reduce Motion).
+      else if (b.glow && netted < 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1.15 : 1.15 + 0.05 * Math.sin(clock * 3)));
       if (b.pips && b.pips.of > 0 && netted < 0) {
         // A clean pip bar just above the beetle: gold for each hit it still needs, grey for each it has taken.
         const y = b.y - (crown ? CROWN_HALF_H : BEETLE_HALF_H) - 8, of = b.pips.of;
