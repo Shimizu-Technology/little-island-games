@@ -13,7 +13,7 @@ import { Settings } from '../components/Settings';
 import { Recovery } from '../components/Recovery';
 import { SaveStatus } from '../components/SaveStatus';
 import { LearnerChip } from '../personalization/LearnerChip';
-import { Creator } from '../personalization/Creator';
+import { FirstIslander } from '../personalization/FirstIslander';
 import { personFor } from '../personalization/model';
 import { activeLearner } from '../learn/learners';
 import { homeContinue, shelfGames } from '../learn/home';
@@ -29,11 +29,6 @@ import type { MapExcursionId, PlaceId } from './model';
 import { useMapFeedback } from './mapSound';
 import { coveContinue, CovePersonResume } from '../cove/HubCove';
 import { infoFor } from '../cove/catalog';
-
-function FirstIslander({ allowed }: { allowed: boolean }) {
- const store = useStore(), person = personFor(store.save), clear = useSheetsClear(), [open, setOpen] = useState(!person.made);
- return open && allowed && clear ? <Creator onClose={() => setOpen(false)}/> : null;
-}
 
 export default function HubScreen() {
  const store = useStore(), { width, height, fontScale } = useWindowDimensions(), insets = useSafeAreaInsets();

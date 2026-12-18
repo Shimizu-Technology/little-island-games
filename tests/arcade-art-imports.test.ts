@@ -22,11 +22,10 @@ const ART = path.join(root, "src/arcade/Art.tsx");
 /** Packages a companion picture may load. */
 const allowedPackages = new Set(["react", "react-native", "react-native-svg"]);
 /**
- * The Islander rig and look: allowed whole, and not walked. The rig reaches
- * `src/arcade/games/scrolling/character` (its runner drawings), which pulls in Lagoon Run's engine.
- * That is a known shared import, older than any companion picture and tracked by the program lead,
- * who will split the drawings from the engine; then this test can walk the rig too. The rule here
- * covers only what a game's picture module adds. The dev-only rig gallery is not a leaf.
+ * The Islander rig and look: allowed whole, and not walked here. The rig's own graph has its own
+ * guard, tests/islander-rig-imports.test.ts, which keeps it off Lagoon Run's engine and every other
+ * non-drawing module. The rule here covers only what a game's picture module adds. The dev-only rig
+ * gallery is not a leaf.
  */
 const islanderFiles = (file: string) =>
   (file.startsWith("src/islander/rig/") && file !== "src/islander/rig/RigGallery.tsx") ||
