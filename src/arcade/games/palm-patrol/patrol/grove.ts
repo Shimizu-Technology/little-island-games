@@ -52,9 +52,11 @@ export const pitchAt = (wave: PatrolWave, form: number) => basePitch(wave) * (1 
 /** Neighbouring beetles bob in opposite phase, ±3 u. */
 export const bobAt = (slot: Slot, form: number) => BOB * Math.sin((TAU * form) / BOB_TICKS + ((slot.row + Math.round(slot.col + 8)) % 2 ? Math.PI : 0));
 
+/** A slot's base height: its row's, less any lift that shapes the formation (an arch or a V). Never below its row. */
+export const baseYOf = (wave: PatrolWave, slot: Slot) => rowsOf(wave)[slot.row] - (slot.lift ?? 0);
 /** A slot's centre: the formation's middle moved by the sway and step-down, the breathing column, and the bob. */
 export function slotAt(wave: PatrolWave, slot: Slot, form: number, marchX: number, marchY: number): Point {
-  return { x: MID_X + marchX + slot.col * pitchAt(wave, form), y: rowsOf(wave)[slot.row] + marchY + bobAt(slot, form) };
+  return { x: MID_X + marchX + slot.col * pitchAt(wave, form), y: baseYOf(wave, slot) + marchY + bobAt(slot, form) };
 }
 
 /**
@@ -77,7 +79,7 @@ export function swayBounds(wave: PatrolWave, ids: Iterable<number>): [number, nu
 /** How far the formation may step down while these slots are filled: no living row's base below y = 205. */
 export function marchCap(wave: PatrolWave, ids: Iterable<number>): number {
   let low = -Infinity;
-  for (const id of ids) low = Math.max(low, rowsOf(wave)[wave.slots[id].row]);
+  for (const id of ids) low = Math.max(low, baseYOf(wave, wave.slots[id]));
   return low === -Infinity ? 0 : Math.max(0, FLOOR - low);
 }
 

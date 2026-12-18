@@ -210,9 +210,26 @@ const PHASE_CUES: Record<Exclude<FlightPhase, "paused">, readonly FlightCue[]> =
   stopped: ["finish"],
 };
 
+/** Where every cue goes while a caller listens (hearing); null the rest of the time. */
+let heard: FlightCue[] | null = null;
+/**
+ * Runs `rules` and adds every cue they emit to `into`, in order. One tick can emit several (a trail
+ * fruit and its whole line, a golden fruit and a pass, a gust and a cloud), and `cue` keeps only the
+ * last, so the board listens here to hear each one (play/controller.ts). Listening changes no state.
+ */
+export function hearing<T>(into: FlightCue[], rules: () => T): T {
+  const was = heard;
+  heard = into;
+  try {
+    return rules();
+  } finally {
+    heard = was;
+  }
+}
 function emit(s: FlightState, cue: FlightCue) {
   s.cue = cue;
   s.event++;
+  heard?.push(cue);
 }
 
 export function createFlightIn(course: Course, level: FlightLevel | "endless", seed: number, helper = false): FlightState {

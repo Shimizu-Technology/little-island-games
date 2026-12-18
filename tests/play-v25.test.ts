@@ -109,3 +109,10 @@ it("the next goal uses already-earned stars, even after a harder replay", () => 
   expect(nextStarGoal(goals, 2)).toContain("No slips");
   expect(nextStarGoal(goals, 3)).toContain("All three");
 });
+
+it("the all-stars line stays true beside a replay that earned fewer stars than before", () => {
+  // The result card shows this round's stars; the line counts the level's best, so it must not read as this round's result.
+  const goals = ["Clear", "One slip", "No slips"] as const;
+  expect(nextStarGoal(goals, 3)).toBe("All three stars are yours on this level.");
+  expect(nextStarGoal(goals, 3)).not.toMatch(/earned!|again/);
+});

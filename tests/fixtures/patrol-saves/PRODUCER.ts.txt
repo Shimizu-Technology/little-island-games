@@ -1,0 +1,95 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/patrol-producer.test.ts:
+//   PATROL_OUT=<file> npx vitest run tests/patrol-producer.test.ts      (add PATROL_DARES=1 for program/4.0)
+// Every round is played by that build's own 2D Palm Patrol engine and saved through its own reducer.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as palm from '../src/arcade/games/palm-patrol/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, type ArcadeAction } from '../src/arcade/progress';
+import type { LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; program/4.0 has both dares and envelope 3. */
+const DARES = process.env.PATROL_DARES === '1';
+/** The two Palm Patrol dare slots: 4000 + eight per game before it in the shelf-independent order. */
+const AIM_60 = 4032, AIM_70 = 4033;
+const tick = { type: 'tick' } as const;
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+/**
+ * The pilot both versions' own tests clear every level with: it leads the lowest beetle and tosses as often as it
+ * can. A careful round tosses only when no husk is in the air, which is how a dare's aim is met.
+ */
+function playRound(id: LevelId | 'endless', helper: boolean, endlessTicks: number, careful: boolean) {
+  let s = palm.createPalm(id === 'endless' ? id : palm.palmLevel(id), 42, helper);
+  for (let i = 0; i < 40000 && s.phase === 'play' && (id !== 'endless' || i < endlessTicks); i++) {
+    const learning = s.level !== 'endless' && s.level.world === 'learn';
+    const b = s.beetles.filter((b) => !b.caught && (!learning || b.value === s.answer)).sort((a, b) => b.y - a.y)[0];
+    if (b) {
+      const dx = !learning && !b.diving ? (s.direction * palm.palmMarchSpeed(s) * (532 - b.y)) / palm.HUSK_SPEED : 0;
+      let x = b.x + dx;
+      if (x > 335 || x < 25) x = b.x - dx;
+      s = palm.palmTransition(s, { type: 'move', x });
+      if (!careful || s.husks.length === 0) s = palm.palmTransition(s, { type: 'toss' });
+    }
+    s = palm.palmStep(s, tick, 1 / 60);
+  }
+  if (id === 'endless') s = palm.palmTransition(s, { type: 'finish' });
+  return palm.palmResult(s)!;
+}
+/** Stickers a learner keeps from the chests they are offered; every other chest is closed. */
+let keep: (sticker: string) => boolean = () => false;
+function finish(id: LevelId | 'endless', { name, helper = false, endlessTicks = 0, dare, careful = false }: { name: string; helper?: boolean; endlessTicks?: number; dare?: number; careful?: boolean }) {
+  const r = playRound(id, helper, endlessTicks, careful) as { cleared: boolean; stars: 0 | 1 | 2 | 3; score: number; facts?: Record<string, number> };
+  if (id !== 'endless') expect(r.cleared, id).toBe(true);
+  act({ type: 'finish', game: 'palm-patrol', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `patrol-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Nova leaves the last chest of World 3 waiting; every other chest is opened or closed at once.
+  if (!chest || (owner() === 'nova' && chest.level === 'w3-8')) return;
+  if (keep(chest.sticker)) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else act({ type: 'skip-chest', round: chest.round });
+}
+const as = (id: string, stickers: (sticker: string) => boolean) => { save = projectProfile(save, selectLearner(save.learning!, id)); keep = stickers; };
+
+it('plays Palm Patrol and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797500000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip') });
+  // Nova: Worlds 1 to 3, the first Number Grove level, both dares, all four outfits (using the third),
+  // an Endless best, every sticker a chest offers and a waiting chest.
+  as('nova', () => true);
+  finish('w1-1', { name: 'Nova' });
+  act({ type: 'coached', game: 'palm-patrol' });
+  for (const w of [1, 2, 3]) for (let i = w === 1 ? 2 : 1; i <= 8; i++) {
+    const dare = w === 1 && i === 5 ? AIM_60 : w === 3 && i === 4 ? AIM_70 : undefined;
+    finish(`w${w}-${i}` as LevelId, { name: 'Nova', dare, careful: dare !== undefined });
+  }
+  finish('learn-1', { name: 'Nova' });
+  finish('endless', { name: 'Nova', endlessTicks: 3600 });
+  act({ type: 'outfit', game: 'palm-patrol', outfit: 'explorer' });
+  // Pip: Worlds 1 and 2 with Helper on, the first dare tried (and missed: the fast pilot sprays), the Sun hat chosen, keeping only the two Palm Patrol stickers.
+  as('pip', (sticker) => sticker === 'coconut' || sticker === 'sun-coral');
+  act({ type: 'helper', value: true });
+  for (let i = 1; i <= 8; i++) finish(`w1-${i}` as LevelId, { name: 'Pip', helper: true, dare: i === 5 ? AIM_60 : undefined });
+  for (let i = 1; i <= 8; i++) finish(`w2-${i}` as LevelId, { name: 'Pip', helper: true });
+  act({ type: 'outfit', game: 'palm-patrol', outfit: 'sunhat' });
+  // Family practice: one level, no outfit, a small Endless score under a second name (from program/4.0's own rules).
+  as('family', () => false);
+  finish('w1-1', { name: 'Family' });
+  if (DARES) finish('endless', { name: 'Tala', endlessTicks: 900 });
+  as('nova', () => true);
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.PATROL_OUT!, raw);
+  console.log(raw.length, JSON.stringify(save.arcade));
+});

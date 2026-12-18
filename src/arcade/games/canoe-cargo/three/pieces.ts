@@ -104,11 +104,75 @@ export function stuckCrateGeometry(): BufferGeometry {
 /** This is the depth of a Number Voyage badge on the front of a parcel. The world lifts it by z · tan 8° so that it stays centred. */
 export const BADGE_Z = F + 0.04;
 
+/**
+ * The Number Voyage badge's radius and dark rim, in cells. The badge is sized for the numeral: at the
+ * smallest cell anywhere (21 pt, a compact phone held sideways) the numeral stands about 9 pt tall,
+ * the height of a bold 13 pt figure, as the spec asks.
+ */
+export const BADGE_RADIUS = 0.32;
+export const BADGE_RIM = 0.045;
+
 /** This is the Number Voyage badge on the front of a parcel, and the numerals are drawn over it. */
 export function badgeGeometry(): BufferGeometry {
-  const disc = paint(new CircleGeometry(0.24, 20).translate(0, 0, BADGE_Z), HARBOR_ACTORS.badge);
-  const rim = paint(new RingGeometry(0.24, 0.285, 20).translate(0, 0, BADGE_Z - 0.001), HARBOR_ACTORS.badgeRim);
+  const disc = paint(new CircleGeometry(BADGE_RADIUS, 20).translate(0, 0, BADGE_Z), HARBOR_ACTORS.badge);
+  const rim = paint(new RingGeometry(BADGE_RADIUS, BADGE_RADIUS + BADGE_RIM, 20).translate(0, 0, BADGE_Z - 0.001), HARBOR_ACTORS.badgeRim);
   return merge([disc, rim]);
+}
+
+/** The numerals sit just in front of their badge, so they are drawn over the cream disc. */
+export const DIGIT_Z = BADGE_Z + 0.006;
+/** The numeral's height and stroke on the badge, in cells: about 8.8 pt tall and 1.7 pt thick on the smallest 21 pt cell. */
+export const DIGIT_HEIGHT = 0.42;
+export const DIGIT_STROKE = 0.08;
+
+type Stroke = readonly (readonly [number, number])[];
+/**
+ * The strokes of the numerals 1, 2 and 3, in that order, on a box 2 wide and 4 tall with y up. They
+ * are our own rounded strokes, drawn as geometry because expo-gl has no canvas to paint text into.
+ */
+const DIGIT_STROKES: readonly (readonly Stroke[])[] = [
+  [[[0.35, 3.1], [1.1, 3.95], [1.1, 0.05]], [[0.35, 0.05], [1.85, 0.05]]],
+  [[[0.1, 3.2], [0.6, 3.9], [1.4, 3.9], [1.95, 3.3], [1.9, 2.5], [0.05, 0.05], [1.95, 0.05]]],
+  [[[0.1, 3.5], [0.6, 3.95], [1.4, 3.95], [1.9, 3.4], [1.85, 2.6], [1.3, 2.1], [0.7, 2.1]], [[1.3, 2.1], [1.95, 1.55], [1.95, 0.6], [1.4, 0.05], [0.6, 0.05], [0.05, 0.5]]],
+];
+
+/**
+ * One Number Voyage numeral (1, 2 or 3) as dark bold strokes, centred on the badge and facing the
+ * camera. Each stroke is one flat strip of triangles with mitred corners (a corner sharper than a
+ * right angle is trimmed), so a numeral costs about a dozen triangles and a full hold of them stays
+ * well inside the frame budget.
+ */
+export function digitGeometry(value: number): BufferGeometry {
+  const strokes = DIGIT_STROKES[Math.max(1, Math.min(3, Math.round(value))) - 1];
+  const s = DIGIT_HEIGHT / 4, half = DIGIT_STROKE / 2;
+  const pos: number[] = [];
+  for (const stroke of strokes) {
+    const pts = stroke.map(([x, y]) => [(x - 1) * s, (y - 2) * s] as const);
+    // Each point's two strip edges: the miter of its two segments, no longer than twice the half width.
+    const edges = pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dir = (from: readonly [number, number], to: readonly [number, number]) => {
+        const l = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+        return [(to[0] - from[0]) / l, (to[1] - from[1]) / l] as const;
+      };
+      const d1 = i > 0 ? dir(a, p) : dir(p, b), d2 = i < pts.length - 1 ? dir(p, b) : d1;
+      let nx = -(d1[1] + d2[1]), ny = d1[0] + d2[0];
+      const nl = Math.hypot(nx, ny) || 1;
+      nx /= nl; ny /= nl;
+      const cos = Math.max(0.5, nx * -d1[1] + ny * d1[0]);
+      const k = half / cos;
+      return [[p[0] + nx * k, p[1] + ny * k], [p[0] - nx * k, p[1] - ny * k]] as const;
+    });
+    for (let i = 1; i < edges.length; i++) {
+      const [a0, a1] = edges[i - 1], [b0, b1] = edges[i];
+      pos.push(a0[0], a0[1], DIGIT_Z, a1[0], a1[1], DIGIT_Z, b0[0], b0[1], DIGIT_Z);
+      pos.push(b0[0], b0[1], DIGIT_Z, a1[0], a1[1], DIGIT_Z, b1[0], b1[1], DIGIT_Z);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return paint(g, HARBOR_ACTORS.badgeDigit);
 }
 
 function roundedSquare(size: number, radius: number): Shape {
@@ -133,6 +197,36 @@ export function lanternCellGeometry(): BufferGeometry {
   const glow = paint(new ShapeGeometry(roundedSquare(LANTERN_GLOW, 0.16), 3), HARBOR_ACTORS.lantern);
   const core = paint(new ShapeGeometry(roundedSquare(LANTERN_CORE, 0.18), 3).translate(0, 0, 0.004), HARBOR_ACTORS.lanternCore);
   return merge([glow, core]);
+}
+
+/** The Helper shimmer is drawn just in front of the lantern landing light, so both read where they meet. */
+export const HINT_Z = LANTERN_Z + 0.03;
+/** These are the sizes of the Helper shimmer in a cell: a warm ring around the cell and two small sparkles. */
+export const HINT_OUTER = 0.94;
+export const HINT_INNER = 0.66;
+/** This is how see-through the shimmer's fill is, so the hold still shows through it. */
+export const HINT_FILL_ALPHA = 0.28;
+
+/**
+ * This is one cell of Helper's golden lantern shimmer in Number Voyage. It is a soft gold ring around
+ * the cell with a faint warm fill and two small four-point sparkles, so it reads apart from the
+ * filled lantern landing light, and it is built from filled triangles only.
+ */
+export function hintCellGeometry(): BufferGeometry {
+  const ring = roundedSquare(HINT_OUTER, 0.2);
+  ring.holes.push(roundedSquare(HINT_INNER, 0.14));
+  const band = paint(new ShapeGeometry(ring, 3), HARBOR_ACTORS.hint);
+  const fill = paint(new ShapeGeometry(roundedSquare(HINT_INNER, 0.14), 3).translate(0, 0, -0.002), HARBOR_ACTORS.hint);
+  const sparkle = (x: number, y: number, r: number) => {
+    const star = new Shape();
+    star.moveTo(x, y + r); star.lineTo(x + r * 0.28, y + r * 0.28); star.lineTo(x + r, y); star.lineTo(x + r * 0.28, y - r * 0.28);
+    star.lineTo(x, y - r); star.lineTo(x - r * 0.28, y - r * 0.28); star.lineTo(x - r, y); star.lineTo(x - r * 0.28, y + r * 0.28);
+    return paint(new ShapeGeometry(star, 1).translate(0, 0, 0.004), HARBOR_ACTORS.hintCore);
+  };
+  const g = merge([band, fill, sparkle(0.33, 0.33, 0.16), sparkle(-0.3, -0.31, 0.11)]);
+  // The ring and sparkles are solid. The fill is the only part behind the ring, and every one of its
+  // vertices, its edge included, stays faint so the hold behind it still shows evenly.
+  return withAlpha(g, (_x, _y, z) => (z < -0.001 ? HINT_FILL_ALPHA : 1));
 }
 
 /** This gives a geometry an alpha for each vertex, which is a function of its position. */
@@ -177,6 +271,53 @@ export function rescueFoamGeometry(): BufferGeometry {
 }
 
 /**
+ * This is the gold sail-flash on a full row. It runs from x = 0 to x = 1 and is centred on y = 0, so
+ * the world scales it across the row as the gold wave runs and stretches it to the row's height.
+ */
+export function sailFlashGeometry(): BufferGeometry {
+  const a = HARBOR_ACTORS;
+  const band = paint(new PlaneGeometry(1, 0.94, 4, 1).translate(0.5, 0, 0), a.sailFlash);
+  const core = paint(new PlaneGeometry(1, 0.36, 4, 1).translate(0.5, 0, 0.003), a.sailFlashCore);
+  return merge([band, core]);
+}
+
+/**
+ * This is the warm lantern glow after three rows: a soft band of lantern light up each wall of the
+ * hold, brightest against the wall and fading outward. It is centred on the hold.
+ */
+export function lanternGlowGeometry(): BufferGeometry {
+  const h = HOLD_ROWS * ROW_STRETCH + RIM_HEIGHT, wall = HOLD_COLS / 2 + WALL_THICK / 2;
+  const strips = [-1, 1].map(side => paint(new PlaneGeometry(1.4, h, 6, 1).translate(side * (wall + 0.3), 0, 0), HARBOR_ACTORS.lantern));
+  return withAlpha(merge(strips), (x) => 0.7 * Math.max(0, 1 - Math.abs(Math.abs(x) - wall) / 0.9));
+}
+
+/**
+ * This is the sunset spotlight on a Full Voyage: a soft beam that comes down from above the hold and
+ * widens to cover it. Its bottom is at y = 0 and it is `height` tall.
+ */
+export function spotlightGeometry(height: number): BufferGeometry {
+  const bottom = HOLD_COLS + 1.2, top = 3.2;
+  const g = paint(new PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0), HARBOR_ACTORS.sunset);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const v = pos.getY(i);
+    pos.setXY(i, pos.getX(i) * (bottom + (top - bottom) * v), v * height);
+  }
+  const core = paint(new PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0.004), HARBOR_ACTORS.sunsetCore);
+  const cp = core.getAttribute('position');
+  for (let i = 0; i < cp.count; i++) {
+    const v = cp.getY(i);
+    cp.setXY(i, cp.getX(i) * 0.45 * (bottom + (top - bottom) * v), v * height);
+  }
+  return withAlpha(merge([g, core]), (_x, y) => 0.42 * Math.sin(Math.PI * Math.min(1, Math.max(0, y / height))) + 0.08);
+}
+
+/** This is one drop of sea-foam spray: a small bright bead with a paler highlight. */
+export function sprayDropGeometry(): BufferGeometry {
+  return merge([ball(0.15, [0, 0, 0], HARBOR_ACTORS.rescueFoam, 6), ball(0.06, [0.05, 0.05, 0.1], HARBOR_ACTORS.rescueSpray, 4)]);
+}
+
+/**
  * This is a sailing canoe with its outrigger and our own sail. It is about 2.4 cells long, it sails
  * along x, and its waterline is at y = 0. It returns the body, which has an ink outline, and the sail,
  * which has no ink so that it reads as cloth.
@@ -192,6 +333,9 @@ export function sailingCanoeGeometry(): { body: BufferGeometry; sail: BufferGeom
     box(0.05, 0.05, 0.8, [-0.45, 0.24, 0.38], t.canoeTrim),
     box(0.05, 0.05, 0.8, [0.45, 0.24, 0.38], t.canoeTrim),
     cyl(0.03, 0.035, 1.5, [0.05, 1.0, -0.02], t.canoeTrim, 6),
+    // Its load: a rattan crate and a taro sack sailing home on the deck.
+    box(0.34, 0.26, 0.26, [-0.5, 0.42, 0], COMMODITY_COLOURS.crate.body),
+    box(0.3, 0.22, 0.24, [0.48, 0.4, 0], COMMODITY_COLOURS.taro.body),
   ]);
   const claw = new Shape();
   claw.moveTo(0.05, 0.3); claw.quadraticCurveTo(-0.5, 1.0, -0.42, 1.78); claw.quadraticCurveTo(0.0, 1.2, 0.1, 1.75); claw.quadraticCurveTo(0.75, 1.0, 0.05, 0.3);

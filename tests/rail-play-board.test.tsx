@@ -22,13 +22,16 @@ const runtime = vi.hoisted(() => ({
   clock: 0,
   meter: true,
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+// No screen reader here (tests/rail-access-board.test.tsx has one).
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, AccessibilityInfo: {} }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy' }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+// The arrows setting as a new player has it: unset, so Rail Parade's pad stays hidden (tests/rail-access-board.test.tsx).
+vi.mock('../src/state/Store', () => ({ useStore: () => ({ save: { settings: {} }, settings: () => {} }) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
     runtime.gl = p;
@@ -183,6 +186,60 @@ describe('the board', () => {
     expect(has('parade-heading')).toBe(false);
     expect(runtime.state!.hold).toBeNull();
     expect(runtime.state!.queue).toEqual(['right']);
+  });
+
+  it('plays each moment\'s own sound on the frame it happens, with a haptic only where the spec has one', async () => {
+    const onTone = vi.fn();
+    await mount({ onTone });
+    swipe(0, -18);
+    await frame();
+    expect(onTone.mock.calls).toEqual([['rail-swoosh-up', true]]);
+    // A mango on the square the Islander is stepping into: a pop, and the chick's chirp with no haptic.
+    onTone.mockClear();
+    const s = runtime.state!;
+    expect(s.phase).toBe('step');
+    s.pickup = { col: s.move!.next.col, row: s.move!.next.row, kind: 'mango' };
+    for (let i = 0; i < 60 && !onTone.mock.calls.some(([k]) => k === 'rail-mango'); i++) await frame();
+    const quiet = onTone.mock.calls.filter(([k]) => ['rail-chick', 'rail-rustle', 'rail-boop', 'rail-cheer'].includes(k));
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(quiet.every(([, h]) => h === false)).toBe(true);
+    expect(onTone.mock.calls).toEqual([['rail-mango', true], ['rail-chick', false]]);
+    onTone.mockClear();
+    await bump();
+    expect(onTone).toHaveBeenCalledWith('rail-bonk', true);
+  });
+
+  it('puts the count\'s arrow well ahead of an Islander held late in a step up, never on them (PR #297 review N-2)', async () => {
+    const { paradeView } = await import('../src/arcade/games/rail-parade/parade/engine');
+    const { drawnHead } = await import('../src/arcade/games/rail-parade/play/moments');
+    const { colToX, rowToZ, projectPoint } = await import('../src/arcade/games/rail-parade/three');
+    await mount();
+    swipe(0, -18);
+    // Walk on until the Islander is most of the way into a square.
+    for (let i = 0; i < 120; i++) {
+      const s = await frame();
+      if (s.move && s.move.elapsed / s.move.ms > 0.6) break;
+    }
+    const moving = runtime.state!;
+    expect(moving.direction).toBe('up');
+    expect(moving.move!.elapsed / moving.move!.ms).toBeGreaterThan(0.6);
+    await update({ active: false });
+    await frame();
+    await update({ active: true });
+    await act(async () => { surface().down(2, 10, 10); surface().up(2); });
+    await frame();
+    expect(text(byId('parade-heading'))).toBe('↑');
+    const v = paradeView(runtime.state!);
+    const { railFraming } = await import('../src/arcade/games/rail-parade/three/camera');
+    const framing = railFraming({ width: 390, height: 844, cols: v.cols, rows: v.rows, arrows: false, learning: false });
+    const k = 390 / framing.width, at = drawnHead(v, { col: 0, row: 0 });
+    const px = (col: number, row: number) => { const p = projectPoint(framing, colToX(v.cols, col), 0, rowToZ(v.rows, row)); return { x: p.x * k, y: p.y * k }; };
+    const islander = px(at.col, at.row), square = px(at.col, at.row).y - px(at.col, at.row - 1).y;
+    const style = (byId('parade-heading').props.style as { left: number; top: number }[])[1], arrow = { x: style.left + 22, y: style.top + 22 };
+    // Straight up the screen, between 1.25 and 1.5 squares ahead of where the Islander is drawn.
+    expect(Math.abs(arrow.x - islander.x)).toBeLessThan(0.5);
+    expect((islander.y - arrow.y) / square).toBeGreaterThanOrEqual(1.25);
+    expect((islander.y - arrow.y) / square).toBeLessThanOrEqual(1.5);
   });
 
   it('keeps an idle wait waiting after Pause, with no "Tap to go"', async () => {

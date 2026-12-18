@@ -5,6 +5,8 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   PlaneGeometry,
+  Shape,
+  ShapeGeometry,
   TorusGeometry,
 } from 'three';
 import { ball, box, cone, cyl, inflate, merge, paint } from '../../../kit3d/paint';
@@ -135,14 +137,111 @@ export function beetleGeometry(inkThickness = 1.1): InkedModel {
   return { geometry, ink };
 }
 
+/** An armored beetle's body in one set of colours: its plates, ridges and the plate on its shield. */
+function armorParts(shell: string, plate: string, ridge: string) {
+  const b = beetleParts({ shell, shellLight: plate, belly: A.beetleBelly, horn: A.beetleHorn }, 1);
+  // Three raised plate ridges across the wing cases and a plate on the shield.
+  for (const [z, w] of [[-14, 11], [-5, 14], [4, 13]] as const) b.parts.push(box(w * 2, 2.2, 2.6, [0, 15.5 - Math.abs(z + 5) * .12, z], ridge));
+  b.parts.push(box(14, 2.4, 8, [0, 16.5, 10.5], plate), box(3, 1.4, 7, [0, 17.9, 10.5], ridge));
+  return b;
+}
+
 /** Armored beetle: emerald plates and gold ridges over the same friendly body, fitted to 36 x 42 u. */
 export function armoredBeetleGeometry(inkThickness = 1.1): InkedModel {
-  const b = beetleParts({ shell: A.armorShell, shellLight: A.armorPlate, belly: A.beetleBelly, horn: A.beetleHorn }, 1);
-  // Three raised plate ridges across the wing cases and a plate on the shield.
-  for (const [z, w] of [[-14, 11], [-5, 14], [4, 13]] as const) b.parts.push(box(w * 2, 2.2, 2.6, [0, 15.5 - Math.abs(z + 5) * .12, z], A.armorRidge));
-  b.parts.push(box(14, 2.4, 8, [0, 16.5, 10.5], A.armorPlate), box(3, 1.4, 7, [0, 17.9, 10.5], A.armorRidge));
+  const { geometry, ink } = fitBeetle(armorParts(A.armorShell, A.armorPlate, A.armorRidge), BEETLE_HALF_W, BEETLE_HALF_H, inkThickness);
+  return { geometry, ink };
+}
+
+/** The top of the wing cases at (x, z), where a crack lies (the shell is an ellipsoid 15 x 9 x 17 at y 9, z -4). */
+const shellTop = (x: number, z: number) => 9 + 9 * Math.sqrt(Math.max(0, 1 - (x / 15) ** 2 - ((z + 4) / 17) ** 2));
+
+/**
+ * An armored beetle after its first hit: the same body and plates, its shell turned cracked warm gold with
+ * dark zigzag cracks across both wing cases. Same outline as the unhurt one, fitted to 36 x 42 u.
+ */
+export function crackedArmorGeometry(inkThickness = 1.1): InkedModel {
+  const b = armorParts(A.crackedShell, A.crackedPlate, A.crackedLine);
+  const crack = (x0: number, z0: number, x1: number, z1: number) => {
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2, len = Math.hypot(x1 - x0, z1 - z0);
+    b.parts.push(box(1.1, .9, len + .8, [x, shellTop(x, z) + .25, z], A.crackedLine, [0, Math.atan2(x1 - x0, z1 - z0), 0]));
+  };
+  for (const [x0, z0, x1, z1] of [[-9, -15, -5, -9], [-5, -9, -8, -3], [-8, -3, -4, 2], [8, -14, 4, -8], [4, -8, 7, -2]] as const) crack(x0, z0, x1, z1);
   const { geometry, ink } = fitBeetle(b, BEETLE_HALF_W, BEETLE_HALF_H, inkThickness);
   return { geometry, ink };
+}
+
+/**
+ * A soft woven net that wraps a netted beetle: cream cords crossing over a rounded shape a little bigger than
+ * the beetle, knots where they cross and a tie on top. Fitted to 21 x 24 u on screen, so it closes over a
+ * standard beetle's 18 x 21 u (scaled 1.5 for the Crown). Open between the cords, so the beetle shows inside.
+ */
+export function netWrapGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const cord = (radius: number, y: number, rx: number, ry: number) => paint(new TorusGeometry(radius, .045, 3, 12).rotateX(rx).rotateY(ry).translate(0, y, 0), A.netCord);
+  for (let k = 0; k < 4; k++) parts.push(cord(1, 0, 0, (k * Math.PI) / 4));
+  for (const lat of [-.55, 0, .55]) parts.push(cord(Math.cos(lat), Math.sin(lat), Math.PI / 2, 0));
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4;
+    // A knot is a small cube, which reads as a knot at this size and costs a fraction of a ball.
+    for (const lat of [-.55, .55]) parts.push(box(.15, .15, .15, [Math.cos(lat) * Math.sin(a), Math.sin(lat), Math.cos(lat) * Math.cos(a)], A.netKnot, [0, a, 0]));
+  }
+  parts.push(ball(.14, [0, 1.02, 0], A.netKnot, 4), cone(.12, .3, [0, 1.2, 0], A.netCord, 5));
+  const g = merge(parts);
+  g.scale(1, .72, 1.1);
+  fitToScreenBox(g, BEETLE_HALF_W + 3, BEETLE_HALF_H + 3);
+  return g;
+}
+
+/** A flat piece drawn facing the camera: the world turns it by `-CAMERA_TILT` about x (see GroveWorld). */
+export const CAMERA_TILT = Math.atan2(SIN_EL, COS_EL);
+
+/** A round armor pip of radius 1, flat in its own plane. */
+export function pipGeometry(color: string): BufferGeometry {
+  return paint(new CircleGeometry(1, 16), color);
+}
+
+/** The dark pill behind an armored beetle's two pips, flat in its own plane: 26 x 12 u. */
+export const PIP_GAP = 6.5;
+export const PIP_RADIUS = 3.6;
+export function pipBackGeometry(): BufferGeometry {
+  const r = 6;
+  return merge([
+    paint(new CircleGeometry(r, 16).translate(-PIP_GAP, 0, 0), A.pipBack),
+    paint(new CircleGeometry(r, 16).translate(PIP_GAP, 0, 0), A.pipBack),
+    paint(new PlaneGeometry(PIP_GAP * 2, r * 2), A.pipBack),
+  ]);
+}
+
+/** A five-pointed sparkle star of radius 1, flat in its own plane. */
+export function sparkStarGeometry(color: string): BufferGeometry {
+  const shape = new Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? .45 : 1;
+    if (i) shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  return paint(new ShapeGeometry(shape), color);
+}
+
+/** A little palm leaf, 2 u long, pointing along x, flat in its own plane. */
+export function sparkLeafGeometry(): BufferGeometry {
+  return merge([paint(new CircleGeometry(1, 12).scale(1, .42, 1), A.sparkLeaf), paint(new PlaneGeometry(1.7, .12).translate(0, 0, .01), A.emeraldFrondLight)]);
+}
+
+/** A scrap of confetti, 1 x 0.55 u, flat in its own plane. */
+export function confettiGeometry(color: string): BufferGeometry {
+  return paint(new PlaneGeometry(1, .55), color);
+}
+
+/** A palm blossom of radius about 1: five pink petals round a yellow heart, flat in its own plane. */
+export function blossomGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i * 2 * Math.PI) / 5;
+    parts.push(paint(new CircleGeometry(.42, 6).translate(Math.cos(a) * .52, Math.sin(a) * .52, 0), A.blossomPetal));
+  }
+  parts.push(paint(new CircleGeometry(.3, 6).translate(0, 0, .02), A.blossomHeart));
+  return merge(parts);
 }
 
 /** Crown Beetle (1.5x): plum shell, two horns, fitted to 54 x 63 u. Returns where its crown sits. */

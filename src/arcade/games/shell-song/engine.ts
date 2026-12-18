@@ -94,7 +94,7 @@ export function songTransition(s: SongState, input: SongInput): SongState {
     const lives = learning ? s.lives : hitLives(s.lives);
     if (!learning && lives === s.lives) return s;
     const slips = s.slips + 1, over = !learning && lives.hearts === 0;
-    return { ...s, lives, event: s.event + 1, slips, cursor: 0, elapsed: 0, lastTap: input.index, phase: over ? "over" : "watch", helped: s.helped || learning, message: over ? "Game over. Your song is ready for another try." : "Let’s listen once more. The same song is waiting for you." };
+    return { ...s, lives, event: s.event + 1, slips, cursor: 0, elapsed: 0, lastTap: input.index, phase: over ? "over" : "watch", helped: s.helped || learning, message: over ? "So close! Your song is ready for another try." : "Let’s listen once more. The same song is waiting for you." };
   }
   const cursor = s.cursor + 1, score = Math.min(99999999, s.score + 10);
   if (cursor !== s.pattern.length) return { ...s, cursor, score, lastTap: input.index, message: `${cursor} of ${s.pattern.length} sounds. Keep going.` };

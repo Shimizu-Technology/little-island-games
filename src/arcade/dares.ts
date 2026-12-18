@@ -8,7 +8,10 @@
  */
 import type { Bank, Dare, PuzzleRef, SaveCatalog } from "../state/challenge";
 import { sha256Hex } from "../puzzles/sha256";
-import { arcadeIds, type ArcadeFacts, type ArcadeId, type LevelId } from "./types";
+import { playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { FLIGHT_DARE_WORDS } from "./games/fruit-bat-flight/play/words";
+import { CARGO_3D } from "./games/canoe-cargo/play/switch";
+import { arcadeIds, worldOf, type ArcadeFacts, type ArcadeId, type LevelId } from "./types";
 
 export type ArcadeDare = { slot: number; game: ArcadeId; level: LevelId; fact: keyof ArcadeFacts; at: "least" | "most"; value: number; title: string; detail: string };
 
@@ -24,6 +27,25 @@ const slot = (game: ArcadeId, n: number) => 4000 + arcadeIds.indexOf(game) * 8 +
 const crabDare = (n: number, level: LevelId, value: number, title: string, detail: string): ArcadeDare =>
   ({ slot: slot("crab-crossing", n), game: "crab-crossing", level, fact: "clean", at: "least", value, title, detail });
 
+type Words = readonly [title: string, detail: string];
+
+/** Fruit Bat's dares ask for fruit; in the new flight only golden fruit counts, so its words say so there. */
+const flightDare = (n: number, level: "w1-6" | "w4-4", value: number, today: Words): ArcadeDare => {
+  const [title, detail] = playsFlight3D({ id: level, world: worldOf(level) }) ? FLIGHT_DARE_WORDS[level] : today;
+  return { slot: slot("fruit-bat-flight", n), game: "fruit-bat-flight", level, fact: "fruit", at: "least", value, title, detail };
+};
+
+/**
+ * Canoe Cargo's dares count the rows one piece sends. In the 3D canoe hold each full row sails as a canoe and
+ * a piece is a bundle, so a level whose world is switched on in CARGO_3D says "bundle"; every other level keeps
+ * today's words. The words are no part of the dare's meaning, and the word games read today's words for both
+ * dares from their own frozen copy (src/wordgames/lexicon.ts), so neither wording adds or takes away a word.
+ */
+const cargoDare = (n: number, level: "w1-6" | "w5-2", value: number, today: Words, hold: string): ArcadeDare => {
+  const [title, detail] = CARGO_3D.has(worldOf(level)) ? [today[0], hold] : today;
+  return { slot: slot("canoe-cargo", n), game: "canoe-cargo", level, fact: "rows", at: "least", value, title, detail };
+};
+
 export const arcadeDares: readonly ArcadeDare[] = [
   { slot: slot("reef-builder", 0), game: "reef-builder", level: "w1-4", fact: "fish", at: "least", value: 4, title: "Free 4 fish", detail: "Clear a line through a fish to let it swim free." },
   { slot: slot("reef-builder", 1), game: "reef-builder", level: "w5-4", fact: "fish", at: "least", value: 8, title: "Free 8 fish", detail: "Clear lines through 8 fish, around the rocks." },
@@ -37,12 +59,12 @@ export const arcadeDares: readonly ArcadeDare[] = [
   { slot: slot("palm-patrol", 1), game: "palm-patrol", level: "w3-4", fact: "aim", at: "least", value: 70, title: "Land 7 of 10 tosses", detail: "Aim well: land 7 of every 10 coconuts. Bumps are fine." },
   { slot: slot("beach-ball", 0), game: "beach-ball", level: "w2-1", fact: "rally", at: "least", value: 6, title: "Rally of 6", detail: "Hit gently so Bibi can return it. Keep one rally going for 6 hits." },
   { slot: slot("beach-ball", 1), game: "beach-ball", level: "w4-1", fact: "rally", at: "least", value: 8, title: "Rally of 8", detail: "Hit gently so Bibi can return it. Keep one rally going for 8 hits." },
-  { slot: slot("fruit-bat-flight", 0), game: "fruit-bat-flight", level: "w1-6", fact: "fruit", at: "least", value: 15, title: "Collect 15 fruit", detail: "Fly through the fruit. Bumps are fine." },
-  { slot: slot("fruit-bat-flight", 1), game: "fruit-bat-flight", level: "w4-4", fact: "fruit", at: "least", value: 28, title: "Collect 28 fruit", detail: "Fly through the fruit in the gusts. Bumps are fine." },
+  flightDare(0, "w1-6", 15, ["Collect 15 fruit", "Fly through the fruit. Bumps are fine."]),
+  flightDare(1, "w4-4", 28, ["Collect 28 fruit", "Fly through the fruit in the gusts. Bumps are fine."]),
   { slot: slot("lagoon-run", 0), game: "lagoon-run", level: "w1-3", fact: "shells", at: "least", value: 40, title: "Collect 40 shells", detail: "Follow the shell trail. Bumps are fine." },
   { slot: slot("lagoon-run", 1), game: "lagoon-run", level: "w3-5", fact: "shells", at: "least", value: 70, title: "Collect 70 shells", detail: "Follow the shell trail. Bumps are fine." },
-  { slot: slot("canoe-cargo", 0), game: "canoe-cargo", level: "w1-6", fact: "rows", at: "least", value: 2, title: "Two canoes at once", detail: "Send two canoes with one piece." },
-  { slot: slot("canoe-cargo", 1), game: "canoe-cargo", level: "w5-2", fact: "rows", at: "least", value: 3, title: "Three canoes at once", detail: "Send three canoes with one piece." },
+  cargoDare(0, "w1-6", 2, ["Two canoes at once", "Send two canoes with one piece."], "Send two canoes with one bundle."),
+  cargoDare(1, "w5-2", 3, ["Three canoes at once", "Send three canoes with one piece."], "Send three canoes with one bundle."),
 ];
 
 export const daresFor = (game: ArcadeId, level: LevelId | "endless") => arcadeDares.filter(d => d.game === game && d.level === level);

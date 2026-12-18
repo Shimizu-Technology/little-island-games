@@ -95,20 +95,43 @@ export const GROVE_ACTORS = {
   breezeCore: '#B9FFF6',
   swoop: '#FFB347',
   telegraphRim: '#FFD34D',
+  /**
+   * Hits and catches: an armored beetle after its first hit turns cracked warm gold with dark cracks; a netted
+   * beetle wears a cream woven net; armor pips are gold on a dark pill; sparkles are stars, leaves, net
+   * confetti and palm blossoms.
+   */
+  crackedShell: '#C98A2A',
+  crackedPlate: '#E8B04A',
+  crackedLine: '#4A2A12',
+  netCord: '#FFF3D2',
+  netKnot: '#E0C48A',
+  pipBack: '#1E2B30',
+  pipOn: '#FFD34D',
+  pipOff: '#6E7C80',
+  sparkStar: '#FFE98A',
+  sparkWhite: '#FFFFFF',
+  sparkLeaf: '#3FBF5A',
+  confettiGold: '#F5C542',
+  confettiNet: '#FFF0C8',
+  blossomPetal: '#FF8FB1',
+  blossomHeart: '#FFE16B',
   /** Number Grove badges (drawn over the beetles): cream disc, dark rim and dark digits. */
   badge: '#FFF8E6',
   badgeRim: '#2A1A14',
   badgeDigit: '#2A1A14',
 } as const;
 
+/** The arcade world a grove look belongs to: Coconut Cove is `w1`, the other five live in worlds.ts. */
+export type GroveWorldId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6';
+
 export type GroveLook = {
-  readonly id: 'coconut-cove';
+  readonly id: GroveWorldId;
   readonly name: string;
   readonly skies: Record<Atmosphere['timeOfDay'], GroveSky>;
 };
 
 export const COCONUT_COVE: GroveLook = {
-  id: 'coconut-cove',
+  id: 'w1',
   name: 'Coconut Cove',
   skies: {
     day: {

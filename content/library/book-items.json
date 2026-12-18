@@ -11,14 +11,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "34cbe87dceead040436ca7ff1bfc978fa7e6f6900c7b1082f0dbece8ae089d1f",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "rights": {
       "license": "CC-BY-4.0",
@@ -549,14 +549,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "8a73d3d497f4fb0a252abe6a5160259a4ec0f3678cc2136e7de82616d43d9623",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -1246,14 +1246,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "74a46310def033a78d218efd7c7eccd4c70d37955a020ce607c1f11e92cc8ad9",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -1872,14 +1872,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "29d7630c9a73b90df20b9d754b2c0b32addec2e7dc5d64ec124368f5069e5c13",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -3099,14 +3099,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "6f7c62af24f46c1639a3fc54b94a933d95bf066ddc3dd6a41d5e149c7e9d4838",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -3649,14 +3649,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "3f7af77e46bb4279ce0780125c6adc78a75fbd50e54950375959ec908f1ad789",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -4128,14 +4128,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "5661cebd23c506056bee7fe871a21cb048ff5162b94d11f8c791c70abcfb7a53",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -4707,14 +4707,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "96e6b52ebe148df5a64b1020299ad680c6538c69572fb5041ca3bc3eae4ec489",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {
@@ -5379,14 +5379,14 @@
       "familyDecision": {
         "decision": "Yes",
         "note": "Reconciled recommendation accepted; required edits applied. Lead audio and pronunciation sign-off pending.",
-        "reviewer": "Leon Shimizu",
+        "reviewer": "family reviewer",
         "date": "2026-11-02",
         "scope": "reconciled recommendations",
         "contentSha256": "4d9a292c1d7fbb2c2d8d239eec7e4042f72f0cec582bc59f00937dda14bc7cd1",
         "audioAccepted": false,
         "pronunciationAccepted": false
       },
-      "familyReviewer": "Leon Shimizu"
+      "familyReviewer": "family reviewer"
     },
     "sources": [
       {

@@ -13,10 +13,11 @@ import { clearPageDrafts, draftRecovery } from "../library/drafts";
 import { libraryChild, migrateLibrary, validLibraryChild, validLibraryData, validLibraryPolicy, type LibraryChildState, type LibraryPolicy } from "../library/state";
 import { learnersChanged, preserveLearnerMigration, preserveImportedLearners, assertMigratedHomes } from './homeMigration';
 import { applyWarmup } from './warmupAction';
+import { applyArcadeLearning, type AcceptedArcadeFinish, type ArcadeLearningCredit } from './arcadeLearningAction';
 import { badgesFor, type BadgeId } from '../badges/engine';
 import { personFor } from '../personalization/model';
 import { backfillRewards, rewardTransitions, rewardCompletion, completionSource } from '../badges/transitions';
-import { applyPersonalization, withoutLearner, type Person, type IdentityExpected } from "../personalization/model";
+import { applyPersonalization, withIslanderLater, withoutLearner, type Person, type IdentityExpected } from "../personalization/model";
 import { BoardId, BoardSession, applyBoardSave } from "../board";
 import { labComplete } from "../explore/activities";
 import { newExploreProgress, ExploreProgress, validExploreProgress } from "../explore/progress";
@@ -61,6 +62,8 @@ type Store = {
   badgeResult: { owner: string; epoch: number; badges: BadgeId[]; source: string } | null;
   dismissBadge: () => void;
   personalize: (patch: Partial<Pick<Person, "look" | "made" | "home" | "unseen">>, expected: IdentityExpected) => boolean;
+  /** "Make it later" on the first islander sheet, remembered for the expected learner. */
+  islanderLater: (expected: IdentityExpected) => boolean;
   renameLearner: (id: string, name: string) => boolean;
   removeLearner: (id: string) => Promise<boolean>;
   saving: boolean;
@@ -71,6 +74,8 @@ type Store = {
   addLearner: (name: string) => boolean;
   selectLearner: (id: string) => void;
   recordWarmup: (results: PracticeResult[], config: PracticeSettings, round: string, expectedEpoch: number) => void;
+  /** Record a cleared arcade learning level's one result: only for the finish just accepted, once per round. */
+  recordArcadeLearning: (credit: ArcadeLearningCredit, expectedEpoch: number) => boolean;
   wordGameUpdate: (game: WordGame, next: WordSession, expected: WordGameExpected) => boolean;
   activityUpdate: (game: ActivityId, next: ActivitySession, expected: ActivityExpected) => boolean;
   toggleFavorite: (topic: string) => void;
@@ -153,6 +158,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const audioPreferences = useMemo(() => ({ ...save.settings, epoch }), [save.settings, epoch]);
   const generation = useRef(0);
   const challengeTerminal = useRef<{epoch:number;session:ChallengeSession}|null>(null);
+  // The arcade finish accepted last, in memory only: an arcade learning credit must name exactly this round.
+  const acceptedFinish = useRef<AcceptedArcadeFinish | null>(null);
   const boundaryRefused = useRef(false);
   const admittedBytes = useRef(0);
   const latest = useRef(save),
@@ -506,7 +513,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!ready || recovery || restoring.current || uncertainWrite.current) return false;
     const before = latest.current, next = applyArcadeAction(before, action, expected, generation.current);
     if (next === before) return false;
-    return commit(next);
+    const accepted = commit(next);
+    if (accepted && action.type === "finish") acceptedFinish.current = { epoch: generation.current, owner: expected.learner, game: action.game, level: action.level, round: action.round, cleared: action.stars > 0 };
+    return accepted;
   }, [commit, ready, recovery]);
   const toggleGameFavorite = useCallback((game: GameId | ActivityId | LearnId | BoardId | ArcadeId) => {
     if (epoch !== generation.current) return;
@@ -595,6 +604,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (next === before) return false;
     return commit(next);
   }, [commit, ready, recovery]);
+  const islanderLater = useCallback((expected: IdentityExpected) => {
+    if (!ready || recovery || restoring.current || uncertainWrite.current) return false;
+    const before = latest.current, next = withIslanderLater(before, expected, generation.current);
+    if (next === before) return false;
+    return commit(next);
+  }, [commit, ready, recovery]);
   const renameLearner = useCallback((id: string, name: string) => {
     if (!ready || recovery || restoring.current || uncertainWrite.current) return false;
     const before = latest.current, learning = before.learning ?? familyLearners(), clean = name.trim().replace(/\s+/g, " ");
@@ -633,6 +648,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       admittedBytes.current = utf8Bytes(encodeSave(next)); latest.current = next; retainSessionContent(syncProfile(next),saveCatalog); setSave(next); setBadgeResult(null); setError(null); envelopeSaved(); libraryRejected.current = false; admissionRejected.current = false; return true;
     } finally { restoring.current = false; }
   }, [ready, recovery, disk]);
+  const recordArcadeLearning = useCallback((credit: ArcadeLearningCredit, expectedEpoch: number) => {
+    if (expectedEpoch !== generation.current || !ready || recovery || restoring.current || uncertainWrite.current) return false;
+    const before = latest.current, next = applyArcadeLearning(before, credit, acceptedFinish.current, expectedEpoch, generation.current);
+    if (next === before || !commit(next)) return false;
+    // A replayed or late call for this round, or any earlier one, now finds nothing to credit.
+    acceptedFinish.current = null;
+    return true;
+  }, [commit, ready, recovery]);
   const recordWarmup = useCallback((results: PracticeResult[], config: PracticeSettings, round: string, expectedEpoch: number) => {
     if (expectedEpoch !== generation.current || !ready || recovery || restoring.current) return;
     const before = latest.current, next = applyWarmup(before, results, config, round);
@@ -842,13 +865,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       value={{
         save, setAside, dismissSetAside, backup, challengeWorking, challengeRefusal, challengeOpen, challengeSave, challengeDiscard, covePerson,
         badgeResult, dismissBadge: () => setBadgeResult(null),
-        personalize, renameLearner, removeLearner, saving, assignEarlier: assignEarlierWork,
+        personalize, islanderLater, renameLearner, removeLearner, saving, assignEarlier: assignEarlierWork,
         arcade,
         epoch,
         boardUpdate,
         addLearner,
         selectLearner,
         recordWarmup,
+        recordArcadeLearning,
         activityUpdate,
         wordGameUpdate,
         toggleFavorite,

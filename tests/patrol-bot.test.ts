@@ -2,8 +2,9 @@
  * The planning bot itself (PP1.04 / issue #227; spec-palm-patrol: "Planning bot & certification"): it
  * reacts 0.35 s late, never tosses faster than its pace (1.11 tosses a second, or 2.0, 3.0 and 4.55 for
  * the drop timing checks), reads only the picture, the wave's shape and its own hand, and its saved
- * inputs replay to the same round. Then the saved World 1 pool: every seed replays to a clear with 0
- * hearts lost, 3 stars and no breather, Helper off and on.
+ * inputs replay to the same round. Then the saved 48-level pool: how the script made it, and World 1's
+ * seeds replayed to a clear with 0 hearts lost, 3 stars and no breather, Helper off and on (Worlds 2 to 6
+ * replay in tests/patrol-pool.test.ts).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -20,12 +21,11 @@ import {
   STEADY_PACE,
   travelTicks,
 } from "../src/arcade/games/palm-patrol/patrol/bot";
-import { createPatrolIn, patrolEngine, patrolResult, type PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
+import { createPatrolIn, patrolEngine, patrolResult, validPatrol } from "../src/arcade/games/palm-patrol/patrol/engine";
 import { courseFor, patrolLevel, patrolLevels, sideFor } from "../src/arcade/games/palm-patrol/patrol/levels";
-import { HELPERS, levelProblems, proveLevelRun } from "../src/arcade/games/palm-patrol/patrol/prove";
+import { HELPERS, levelProblems, proveLevelRun, replayLevel } from "../src/arcade/games/palm-patrol/patrol/prove";
 import { provedPatrol } from "../src/arcade/games/palm-patrol/patrol/proved";
-import { validPatrol } from "../src/arcade/games/palm-patrol/patrol/engine";
-import { candidates } from "../scripts/arcade/prove-patrol";
+import { candidates, MAX_TRIES } from "../scripts/arcade/prove-patrol";
 import { clearBeatCourse, play } from "./helpers/patrol-scenes";
 
 const engine = { step: patrolEngine.step!, reduce: patrolEngine.reduce };
@@ -122,10 +122,11 @@ describe("the planning bot", () => {
   });
 });
 
-describe("the proved World 1 pool", () => {
+describe("the proved 48-level pool", () => {
   it("is what the script saved: eight seeds a level, the same in the table and the fixture", () => {
     expect(proofs.version).toBe(1);
     expect(proofs.pace).toBe(STEADY_PACE);
+    expect(patrolLevels).toHaveLength(48);
     expect(Object.keys(provedPatrol.levels)).toEqual(patrolLevels.map((l) => l.id));
     for (const l of patrolLevels) {
       expect(provedPatrol.levels[l.id]).toHaveLength(8);
@@ -133,14 +134,26 @@ describe("the proved World 1 pool", () => {
     }
   });
 
-  it("is made again the same way: the script's first candidates, and a fresh bot run gives the very same inputs", () => {
+  it("is made again the same way: the first candidates that pass, in order, and a fresh bot run gives the very same inputs", () => {
+    const skipped: string[] = [];
     patrolLevels.forEach((level, n) => {
-      const first: number[] = [];
-      for (const seed of candidates(0x9a1 + n * 977)) if (first.push(seed) === 8) break;
-      // Every candidate so far has passed, so the pool is the first eight in order.
-      expect(provedPatrol.levels[level.id]).toEqual(first);
+      const order: number[] = [];
+      for (const seed of candidates(0x9a1 + n * 977)) if (order.push(seed) === MAX_TRIES) break;
+      const pool = provedPatrol.levels[level.id],
+        upTo = order.indexOf(pool[pool.length - 1]);
+      // The pool keeps candidate order, and every candidate before its last seed is either in it or was refused.
+      expect(pool.map((seed) => order.indexOf(seed)), level.id).toEqual([...pool.map((seed) => order.indexOf(seed))].sort((a, b) => a - b));
+      expect(pool.every((seed) => order.includes(seed)), level.id).toBe(true);
+      for (const seed of order.slice(0, upTo + 1)) if (!pool.includes(seed)) skipped.push(`${level.id}:${seed}`);
     });
-    for (const id of ["w1-1", "w1-8"]) {
+    // A candidate left out is one the proof refuses: here each lost a heart.
+    expect(skipped.length).toBeLessThanOrEqual(8);
+    for (const entry of skipped) {
+      const [id, seed] = entry.split(":"),
+        runs = HELPERS.map((h) => proveLevelRun(patrolLevel(id as "w1-1")!, Number(seed), h));
+      expect(runs.some((r) => !r.ok), entry).toBe(true);
+    }
+    for (const id of ["w1-1", "w1-8", "w2-1", "w6-8"]) {
       const level = patrolLevel(id as "w1-1")!,
         seed = provedPatrol.levels[id][0];
       for (const helper of HELPERS) expect(encodeInputs(proveLevelRun(level, seed, helper).inputs)).toBe(proofs.levels[id][seed][helper ? "on" : "off"]);
@@ -151,22 +164,17 @@ describe("the proved World 1 pool", () => {
     const script = readFileSync("scripts/arcade/prove-patrol.ts", "utf8");
     expect(script).not.toMatch(/certified\.ts["'`]/);
     expect(script).toContain('"src/arcade/games/palm-patrol/patrol/proved.ts"');
-    const choose = "src/arcade/games/palm-patrol/play/choose.ts";
-    if (existsSync(choose)) expect(readFileSync(choose, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\)/);
+    // The switch lives in play/switch.ts, which imports nothing; play/choose.ts re-exports it.
+    const swtch = "src/arcade/games/palm-patrol/play/switch.ts";
+    if (existsSync(swtch)) expect(readFileSync(swtch, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\)/);
   });
 
-  for (const level of patrolLevels)
+  for (const level of patrolLevels.filter((l) => l.world === "w1"))
     it(`${level.id}: every saved seed replays to a clear with 0 hearts lost, 3 stars and no breather, Helper off and on`, () => {
       for (const seed of provedPatrol.levels[level.id])
         for (const helper of HELPERS) {
-          const course = courseFor(level, seed);
-          let breathers = 0;
-          const s = replayInputs(engine, createPatrolIn(course, level, seed, helper), decodeInputs(proofs.levels[level.id][seed][helper ? "on" : "off"]), {
-            onState: (x: PatrolState, prev: PatrolState) => {
-              if (x.stage === "breather" && prev.stage !== "breather") breathers++;
-            },
-          });
-          expect(levelProblems(s, breathers), `${level.id} seed ${seed} helper ${helper}`).toEqual([]);
+          const { state: s, problems } = replayLevel(level, seed, helper, decodeInputs(proofs.levels[level.id][seed][helper ? "on" : "off"]));
+          expect(problems, `${level.id} seed ${seed} helper ${helper}`).toEqual([]);
           expect(patrolResult(s)).toMatchObject({ cleared: true, stars: 3, helped: helper });
           expect(validPatrol(s)).toBe(true);
         }

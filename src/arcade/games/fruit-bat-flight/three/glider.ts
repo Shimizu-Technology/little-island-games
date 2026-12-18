@@ -3,6 +3,7 @@ import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
 import { merge, outlined } from '../../../kit3d/paint';
+import { FLIGHT_GLIDERS } from './gliders';
 import { rod, tube } from './pieces';
 import { flightNoseAngleRad, ISLANDER_OVAL_H, ISLANDER_OVAL_W, WORLD_H } from './view';
 
@@ -37,24 +38,11 @@ export type GliderDesign = {
   readonly buildGeometry?: (design: GliderDesign) => BufferGeometry;
 };
 
-/** Default woven pandanus leaf glider (p2.03). */
-export const DEFAULT_GLIDER_DESIGN: GliderDesign = {
-  id: 'island',
-  name: 'Woven Pandanus Leaf',
-  weaveLight: '#A4E06A',
-  weaveDeep: '#58B24B',
-  underside: '#3D8A44',
-  bandA: '#FF7A66',
-  bandB: '#FFD978',
-  edge: '#FFE9B4',
-  midrib: '#E9C06E',
-  strut: '#B97F3F',
-  bar: '#D9A25A',
-};
+/** Default woven pandanus leaf glider (p2.03): the one Island friend opens. */
+export const DEFAULT_GLIDER_DESIGN: GliderDesign = FLIGHT_GLIDERS.island;
 
-export const GLIDER_DESIGNS: Partial<Record<GliderDesignId, GliderDesign>> = {
-  island: DEFAULT_GLIDER_DESIGN,
-};
+/** The four designs (gliders.ts), one for each saved outfit. */
+export const GLIDER_DESIGNS: Partial<Record<GliderDesignId, GliderDesign>> = FLIGHT_GLIDERS;
 
 export function gliderDesignFor(id: GliderDesignId): GliderDesign {
   return GLIDER_DESIGNS[id] ?? DEFAULT_GLIDER_DESIGN;

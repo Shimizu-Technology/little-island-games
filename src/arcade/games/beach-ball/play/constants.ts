@@ -106,10 +106,56 @@ export const HELPER_CAP = BEACH_CAP * HELPER_SPEED;
 /** Bibi's return speed by strength, in the order Gentle, Steady, Zippy. Her paddle never flicks. */
 export const BIBI_RETURN = [1, 1.04, 1.08] as const;
 
-/** A served ball waits this long on the serve spot before it moves (BB1.02 adds the point breath). */
+/**
+ * The drop-in ring: a ball shrinks onto its serve spot for this long before it moves, and cannot be
+ * touched until then. The opening faceoff is just this ring (spec: "Serve flow, point breath, Match
+ * Point, and match-end celebration").
+ */
 export const SERVE_WAIT_TICKS = ticksOf(0.8);
+/** The drop-in ring starts at three times the ball's size and shrinks to its true size. */
+export const RING_SCALE = 3;
+/** On a two-ball court, Ball 2's opening drop-in starts this long after Ball 1's. */
+export const STAGGER_TICKS = ticksOf(0.6);
+/** After a point the scoring ball waits this long before it is served again (the point breath). */
+export const BREATH_TICKS = ticksOf(1.8);
+/** Within the breath, the edge splash shows from its start for this long. */
+export const SPLASH_TICKS = ticksOf(0.8);
+/** Within the breath, the score pop shows from its start for this long. */
+export const POP_TICKS = ticksOf(0.85);
+/** Within the breath, the Match point ribbon starts this long in, 0.05 s after the pop clears. */
+export const RIBBON_TICKS = ticksOf(0.9);
+/** The winning point starts an on-court celebration this long before the result is final. */
+export const PARTY_TICKS = ticksOf(1.6);
+/** Coming back to a live rally runs a calm 3, 2, 1 count this long before play resumes. */
+export const COUNT_TICKS = ticksOf(1.5);
+/** The middle serve spot on an open court. */
+export const SERVE_SPOT = [MID_X, MID_Y] as const;
+/** The two serve lanes on a tide-pool or two-ball court, by ball: Ball 1 on the first, Ball 2 on the second. */
+export const SERVE_LANES = [
+  [132, 250],
+  [228, 350],
+] as const;
 /** A serve's sideways share of its speed is at most half of this. */
 export const SERVE_SPREAD = 1.05;
+
+/**
+ * The protective float ring around the tide pool, from World 2 (spec: "Protective tide-pool float
+ * ring"). The ring is 30 u across its radius, and the napping turtle lies inside it. A ball touches
+ * the ring once its centre is 30 + 14 = 44 u from the ring's centre, and never comes closer.
+ */
+export const RING_Y = MID_Y;
+export const RING_R = 30;
+export const RING_REACH = RING_R + R;
+/** A ball leaving the ring moves away from it at least this fast, so it can never touch it twice at once. */
+export const RING_LEAVE = 1;
+/** In World 6 the ring glides x = 180 + sin(tideClock × 0.65) × 64, from 116 to 244 u. */
+export const TIDE_SWING = 64;
+export const TIDE_RATE = 0.65;
+/** The sea breeze turns over as sin(t × 0.8 + ball), and World 5's gusts reverse together as sin(t × 1.3). */
+export const BREEZE_RATE = 0.8;
+export const GUST_RATE = 1.3;
+/** An edge or flick return's spin fades by exp(−1.8 × dt). */
+export const SPIN_DECAY = 1.8;
 
 export const MAX_SCORE = 99999999;
 export const HIT_POINTS = 10;

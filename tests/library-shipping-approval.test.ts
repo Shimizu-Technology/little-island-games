@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { admittedItems } from '../scripts/library/admission.mjs';
+import { libraryHeldOut } from './helpers/library-export';
 const hash = (v: unknown) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex');
 function approved() {
   const item = JSON.parse(readFileSync('content/library/items.json', 'utf8')).find((i: any) => i.type === 'collection');
@@ -25,7 +26,8 @@ function shipping(item: unknown) {
     catch { return false; }
   } finally { rmSync(dir, { recursive: true }); }
 }
-describe('F3 shipping and admission share current explicit approval', () => {
+// The fixture is a family collection; the public export holds every collection back for re-approval.
+describe.skipIf(libraryHeldOut)('F3 shipping and admission share current explicit approval', () => {
   it('accepts a current complete approval', () => { const item = approved(); expect(shipping(item)).toBe(true); expect(admittedItems([item])).toEqual([item]); });
   it.each(['stale content', 'Change', 'audio', 'pronunciation', 'reviewer', 'decision date'])('rejects %s in shipping and default admission', reason => {
     const item = approved();

@@ -3,6 +3,7 @@ import type { OutfitId } from '../../../progress';
 import type { CargoKind } from '../engine';
 import type { HarborIslanderPose } from './stance';
 import type { HarborInsets, HarborMode } from './view';
+import type { HarborScenery } from './worldScenery';
 
 /**
  * What the rules hand the harbor each frame. Cells are grid coordinates (row 0 at the top, -3..-1
@@ -36,6 +37,11 @@ export type HarborSceneFrame = {
   /** Lantern landing light: the exact cells where the active bundle will come to rest. */
   readonly landing?: readonly HarborGridPoint[];
   /**
+   * Helper's golden lantern shimmer in Number Voyage: the hold cells of the hint's spot, and how
+   * bright the shimmer is (0..1). Drawing it never changes play or stars.
+   */
+  readonly hint?: { readonly cells: readonly HarborGridPoint[]; readonly glow: number } | null;
+  /**
    * Sailing canoes on the lagoon behind the hold: `col` across, and each canoe's waterline drawn on
    * `row`'s lower edge (rows may be fractional), so a canoe launched from a cleared row sails level with it.
    */
@@ -46,6 +52,23 @@ export type HarborSceneFrame = {
   readonly highWater?: boolean;
   /** Big Wave Rescue foam, its wave front at this (fractional) row. */
   readonly rescue?: { readonly row: number } | null;
+  /** How strong the amber gunwale glow is, 0..1 (1 when not given). It breathes gently, or holds steady under Reduce Motion. */
+  readonly amber?: number;
+  /**
+   * How far the carved hull sits below its rest, in cells (the hard-drop dip, the high-water swell, the
+   * rescue rock or the last heart's settle). The hull only ever moves up and down; the cargo stays on its cells.
+   */
+  readonly hull?: number;
+  /** The gold sail-flash on full rows: how far the gold wave has run across each row (0..1) and how bright it is (0..1). */
+  readonly flash?: { readonly rows: readonly number[]; readonly sweep: number; readonly glow: number } | null;
+  /** The warm lantern glow around the hold after three rows, 0..1. */
+  readonly lanternGlow?: number;
+  /** The sunset spotlight on the hold after four rows, 0..1. */
+  readonly spotlight?: number;
+  /** Sea-foam spray drops at grid points (rows may be above the rim), each sized 0..1 or a little more. */
+  readonly spray?: readonly { readonly row: number; readonly col: number; readonly size: number }[];
+  /** Poko's cheer (wings up and flapping, a little hop) and encouraging wave (one wing), 0..1 each. */
+  readonly poko?: { readonly cheer?: number; readonly wave?: number };
   readonly islander?: HarborIslanderPose;
   /** Poko's star outfit. */
   readonly outfit?: OutfitId;
@@ -54,4 +77,9 @@ export type HarborSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /**
+   * The world whose harbor shows, or `t` of the way from one world's harbor to the next (Free Play).
+   * The harbor keeps the world it shows when not given.
+   */
+  readonly scenery?: HarborScenery;
 };

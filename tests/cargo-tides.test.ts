@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allLevelIds } from "../src/arcade/types";
+import { allLevelIds, type LevelId } from "../src/arcade/types";
 import { cargoReduce, highWater, tideEvery, validCargo3D, type CargoParcel, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { ENDLESS_TIDES, tideRule } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
@@ -24,8 +24,16 @@ function oneShort(rows: number, helper = false, board = empty()): CargoState {
 }
 
 describe("tide rules", () => {
-  it("brings no tides to World 1, Number Voyage, or Worlds 2 to 6 until their tables arrive", () => {
-    for (const id of allLevelIds) for (const rows of [0, 30, 90]) expect(tideRule(id, rows), id).toBeNull();
+  it("brings no tides to Worlds 1 and 2 or Number Voyage, and one steady rule to each level of Worlds 3 to 6", () => {
+    for (const id of allLevelIds) {
+      const tidy = id.startsWith("learn-") || id.startsWith("w1-") || id.startsWith("w2-");
+      for (const rows of [0, 30, 90]) {
+        if (tidy) expect(tideRule(id, rows), id).toBeNull();
+        else expect(tideRule(id, rows), id).toEqual(tideRule(id, 0));
+      }
+    }
+    // The measured shapes and cadences are checked against the spec in cargo-worlds.test.ts.
+    expect(["w3-1", "w4-1", "w5-1", "w6-1", "w6-8"].map((id) => Object.values(tideRule(id as LevelId, 0)!))).toEqual([[4, false, 12], [2, false, 10], [3, true, 9], [2, false, 8], [2, false, 6]]);
   });
 
   it("follows Endless's seven tiers: none, wide 4 every 14 and 12, shifting 3 every 11 and 10, narrow 2 every 9 and 8", () => {

@@ -44,8 +44,9 @@ describe("World 1, Picnic Harbor", () => {
     for (const id of W1) expect(fallMs(id, 40)).toBe(fallMs(id, 0));
   });
 
-  it("leaves Worlds 2 to 6 and Number Voyage without a target until their own tables arrive", () => {
-    for (const id of allLevelIds.filter((x) => !x.startsWith("w1-"))) expect(cargoTarget(id), id).toBeNull();
+  it("gives every level a target, Number Voyage included (Worlds 2 to 6 are in cargo-worlds.test.ts, Number Voyage in cargo-voyage.test.ts)", () => {
+    expect(allLevelIds.filter((x) => x.startsWith("learn-")).map(cargoTarget)).toEqual([4, 4, 5, 5, 6, 6, 7, 7]);
+    for (const id of allLevelIds.filter((x) => !x.startsWith("learn-"))) expect(cargoTarget(id), id).toBeGreaterThanOrEqual(4);
     expect(cargoTarget("endless")).toBeNull();
   });
 

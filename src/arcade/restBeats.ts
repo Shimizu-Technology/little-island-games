@@ -17,7 +17,6 @@ const each = (bounds: Partial<Record<Boundary, number>>, note: (level: Boundary,
 
 const flightTarget = "World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change.";
 const runTarget = "World entry target drops by 2 while speed and chunk demands rise. Target continuity is AR-08's change, re-certified with the Lagoon witnesses.";
-const cargoTarget = "Ordinary target drops by one at each world while junk and tides grow. The spec's max rule for Cargo targets, with re-certified budgets, is AR-09's change.";
 
 export const restBeats: readonly EasingNote[] = [
   // Shell Song (AR-02): each world adds a voice or a new way to listen, so its first phrase holds fewer
@@ -35,16 +34,11 @@ export const restBeats: readonly EasingNote[] = [
   // The table shows the fastest lane among a level's eight served seeds, so three levels dip a little
   // while the speed scale and the recipe's top speed still rise at every level.
   ...([["w2-5", 6.4], ["w4-1", 0.4], ["w6-2", 0.6]] as const).map(([level, upTo]) => owned("crab-crossing", level, "speed", upTo, "AR-04", "The fastest lane of eight served seeds happens to be slower than the level before's. The level's speed scale still rises.")),
-  // Palm Patrol: march speed eases slightly while each world adds a new kind of beetle behaviour.
-  beat("palm-patrol", "w2-1", "speed", 4.9, "diving beetles", "March speed eases by 1.7 px/s while beetles start diving out of formation."),
-  beat("palm-patrol", "w3-1", "speed", 3.7, "armored beetles", "March speed eases by 1.7 px/s while armored beetles need two nets."),
-  beat("palm-patrol", "w4-1", "speed", 2.9, "aimed tosses", "March speed eases by 1.7 px/s while the toss starts aiming."),
-  // A3a review P2-1: Worlds 3 and 4 end on a crown in a wave of its own, and the next world opens on three
-  // plain formations, so the work drops too. The lead reviewed these and kept the waves as they are.
-  beat("palm-patrol", "w4-1", "workload", 13.2, "aimed tosses", "The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while the toss starts aiming.", "speed"),
-  beat("palm-patrol", "w5-1", "speed", 2.6, "shield gaps", "March speed eases by 1.7 px/s while shield gaps change the safe toss paths."),
-  beat("palm-patrol", "w5-1", "workload", 13.2, "shield gaps", "The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while shield gaps change the safe toss paths.", "speed"),
-  beat("palm-patrol", "w6-1", "speed", 2.4, "a fourth wave", "March speed eases by 1.7 px/s while every level adds a fourth wave."),
+  // Palm Patrol (PP1.07): sway, dive interval, dive speed and most divers at once never ease. Worlds 3 and 4 end
+  // on a Crown in a wave of its own, and the next world opens on three plain formations, so the work drops (A3a
+  // review P2-1). The lead reviewed these and kept the waves as they are.
+  beat("palm-patrol", "w4-1", "workload", 13.2, "aimed dives", "The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while dives start aiming at the Islander."),
+  beat("palm-patrol", "w5-1", "workload", 13.2, "shield gaps", "The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while a missing leaf shield opens a lane to defend."),
   // Beach Ball.
   ...each({ "w2-1": 3, "w3-1": 2.9, "w4-1": 2.7, "w5-1": 2.6, "w6-1": 2.5 }, (level, upTo) => owned("beach-ball", level, "serve", upTo, "AR-06", "Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing.")),
   beat("beach-ball", "w3-1", "wind", 25, "a second ball", "Wind restarts gentler while a second ball joins the rally."),
@@ -56,12 +50,12 @@ export const restBeats: readonly EasingNote[] = [
   // Fruit Bat Flight and Lagoon Run.
   ...each({ "w2-1": 10, "w3-1": 7.7, "w4-1": 6.3, "w5-1": 5.3, "w6-1": 4.6 }, (level, upTo) => owned("fruit-bat-flight", level, "gates", upTo, "AR-07", flightTarget)),
   ...each({ "w2-1": 9.6, "w3-1": 7.7, "w4-1": 6.5, "w5-1": 5.6, "w6-1": 4.9 }, (level, upTo) => owned("lagoon-run", level, "markers", upTo, "AR-08", runTarget)),
-  // Canoe Cargo.
-  ...each({ "w2-1": 14.3, "w3-1": 11.2, "w4-1": 9.1, "w5-1": 7.7, "w6-1": 6.7 }, (level, upTo) => owned("canoe-cargo", level, "canoes", upTo, "AR-09", cargoTarget)),
-  beat("canoe-cargo", "w4-1", "garbage", 14.3, "narrow tide gaps", "Garbage arrives one load later while the narrow tide and a third junk row arrive."),
-  beat("canoe-cargo", "w5-1", "garbage", 16.7, "shifting tides", "Garbage arrives one load later while the tide starts shifting and a fourth junk row arrives."),
-  beat("canoe-cargo", "w6-1", "garbage", 20, "the crowded hold", "Garbage arrives one load later while the hold gets crowded and a fifth junk row arrives."),
-  owned("canoe-cargo", "learn-5", "sum", 33.4, "AR-09", "Learn sums rise 9, 12, 15, 18 and then drop to 12. AR-09 reorders them to 9, 9, 12, 12, 15, 15, 18, 21 with versioned descriptors."),
+  // Canoe Cargo (CC1.07, CC1.13): canoe targets and Number Voyage's sums never fall, so the world-entry
+  // target notes and the learn-5 sum note are retired. The tide rests one load at three world entries
+  // while a harder tide pattern and another opening row arrive.
+  beat("canoe-cargo", "w4-1", "tide", 11.2, "narrow tide gaps", "The tide row arrives one load later (9 to 10) while the narrow 2-column tide and a third opening row arrive."),
+  beat("canoe-cargo", "w5-1", "tide", 12.5, "shifting tides", "The tide row arrives one load later (8 to 9) while the tide gap starts shifting and a fourth opening row arrives."),
+  beat("canoe-cargo", "w6-1", "tide", 14.3, "the crowded hold", "The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives."),
 ];
 
 /**

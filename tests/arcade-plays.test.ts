@@ -31,7 +31,14 @@ describe("one play table for the arcade", () => {
     expect(Object.keys(arcadePlays).sort()).toEqual([...arcadeIds].sort());
     for (const game of arcadeGames) {
       const play = arcadePlays[game.id];
-      expect(play.clearedTitle.length).toBeGreaterThan(0);
+      for (const level of [...play.levels, "endless" as const]) {
+        // A title given as a function is each level's own; every level still gets a real one.
+        const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
+        expect(typeof title).toBe("string");
+        expect(title.length).toBeGreaterThan(0);
+        // As it ships, no round draws out past the safe areas: `edgeToEdge` is each game's own per-level choice.
+        expect(play.edgeToEdge?.(level) ?? false).toBe(false);
+      }
       expect(play.fullBleed).toBe(true);
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {
@@ -92,7 +99,11 @@ describe("one play table for the arcade", () => {
     expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
     expect(play.goal?.(play.level("learn-3"), false)).toMatch(/Count on by 2/);
     expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
-    expect(play.clearedTitle).toBe("Home by the sea!");
+    // The crossings keep their sea title; Number Lagoon, which is counting, gets its own.
+    const title = play.clearedTitle as Exclude<typeof play.clearedTitle, string>;
+    expect(title(play.level("w1-1"))).toBe("Home by the sea!");
+    expect(title("endless")).toBe("Home by the sea!");
+    expect(title(play.level("learn-3"))).toBe("You counted home!");
     // Helper's words on the card and the pause sheet: nothing is slow in Number Lagoon, and it has no hearts.
     const helper = play.helperDetail as (learning: boolean) => string;
     expect(helper(true)).toMatch(/next stone/i);

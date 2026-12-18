@@ -38,4 +38,16 @@ export const arcadeFeel: Record<string, Feel> = {
   'lagoon-power': 'success', 'run-near': 'warning', 'run-edge': 'warning',
   'clear': 'success', 'sticker': 'success', 'checkpoint': 'success', 'star': 'success',
   'rail-step': 'tap', 'rail-chirp': 'tap', 'rail-nest': 'success', 'coral': 'heavy', 'bump': 'heavy',
+  // The 3D garden: a light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest, a soft thud on a bump.
+  'rail-swoosh-up': 'select', 'rail-swoosh-right': 'select', 'rail-swoosh-down': 'select', 'rail-swoosh-left': 'select',
+  'rail-mango': 'tap', 'rail-cozy': 'success', 'rail-bonk': 'soft',
+  // Palm Patrol's 3D grove: the lightest tick on a toss, a crisp pop on a net, a warm pulse on a power-up caught,
+  // and a soft thud on a leaf shield or a lost heart. Its wave clear plays the shared clear tone's warm pulse.
+  'palm-toss': 'select', 'palm-net': 'tap', 'palm-twin': 'success', 'palm-repair': 'success', 'palm-shield': 'soft', 'palm-heart': 'soft',
+  // Fruit Bat's 3D flight: a soft lift, a crisp pop on golden fruit, a firm but gentle tree bump, a warm right ring.
+  'flight3d-lift': 'soft', 'flight3d-golden': 'tap', 'flight3d-bump': 'medium', 'flight3d-ring-right': 'success',
+  // Canoe Cargo's 3D hold: a subtle tick on a slide or a turn, a crisp wood thump on a drop or a lock, a warm pulse
+  // on a row sent that grows stronger for two, three and four rows, and a gentle splash pulse on a Big Wave Rescue.
+  'cargo-slide': 'select', 'cargo-turn': 'select', 'cargo-drop': 'medium', 'cargo-lock': 'medium',
+  'cargo-clear-1': 'soft', 'cargo-clear-2': 'medium', 'cargo-clear-3': 'heavy', 'cargo-clear-4': 'success', 'cargo-rescue': 'soft',
 };

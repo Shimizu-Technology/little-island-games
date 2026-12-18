@@ -1,5 +1,6 @@
 import {
   AmbientLight,
+  Box3,
   BufferGeometry,
   Color,
   DirectionalLight,
@@ -20,16 +21,21 @@ import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, makeOutlinedBatch, push, pushOutlined, reset, resetOutlined, INK, type Batch, type OutlinedBatch } from './batches';
+import { BURST_PIECES, burstParticle, dizzyAt, DIZZY_STARS, type BurstParticle, type BurstPiece } from './bursts';
 import { disposeGrove } from './dispose';
 import type { GroveSceneFrame, GroveShield } from './frame';
 import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type BarrelMount, type LauncherDesignId } from './launcher';
-import { resolveGroveLook, WEATHER_COLOURS, type ResolvedGroveLook } from './look';
+import { GROVE_ACTORS as A, resolveGroveLook, WEATHER_COLOURS, type GroveWorldId, type ResolvedGroveLook } from './look';
 import {
   armoredBeetleGeometry,
   beetleGeometry,
   breezeShieldGeometry,
   bubbleGlintGeometry,
+  blossomGeometry,
   bubbleShellGeometry,
+  CAMERA_TILT,
+  confettiGeometry,
+  crackedArmorGeometry,
   crownBeetleGeometry,
   crownGeometry,
   driftShadowGeometry,
@@ -39,9 +45,14 @@ import {
   hash01,
   huskGeometry,
   leafGeometry,
+  netWrapGeometry,
   palmCrownGeometry,
   palmTrunkGeometry,
   PALM_CROWN_AT,
+  PIP_GAP,
+  PIP_RADIUS,
+  pipBackGeometry,
+  pipGeometry,
   plantedStripGeometry,
   rainGeometry,
   sandGeometry,
@@ -50,6 +61,8 @@ import {
   shieldSlotGeometry,
   snowGeometry,
   softShadowGeometry,
+  sparkLeafGeometry,
+  sparkStarGeometry,
   SPROUT_XS,
   sproutPalmGeometry,
   swoopGlowGeometry,
@@ -58,7 +71,9 @@ import {
 import { ISLANDER_SCALE, poseGroveIslander } from './stance';
 import {
   applyGroveCamera,
+  BEETLE_HALF_H,
   COS_EL,
+  CROWN_HALF_H,
   CROWN_SCALE,
   DEFENSE_Y,
   groveCameraPose,
@@ -73,6 +88,8 @@ import {
   worldToGrove,
   type GroveFraming,
 } from './view';
+import { groveLookOf } from './worlds';
+import { crownSwayOf, SceneryMixer, WorldProps, type GroveScenery } from './worldScenery';
 
 /** Altitudes the grove draws each actor at (u). Every one is altitude-compensated (see view.ts). */
 export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, weather: 150 } as const;
@@ -81,7 +98,12 @@ export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, we
 export const GROVE_SHADOW_LIFT = 0.35;
 
 /** Pool sizes: the spec's maximum load (15 beetles, 12 husks, 3 power-ups) with room to spare. */
-export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72 } as const;
+export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72, stars: 160, leaves: 80, confetti: 48, blossoms: 16 } as const;
+
+/** Where the grove draws the catch sparkle round the Islander, and a leaf shield's rustle (altitudes, u). */
+export const FX_ALT = { catch: 40, rustle: 22 } as const;
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const smooth = (u: number) => { const t = clamp01(u); return t * t * (3 - 2 * t); };
 
 /** Drifting high cloud and leaf shadows move down the beach at 3.0% of H per second (18 u/s). */
 export const DRIFT_SPEED = 0.03 * 600;
@@ -134,6 +156,10 @@ function groveTrees(): Palm[] {
 export type GroveWorldOptions = {
   readonly launcher?: LauncherDesignId;
   readonly atmosphere?: Atmosphere;
+  /** The world the grove starts in (Coconut Cove when left out). */
+  readonly world?: GroveWorldId;
+  /** Every world this round may show, built before it starts (Endless's cycle); the start world when left out. */
+  readonly worlds?: readonly GroveWorldId[];
 };
 
 export type GroveFrameStats = { drawCalls: number; triangles: number };
@@ -149,6 +175,11 @@ export class GroveWorld {
   private framingNow: GroveFraming = groveFraming(390, 844, { top: 47, bottom: 34 });
   private look: ResolvedGroveLook;
   private launcherId: LauncherDesignId;
+  /** The world the scenery shows, or the two it is easing between, and the next world's look while it eases. */
+  private sceneryNow: GroveScenery = { from: 'w1', to: 'w1', t: 0 };
+  private easingTo: ResolvedGroveLook | null = null;
+  private readonly mixer = new SceneryMixer();
+  private readonly props: WorldProps;
 
   // Extra materials the kit set does not have: see-through, soft-edged and glowing pieces.
   private readonly bubbleMat = new MeshBasicMaterial({ color: '#DFF8FF', transparent: true, opacity: 0.32, depthWrite: false });
@@ -156,7 +187,11 @@ export class GroveWorld {
   private readonly driftMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.12 });
   private readonly breezeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
   private readonly swoopMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
-  private readonly extraMaterials: Material[] = [this.bubbleMat, this.fadeMat, this.driftMat, this.breezeMat, this.swoopMat];
+  /** A hit's white flash: the beetle's own shape in plain white for two frames. */
+  private readonly flashMat = new MeshBasicMaterial({ color: '#FFFFFF' });
+  /** Sparkles, pips and dizzy stars: flat, unlit and always on top, so nothing hides them. */
+  private readonly fxMat = new MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false });
+  private readonly extraMaterials: Material[] = [this.bubbleMat, this.fadeMat, this.driftMat, this.breezeMat, this.swoopMat, this.flashMat, this.fxMat];
 
   private readonly hemi = new HemisphereLight('#FFFFFF', '#FFFFFF', 1);
   private readonly ambient = new AmbientLight('#FFFFFF', 0.1);
@@ -190,6 +225,18 @@ export class GroveWorld {
   private crownBeetles!: OutlinedBatch;
   private crownHats!: OutlinedBatch;
   private crownSeat: [number, number, number] = [0, 0, 0];
+  // Hits and catches.
+  private cracked!: OutlinedBatch;
+  private flashes!: Record<'beetle' | 'armored' | 'crown', Batch>;
+  private nets!: Batch;
+  private pipBacks!: Batch;
+  private pipsOn!: Batch;
+  private pipsOff!: Batch;
+  private pieces!: Record<BurstPiece, Batch>;
+  private readonly particle: BurstParticle = { piece: 'star', dx: 0, dy: 0, size: 0, spin: 0 };
+  private readonly headAt = new Vector3();
+  /** How far the top of the Islander's head (hair and hat included) sits above the head joint, in stance (u). */
+  private headTop = 0;
   private husks!: OutlinedBatch;
   private bubbles!: Batch;
   private glints!: Batch;
@@ -213,9 +260,14 @@ export class GroveWorld {
   private readonly barrels: { group: Group; lit: Mesh; ink: Mesh }[] = [];
 
   constructor(islanderLook: IslanderLook, options: GroveWorldOptions = {}) {
-    this.look = resolveGroveLook(options.atmosphere ?? defaultAtmosphere);
+    const world = options.world ?? 'w1';
+    this.sceneryNow = { from: world, to: world, t: 0 };
+    this.look = resolveGroveLook(options.atmosphere ?? defaultAtmosphere, groveLookOf(world));
     this.launcherId = options.launcher ?? 'island';
     const m = this.materials;
+    // Each world's own pieces, built now for every world the round may show.
+    this.props = new WorldProps(this.scene, m);
+    for (const w of options.worlds ?? [world]) this.props.ensure(w);
     this.sun.position.set(-7, 9, 3);
     this.scene.add(this.hemi, this.ambient, this.sun);
 
@@ -244,6 +296,25 @@ export class GroveWorld {
     this.crownBeetles = makeInkedBatch('crownBeetle', this.scene, crown, m.lit, m.ink, GROVE_POOLS.crowns, this.fixedGeometries);
     this.crownHats = makeOutlinedBatch('crown', this.scene, crownGeometry(), m.gold, m.ink, GROVE_POOLS.crowns, this.fixedGeometries, 0.8);
     this.husks = makeInkedBatch('husk', this.scene, huskGeometry(0.8), m.lit, m.ink, GROVE_POOLS.husks, this.fixedGeometries);
+    // A hit flashes the beetle's own lit shape white; the armored one cracks to warm gold after its first hit.
+    this.cracked = makeInkedBatch('crackedArmor', this.scene, crackedArmorGeometry(INK), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
+    this.flashes = {
+      beetle: makeBatch('beetleFlash', this.scene, this.beetles.lit.mesh.geometry, this.flashMat, GROVE_POOLS.beetles),
+      armored: makeBatch('armoredFlash', this.scene, this.armored.lit.mesh.geometry, this.flashMat, GROVE_POOLS.beetles),
+      crown: makeBatch('crownFlash', this.scene, this.crownBeetles.lit.mesh.geometry, this.flashMat, GROVE_POOLS.crowns),
+    };
+    this.nets = makeBatch('netWrap', this.scene, own(netWrapGeometry()), m.lit, GROVE_POOLS.beetles, 1);
+    this.pipBacks = makeBatch('pipBack', this.scene, own(pipBackGeometry()), this.fxMat, GROVE_POOLS.beetles, 6);
+    this.pipsOn = makeBatch('pipOn', this.scene, own(pipGeometry(A.pipOn)), this.fxMat, GROVE_POOLS.beetles * 2, 7);
+    this.pipsOff = makeBatch('pipOff', this.scene, own(pipGeometry(A.pipOff)), this.fxMat, GROVE_POOLS.beetles * 2, 7);
+    this.pieces = {
+      star: makeBatch('sparkStar', this.scene, own(sparkStarGeometry(A.sparkStar)), this.fxMat, GROVE_POOLS.stars, 8),
+      white: makeBatch('sparkWhite', this.scene, own(sparkStarGeometry(A.sparkWhite)), this.fxMat, GROVE_POOLS.stars, 8),
+      leaf: makeBatch('sparkLeaf', this.scene, own(sparkLeafGeometry()), this.fxMat, GROVE_POOLS.leaves, 8),
+      gold: makeBatch('confettiGold', this.scene, own(confettiGeometry(A.confettiGold)), this.fxMat, GROVE_POOLS.confetti, 8),
+      net: makeBatch('confettiNet', this.scene, own(confettiGeometry(A.confettiNet)), this.fxMat, GROVE_POOLS.confetti, 8),
+      blossom: makeBatch('blossom', this.scene, own(blossomGeometry()), this.fxMat, GROVE_POOLS.blossoms, 8),
+    };
     this.goldens = makeBatch('goldenCoconut', this.scene, own(goldenCoconutGeometry()), m.gold, GROVE_POOLS.powerUps);
     this.fronds = makeBatch('emeraldFrond', this.scene, own(emeraldFrondGeometry()), m.lit, GROVE_POOLS.powerUps);
     this.bubbles = makeBatch('bubble', this.scene, own(bubbleShellGeometry()), this.bubbleMat, GROVE_POOLS.powerUps * 2, 2);
@@ -285,6 +356,7 @@ export class GroveWorld {
 
   get framing(): GroveFraming { return this.framingNow; }
   get currentLook(): ResolvedGroveLook { return this.look; }
+  get scenery(): GroveScenery { return this.sceneryNow; }
   get launcherDesign(): LauncherDesignId { return this.launcherId; }
   get rig(): IslanderRig { return this.islander; }
 
@@ -313,6 +385,8 @@ export class GroveWorld {
       }
     });
     this.islanderCentre = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    // The top of the head with its hair and hat, for the dizzy stars of the ending beat.
+    this.headTop = new Box3().setFromObject(rig.head).max.y - rig.head.getWorldPosition(v).y;
     const hand = (fore: Group) => new Vector3(0, -0.28, 0).applyMatrix4(fore.matrixWorld);
     const l = hand(rig.foreL), r = hand(rig.foreR);
     this.handleFromRoot = { x: (l.x + r.x) / 2, z: Math.min(l.z, r.z) + 1.5 };
@@ -330,8 +404,84 @@ export class GroveWorld {
     const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
     const weatherChanged = next.weather !== this.look.atmosphere.weather;
     if (!skyChanged && !weatherChanged) return;
-    this.look = resolveGroveLook(next);
+    this.look = resolveGroveLook(next, groveLookOf(this.sceneryNow.from));
     this.applyLook(skyChanged);
+    // A new sky rebuilt the scenery in the world eased from: ease on toward the next world under the new sky.
+    if (this.sceneryNow.from !== this.sceneryNow.to) this.easeScenery();
+  }
+
+  /**
+   * Show a world's scenery, or `t` of the way from one world's to the next (Endless). The ease mixes the
+   * painted scenery's colours and the lights in place and grows the next world's pieces out of the sand, so no
+   * frame jumps; when it ends, the next world simply stays, with nothing rebuilt.
+   */
+  setScenery(next: GroveScenery): void {
+    const now = this.sceneryNow;
+    if (next.from === now.from && next.to === now.to && next.t === now.t) return;
+    if (next.from !== now.from) {
+      const atmosphere = this.look.atmosphere;
+      if (next.from === now.to && this.mixer.holds(this.mixKey(now.to))) {
+        // The ease reached its end: the scenery already shows this world, so keep its colours as they are.
+        this.mixer.settle(this.sceneryTargets());
+        this.look = resolveGroveLook(atmosphere, groveLookOf(next.from));
+      } else {
+        this.look = resolveGroveLook(atmosphere, groveLookOf(next.from));
+        this.applyLook(true);
+      }
+    }
+    this.sceneryNow = { from: next.from, to: next.to, t: Math.max(0, Math.min(1, next.t)) };
+    this.easeScenery();
+  }
+
+  /** The key the mixer holds the next world's colours under: the world and the sky they were built for. */
+  private mixKey(world: GroveWorldId): string {
+    return `${world}/${this.look.atmosphere.timeOfDay}`;
+  }
+
+  /** Every painted piece of scenery whose colours ease between worlds. */
+  private sceneryTargets(): BufferGeometry[] {
+    return [this.sand.geometry, this.sea.geometry, this.strip.geometry, this.trunks.mesh.geometry, this.crowns.mesh.geometry, this.sprouts.lit.mesh.geometry];
+  }
+
+  /** The next world's colours for every eased piece, from the same builders under the same sky. */
+  private sceneryColoursOf(world: GroveWorldId): Float32Array[] {
+    const S = resolveGroveLook(this.look.atmosphere, groveLookOf(world)).sky;
+    return [sandGeometry(S), seaGeometry(S), plantedStripGeometry(S), palmTrunkGeometry(S), palmCrownGeometry(S), sproutPalmGeometry(S)].map(g => {
+      const c = Float32Array.from(g.getAttribute('color').array as Float32Array);
+      g.dispose();
+      return c;
+    });
+  }
+
+  private easeScenery(): void {
+    const { from, to, t } = this.sceneryNow;
+    if (from === to || t <= 0) {
+      this.mixer.restore(this.sceneryTargets());
+      this.easingTo = null;
+    } else {
+      const key = this.mixKey(to);
+      this.mixer.mix(this.sceneryTargets(), key, () => this.sceneryColoursOf(to), t);
+      if (this.easingTo?.id !== to || this.easingTo.atmosphere !== this.look.atmosphere) this.easingTo = resolveGroveLook(this.look.atmosphere, groveLookOf(to));
+    }
+    this.applyLights();
+  }
+
+  /** Lights, the clear colour and the drifting shadows' strength: the world's, or eased toward the next one's. */
+  private applyLights(): void {
+    const L = this.look, S = L.sky, N = this.easingTo, t = N ? this.sceneryNow.t : 0;
+    const mixColour = (c: Color, a: string, b: string | undefined) => { c.set(a); if (N && b) c.lerp(EASE_COLOUR.set(b), t); };
+    const mix = (a: number, b: number | undefined) => (N && b !== undefined ? a + (b - a) * t : a);
+    const background = this.scene.background instanceof Color ? this.scene.background : (this.scene.background = new Color());
+    mixColour(background, S.background, N?.sky.background);
+    mixColour(this.hemi.color, S.hemiSky, N?.sky.hemiSky);
+    mixColour(this.hemi.groundColor, S.hemiGround, N?.sky.hemiGround);
+    this.hemi.intensity = mix(L.light.hemiIntensity, N?.light.hemiIntensity);
+    this.ambient.intensity = mix(S.ambientIntensity, N?.sky.ambientIntensity);
+    mixColour(this.sun.color, S.sunColor, N?.sky.sunColor);
+    this.sun.intensity = mix(L.light.sunIntensity, N?.light.sunIntensity);
+    this.sun.position.set(mix(S.sunPosition[0], N?.sky.sunPosition[0]), mix(S.sunPosition[1], N?.sky.sunPosition[1]), mix(S.sunPosition[2], N?.sky.sunPosition[2]));
+    // The drift geometry's peak alpha is 1, so the opacity is the shadow's strength.
+    this.driftMat.opacity = mix(S.driftShadow, N?.sky.driftShadow);
   }
 
   setLauncher(id: LauncherDesignId): void {
@@ -343,17 +493,10 @@ export class GroveWorld {
   /** Lights, background and scenery colours for the current sky and weather. */
   private applyLook(rebuildScenery = true): void {
     const L = this.look, S = L.sky;
-    this.scene.background = new Color(S.background);
-    this.hemi.color.set(S.hemiSky);
-    this.hemi.groundColor.set(S.hemiGround);
-    this.hemi.intensity = L.light.hemiIntensity;
-    this.ambient.intensity = S.ambientIntensity;
-    this.sun.color.set(S.sunColor);
-    this.sun.intensity = L.light.sunIntensity;
-    this.sun.position.set(S.sunPosition[0], S.sunPosition[1], S.sunPosition[2]);
-    // The drift geometry's peak alpha is 1, so the opacity is the shadow's strength.
-    this.driftMat.opacity = S.driftShadow;
+    this.applyLights();
     if (rebuildScenery) {
+      // The pieces are rebuilt in this world's colours: any ease starts again from them.
+      this.mixer.forget();
       for (const g of this.sceneryGeometries) g.dispose();
       const own = (g: BufferGeometry) => { this.sceneryGeometries.push(g); return g; };
       this.sceneryGeometries = [];
@@ -408,7 +551,8 @@ export class GroveWorld {
     const rm = frame.reducedMotion, clock = frame.clock;
     const at: [number, number, number] = [0, 0, 0];
 
-    // Scenery: palms in view, drifting shadows, weather.
+    // Scenery: the world (or the ease between two), palms in view, each world's own pieces, drifting shadows, weather.
+    if (frame.scenery) this.setScenery(frame.scenery);
     this.placeScenery(f, clock, rm);
 
     // Shadows go first: every actor drops one straight down onto the sand.
@@ -418,26 +562,71 @@ export class GroveWorld {
       push(this.shadows, at[0], GROVE_SHADOW_LIFT, at[2], 0, 0, 0, rx, 1, rz);
     };
 
-    // Beetles.
-    for (const b of [this.beetles, this.armored, this.crownBeetles, this.crownHats]) resetOutlined(b);
-    reset(this.rims);
-    const spin = rm ? 0 : clock * 2.4;
+    // Beetles: flashing white for two frames after a hit, cracked gold once armor is hit, wrapped in a net and
+    // dizzy while a netted one floats away (the Crown keeps its spinning crown), with armor pips over them.
+    for (const b of [this.beetles, this.armored, this.cracked, this.crownBeetles, this.crownHats]) resetOutlined(b);
+    for (const b of [this.rims, this.nets, this.pipBacks, this.pipsOn, this.pipsOff, this.flashes.beetle, this.flashes.armored, this.flashes.crown]) reset(b);
+    for (const b of Object.values(this.pieces)) reset(b);
+    const tilt = -CAMERA_TILT, dizzy = { x: 0, y: 0 };
     for (const b of frame.beetles) {
       const crown = b.kind === 'crown', size = crown ? CROWN_SCALE : 1;
-      const tele = b.telegraph !== undefined ? Math.max(0, Math.min(1, b.telegraph)) : -1;
+      const tele = b.telegraph !== undefined ? clamp01(b.telegraph) : -1;
+      const netted = b.netted !== undefined ? clamp01(b.netted) : -1;
       // Puff up slightly while warning (at most 10%: drawn edges stay within 3 u of the collision box).
       const puff = tele >= 0 ? 1 + 0.1 * Math.sin(Math.PI * Math.min(1, tele * 1.6)) : 1;
+      // A netted beetle rocks gently side to side, dizzy; still under Reduce Motion.
+      const rock = netted >= 0 && !rm ? 0.22 * Math.sin(netted * Math.PI * 4) : 0;
       groveToWorld(b.x, b.y, GROVE_ALT.beetle, at);
-      pushOutlined(crown ? this.crownBeetles : b.kind === 'armored' ? this.armored : this.beetles, at[0], at[1], at[2], 0, 0, 0, puff);
+      const model = crown ? this.crownBeetles : b.kind === 'armored' ? (b.cracked ? this.cracked : this.armored) : this.beetles;
+      const lit = b.flash ? this.flashes[crown ? 'crown' : b.kind === 'armored' ? 'armored' : 'beetle'] : model.lit;
+      push(lit, at[0], at[1], at[2], 0, 0, rock, puff);
+      push(model.ink, at[0], at[1], at[2], 0, 0, rock, puff);
       if (crown) {
-        const s = this.crownSeat;
-        pushOutlined(this.crownHats, at[0] + s[0] * puff, at[1] + s[1] * puff, at[2] + s[2] * puff, 0, spin, 0, 1);
+        const s = this.crownSeat, c = Math.cos(rock), n = Math.sin(rock);
+        const spin = rm ? 0 : clock * (netted >= 0 ? 9 : 2.4);
+        pushOutlined(this.crownHats, at[0] + (s[0] * c - s[1] * n) * puff, at[1] + (s[0] * n + s[1] * c) * puff, at[2] + s[2] * puff, 0, spin, rock, 1);
+      }
+      if (netted >= 0) {
+        // The net closes gently round the beetle over the first part of the float.
+        push(this.nets, at[0], at[1], at[2], 0, 0, rock, size * (0.75 + 0.33 * smooth(netted / 0.3)));
+        const top = b.y - (crown ? CROWN_HALF_H : BEETLE_HALF_H) - 6;
+        for (let i = 0; i < DIZZY_STARS; i++) {
+          dizzyAt(i, clock, rm, 11 * size, dizzy);
+          groveToWorld(b.x + dizzy.x, top + dizzy.y, GROVE_ALT.beetle, at);
+          push(this.pieces.star, at[0], at[1], at[2], tilt, 0, i, 3.4);
+        }
+        groveToWorld(b.x, b.y, GROVE_ALT.beetle, at);
       }
       if (tele >= 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1 : 1 + 0.06 * Math.sin(clock * 18)));
+      // Number Grove's golden glow is the same warm rim, a little wider, breathing slowly (steady under Reduce Motion).
+      else if (b.glow && netted < 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1.15 : 1.15 + 0.05 * Math.sin(clock * 3)));
+      if (b.pips && b.pips.of > 0 && netted < 0) {
+        // A clean pip bar just above the beetle: gold for each hit it still needs, grey for each it has taken.
+        const y = b.y - (crown ? CROWN_HALF_H : BEETLE_HALF_H) - 8, of = b.pips.of;
+        groveToWorld(b.x, y, GROVE_ALT.beetle, at);
+        push(this.pipBacks, at[0], at[1], at[2], tilt, 0, 0, of / 2, 1, 1);
+        for (let i = 0; i < of; i++) {
+          groveToWorld(b.x + (i - (of - 1) / 2) * PIP_GAP * 2, y, GROVE_ALT.beetle, at);
+          push(i < b.pips.on ? this.pipsOn : this.pipsOff, at[0], at[1], at[2], tilt, 0, 0, PIP_RADIUS);
+        }
+      }
       shadow(b.x, b.y, GROVE_ALT.beetle, 15 * size, 13 * size);
     }
-    for (const b of [this.beetles, this.armored, this.crownBeetles, this.crownHats]) finishOutlined(b);
-    finish(this.rims);
+    for (const b of [this.beetles, this.armored, this.cracked, this.crownBeetles, this.crownHats]) finishOutlined(b);
+    for (const b of [this.rims, this.nets, this.pipBacks, this.pipsOn, this.pipsOff, this.flashes.beetle, this.flashes.armored, this.flashes.crown]) finish(b);
+
+    // Sparkle bursts: none under Reduce Motion, which keeps only the flash.
+    if (!rm) {
+      const p = this.particle;
+      for (const burst of frame.bursts ?? []) {
+        const alt = burst.kind === 'catch-twin' || burst.kind === 'catch-repair' ? FX_ALT.catch : burst.kind === 'rustle' ? FX_ALT.rustle : GROVE_ALT.beetle;
+        for (let i = 0; i < BURST_PIECES[burst.kind]; i++) {
+          if (!burstParticle(burst.kind, burst.t, i, burst.seed, p) || p.size <= 0) continue;
+          groveToWorld(burst.x + p.dx, burst.y + p.dy, alt, at);
+          push(this.pieces[p.piece], at[0], at[1], at[2], tilt, 0, p.spin, p.size);
+        }
+      }
+    }
 
     // Husks.
     resetOutlined(this.husks);
@@ -466,15 +655,29 @@ export class GroveWorld {
     for (let i = 0; i < SHIELD_XS.length; i++) {
       const s: GroveShield = frame.shields[i] ?? { wear: 3 };
       groveToWorld(SHIELD_XS[i], SHIELD_Y, 0, at);
-      pushOutlined(s.gap || s.wear === 0 ? this.slots : this.shields[s.wear], at[0], 0, at[2]);
+      // A bounce rustles the fronds: the shield rocks a little on its stakes and settles (still under Reduce Motion).
+      const r = s.rustle !== undefined && !rm ? clamp01(s.rustle) : 1;
+      const rock = 0.09 * Math.sin(r * Math.PI * 6) * (1 - r);
+      pushOutlined(s.gap || s.wear === 0 ? this.slots : this.shields[s.wear], at[0], 0, at[2], 0, 0, rock);
     }
     for (const b of [this.shields[1], this.shields[2], this.shields[3], this.slots]) finishOutlined(b);
 
     // The Islander, centred on (x, 515), and Coco in front of them.
     const x = frame.islander.x;
-    poseGroveIslander(this.islander, { cheer: frame.islander.cheer ?? null, clock, reducedMotion: rm });
+    const sit = frame.islander.sit ?? null;
+    poseGroveIslander(this.islander, { cheer: frame.islander.cheer ?? null, dip: frame.islander.dip ?? null, sit, clock, reducedMotion: rm });
     const rootX = x - this.islanderCentre.x, rootZ = (ISLANDER_Y - this.islanderCentre.y) / SIN_EL;
     this.islander.root.position.set(rootX, 0, rootZ);
+    if (sit !== null) {
+      // Cartoon dizzy stars circling just above the head, hair and hat included.
+      this.islander.root.updateMatrixWorld(true);
+      const head = this.islander.head.getWorldPosition(this.headAt);
+      for (let i = 0; i < DIZZY_STARS; i++) {
+        dizzyAt(i, clock, rm, 14, dizzy);
+        push(this.pieces.star, head.x + dizzy.x, head.y + this.headTop + 7, head.z + dizzy.y / SIN_EL, tilt, 0, i, 4.2);
+      }
+    }
+    for (const b of Object.values(this.pieces)) finish(b);
     this.launcher.position.set(x, 0, rootZ + this.handleFromRoot.z - LAUNCHER_HANDLE[2]);
     // Twin Toss: two barrels right under the pair of launch points, each on its own crossbar arm.
     const pair = frame.twinToss ? twinTossXs(x) : [x];
@@ -511,13 +714,15 @@ export class GroveWorld {
     const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= f.viewLeft - pad && x0 <= f.viewRight + pad && y1 >= f.viewTop - pad && y0 <= f.viewBottom + pad;
     reset(this.trunks);
     reset(this.crowns);
+    // Some worlds' crowns toss further in the breeze (Breezy Palms most of all).
+    const toss = crownSwayOf(this.sceneryNow);
     for (const p of this.palms) {
       const cx = p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * p.s, cz = p.y / SIN_EL - Math.sin(p.ry) * PALM_CROWN_AT[0] * p.s;
       const cy = worldToGrove(cx, PALM_CROWN_AT[1] * p.s, cz).y;
       if (!inView(Math.min(p.x, cx) - 95 * p.s, Math.max(p.x, cx) + 95 * p.s, Math.min(p.y, cy) - 95 * p.s, Math.max(p.y, cy) + 95 * p.s)) continue;
       push(this.trunks, p.x, 0, p.y / SIN_EL, 0, p.ry, 0, p.s);
-      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05;
-      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035, p.ry, sway, p.s);
+      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05 * toss;
+      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035 * toss, p.ry, sway, p.s);
     }
     finish(this.trunks);
     finish(this.crowns);
@@ -526,6 +731,9 @@ export class GroveWorld {
     resetOutlined(this.sprouts);
     for (const x of SPROUT_XS) if (inView(x - 20, x + 20, DEFENSE_Y - 30, DEFENSE_Y + 10)) pushOutlined(this.sprouts, x, 0, DEFENSE_Y / SIN_EL, 0, hash01(x) * 6, 0);
     finishOutlined(this.sprouts);
+
+    // Each world's own pieces: its canoes, lanterns, trees, leaves, stones and paths on the sea.
+    this.props.place(this.sceneryNow, inView, clock, rm);
 
     // High cloud and leaf shadows drifting down the beach.
     reset(this.drift);
@@ -579,7 +787,7 @@ export class GroveWorld {
   /** Geometries and materials this world owns outside the scene graph (for disposal checks). */
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     return {
-      geometries: [...this.fixedGeometries, ...this.sceneryGeometries, ...this.launcherGeometries, ...(this.weatherGeometry ? [this.weatherGeometry] : [])],
+      geometries: [...this.fixedGeometries, ...this.sceneryGeometries, ...this.launcherGeometries, ...this.props.geometries, ...(this.weatherGeometry ? [this.weatherGeometry] : [])],
       materials: [...this.extraMaterials, this.materials.lit, this.materials.gold, this.materials.ink, this.materials.glow, this.materials.litFlat, this.materials.glowFlat, this.materials.shadow],
     };
   }
@@ -593,6 +801,10 @@ export class GroveWorld {
     this.fixedGeometries.length = 0;
     this.sceneryGeometries = [];
     this.launcherGeometries = [];
+    this.props.geometries.length = 0;
     this.weatherGeometry = null;
   }
 }
+
+/** Scratch colour for the ease between two worlds' lights. */
+const EASE_COLOUR = new Color();
