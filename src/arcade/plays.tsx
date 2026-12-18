@@ -23,6 +23,8 @@ import { canopy3DLevel, flight3DLevel, flightWholeGame, playsFlight3D } from "./
 import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
+import { flightSpeech, flightTeaching, teachesFlight3D } from "./games/fruit-bat-flight/play/lessonWords";
+import { LazyFlightLesson } from "./games/fruit-bat-flight/play/lessonEntry";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
@@ -108,8 +110,12 @@ export type ArcadeHeaderMode = "overlay" | "controls" | "side" | "hidden";
 export type ArcadePlay = {
   levels: readonly ArcadeLevel[];
   level: (id: LevelId) => ArcadeLevel;
-  /** Speech key for the teaching sheet and the level-start button. */
-  speech: (learning: boolean, together?: boolean) => string;
+  /**
+   * Speech key for the teaching sheet, "Hear how to play" and the level-start button. The screen also
+   * passes the current level, or undefined when there is none, so a game may give a world its own intro;
+   * an entry that takes only the first two arguments gives the same key everywhere.
+   */
+  speech: (learning: boolean, together?: boolean, level?: ArcadeLevel | "endless") => string;
   /** Optional different key spoken when a round starts (e.g. the level goal). */
   startSpeech?: (learning: boolean) => string;
   /** The finish card's title; a function gives each level its own, as a game switching worlds over may need. */
@@ -227,7 +233,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
     levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
-    speech: learning => learning ? "arcade-flight-math" : "arcade-flight-intro",
+    // The intro, "Show me" and its words follow the level: a switched-on level has the new ones; every other, and no level, keeps today's.
+    speech: (learning, _together, level) => flightSpeech(learning, level),
     clearedTitle: flightClearedTitle, fullBleed: true, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,
     worldNote: world => playsFlight3D({ id: `${world}-1`, world }) ? undefined : stormNote(world),
     // Where the new game plays, the pictures show the child's Islander on their glider with Tavi; the result, Tavi and the
@@ -239,8 +246,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     headerMode: (level, { width, height }) => playsFlight3D(level) ? (width > height ? "controls" : "overlay") : undefined,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
-    Teach: p => <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
-    teachingDetail: learning => learning ? "The flight slows down for numbers. A wrong gate just comes around again." : "Tap anywhere for a flap, then glide.",
+    Teach: p => teachesFlight3D(p.level) ? <LazyFlightLesson learning={p.level !== "endless" && p.level?.world === "learn"} active={p.active}/> : <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
+    teachingDetail: (learning, _together, level) => flightTeaching(learning, level),
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,
     Board: p => {
