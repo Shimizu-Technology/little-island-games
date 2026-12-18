@@ -65,6 +65,9 @@ export type Scattered = { at: Square; rng: number; tier: number };
  * at least two steps from the Islander, and leaving a way out after it. If none passes, the rules
  * relax in a fixed order: the distance first, then the way out, then reachability, down to any
  * open square off the patrol row and off the parade.
+ *
+ * The open squares are shuffled once with the round's generator and each rule takes the first
+ * square in that order that passes it: a uniform choice among the squares that pass.
  */
 export function scatter(g: ParadeGarden, body: readonly Square[], grow: boolean, rng: number): Scattered {
   const head = body[0],
@@ -76,15 +79,24 @@ export function scatter(g: ParadeGarden, body: readonly Square[], grow: boolean,
       const p = { col, row };
       if (row !== snakeRow && !isHedge(g, p) && !holds(body, p)) open.push(p);
     }
-  const reachable = open.filter((p) => parent[key(g, p)] !== -2),
-    near = reachable.filter((p) => manhattan(p, head) >= SPAWN_MIN_DISTANCE),
-    safe = (list: Square[]) => list.filter((p) => leavesWayOut(g, body, grow, parent, p)),
-    tiers = [() => safe(near), () => safe(reachable), () => reachable, () => open];
+  if (!open.length) throw new Error("no open square for a pickup");
+  for (let i = open.length - 1; i > 0; i--) {
+    const [next, r] = nextRandom(rng),
+      j = Math.floor(r * (i + 1));
+    rng = next;
+    [open[i], open[j]] = [open[j], open[i]];
+  }
+  const reached = (p: Square) => parent[key(g, p)] !== -2,
+    far = (p: Square) => manhattan(p, head) >= SPAWN_MIN_DISTANCE,
+    known = new Map<Square, boolean>(),
+    safe = (p: Square) => {
+      if (!known.has(p)) known.set(p, leavesWayOut(g, body, grow, parent, p));
+      return known.get(p)!;
+    },
+    tiers = [(p: Square) => reached(p) && far(p) && safe(p), (p: Square) => reached(p) && safe(p), reached, () => true];
   for (let tier = 0; tier < tiers.length; tier++) {
-    const list = tiers[tier]();
-    if (!list.length) continue;
-    const [next, r] = nextRandom(rng);
-    return { at: list[Math.floor(r * list.length)], rng: next, tier };
+    const at = open.find(tiers[tier]);
+    if (at) return { at, rng, tier };
   }
   throw new Error("no open square for a pickup");
 }
