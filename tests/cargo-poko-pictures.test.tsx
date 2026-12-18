@@ -255,6 +255,24 @@ describe("Poko's outfits", () => {
   });
 });
 
+describe("Poko on his piling", () => {
+  /** The perch's own drawn layers, back to front: the piling, then Poko, on every picture that has one. */
+  function layers(n: ReactTestInstance) {
+    const perches = byPrefix(n, "cargo-poko-perch");
+    expect(perches.length).toBeGreaterThan(0);
+    return perches.map(perch => perch.children.map(c => typeof c === "string" ? c : c.props.testID === "cargo-poko-piling" ? "piling" : pokos(c).length ? "poko" : "?"));
+  }
+
+  it("draws the piling first and Poko on top, so his feet and coat stand in front of it, on the pair and alone pictures", async () => {
+    for (const outfit of outfitIds) for (const companion of ["pair", "alone"] as const) for (const happy of [false, true]) {
+      await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="canoe-cargo" outfit={outfit} size={108} happy={happy} companion={companion} /></IslanderLookContext.Provider>); });
+      expect(layers(root!.root), `${companion} ${outfit} ${happy}`).toEqual([["piling", "poko"]]);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+});
+
 describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switched on in this file only", () => {
   it("is switched on here for World 1, Number Voyage and Endless only, and pictures only those", () => {
     expect([...CARGO_3D].sort()).toEqual(["endless", "learn", "w1"]);

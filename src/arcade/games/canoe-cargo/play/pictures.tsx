@@ -143,11 +143,14 @@ function Piling({ width }: { width: number }) {
   </Svg>;
 }
 
-/** Poko perched on a dock piling, in a box `size` across. */
+/**
+ * Poko perched on a dock piling, in a box `size` across. The piling is drawn first, so Poko's feet and coat
+ * stand in front of its top rather than behind it.
+ */
 function PokoOnPiling({ size, outfit, cheer }: { size: number; outfit: OutfitId; cheer: boolean }) {
-  return <View accessible={false} pointerEvents="none" style={{ width: size, height: size, alignItems: 'center' }}>
+  return <View testID="cargo-poko-perch" accessible={false} pointerEvents="none" style={{ width: size, height: size, alignItems: 'center' }}>
+    <View testID="cargo-poko-piling" style={{ position: 'absolute', left: size * 0.1, top: size * 0.68 }}><Piling width={size * 0.8} /></View>
     <View style={{ position: 'absolute', left: size * 0.1, top: 0 }}><PokoArt size={size * 0.8} outfit={outfit} cheer={cheer} /></View>
-    <View style={{ position: 'absolute', left: size * 0.1, top: size * 0.68 }}><Piling width={size * 0.8} /></View>
   </View>;
 }
 
