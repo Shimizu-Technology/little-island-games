@@ -4,9 +4,10 @@
  *                                               ten shaky patterns, a hover in every tree, Helper switched at 12 places,
  *                                               Helper off and on
  *   npm run flight:prove -- stretches [step ...] Endless stretches for each of the seven steps: every entry, a hover in every
- *                                               tree from every entry, and Helper switched at trees 1, 20, 40 and 60
- *   npm run flight:prove -- endless              the Endless seeds served: the first ENDLESS_SEEDS flown past tree 200 with no hit
- *                                               and every trail whole, Helper off and on, and every one of them with Helper
+ *                                               tree from every flown entry, and, in the steps that begin at trees 1, 20,
+ *                                               40 and 60, Helper switched at the stretch's first tree
+ *   npm run flight:prove -- endless              the Endless seeds served: the first ENDLESS_SEEDS flown past tree 200 with no hit,
+ *                                               noting the trails collected, Helper off and on, and every one of them with Helper
  *                                               switched at trees 1, 20, 40 and 60; a seed that fails is never served
  *   npm run flight:prove -- all                  all three, in that order
  * Writes src/arcade/games/fruit-bat-flight/flight/proved.ts and tests/fixtures/flight-proofs.json. Proving runs on

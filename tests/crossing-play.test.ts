@@ -22,10 +22,9 @@ import { crossingWorld, type CrossingResult } from '../src/arcade/games/crab-cro
 import { laneS, tramBell, tramReach } from '../src/arcade/games/crab-crossing/crossing/world';
 import { COLS, HOP_TICKS } from '../src/arcade/games/crab-crossing/crossing/tuning';
 import { projectGridPoint } from '../src/arcade/games/crab-crossing/three/camera';
-import { crabLevel, crabLevels } from '../src/arcade/games/crab-crossing/engine';
 import { validTerminalResult } from '../src/arcade/terminal';
 import { arcadeTransition, boardName, emptyArcade, validArcade } from '../src/arcade/progress';
-import { allLevelIds, type LevelId } from '../src/arcade/types';
+import { allLevelIds, worldOf, type LevelId } from '../src/arcade/types';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -444,15 +443,13 @@ describe('around the round', () => {
     let drawn = 0,
       counted = 0;
     for (const id of allLevelIds) {
-      const old = crabLevel(id as LevelId);
-      const next = crossing3DLevel(old);
-      expect(playsCrossing3D(old), id).toBe(true);
-      if (old.world === 'learn') {
+      const card = { id: id as LevelId, world: worldOf(id as LevelId) };
+      const next = crossing3DLevel(card);
+      expect(playsCrossing3D(card), id).toBe(true);
+      if (card.world === 'learn') {
         counted++;
         expect(next?.id).toBe(id);
         expect(next?.counting).toBe(true);
-        expect(next?.name).toBe(old.name);
-        expect(next?.numbers).toEqual(old.numbers);
         // Number Lagoon's card is true: pattern and wrong-stone goals, no burrow, bumps or hop limit.
         expect(next!.goals.join(' '), id).toMatch(/wrong stone/i);
         expect(next!.goals.join(' '), id).not.toMatch(/burrow|hops?\b|bump/i);
@@ -467,7 +464,6 @@ describe('around the round', () => {
     }
     expect(drawn).toBe(48);
     expect(counted).toBe(8);
-    expect(crabLevels.every((l) => crossing3DLevel(l) !== null)).toBe(true);
   });
 
   it('maps each engine cue to its sound', () => {

@@ -13,9 +13,13 @@ const files = ['app.json', 'eas.json', 'package.json', 'package-lock.json', 'tsc
 const optional = ['babel.config.js', 'babel.config.cjs', 'metro.config.js', 'metro.config.cjs'];
 const excluded = new Set(['.git', 'node_modules', '.expo', 'dist', '__pycache__', 'artifacts', 'docs']);
 // Split private-name sentinels so the guard itself can be shipped and scanned.
-const privateNames = [['sta', 'ssie'], ['le', 'on'], ['ca', 'mi']].map(parts => parts.join(''));
+export const privateNames = [['sta', 'ssie'], ['le', 'on'], ['ca', 'mi']].map(parts => parts.join(''));
 const privateName = new RegExp(`\\b(${privateNames.join('|')})\\b`, 'i');
-const email = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const email = /[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})/gi;
+// Reserved names (RFC 2606, RFC 6761) never deliver mail, so test fixtures may use them.
+const reservedMailDomain = /(?:^|\.)(?:invalid|test|example|localhost)$|(?:^|\.)example\.(?:com|net|org)$/i;
+// Image density suffixes (icon@2x.png) are file names, not addresses.
+const imageDensity = /^\d+x\.(?:png|jpe?g|webp)$/i;
 const secret = /-----BEGIN (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|sk-proj-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})/;
 const credentialField = /["']?(?:ascApiKeyId|appStoreConnectApiKeyId|apiKeyId|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["'][^"'\s]{8,}["']/i;
 const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|[^/]+\.(?:p8|p12|pem|key|mobileprovision)|credentials\.json)$/i;
@@ -23,7 +27,11 @@ const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|[^/]+\.(?:p8|p12|pem|key|mobile
 export function isPrivateWordFile(name) {
   return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
 }
-function tree(dir, prefix = '') {
+export function hasEmail(text) {
+  for (const [, domain] of text.matchAll(email)) if (!reservedMailDomain.test(domain) && !imageDensity.test(domain)) return true;
+  return false;
+}
+export function tree(dir, prefix = '') {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const path = join(dir, entry.name), name = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (isPrivateWordFile(name)) return [];
@@ -41,9 +49,49 @@ export function scanFile(name, bytes) {
   const text = /\.(?:m4a|wav|png|jpe?g)$/i.test(name)
     ? (bytes.toString('latin1').match(/[\x20-\x7e]{20,}/g) ?? []).join('\n')
     : bytes.toString('utf8');
-  if (privateName.test(name) || privateName.test(text) || email.test(text) || /\/Users\//.test(text))
+  if (privateName.test(name) || privateName.test(text) || hasEmail(text) || /\/Users\//.test(text))
     throw new Error(`Privacy guard failed: ${name}`);
   if (secret.test(text) || credentialField.test(text)) throw new Error(`Secrets guard failed: ${name}`);
+}
+
+/** Every source path the export copies (README.md is added separately). */
+export function publicPaths() {
+  return [...files, ...optional.filter(f => existsSync(join(root, f))),
+    ...directories.flatMap(d => tree(join(root, d), d))];
+}
+
+/** The bytes the export writes for a path: store identity and private scripts are stripped first. */
+export function publicBytes(path) {
+  let bytes = readFileSync(join(root, path));
+  if (path === 'app.json') {
+    const config = JSON.parse(bytes);
+    delete config.expo.ios.appleTeamId;
+    delete config.expo.extra?.eas;
+    delete config.expo.owner;
+    // Contributors build their own app; never point at the family app's store identity.
+    if (config.expo.ios) config.expo.ios.bundleIdentifier = 'com.example.littleisland';
+    if (config.expo.android) config.expo.android.package = 'com.example.littleisland';
+    config.expo.version = '1.0.0';
+    if (config.expo.ios?.buildNumber) config.expo.ios.buildNumber = '1';
+    if (config.expo.android?.versionCode) config.expo.android.versionCode = 1;
+    bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
+  } else if (path === 'package.json') {
+    const config=JSON.parse(bytes);
+    for(const key of Object.keys(config.scripts)) if(key.startsWith('qa:') || key.startsWith('check:words') || key.startsWith('deliver:') || ['ios:preview-bundle-prep','ios:preview-build','ios:restore-generated'].includes(key)) delete config.scripts[key];
+    config.scripts.check=config.scripts.check.replace(' && npm run check:words:export','');
+    bytes=Buffer.from(JSON.stringify(config,null,2)+'\n');
+  } else if (path === 'eas.json') {
+    const config = JSON.parse(bytes);
+    delete config.submit; // Contributors supply their own account, team and store app.
+    bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
+  }
+  return bytes;
+}
+
+/** The README the export ships, as [source name, bytes]. */
+export function publicReadme() {
+  const source = existsSync(join(root, 'PUBLIC_README.md')) ? 'PUBLIC_README.md' : 'README.md';
+  return [source, readFileSync(join(root, source))];
 }
 
 export function exportPublic(target) {
@@ -63,8 +111,7 @@ export function exportPublic(target) {
   if (existsSync(staging)) throw new Error('Staging directory already exists.');
   mkdirSync(staging);
   try {
-    const paths = [...files, ...optional.filter(f => existsSync(join(root, f))),
-      ...directories.flatMap(d => tree(join(root, d), d))];
+    const paths = publicPaths();
     const receipt = JSON.parse(readFileSync(join(root, 'scripts/public-audio-receipt.json'), 'utf8'));
     const map = readFileSync(join(root, 'src/content/neuralAudio.ts'), 'utf8');
     const speech = new Set([...map.matchAll(/require\("\.\.\/\.\.\/assets\/(audio\/[^"\n]+\.m4a)"\)/g)].map(m => m[1]));
@@ -75,7 +122,7 @@ export function exportPublic(target) {
       .matchAll(/require\(["']\.\.\/\.\.\/assets\/(arcade\/kit\/[a-z0-9-]+\.wav)["']\)/g)].map(m => m[1]);
     const tones = new Set([...arcadeKitTones, 'audio/tap.wav', 'audio/match.wav', 'audio/win.wav', ...homeTones,
       ...['song-loop', 'reef-loop', 'sticker', 'coral', 'clear', ...Array.from({ length: 6 }, (_, i) => `shell-${i}`)].map(n => `arcade/${n}.wav`),
-      ...['goal', 'hop', 'splash'].map(n => `arcade/crab-sfx/${n}.wav`),
+      'arcade/crab-sfx/goal.wav',
       ...['blocked', 'car-bump', 'car-pass', 'land', 'milestone', 'splash', 'tram-bell', 'tram-bump', 'tram-pass'].map(n => `arcade/crossing-sfx/${n}.wav`),
       ...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`),
       ...['snap', 'shell', 'power', 'thump'].map(n => `arcade/lagoon-sfx/${n}.wav`),
@@ -106,34 +153,12 @@ export function exportPublic(target) {
     }
     for (const path of paths) {
       if (!lstatSync(join(root, path)).isFile()) throw new Error(`Expected regular file: ${path}`);
-      let bytes = readFileSync(join(root, path));
-      if (path === 'app.json') {
-        const config = JSON.parse(bytes);
-        delete config.expo.ios.appleTeamId;
-        delete config.expo.extra?.eas;
-        delete config.expo.owner;
-        // Contributors build their own app; never point at the family app's store identity.
-        if (config.expo.ios) config.expo.ios.bundleIdentifier = 'com.example.littleisland';
-        if (config.expo.android) config.expo.android.package = 'com.example.littleisland';
-        config.expo.version = '1.0.0';
-        if (config.expo.ios?.buildNumber) config.expo.ios.buildNumber = '1';
-        if (config.expo.android?.versionCode) config.expo.android.versionCode = 1;
-        bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
-      } else if (path === 'package.json') {
-        const config=JSON.parse(bytes);
-        for(const key of Object.keys(config.scripts)) if(key.startsWith('qa:') || key.startsWith('check:words') || key.startsWith('deliver:') || ['ios:preview-bundle-prep','ios:preview-build','ios:restore-generated'].includes(key)) delete config.scripts[key];
-        config.scripts.check=config.scripts.check.replace(' && npm run check:words:export','');
-        bytes=Buffer.from(JSON.stringify(config,null,2)+'\n');
-      } else if (path === 'eas.json') {
-        const config = JSON.parse(bytes);
-        delete config.submit; // Contributors supply their own account, team and store app.
-        bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
-      }
+      const bytes = publicBytes(path);
       scanFile(path, bytes);
       mkdirSync(dirname(join(staging, path)), { recursive: true });
       writeFileSync(join(staging, path), bytes);
     }
-    const readme = readFileSync(join(root, existsSync(join(root, 'PUBLIC_README.md')) ? 'PUBLIC_README.md' : 'README.md'));
+    const [, readme] = publicReadme();
     scanFile('README.md', readme);
     writeFileSync(join(staging, 'README.md'), readme);
     renameSync(staging, destination);

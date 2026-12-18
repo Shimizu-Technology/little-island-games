@@ -20,9 +20,9 @@ vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null 
 vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: function RailBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: function ParadeBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: function RailPauseMeter() { return null; } }));
-vi.mock('../src/arcade/games/crab-crossing/View', () => ({ CrabBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: function GridTeaching() { return null; } }));
@@ -113,7 +113,7 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.GridTeaching);
-    expect(teach.props).toEqual({ crab: false, learning: false });
+    expect(teach.props).toEqual({ learning: false });
   });
 
   it('plays the old board, 10×10 with its arrow pad, at today\'s speeds, guessing helped from the stars', async () => {
@@ -139,9 +139,11 @@ describe('with the switch empty, as it ships', () => {
     const m = await withWorlds();
     // Its own meter, which draws nothing for a level the switch leaves off (tests/rail-play-board.test.tsx).
     expect(m.play.PauseExtra).toBe(m.RailPauseMeter);
-    // ArcadeScreen draws a Rail Parade level under the header only when the switch plays it.
-    const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
-    expect(screen).toContain('(game.id === "rail-parade" && !!level && playsRail3D(level))');
+    // Rail Parade's entry draws a level under the header only when the switch plays it (issue #308), and the
+    // shared screen reads only that choice.
+    const view = { width: 390, height: 844, players: 1 as const };
+    for (const level of [...m.play.levels, 'endless' as const]) expect(m.play.headerMode!(level, view)).toBeUndefined();
+    expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toContain('playsRail3D');
     expect(m.choose.playsRail3D('endless')).toBe(false);
   });
 
@@ -190,6 +192,10 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(m.play.onMap).toBe(m.meter.resetRailTally);
     for (const level of [m.play.level('w1-2'), 'endless' as const]) expect(m.choose.playsRail3D(level)).toBe(true);
     for (const id of ['w2-2', 'learn-1'] as const) expect(m.choose.playsRail3D(m.play.level(id))).toBe(false);
+    // The 3D parade draws under the see-through header; the old levels keep the header above them.
+    const view = { width: 390, height: 844, players: 1 as const };
+    for (const level of [m.play.level('w1-2'), 'endless' as const]) expect(m.play.headerMode!(level, view)).toBe('overlay');
+    for (const id of ['w2-2', 'learn-1'] as const) expect(m.play.headerMode!(m.play.level(id), view)).toBeUndefined();
   });
 
   it('keeps a world off until its own name is in the set', async () => {
