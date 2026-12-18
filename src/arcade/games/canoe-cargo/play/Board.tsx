@@ -210,6 +210,18 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   useEffect(() => {
     if (rescueWait && active) sendReaderTo(continueRef.current);
   }, [rescueWait, active]);
+  // When a paused timed round comes back to the board, VoiceOver moves to the same Continue, which then names the
+  // 3, 2, 1 count. The Pause sheet closing also makes the shared screen send the reader to the game's name or its
+  // Pause button in that same moment, so the board waits until that call has gone and then moves the reader, and
+  // Continue keeps it. Pausing again first calls the move off. A turn of the device that freezes the hold behind
+  // Continue moves the reader there too; no sheet closes then. A round paused during a rescue wait goes back to
+  // that wait, so only the move above runs for it.
+  const pauseWait = active && hud.waiting === 'pause' && !hud.ending;
+  useEffect(() => {
+    if (!pauseWait) return;
+    const later = setTimeout(() => sendReaderTo(continueRef.current), 0);
+    return () => clearTimeout(later);
+  }, [pauseWait]);
   const playing = active && !hud.ending;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);

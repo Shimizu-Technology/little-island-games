@@ -1,10 +1,12 @@
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from "./types";
+import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
 import { PALM_3D } from "./games/palm-patrol/play/switch";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
+import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
@@ -22,8 +24,9 @@ export function nextStarGoal(goals: readonly [string, string, string], earned: n
 /**
  * What a closet says: its heading (also the map's closet button), the line under the heading, each
  * unlock's name, the button on an open unlock and on the chosen one, what a screen reader hears for
- * those two, and whether each unlock is pictured with the child's Islander (`picture: "pair"`, drawn by
- * the game's own companion picture in Art.tsx). The `verb` says how the child takes up an unlock.
+ * those two, and whether each unlock is pictured with the child's Islander (`picture: "pair"`) or as the
+ * hero by themselves (`picture: "alone"`), either drawn by the game's own companion picture in Art.tsx. The
+ * `verb` says how the child takes up an unlock.
  */
 export type ClosetWords = {
   title: string;
@@ -34,7 +37,7 @@ export type ClosetWords = {
   chosen: string;
   chooseLabel: string;
   chosenLabel: string;
-  picture?: "pair";
+  picture?: "pair" | "alone";
 };
 
 /**
@@ -44,6 +47,9 @@ export type ClosetWords = {
  * child's Islander uses, wherever a world plays the 3D grove (spec decision Q1); with the switch empty
  * its closet is today's. Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
  * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
+ * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
+ * and, wherever a world plays the 3D canoe hold, pictures Poko himself in each outfit in place of the canoe
+ * picture and its outfit badge; with the switch empty its closet is today's.
  */
 export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -58,6 +64,7 @@ export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined
     title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
+  "canoe-cargo": () => CARGO_3D.size ? { ...outfitWords(arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" } : undefined,
 };
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */

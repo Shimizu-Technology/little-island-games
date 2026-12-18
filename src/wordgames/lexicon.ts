@@ -49,13 +49,16 @@ const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
   'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
 };
 /**
- * Fruit Bat Flight's two dares (src/arcade/dares.ts, slots 4048 and 4049) as their title and detail read when
- * children found words in them. The new flight's say "golden fruit", and GOLDEN was never in the list, so the
- * list reads these copies whatever the game's switch says.
+ * Dares whose words change with a game's switch, by slot (src/arcade/dares.ts), each title and detail as it read
+ * when children found words in it. The list reads these copies whatever the switches say, so it keeps every word
+ * of today's text and takes none from the new. Fruit Bat Flight's new ones (4048, 4049) say "golden fruit", and
+ * GOLDEN was never in the list; Canoe Cargo's 3D hold (4064, 4065) words its details differently.
  */
 const FROZEN_DARES: Readonly<Record<number, readonly [title: string, detail: string]>> = {
   4048: ['Collect 15 fruit', 'Fly through the fruit. Bumps are fine.'],
   4049: ['Collect 28 fruit', 'Fly through the fruit in the gusts. Bumps are fine.'],
+  4064: ['Two canoes at once', 'Send two canoes with one piece.'],
+  4065: ['Three canoes at once', 'Send three canoes with one piece.'],
 };
 let lexicon: ReadonlySet<string> | undefined;
 let trie: TrieNode | undefined;
