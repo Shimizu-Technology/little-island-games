@@ -16,10 +16,10 @@ import { CLOCK_PER_TICK, COLS, COUNT_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHI
 export const HELPERS = [false, true] as const;
 /** Served seeds per level. */
 export const POOL = 8;
-/** The levels whose seed pools are proved here: World 1 now, Worlds 2 to 6 with CC1.07. */
-export const PROVED_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => id.startsWith("w1-"));
+/** The levels whose seed pools are proved here: all 48 arcade levels, w1-1 to w6-8 (Number Voyage comes with CC1.13). */
+export const PROVED_LEVELS: readonly LevelId[] = allLevelIds.filter((id) => !id.startsWith("learn-"));
 /** Dares proved on every served seed of their level: at least this many rows sent by one bundle. */
-export const DARE_ROWS: Readonly<Partial<Record<LevelId, number>>> = { "w1-6": 2 };
+export const DARE_ROWS: Readonly<Partial<Record<LevelId, number>>> = { "w1-6": 2, "w5-2": 3 };
 /** Endless's speed cap starts at 60 rows; the proof plays 80 rows past it. */
 export const ENDLESS_CAP_ROWS = (ENDLESS_TIER_MS.length - 1) * ENDLESS_TIER_ROWS;
 export const ENDLESS_PROOF_ROWS = ENDLESS_CAP_ROWS + 80;
