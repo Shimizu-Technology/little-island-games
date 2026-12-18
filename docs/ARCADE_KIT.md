@@ -54,6 +54,8 @@ Receipts outside Git: `little-island-games-artifacts/island-arcade/arcade-kit/sp
 
 Workers must not generate speech or modify the existing voice banks. Registered English lines live in `scripts/arcade-speech.json`; run `python3 scripts/export-arcade-audio.py` immediately before the lead's combined narration generation. This stages `scripts/learn/arcade.json` for the existing manifest collector. Commit that staged manifest with the generated, decoded, complete warm/calm banks. Leaving an incomplete live manifest would break the existing bank-completeness gate, so it is deliberately not staged by this worker.
 
+When a recorded line's words change, keep its key and list it in `src/arcade/unrecorded.ts`. The arcade then never plays its old clip, and the words stay on screen. The lead records both voices as above and empties the list in the same commit. `tests/arcade-unrecorded.test.tsx` checks the list: a listed line must differ from its recording in `scripts/learn/arcade.json`, and every other line must match its recording word for word. Crab Crossing's two intro lines (p1.12) are the first to use it.
+
 The 20 keys cover six instructions and fourteen `arcade-phoneme-*` cues. Phoneme cue text uses an explicit English anchor word; the lead should audition the generated cues and tune isolated phonetic audio before family acceptance. No new clip is required for gameplay: letters, prompts, shapes and tones remain available. Existing curated `wordAudio` keys and original reading pictures supply blended words. Words with a two-sound `x` are excluded from the three-sound learning levels. Reading responses and picture choice have no timer.
 
 ## Add a new arcade game

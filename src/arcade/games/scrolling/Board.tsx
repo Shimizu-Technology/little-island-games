@@ -18,6 +18,7 @@ export type BoardProps = {
   helper: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
   onTone: ArcadeTone;
   onPause?: () => void;
   debug: boolean;
@@ -38,6 +39,7 @@ export function RunBoard(props: BoardProps) {
       helper={props.helper}
       outfit={props.outfit}
       onResult={props.onResult}
+      onEnd={props.onEnd}
       onTone={props.onTone}
       atmosphere={props.atmosphere}
       overlayTop={props.overlayTop}

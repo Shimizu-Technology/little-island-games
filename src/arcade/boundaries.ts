@@ -133,7 +133,7 @@ function table(game: ArcadeId): GameTable {
         ],
         rows: allLevelIds.map(id => {
           const l = crossingLevel(id);
-          if (!l) return { level: id, values: { distance: null, restShare: null, speed: null, maxRun: null } };
+          if (!l || l.counting) return { level: id, values: { distance: null, restShare: null, speed: null, maxRun: null } };
           return { level: id, values: { distance: l.distance, restShare: round(l.recipe.restShare), speed: round(fastest(l, false)), maxRun: measured.get(l.id)!.maxRun } };
         }),
         helper: crossingLevels.map(l => ({ level: l.id, metric: "speed", off: round(fastest(l, false)), on: round(fastest(l, true)), harder: "up" as const })),

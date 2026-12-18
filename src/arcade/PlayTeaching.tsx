@@ -1,10 +1,15 @@
 import { Button, Copy, Heading } from "../board/WarmUI";
 import React from "react";
 import { View } from "react-native";
+import type { OutfitId } from "./progress";
 
 export type ArcadeTeachProps = {
   learning: boolean; together: boolean; goal: string;
   onTone: (tone: string, haptic?: boolean) => void;
+  /** The outfit the game's hero wears (Crab Crossing's lesson dresses Kiko in it). */
+  outfit?: OutfitId;
+  /** False while the app is in the background or the sheet is closing: a drawn demo stops and frees its surface. */
+  active?: boolean;
 };
 /** Game demos supply only their teaching content; the frame owns the sheet and completion. */
 export function PlayTeaching({ children, goal, detail, onHear, onPlay }: {

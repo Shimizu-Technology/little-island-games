@@ -8,7 +8,8 @@
  */
 import type { Bank, Dare, PuzzleRef, SaveCatalog } from "../state/challenge";
 import { sha256Hex } from "../puzzles/sha256";
-import { arcadeIds, type ArcadeFacts, type ArcadeId, type LevelId } from "./types";
+import { playsCrossing3D } from "./games/crab-crossing/play/choose";
+import { arcadeIds, worldOf, type ArcadeFacts, type ArcadeId, type LevelId } from "./types";
 
 export type ArcadeDare = { slot: number; game: ArcadeId; level: LevelId; fact: keyof ArcadeFacts; at: "least" | "most"; value: number; title: string; detail: string };
 
@@ -17,6 +18,17 @@ export const arcadeDareBank: Record<ArcadeId, number> = Object.fromEntries(arcad
 /** Dare slots 4000–4071: eight per game, in shelf-independent `arcadeIds` order. Append only. */
 const slot = (game: ArcadeId, n: number) => 4000 + arcadeIds.indexOf(game) * 8 + n;
 
+/**
+ * Both crab boards count `clean`, each in its own way: the 3D crossing counts stretches of 10 new
+ * rows in a row without a bump, the old board whole crossings. So the words follow the board that
+ * plays the level. They are no part of the dare's meaning, and a saved mark never depends on them.
+ */
+type Words = readonly [title: string, detail: string];
+const crabDare = (n: number, level: LevelId, value: number, crossings: Words, stretches: Words): ArcadeDare => {
+  const [title, detail] = playsCrossing3D({ id: level, world: worldOf(level) }) ? stretches : crossings;
+  return { slot: slot("crab-crossing", n), game: "crab-crossing", level, fact: "clean", at: "least", value, title, detail };
+};
+
 export const arcadeDares: readonly ArcadeDare[] = [
   { slot: slot("reef-builder", 0), game: "reef-builder", level: "w1-4", fact: "fish", at: "least", value: 4, title: "Free 4 fish", detail: "Clear a line through a fish to let it swim free." },
   { slot: slot("reef-builder", 1), game: "reef-builder", level: "w5-4", fact: "fish", at: "least", value: 8, title: "Free 8 fish", detail: "Clear lines through 8 fish, around the rocks." },
@@ -24,8 +36,8 @@ export const arcadeDares: readonly ArcadeDare[] = [
   { slot: slot("shell-song", 1), game: "shell-song", level: "w3-6", fact: "replays", at: "most", value: 0, title: "Listen-only chorus", detail: "Echo each song without tapping Replay. A slip is fine." },
   { slot: slot("rail-parade", 0), game: "rail-parade", level: "w1-5", fact: "streak", at: "least", value: 6, title: "6 chicks in a row", detail: "Collect 6 chicks in a row without a bump." },
   { slot: slot("rail-parade", 1), game: "rail-parade", level: "w4-3", fact: "streak", at: "least", value: 12, title: "12 chicks in a row", detail: "Collect 12 chicks in a row without a bump." },
-  { slot: slot("crab-crossing", 0), game: "crab-crossing", level: "w2-2", fact: "clean", at: "least", value: 1, title: "One clean crossing", detail: "Make one whole crossing without a bump." },
-  { slot: slot("crab-crossing", 1), game: "crab-crossing", level: "w5-3", fact: "clean", at: "least", value: 2, title: "Two clean crossings", detail: "Make two whole crossings without a bump." },
+  crabDare(0, "w2-2", 1, ["One clean crossing", "Make one whole crossing without a bump."], ["One clean stretch", "Hop 10 new rows in a row without a bump."]),
+  crabDare(1, "w5-3", 2, ["Two clean crossings", "Make two whole crossings without a bump."], ["Two clean stretches", "Hop 10 new rows in a row without a bump. Do it twice."]),
   { slot: slot("palm-patrol", 0), game: "palm-patrol", level: "w1-5", fact: "aim", at: "least", value: 60, title: "Land 6 of 10 tosses", detail: "Aim well: land 6 of every 10 coconuts. Bumps are fine." },
   { slot: slot("palm-patrol", 1), game: "palm-patrol", level: "w3-4", fact: "aim", at: "least", value: 70, title: "Land 7 of 10 tosses", detail: "Aim well: land 7 of every 10 coconuts. Bumps are fine." },
   { slot: slot("beach-ball", 0), game: "beach-ball", level: "w2-1", fact: "rally", at: "least", value: 6, title: "Rally of 6", detail: "Hit gently so Bibi can return it. Keep one rally going for 6 hits." },

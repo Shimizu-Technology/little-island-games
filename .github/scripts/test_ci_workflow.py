@@ -12,7 +12,7 @@ JOBS = dict(re.findall(r'^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)', WORKFLOW.split('jobs
 class WorkflowTests(unittest.TestCase):
     def test_three_parallel_lanes_depend_only_on_classification(self):
         self.assertEqual(set(JOBS), {'changes', 'puzzles', 'check', 'export'})
-        for name, timeout in [('puzzles', 45), ('check', 30), ('export', 30)]:
+        for name, timeout in [('puzzles', 45), ('check', 45), ('export', 30)]:
             with self.subTest(job=name):
                 job = JOBS[name]
                 self.assertIn('    needs: changes\n', job)
