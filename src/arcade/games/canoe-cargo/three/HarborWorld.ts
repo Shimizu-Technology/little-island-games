@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   Box3,
+  Color,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -23,7 +24,10 @@ import { cargoKinds, type CargoKind } from '../engine';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeHarbor } from './dispose';
 import type { HarborCell, HarborSceneFrame } from './frame';
-import { HARBOR_WEATHER, PARTICLE, resolveHarborLook, type HarborWeather, type ResolvedHarborLook } from './look';
+import { HARBOR_WEATHER, PARTICLE, type HarborWeather, type HarborWorldId, type ResolvedHarborLook } from './look';
+import { harborLookOf } from './worlds';
+import { horizonOf } from './worldPieces';
+import { WorldPieces, type HarborScenery } from './worldScenery';
 import {
   BADGE_Z,
   badgeGeometry,
@@ -40,15 +44,21 @@ import {
   parcelInkGeometry,
   pilingGeometry,
   RIM_HEIGHT,
+  lanternGlowGeometry,
   rescueFoamGeometry,
+  sailFlashGeometry,
   sailingCanoeGeometry,
+  spotlightGeometry,
+  sprayDropGeometry,
   skyGeometry,
   stuckCrateGeometry,
   WALL_THICK,
   WATER_Y,
   weatherParticleGeometry,
   HOLD_FRONT_Z,
+  HOLD_BACK_Z,
   CARGO_INK,
+  PARCEL_FRONT,
 } from './pieces';
 import { buildPoko, type PokoModel } from './poko';
 import { attachPaddle, poseHarborIslander, type Paddle } from './stance';
@@ -68,10 +78,17 @@ import {
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, canoes: 4, pilings: 24, weather: 56, flash: 4, spray: 32 } as const;
 
 /** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
+
+/** Where the amber gunwale glow sits at rest (world y), along the top of the hold. */
+const HIGH_WATER_Y = (HOLD_ROWS / 2) * ROW_STRETCH + RIM_HEIGHT - 0.12;
+/** The sunset spotlight reaches this far above the hold's keel (world units): over the rim and into the sky. */
+const SPOTLIGHT_HEIGHT = HOLD_ROWS * ROW_STRETCH + 7;
+/** How far in front of a parcel's face the gold sail-flash is drawn. */
+const FLASH_Z = PARCEL_FRONT + 0.06;
 
 /** Dock pilings stand this far apart; each of the two rows holds at most this many (Poko's piling takes one slot). */
 export const PILING_STEP = 2.4;
@@ -91,13 +108,33 @@ export function canoeOnLagoon(row: number, col: number, horizonZ: number): [numb
 export type HarborWorldOptions = {
   readonly outfit?: OutfitId;
   readonly atmosphere?: Atmosphere;
+  /** The world whose harbor shows first (Picnic Harbor when not given). */
+  readonly world?: HarborWorldId;
+  /** Every world the round may show, built before it starts (Free Play's cycle); just `world` when not given. */
+  readonly worlds?: readonly HarborWorldId[];
 };
+
+/** The backdrop's painted pieces whose colours ease from one world to the next: sky, lagoon and headland. */
+type Backdrop = { readonly sky: BufferGeometry; readonly lagoon: BufferGeometry; readonly headland: BufferGeometry };
+/** The size the backdrop was last built at, so the next world's colours can be built to match it vertex for vertex. */
+type BackdropSize = { readonly near: number; readonly far: number; readonly span: number };
+/** The lights a look sets. */
+type Lights = { hemiSky: Color; hemiGround: Color; hemi: number; ambient: number; sunColor: Color; sun: number; sunAt: [number, number, number] };
+function lightsOf(look: ResolvedHarborLook): Lights {
+  const s = look.sky;
+  return {
+    hemiSky: new Color(s.hemiSky), hemiGround: new Color(s.hemiGround), hemi: s.hemiIntensity, ambient: s.ambientIntensity,
+    sunColor: new Color(s.sunColor), sun: look.sunIntensity, sunAt: [s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]],
+  };
+}
+const colours = (g: BufferGeometry) => g.getAttribute('color').array as Float32Array;
 
 export type HarborFrameStats = { drawCalls: number; triangles: number };
 
 const framingKey = (f: HarborFrameInput) => `${f.width}|${f.height}|${f.insets?.top}|${f.insets?.bottom}|${f.insets?.left}|${f.insets?.right}|${f.overlayTop}|${f.showButtons}|${f.mode}`;
 type HarborFrameInput = Pick<HarborSceneFrame, 'width' | 'height' | 'insets' | 'overlayTop' | 'showButtons' | 'mode'>;
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * The 3D Picnic Harbor: fixed camera, full-bleed lagoon and headland, the carved canoe hold, the
@@ -116,6 +153,13 @@ export class HarborWorld {
   private framingAt = '';
   private lookNow: ResolvedHarborLook;
   private lookAt = '';
+  private atmosphereNow: Atmosphere;
+  /** The world the harbor shows, or the two it is easing between. */
+  private sceneryNow: HarborScenery;
+  /** While an ease runs: the backdrop's colours for the world eased from and the world eased to, for one sky and screen. */
+  private mixing: { key: string; from: Float32Array[]; to: Float32Array[]; lightsTo: Lights } | null = null;
+  private backdropSize: BackdropSize = { near: 60, far: -100, span: 60 };
+  private readonly pieces: WorldPieces;
   private outfitNow: OutfitId;
   private rigHeight = 1.8;
 
@@ -126,6 +170,11 @@ export class HarborWorld {
   /** Transparent glows: the lantern light, and the foam column and high-water glow (vertex alpha). */
   private readonly lanternMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
   private readonly fxMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  /** The glows whose strength changes each frame, each on its own material: the amber gunwale, the gold sail-flash, the lantern glow and the sunset spotlight. */
+  private readonly amberMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly flashMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly glowMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly spotMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
 
   /** Geometries this world built and still holds (freed on replace and on dispose). */
   private readonly owned = new Set<BufferGeometry>();
@@ -148,6 +197,10 @@ export class HarborWorld {
   private readonly dropColumn: Mesh;
   private readonly highWater: Mesh;
   private readonly rescue: Mesh;
+  private readonly flash: Batch;
+  private readonly lanternGlow: Mesh;
+  private readonly spotlight: Mesh;
+  private readonly spray: Batch;
   private readonly weather: Batch;
   private weatherNow: HarborWeather = HARBOR_WEATHER.clear;
   private readonly islanderHolder = new Group();
@@ -160,7 +213,13 @@ export class HarborWorld {
     const m = this.materials;
     this.scene.add(this.hemi, this.ambient, this.sun);
     this.outfitNow = options.outfit ?? 'island';
-    this.lookNow = resolveHarborLook(options.atmosphere ?? defaultAtmosphere);
+    const world = options.world ?? 'w1';
+    this.atmosphereNow = options.atmosphere ?? defaultAtmosphere;
+    this.sceneryNow = { from: world, to: world, t: 0 };
+    this.lookNow = harborLookOf(this.atmosphereNow, world);
+    this.pieces = new WorldPieces(this.scene, m);
+    for (const w of options.worlds ?? [world]) this.pieces.ensure(w);
+    this.pieces.ensure(world);
     this.framingNow = harborFraming(390, 844, { top: 47, bottom: 34, left: 0, right: 0 });
 
     const own = <G extends BufferGeometry>(g: G): G => { this.owned.add(g); return g; };
@@ -195,11 +254,21 @@ export class HarborWorld {
 
     this.dropColumn = new Mesh(own(dropColumnGeometry()), this.fxMat);
     this.dropColumn.renderOrder = 2;
-    this.highWater = new Mesh(own(highWaterGlowGeometry()), this.fxMat);
+    this.highWater = new Mesh(own(highWaterGlowGeometry()), this.amberMat);
     this.highWater.renderOrder = 2;
-    this.highWater.position.set(0, (HOLD_ROWS / 2) * ROW_STRETCH + RIM_HEIGHT - 0.12, HOLD_FRONT_Z + 0.14);
+    this.highWater.position.set(0, HIGH_WATER_Y, HOLD_FRONT_Z + 0.14);
     this.rescue = new Mesh(own(rescueFoamGeometry()), m.glow);
-    for (const mesh of [this.dropColumn, this.highWater, this.rescue]) { mesh.visible = false; this.scene.add(mesh); }
+    this.lanternGlow = new Mesh(own(lanternGlowGeometry()), this.glowMat);
+    this.lanternGlow.renderOrder = 2;
+    this.lanternGlow.position.set(0, RIM_HEIGHT / 2, HOLD_FRONT_Z + 0.1);
+    // The spotlight falls on the back planks, behind the lantern light and every parcel, so the cargo stays as readable as ever.
+    this.spotlight = new Mesh(own(spotlightGeometry(SPOTLIGHT_HEIGHT)), this.spotMat);
+    this.spotlight.renderOrder = 1;
+    this.spotlight.position.set(0, -(HOLD_ROWS / 2) * ROW_STRETCH, HOLD_BACK_Z + 0.02);
+    for (const mesh of [this.dropColumn, this.highWater, this.rescue, this.lanternGlow, this.spotlight]) { mesh.visible = false; this.scene.add(mesh); }
+    // The gold sail-flash sits just in front of the parcels' faces, so a full row reads as one bright gold band.
+    this.flash = makeBatch('flash', this.scene, own(sailFlashGeometry()), this.flashMat, HARBOR_POOLS.flash, 3);
+    this.spray = makeBatch('spray', this.scene, own(sprayDropGeometry()), m.glow, HARBOR_POOLS.spray, 3);
 
     this.weather = makeBatch('weather', this.scene, placeholder(), m.glow, HARBOR_POOLS.weather);
 
@@ -217,6 +286,10 @@ export class HarborWorld {
 
   get framing(): HarborFraming { return this.framingNow; }
   get currentLook(): ResolvedHarborLook { return this.lookNow; }
+  /** The world the harbor shows now, or the two it is easing between. */
+  get scenery(): HarborScenery { return this.sceneryNow; }
+  /** Each kind of a world's own pieces and the screen spots they take, for tests. */
+  piecesOf(world: HarborWorldId) { return this.pieces.spotsOf(world); }
   get outfit(): OutfitId { return this.outfitNow; }
 
   /** Swap a mesh's geometry for a new one this world owns, freeing the old. */
@@ -270,7 +343,6 @@ export class HarborWorld {
     this.ambient.intensity = s.ambientIntensity;
     this.sun.color.set(s.sunColor); this.sun.intensity = look.sunIntensity;
     this.sun.position.set(s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]);
-    this.swap(this.sky, skyGeometry(look));
     const weather = look.weather;
     this.weatherNow = weather;
     if (weather.form !== PARTICLE.none) {
@@ -294,11 +366,15 @@ export class HarborWorld {
     const cx = (p.left + p.right) / 2, span = p.right - p.left + 60;
     // The horizon sits behind the header (and the top of the portrait dock band).
     const hy = f.hold.y + f.hold.height / 2;
-    const horizonY = f.orientation === 'portrait' ? f.top + f.dockBand * 0.3 : f.top * 0.75;
-    const uh = (hy - horizonY) / f.cell;
+    const uh = (hy - horizonOf(f)) / f.cell;
     const far = (WATER_Y * COS_PITCH - uh) / SIN_PITCH;
     this.horizonZ = far;
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
+    // The whole backdrop (sky, lagoon and headland) is built anew in the current world's own colours, so
+    // nothing is left half-mixed; an ease under way mixes again from these colours at the same point.
+    this.mixing = null;
+    this.backdropSize = { near, far, span };
+    this.swap(this.sky, skyGeometry(look));
     // The lagoon runs from under the camera's feet to the horizon.
     this.swap(this.lagoon, lagoonGeometry(look, near, far - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
@@ -311,6 +387,7 @@ export class HarborWorld {
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
     if (lookOnly) return;
+    this.pieces.layout(f);
 
     // Dock: a deck across the top of the hold in portrait, a timber pier on the left in landscape.
     resetOutlined(this.pilings);
@@ -367,11 +444,21 @@ export class HarborWorld {
     const fk = framingKey(frame);
     const atmosphere = frame.atmosphere ?? defaultAtmosphere;
     const lk = lookKey(atmosphere);
-    if (lk !== this.lookAt) { this.lookAt = lk; this.lookNow = resolveHarborLook(atmosphere); this.applyLook(this.lookNow); }
+    const scenery = frame.scenery ?? { ...this.sceneryNow, to: this.sceneryNow.from, t: 0 };
+    for (const w of [scenery.from, scenery.to]) this.pieces.ensure(w);
+    // A new sky, or a new world to ease from, rebuilds the backdrop in that world's own colours.
+    if (lk !== this.lookAt || scenery.from !== this.lookNow.world) {
+      this.lookAt = lk;
+      this.atmosphereNow = atmosphere;
+      this.lookNow = harborLookOf(atmosphere, scenery.from);
+      this.applyLook(this.lookNow);
+    }
     if (fk !== this.framingAt) {
       this.framingAt = fk;
       this.applyFraming(harborFraming(frame.width, frame.height, frame.insets, frame.overlayTop ?? 62, frame.showButtons ?? false, frame.mode ?? 'normal'));
     }
+    this.sceneryNow = { from: scenery.from, to: scenery.to, t: Math.max(0, Math.min(1, scenery.t)) };
+    this.easeBackdrop();
     if (frame.outfit) this.setOutfit(frame.outfit);
     const voyage = (frame.mode ?? 'normal') === 'number-voyage';
 
@@ -419,8 +506,111 @@ export class HarborWorld {
       this.rescue.position.set(0, y - 0.5 * ROW_STRETCH, HOLD_FRONT_Z - 0.1);
     }
 
+    // The hull: the carved frame, its back planks and its gunwale glows move up and down together; the cargo stays on its cells.
+    const hullY = -(frame.hull ?? 0) * ROW_STRETCH;
+    for (const mesh of [this.holdBack, this.holdFrame, this.holdInk]) mesh.position.y = hullY;
+    this.lanternGlow.position.y = RIM_HEIGHT / 2 + hullY;
+    this.highWater.position.y = HIGH_WATER_Y + hullY;
+    this.amberMat.opacity = frame.highWater ? Math.max(0, Math.min(1, frame.amber ?? 1)) : 0;
+
+    // The gold sail-flash: a band across each full row, running from the left wall as the gold wave sweeps across.
+    reset(this.flash);
+    const flash = frame.flash;
+    if (flash && flash.sweep > 0 && flash.glow > 0) {
+      this.flashMat.opacity = Math.min(1, flash.glow);
+      for (const row of flash.rows) {
+        const [, y, z] = cellToWorld(row, 0, FLASH_Z);
+        push(this.flash, -HOLD_COLS / 2, y, z, 0, 0, 0, HOLD_COLS * Math.min(1, flash.sweep), ROW_STRETCH, 1);
+      }
+    }
+    finish(this.flash);
+    const glow = frame.lanternGlow ?? 0, spot = frame.spotlight ?? 0;
+    this.lanternGlow.visible = glow > 0;
+    this.glowMat.opacity = Math.min(1, glow);
+    this.spotlight.visible = spot > 0;
+    this.spotMat.opacity = Math.min(1, spot);
+
+    // Sea-foam spray drops, in front of the hold.
+    reset(this.spray);
+    for (const d of frame.spray ?? []) {
+      const [x, y] = cellToWorld(d.row, d.col);
+      push(this.spray, x, y, HOLD_FRONT_Z + 0.3, 0, 0, 0, Math.max(0.05, d.size));
+    }
+    finish(this.spray);
+
+    this.posePoko(frame.poko?.cheer ?? 0, frame.poko?.wave ?? 0, frame.clock, frame.reducedMotion);
     poseHarborIslander(this.rig, { ...(frame.islander ?? {}), clock: frame.clock, reducedMotion: frame.reducedMotion }, this.paddle);
+    this.pieces.place(this.sceneryNow, this.horizonZ, frame.clock, frame.reducedMotion);
     this.updateWeather(frame.clock, frame.reducedMotion);
+  }
+
+  /** The backdrop's three painted pieces. */
+  private backdrop(): Backdrop {
+    return { sky: this.sky.geometry, lagoon: this.lagoon.geometry, headland: this.headland.geometry };
+  }
+
+  /**
+   * Ease the backdrop `t` of the way to the next world: its sky, lagoon and headland colours are mixed
+   * in place, vertex by vertex, and the lights are mixed too. Nothing is rebuilt while the ease runs,
+   * so every frame moves on smoothly from the last; a new sky or screen mid-ease builds the whole
+   * backdrop again and carries on from the same `t`, so the colours land where the ease has them.
+   */
+  private easeBackdrop(): void {
+    const { from, to, t } = this.sceneryNow;
+    const targets = this.backdrop(), list = [targets.sky, targets.lagoon, targets.headland];
+    if (from === to || t <= 0) {
+      if (this.mixing) {
+        list.forEach((g, i) => { colours(g).set(this.mixing!.from[i]); g.getAttribute('color').needsUpdate = true; });
+        this.mixing = null;
+        this.setLights(lightsOf(this.lookNow), lightsOf(this.lookNow), 0);
+      }
+      return;
+    }
+    const key = `${to}|${this.lookAt}|${this.framingAt}`;
+    if (!this.mixing || this.mixing.key !== key) {
+      // Both ends are built from their looks, never read back from the live pieces, which may be part-mixed.
+      const lookTo = harborLookOf(this.atmosphereNow, to);
+      this.mixing = { key, from: this.backdropColours(this.lookNow), to: this.backdropColours(lookTo), lightsTo: lightsOf(lookTo) };
+    }
+    const mix = this.mixing;
+    list.forEach((g, i) => {
+      const a = mix.from[i], b = mix.to[i], out = colours(g);
+      if (a.length === b.length && out.length === a.length) for (let k = 0; k < out.length; k++) out[k] = a[k] + (b[k] - a[k]) * t;
+      g.getAttribute('color').needsUpdate = true;
+    });
+    this.setLights(lightsOf(this.lookNow), mix.lightsTo, t);
+  }
+
+  /**
+   * The vertex colours of the backdrop's sky, lagoon and headland for a look, at the size the harbor last
+   * laid them out. The geometries built to read them are freed at once.
+   */
+  private backdropColours(look: ResolvedHarborLook): Float32Array[] {
+    const { near, far, span } = this.backdropSize;
+    return [skyGeometry(look), lagoonGeometry(look, near, far - 1, span), headlandGeometry(look, span)]
+      .map(g => { const c = Float32Array.from(colours(g)); g.dispose(); return c; });
+  }
+
+  private setLights(a: Lights, b: Lights, t: number): void {
+    this.hemi.color.lerpColors(a.hemiSky, b.hemiSky, t);
+    this.hemi.groundColor.lerpColors(a.hemiGround, b.hemiGround, t);
+    this.hemi.intensity = lerp(a.hemi, b.hemi, t);
+    this.ambient.intensity = lerp(a.ambient, b.ambient, t);
+    this.sun.color.lerpColors(a.sunColor, b.sunColor, t);
+    this.sun.intensity = lerp(a.sun, b.sun, t);
+    this.sun.position.set(lerp(a.sunAt[0], b.sunAt[0], t), lerp(a.sunAt[1], b.sunAt[1], t), lerp(a.sunAt[2], b.sunAt[2], t));
+  }
+
+  /**
+   * Poko's cheer lifts both wings and flaps them with a little hop; the encouraging wave lifts the
+   * right wing and waves it slowly. Under Reduce Motion the wings rise and hold still.
+   */
+  private posePoko(cheer: number, wave: number, clock: number, still: boolean): void {
+    const c = Math.max(0, Math.min(1, cheer)), w = Math.max(0, Math.min(1, wave));
+    const flap = still ? 0 : Math.sin(clock * 18) * 0.35, sway = still ? 0 : Math.sin(clock * 6) * 0.4;
+    this.poko.wingL.rotation.z = -0.25 - c * (1.2 + flap);
+    this.poko.wingR.rotation.z = 0.25 + Math.max(c * (1.2 + flap), w * (1.7 + sway));
+    this.poko.body.position.y = still ? 0 : c * 0.08 * Math.abs(Math.sin(clock * 9));
   }
 
   private updateWeather(clock: number, still: boolean): void {
@@ -464,10 +654,13 @@ export class HarborWorld {
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
     return {
-      geometries: [...this.owned],
-      materials: [this.lanternMat, this.fxMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      geometries: [...this.owned, ...this.pieces.geometries],
+      materials: [this.lanternMat, this.fxMat, this.amberMat, this.flashMat, this.glowMat, this.spotMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
+
+  /** Poko's wing and hop pose this frame, for tests. */
+  get pokoPose() { return { wingL: this.poko.wingL.rotation.z, wingR: this.poko.wingR.rotation.z, hop: this.poko.body.position.y }; }
 
   /** Where Poko's own piling stands (world units), for tests and later choreography. */
   get pokoPerch() { return this.pokoPiling; }
@@ -480,5 +673,6 @@ export class HarborWorld {
     this.poko.dispose();
     disposeHarbor(this.scene, geometries, materials);
     this.owned.clear();
+    this.pieces.geometries.length = 0;
   }
 }

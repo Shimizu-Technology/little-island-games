@@ -164,8 +164,9 @@ describe("the proved 48-level pool", () => {
     const script = readFileSync("scripts/arcade/prove-patrol.ts", "utf8");
     expect(script).not.toMatch(/certified\.ts["'`]/);
     expect(script).toContain('"src/arcade/games/palm-patrol/patrol/proved.ts"');
-    const choose = "src/arcade/games/palm-patrol/play/choose.ts";
-    if (existsSync(choose)) expect(readFileSync(choose, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\)/);
+    // The switch lives in play/switch.ts, which imports nothing; play/choose.ts re-exports it.
+    const swtch = "src/arcade/games/palm-patrol/play/switch.ts";
+    if (existsSync(swtch)) expect(readFileSync(swtch, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\)/);
   });
 
   for (const level of patrolLevels.filter((l) => l.world === "w1"))

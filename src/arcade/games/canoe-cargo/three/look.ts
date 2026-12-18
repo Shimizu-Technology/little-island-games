@@ -40,6 +40,12 @@ export const HARBOR_ACTORS = {
   rescueFoam: '#F4FFFC',
   rescueSpray: '#B5F0E6',
   rescueWave: '#4FC7C0',
+  /** The gold sail-flash on a full row: a warm gold band with a pale gold core. */
+  sailFlash: '#FFD54A',
+  sailFlashCore: '#FFF6C9',
+  /** The warm sunset spotlight on a Full Voyage: soft coral orange fading to pale apricot. */
+  sunset: '#FF9A5C',
+  sunsetCore: '#FFD59A',
 } as const;
 
 /** The carved canoe hold, bamboo gunwales and the plank dock (lit by the sky). */
@@ -87,7 +93,7 @@ export type HarborSky = {
   readonly sunPosition: readonly [number, number, number];
 };
 
-export const PICNIC_HARBOR: Record<Atmosphere['timeOfDay'], HarborSky> = {
+export const PICNIC_HARBOR: HarborSkies = {
   day: {
     skyTop: '#6CC7EC', skyHorizon: '#D4F3F6',
     lagoonNear: '#3DB5C4', lagoonFar: '#7FD6D2', ripple: '#C9F4EE',
@@ -131,7 +137,15 @@ export const HARBOR_WEATHER: Record<Atmosphere['weather'], HarborWeather> = {
   fireflies: { skyTint: '#FFFFFF', tint: 0, sun: 1, particle: '#FFF27A', particleAlt: '#D8FF8A', form: PARTICLE.spark, fall: 0.15, drift: true },
 };
 
+/** The six arcade worlds a harbor can be drawn as; Picnic Harbor is `w1`. */
+export type HarborWorldId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6';
+
+/** A world's harbor under each Home sky. */
+export type HarborSkies = Record<Atmosphere['timeOfDay'], HarborSky>;
+
 export type ResolvedHarborLook = {
+  /** The world whose harbor this is. */
+  readonly world: HarborWorldId;
   readonly atmosphere: Atmosphere;
   readonly sky: HarborSky;
   readonly weather: HarborWeather;
@@ -141,18 +155,22 @@ export type ResolvedHarborLook = {
   readonly sunIntensity: number;
 };
 
-function mixHex(a: string, b: string, t: number): string {
+export function mixHex(a: string, b: string, t: number): string {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
   const ch = (p: number, s: number) => (p >> s) & 255;
   const out = [16, 8, 0].map(s => Math.round(ch(pa, s) + (ch(pb, s) - ch(pa, s)) * t));
   return `#${out.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-export function resolveHarborLook(atmosphere: Atmosphere = defaultAtmosphere): ResolvedHarborLook {
-  const sky = PICNIC_HARBOR[atmosphere.timeOfDay] ?? PICNIC_HARBOR.day;
+/**
+ * A harbor's look under a Home sky and weather: Picnic Harbor's unless a world's own skies are given
+ * (three/worlds.ts gives them for Worlds 2 to 6).
+ */
+export function resolveHarborLook(atmosphere: Atmosphere = defaultAtmosphere, skies: HarborSkies = PICNIC_HARBOR, world: HarborWorldId = 'w1'): ResolvedHarborLook {
+  const sky = skies[atmosphere.timeOfDay] ?? skies.day;
   const weather = HARBOR_WEATHER[atmosphere.weather] ?? HARBOR_WEATHER.clear;
   return {
-    atmosphere, sky, weather,
+    world, atmosphere, sky, weather,
     skyTop: mixHex(sky.skyTop, weather.skyTint, weather.tint),
     skyHorizon: mixHex(sky.skyHorizon, weather.skyTint, weather.tint),
     sunIntensity: sky.sunIntensity * weather.sun,

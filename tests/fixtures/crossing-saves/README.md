@@ -24,4 +24,6 @@ export { arcadeDareCatalog } from './src/arcade/dares';
 
 It covers the two parts of a save Crab Crossing writes: Arcade progress and Challenge marks. To check a whole save in an older version, run `tests/crossing-progress.test.tsx` with `CROSSING_NEW_SAVE=<file>` and parse that file with the older version's own `parseSave`.
 
+`tests/islander-make-later.test.tsx` does that in the suite for `test-4.0.0-21.json`: it loads `d6385dc2`'s own `parseSave` and `encodeSave` from git history and reads the save this build writes after "Make it later".
+
 `tests/crossing-progress.test.tsx` pins these bytes. Don't regenerate them with newer engines; add a new fixture instead.
