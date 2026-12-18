@@ -351,7 +351,11 @@ function arrive(s: CargoState) {
     s.tidePending = false;
     const rule = tideRule(s.level, s.lines);
     if (rule) {
-      if (s.board.slice(0, COLS).some(Boolean)) return fill(s);
+      // The hold is full, and the rescue cancels the tide, if a parcel on the rim row would go over the
+      // top or the lifted stack would leave the next bundle no room. The bundle only reaches rows -1 to
+      // 1, so the new keel row does not matter to it.
+      const lifted = [...s.board.slice(COLS), ...Array<CargoParcel | null>(COLS).fill(null)];
+      if (s.board.slice(0, COLS).some(Boolean) || !fits(lifted, s.next[0], spawnRow(s.next[0]), SPAWN_COL)) return fill(s);
       rise(s, rule);
     }
   }
@@ -689,7 +693,9 @@ function validState(v: unknown): v is CargoState {
     sent = target !== null && s.canoes >= target;
   if (!int(s.beat, 0, END_MS - 1) || !int(s.countdown, 0, COUNT_MS - 1)) return false;
   if (live || done ? s.beat !== 0 : s.beat >= beatMs(s.phase)) return false;
-  if (s.phase === "breath" && (s.lastRows.length > 0 || s.loads === 0)) return false;
+  if (s.phase === "breath" && s.lastRows.length > 0) return false;
+  // Every beat, rescue and ending comes after a lock.
+  if (!live && !done && s.loads === 0) return false;
   if (s.phase === "clear" && s.lastRows.length === 0) return false;
   // The target is won only through the sail beat; nothing ends the round in Number Voyage, and only Endless finishes.
   if (sent !== (s.phase === "sail" || s.phase === "cleared")) return false;
@@ -709,6 +715,8 @@ function validState(v: unknown): v is CargoState {
   } else {
     const left = maxHearts(s) - s.rescues;
     if (!int(s.rescues, 0, HELPER_HEARTS - 1)) return false;
+    // Without Helper ever on there are 3 hearts, so at most 2 rescues before the last one ends the round.
+    if (s.rescues >= HEARTS && !s.helped) return false;
     if (s.phase === "settle" ? s.hearts !== 0 || left !== 1 : s.phase === "over" ? s.hearts !== 0 || left > 1 : s.hearts !== left || left < 1) return false;
   }
   if ((s.phase === "rescue" || s.phase === "wait") && (s.rescues === 0 || s.combo !== 0)) return false;
@@ -721,13 +729,14 @@ function validState(v: unknown): v is CargoState {
   if (!rule) {
     if (s.tides || s.sinceTide || s.tidePending) return false;
     // Gaps only narrow as Endless goes on, so the last gap also fits the rule in force now.
-  } else if (s.sinceTide >= rule.every + HELPER_TIDE_LOADS || (s.tides > 0 && s.gap > COLS - rule.width)) return false;
+    // Helper's two extra loads can only have been counted if Helper was on at some point.
+  } else if (s.sinceTide >= tideEvery(rule, s.helped) || (s.tides > 0 && s.gap > COLS - rule.width)) return false;
   if (s.tidePending && (!beat || s.sinceTide !== 0)) return false;
   if (s.high !== highWater(s.board)) return false;
 
   // Piece identity: one per spawn (the first included) and one per successful swap, at most one swap a bundle.
   // A breath, clear, rescue or ending beat comes after a lock and before the next bundle appears.
-  const spawned = live ? s.loads + 1 : done ? Math.max(1, s.loads) : s.loads;
+  const spawned = live ? s.loads + 1 : Math.max(1, s.loads);
   if (s.token < spawned || s.token > 2 * (done ? s.loads + 1 : spawned)) return false;
 
   // Timers.

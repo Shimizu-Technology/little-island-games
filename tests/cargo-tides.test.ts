@@ -151,6 +151,46 @@ describe("a tide row that would push a parcel over the rim", () => {
   });
 });
 
+describe("a tide row due when the next bundle has no room", () => {
+  const SQUARE = 3;
+  /** One load short of a tide, with a Lashed Square next: it needs row 0 and row 1, columns 3 and 4. */
+  const squareNext = (board: (CargoParcel | null)[]) => {
+    const s = oneShort(10, false, board);
+    return { ...s, next: [{ bundle: SQUARE, turn: 0, kind: "taro" as const, value: 1 }, ...s.next.slice(1)] };
+  };
+
+  it("fills the hold without rising when the bundle is already blocked, and the rescue cancels the tide", () => {
+    // A parcel at row 1, column 3: the square has no room, and rising would lift the parcel onto row 0.
+    const start = squareNext(holdOf("...#.....", ...Array(12).fill("........."))),
+      s = press(start, { type: "drop" });
+    expect([s.phase, s.tidePending]).toEqual(["breath", true]);
+    const r = land(s);
+    expect([r.phase, r.hearts, r.rescues, r.tides, r.tidePending, r.seed]).toEqual(["rescue", 2, 1, 0, false, s.seed]);
+    // The keel row is the dropped bundle's, not a row of stuck crates.
+    expect(rowText(r.board, 13)).toBe("##.......");
+    expect(validCargo3D(r)).toBe(true);
+    const w = press(run(r, 700), { type: "continue" });
+    expect([w.phase, w.tides, w.piece.bundle]).toEqual(["play", 0, SQUARE]);
+  });
+
+  it("fills the hold without rising when the rise would lift a parcel into the bundle's spot", () => {
+    // A parcel at row 2, column 3: the square fits now, but the rise would lift the parcel to row 1.
+    const start = squareNext(holdOf("...#.....", ...Array(11).fill("........."))),
+      r = land(press(start, { type: "drop" }));
+    expect([r.phase, r.rescues, r.tides, r.tidePending]).toEqual(["rescue", 1, 0, false]);
+    expect(r.board.slice(13 * COLS).some((p) => p?.stuck)).toBe(false);
+    // Without the due tide the same hold has room: the square appears.
+    const calm = land(press({ ...start, sinceTide: 0 }, { type: "drop" }));
+    expect([calm.phase, calm.piece.bundle, calm.rescues]).toEqual(["play", SQUARE, 0]);
+  });
+
+  it("rises as usual when the lifted stack still leaves the bundle room", () => {
+    // A parcel at row 2, column 5 rises to row 1, clear of the square.
+    const r = land(press(squareNext(holdOf(".....#...", ...Array(11).fill("........."))), { type: "drop" }));
+    expect([r.phase, r.tides, r.piece.bundle, rowText(r.board, 1)]).toEqual(["play", 1, SQUARE, ".....#..."]);
+  });
+});
+
 describe("a Big Wave Rescue on the lock a tide was due", () => {
   it("cancels that tide row: it never rises, and the count starts over", () => {
     // An upright Canoe Mast dropped onto a column filled up to row 2 leaves two cells above the rim.

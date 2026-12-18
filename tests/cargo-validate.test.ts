@@ -153,6 +153,8 @@ describe("damaged states are refused", () => {
     return c;
   };
   const put = (s: CargoState, change: Partial<CargoState>) => ({ ...clone(s), ...change });
+  /** A plain object with an array's items, length and methods, which is still not an array. */
+  const lookAlike = <T>(items: readonly T[]): T[] => Object.setPrototypeOf(Object.assign({}, items, { length: items.length }), Array.prototype);
   const firstParcel = (s: CargoState) => s.board.findIndex(Boolean);
 
   const cases: [string, CargoState, unknown][] = [
@@ -288,7 +290,8 @@ describe("damaged states are refused", () => {
     ["hearts in Number Voyage", voyageRescue, put(voyageRescue, { hearts: 1 })],
     ["a Number Voyage rescue not marked helped", voyageRescue, put(voyageRescue, { helped: false })],
     ["a fractional rescue count", helperRescues, put(helperRescues, { rescues: 2.5 })],
-    ["five rescues", lost, put(lost, { rescues: 5 })],
+    // Helper was on earlier, so only the five-rescue limit is broken.
+    ["five rescues", lost, put(lost, { rescues: 5, helped: true })],
     ["a heart refilled after a rescue", waiting, put(waiting, { hearts: 3 })],
     ["no hearts left in play", helperRescues, put(helperRescues, { helper: false, hearts: 0 })],
     ["a heart left in the settle", settling, put(settling, { hearts: 1 })],
@@ -327,6 +330,19 @@ describe("damaged states are refused", () => {
     ["a waiting bundle turned", waiting, put(waiting, { piece: { ...waiting.piece, turn: 1 } })],
     ["a waiting bundle that used the Deck", waiting, put(waiting, { holdUsed: true, held: waiting.next[0] })],
     ["a waiting bundle with gravity banked", waiting, put(waiting, { clock: 4 })],
+
+    // States no round reaches: a beat before any lock, more rescues than three hearts allow, Helper's extra tide loads without Helper.
+    ["a rescue before any lock", rescue, put(fresh, { phase: "rescue", beat: 0, rescues: 1, hearts: 2, token: 0 })],
+    ["a rescue before any lock, its bundle counted", rescue, put(fresh, { phase: "rescue", beat: 0, rescues: 1, hearts: 2 })],
+    ["a settle before any lock", settling, put(fresh, { phase: "settle", beat: 0, rescues: 2, hearts: 0, token: 0 })],
+    ["three rescues without Helper ever on", lost, put(lost, { rescues: 3 })],
+    ["Helper's two extra tide loads without Helper ever on", tided, put(tided, { sinceTide: 12 })],
+
+    // Look-alikes of arrays: a typed array, and a plain object borrowing the array methods.
+    ["a bag that is a typed array", fresh, put(fresh, { bag: Uint8Array.from(fresh.bag) as unknown as number[] })],
+    ["sent rows that are a typed array", clear1, put(clear1, { lastRows: Uint8Array.from(clear1.lastRows) as unknown as number[] })],
+    ["a hold that only looks like an array", mid, put(mid, { board: lookAlike(mid.board) })],
+    ["a queue that only looks like an array", mid, put(mid, { next: lookAlike(mid.next) })],
   ];
 
   it.each(cases.map(([name, base, broken]) => ({ name, base, broken })))("refuses $name", ({ base, broken }) => {

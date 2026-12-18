@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cargoFrame, cargoInputs, cargoReduce, cargoStep, createCargo3D, spawnRow, type CargoInput, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { cargoTouch, touchDown, touchInputs, touchLive, type CargoGesture, type CargoTouch } from "../src/arcade/games/canoe-cargo/cargo/touch";
-import { drop, holdOf, land, msUntil, position, press, run } from "./helpers/cargo";
+import { drop, dropUpright, holdOf, land, msUntil, position, press, run } from "./helpers/cargo";
 
 /** Apply gesture events in order. */
 function gestures(s: CargoState, t: CargoTouch, ...events: CargoGesture[]) {
@@ -116,17 +116,60 @@ describe("touch bound to one bundle", () => {
     expect(gestures(s1, stale, { type: "tap" }).s).toBe(s1);
   });
 
-  it("keeps a tap during the breath or clear beat as the next bundle's turn, and a drag for nothing", () => {
-    const s0 = createCargo3D("w1-1", 27),
-      beat = press(s0, { type: "drop" });
-    // A finger already down on the old bundle, and one that comes down during the breath.
-    for (const t of [touchDown(s0), touchDown(beat)]) {
+  /** A breath (nothing sent) and a clear beat (a row sent), each just begun. */
+  const beats = (): [string, CargoState][] => [
+    ["breath", press(createCargo3D("w1-1", 27), { type: "drop" })],
+    ["clear beat", dropUpright(position({ board: holdOf("########.") }), 0, 8)],
+  ];
+
+  it("never turns the next bundle from a touch that began in play, even when its bundle locks and the finger lifts as a tap during the beat", () => {
+    for (const [name, beat] of beats()) {
+      // The finger came down on the old bundle, which then locked (here by its lock delay or a drop from elsewhere).
+      const before = { ...beat, phase: "play" as const, beat: 0 },
+        t = touchDown(before);
+      expect(t.beat, name).toBe(false);
       const tapped = gestures(beat, t, { type: "tap" });
-      expect([tapped.s.buffer, tapped.t.done]).toEqual(["rotate", true]);
-      expect(land(tapped.s).piece.turn).toBe(1);
-      const dragged = gestures(beat, t, { type: "slide", columns: 2 }, { type: "tap" });
-      expect([dragged.s.buffer, land(dragged.s).col]).toEqual([null, 3]);
+      expect([tapped.s, tapped.t.done], name).toEqual([beat, true]);
+      expect(land(tapped.s).piece.turn, name).toBe(0);
+      // Lifting after the next bundle appears does nothing either.
+      const next = land(beat);
+      expect(gestures(next, t, { type: "tap" }).s, name).toBe(next);
     }
+  });
+
+  it("keeps a tap that began during the beat as the next bundle's turn, whether it lifts before or just after the bundle appears", () => {
+    for (const [name, beat] of beats()) {
+      const t = touchDown(beat);
+      expect(t.beat, name).toBe(true);
+      const kept = gestures(beat, t, { type: "tap" });
+      expect([kept.s.buffer, kept.t.done], name).toEqual(["rotate", true]);
+      expect(land(kept.s).piece.turn, name).toBe(1);
+      // The bundle appears while the finger is still down; the tap turns it as it lifts.
+      const next = land(beat),
+        late = gestures(next, t, { type: "tap" });
+      expect([late.s.piece.turn, late.t.done], name).toEqual([1, true]);
+      // Only once: the touch is done.
+      expect(gestures(late.s, late.t, { type: "tap" }).s).toBe(late.s);
+    }
+  });
+
+  it("sends nothing from a drag, pull or flick that began during the beat, before or after the next bundle appears", () => {
+    for (const [name, beat] of beats()) {
+      const t = touchDown(beat),
+        during = gestures(beat, t, { type: "slide", columns: 2 }, { type: "pull", on: true }, { type: "flick" }, { type: "tap" });
+      expect([during.s, during.t.done], name).toEqual([beat, true]);
+      const next = land(beat),
+        after = gestures(next, touchDown(beat), { type: "slide", columns: 2 }, { type: "pull", on: true }, { type: "flick" });
+      expect(after.s, name).toBe(next);
+    }
+  });
+
+  it("does not let a beat tap reach a bundle that has already been swapped away", () => {
+    const beat = press(createCargo3D("w1-1", 27), { type: "drop" }),
+      t = touchDown(beat),
+      swapped = press(land(beat), { type: "hold" });
+    expect(swapped.token).toBe(beat.token + 2);
+    expect(gestures(swapped, t, { type: "tap" }).s).toBe(swapped);
   });
 
   it("sends nothing from a touch that begins while paused, counting, waiting for Continue or rescuing, so a waking touch never steers", () => {
