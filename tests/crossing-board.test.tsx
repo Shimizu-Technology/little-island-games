@@ -291,6 +291,12 @@ describe("Endless's BEST pill", () => {
 
   it('shows no pill for a name with no saved best, and none in a level', async () => {
     await mount({ level: 'endless', bestRow: null });
+    let run = await frame();
+    expect(tree!.root.findAll((n: ReactTestInstance) => n.props.testID === 'crossing-best')).toHaveLength(0);
+    // Still none once that name has hopped forward: a first round has no best to show.
+    run.state = { ...run.state, row: 4, furthest: 4 };
+    run = await frame();
+    expect(run.currentHud.row).toBe(4);
     expect(tree!.root.findAll((n: ReactTestInstance) => n.props.testID === 'crossing-best')).toHaveLength(0);
     await act(async () => tree!.unmount());
     await mount({ bestRow: 3 });
