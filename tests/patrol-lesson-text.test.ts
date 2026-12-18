@@ -141,10 +141,10 @@ describe('the spoken intros', () => {
     }
   });
 
-  it('tell the 3D arcade: thumb room below, hold to toss, guarding the palms, the warned dives and the power-ups from World Two', () => {
+  it('tell the 3D arcade: thumb room below, hold to toss, saving the palms, the warned dives and the power-ups from World Two', () => {
     const intro = lines['arcade-palm-intro-3d'];
     expect(intro).toMatch(/^Slide below your Islander and hold to toss coconut nets/);
-    expect(intro).toMatch(/guard the palms/);
+    expect(intro).toMatch(/save the palms/);
     expect(intro).toMatch(/puff up before they dive/);
     expect(intro).toMatch(/bubbles from World Two/);
   });
