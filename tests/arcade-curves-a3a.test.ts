@@ -158,15 +158,16 @@ describe("AR-05 Palm Patrol: smoothed workload, short bursts, a 2 s break, repla
     expect(formations(palmLevel("w3-8"))).toEqual({ beetles: 28, crowns: 1, nets: 38, armor: 6 });
     expect(formations(palmLevel("w4-1"))).toEqual({ beetles: 27, crowns: 0, nets: 33, armor: 6 });
   });
-  it("shows the two world-entry workload drops in the boundary table as named rest beats beside the speed rest beats", () => {
+  it("shows the two world-entry workload drops in the boundary table as named rest beats of their own", () => {
     const palmEasings = easings().filter(e => e.game === "palm-patrol" && e.param === "workload");
     expect(palmEasings.map(e => `${e.from}→${e.level} ${e.metric} ${e.before}→${e.after}`).sort()).toEqual([
       "w3-8→w4-1 beetles 28→27", "w3-8→w4-1 nets 38→33", "w4-8→w5-1 beetles 28→27", "w4-8→w5-1 nets 38→33",
     ]);
     for (const level of ["w4-1", "w5-1"]) {
       const note = restBeats.find(n => n.game === "palm-patrol" && n.level === level && n.metric === "workload")!;
-      expect("restBeat" in note && note.restBeat.with).toBe("speed");
-      expect(restBeats.some(n => n.game === "palm-patrol" && n.level === level && n.metric === "speed" && "restBeat" in n)).toBe(true);
+      // PP1.07 retired the march-speed rest beats: sway never eases, so each workload beat stands on its own.
+      expect("restBeat" in note && note.restBeat.with).toBeUndefined();
+      expect(restBeats.filter(n => n.game === "palm-patrol").map(n => `${n.level} ${n.metric}`)).toEqual(["w4-1 workload", "w5-1 workload"]);
     }
     expect(readFileSync("docs/ARCADE_BOUNDARIES.md", "utf8")).toContain("w3-8 → w4-1, Nets needed");
   });

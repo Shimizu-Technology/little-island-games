@@ -19,7 +19,7 @@
  * take first (a diver before it reaches the shields, then the soonest net). Bot runs are deterministic, so a
  * saved run replays to the same end.
  */
-import { aimSlope, bobAt, diveStep, diveX, entryAt, marchCap, pitchAt, rowsOf, rxOf, ryOf, slotAt, swayBounds, swayStep, telegraphAt } from "./grove";
+import { aimSlope, baseYOf, bobAt, diveStep, diveX, entryAt, marchCap, pitchAt, rxOf, ryOf, slotAt, swayBounds, swayStep, telegraphAt } from "./grove";
 import type { BeetleKind, Course, DivePlan, EntryPlan, PatrolWave, Slot } from "./levels";
 import { entryTicksFor, playOver, telegraphTicksFor, TERMINAL, type PatrolInput, type PatrolStage, type PatrolState } from "./state";
 import {
@@ -189,7 +189,7 @@ class Eyes {
     if (!b) return;
     const slot = wave.slots[b.id],
       mx = b.x - MID_X - slot.col * pitchAt(wave, this.form),
-      my = b.y - rowsOf(wave)[slot.row] - bobAt(slot, this.form);
+      my = b.y - baseYOf(wave, slot) - bobAt(slot, this.form);
     if (mx > this.mx + 1e-9) this.dir = 1;
     else if (mx < this.mx - 1e-9) this.dir = -1;
     const ids = v.beetles.filter((x) => x.mode !== "net").map((x) => x.id),
