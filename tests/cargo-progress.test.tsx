@@ -158,7 +158,7 @@ describe("playing on from an earlier save with the new canoe hold", () => {
     const pip = seen(after, "pip"), r = proved("w5-2", true);
     expect(r).toMatchObject({ cleared: true, stars: 3, helped: true });
     expect(pip).toMatchObject({ stars: seen(before, "pip").stars + 3, levels: seen(before, "pip").levels + 1, best: Math.max(seen(before, "pip").best, r.score), outfit: "sunhat", moonCanoe: true, chest: "w5-2" });
-    expect(pip.dares).toContain(THREE_AT_ONCE);
+    expect(pip.dares).toEqual([...seen(before, "pip").dares, THREE_AT_ONCE]);
     // Family earns "Two canoes at once" with Helper on.
     expect(seen(after, "family")).toMatchObject({ levels: 3, outfit: "island", dares: [TWO_AT_ONCE] });
     for (const id of ["nova", "pip", "family"]) {
@@ -184,8 +184,13 @@ describe("a save written by the new version, read by the previous version's own 
   }
 
   it.each([["program/4.0", programBuild], ["3.0.0", familyBuild]])("accepts every learner's progress from %s with both settings set, and can play on", async (_name, raw) => {
-    const encoded = await written(raw), save = parseSave(encoded);
+    const encoded = await written(raw), save = parseSave(encoded), whole = JSON.parse(encoded);
     expect(cargoSettings(save.settings)).toEqual({ showCargoButtons: true, cargoDragFeel: "snappy" });
+    // The previous version's rules below read only Arcade and Challenge, so the rest of the envelope is held to the program/4.0 save's shape:
+    // the same version, the same top-level keys, and settings that gain only the two Canoe Cargo fields.
+    expect(whole.version).toBe(3);
+    expect(Object.keys(whole).sort()).toEqual(Object.keys(JSON.parse(programBuild)).sort());
+    expect(whole.settings).toEqual({ ...JSON.parse(raw).settings, showCargoButtons: true, cargoDragFeel: "snappy" });
     // The previous version checks every Arcade field exactly, so this also proves no unknown field.
     expect(previous.validArcade(save.arcade)).toBe(true);
     expect(previous.migrateArcade(save.arcade!)).toBe(save.arcade);
