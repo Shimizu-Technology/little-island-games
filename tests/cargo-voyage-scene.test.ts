@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import type { LevelId } from '../src/arcade/types';
 import { cargoResult, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { cargoHint } from '../src/arcade/games/canoe-cargo/cargo/voyage';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
@@ -30,7 +31,6 @@ import {
   type HarborCell,
   type HarborSceneFrame,
 } from '../src/arcade/games/canoe-cargo/three';
-import { cargoKinds } from '../src/arcade/games/canoe-cargo/engine';
 import { contrast, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -100,7 +100,7 @@ const coloursOf = (mesh: InstancedMesh): Rgb[] => {
 };
 
 const ON = new Set(['learn'] as const);
-const voyageLevel = (id: string) => cargo3DLevel(cargoLevel(id), ON)!;
+const voyageLevel = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;
 const view = (d: Device, showButtons = false): CargoView => ({ width: d.w, height: d.h, overlayTop: 48, mode: 'number-voyage', showButtons });
 
 describe('Number Voyage numerals on the 3D parcels', () => {
@@ -197,7 +197,7 @@ describe('Number Voyage numerals on the 3D parcels', () => {
 });
 
 /** A Number Voyage round on a proved seed, active. */
-function voyageRun(id = 'learn-1', helper = false, entropy = 7) {
+function voyageRun(id: LevelId = 'learn-1', helper = false, entropy = 7) {
   const level = voyageLevel(id);
   const run = new CargoRun(level, cargoScoredSeed(level, entropy), helper);
   run.configure({ active: true, helper });
@@ -207,7 +207,7 @@ function voyageRun(id = 'learn-1', helper = false, entropy = 7) {
 describe('a real Number Voyage round in the harbor', () => {
   it('serves only Number Voyage seeds the planning bot proved, on every start and retry', () => {
     for (let n = 1; n <= 8; n++) {
-      const id = `learn-${n}`, level = voyageLevel(id);
+      const id: LevelId = `learn-${n}`, level = voyageLevel(id);
       expect(level.seeds).toEqual(provedCargo.levels[id]);
       expect(level.seeds).toHaveLength(8);
       // Starts and retries each bring fresh entropy from the shared screen; every one maps into the pool.

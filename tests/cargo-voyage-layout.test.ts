@@ -148,6 +148,9 @@ function checkSums(f: HarborFraming, label: string) {
     expect(l.font).toBeGreaterThanOrEqual(SUM_FONT.min);
     font = Math.min(font, l.font);
   }
+  // The optional buttons stay inside the screen's safe area beside the sums.
+  for (const [i, b] of (buttonRects(f) ?? []).entries()) expect(inside(b, safe), `${label} button ${i + 1} ${fmt(b)} in the safe area`).toBe(true);
+  if (f.showButtons) expect(buttonArea(f), label).not.toBeNull();
   // Four rows in portrait are the 2 by 2 grid: 2 × 20 pt + 4 pt = 44 pt.
   if (f.orientation === 'portrait') {
     const four = sumLayout(f, 4)!;
