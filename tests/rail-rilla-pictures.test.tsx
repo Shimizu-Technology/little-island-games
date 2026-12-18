@@ -32,7 +32,7 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// The checkpoint's worlds, switched on for this file only: the app ships with the set empty.
+// The checkpoint's worlds, switched on for this file, as the app ships them from p1.11.
 vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
   const on = real.RAIL_3D as Set<string>;

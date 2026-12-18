@@ -7,7 +7,7 @@
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { paradeLevel, type ParadeLevel } from '../parade/levels';
 
-export const RAIL_3D: ReadonlySet<WorldId | 'endless'> = new Set<WorldId | 'endless'>([]);
+export const RAIL_3D: ReadonlySet<WorldId | 'endless'> = new Set<WorldId | 'endless'>(['w1', 'endless']);
 
 /** The new game's own level for this one, or null when the old board plays it. */
 export function rail3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): ParadeLevel | null {

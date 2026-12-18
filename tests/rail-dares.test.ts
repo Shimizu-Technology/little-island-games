@@ -5,7 +5,7 @@
  * breaks the run. With the switch empty, both dares play on the old board exactly as today.
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
 import { pilotRun } from './helpers/arcade-pilots';
 import { railPath, railUpcoming } from './grid-fixtures';
@@ -27,8 +27,10 @@ const FROZEN = [
 const DARES = FROZEN.map((f) => [f.level, f.value] as const);
 const dareOf = (id: LevelId) => daresFor('rail-parade', id)[0];
 
-const served = RAIL_3D as Set<WorldId | 'endless'>;
-afterEach(() => served.clear());
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const served = RAIL_3D as Set<WorldId | 'endless'>, shipped = [...served];
+beforeEach(() => served.clear());
+afterEach(() => { served.clear(); for (const w of shipped) served.add(w); });
 /** The level as Rail Parade serves it once its world is switched on, the way tests/rail-play-switch.test.ts does. */
 function switchedOn(id: LevelId): ParadeLevel {
   served.add(old.railLevel(id).world);
@@ -167,7 +169,7 @@ function touchSoftly(level: ParadeLevel, s: ParadeState): ParadeState | null {
   return null;
 }
 
-describe('with the switch empty, as it ships', () => {
+describe('with the switch empty', () => {
   const tick = { type: 'tick' } as const;
   /** Today's board, bumped into the top fence once `chicks` are gathered, then led home by the old route fixture. */
   function oldRound(id: LevelId, chicks: number) {

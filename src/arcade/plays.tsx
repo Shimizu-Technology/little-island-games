@@ -18,6 +18,7 @@ import { resetRailTally } from "./games/rail-parade/play/meter";
 import { PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
 import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
+import { lockRailUpright } from "./games/rail-parade/play/upright";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { flight3DLevel, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
 import { FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
@@ -284,6 +285,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     PauseExtra: LazyRailPauseExtra, onMap: resetRailTally,
     // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
     heroWithIslander: world => RAIL_3D.has(world),
+    // While any world plays the 3D parade, a phone stays upright across the whole screen, the old worlds included.
+    lockUpright: lockRailUpright,
     Board: p => {
       if (playsRail3D(p.level)) {
         // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.

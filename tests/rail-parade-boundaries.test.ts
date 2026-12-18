@@ -7,13 +7,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
-afterEach(() => vi.resetModules());
+/** Puts back the worlds the set held before a test changed it. */
+let restore: (() => void) | undefined;
+afterEach(() => { restore?.(); restore = undefined; vi.resetModules(); });
 
 /** The difficulty table as it builds when exactly these Rail Parade worlds play the new parade. */
 async function tableWith(...on: (WorldId | 'endless')[]) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/rail-parade/play/choose');
-  const served = choose.RAIL_3D as Set<WorldId | 'endless'>;
+  const served = choose.RAIL_3D as Set<WorldId | 'endless'>, prior = [...served];
+  restore = () => { served.clear(); for (const w of prior) served.add(w); };
   served.clear();
   for (const w of on) served.add(w);
   const boundaries = await import('../src/arcade/boundaries');
@@ -44,7 +47,7 @@ function fresh(m: Loaded, id: string) {
 const SHIPS: (WorldId | 'endless')[][] = [[], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']];
 
 describe('the difficulty table follows the version each level plays', () => {
-  it('with the switch empty, as it ships, every level keeps today\'s numbers', async () => {
+  it('with the switch empty, every level keeps today\'s numbers', async () => {
     const m = await tableWith();
     for (const r of m.rail.rows) expect(r.values, r.level).toEqual(today(m, r.level));
     expect(m.boundaries.boundaryMarkdown(m.restBeats, m.tables)).toContain('Worlds switched on in this table: none.');

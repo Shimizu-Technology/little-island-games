@@ -48,7 +48,8 @@ const SIX = 4016, TWELVE = 4017, OUTFITS = ['island', 'sunhat', 'explorer', 'sta
 
 /** Every world of the new game, as the switch-on PR will set it. */
 const ALL: (WorldId | 'endless')[] = [...worldIds.filter((w) => w !== 'learn'), 'endless'];
-const served = RAIL_3D as Set<WorldId | 'endless'>;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const served = RAIL_3D as Set<WorldId | 'endless'>, shipped = [...served];
 const switchOn = (worlds: (WorldId | 'endless')[]) => { served.clear(); for (const w of worlds) served.add(w); };
 
 let store: ReturnType<typeof useStore>, root: ReturnType<typeof TestRenderer.create> | undefined;
@@ -61,8 +62,8 @@ async function open(raw: string) {
   return store.save;
 }
 async function close() { await act(async () => { root?.unmount(); root = undefined; }); }
-beforeEach(() => { Object.assign(db, { raw: null, preserved: [], writes: 0 }); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
-afterEach(async () => { await close(); vi.unstubAllGlobals(); served.clear(); });
+beforeEach(() => { served.clear(); Object.assign(db, { raw: null, preserved: [], writes: 0 }); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
+afterEach(async () => { await close(); vi.unstubAllGlobals(); switchOn(shipped); });
 
 const rail = (save: Save, id: string) => gameProgress(arcadeLearner(save.arcade, id), 'rail-parade');
 /** What a child sees of their Rail Parade progress. */
