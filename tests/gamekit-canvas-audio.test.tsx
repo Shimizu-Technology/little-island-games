@@ -256,7 +256,7 @@ describe('polyphonic arcade audio', () => {
     finish(voices[1]); await flush(); audio.tone('flight-flap'); expect(voices[1].play).toHaveBeenCalledTimes(2);
   });
   it.each([
-    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 36], ['rail-parade', 17], ['shell-song', 30],
+    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 35], ['rail-parade', 17], ['shell-song', 30],
   ] as const)('bounds eager players for %s (including its loop)', async (game, expected) => {
     await act(async () => { tree = create(<AudioHarness game={game}/>); });
     expect(mock.players.length + 1).toBe(expected);

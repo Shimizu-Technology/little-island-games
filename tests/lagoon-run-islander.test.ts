@@ -13,7 +13,7 @@ import { swipeReset, swipeStep, swipeTrack, SWIPE_START, SWIPE_TURN } from '../s
 // The rig reads garment rules from the SVG wardrobe module; no SVG is drawn here.
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
-// Leon, Build 18: the runner must be the Islander the child built, not a stock character.
+// Family feedback, Build 18: the runner must be the Islander the child built, not a stock character.
 describe('Lagoon Run 3D runner wears the saved Islander', () => {
   const mats = createMaterials({ curved: true });
   it('takes skin, hair and outfit colours from the look', () => {
@@ -70,7 +70,7 @@ describe('Lagoon Run kites', () => {
   });
 });
 
-// Leon, Build 18: a quick swipe went two lanes, skipping the middle one.
+// Family feedback, Build 18: a quick swipe went two lanes, skipping the middle one.
 describe('Lagoon Run 3D swipe', () => {
   const stroke = (points: [number, number][]) => { const t = swipeTrack(); return points.map(([x, y]) => swipeStep(t, x, y)).filter(Boolean); };
   it('fires once the finger passes the start distance', () => {
