@@ -33,13 +33,16 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     helperDetail: (learning, level) => (level !== undefined && playsCargo3D(level, on)
       ? cargoHelperFor(level, on)
       : typeof todayHelper === 'function' ? todayHelper(learning, level) : todayHelper ?? CARGO_HELPER_2D),
-    // A Number Voyage level credits its new sum's skill only when it plays in 3D ("learn" in the switch):
-    // today's 2D levels keep crediting their own sums, and credit already saved is never moved.
-    learningSkill: (level) => {
-      const credit = today.learningSkill(level),
-        skill = playsCargo3D(level, on) ? voyageSkill(level.id) : null;
-      return credit && skill ? { ...credit, skill } : credit;
-    },
+    // A Number Voyage level credits its new sum's skill only once "learn" is switched on and the level
+    // plays in 3D. Otherwise today's own function stays, today's 2D levels keep crediting their own sums,
+    // and credit already saved is never moved.
+    ...(on.has('learn') ? {
+      learningSkill: (level: ArcadeLevel) => {
+        const credit = today.learningSkill(level),
+          skill = playsCargo3D(level, on) ? voyageSkill(level.id) : null;
+        return credit && skill ? { ...credit, skill } : credit;
+      },
+    } : {}),
     // The 3D hold draws under the slim "controls" bar; a 2D level keeps today's header.
     headerMode: (level, view) => cargoHeaderMode(level, on) ?? today.headerMode?.(level, view),
     PauseExtra: ({ level }) => (playsCargo3D(level, on) ? <CargoPauseExtra level={level} on={on}/> : TodayExtra ? <TodayExtra level={level}/> : null),

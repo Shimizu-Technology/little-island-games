@@ -85,7 +85,7 @@ describe("Number Voyage's eight levels", () => {
     expect([...seen].sort()).toEqual([1, 2, 3]);
   });
 
-  it.each(VOYAGE)("%s opens with one row of 5 numbered stuck crates around today's 4-wide gap", (id) => {
+  it.each(VOYAGE)("%s opens with one row of 5 numbered stuck crates around today's 4-wide gap, numbered from its sum as today's are", (id) => {
     const s = createCargo3D(id, 3),
       keel = s.board.slice((ROWS - 1) * COLS),
       today = createToday(todayLevel(id), 3, false).board.slice((ROWS - 1) * COLS);
@@ -94,9 +94,11 @@ describe("Number Voyage's eight levels", () => {
     expect(keel.filter(Boolean)).toHaveLength(5);
     const open = keel.flatMap((p, c) => (p ? [] : [c]));
     expect(open[3] - open[0]).toBe(3);
-    // The same gap and the same numbers as today's opening row: 1 for sums 9 to 15, 2 for 18 and 21.
-    expect(keel.map((p) => p && [p.stuck, p.kind, p.value])).toEqual(today.map((p) => p && [p.stuck, p.kind, p.value]));
-    expect(keel.find(Boolean)!.value).toBe(voyageSum(id) >= 18 ? 2 : 1);
+    // The same gap as today's opening row, and today's numbering rule read from the new sum: 1 for sums
+    // 9 to 15, 2 for 18 and 21. Only learn-4 differs from today's numbers, as its sum moves from 18 to 12.
+    expect(keel.map((p) => p && [p.stuck, p.kind])).toEqual(today.map((p) => p && [p.stuck, p.kind]));
+    expect(keel.filter(Boolean).map((p) => p!.value)).toEqual(Array(5).fill(voyageSum(id) >= 18 ? 2 : 1));
+    expect(keel.find(Boolean)!.value === today.find(Boolean)!.value).toBe(id !== "learn-4");
   });
 });
 
@@ -189,8 +191,10 @@ describe("sums, canoes, stars and helped", () => {
     // Two rows, one missing the sum: 3 canoes, short of 4, so the round goes on until a third row.
     const mixed = upright(voyageAt("learn-1", board, TWIN, 1, { board: voyageHold("learn-1", "11111111.", "11111112.") }), TWIN, 8);
     expect([mixed.phase, mixed.canoes, mixed.helped]).toEqual(["clear", 3, true]);
-    const won = run(upright(land(mixed), TWIN, 8), 1000);
-    expect(won.phase).toBe("cleared");
+    const next = land(mixed),
+      won = run(upright({ ...next, board: voyageHold("learn-1", "11111111."), piece: { ...next.piece, value: 1 } }, TWIN, 8), 1000);
+    expect([won.phase, won.canoes, won.helped]).toEqual(["cleared", 5, true]);
+    expect(cargoResult(won)).toMatchObject({ stars: 2, helped: true, detail: "5 canoes sailed · 2 matching sums" });
   });
 
   it("keeps Helper's hint from changing stars: the same play earns the same stars with Helper off and on", () => {
@@ -203,18 +207,18 @@ describe("sums, canoes, stars and helped", () => {
 });
 
 describe('"Tide makes room!"', () => {
-  /** learn-2 with the hold stacked to the rim in one column and every other row full but one cell. */
+  /** learn-2 with column 0 stacked to the rim and every other row one cell short of full, after one matching row has sailed. */
   function brim(extra: Partial<CargoState> = {}): CargoState {
     const lines = Array.from({ length: ROWS - 1 }, (_, r) => (r < 2 ? "2........" : "1111111.1"));
-    const board = voyageHold("learn-2", ...lines, "xxxx....x");
-    return voyageAt("learn-2", board, PLANK, 3, { canoes: 2, lines: 1, loads: 3, score: 315, lastPoints: 5, token: 4, ...extra });
+    const board = voyageHold("learn-2", ...lines, "x.xx....x");
+    return voyageAt("learn-2", board, PLANK, 3, { high: true, canoes: 2, lines: 1, loads: 3, bestRows: 1, score: 315, lastPoints: 5, token: 4, ...extra });
   }
 
   it("clears the top rows so rows 0 to 5 are open, keeps canoes and score, marks helped, and waits for Continue", () => {
     const before = brim();
     expect(validCargo3D(before)).toBe(true);
-    // Dropped where it lands, the plank sticks up over the rim: the hold is full.
-    const s = press({ ...before, col: 0 }, { type: "drop" });
+    // Stood upright over column 0, the plank stays above the rim: the hold is full.
+    const s = press({ ...before, piece: { ...before.piece, turn: 1 }, row: -3, col: -1 }, { type: "drop" });
     expect([s.phase, s.rescues, s.hearts, s.helped, s.canoes, s.lines]).toEqual(["rescue", 1, 0, true, 2, 1]);
     expect(s.score).toBe(before.score + 5);
     expect(s.board.slice(0, 6 * COLS).every((p) => p === null)).toBe(true);
@@ -248,7 +252,7 @@ describe("the live row-sum preview (cargoRowPreview)", () => {
 
   it("lists every row the bundle completes, up to 4, with exact sums and 2 canoes only where the sum is made", () => {
     // learn-5 asks for 15. Four rows each one cell short: sums 13, 14, 12 and 13 before a 2-mast fills them.
-    const board = voyageHold("learn-5", "11131112.", "11131113.", "11112111.", "11121112.");
+    const board = voyageHold("learn-5", "22222111.", "22222211.", "22221111.", "22222111.");
     const s = { ...voyageAt("learn-5", board, MAST, 2), piece: { bundle: MAST, turn: 1, kind: "fish" as const, value: 2 }, col: 6, row: 0 };
     const preview = cargoRowPreview(s);
     expect(preview.map((r) => [r.row, r.sum, r.missing, r.complete, r.canoes, r.match])).toEqual([
@@ -268,6 +272,7 @@ describe("the live row-sum preview (cargoRowPreview)", () => {
         const r = rng(seed * 31 + id.length);
         let s = createCargo3D(id, seed);
         for (let i = 0; i < 40 && !cargoDone(s); i++) {
+          if (s.phase === "rescue") s = run(s, RESCUE_MS);
           if (s.phase === "wait") s = press(s, { type: "continue" });
           for (let k = r.int(4); k > 0; k--) s = press(s, { type: "rotate" });
           const shift = r.int(9) - 4;
@@ -319,6 +324,7 @@ describe("Helper's hint (cargoHint)", () => {
         const r = rng(seed * 7 + id.length);
         let s = createCargo3D(id, seed);
         for (let i = 0; i < 30 && !cargoDone(s); i++) {
+          if (s.phase === "rescue") s = run(s, RESCUE_MS);
           if (s.phase === "wait") s = press(s, { type: "continue" });
           const before = JSON.stringify(s),
             hint = cargoHint(s);
