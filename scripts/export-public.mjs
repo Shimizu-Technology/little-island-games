@@ -33,13 +33,21 @@ export const LIBRARY_ITEM_FILES = ['book-items', 'content-pass-items', 'exhibit-
   .map(name => `content/library/${name}.json`);
 export const LIBRARY_RECORD_FILES = [...LIBRARY_ITEM_FILES, 'content/library/content-pass-language.json'];
 const LIBRARY_SPEECH = 'scripts/learn/library.json', LIBRARY_RECEIPT = 'scripts/library/audio-receipt.json';
+const SPOKEN_ACTIONS = 'content/library/spoken-actions.json', LEGACY_PROVENANCE = 'content/library/legacy-provenance.json';
+// The authored speech slices that scripts/learn/library.json combines (content/library/AUTHORING.md).
+const SPEECH_SLICES = ['book-speech', 'content-pass-speech', 'exhibit-speech', 'legacy-speech', 'new-speech']
+  .map(name => `content/library/${name}.json`);
+/** Speech keys the app derives from a Library id rather than naming them in a record: src/library/catalog.ts
+ * (question and naming playback) and the topic picture description in content/library/spoken-actions.json. */
+export const derivedSpeechKeys = id => ['image', 'question', 'name'].map(kind => `library-${kind}-${id}`);
+const readJson = path => JSON.parse(readFileSync(join(root, path), 'utf8'));
 let held;
 /** Held ids and record files, plus the speech keys and pictures that only held items use. */
 export function heldLibrary() {
   if (held) return held;
   held = { ids: new Set(), files: new Set(), speechKeys: new Set(), pictures: new Set() };
   if (!existsSync(join(root, HELD_PATH))) return held;
-  const list = JSON.parse(readFileSync(join(root, HELD_PATH), 'utf8'));
+  const list = readJson(HELD_PATH);
   if (list.schemaVersion !== 1 || !Array.isArray(list.items) || !Array.isArray(list.files)) throw new Error('Invalid Library hold list');
   held.ids = new Set(list.items);
   held.files = new Set(list.files.map(file => file.path));
@@ -52,12 +60,22 @@ export function heldLibrary() {
       Object.values(value).forEach(child => collect(child, into));
     }
   };
+  const owner = id => held.ids.has(id) ? use.held : use.kept;
   for (const path of LIBRARY_ITEM_FILES) if (existsSync(join(root, path)) && !held.files.has(path))
-    for (const item of JSON.parse(readFileSync(join(root, path), 'utf8'))) collect(item, held.ids.has(item.id) ? use.held : use.kept);
-  for (const category of JSON.parse(readFileSync(join(root, 'content/library/categories.json'), 'utf8'))) use.kept.keys.add(category.speechKey);
-  // The app derives these keys from an id (src/library/catalog.ts); a held topic falls back to its legacy page.
-  const derived = /^library-(?:question|name|word)-/;
-  held.speechKeys = new Set([...use.held.keys].filter(key => !use.kept.keys.has(key) && !derived.test(key)));
+    for (const item of readJson(path)) {
+      collect(item, owner(item.id));
+      derivedSpeechKeys(item.id).forEach(key => owner(item.id).keys.add(key));
+    }
+  // Each topic's spoken link actions and picture description belong to that topic.
+  if (existsSync(join(root, SPOKEN_ACTIONS)))
+    for (const [id, actions] of Object.entries(readJson(SPOKEN_ACTIONS))) Object.values(actions).forEach(key => owner(id).keys.add(key));
+  // A held topic that replaced a legacy page falls back to that page in the catalog (src/library/catalog.ts),
+  // which still asks for the id's derived question and naming speech.
+  if (existsSync(join(root, LEGACY_PROVENANCE)))
+    for (const envelope of Object.values(readJson(LEGACY_PROVENANCE))) if (held.ids.has(envelope.libraryId))
+      [envelope.libraryId, envelope.legacyId].flatMap(derivedSpeechKeys).forEach(key => use.kept.keys.add(key));
+  for (const category of readJson('content/library/categories.json')) use.kept.keys.add(category.speechKey);
+  held.speechKeys = new Set([...use.held.keys].filter(key => !use.kept.keys.has(key)));
   held.pictures = new Set([...use.held.pictures].filter(path => !use.kept.pictures.has(path)));
   return held;
 }
@@ -129,12 +147,18 @@ export function publicBytes(path) {
       ...(Array.isArray(item.links) ? { links: item.links.filter(link => link.kind !== 'item' || !ids.has(link.target)) } : {}),
       ...(Array.isArray(item.members) ? { members: item.members.filter(id => !ids.has(id)) } : {}) }));
     if (JSON.stringify(kept) !== JSON.stringify(items)) bytes = Buffer.from(JSON.stringify(kept, null, 2) + '\n');
-  } else if ((path === LIBRARY_SPEECH || path === LIBRARY_RECEIPT) && heldLibrary().speechKeys.size) {
-    // Speech only held items use leaves with their recordings.
-    const config = JSON.parse(bytes), table = path === LIBRARY_SPEECH ? config : config.clips;
+  } else if ((path === LIBRARY_SPEECH || path === LIBRARY_RECEIPT || SPEECH_SLICES.includes(path)) && heldLibrary().speechKeys.size) {
+    // Speech only held items use leaves with their recordings: the combined registration, its receipt
+    // and the authored slices it was combined from.
+    const config = JSON.parse(bytes), table = path === LIBRARY_RECEIPT ? config.clips : config;
     const before = Object.keys(table).length;
     for (const key of heldLibrary().speechKeys) delete table[key];
     if (Object.keys(table).length !== before) bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
+  } else if (path === SPOKEN_ACTIONS && heldLibrary().ids.size) {
+    // Held topics' spoken actions leave with them.
+    const actions = JSON.parse(bytes), before = Object.keys(actions).length;
+    for (const id of heldLibrary().ids) delete actions[id];
+    if (Object.keys(actions).length !== before) bytes = Buffer.from(JSON.stringify(actions, null, 2) + '\n');
   } else if (path === 'eas.json') {
     const config = JSON.parse(bytes);
     delete config.submit; // Contributors supply their own account, team and store app.

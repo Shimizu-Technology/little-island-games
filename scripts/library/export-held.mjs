@@ -57,8 +57,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   })()) {
     console.log(`Public export: the ${JSON.parse(current).items.length} held records are absent and nothing else fails the guard.`);
   } else if (current !== next) {
-    const listed = current ? JSON.parse(current) : { items: [], files: [] };
-    console.error(`${HELD_PATH} is out of date. Missing: ${held.items.filter(id => !listed.items.includes(id)).join(', ') || 'none'}. No longer failing: ${listed.items.filter(id => !held.items.includes(id)).join(', ') || 'none'}.`);
+    const listed = current ? JSON.parse(current) : { items: [], files: [] }, listedFiles = listed.files.map(file => file.path);
+    const drift = [['Missing items', held.items, listed.items], ['Items no longer failing', listed.items, held.items],
+      ['Missing files', held.files, listedFiles], ['Files no longer failing', listedFiles, held.files]]
+      .map(([label, now, then]) => [label, now.filter(entry => !then.includes(entry))]);
+    const report = drift.map(([label, entries]) => `${label}: ${entries.join(', ') || 'none'}.`).join(' ');
+    const formatOnly = drift.every(([, entries]) => entries.length === 0) ? ' Only its format or reasons differ.' : '';
+    console.error(`${HELD_PATH} is out of date. ${report}${formatOnly} Regenerate it with --write.`);
     process.exitCode = 1;
   } else console.log(`${HELD_PATH} is current: ${held.items.length} items, ${held.files.length} files held.`);
 }

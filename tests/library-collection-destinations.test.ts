@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+// Reads no mocked module, so it stays above vi.mock (import/first).
+import { libraryHeldOut } from './helpers/library-export';
 vi.mock('../src/library/catalog.generated.json', async () => {
   const { readFileSync } = await import('node:fs');
   return { default: { items: JSON.parse(readFileSync('content/library/items.json', 'utf8')), index: [] } };
@@ -6,7 +8,6 @@ vi.mock('../src/library/catalog.generated.json', async () => {
 import { availableItems, canOpen, catalog } from '../src/library/catalog';
 import { newLibraryChild } from '../src/library/state';
 import { visibleSaved } from '../src/library/availability';
-import { libraryHeldOut } from './helpers/library-export';
 describe('optional collection destination boundary with the full candidate corpus', () => {
   // The public export holds back records awaiting family re-approval (tests/helpers/library-export.ts).
   it.skipIf(libraryHeldOut)('rejects all hidden direct and related destinations before exposing a title', () => {
