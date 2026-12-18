@@ -1,4 +1,4 @@
-import { runnerDrawings, type Point } from '../../arcade/games/scrolling/character';
+import { runnerDrawings, type Point } from '../../arcade/games/scrolling/runnerDrawings';
 export type { Point };
 export type View = 'front' | 'back';
 export type Expression = 'neutral' | 'anticipate' | 'chew' | 'happy' | 'focused' | 'thinking' | 'surprised' | 'proud' | 'sleepy' | 'yum';
