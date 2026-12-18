@@ -23,16 +23,21 @@ describe('Rail Parade path: one smooth line with rounded corners', () => {
     const r = cornerCuts(SEEDS.short);
     expect(r.points).toBeGreaterThan(1_000_000);
     expect(r.problems).toEqual([]);
+    expect(r.outside).toBe(0);
   });
 
   it('glides: nobody jumps between frames, across turns, step commits and new chicks joining', () => {
     // A tenth of a step is 0.1 square; nothing may move further than that in one frame.
-    expect(glides(SEEDS.long).worst).toBeLessThanOrEqual(0.1 + 1e-9);
+    const r = glides(SEEDS.long);
+    expect(r.compared).toBeGreaterThan(10_000);
+    expect(r.worst).toBeLessThanOrEqual(0.1 + 1e-9);
   });
 
   it('turns followers smoothly around the corners (no 90° snaps) on the same path the Islander laid', () => {
     // Each follower moves 0.05 square per frame here; a 0.45 arc turns 90° over about 0.9 square of path.
-    expect(turns(SEEDS.long).worst).toBeLessThan(Math.PI / 6);
+    const r = turns(SEEDS.long);
+    expect(r.compared).toBeGreaterThan(10_000);
+    expect(r.worst).toBeLessThan(Math.PI / 6);
   });
 
   it('keeps the Islander on the centre line out of a turn, and the corner fully round once it has left', () => {

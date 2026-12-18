@@ -101,7 +101,8 @@ export function cornerCuts(seedList: readonly number[]) {
   const path = new RoundedPath();
   const s = createSample();
   const problems: string[] = [];
-  let points = 0;
+  let points = 0,
+    outside = 0;
   const inSquare = (sq: RailSquare) => Math.abs(s.col - sq.col) <= 0.5 + 1e-9 && Math.abs(s.row - sq.row) <= 0.5 + 1e-9;
   for (const seed of seedList) {
     for (const { body, next } of simulate(seed, 60)) {
@@ -115,18 +116,22 @@ export function cornerCuts(seedList: readonly number[]) {
           // Only the two squares of this segment may hold the point: never a neighbouring hedge or the fence.
           const inside = inSquare(squares[k]) || inSquare(squares[k + 1]);
           const inGarden = s.col >= -0.5 && s.col <= COLS - 0.5 && s.row >= -0.5 && s.row <= ROWS - 0.5;
-          if ((!inside || !inGarden) && problems.length < 10) problems.push(`seed ${seed} progress ${progress} d ${d.toFixed(2)}: (${s.col.toFixed(3)}, ${s.row.toFixed(3)})`);
+          if (inside && inGarden) continue;
+          outside++;
+          // Keep the first few for the message; `outside` counts them all.
+          if (problems.length < 10) problems.push(`seed ${seed} progress ${progress} d ${d.toFixed(2)}: (${s.col.toFixed(3)}, ${s.row.toFixed(3)}) ${inside ? "past the fence" : "in a neighbouring square"}`);
         }
       }
     }
   }
-  return { seeds: seedList.length, points, problems };
+  return { seeds: seedList.length, points, outside, problems };
 }
 
 /** Glides: the furthest anyone moves in one frame (a tenth of a step), across turns, commits and joins. */
 export function glides(seedList: readonly number[]) {
   const path = new RoundedPath();
-  let worst = 0;
+  let worst = 0,
+    compared = 0;
   for (const seed of seedList) {
     let previous: PathSample[] | null = null;
     const trail = new TailTrail();
@@ -135,18 +140,23 @@ export function glides(seedList: readonly number[]) {
       for (let f = 0; f < 10; f++) {
         const now = members(path, body, next, f / 10, tailHold, behind);
         // The line after a commit is one longer when a chick joined; compare everyone who was there.
-        if (previous) for (let i = 0; i < Math.min(previous.length, now.length); i++) worst = Math.max(worst, Math.hypot(now[i].col - previous[i].col, now[i].row - previous[i].row));
+        if (previous)
+          for (let i = 0; i < Math.min(previous.length, now.length); i++) {
+            worst = Math.max(worst, Math.hypot(now[i].col - previous[i].col, now[i].row - previous[i].row));
+            compared++;
+          }
         previous = now;
       }
     }
   }
-  return { seeds: seedList.length, worst };
+  return { seeds: seedList.length, compared, worst };
 }
 
 /** Turns: the largest change of a follower's heading between frames of a twentieth of a step. */
 export function turns(seedList: readonly number[]) {
   const path = new RoundedPath();
-  let worst = 0;
+  let worst = 0,
+    compared = 0;
   for (const seed of seedList) {
     let previous: PathSample[] | null = null;
     const trail = new TailTrail();
@@ -161,11 +171,12 @@ export function turns(seedList: readonly number[]) {
             let d = Math.abs(b - a) % (Math.PI * 2);
             if (d > Math.PI) d = Math.PI * 2 - d;
             worst = Math.max(worst, d);
+            compared++;
           }
         }
         previous = now;
       }
     }
   }
-  return { seeds: seedList.length, worst };
+  return { seeds: seedList.length, compared, worst };
 }
