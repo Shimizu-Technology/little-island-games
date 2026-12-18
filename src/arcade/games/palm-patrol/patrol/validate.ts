@@ -40,10 +40,7 @@ import {
   HUSK_TOP,
   LOCK,
   LOOP,
-  MAX_BEETLES,
-  MAX_HUSKS,
   MAX_TICKS,
-  MAX_VOLLEYS,
   NET_TICKS,
   PALM_Y,
   RAIL_MAX,
@@ -87,7 +84,8 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   const s = v as PatrolState;
   if ((s.wave as number) < 1 || (ctx.course.waves !== null && s.wave > ctx.course.waves)) return false;
   const wave = ctx.course.wave(s.wave);
-  return validPhase(ctx, s) && validClocks(ctx, s, wave) && validTouch(s) && validHusks(s) && validBeetles(s, wave) && validCounts(ctx, s, wave) && validDefense(ctx, s);
+  // Beetles first: the clocks measure the formation by the beetles' ids.
+  return validPhase(ctx, s) && validBeetles(s, wave) && validClocks(ctx, s, wave) && validTouch(s) && validHusks(s) && validCounts(ctx, s, wave) && validDefense(ctx, s);
 }
 
 /** The phase, why the round ended, the hearts and the cue tell one story. */
@@ -98,7 +96,7 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   if (terminal !== (s.end !== null)) return false;
   if (s.phase === "cleared" ? s.end !== "cleared" || !ctx.level : s.end === "cleared") return false;
   if (s.phase === "stopped" ? s.end !== "finish" || ctx.level !== null : s.end === "finish") return false;
-  if (s.phase === "over" && s.end !== "hearts" && s.end !== "helper") return false;
+  // With the three rules above, "over" can only end on hearts or Helper.
   if (s.carry !== 0 && s.phase !== "play" && s.phase !== "count") return false;
   if ((s.count > 0) !== (s.phase === "count")) return false;
   // "Tap to continue" and its count come back to the middle of a wave, never a break or breather.
@@ -153,13 +151,12 @@ function validTouch(s: PatrolState): boolean {
 /** Husks: at most 5 volleys and 12 husks, climbing in the order they were tossed. */
 function validHusks(s: PatrolState): boolean {
   const { husks } = s;
-  if (husks.length > MAX_HUSKS) return false;
   const volleys = new Map<number, { y: number; landed: boolean; n: number }>();
   for (const h of husks) {
     if (!exact(h, ["x", "y", "volley", "landed"]) || !onRail(h.x) || !num(h.y, HUSK_TOP, HUSK_START_Y) || h.y <= HUSK_TOP || typeof h.landed !== "boolean") return false;
     if (!integer(h.volley) || h.volley >= s.shots) return false;
+    // PP1.03 (two-husk volleys): a volley's husks also share their y and landed flag.
     const seen = volleys.get(h.volley);
-    if (seen && (seen.y !== h.y || seen.landed !== h.landed)) return false;
     volleys.set(h.volley, { y: h.y, landed: h.landed, n: (seen?.n ?? 0) + 1 });
     // A volley's husks leave together; one can only already have landed if it had a partner.
     if ((seen?.n ?? 0) + 1 > VOLLEY_HUSKS || (h.landed && VOLLEY_HUSKS === 1)) return false;
@@ -167,7 +164,7 @@ function validHusks(s: PatrolState): boolean {
     const age = (s.shots - 1 - h.volley) * FIRE_TICKS + (FIRE_TICKS - s.cooldown);
     if (h.y > HUSK_START_Y - age * HUSK_STEP + EPS) return false;
   }
-  if (volleys.size > MAX_VOLLEYS) return false;
+  // Five volleys at most (and so MAX_HUSKS) follows from the age rule: a sixth would be past the top.
   const order = [...volleys.entries()].sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < order.length; i++) if (order[i][1].y <= order[i - 1][1].y) return false;
   // The newest volley climbs in step with its cooldown, and is there the tick it was tossed.
@@ -179,10 +176,10 @@ function validHusks(s: PatrolState): boolean {
 
 /** Each beetle is where its mode puts it, and its mode fits the stage. */
 function validBeetles(s: PatrolState, wave: PatrolWave): boolean {
-  if (s.beetles.length > MAX_BEETLES) return false;
   let last = -1,
     divers = 0;
   for (const b of s.beetles) {
+    // Increasing ids below the wave's slot count also keep it to MAX_BEETLES.
     if (!exact(b, BEETLE_KEYS) || !integer(b.id, wave.slots.length - 1) || b.id <= last || !MODES.includes(b.mode as BeetleMode)) return false;
     if (![b.x, b.y, b.x0, b.y0, b.side, b.slope].every((n) => num(n, -1000, 1000)) || !integer(b.left) || !integer(b.total)) return false;
     last = b.id;

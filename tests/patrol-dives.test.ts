@@ -22,7 +22,8 @@ import {
   TICKS_PER_SECOND,
   ZONE_Y,
 } from "../src/arcade/games/palm-patrol/patrol/tuning";
-import { clone, ended, FINGER, over, plainWave, tick, ticks, TICK, view } from "./helpers/patrol";
+import { clone, ended, FINGER, over, plainWave, tick, ticks, TICK } from "./helpers/patrol";
+import { viewIn } from "../src/arcade/games/palm-patrol/patrol/view";
 
 const dives = (d: Partial<DivePlan> = {}): DivePlan => ({ every: 0.5, speed: 195, max: 3, aimed: false, ...d });
 const course = (d: Partial<DivePlan> = {}, extra: Parameters<typeof fixedCourse>[1] = {}) => fixedCourse([plainWave([5, 5], { sway: 30, dives: dives(d) })], extra);
@@ -256,7 +257,7 @@ describe("leaf shields", () => {
   it("are three, at y = 450 and x = 72, 180, 288, with 3 bumps, and catch divers for no heart", () => {
     const e = over(course());
     const s0 = fight(e);
-    expect(view(s0).shields.map((x) => [x.x, x.bumps])).toEqual([
+    expect(viewIn(e.course(s0), s0).shields.map((x) => [x.x, x.bumps])).toEqual([
       [72, 3],
       [180, 3],
       [288, 3],
@@ -304,7 +305,7 @@ describe("breeze shields and hearts", () => {
       expect(s.breeze).toEqual({ kind: "start", left: START_BREEZE_TICKS });
       let n = 0;
       while (s.breeze) {
-        expect(view(s).breeze?.kind).toBe("start");
+        expect(viewIn(e.course(s), s).breeze?.kind).toBe("start");
         s = e.step(s, tick, TICK);
         n++;
       }
@@ -383,7 +384,7 @@ describe("breeze shields and hearts", () => {
       expect(s.phase).toBe("over");
       expect(s.end).toBe("hearts");
       expect(s.lives.hit).toBe(helper ? 5 : 3);
-      expect(view(s).end).toBe("hearts");
+      expect(viewIn(e.course(s), s).end).toBe("hearts");
       expect(e.validate(s)).toBe(true);
     });
 });
