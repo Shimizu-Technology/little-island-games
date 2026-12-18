@@ -38,4 +38,7 @@ export const arcadeFeel: Record<string, Feel> = {
   'lagoon-power': 'success', 'run-near': 'warning', 'run-edge': 'warning',
   'clear': 'success', 'sticker': 'success', 'checkpoint': 'success', 'star': 'success',
   'rail-step': 'tap', 'rail-chirp': 'tap', 'rail-nest': 'success', 'coral': 'heavy', 'bump': 'heavy',
+  // Palm Patrol's 3D grove: the lightest tick on a toss, a crisp pop on a net, a warm pulse on a power-up caught,
+  // and a soft thud on a leaf shield or a lost heart. Its wave clear plays the shared clear tone's warm pulse.
+  'palm-toss': 'select', 'palm-net': 'tap', 'palm-twin': 'success', 'palm-repair': 'success', 'palm-shield': 'soft', 'palm-heart': 'soft',
 };

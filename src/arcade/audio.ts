@@ -8,6 +8,7 @@ import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
+import { PALM_3D } from "./games/palm-patrol/play/choose";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -52,6 +53,26 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-chirp": () => require("../../assets/arcade/rail-sfx/chirp.wav"),
   "rail-nest": () => require("../../assets/arcade/rail-sfx/nest.wav"),
 };
+/**
+ * Palm Patrol's 3D grove sounds (scripts/art/palm-premium-sounds.mjs), loaded only while a world plays the
+ * 3D grove (PALM_3D), so today's 2D board loads nothing new. The toss and the net come back fastest, so each
+ * has two voices; every other cue has one.
+ */
+const palm3DTones: Record<string, () => AudioSource> = {
+  "palm-toss": () => require("../../assets/arcade/kit/palm-toss.wav"),
+  "palm-bonk": () => require("../../assets/arcade/kit/palm-bonk.wav"),
+  "palm-net": () => require("../../assets/arcade/kit/palm-net.wav"),
+  "palm-shield": () => require("../../assets/arcade/kit/palm-shield.wav"),
+  "palm-dive": () => require("../../assets/arcade/kit/palm-dive.wav"),
+  "palm-drop": () => require("../../assets/arcade/kit/palm-drop.wav"),
+  "palm-twin": () => require("../../assets/arcade/kit/palm-twin.wav"),
+  "palm-repair": () => require("../../assets/arcade/kit/palm-repair.wav"),
+  "palm-crown": () => require("../../assets/arcade/kit/palm-crown.wav"),
+  "palm-confetti": () => require("../../assets/arcade/kit/palm-confetti.wav"),
+  "palm-heart": () => require("../../assets/arcade/kit/palm-heart.wav"),
+  "palm-breather": () => require("../../assets/arcade/kit/palm-breather.wav"),
+  "palm-boop": () => require("../../assets/arcade/kit/palm-boop.wav"),
+};
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -74,7 +95,8 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
     const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
-      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones : {};
+      : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones
+      : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
@@ -84,7 +106,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       const fast = game === 'shell-song' && key.startsWith('shell-')
         || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land';
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;
