@@ -5,7 +5,7 @@ import { endlessBest } from './best';
 import { PALM_3D, palm3DLevel, playsPalm3D, type PalmSwitch } from './choose';
 import { palmHeaderMode } from './header';
 import { resetPalmTally } from './meter';
-import { PATROL_GOAL } from './words';
+import { PATROL_GOAL, PATROL_TEACHING } from './words';
 
 /**
  * The 3D board and its Pause-sheet meter load the first time a 3D round shows them, never with the arcade:
@@ -17,7 +17,8 @@ export const PalmPauseMeter3D = React.lazy(() => import('./PauseMeter').then(m =
 /**
  * Palm Patrol's arcade entry with the off switch applied (spec: Off switch). `today` is the 2D entry exactly as
  * it plays now. A world in `on` plays the 3D grove with its own level card (no printed time limit), goal,
- * board, Pause-sheet frame meter and header; every other world, Number Grove and Endless keep all of today's.
+ * board, Pause-sheet frame meter, header, "Show me" words and pictures (the child's Islander with Coco's
+ * launcher, `heroWithIslander`); every other world, Number Grove and Endless keep all of today's.
  * With the switch empty, as it ships, the entry is today's own object, unchanged. Only fields `ArcadePlay`
  * already has are swapped, and importing this module starts nothing: no sound, no asset and no 3D engine
  * until a 3D round mounts its board (`PatrolBoard3D`).
@@ -30,6 +31,10 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     levels: today.levels.map(own),
     level: id => own(today.level(id)),
     goal: (level, together) => (playsPalm3D(level, on) ? PATROL_GOAL : today.goal ? today.goal(level, together) : ''),
+    // With no level given, today's words stay; the shared screen passes the level it shows.
+    teachingDetail: (learning, together, level) => (level && playsPalm3D(level, on) ? PATROL_TEACHING : today.teachingDetail ? today.teachingDetail(learning, together, level) : ''),
+    // The pictures follow the world's first level, as its rounds do: the Islander with Coco's launcher in 3D.
+    heroWithIslander: world => playsPalm3D(world === 'endless' ? world : { id: `${world}-1`, world }, on),
     headerMode: (level, view) => palmHeaderMode(level, view, on),
     // Every swapped field asks the level, never the game: a world off keeps today's, field by field.
     PauseExtra: ({ level }) => (playsPalm3D(level, on) ? <Suspense fallback={null}><PalmPauseMeter3D level={level} on={on}/></Suspense> : null),
