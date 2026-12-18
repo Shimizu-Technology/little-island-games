@@ -6,19 +6,28 @@
 import React from 'react';
 import type { ArcadeLevel } from '../../../types';
 import type { FlightBoardProps } from './Board';
+import type { CanopyBoardProps } from './CanopyBoard';
 import { playsFlight3D } from './choose';
 
 type Board = typeof import('./Board');
+type Canopy = typeof import('./CanopyBoard');
 type Meter = typeof import('./PauseMeter');
 let board: Board | null = null;
+let canopy: Canopy | null = null;
 let meter: Meter | null = null;
 /* eslint-disable @typescript-eslint/no-require-imports -- loaded on first use, synchronously, so the first frame and tap are never late */
 const loadBoard = () => (board ??= require('./Board') as Board);
+const loadCanopy = () => (canopy ??= require('./CanopyBoard') as Canopy);
 const loadMeter = () => (meter ??= require('./PauseMeter') as Meter);
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 export function FlightBoard3D(props: FlightBoardProps) {
   const { FlightBoard3D: Live } = loadBoard();
+  return <Live {...props}/>;
+}
+/** Number Canopy's rings (p2.10), loaded the same way once its world is switched on. */
+export function CanopyBoard3D(props: CanopyBoardProps) {
+  const { CanopyBoard3D: Live } = loadCanopy();
   return <Live {...props}/>;
 }
 /** Only a switched-on world's Pause sheet loads the meter (play/choose.ts); every other draws nothing, as today. */

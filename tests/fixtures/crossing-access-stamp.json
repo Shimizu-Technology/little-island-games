@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "sources": {
+    "scripts/arcade/prove-crossing-access.ts": "6ce75927554219e937eac42b5589a43f6709b82c35cf519861ad6ddcab9ad65c",
+    "src/arcade/games/crab-crossing/crossing/course.ts": "2cf5255b1da27578b64eb28f96ea9a36482d59202c3574d27dc01a9aaf9c7cb4",
+    "src/arcade/games/crab-crossing/crossing/engine.ts": "03f3b8e747f42b8ca1b6bd72437f6c46572ae576756f8530c267bfc803d21665",
+    "src/arcade/games/crab-crossing/crossing/generator.ts": "b85eb58321f02a1a28ae55caa5719d905b5a4cce263d59780e1e6b69593338f7",
+    "src/arcade/games/crab-crossing/crossing/hop.ts": "26725cf32d75fb9cb95583ee0a9475b4c2501b0d095b32841975f2621425f6aa",
+    "src/arcade/games/crab-crossing/crossing/levels.ts": "3a7749e832f826cb40d34ca36725bdd51c39e156072f6dc9e856df52a35913c2",
+    "src/arcade/games/crab-crossing/crossing/proved.ts": "6cb75c657a88b089a6f0f61d08cea8e0e5ac013b7cf00a6f0b06df35e30456cf",
+    "src/arcade/games/crab-crossing/crossing/tuning.ts": "a921e2b35f1ac0c284aaa8b3dd4f76216c0fc7236852076aba20210d4bf88a87",
+    "src/arcade/games/crab-crossing/crossing/world.ts": "ae5b0fce01f3a634e6228ce7637120552656cd6b14aa3a8dbb69e2eda32234a5",
+    "src/arcade/games/crab-crossing/play/controller.ts": "0c83ae8f1b6c5e9078ac36d03eeb878bf56b7b8aa442ca54666693b98fa6be8e",
+    "src/arcade/games/crab-crossing/play/gesture.ts": "5a022832899b669e35b0b2d2d0775e310d9a678bac10febe7f1bb75e833cc4ab",
+    "src/arcade/games/crab-crossing/play/hud.ts": "999e8a9e5a18e1fcbedd47dc0b8a26a753dfa3ce0794838c05dc70b36c986bea",
+    "src/arcade/games/crab-crossing/play/learning.ts": "a17ee01a35668e1f991c10c348d845162f51e4788dc2bd28bb29210279c4d05f",
+    "src/arcade/games/crab-crossing/play/touchSurface.ts": "748d8effb1645f8a620449de5c284f3b77641dc4e2f12743c158a8ba1faebacb",
+    "src/arcade/games/crab-crossing/play/voice.ts": "0aa4afd69d427b3d23e04a64c855e37cf2b5455254f5acf64e2fc24c5d6b972e",
+    "src/arcade/games/crab-crossing/three/camera.ts": "5524e53cddd20885f37e60d1b2cce442d6b8bdcf430ecdeb4d0d1abe6d1e05cb",
+    "src/arcade/games/grid/rules.ts": "3924eab77c9d0226c56a93dfe014f8924921e21fbe354cf9d703124275c5dc30",
+    "src/arcade/kit3d/paint.ts": "e98cce058faca28f71012feb41575621c6fb1720362df6111fc2a770bc42a9ba",
+    "src/arcade/lives.ts": "fd8e24564cd8afe022acc1ac6003fe43a2f41151a0003d4883a9a9f223a5ce26",
+    "src/arcade/types.ts": "d9646528a03475642f03283cd96b7e9f81088cdda2cdee4ef6395e17ed6a7246",
+    "tests/crossing-access-sweeps.ts": "100d5266730933b5d8349abc9e633a379fef181441303b6283a95869a0cb57d6"
+  },
+  "result": {
+    "cases": {
+      "holds w1-3 2432023677": {
+        "phase": "cleared",
+        "row": 33,
+        "furthest": 33,
+        "tick": 9168,
+        "hits": 0,
+        "most": 1
+      },
+      "holds w3-1 Helper 4099227682": {
+        "phase": "cleared",
+        "row": 50,
+        "furthest": 50,
+        "tick": 30072,
+        "hits": 0,
+        "most": 3
+      },
+      "holds w4-1 Helper 2724222282": {
+        "phase": "cleared",
+        "row": 61,
+        "furthest": 61,
+        "tick": 16032,
+        "hits": 0,
+        "most": 1
+      },
+      "holds w3-5 249897956": {
+        "phase": "play",
+        "row": 25,
+        "furthest": 26,
+        "tick": 39000,
+        "hits": 0,
+        "most": 2
+      },
+      "holds w4-4 3043649839": {
+        "phase": "cleared",
+        "row": 64,
+        "furthest": 64,
+        "tick": 34284,
+        "hits": 0,
+        "most": 4
+      },
+      "holds w5-1 260816167": {
+        "phase": "play",
+        "row": 30,
+        "furthest": 32,
+        "tick": 39000,
+        "hits": 0,
+        "most": 3
+      },
+      "holds w5-8 698905120": {
+        "phase": "play",
+        "row": 26,
+        "furthest": 28,
+        "tick": 39000,
+        "hits": 0,
+        "most": 2
+      },
+      "holds w6-4 152442007": {
+        "phase": "play",
+        "row": 5,
+        "furthest": 5,
+        "tick": 39000,
+        "hits": 0,
+        "most": 1
+      },
+      "holds w6-1 3914744538": {
+        "phase": "play",
+        "row": 5,
+        "furthest": 9,
+        "tick": 39000,
+        "hits": 2,
+        "most": 2
+      },
+      "holds w6-8 2447921019": {
+        "phase": "play",
+        "row": 7,
+        "furthest": 8,
+        "tick": 39000,
+        "hits": 0,
+        "most": 2
+      },
+      "holds w4-2 2552346607": {
+        "phase": "play",
+        "row": 14,
+        "furthest": 15,
+        "tick": 39000,
+        "hits": 0,
+        "most": 2
+      },
+      "holds endless deep": {
+        "phase": "play",
+        "row": 152,
+        "furthest": 155,
+        "tick": 39000,
+        "hits": 1,
+        "most": 2
+      },
+      "stalling w3-1 3818823347": {
+        "phase": "cleared",
+        "row": 50,
+        "furthest": 50,
+        "tick": 23832,
+        "hits": 0,
+        "most": 2
+      },
+      "stalling w4-1 2724222282": {
+        "phase": "cleared",
+        "row": 61,
+        "furthest": 61,
+        "tick": 23052,
+        "hits": 0,
+        "most": 2
+      },
+      "stalling w1-1 2084817824": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 8544,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 1003928329": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 7608,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 415041748": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 9480,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 2242325798": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 12912,
+        "hits": 0,
+        "most": 2
+      },
+      "stalling w1-1 178217549": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 8700,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 3778453320": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 5892,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 3848089530": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 6516,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w1-1 2891480017": {
+        "phase": "cleared",
+        "row": 30,
+        "furthest": 30,
+        "tick": 6672,
+        "hits": 0,
+        "most": 1
+      },
+      "stalling w2-8 Helper 4271103357": {
+        "phase": "play",
+        "row": 13,
+        "furthest": 13,
+        "tick": 31200,
+        "hits": 0,
+        "most": 2
+      },
+      "loops w3-8 60218306 (was 442)": {
+        "phase": "cleared",
+        "row": 59,
+        "furthest": 59,
+        "tick": 39588,
+        "hits": 0,
+        "most": 4
+      },
+      "loops w3-8 3934714950 (was 289)": {
+        "phase": "play",
+        "row": 20,
+        "furthest": 22,
+        "tick": 468000,
+        "hits": 0,
+        "most": 1
+      },
+      "loops w4-8 2528938150 (was 46)": {
+        "phase": "play",
+        "row": 38,
+        "furthest": 39,
+        "tick": 468000,
+        "hits": 0,
+        "most": 2
+      },
+      "loops w6-8 2447921019 (was 44)": {
+        "phase": "play",
+        "row": 17,
+        "furthest": 17,
+        "tick": 468000,
+        "hits": 0,
+        "most": 3
+      },
+      "loops w4-2 2552346607 (was 130)": {
+        "phase": "cleared",
+        "row": 62,
+        "furthest": 62,
+        "tick": 366720,
+        "hits": 1,
+        "most": 11
+      },
+      "bell w3-1 2334868848 row 0 tick 1302": {
+        "bells": 3
+      },
+      "bell w3-5 249897956 row 37 tick 1094": {
+        "bells": 3
+      },
+      "bell w3-8 2077729522 row 28 tick 2": {
+        "bells": 3
+      },
+      "bell w4-1 2459894360 row 46 tick 74": {
+        "bells": 3
+      },
+      "bell w3-1 2334868848 row 1 tick 28": {
+        "bells": 3
+      },
+      "bell w3-1 2334868848 row 40 tick 334": {
+        "bells": 3
+      },
+      "bell w5-1 2205075241 row 11 tick 1054": {
+        "bells": 3
+      },
+      "bell w3-5 249897956 row 11 tick 408": {
+        "bells": 3
+      },
+      "bell w4-1 2459894360 row 10 tick 2": {
+        "bells": 3
+      },
+      "lane w1-1 2084817824": {
+        "asked": 256
+      },
+      "lane w1-1 1003928329": {
+        "asked": 320
+      },
+      "lane w1-4 1273949546": {
+        "asked": 320
+      },
+      "lane w1-4 2038644161": {
+        "asked": 512
+      },
+      "lane w1-5 4294814228": {
+        "asked": 512
+      },
+      "lane w1-5 3926429283": {
+        "asked": 128
+      },
+      "lane w4-1 2459894360": {
+        "asked": 0
+      },
+      "lane w4-1 2724222282": {
+        "asked": 0
+      },
+      "lane w4-4 3043649839": {
+        "asked": 0
+      },
+      "lane w4-4 508953794": {
+        "asked": 0
+      }
+    },
+    "cpuSeconds": 64
+  }
+}

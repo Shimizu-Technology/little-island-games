@@ -18,6 +18,8 @@ import {
   PADDLE_W,
   PARTY_TICKS,
   PVX_MAX,
+  RING_REACH,
+  RING_Y,
   SERVE_SPREAD,
   TICK,
   TICK_SLACK,
@@ -29,7 +31,7 @@ import {
   railMin,
 } from "./constants";
 import type { Paddle, Seat } from "./controls";
-import { serveSpeed, serveSpot } from "./court";
+import { ringX, serveSpeed, serveSpot, type Court } from "./court";
 import { minVy, speedCap } from "./physics";
 import { BALL_FIELDS, BIBI_FIELDS, FINGER_FIELDS, PADDLE_FIELDS, POINT_FIELDS, STATE_FIELDS } from "./shape";
 import {
@@ -74,11 +76,23 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!(v.opening === 0 || v.opening === 1) || (v.mode === "solo" && v.opening !== 0)) return false;
   if (!whole(v.count, COUNT_TICKS) || !whole(v.party, PARTY_TICKS)) return false;
   if (!whole(v.tick, MAX_TICKS) || !whole(v.hits) || !whole(v.ballRally) || !whole(v.score) || !whole(v.event)) return false;
+  // A level has one tier. Free Play starts on its first tier, and nothing steps it up yet (BB1.05 does).
+  if (v.tier !== 0) return false;
+  if (!whole(v.tideClock, MAX_TICKS)) return false;
   if (!Array.isArray(v.points) || v.points.length !== 2 || !v.points.every((n) => whole(n))) return false;
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
   if (!exact(v.bibi, BIBI_FIELDS)) return false;
   const s = v as BeachPlayState;
-  return validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBalls(s);
+  return validClock(s) && validTide(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBalls(s);
+}
+
+/**
+ * The tide's own clock runs only while the float ring moves. On a level the tide moves from the
+ * first tick, so its clock is the play clock; in Free Play it can start later, never earlier.
+ */
+function validTide(s: BeachPlayState): boolean {
+  if (!courtOf(s).tide) return s.tideClock === 0;
+  return s.level === "endless" ? s.tideClock <= s.tick : s.tideClock === s.tick;
 }
 
 /** Leftover time is under one tick and is only kept while the match or its celebration runs. */
@@ -123,9 +137,9 @@ function validMatch(s: BeachPlayState): boolean {
   if ((s.event === 0) !== (s.cue === "ready")) return false;
   if (s.event < s.hits + p0 + p1 + (s.phase === "play" ? 0 : 1)) return false;
   const cue = s.cue;
-  if (!(cue === "ready" || cue === "paddle" || cue === "wall" || cue === "point" || cue === "match" || cue === "clear" || cue === "over" || cue === "finish")) return false;
-  // A paddle cue follows a hit and a point cue follows a point.
-  if ((cue === "paddle" && s.hits === 0) || (cue === "point" && p0 + p1 === 0)) return false;
+  if (!(cue === "ready" || cue === "paddle" || cue === "wall" || cue === "ring" || cue === "point" || cue === "match" || cue === "clear" || cue === "over" || cue === "finish")) return false;
+  // A paddle cue follows a hit and a point cue follows a point. Only a court with a float ring has a ring cue.
+  if ((cue === "paddle" && s.hits === 0) || (cue === "point" && p0 + p1 === 0) || (cue === "ring" && !court.pool)) return false;
   // The Match point cue follows a point that left a side at match point.
   if (cue === "match" && (p0 + p1 === 0 || !matchPoint(s.points, court.target))) return false;
   // The ending's cue is the last one; a won match raises it when its celebration starts.
@@ -179,18 +193,21 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   if (![v.x, v.y, v.vx, v.vy].every((n) => num(n))) return false;
   const court = courtOf(s);
   if (!whole(v.wait, longestWait(court.balls)) || !whole(v.rally) || (v.rally as number) > s.ballRally || !whole(v.goals)) return false;
+  if (!num(v.spin, -court.spin - EPS, court.spin + EPS)) return false;
   const b = v as Ball,
     speed = Math.hypot(b.vx, b.vy);
-  // Every ball is served at the court's speed for this Helper setting.
-  if (Math.abs(b.serve - serveSpeed(court, s.helper)) > EPS) return false;
+  // Every ball is served at the court's speed for this Helper setting and the points played when it was served.
+  if (!servedFairly(s, court, b)) return false;
   if (b.vy === 0 || speed > speedCap(s.helper) + EPS) return false;
+  // No ball ever overlaps the float ring: the napping turtle inside it is never touched.
+  if (court.pool && Math.hypot(b.x - ringX(court, s.tideClock), b.y - RING_Y) < RING_REACH - EPS) return false;
   // A ball carries its last point only through that point's breath.
   if ((b.point !== null) !== (b.wait > 0 && b.goals > 0)) return false;
   if (b.point !== null && (!exact(b.point, POINT_FIELDS) || !(b.point.seat === 0 || b.point.seat === 1) || s.points[b.point.seat] < 1 || !num(b.point.x, WALL_LO, WALL_HI))) return false;
   if (b.wait > 0) {
-    // A waiting ball sits on its own serve spot at its serve speed, with no hits yet.
+    // A waiting ball sits on its own serve spot at its serve speed, with no hits and no spin yet.
     const [x, y] = serveSpot(court, index);
-    if (b.x !== x || b.y !== y || b.rally !== 0 || Math.abs(speed - b.serve) > EPS) return false;
+    if (b.x !== x || b.y !== y || b.rally !== 0 || b.spin !== 0 || Math.abs(speed - b.serve) > EPS) return false;
     if (Math.abs(b.vx) > (SERVE_SPREAD / 2) * b.serve + EPS) return false;
     // A breath lasts 1.80 s and serves toward the side that conceded. The opening drop-in serves
     // Ball 1 toward the opening seat and Ball 2, 0.60 s later, the other way.
@@ -205,9 +222,31 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   return Math.abs(b.vy) >= minVy(s.helper) - EPS;
 }
 
+/**
+ * A ball's serve speed is the court's for the points played when it was last served. Its opening
+ * serve came before any point. A later serve came after this ball's own points and no later than
+ * now, and on a one-ball court that is exactly the points played so far.
+ */
+function servedFairly(s: BeachPlayState, court: Court, b: Ball): boolean {
+  const played = s.points[0] + s.points[1],
+    first = court.balls === 1 ? played : b.goals,
+    last = b.goals === 0 ? 0 : played;
+  for (let n = b.goals === 0 ? 0 : first; n <= last; n++) if (Math.abs(b.serve - serveSpeed(court, s.helper, n)) <= EPS) return true;
+  return false;
+}
+
+/**
+ * How many balls are in play. A level keeps its court's balls for the whole match. Free Play
+ * plays at least one ball and at most its tier's, so a later tier can add Ball 2 mid-match.
+ */
+function validBallCount(s: BeachPlayState): boolean {
+  const most = courtOf(s).balls;
+  return s.level === "endless" ? s.balls.length >= 1 && s.balls.length <= most : s.balls.length === most;
+}
+
 /** The court's balls, each one possible. */
 function validBalls(s: BeachPlayState): boolean {
-  if (s.balls.length !== courtOf(s).balls) return false;
+  if (!validBallCount(s)) return false;
   if (!s.balls.every((b, i) => validBall(s, i, b))) return false;
   // Every point was ended by exactly one ball.
   if (s.balls.reduce((n, b) => n + b.goals, 0) !== s.points[0] + s.points[1]) return false;

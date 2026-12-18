@@ -621,10 +621,10 @@ Helper (runtime start value, off → on): speed ×0.88.
 | w6-7 | 0.304 | 17 | 5 | 6 | — |
 | w6-8 | 0.3 | 17 | 5 | 6 | — |
 | learn-1 | — | 4 | 1 | — | 9 |
-| learn-2 | — | 4 | 1 | — | 12 |
-| learn-3 | — | 5 | 1 | — | 15 |
-| learn-4 | — | 5 | 1 | — | 18 |
-| learn-5 | — | 6 | 1 | — | 12 ↓ |
+| learn-2 | — | 4 | 1 | — | 9 |
+| learn-3 | — | 5 | 1 | — | 12 |
+| learn-4 | — | 5 | 1 | — | 12 |
+| learn-5 | — | 6 | 1 | — | 15 |
 | learn-6 | — | 6 | 1 | — | 15 |
 | learn-7 | — | 7 | 1 | — | 18 |
 | learn-8 | — | 7 | 1 | — | 21 |
@@ -634,6 +634,5 @@ Helper (runtime start value, off → on): speed ×0.88.
 - w3-8 → w4-1, Steady tide row every N loads: 9 → 10. Rest beat, teaches narrow tide gaps. The tide row arrives one load later (9 to 10) while the narrow 2-column tide and a third opening row arrive. Reviewed up to 11.2%.
 - w4-8 → w5-1, Steady tide row every N loads: 8 → 9. Rest beat, teaches shifting tides. The tide row arrives one load later (8 to 9) while the tide gap starts shifting and a fourth opening row arrives. Reviewed up to 12.5%.
 - w5-8 → w6-1, Steady tide row every N loads: 7 → 8. Rest beat, teaches the crowded hold. The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives. Reviewed up to 14.3%.
-- learn-4 → learn-5, Learn target sum: 18 → 12. Learn sums rise 9, 12, 15, 18 and then drop to 12. AR-09 reorders them to 9, 9, 12, 12, 15, 15, 18, 21 with versioned descriptors. (owner AR-09) Reviewed up to 33.4%.
 
 Helper (runtime start value, off → on): fall ×1.25, tide ×1.17–1.33.

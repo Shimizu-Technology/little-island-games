@@ -15,7 +15,7 @@ import {
   type BeachPlayInput,
   type BeachPlayState,
 } from "../src/arcade/games/beach-ball/play/engine";
-import { play, rally, send, settled, start, tick, type Options, type Script } from "./helpers/beach-play";
+import { play, rally, send, servedAt, settled, start, tick, type Options, type Script } from "./helpers/beach-play";
 
 const step = (s: BeachPlayState, seconds: number) => {
   for (let left = seconds; left > 1e-12; left -= Math.min(1, left)) s = beachPlayStep(s, { type: "tick" }, Math.min(1, left));
@@ -217,8 +217,12 @@ describe("the Helper switch mid-match", () => {
     expect(speed(off.balls[0])).toBeCloseTo(155 / 0.84, 9);
     expect(off.balls[0].vx).toBeGreaterThan(0);
     // A ball waiting in its breath or drop-in is served at the new speed.
-    const waiting = send(breathing(), { type: "helper", on: true });
-    expect(speed(waiting.balls[0])).toBeCloseTo(240 * 0.84, 9);
+    // Its serve already sped up with the points played, so it is that speed times 0.84.
+    const before = breathing(),
+      waiting = send(before, { type: "helper", on: true });
+    expect(before.balls[0].serve).toBeGreaterThan(240);
+    expect(speed(waiting.balls[0])).toBeCloseTo(before.balls[0].serve * 0.84, 9);
+    expect(waiting.balls[0].serve).toBeCloseTo(servedAt(waiting, before.points[0] + before.points[1]), 9);
     expect(waiting.balls[0].wait).toBe(BREATH_TICKS);
     const opening = send(start({ level: "w5-4" }), { type: "helper", on: true });
     for (const b of opening.balls) expect(speed(b)).toBeCloseTo(b.serve, 9);

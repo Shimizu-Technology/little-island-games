@@ -50,10 +50,10 @@ export const restBeats: readonly EasingNote[] = [
   // Fruit Bat Flight and Lagoon Run.
   ...each({ "w2-1": 10, "w3-1": 7.7, "w4-1": 6.3, "w5-1": 5.3, "w6-1": 4.6 }, (level, upTo) => owned("fruit-bat-flight", level, "gates", upTo, "AR-07", flightTarget)),
   ...each({ "w2-1": 9.6, "w3-1": 7.7, "w4-1": 6.5, "w5-1": 5.6, "w6-1": 4.9 }, (level, upTo) => owned("lagoon-run", level, "markers", upTo, "AR-08", runTarget)),
-  // Canoe Cargo (CC1.07): canoe targets never fall, so the world-entry target notes are retired. The tide
-  // rests one load at three world entries while a harder tide pattern and another opening row arrive.
+  // Canoe Cargo (CC1.07, CC1.13): canoe targets and Number Voyage's sums never fall, so the world-entry
+  // target notes and the learn-5 sum note are retired. The tide rests one load at three world entries
+  // while a harder tide pattern and another opening row arrive.
   beat("canoe-cargo", "w4-1", "tide", 11.2, "narrow tide gaps", "The tide row arrives one load later (9 to 10) while the narrow 2-column tide and a third opening row arrive."),
   beat("canoe-cargo", "w5-1", "tide", 12.5, "shifting tides", "The tide row arrives one load later (8 to 9) while the tide gap starts shifting and a fourth opening row arrives."),
   beat("canoe-cargo", "w6-1", "tide", 14.3, "the crowded hold", "The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives."),
-  owned("canoe-cargo", "learn-5", "sum", 33.4, "AR-09", "Learn sums rise 9, 12, 15, 18 and then drop to 12. AR-09 reorders them to 9, 9, 12, 12, 15, 15, 18, 21 with versioned descriptors."),
 ];

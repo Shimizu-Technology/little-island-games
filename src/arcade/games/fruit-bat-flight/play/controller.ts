@@ -7,11 +7,12 @@
  * it before it moves time, so the lift starts on that frame. Taps are never dropped while the board
  * is active, including any made before the first frame is drawn.
  */
-import { flightIn, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
+import { flightIn, hearing, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
 import { courseFor } from '../flight/course';
 import { flightSeed, type FlightLevel } from '../flight/levels';
 import { DT } from '../flight/tuning';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
+import { momentsOf, type FlightMoment } from './moments';
 import { movingPhase } from './phases';
 
 const TAP: FlightInput = { type: 'tap' };
@@ -24,7 +25,8 @@ export type FlightOptions = {
   active: boolean;
   helper: boolean;
   onHud: (hud: FlightHud) => void;
-  onSound: (cue: FlightCue) => void;
+  /** Every cue, each on its own, even when several come on one tick. */
+  onSound: (cue: FlightCue, moment: FlightMoment) => void;
   onEnd: (result: FlightResult) => void;
 };
 
@@ -35,9 +37,15 @@ export class FlightRun {
   active = false;
   helper: boolean;
   private onHud: (hud: FlightHud) => void = () => {};
-  private onSound: (cue: FlightCue) => void = () => {};
+  private onSound: (cue: FlightCue, moment: FlightMoment) => void = () => {};
   private onEnd: (result: FlightResult) => void = () => {};
   private readonly rules: ReturnType<typeof flightIn>;
+  private readonly course: ReturnType<typeof courseFor>;
+  /** What the last drawn frame brought, in order: the scene starts its effects from these. Emptied in place at the start of each frame. */
+  readonly moments: FlightMoment[] = [];
+  /** The cues of one call of the rules; emptied in place. */
+  private readonly heard: FlightCue[] = [];
+  private readonly treeX = (i: number) => this.course.tree(i).x;
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
   private readonly waiting: FlightInput[] = [];
   private readonly goals: HudGoals;
@@ -48,7 +56,8 @@ export class FlightRun {
   constructor(level: FlightLevel | 'endless', entropy: number, helper: boolean) {
     this.level = level;
     this.seed = flightSeed(level, entropy);
-    this.rules = flightIn(courseFor(level, this.seed), level === 'endless' ? null : level);
+    this.course = courseFor(level, this.seed);
+    this.rules = flightIn(this.course, level === 'endless' ? null : level);
     this.state = this.rules.create(this.seed, helper);
     this.helper = helper;
     this.goals = hudGoals(level);
@@ -112,6 +121,7 @@ export class FlightRun {
    */
   step(dt: number) {
     if (!(dt > 0) || !this.active) return;
+    this.moments.length = 0;
     let s = this.state;
     if (s.helper !== this.helper) s = this.reduce(s, { type: 'helper', value: this.helper });
     for (let i = 0; i < this.waiting.length; i++) s = this.reduce(s, this.waiting[i]);
@@ -127,13 +137,20 @@ export class FlightRun {
     this.publish();
   }
   private advance(s: FlightState, dt: number) {
-    const next = this.rules.step(s, TICK, dt);
-    if (next.event !== s.event) this.onSound(next.cue);
-    return next;
+    return this.hear(s, () => this.rules.step(s, TICK, dt));
   }
   private reduce(s: FlightState, input: FlightInput) {
-    const next = this.rules.reduce(s, input);
-    if (next.event !== s.event) this.onSound(next.cue);
+    return this.hear(s, () => this.rules.reduce(s, input));
+  }
+  /** One call of the rules, with every cue it made heard in order: none is lost when two come together. */
+  private hear(s: FlightState, rules: () => FlightState) {
+    this.heard.length = 0;
+    const next = hearing(this.heard, rules);
+    if (this.heard.length === 0) return next;
+    for (const moment of momentsOf(s, next, this.heard, this.treeX)) {
+      this.moments.push(moment);
+      this.onSound(moment.cue, moment);
+    }
     return next;
   }
   private apply(input: FlightInput) {

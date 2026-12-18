@@ -507,6 +507,25 @@ describe('the stage', () => {
     stage.dispose();
   });
 
+  it('starts the walk afresh on a Clever Chicks unfold, even one whose Islander lands right next to where it stood', () => {
+    const e = paradeIn(paradeLevel('learn-3')!, 'learn-3');
+    const s0 = e.create(7);
+    const stage = new ParadeStage({ world: 'learn', look: defaultLook, outfit: 'island' });
+    const restart = vi.spyOn(stage.garden, 'restart');
+    // Coiled with the Islander on (4, 6); the unfold lays the same five along row 7, Islander on (4, 7):
+    // one square away and no shorter, so only the unfold's own cue can tell it from a step.
+    const coiled: ParadeState = { ...s0, body: [{ col: 4, row: 6 }, { col: 3, row: 6 }, { col: 3, row: 5 }, { col: 4, row: 5 }, { col: 5, row: 5 }], cue: 'turn', event: s0.event + 1 };
+    update(stage, coiled);
+    update(stage, coiled);
+    expect(restart).not.toHaveBeenCalled();
+    const straight: ParadeState = { ...coiled, body: [0, 1, 2, 3, 4].map((i) => ({ col: 4 - i, row: 7 })), direction: 'right', cue: 'unfold', event: coiled.event + 1 };
+    update(stage, straight);
+    expect(restart).toHaveBeenCalledTimes(1);
+    update(stage, straight);
+    expect(restart).toHaveBeenCalledTimes(1);
+    stage.dispose();
+  });
+
   it('stays within 120 draw calls and 120,000 triangles while playing', () => {
     for (const level of [paradeLevel('w1-8')!, 'endless' as const]) {
       const { run } = round(level);
