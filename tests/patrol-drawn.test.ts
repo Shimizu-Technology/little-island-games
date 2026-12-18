@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { BufferGeometry, InstancedMesh, Material, Mesh } from 'three';
+import type { BufferGeometry, InstancedMesh, Material, Mesh, Texture } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { courseFor, fixedCourse, patrolLevel, type PatrolLevel } from '../src/arcade/games/palm-patrol/patrol/levels';
 import { viewIn, BREATHER_NOTICE, patrolView, type PatrolView } from '../src/arcade/games/palm-patrol/patrol/view';
@@ -17,7 +17,7 @@ import { patrolServedSeed } from '../src/arcade/games/palm-patrol/play/seeds';
 import { sceneryFor } from '../src/arcade/games/palm-patrol/play/scenery';
 import { launcherFor } from '../src/arcade/games/palm-patrol/play/launchers';
 import { COCONUT_COVE } from '../src/arcade/games/palm-patrol/three/look';
-import { gpuResourcesOf } from '../src/arcade/games/palm-patrol/three/dispose';
+import { gpuResourcesOf, texturesOf } from '../src/arcade/games/palm-patrol/three/dispose';
 import { outfitIds } from '../src/arcade/progress';
 
 // The Islander rig's look pulls in the 2D art module, which the node tests stand in for as PP1.05's tests do.
@@ -181,15 +181,17 @@ describe('Endless and the world around it', () => {
 describe('GPU memory', () => {
   it('frees every geometry, material and texture of each of ten consecutive rounds', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const live = new Set<BufferGeometry | Material>();
+    const live = new Set<BufferGeometry | Material | Texture>();
     const held: number[] = [];
     for (let round = 0; round < 10; round++) {
       const level = round % 2 ? 'endless' : patrolLevel('w1-5')!;
       const stage = new PatrolStage(defaultLook, { launcher: outfitIds[round % 4], atmosphere: { timeOfDay: 'day', weather: round % 3 ? 'clear' : 'rain' } });
       const r = served(level);
       r.step(2, (s) => stage.update(patrolView(s), at({ clock: s.tick / TICKS_PER_SECOND, launcher: outfitIds[round % 4] })));
-      const { geometries, materials } = gpuResourcesOf(stage.grove.scene), owned = stage.grove.ownedResources();
-      const mine = new Set<BufferGeometry | Material>([...geometries, ...materials, ...owned.geometries, ...owned.materials]);
+      const { geometries, materials, textures } = gpuResourcesOf(stage.grove.scene), owned = stage.grove.ownedResources();
+      // Textures too: the grove draws with none today, so any texture a later change adds must be freed as well.
+      const ownTextures = owned.materials.flatMap(m => texturesOf(m));
+      const mine = new Set<BufferGeometry | Material | Texture>([...geometries, ...materials, ...textures, ...owned.geometries, ...owned.materials, ...ownTextures]);
       for (const r of mine) { live.add(r); r.addEventListener('dispose', () => live.delete(r)); }
       held.push(mine.size);
       stage.dispose();

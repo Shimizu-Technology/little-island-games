@@ -17,6 +17,8 @@ import { hudChanged, hudOf, type PatrolHud } from './hud';
 import { KEY_SLIDE_SPEED, type PatrolKey } from './keys';
 
 const TICK: PatrolInput = { type: 'tick' };
+/** A quarter second of play: size changes before this are the arena's opening layout (see `hold`). */
+export const SETTLE_TICKS = 75;
 /** The keyboard's finger id: no touch or pointer uses a negative id. */
 export const KEY_FINGER = -1;
 /** A screen reader's activation and its slide actions act as this finger. */
@@ -82,9 +84,15 @@ export class PatrolRun {
       this.apply({ type: 'pause' });
     } else if (o.active && !was) this.apply({ type: 'resume' });
   }
-  /** The screen turned or changed size: freeze as Pause does, and come straight back to "Tap to continue". */
+  /**
+   * The screen turned or changed size mid-round: freeze as Pause does, and come straight back to "Tap to
+   * continue". The arena settles its first measured size as the round opens (the shared screen first guesses
+   * it, then lays it out), and on the web the first frames can tick before that layout lands, so a size change
+   * before the round has played SETTLE_TICKS is the opening layout, not a turn, and holds nothing. Once play is
+   * over there is nothing left to freeze.
+   */
   hold() {
-    if (!this.active) return;
+    if (!this.active || this.ended || this.state.tick < SETTLE_TICKS) return;
     this.release();
     this.apply({ type: 'pause' });
     this.apply({ type: 'resume' });
@@ -126,6 +134,10 @@ export class PatrolRun {
   }
   finish() {
     if (this.active) this.waiting.push({ type: 'finish' });
+  }
+  /** The page lost focus: let go of every held key, since its key-up goes elsewhere. Touches are the surface's own. */
+  releaseKeys() {
+    this.keys.left = this.keys.right = this.keys.toss = false;
   }
   /** Drops what waits and lets go of every finger and key: on pause, and when the board goes away. */
   release() {

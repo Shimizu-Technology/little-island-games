@@ -5,12 +5,12 @@
  * every part of a round, `onEnd` at the start of a beat, Helper during a beat, and Finish.
  */
 import { describe, expect, it } from 'vitest';
-import { KEY_FINGER, PatrolRun, type PatrolEnding } from '../src/arcade/games/palm-patrol/play/controller';
+import { KEY_FINGER, PatrolRun, SETTLE_TICKS, type PatrolEnding } from '../src/arcade/games/palm-patrol/play/controller';
 import { patrolKey } from '../src/arcade/games/palm-patrol/play/keys';
 import { patrolServedSeed } from '../src/arcade/games/palm-patrol/play/seeds';
 import { patrolLevel } from '../src/arcade/games/palm-patrol/patrol/levels';
 import { BREATHER_NOTICE, TAP_TO_CONTINUE } from '../src/arcade/games/palm-patrol/patrol/view';
-import { END_BEAT_TICKS, FIRE_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning';
+import { CLEAR_BEAT_TICKS, END_BEAT_TICKS, FIRE_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning';
 import type { PatrolHud } from '../src/arcade/games/palm-patrol/play/hud';
 
 const FRAME = 1 / 60;
@@ -202,6 +202,26 @@ describe('Pause, turning the device and going away', () => {
     expect(run.state.finger).toBeNull();
   });
 
+  it('holds nothing while the arena settles its opening size, nor once play is over', () => {
+    const { run, frames } = round();
+    expect(SETTLE_TICKS / TICKS_PER_SECOND).toBe(0.25);
+    run.hold();
+    expect(run.state.phase).toBe('play');
+    frames(0.2);
+    run.hold();
+    expect(run.state.phase).toBe('play');
+    frames(0.1);
+    run.hold();
+    expect(run.state.phase).toBe('ready');
+    const after = round('endless');
+    after.frames(0.5);
+    after.run.finish();
+    after.run.step(FRAME);
+    const over = after.run.state;
+    after.run.hold();
+    expect(after.run.state).toBe(over);
+  });
+
   it('resumes a breather at once, with "The beetles rest a moment" over divers regrouped in safe slots', () => {
     const { run, configure, frames } = round('endless');
     frames(15.05);
@@ -239,6 +259,33 @@ describe('Pause, turning the device and going away', () => {
       expect(log.order).toEqual(['end', 'done']);
       expect(log.done[0].result).toMatchObject({ outcome: 'game-over', stars: 0, end: 'hearts', helped: false });
       expect(log.done[0].heartsLost).toBe(3);
+    }
+  });
+
+  it('calls onEnd as the 0.6 s clear beat starts, then the result; Helper leaves helped alone; Pause finishes it at once', () => {
+    for (const pauseInBeat of [false, true]) {
+      const { run, log, configure, frames } = round();
+      frames(0.5);
+      // An arranged last net: the clear beat has just begun.
+      run.state = { ...run.state, phase: 'clearing', beat: CLEAR_BEAT_TICKS, end: 'cleared', finger: null };
+      run.step(FRAME);
+      expect(log.ends).toBe(1);
+      expect(log.done).toHaveLength(0);
+      configure(true, true);
+      expect(run.state.helped).toBe(false);
+      if (pauseInBeat) {
+        configure(false, true);
+        expect(log.done).toHaveLength(0);
+        configure(true, true);
+        expect(log.done).toHaveLength(1);
+      } else {
+        frames(0.5);
+        expect(log.done).toHaveLength(0);
+        frames(0.15);
+        expect(log.done).toHaveLength(1);
+      }
+      expect(log.order).toEqual(['end', 'done']);
+      expect(log.done[0].result).toMatchObject({ cleared: true, outcome: 'cleared', end: 'cleared', helped: false });
     }
   });
 

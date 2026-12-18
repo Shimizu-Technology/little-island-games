@@ -17,7 +17,7 @@ import { groveFraming, groveToScreen, HUD_BAR_PT, screenToGrove } from '../three
 import { passedBest } from './best';
 import { PatrolRun, type PatrolEnding } from './controller';
 import { Effects, type LiveFx } from './effects';
-import { patrolKey } from './keys';
+import { patrolKey, patrolKeyUp } from './keys';
 import { launcherFor } from './launchers';
 import { FrameClock, showFrameMeter } from './meter';
 import { cheerFor, patrolTone } from './reactions';
@@ -100,7 +100,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     run.configure({ active, helper, onHud: setHud, onCue, onEnd: () => setEnded(true), onDone: setEnding });
   }, [run, active, helper, onCue]);
 
-  // Turning the device (or any change of size) freezes the round as Pause does.
+  // Turning the device (or any change of size) freezes the round as Pause does. The arena's opening layout is
+  // not a turn: the round itself ignores a size change before it has really started (PatrolRun.hold).
   const size = useRef({ width, height });
   useEffect(() => {
     if (size.current.width === width && size.current.height === height) return;
@@ -113,7 +114,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
     run.step(dt);
     const s = run.state, v = run.view;
-    if (dt > 0) clock.current += dt;
+    // Scenery sways only while the round runs: "Tap to continue" and the count hold the grove still.
+    if (dt > 0 && s.phase !== 'ready' && s.phase !== 'count') clock.current += dt;
     const t = clock.current;
     if (best !== null && !cheeredBest.current && passedBest(best, s.score) && !playOver(s)) {
       cheeredBest.current = true;
@@ -147,19 +149,28 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !running) return;
-    const key = (down: boolean) => (e: KeyboardEvent) => {
+    const press = (e: KeyboardEvent) => {
       const k = patrolKey(e.code, e.target as Element | null);
       if (!k) return;
       e.preventDefault();
-      if (down && e.repeat) return;
-      run.key(k, down);
+      if (!e.repeat) run.key(k, true);
     };
-    const press = key(true), lift = key(false);
+    // A key held down is let go wherever focus has moved since, so the Islander never keeps sliding or tossing.
+    const lift = (e: KeyboardEvent) => {
+      const k = patrolKeyUp(e.code);
+      if (!k) return;
+      if (patrolKey(e.code, e.target as Element | null)) e.preventDefault();
+      run.key(k, false);
+    };
+    // Another window or tab took focus: its key-ups never reach this page.
+    const blur = () => run.releaseKeys();
     window.addEventListener('keydown', press);
     window.addEventListener('keyup', lift);
+    window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', press);
       window.removeEventListener('keyup', lift);
+      window.removeEventListener('blur', blur);
     };
   }, [running, run]);
 
@@ -177,7 +188,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   const endless = level === 'endless';
   const label = useMemo(() => surfaceLabel(endless), [endless]);
   const side = framing.sideHud;
-  const sideWidth = Math.max(120, framing.sideMargin - 16);
+  // The side stats keep inside the margin beside the grove, however narrow a short web window makes it.
+  const sideWidth = Math.max(0, framing.sideMargin - 16);
   const stats = <>
     <Text maxFontSizeMultiplier={1.3} style={styles.stat} testID="patrol-wave" accessibilityLabel={hud.wave}>{hud.wave}</Text>
     <Text maxFontSizeMultiplier={1.3} style={styles.hearts} testID="patrol-hearts" accessibilityLabel={`${hud.hearts} of ${hud.maxHearts} hearts`}>

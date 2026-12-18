@@ -5,7 +5,11 @@
  * the 3D grove from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2
  * to 6 and Number Grove keep all of today's. The exported set stays empty throughout.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import ts from 'typescript';
+import React, { Suspense } from 'react';
+import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
@@ -38,7 +42,7 @@ vi.mock('../src/arcade/games/palm-patrol/play/PauseMeter', () => ({ PalmPauseMet
 
 const { arcadePlays } = await import('../src/arcade/plays');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
-const { withPalm3D } = await import('../src/arcade/games/palm-patrol/play/entry');
+const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D } = await import('../src/arcade/games/palm-patrol/play/entry');
 const { palmHeaderMode } = await import('../src/arcade/games/palm-patrol/play/header');
 const { provedPatrol } = await import('../src/arcade/games/palm-patrol/patrol/proved');
 const { patrolLevel, patrolLevels } = await import('../src/arcade/games/palm-patrol/patrol/levels');
@@ -50,9 +54,22 @@ const { PatrolBoard } = await import('../src/arcade/games/palm-patrol/play/Board
 const { PalmPauseMeter } = await import('../src/arcade/games/palm-patrol/play/PauseMeter');
 const { resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
 const { PATROL_GOAL } = await import('../src/arcade/games/palm-patrol/play/words');
+const { groveFraming } = await import('../src/arcade/games/palm-patrol/three/view');
+const { patrolTone } = await import('../src/arcade/games/palm-patrol/play/reactions');
+const { Scene: ActionScene } = await import('../src/arcade/action/Art');
+const { Demo } = await import('../src/arcade/action/Teaching');
 
 const todayGoal = (learning: boolean) => (learning ? 'Toss at the answer that matches.' : 'Slide to aim. Hold to toss beetles into nets!');
 type El = { type: unknown; props: Record<string, unknown> };
+/** The lazily loaded 3D component inside the Suspense boundary the entry wraps it in. */
+function lazy3D(el: unknown, component: unknown) {
+  const outer = el as El;
+  expect(outer.type).toBe(Suspense);
+  expect(outer.props.fallback).toBeNull();
+  const inner = outer.props.children as El;
+  expect(inner.type).toBe(component);
+  return inner;
+}
 const today = arcadePlays['palm-patrol'];
 const ON = new Set<WorldId | 'endless'>(['w1', 'endless']);
 const props = (level: unknown, over: Record<string, unknown> = {}) => ({
@@ -71,6 +88,60 @@ function todayBoard(entry: typeof today, level: unknown, over: Record<string, un
   const want = old.createPalm(level === 'endless' ? 'endless' : old.palmLevel((level as { id: never }).id), p.seed, p.helper);
   expect(el.props.initial).toEqual(want);
   return el;
+}
+
+/** Every field `ArcadePlay` declares, read from its type in plays.tsx. */
+function arcadePlayFields() {
+  const src = readFileSync('src/arcade/plays.tsx', 'utf8');
+  const body = src.slice(src.indexOf('export type ArcadePlay = {'), src.indexOf('\n};', src.indexOf('export type ArcadePlay = {')));
+  return new Set([...body.matchAll(/^ {2}([A-Za-z]+)\??:/gm)].map(m => m[1]));
+}
+/** The fields today's 2D entry sets: what plays.tsx wrote for Palm Patrol before the 3D board existed. */
+const TODAY_FIELDS = ['Board', 'Scene', 'Teach', 'clearedTitle', 'fullBleed', 'goal', 'headerMode', 'learningSkill', 'level', 'levels', 'speech', 'teachingDetail'];
+const TODAY_TEACHING = {
+  play: 'Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.',
+  learning: 'The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like.',
+};
+const VIEWS = [PHONE, SHORT, { width: 450, height: 450, players: 2 as const }, { width: 375, height: 440, players: 1 as const }];
+type Entry = typeof today;
+const call = (c: unknown, p: Record<string, unknown>) => (c as (p: Record<string, unknown>) => El)(p);
+
+/**
+ * Today's Palm Patrol, field by field, written out here on its own and not read from the entry under test:
+ * the same keys, cards, words, scenes, teaching, skills, header and board for `level`.
+ */
+function expectTodayFor(entry: Entry, level: (typeof today.levels)[number] | 'endless') {
+  const tag = level === 'endless' ? level : level.id;
+  for (const together of [false, true]) expect(entry.goal!(level, together), tag).toBe(todayGoal(level !== 'endless' && level.world === 'learn'));
+  for (const view of VIEWS) expect(entry.headerMode?.(level, view), tag).toBeUndefined();
+  expect(entry.PauseExtra ? call(entry.PauseExtra, { level }) : null, tag).toBeNull();
+  if (level !== 'endless') {
+    expect(entry.level(level.id), tag).toBe(old.palmLevel(level.id));
+    expect(entry.levels.find(l => l.id === level.id), tag).toBe(old.palmLevel(level.id));
+    expect(entry.learningSkill(level)?.skill, tag).toBe(level.index === 4 || level.index >= 7 ? 'num.subtract-within-20' : 'num.add-within-20');
+  }
+  todayBoard(entry, level === 'endless' ? level : entry.level(level.id));
+}
+/** The fields that are the same for every level. */
+function expectTodayWords(entry: Entry) {
+  expect(entry.speech(false)).toBe('arcade-palm-intro');
+  expect(entry.speech(true)).toBe('arcade-palm-math');
+  expect(entry.speech(false, true)).toBe('arcade-palm-intro');
+  expect(entry.clearedTitle).toBe('Happy palms!');
+  expect(entry.fullBleed).toBe(true);
+  for (const together of [false, true]) {
+    expect(entry.teachingDetail!(false, together)).toBe(TODAY_TEACHING.play);
+    expect(entry.teachingDetail!(true, together)).toBe(TODAY_TEACHING.learning);
+  }
+  const scene = call(entry.Scene, { game: 'palm-patrol', world: 'w2', active: true });
+  expect(scene.type).toBe(ActionScene);
+  expect(scene.props).toEqual({ palm: true, game: 'palm-patrol', world: 'w2', active: true });
+  for (const learning of [false, true]) {
+    const teach = call(entry.Teach, { learning });
+    expect(teach.type).toBe(Demo);
+    expect(teach.props).toEqual({ palm: true, learning });
+  }
+  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'worldNote', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
 }
 
 describe('with PALM_3D empty, as it ships', () => {
@@ -98,6 +169,16 @@ describe('with PALM_3D empty, as it ships', () => {
     expect(today.PauseExtra).toBeUndefined();
     expect(today.onMap).toBeUndefined();
     expect(today.teachingDetail!(false, false)).toMatch(/move Coco/);
+  });
+
+  it('keeps every ArcadePlay field of today\'s entry, checked against today\'s own words and not the entry itself', () => {
+    expect(withPalm3D(today)).toBe(today);
+    expect(Object.keys(today).sort()).toEqual(TODAY_FIELDS);
+    expectTodayWords(today);
+    for (const level of everyLevel()) expectTodayFor(today, level);
+    expect(today.levels).toBe(old.palmLevels);
+    // plays.tsx wraps today's entry in the switch.
+    expect(readFileSync('src/arcade/plays.tsx', 'utf8')).toMatch(/"palm-patrol": withPalm3D\(\{/);
   });
 
   it('plays today\'s 2D board and engine for every world, Number Grove and Endless', () => {
@@ -143,8 +224,7 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
 
   it('plays World 1 and Endless on the 3D board from proved seeds, and every other level on today\'s', () => {
     for (const level of [on.level('w1-1'), on.level('w1-5'), on.level('w1-8'), 'endless' as const]) {
-      const p = props(level, { atmosphere: { timeOfDay: 'night', weather: 'rain' } }), el = on.Board(p as never) as unknown as El;
-      expect(el.type).toBe(PatrolBoard);
+      const p = props(level, { atmosphere: { timeOfDay: 'night', weather: 'rain' } }), el = lazy3D(on.Board(p as never), PatrolBoard3D);
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : patrolLevel(level.id), seed: 12345, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 700, best: null,
@@ -172,7 +252,7 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
 
   it('cheers for the chosen player name\'s own saved Endless best, and for no best when that name has none', () => {
     const scores = [{ game: 'palm-patrol', name: 'Tavi', score: 480 }, { game: 'crab-crossing', name: 'Mele', score: 900 }];
-    const el = (name: string) => on.Board(props('endless', { scores, family: { mode: 'solo', strength: 'gentle', names: [name, 'Bibi'] } }) as never) as unknown as El;
+    const el = (name: string) => lazy3D(on.Board(props('endless', { scores, family: { mode: 'solo', strength: 'gentle', names: [name, 'Bibi'] } }) as never), PatrolBoard3D);
     expect(el('Tavi').props.best).toBe(480);
     expect(el('Mele').props.best).toBeNull();
     expect(el('Nobody').props.best).toBeNull();
@@ -186,6 +266,12 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       expect(on.headerMode!(level, { width: 932, height: 430, players: 1 })).toBe('side');
       expect(on.headerMode!(level, { width: 844, height: 450, players: 1 })).toBe('side');
       expect(on.headerMode!(level, { width: 844, height: 451, players: 1 })).toBe('controls');
+      // A short window that is square or portrait keeps the bar, as the grove's own framing does.
+      for (const view of [{ width: 450, height: 450 }, { width: 400, height: 450 }, { width: 375, height: 440 }, { width: 300, height: 300 }]) {
+        expect(on.headerMode!(level, { ...view, players: 1 }), `${view.width}x${view.height}`).toBe('controls');
+        expect(groveFraming(view.width, view.height).sideHud).toBe(false);
+      }
+      for (const view of [SHORT, { width: 451, height: 450, players: 1 as const }]) expect(groveFraming(view.width, view.height).sideHud).toBe(true);
     }
     for (const id of ['w2-2', 'w6-1', 'learn-1'] as const) for (const view of [PHONE, SHORT]) expect(on.headerMode!(on.level(id), view)).toBeUndefined();
     // The shared screen is not changed for Palm Patrol: the header comes from the entry's own choice.
@@ -193,16 +279,28 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
   });
 
   it('puts the frame meter on the Pause sheet and resets it on the level map', () => {
-    const extra = (on.PauseExtra as (p: { level: unknown }) => El)({ level: on.level('w1-1') });
-    expect(extra.type).toBe(PalmPauseMeter);
+    const extra = lazy3D(call(on.PauseExtra, { level: on.level('w1-1') }), PalmPauseMeter3D);
     expect(extra.props).toEqual({ level: on.level('w1-1'), on: ON });
+    expect(call(on.PauseExtra, { level: on.level('w2-1') })).toBeNull();
+    expect(call(on.PauseExtra, { level: on.level('learn-1') })).toBeNull();
     expect(on.onMap).toBe(resetPalmTally);
+  });
+
+  it('loads the 3D board and its Pause meter only when a 3D round first shows them', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    for (const [el, component] of [[on.Board(props(on.level('w1-1')) as never), PatrolBoard], [call(on.PauseExtra, { level: 'endless' }), PalmPauseMeter]] as const) {
+      let tree: ReturnType<typeof create> | undefined;
+      await act(async () => { tree = create(el as React.ReactElement); });
+      expect(tree!.root.findAllByType(component as never)).toHaveLength(1);
+      await act(async () => tree!.unmount());
+    }
+    vi.unstubAllGlobals();
   });
 
   it('keeps a world off until its own name is in the set', () => {
     const endlessOnly = withPalm3D(today, new Set<WorldId | 'endless'>(['endless']));
     expect(endlessOnly.level('w1-3')).toBe(old.palmLevel('w1-3'));
-    expect((endlessOnly.Board(props('endless') as never) as unknown as El).type).toBe(PatrolBoard);
+    lazy3D(endlessOnly.Board(props('endless') as never), PatrolBoard3D);
     todayBoard(endlessOnly, endlessOnly.level('w1-1'));
     const worldOnly = withPalm3D(today, new Set<WorldId | 'endless'>(['w1']));
     todayBoard(worldOnly, 'endless');
@@ -213,6 +311,148 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       expect(grove.level(id)).toBe(old.palmLevel(id));
       todayBoard(grove, grove.level(id));
     }
+  });
+});
+
+describe('with one world on (World 1 alone): every swapped field decides per level', () => {
+  const W1_ONLY = new Set<WorldId | 'endless'>(['w1']);
+  const mixed = withPalm3D(today, W1_ONLY);
+  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
+
+  it('passes every other field through as today\'s own, and adds only fields ArcadePlay already has', () => {
+    const fields = arcadePlayFields();
+    for (const k of [...TODAY_FIELDS, 'startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'worldNote', 'PauseExtra', 'onMap']) expect(fields.has(k), k).toBe(true);
+    for (const k of Object.keys(mixed)) expect(fields.has(k), k).toBe(true);
+    const changed = Object.keys(mixed).filter(k => mixed[k as keyof Entry] !== today[k as keyof Entry]).sort();
+    expect(changed).toEqual(SWAPPED);
+    for (const k of fields) if (!SWAPPED.includes(k)) expect(mixed[k as keyof Entry], k).toBe(today[k as keyof Entry]);
+    expectTodayWords(mixed);
+  });
+
+  it('plays World 1 in 3D with its own card, goal, header, board and Pause meter', () => {
+    for (const id of ['w1-1', 'w1-8'] as const) {
+      const level = mixed.level(id);
+      expect(level).toBe(patrolLevel(id));
+      expect(mixed.levels.find(l => l.id === id)).toBe(patrolLevel(id));
+      for (const together of [false, true]) expect(mixed.goal!(level, together)).toBe(PATROL_GOAL);
+      expect(mixed.headerMode!(level, PHONE)).toBe('controls');
+      expect(mixed.headerMode!(level, SHORT)).toBe('side');
+      lazy3D(mixed.Board(props(level) as never), PatrolBoard3D);
+      lazy3D(call(mixed.PauseExtra, { level }), PalmPauseMeter3D);
+      // Text is the game's, not the level's: today's words stay.
+      expect(mixed.learningSkill(level)?.skill).toBe(level.index === 4 || level.index >= 7 ? 'num.subtract-within-20' : 'num.add-within-20');
+    }
+  });
+
+  it('keeps today\'s card, goal, header, board and Pause sheet for every other world, Number Grove and Free Play', () => {
+    for (const level of [...today.levels.filter(l => l.world !== 'w1'), 'endless' as const]) expectTodayFor(mixed, level);
+  });
+});
+
+describe('importing the entry starts nothing', () => {
+  /**
+   * Every module a file loads at run time (type-only imports excluded), resolved inside the repo; with
+   * `lazy`, also what a `import()` loads later, when a 3D round first shows its board.
+   */
+  function graph(start: string, skip?: string, lazy = false) {
+    const seen = new Map<string, ts.SourceFile>(), todo = [resolve(start)];
+    while (todo.length) {
+      const f = todo.pop()!;
+      if (seen.has(f) || f === skip) continue;
+      const sf = ts.createSourceFile(f, readFileSync(f, 'utf8'), ts.ScriptTarget.Latest, true, f.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      seen.set(f, sf);
+      for (const st of sf.statements) {
+        if (!(ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+        if ((ts.isImportDeclaration(st) && st.importClause?.isTypeOnly) || (ts.isExportDeclaration(st) && st.isTypeOnly)) continue;
+        const spec = st.moduleSpecifier.text;
+        if (!spec.startsWith('.')) continue;
+        const base = resolve(dirname(f), spec);
+        const file = [`${base}.tsx`, `${base}.ts`, base, `${base}/index.ts`].find(c => /\.tsx?$/.test(c) && existsSync(c));
+        if (file) todo.push(file);
+      }
+      // Only the entry's own `import()` (the 3D board): other screens' lazy modules load as they do today.
+      if (lazy && f === resolve(start)) {
+        const later = (n: ts.Node): void => {
+          if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteral(n.arguments[0])) {
+            const base = resolve(dirname(f), n.arguments[0].text);
+            const file = [`${base}.tsx`, `${base}.ts`].find(c => existsSync(c));
+            if (file) todo.push(file);
+          }
+          ts.forEachChild(n, later);
+        };
+        later(sf);
+      }
+    }
+    return seen;
+  }
+  const ENTRY = resolve('src/arcade/games/palm-patrol/play/entry.tsx');
+  const before = graph('src/arcade/plays.tsx', ENTRY);
+  const withArcade = [...graph(ENTRY).keys()].filter(f => !before.has(f)).map(f => relative(process.cwd(), f));
+  const mine = graph(ENTRY, undefined, true);
+  // The platform variants of the touch surface load in place of Surface.tsx in the app.
+  for (const f of ['Surface.native.tsx', 'Surface.web.tsx']) mine.set(resolve(`src/arcade/games/palm-patrol/play/${f}`), ts.createSourceFile(f, readFileSync(`src/arcade/games/palm-patrol/play/${f}`, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+  const added = [...mine.entries()].filter(([f]) => !before.has(f));
+  /** Values a module may build as it loads: empty collections, scratch maths and plain constants. */
+  // `React.lazy` makes a component that loads its module the first time it renders, not before.
+  const PURE = /^(Set|Map|WeakMap|WeakSet|Vector3|Quaternion|Euler|Matrix4|Color|Math\.\w+|Object\.freeze|ticksOf|emptyTally|memo|React\.lazy|.+\.(map|flatMap|filter))$/;
+
+  it('loads none of the 3D board, three or the GL surface with the arcade: only the switch, words and tallies', () => {
+    expect(withArcade).toContain('src/arcade/games/palm-patrol/play/entry.tsx');
+    for (const f of withArcade) {
+      expect(f).toMatch(/^src\/arcade\/games\/palm-patrol\/play\//);
+      expect(f).not.toMatch(/\/(Board|PauseMeter|scene|Surface|controller)\.tsx?$/);
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(/from 'three'|expo-gl|GLStage|expo-constants/);
+    }
+  });
+
+  it('adds only Palm Patrol\'s own modules to the app when a 3D round loads its board', () => {
+    expect(added.length).toBeGreaterThan(10);
+    expect(added.map(([f]) => relative(process.cwd(), f))).toContain('src/arcade/games/palm-patrol/play/Board.tsx');
+    for (const [f] of added) expect(relative(process.cwd(), f)).toMatch(/^src\/arcade\/games\/palm-patrol\//);
+  });
+
+  it('loads no sound or asset and starts no engine when the module loads, whatever the switch says', () => {
+    const packages = new Set<string>();
+    for (const [f, sf] of added) {
+      const name = relative(process.cwd(), f);
+      for (const st of sf.statements) {
+        if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
+          // A bare import runs a module only for what it does on load.
+          expect(st.importClause, `${name} imports ${st.moduleSpecifier.text} for its side effects`).toBeDefined();
+          if (!st.importClause!.isTypeOnly && !st.moduleSpecifier.text.startsWith('.')) packages.add(st.moduleSpecifier.text);
+          expect(st.moduleSpecifier.text, name).not.toMatch(/(^|\/)audio$|\.(wav|mp3|png|jpg|glb|json)$/);
+        }
+        // Nothing runs at the top of a module: no call, no start-up, no timer.
+        expect(ts.isExpressionStatement(st), `${name}: ${st.getText().slice(0, 60)}`).toBe(false);
+        if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) {
+          const visit = (n: ts.Node): void => {
+            if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isClassExpression(n)) return;
+            if (ts.isCallExpression(n) || ts.isNewExpression(n)) expect(n.expression.getText(), name).toMatch(PURE);
+            ts.forEachChild(n, visit);
+          };
+          if (d.initializer) visit(d.initializer);
+        }
+      }
+      // No asset is pulled in at run time either, and only the entry loads a module later (the 3D board).
+      expect(sf.getText(), name).not.toMatch(/\brequire\(/);
+      if (!name.endsWith('play/entry.tsx')) expect(sf.getText(), name).not.toMatch(/\bimport\(/);
+    }
+    // Packages: React and React Native, the build's constants, the gesture handler and its worklets (which
+    // Rail Parade's surface already loads), and three, which draws nothing until a board makes a renderer.
+    for (const pkg of packages) expect(pkg).toMatch(/^(react|react-native|expo-constants|react-native-gesture-handler|react-native-worklets|three)$/);
+  });
+
+  it('plays only sounds the arcade already loads: no new cue waits on the switch', () => {
+    const audio = readFileSync('src/arcade/audio.ts', 'utf8');
+    const cues = ['ready', 'toss', 'net', 'bonk', 'shield', 'blow', 'heart', 'dive', 'breather', 'resume', 'wave', 'clear', 'over', 'finish', 'drop', 'twin', 'repair', 'pop'] as const;
+    let heard = 0;
+    for (const cue of cues) {
+      const t = patrolTone(cue);
+      if (!t) continue;
+      heard++;
+      expect(audio, t.tone).toMatch(new RegExp(`["\\s{,]${t.tone.replace('-', '\\-')}"?: require\\(`));
+    }
+    expect(heard).toBeGreaterThan(3);
   });
 });
 

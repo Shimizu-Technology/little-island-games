@@ -244,6 +244,52 @@ describe('Pause and turning the device', () => {
     expect(text(byId('patrol-notice'))).toBe(TAP_TO_CONTINUE);
   });
 
+  it('opens the first round playing when the arena settles its measured size (no hold on mount)', async () => {
+    // The shared screen first guesses the arena 62 pt short, then its first layout gives the real size. On
+    // the web the first frames can already have ticked when that layout lands.
+    for (const before of [0, 1, 3]) {
+      await mount({ height: 844 - 62 });
+      for (let i = 0; i < before; i++) await frame();
+      await update({ height: 844 });
+      await frames(0.3);
+      expect(has('patrol-notice')).toBe(false);
+      expect(runtime.view!.phase).toBe('play');
+      expect(runtime.view!.countdown).toBeNull();
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('holds the round on a resize mid-play, as well as on a turn', async () => {
+    await mount();
+    await frames(0.4);
+    await update({ height: 700 });
+    await frame();
+    expect(text(byId('patrol-notice'))).toBe(TAP_TO_CONTINUE);
+  });
+
+  it('keeps the grove still on "Tap to continue" and through the count, and sways again in play', async () => {
+    await mount();
+    await frames(0.4);
+    await update({ width: 844, height: 390, overlayTop: 0 });
+    const clocks = () => runtime.stages[0].frames.map(f => f.clock);
+    await frames(0.2);
+    expect(runtime.view!.phase).toBe('ready');
+    const held = clocks().slice(-12);
+    expect(new Set(held).size).toBe(1);
+    await act(async () => { surface().down(1, 200); surface().up(1); });
+    await frame();
+    expect(runtime.view!.phase).toBe('count');
+    const counting = clocks().length;
+    await frames(0.5);
+    expect(runtime.view!.phase).toBe('count');
+    expect(new Set(clocks().slice(counting - 1)).size).toBe(1);
+    await frames(3);
+    expect(runtime.view!.phase).toBe('play');
+    const late = clocks().slice(-3);
+    expect(late[2]).toBeGreaterThan(late[0]);
+  });
+
   it('draws "The beetles rest a moment" during the 15 s breather', async () => {
     await mount({ level: 'endless' });
     await frames(15.05);
@@ -315,7 +361,7 @@ describe('keys on the web', () => {
     runtime.os = 'web';
     vi.stubGlobal('window', {
       addEventListener: (type: 'keydown' | 'keyup', fn: (e: unknown) => void) => { runtime.keys[type]?.push(fn); },
-      removeEventListener: (type: 'keydown' | 'keyup', fn: (e: unknown) => void) => { runtime.keys[type] = runtime.keys[type].filter((k) => k !== fn); },
+      removeEventListener: (type: 'keydown' | 'keyup', fn: (e: unknown) => void) => { if (runtime.keys[type]) runtime.keys[type] = runtime.keys[type].filter((k) => k !== fn); },
     });
     const key = (type: 'keydown' | 'keyup', code: string) => {
       const e = { code, repeat: false, target: null, preventDefault: vi.fn() };
@@ -336,6 +382,71 @@ describe('keys on the web', () => {
     await update({ active: false });
     expect(runtime.keys.keydown).toHaveLength(0);
     expect(runtime.keys.keyup).toHaveLength(0);
+  });
+});
+
+describe('keys on the web, when focus moves', () => {
+  type Listener = (e: unknown) => void;
+  let on: Record<string, Listener[]>;
+  const fire = (type: string, code = '', target: unknown = null) => {
+    const e = { code, repeat: false, target, preventDefault: vi.fn() };
+    for (const k of on[type] ?? []) k(e);
+    return e;
+  };
+  const field = { closest: (selector: string) => (selector.includes('input') ? {} : null) };
+  beforeEach(() => {
+    runtime.os = 'web';
+    on = {};
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, fn: Listener) => { (on[type] ??= []).push(fn); },
+      removeEventListener: (type: string, fn: Listener) => { on[type] = (on[type] ?? []).filter(k => k !== fn); },
+    });
+  });
+
+  it('lets go of a held key when its key-up comes from a text field', async () => {
+    await mount();
+    await frame();
+    fire('keydown', 'ArrowLeft');
+    await frames(0.1);
+    const up = fire('keyup', 'ArrowLeft', field);
+    // The field keeps its own key-up; the round still lets go of the slide.
+    expect(up.preventDefault).not.toHaveBeenCalled();
+    const x = runtime.view!.islander.x;
+    await frames(0.2);
+    expect(runtime.view!.islander.x).toBe(x);
+  });
+
+  it('lets go of every held key when the window loses focus, and stops listening with the round', async () => {
+    await mount();
+    await frame();
+    fire('keydown', 'ArrowRight');
+    fire('keydown', 'Space');
+    await frames(0.1);
+    fire('blur');
+    await frame();
+    const x = runtime.view!.islander.x, husks = runtime.view!.husks.length;
+    await frames(0.4);
+    expect(runtime.view!.islander.x).toBe(x);
+    // No new net leaves the launcher once the toss key is let go.
+    expect(runtime.view!.husks.length).toBeLessThanOrEqual(husks);
+    await update({ active: false });
+    expect(on.blur).toHaveLength(0);
+    expect(on.keydown).toHaveLength(0);
+    expect(on.keyup).toHaveLength(0);
+  });
+});
+
+describe('the side stats on a narrow short window', () => {
+  it('stay inside the margin beside the grove', async () => {
+    await mount({ width: 480, height: 440, overlayTop: 0, level: 'endless' });
+    await frame();
+    const f = groveFraming(480, 440, { top: 0, bottom: 0 });
+    expect(f.sideHud).toBe(true);
+    // Narrower than the 120 pt the stats used to insist on.
+    expect(f.sideMargin - 16).toBeLessThan(120);
+    expect(flat(byId('patrol-hud').props.style).width as number).toBeLessThanOrEqual(f.sideMargin - 16);
+    const finish = all(n => n.props.pointerEvents === 'box-none')[0];
+    expect(flat(finish.props.style).width as number).toBeLessThanOrEqual(f.sideMargin - 16);
   });
 });
 

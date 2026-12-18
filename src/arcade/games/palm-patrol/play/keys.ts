@@ -24,3 +24,10 @@ export function patrolKey(code: string, target: Focus): PatrolKey | null {
   }
   return dir ? { kind: 'slide', dir } : { kind: 'toss' };
 }
+
+/** The game's key that `code` lets go of, wherever focus is now: a key held for play is released even from a field. */
+export function patrolKeyUp(code: string): PatrolKey | null {
+  const dir = SLIDE_KEYS[code];
+  if (dir) return { kind: 'slide', dir };
+  return TOSS_KEYS.includes(code) ? { kind: 'toss' } : null;
+}
