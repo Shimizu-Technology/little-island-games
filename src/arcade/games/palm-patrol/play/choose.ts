@@ -3,15 +3,18 @@
  * the 3D grove, with its own cards, goals and rules; every other world, Number Grove and Endless keep
  * today's 2D board, cards and rules. The set ships empty until the family asks to try the 3D grove.
  * Every question here takes the set to read, so a test can pass its own while the exported one stays empty.
+ * The set itself lives in `switch.ts`, which imports nothing; it is re-exported here, so every import keeps working.
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { patrolLevel, type PatrolLevel } from '../patrol/levels';
 import { numberGrove3D } from './numberGrove';
 import { provedPool } from './seeds';
+import { PALM_3D as SWITCH } from './switch';
 
 export type PalmSwitch = ReadonlySet<WorldId | 'endless'>;
 
-export const PALM_3D: PalmSwitch = new Set();
+/** The switch from `switch.ts`, the very same set, typed by world id here, where the world ids are known. */
+export const PALM_3D = SWITCH as PalmSwitch;
 
 /** The 3D grove's own level for this one, or null when today's 2D board plays it. */
 export function palm3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>, on: PalmSwitch = PALM_3D): PatrolLevel | null {
