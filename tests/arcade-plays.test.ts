@@ -15,6 +15,9 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
@@ -60,5 +63,71 @@ describe("one play table for the arcade", () => {
         if (id === "shell-song") expect(credit!.config.subject).toBe("reading");
       }
     }
+  });
+
+  it("plays Crab Crossing's 3D crossing in all six worlds, Number Lagoon and Endless, with the chosen name's mark", async () => {
+    const { CrossingBoard } = await import("../src/arcade/games/crab-crossing/play/Board");
+    const play = arcadePlays["crab-crossing"];
+    const base = { seed: 7, helper: false, active: true, outfit: "island", onResult: () => {}, onTone: () => {}, onSay: () => false, debug: false, width: 390, height: 700, family: { mode: "solo", strength: "gentle", names: ["Kai", "Bibi"] }, scores: [{ game: "crab-crossing", name: "Kai", score: 210 }] } as unknown as Parameters<typeof play.Board>[0];
+    const board = (props: Parameters<typeof play.Board>[0]) => play.Board(props) as unknown as { type: unknown; props: { bestRow?: number | null } };
+    const w1 = board({ ...base, level: play.level("w1-3") });
+    expect(w1.type).toBe(CrossingBoard);
+    expect(w1.props.bestRow).toBeNull();
+    const learn = board({ ...base, level: play.level("learn-3") });
+    expect(learn.type).toBe(CrossingBoard);
+    expect(learn.props.bestRow).toBeNull();
+    const endless = board({ ...base, level: "endless" });
+    expect(endless.type).toBe(CrossingBoard);
+    expect(endless.props.bestRow).toBe(21);
+    expect(board({ ...base, level: "endless", family: { ...base.family, names: ["Noa", "Bibi"] } }).props.bestRow).toBeNull();
+    for (const id of ["w2-2", "w3-1", "w4-5", "w5-3", "w6-8"] as const) {
+      const level = play.level(id);
+      expect(board({ ...base, level }).type, id).toBe(CrossingBoard);
+      expect([...level.goals, play.goal?.(level, false)].join(" "), id).not.toMatch(/burrow/i);
+    }
+    expect(board({ ...base, level: play.level("learn-3") }).type).toBe(CrossingBoard);
+    expect(play.level("learn-3").goals.join(" ")).not.toMatch(/burrow|hops?\b|bump/i);
+    expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
+    expect(play.goal?.(play.level("learn-3"), false)).toMatch(/Count on by 2/);
+    expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
+    expect(play.clearedTitle).toBe("Home by the sea!");
+    // Helper's words on the card and the pause sheet: nothing is slow in Number Lagoon, and it has no hearts.
+    const helper = play.helperDetail as (learning: boolean) => string;
+    expect(helper(true)).toMatch(/next stone/i);
+    expect(helper(true)).not.toMatch(/slow|heart/i);
+    expect(helper(false)).toMatch(/slower.*five hearts/i);
+    // The frame meter adds up over restarts and starts again only on the level map.
+    const { resetCrossingTally } = await import("../src/arcade/games/crab-crossing/play/meter");
+    const { CrossingPauseMeter } = await import("../src/arcade/games/crab-crossing/play/PauseMeter");
+    expect(play.onMap).toBe(resetCrossingTally);
+    expect(play.PauseExtra).toBe(CrossingPauseMeter);
+    expect((board({ ...base, level: "endless" }).props as { outfit?: string }).outfit).toBe("island");
+  });
+
+  it("shows Crab Crossing's lesson as a round of the real game, and leaves every other game's lesson as it was", async () => {
+    const { CrossingLesson } = await import("../src/arcade/games/crab-crossing/play/ShowMe");
+    const { GridTeaching } = await import("../src/arcade/games/grid/Teaching");
+    const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
+    const { Demo } = await import("../src/arcade/action/Teaching");
+    const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
+      const Teach = arcadePlays[id].Teach;
+      if (!Teach) return null;
+      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> })({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
+      const { onTone: _onTone, ...props } = el.props;
+      return { type: el.type, props };
+    };
+    for (const learning of [false, true]) {
+      expect(teach("crab-crossing", learning)).toEqual({ type: CrossingLesson, props: { learning, outfit: "sunhat", active: true } });
+      // Rail Parade's lesson keeps its own picture.
+      expect(teach("rail-parade", learning)).toEqual({ type: GridTeaching, props: { crab: false, learning } });
+      expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
+      expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
+      expect(teach("palm-patrol", learning)).toEqual({ type: Demo, props: { palm: true, learning } });
+      expect(teach("beach-ball", learning)).toEqual({ type: Demo, props: { palm: false, learning } });
+      for (const id of ["reef-builder", "shell-song", "canoe-cargo"] as const) expect(teach(id, learning), id).toBeNull();
+    }
+    // The intro keeps its keys; the new words replace the clips in place (tests/arcade-unrecorded.test.tsx).
+    const crab = arcadePlays["crab-crossing"];
+    expect([crab.speech(false), crab.speech(true)]).toEqual(["arcade-crab-intro", "arcade-crab-learn"]);
   });
 });

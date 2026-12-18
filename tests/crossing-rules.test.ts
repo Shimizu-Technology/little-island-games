@@ -192,6 +192,21 @@ describe("hits", () => {
     expect(p.s.row).toBe(0);
   });
 
+  it("a bump on the very tick a hop lands counts no row, stretch or shell", () => {
+    const rows = [...Array.from({ length: 10 }, () => sand()), laneRow("road", lane(1, 1, 40, [thing("car", -3)]), [4])];
+    const landings = new Set<boolean>();
+    // Every moment to hop from row 9 in front of the car, one tick apart.
+    for (let wait = 0; wait < 480; wait++) {
+      const p = play(world(rows));
+      p.s = { ...p.s, row: 9, furthest: 9, lastRest: 9, stretch: 9 };
+      p.ticks(wait).hop("up").ticks(HOP_TICKS);
+      const { hit } = p.s.lives;
+      landings.add(hit > 0);
+      expect(p.s, `${wait}`).toMatchObject(hit ? { cue: "car", furthest: 9, clean: 0, shells: 0, stretch: 0, row: 9 } : { cue: "shell", furthest: 10, clean: 1, shells: 1, row: 10 });
+    }
+    expect([...landings].sort()).toEqual([false, true]);
+  });
+
   it("starts with three hearts, five with Helper", () => {
     expect(play(road()).s.lives.hearts).toBe(3);
     expect(play(road(), null, true).s.lives.hearts).toBe(5);
