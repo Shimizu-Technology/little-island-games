@@ -292,7 +292,7 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     await act(async () => { startDock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
     await act(async () => { root!.root.findByProps({ testID: "teach-play" }).props.onTouchEnd(); });
 
-    // Game over result -> Try again is the primary coral CTA with espresso ink
+    // Lost round ("So close!") -> Try again is the primary coral CTA with espresso ink
     const board = root!.root.findAll(n => String(n.type) === "mock-board")[0];
     await act(async () => {
       board.props.onResult({ cleared: false, stars: 0, score: 60, detail: "Board filled up." });
@@ -315,6 +315,36 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     const playAgainPrimary = resultScreen2.find(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "Play again");
     expect(flat(playAgainPrimary.props.style)?.backgroundColor).toBe(theme.colors.coral);
     expect(flat(playAgainPrimary.findByType(Text).props.style)?.color).toBe(theme.colors.frame);
+  });
+
+  it("titles a lost round “So close!” with Try again, and a stopped round “A lovely place to stop”", async () => {
+    fonts.loaded = true;
+    const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
+    await act(async () => {
+      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>);
+    });
+    await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
+    const startDock = root!.root.findByProps({ testID: "arcade-start-dock" });
+    await act(async () => { startDock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
+    await act(async () => { root!.root.findByProps({ testID: "teach-play" }).props.onTouchEnd(); });
+    const title = () => textOf(root!.root.findByProps({ testID: "arcade-result-card" }).findAll(n => n.type === Text)[0]);
+    const buttons = () => root!.root.findByProps({ testID: "arcade-result-screen" })
+      .findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button").map(textOf);
+
+    await act(async () => {
+      root!.root.findAll(n => String(n.type) === "mock-board")[0].props.onResult({ cleared: false, outcome: "game-over", stars: 0, score: 60, detail: "Board filled up." });
+    });
+    expect(title()).toBe("So close!");
+    expect(buttons()).toContain("Try again");
+    expect(JSON.stringify(root!.toJSON())).not.toContain("Game over");
+
+    const tryAgain = root!.root.findByProps({ testID: "arcade-result-screen" })
+      .find(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "Try again");
+    await act(async () => { tryAgain.props.onPress(); });
+    await act(async () => {
+      root!.root.findAll(n => String(n.type) === "mock-board")[0].props.onResult({ cleared: false, outcome: "stopped", stars: 0, score: 80, detail: "Stopped early." });
+    });
+    expect(title()).toBe("A lovely place to stop");
   });
 
   it("renders LevelMap compactly at 320×568 with a single coral Play · W1-1 primary CTA", async () => {
