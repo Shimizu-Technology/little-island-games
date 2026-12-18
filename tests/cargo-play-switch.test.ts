@@ -93,7 +93,17 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
 describe('(a) with CARGO_3D empty, as it ships', () => {
   it('ships with no world switched on', () => {
     expect([...CARGO_3D]).toEqual([]);
-    expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    // The set lives in play/switch.ts (CC1.09 review) and choose.ts re-exports that same set.
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export \{ CARGO_3D, type Cargo3DSwitch \};/);
+  });
+
+  it('keeps the switch in play/switch.ts, which loads nothing at run time, and audio reads it from there', () => {
+    const source = readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8');
+    const imports = source.split('\n').filter((line) => /^\s*(import|export)\b.*\bfrom\b|^\s*import\s*['"]|\brequire\(|\bimport\(/.test(line));
+    // Its only import is the type of a world id, which the compiler drops.
+    expect(imports).toEqual(["import type { WorldId } from '../../../types';"]);
+    expect(readFileSync('src/arcade/audio.ts', 'utf8')).toMatch(/import \{ CARGO_3D \} from "\.\/games\/canoe-cargo\/play\/switch";/);
   });
 
   it('withCargo3D returns today\'s own entry object, unchanged', () => {
@@ -257,16 +267,17 @@ describe('with World 1 and Free Play switched on in a test', () => {
     }
   });
 
-  it('plays the 3D board on World 1 and Free Play, with the round entropy, the name\'s best and the bar\'s height', () => {
+  it('plays the 3D board on World 1 and Free Play, with the round entropy, the name\'s best, the bar\'s height and Pause', () => {
     const { on, play } = switched('w1', 'endless');
+    const onPause = () => {};
     for (const level of [play.level('w1-1'), play.level('w1-8'), 'endless' as const]) {
-      const p = props(level, { overlayTop: 48, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
+      const p = props(level, { overlayTop: 48, atmosphere: { timeOfDay: 'sunset', weather: 'rain' }, onPause });
       const el = play.Board(p as never) as unknown as El;
       expect(el.type).toBe(LazyCargoBoard3D);
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : cargo3DLevel(level, on), seed: p.seed, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'sunset', weather: 'rain' }, best: level === 'endless' ? 1250 : null,
-        onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 797,
+        onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 797, onPause,
       });
     }
     // The chosen name has no saved Free Play score: nothing to pass.

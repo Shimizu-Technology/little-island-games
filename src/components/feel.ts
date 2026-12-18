@@ -46,4 +46,8 @@ export const arcadeFeel: Record<string, Feel> = {
   'palm-toss': 'select', 'palm-net': 'tap', 'palm-twin': 'success', 'palm-repair': 'success', 'palm-shield': 'soft', 'palm-heart': 'soft',
   // Fruit Bat's 3D flight: a soft lift, a crisp pop on golden fruit, a firm but gentle tree bump, a warm right ring.
   'flight3d-lift': 'soft', 'flight3d-golden': 'tap', 'flight3d-bump': 'medium', 'flight3d-ring-right': 'success',
+  // Canoe Cargo's 3D hold: a subtle tick on a slide or a turn, a crisp wood thump on a drop or a lock, a warm pulse
+  // on a row sent that grows stronger for two, three and four rows, and a gentle splash pulse on a Big Wave Rescue.
+  'cargo-slide': 'select', 'cargo-turn': 'select', 'cargo-drop': 'medium', 'cargo-lock': 'medium',
+  'cargo-clear-1': 'soft', 'cargo-clear-2': 'medium', 'cargo-clear-3': 'heavy', 'cargo-clear-4': 'success', 'cargo-rescue': 'soft',
 };

@@ -56,9 +56,10 @@ export class ParadeStage {
    * A held round ("Tap to go" and the 3, 2, 1 count, after Pause or a turn of the screen) gets live
    * frames, but its garden stays frozen too: no sway, bob or easing until the count ends.
    * `cheers` counts Rilla's cheers so far this round (the round's controller decides them): each
-   * new one starts her cheer.
+   * new one starts her cheer. `arrows` is true while the arrow pad shows: the garden is framed
+   * clear of it.
    */
-  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean, cheers = 0) {
+  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean, cheers = 0, arrows = false) {
     const v = paradeView(s),
       f = this.frame,
       still = s.hold ? 0 : dt;
@@ -82,6 +83,7 @@ export class ParadeStage {
     f.helper = v.helper;
     f.learning = v.learning;
     f.reduceMotion = reduced;
+    f.arrows = arrows;
     f.width = Math.max(1, width);
     f.height = Math.max(1, height);
     if (cheers > this.cheers) this.rilla.cheer();
