@@ -23,9 +23,8 @@ import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
 import { flightLevels, runLevels } from "./games/scrolling/content";
-import { cargoLevels } from "./games/canoe-cargo/engine";
 import { createCargo3D, rowClock, tideEvery } from "./games/canoe-cargo/cargo/engine";
-import { cargoTarget, tideRule } from "./games/canoe-cargo/cargo/pace";
+import { cargoTarget, tideRule, voyageSum } from "./games/canoe-cargo/cargo/pace";
 import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { allLevelIds, arcadeIds, type ArcadeId, type LevelId } from "./types";
 
@@ -250,8 +249,8 @@ function table(game: ArcadeId): GameTable {
     case "canoe-cargo": {
       // Worlds 1–6 read the new rules (cargo/): one steady fall time and one steady tide cadence per
       // level, each read at the start and one row short of the target and refused if they differ.
-      // Opening rows are counted on the real starting hold. Number Voyage keeps today's descriptors
-      // until CC1.13 gives it its own rules.
+      // Opening rows are counted on the real starting hold. Number Voyage reads its own rules too
+      // (CC1.13): canoes, its one opening row and its non-decreasing target sums.
       const steady = (id: LevelId, what: string, read: (lines: number) => number | null) => {
         const start = read(0), late = read(cargoTarget(id)! - 1);
         if (start !== late) throw new Error(`Canoe Cargo ${id} ${what} is not steady: ${start} at the start, ${late} one row short of the target`);
@@ -271,7 +270,7 @@ function table(game: ArcadeId): GameTable {
         ],
         rows: [
           ...worlds.map(id => ({ level: id, values: { fall: fall(id, false), canoes: cargoTarget(id), opening: opening(id), tide: tide(id, false), sum: null } })),
-          ...cargoLevels.filter(l => !ordinary(l.id)).map(l => ({ level: l.id, values: { fall: null, canoes: l.target, opening: l.opening, tide: null, sum: l.targetSum } })),
+          ...allLevelIds.filter(id => !ordinary(id)).map(id => ({ level: id, values: { fall: null, canoes: cargoTarget(id), opening: opening(id), tide: null, sum: voyageSum(id) } })),
         ],
         helper: worlds.flatMap(id => [
           { level: id, metric: "fall", off: fall(id, false)!, on: fall(id, true)!, harder: "down" as const },

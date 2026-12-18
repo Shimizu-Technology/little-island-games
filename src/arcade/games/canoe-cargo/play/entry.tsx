@@ -1,7 +1,7 @@
 /**
  * Canoe Cargo's arcade entry with the off switch applied (spec: "Off switch"). `today` is the 2D entry
  * exactly as it plays now. A level whose world is in `on` plays the 3D hold with its own card, goal
- * line, Helper words, board, header and Pause-sheet frame meter; every other world, Number Voyage and
+ * line, Helper words, learning skill (Number Voyage), board, header and Pause-sheet frame meter; every other world, Number Voyage and
  * Free Play keep all of today's, field by field and level by level. With the switch empty, as it
  * ships, the entry is today's own object, unchanged.
  *
@@ -13,6 +13,7 @@ import React from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { ArcadeLevel } from '../../../types';
 import { cargoBest } from './best';
+import { voyageSkill } from '../cargo/pace';
 import { CARGO_3D, cargo3DLevel, cargoHeaderMode, playsCargo3D, type Cargo3DSwitch } from './choose';
 import { CargoPauseExtra, LazyCargoBoard3D } from './lazy';
 import { resetCargoTally } from './meter';
@@ -32,6 +33,13 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     helperDetail: (learning, level) => (level !== undefined && playsCargo3D(level, on)
       ? cargoHelperFor(level, on)
       : typeof todayHelper === 'function' ? todayHelper(learning, level) : todayHelper ?? CARGO_HELPER_2D),
+    // A Number Voyage level credits its new sum's skill only when it plays in 3D ("learn" in the switch):
+    // today's 2D levels keep crediting their own sums, and credit already saved is never moved.
+    learningSkill: (level) => {
+      const credit = today.learningSkill(level),
+        skill = playsCargo3D(level, on) ? voyageSkill(level.id) : null;
+      return credit && skill ? { ...credit, skill } : credit;
+    },
     // The 3D hold draws under the slim "controls" bar; a 2D level keeps today's header.
     headerMode: (level, view) => cargoHeaderMode(level, on) ?? today.headerMode?.(level, view),
     PauseExtra: ({ level }) => (playsCargo3D(level, on) ? <CargoPauseExtra level={level} on={on}/> : TodayExtra ? <TodayExtra level={level}/> : null),
