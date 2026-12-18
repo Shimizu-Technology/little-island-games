@@ -19,7 +19,10 @@ import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
 import { flightLevels, runLevels } from "./games/scrolling/content";
-import { cargoCadence, cargoGravity, cargoLevels, createCargo } from "./games/canoe-cargo/engine";
+import { cargoLevels } from "./games/canoe-cargo/engine";
+import { createCargo3D, rowClock, tideEvery } from "./games/canoe-cargo/cargo/engine";
+import { cargoTarget, tideRule } from "./games/canoe-cargo/cargo/pace";
+import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { allLevelIds, arcadeIds, type ArcadeId, type LevelId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
@@ -213,22 +216,38 @@ function table(game: ArcadeId): GameTable {
       }),
       helper: runLevels.map(l => ({ level: l.id, metric: "speed", off: round(runSpeed(createRun(l, 42, false))), on: round(runSpeed(createRun(l, 42, true))), harder: "up" as const })),
     };
-    case "canoe-cargo": return {
-      game, metrics: [
-        ...runtime("fall", "Fall time per row", "down", "reaction", "s"),
-        { id: "canoes", label: "Canoes to send", harder: "up", kind: "workload" },
-        { id: "junk", label: "Opening junk rows", harder: "up", kind: "hazard" },
-        ...runtime("garbage", "Garbage every N loads", "down", "spawn"),
-        { id: "sum", label: "Learn target sum", harder: "up", kind: "workload" },
-      ],
-      rows: cargoLevels.map(l => {
-        if (!ordinary(l.id)) return { level: l.id, values: { fall: null, fallPeak: null, canoes: l.target, junk: l.opening, garbage: null, garbagePeak: null, sum: l.targetSum } };
-        // Gravity quickens with canoes sent; garbage tightens from halfway. The last canoe is the hardest point.
-        const s = createCargo(l, 42, false), late = { ...s, canoes: l.target }, garbage = (v: number) => v || null;
-        return { level: l.id, values: { fall: round(cargoGravity(s)), fallPeak: round(cargoGravity(late)), canoes: l.target, junk: l.opening, garbage: garbage(cargoCadence(s)), garbagePeak: garbage(cargoCadence(late)), sum: null } };
-      }),
-      helper: cargoLevels.filter(l => ordinary(l.id)).map(l => ({ level: l.id, metric: "fall", off: round(cargoGravity(createCargo(l, 42, false))), on: round(cargoGravity(createCargo(l, 42, true))), harder: "down" as const })),
-    };
+    case "canoe-cargo": {
+      // Worlds 1–6 read the new rules (cargo/): one steady fall time and one steady tide cadence per
+      // level, each read at the start and one row short of the target and refused if they differ.
+      // Opening rows are counted on the real starting hold. Number Voyage keeps today's descriptors
+      // until CC1.13 gives it its own rules.
+      const steady = (id: LevelId, what: string, read: (lines: number) => number | null) => {
+        const start = read(0), late = read(cargoTarget(id)! - 1);
+        if (start !== late) throw new Error(`Canoe Cargo ${id} ${what} is not steady: ${start} at the start, ${late} one row short of the target`);
+        return start;
+      };
+      const fall = (id: LevelId, helper: boolean) => steady(id, "fall time", lines => round(rowClock({ level: id, lines, helper, soft: false })! / CLOCK_PER_TICK / 1000));
+      const tide = (id: LevelId, helper: boolean) => steady(id, "tide cadence", lines => { const rule = tideRule(id, lines); return rule && tideEvery(rule, helper); });
+      const opening = (id: LevelId) => { const board = createCargo3D(id, 42).board; let rows = 0; while (rows < board.length / COLS && board.slice(board.length - (rows + 1) * COLS, board.length - rows * COLS).some(p => p?.stuck)) rows++; return rows; };
+      const worlds = allLevelIds.filter(ordinary);
+      return {
+        game, metrics: [
+          { id: "fall", label: "Steady fall time per row", harder: "down", kind: "reaction", unit: "s" },
+          { id: "canoes", label: "Canoes to send", harder: "up", kind: "workload" },
+          { id: "opening", label: "Opening rows", harder: "up", kind: "hazard" },
+          { id: "tide", label: "Steady tide row every N loads", harder: "down", kind: "spawn" },
+          { id: "sum", label: "Learn target sum", harder: "up", kind: "workload" },
+        ],
+        rows: [
+          ...worlds.map(id => ({ level: id, values: { fall: fall(id, false), canoes: cargoTarget(id), opening: opening(id), tide: tide(id, false), sum: null } })),
+          ...cargoLevels.filter(l => !ordinary(l.id)).map(l => ({ level: l.id, values: { fall: null, canoes: l.target, opening: l.opening, tide: null, sum: l.targetSum } })),
+        ],
+        helper: worlds.flatMap(id => [
+          { level: id, metric: "fall", off: fall(id, false)!, on: fall(id, true)!, harder: "down" as const },
+          ...(tide(id, false) === null ? [] : [{ level: id, metric: "tide", off: tide(id, false)!, on: tide(id, true)!, harder: "down" as const }]),
+        ]),
+      };
+    }
   }
 }
 

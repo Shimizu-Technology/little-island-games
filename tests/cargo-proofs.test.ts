@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { botPlay, decodeInputs, encodeInputs, realEngine, replay, type CargoEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
@@ -24,20 +25,27 @@ import { ENDLESS_TIER_MS } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import type { LevelId } from "../src/arcade/types";
 
 type Pair = { off: string; on: string };
+type Recovery = { seed: number; off: string[]; on: string[]; at?: { off: number[]; on: number[] } };
 const proofs: {
   version: 1;
   levels: Record<string, Record<string, Pair>>;
-  recovery: { proved: number; levels: Record<string, { seed: number; off: string[]; on: string[] }> };
+  recovery: { proved: number; counts: Record<string, number>; levels: Record<string, Recovery> };
   endless: { rows: number; seeds: Record<string, Pair> };
 } = JSON.parse(readFileSync(new URL("./fixtures/cargo-proofs.json", import.meta.url), "utf8"));
 const runOf = (pair: Pair, helper: boolean) => decodeInputs(helper ? pair.on : pair.off);
 /** The open cells on the keel row just after a tide rose. */
 const tideWidth = (s: CargoState) => s.board.slice((ROWS - 1) * COLS).filter((p) => p === null).length;
 
-describe("World 1's proved seed pool", () => {
-  it("serves 8 distinct proved seeds on each of w1-1 to w1-8, and Endless has its fixed proved seeds", () => {
-    expect(PROVED_LEVELS).toEqual(Array.from({ length: 8 }, (_, i) => `w1-${i + 1}`));
+const W1 = PROVED_LEVELS.slice(0, 8);
+const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+/** The load counts a level's kept recovery runs were forced after: every one in World 1, as CC1.04 saved them. */
+const keptAt = (r: Recovery, helper: boolean) => r.at?.[helper ? "on" : "off"] ?? (helper ? r.on : r.off).map((_, i) => i);
+
+describe("the proved seed pool for all 48 arcade levels", () => {
+  it("serves 8 distinct proved seeds on each of w1-1 to w6-8, and Endless has its fixed proved seeds", () => {
+    expect(PROVED_LEVELS).toEqual(Array.from({ length: 48 }, (_, i) => `w${Math.floor(i / 8) + 1}-${(i % 8) + 1}`));
     expect(Object.keys(provedCargo.levels)).toEqual([...PROVED_LEVELS]);
+    expect(Object.keys(proofs.levels)).toEqual([...PROVED_LEVELS]);
     for (const level of PROVED_LEVELS) {
       const seeds = provedCargo.levels[level];
       expect(seeds).toHaveLength(POOL);
@@ -48,8 +56,17 @@ describe("World 1's proved seed pool", () => {
     expect(provedCargo.endless.length).toBeGreaterThanOrEqual(6);
   });
 
+  it("keeps World 1 and Endless exactly as CC1.04 proved them: the same seeds and the same saved runs, byte for byte", () => {
+    // Hashes of CC1.04's proved.ts and cargo-proofs.json entries for w1-1 to w1-8 and Endless.
+    expect(sha({ levels: Object.fromEntries(W1.map((l) => [l, provedCargo.levels[l]])), endless: provedCargo.endless })).toBe("7c243a4658dac427a3f4a7441e4ff5cc4364615297bbec966284d2a90d0f9798");
+    expect(
+      sha({ levels: Object.fromEntries(W1.map((l) => [l, proofs.levels[l]])), recovery: Object.fromEntries(W1.map((l) => [l, proofs.recovery.levels[l]])), endless: proofs.endless }),
+    ).toBe("b8ed6469c87c82dc0bca9ed80b65ba55e2b8a15f8155bed91ee44258aa0f72dd");
+  });
+
   it.each(PROVED_LEVELS)("%s: every served seed earns an actual three-star result with no rescue, Helper off and on (replayed)", (level) => {
-    let runs = 0;
+    let runs = 0,
+      loads = 0;
     for (const seed of provedCargo.levels[level])
       for (const helper of [false, true]) {
         const start = createCargo3D(level, seed, helper),
@@ -60,22 +77,26 @@ describe("World 1's proved seed pool", () => {
         expect(end.rescues).toBe(0);
         expect(timingProblems(realEngine, start, inputs)).toEqual([]);
         runs++;
+        loads += end.loads;
       }
     expect(runs).toBe(POOL * 2);
+    // The script forced a rescue after every load count each of these runs reached, and recovered from each one.
+    expect(proofs.recovery.counts[level]).toBe(loads);
   });
 
-  it('w1-6: every served seed earns "Two canoes at once" (two rows from one bundle), Helper off and on', () => {
-    expect(DARE_ROWS).toEqual({ "w1-6": 2 });
-    for (const seed of provedCargo.levels["w1-6"])
+  it.each(Object.entries(DARE_ROWS))("%s: every served seed earns its dare (%i rows from one bundle), Helper off and on", (level, rows) => {
+    expect(DARE_ROWS).toEqual({ "w1-6": 2, "w5-2": 3 });
+    for (const seed of provedCargo.levels[level])
       for (const helper of [false, true]) {
-        const end = replay(realEngine, createCargo3D("w1-6", seed, helper), runOf(proofs.levels["w1-6"][seed], helper));
-        expect(end.bestRows, `${seed} Helper ${helper}`).toBeGreaterThanOrEqual(2);
+        const end = replay(realEngine, createCargo3D(level as LevelId, seed, helper), runOf(proofs.levels[level][seed], helper));
+        expect(end.bestRows, `${seed} Helper ${helper}`).toBeGreaterThanOrEqual(rows!);
         expect(cargoResult(end)?.facts).toEqual({ rows: end.bestRows });
+        expect(cargoResult(end)?.stars).toBe(3);
       }
   });
 
-  it("the bot made these runs: playing the first seed again on w1-1, w1-6 and w1-8 gives exactly the saved inputs", () => {
-    for (const level of ["w1-1", "w1-6", "w1-8"] as const) {
+  it("the bot made these runs: playing the first seed again on w1-1, w1-6, w1-8, w5-2 and w6-8 gives exactly the saved inputs", () => {
+    for (const level of ["w1-1", "w1-6", "w1-8", "w5-2", "w6-8"] as const) {
       const seed = provedCargo.levels[level][0];
       for (const helper of [false, true]) {
         const saved = proofs.levels[level][seed];
@@ -106,24 +127,31 @@ describe("World 1's proved seed pool", () => {
 
 describe("post-rescue recovery (replayed)", () => {
   it("the script proved recovery from a rescue forced after every possible load count on every served seed", () => {
-    // Each level's first seed keeps every point here; the script proved all eight seeds the same way.
-    const kept = PROVED_LEVELS.reduce((n, l) => n + proofs.recovery.levels[l].off.length + proofs.recovery.levels[l].on.length, 0);
-    expect(proofs.recovery.proved).toBeGreaterThanOrEqual(kept * 6);
+    // Each level's served runs above check its own count; together they make the total.
+    expect(Object.keys(proofs.recovery.counts)).toEqual([...PROVED_LEVELS]);
+    expect(proofs.recovery.proved).toBe(PROVED_LEVELS.reduce((n, l) => n + proofs.recovery.counts[l], 0));
+    expect(W1.reduce((n, l) => n + proofs.recovery.counts[l], 0)).toBe(2042);
   });
 
-  it.each(PROVED_LEVELS)("%s: from a rescue forced after 0, 1, 2 … loads, the bot clears the rest with no further rescue", (level) => {
+  it.each(PROVED_LEVELS)("%s: from a rescue forced after 0 loads up to the last, the bot clears the rest with no further rescue", (level) => {
     const saved = proofs.recovery.levels[level];
     expect(saved.seed).toBe(provedCargo.levels[level][0]);
     for (const helper of [false, true]) {
       const points = helper ? saved.on : saved.off,
+        at = keptAt(saved, helper),
         loads = replay(realEngine, createCargo3D(level, saved.seed, helper), runOf(proofs.levels[level][saved.seed], helper)).loads;
-      // One point for every load count from 0 up to the level's own proof run.
-      expect(points).toHaveLength(loads);
-      points.forEach((text, at) => {
+      // World 1 keeps a point for every load count; later worlds keep points spread from the first load count to the last.
+      if (level.startsWith("w1-")) expect(points).toHaveLength(loads);
+      else expect([points.length, at.length, at[0], at[at.length - 1]]).toEqual([at.length, Math.min(6, loads), 0, loads - 1]);
+      points.forEach((text, i) => {
         const start = createCargo3D(level, saved.seed, helper),
-          inputs = decodeInputs(text),
-          end = replay(realEngine, start, inputs);
-        expect(recoveryProblems(end), `${level} Helper ${helper} after ${at} loads`).toEqual([]);
+          inputs = decodeInputs(text);
+        let rescuedAt = -1;
+        const end = replay(realEngine, start, inputs, (s) => {
+          if (rescuedAt < 0 && s.rescues) rescuedAt = s.loads;
+        });
+        expect(recoveryProblems(end), `${level} Helper ${helper} after ${at[i]} loads`).toEqual([]);
+        expect(rescuedAt).toBeGreaterThanOrEqual(at[i]);
         expect(cargoResult(end)).toMatchObject({ cleared: true, stars: 2 });
         expect(rescueRowsProblems(realEngine, start, inputs)).toEqual([]);
         expect(timingProblems(realEngine, start, inputs)).toEqual([]);

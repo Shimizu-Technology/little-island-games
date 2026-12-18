@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // AR-00 review finding 1: the chain must read the engines' runtime curves, so an easing made only
 // inside an engine function still fails the build. These mutations sit at the engine-function boundary.
-const mutate = vi.hoisted(() => ({ railStart: false, railPeak: false, palm: false, cargo: false, crossingSlow: false, crossingHelper: false }));
+const mutate = vi.hoisted(() => ({ railStart: false, railPeak: false, palm: false, cargo: false, cargoRamp: false, crossingSlow: false, crossingHelper: false }));
 vi.mock("../src/arcade/games/rail-parade/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/rail-parade/engine")>();
   return {
@@ -17,9 +17,16 @@ vi.mock("../src/arcade/games/palm-patrol/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/palm-patrol/engine")>();
   return { ...m, palmMarchSpeed: (s: Parameters<typeof m.palmMarchSpeed>[0]) => m.palmMarchSpeed(s) * (mutate.palm && s.level !== "endless" && s.level.id === "w2-1" ? 0.5 : 1) };
 });
-vi.mock("../src/arcade/games/canoe-cargo/engine", async original => {
-  const m = await original<typeof import("../src/arcade/games/canoe-cargo/engine")>();
-  return { ...m, cargoCadence: (s: Parameters<typeof m.cargoCadence>[0]) => m.cargoCadence(s) + (mutate.cargo && s.level !== "endless" && s.level.id === "w4-3" ? 3 : 0) };
+vi.mock("../src/arcade/games/canoe-cargo/cargo/pace", async original => {
+  const m = await original<typeof import("../src/arcade/games/canoe-cargo/cargo/pace")>();
+  return {
+    ...m,
+    tideRule: (level: Parameters<typeof m.tideRule>[0], lines: number) => {
+      const rule = m.tideRule(level, lines);
+      if (rule && mutate.cargoRamp && level === "w5-5" && lines >= 5) return { ...rule, every: rule.every - 1 };
+      return rule && mutate.cargo && level === "w4-3" ? { ...rule, every: rule.every + 3 } : rule;
+    },
+  };
 });
 vi.mock("../src/arcade/games/crab-crossing/crossing/engine", async original => {
   const m = await original<typeof import("../src/arcade/games/crab-crossing/crossing/engine")>();
@@ -36,7 +43,7 @@ vi.mock("../src/arcade/games/crab-crossing/crossing/engine", async original => {
 const { boundaryIssues, buildBoundaryTables } = await import("../src/arcade/boundaries");
 const { restBeats } = await import("../src/arcade/restBeats");
 
-afterEach(() => { mutate.railStart = mutate.railPeak = mutate.palm = mutate.cargo = mutate.crossingSlow = mutate.crossingHelper = false; });
+afterEach(() => { mutate.railStart = mutate.railPeak = mutate.palm = mutate.cargo = mutate.cargoRamp = mutate.crossingSlow = mutate.crossingHelper = false; });
 
 describe("AR-00 boundary validator reads runtime curves", () => {
   it("passes the unmutated engines", () => {
@@ -61,7 +68,11 @@ describe("AR-00 boundary validator reads runtime curves", () => {
   });
   it("fails a spawn cadence eased inside the engine", () => {
     mutate.cargo = true;
-    expect(boundaryIssues(restBeats, buildBoundaryTables())).toContain("Unexplained easing: canoe-cargo w4-2 → w4-3 garbage 9 → 12");
+    expect(boundaryIssues(restBeats, buildBoundaryTables())).toContain("Unexplained easing: canoe-cargo w4-2 → w4-3 tide 10 → 13");
+  });
+  it("refuses a Canoe Cargo tide cadence that tightens inside a level", () => {
+    mutate.cargoRamp = true;
+    expect(() => buildBoundaryTables()).toThrow("Canoe Cargo w5-5 tide cadence is not steady: 8 at the start, 7 one row short of the target");
   });
   it("fails a Crab Crossing lane speed easing or harder Helper inside the crossing engine", () => {
     mutate.crossingSlow = true;
