@@ -13,7 +13,7 @@
  * without the list.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import React, { createContext, useLayoutEffect } from 'react';
@@ -240,7 +240,9 @@ describe('the saved choice', () => {
 /** The 4.0.0 (21) test build's own save rules, from git history. */
 const PREVIOUS = 'd6385dc2';
 type PreviousRules = { parseSave: (raw: string) => { settings: Record<string, unknown> }; encodeSave: (save: unknown) => string };
-const inGit = spawnSync('git', ['rev-parse', '--git-dir'], { stdio: 'ignore' }).status === 0;
+// This tree's own `.git` (a folder in a clone, a file in a worktree): an exported tree unpacked under some other
+// repository must skip, not climb to that repository's history.
+const inGit = existsSync('.git');
 
 describe.skipIf(!inGit)('a save written after "Make it later", read by the 4.0.0 (21) build\'s own parseSave and encodeSave', () => {
   let previous: PreviousRules, folder: string | undefined;
