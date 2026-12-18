@@ -1,0 +1,330 @@
+/**
+ * Issue #279 (BB1.11): 3D Beach Ball on the real arcade screen. Beach Ball's own play entry picks its header from
+ * the shared header modes: "controls" (only Back and Pause in a 48 pt bar) for solo play in portrait and on an
+ * iPad, and "hidden" for two players and short landscape phones, where the board's Pause opens the real Pause
+ * sheet. The screen also gives Beach Ball's lesson and Helper words the level, and holds Player 2's saved learner
+ * through Play again. Beach Ball's 3D switch ships empty, so a test switch turns worlds on here, the way
+ * `tests/arcade-family-setup.test.tsx` does. All names here are made up.
+ */
+import React, { createContext } from 'react';
+import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
+import { coralIslander } from '../src/arcade/familyLearners';
+import { arcadePlays } from '../src/arcade/plays';
+import { arcadeGames } from '../src/arcade/registry';
+import { beachFraming, TOP_BAR_PT } from '../src/arcade/games/beach-ball/play/framing';
+import { defaultLook } from '../src/islander/look';
+import type { Learner } from '../src/learn/learners';
+import { starterPerson } from '../src/personalization/model';
+import { StoreProvider } from '../src/state/Store';
+import { emptySave } from '../src/state/validation';
+import { emptyArcade } from '../src/arcade/progress';
+
+const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
+const beach = vi.hoisted(() => ({ on: false, worlds: ['w1', 'endless'] as string[] }));
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+// The level each of Beach Ball's lesson pieces was given, as the screen asked for them.
+const asked = vi.hoisted(() => ({ teach: [] as unknown[], detail: [] as unknown[], helper: [] as unknown[] }));
+// Where the screen sends VoiceOver or TalkBack when a sheet closes.
+const reader = vi.hoisted(() => ({ sent: [] as unknown[] }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { reader.sent.push(node); } }));
+vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
+vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
+vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => viewport, AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
+vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => null }));
+vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
+vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: { input: { borderWidth: 1 } }, Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null }));
+vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
+vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
+vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
+vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
+vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
+// The dare picker draws a native switch, so the test picks the first dare with a plain button instead.
+vi.mock('../src/arcade/DareCard', async importOriginal => ({ ...await importOriginal<typeof import('../src/arcade/DareCard')>(),
+  DareChoice: ({ dares, onSelect }: { dares: readonly { slot: number }[]; onSelect: (slot: number) => void }) => <button onClick={() => onSelect(dares[0].slot)}>Choose dare</button> }));
+// The lesson sheet draws the game's lesson and its words, and a button that starts the round.
+vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay, detail, children }: { onPlay: () => void; detail: string; children: React.ReactNode }) =>
+  React.createElement('teach-sheet', { detail }, children, <button onClick={onPlay}>Teach play</button>) }));
+vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
+vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
+vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
+vi.mock('../src/components/GameIcon', () => ({ GameIcon: () => null }));
+vi.mock('../src/arcade/Scene', () => ({ ArcadeScene: () => null }));
+vi.mock('../src/arcade/Juice', () => ({ Hero: () => null, StarReveal: () => null }));
+vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
+vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
+vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
+vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
+vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
+  <button onClick={() => onLevel('w1-1')}>Choose w1-1</button>
+  <button onClick={() => onLevel('w2-1')}>Choose w2-1</button>
+  <button onClick={() => onLevel('endless')}>Choose endless</button>
+</> }));
+vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
+vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
+vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
+vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
+vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
+vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
+vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
+vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }));
+vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
+vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+// The flag turns on the worlds a test names, Free Play included; otherwise the shipped, empty switch decides.
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  return { ...actual, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level) };
+});
+// The real play table with every board drawn as a host element that keeps its props. Beach Ball's own lesson,
+// lesson words and Helper words are the real ones, wrapped so the test sees the level the screen gave each.
+vi.mock('../src/arcade/plays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/plays')>();
+  const board = (props: { onPause?: () => void }) => React.createElement('audit-board', props,
+    React.createElement('PressableScale', { testID: 'board-pause', accessibilityRole: 'button', accessibilityLabel: 'Pause', onPress: props.onPause }));
+  const plays = Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board, Scene: undefined, PauseExtra: undefined, goal: () => 'Goal' }]));
+  const real = actual.arcadePlays['beach-ball'];
+  const RealTeach = real.Teach!;
+  plays['beach-ball'] = {
+    ...plays['beach-ball'],
+    Teach: p => { asked.teach.push(p.level); return <RealTeach {...p}/>; },
+    teachingDetail: (learning, together, level) => { asked.detail.push(level); return real.teachingDetail!(learning, together, level); },
+    helperDetail: (_learning, level) => { asked.helper.push(level); return real.helperDetail as string; },
+  };
+  return { ...actual, arcadePlays: plays };
+});
+
+const beachGame = arcadeGames.find(g => g.id === 'beach-ball')!;
+const LARGEST = 3.12;
+const learner = (id: string, name: string): Learner => ({ id, name, skills: {}, notes: {}, choices: {} });
+// Two valid names: the shorter has 22 code points and 24 UTF-16 units, and the longer adds "XY".
+const SHORTER = 'Reef Kid 🌺🐠 of the Bay';
+const LONGER = `${SHORTER}XY`;
+const kidLook = { ...defaultLook, hairColor: 'lagoon', accessory: 'glasses' } as const;
+const people = [learner('family', 'Family practice'), learner('tester', 'Tester'), learner('short-kid', SHORTER), learner('long-kid', LONGER), learner('bay-kid', 'Coral Bay')];
+function store(players?: string[]) {
+  db.raw = JSON.stringify({ ...emptySave(), ...(players && { players }), arcade: { ...emptyArcade(), unlockAll: true }, learning: { active: 'tester', people },
+    personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(people.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'long-kid' ? kidLook : defaultLook }])) } });
+}
+
+const flat = (style: unknown) => Object.assign({}, ...[style].flat(9).filter(Boolean)) as Record<string, unknown>;
+const hosts = (node: ReactTestInstance, ...types: string[]) => node.findAll(n => types.includes(String(n.type)));
+const headerOf = (r: ReactTestRenderer) => r.root.findAll(n => n.props.testID === 'arcade-header' && String(n.type) === 'View')[0] as ReactTestInstance | undefined;
+const labelled = (node: ReactTestInstance, label: string) => node.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0];
+const buttonText = (r: ReactTestRenderer, text: string) => r.root.findAll(n => String(n.type) === 'Button' && n.props.children === text)[0] as ReactTestInstance | undefined;
+const board = (r: ReactTestRenderer) => r.root.findAll(n => String(n.type) === 'audit-board')[0] as ReactTestInstance | undefined;
+const press = (r: ReactTestRenderer, label: string) => r.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
+const chip = (r: ReactTestRenderer, text: string) => hosts(r.root, 'Chip').find(n => n.props.children === text)!;
+const input = (r: ReactTestRenderer, label: string) => hosts(r.root, 'TextInput').find(n => n.props.accessibilityLabel === label)!;
+const title = (r: ReactTestRenderer) => r.root.findAll(n => String(n.type) === 'Heading' && n.props.children === 'Beach Ball');
+// A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
+const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {}, scrollToEnd() {} });
+
+let root: ReactTestRenderer | undefined;
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false); store(); });
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = undefined; db.raw = null; reader.sent = [];
+  Object.assign(beach, { on: false, worlds: ['w1', 'endless'] }); Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
+  Object.assign(asked, { teach: [], detail: [], helper: [] });
+  vi.unstubAllGlobals();
+});
+
+async function open(level = 'w1-1', together = false) {
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { press(root!, `Choose ${level}`); });
+  // A level with dares asks for one first.
+  if (root!.root.findAllByType('button').some(n => n.children.includes('Choose dare'))) await act(async () => { press(root!, 'Choose dare'); });
+  if (together) await act(async () => { chip(root!, '2 players').props.onPress(); });
+  return root!;
+}
+async function start(r: ReactTestRenderer) {
+  const go = r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0];
+  await act(async () => { go.props.onPress(); });
+  // A level the child has already been shown starts at once, with no lesson first.
+  if (r.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press(r, 'Teach play'); });
+  expect(board(r)).toBeDefined();
+  return r;
+}
+const play = async (level = 'w1-1', together = false) => start(await open(level, together));
+const finish = async (r: ReactTestRenderer, winner: 0 | 1 = 0) => {
+  await act(async () => { board(r)!.props.onResult({ cleared: true, outcome: 'cleared', stars: 3, score: 610, detail: 'Won 5 to 0', facts: { rally: 9 } }, false, winner); });
+  expect(board(r)).toBeUndefined();
+};
+
+/** Phone and iPad windows in points, portrait then landscape. */
+const windows = [[375, 667], [390, 844], [430, 932], [744, 1133], [820, 1180]].flatMap(([w, h]) => [[w, h], [h, w]]);
+const shortLandscape = (w: number, h: number) => w > h && h <= 450;
+
+describe("Beach Ball's header mode", () => {
+  const entry = arcadePlays['beach-ball'];
+  const beachLevels = [...entry.levels, 'endless' as const];
+
+  it('is left out on every level, Free Play, window and player count while the 3D switch is empty', () => {
+    for (const level of beachLevels) for (const [width, height] of windows) for (const players of [1, 2] as const) {
+      expect(entry.headerMode!(level, { width, height, players }), `${level === 'endless' ? level : level.id} ${width}x${height} ${players}P`).toBeUndefined();
+    }
+  });
+
+  it('gives a 3D level "controls" for solo portrait and iPad, and "hidden" for two players and short landscape phones', () => {
+    beach.on = true; beach.worlds = ['w1', 'endless'];
+    for (const level of beachLevels) for (const [width, height] of windows) for (const players of [1, 2] as const) {
+      const where = `${level === 'endless' ? level : level.id} ${width}x${height} ${players}P`;
+      const on = level === 'endless' || level.world === 'w1';
+      const expected = !on ? undefined : players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
+      expect(entry.headerMode!(level, { width, height, players }), where).toBe(expected);
+    }
+  });
+
+  it("agrees with the court's own framing: the 48 pt bar exactly where the court reserves it", () => {
+    beach.on = true;
+    for (const [width, height] of windows) for (const players of [1, 2] as const) {
+      const layout = beachFraming(width, height, { top: 47, bottom: 34 }, players === 2 ? 'together' : 'solo').layout;
+      expect(entry.headerMode!('endless', { width, height, players }), `${width}x${height} ${players}P`).toBe(layout === 'top-bar' ? 'controls' : 'hidden');
+    }
+  });
+});
+
+describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', () => {
+  for (const [label, scale] of [['default text', 1], ['largest text', LARGEST]] as const) for (const [device, w, h] of [['phone portrait', 390, 844], ['iPad portrait', 820, 1180], ['iPad landscape', 1180, 820]] as const) {
+    it(`pins the bar at 48 pt with no title or subtitle (${device}, ${label})`, async () => {
+      beach.on = true; Object.assign(viewport, { width: w, height: h, fontScale: scale });
+      const r = await play('w1-1'), header = headerOf(r)!;
+      expect(ARCADE_CONTROLS_BAR).toBe(48);
+      expect(flat(header.props.style)).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, height: 48, paddingTop: 0 });
+      expect(header.props.onLayout).toBeUndefined();
+      // Only Back and Pause. No title, subtitle or other text, so nothing can grow the bar at any text size.
+      expect(hosts(header, 'Heading', 'Copy', 'Button')).toHaveLength(0);
+      expect(hosts(header, 'PressableScale').map(b => b.props.accessibilityLabel)).toEqual(['Map', 'Pause']);
+      for (const b of hosts(header, 'PressableScale')) expect(flat(b.props.style)).toMatchObject({ width: 44, height: 44 });
+      expect(title(r)).toHaveLength(0);
+      // The middle lets touches through to the board, which draws the scores there.
+      expect(header.props.pointerEvents).toBe('box-none');
+      // The board frames from the bar's bottom, as the court's framing reserves it, so the bar sits above the court.
+      const { overlayTop, width, height } = board(r)!.props as { overlayTop: number; width: number; height: number };
+      expect(overlayTop).toBe(48);
+      const f = beachFraming(width, height, { top: overlayTop - TOP_BAR_PT, bottom: 0 }, 'solo');
+      expect(f.layout).toBe('top-bar');
+      expect(f.topReserved).toBe(48);
+      expect(f.court.y).toBeGreaterThanOrEqual(48);
+    });
+  }
+
+  it("opens the real Pause sheet from the bar's Pause and sends the reader back to Pause when each sheet closes", async () => {
+    beach.on = true;
+    const r = await play('w1-1');
+    // "Show me" closing as the round starts already sent the reader to Pause.
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    await act(async () => { labelled(headerOf(r)!, 'Pause').props.onPress(); });
+    expect(buttonText(r, 'Back to level map')).toBeDefined();
+    await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); });
+    await act(async () => { buttonText(r, 'Keep playing')!.props.onPress(); });
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+  });
+
+  it('gives the result card today\'s header and title back once the round ends', async () => {
+    beach.on = true;
+    const r = await play('w1-1');
+    await finish(r);
+    const header = headerOf(r)!;
+    expect(flat(header.props.style).height).toBeUndefined();
+    expect(title(r)).toHaveLength(1);
+    expect(buttonText(r, 'Play again')).toBeDefined();
+  });
+});
+
+describe('two players and short landscape: no header, and the board\'s Pause opens the Pause sheet', () => {
+  for (const [what, w, h, together] of [['two players on a phone', 390, 844, true], ['two players on an iPad', 820, 1180, true], ['solo on a short landscape phone', 844, 390, false], ['two players on a short landscape phone', 844, 390, true]] as const) {
+    it(what, async () => {
+      beach.on = true; Object.assign(viewport, { width: w, height: h });
+      const r = await play('w1-1', together);
+      expect(headerOf(r)).toBeUndefined();
+      expect(title(r)).toHaveLength(0);
+      expect(hosts(r.root, 'PressableScale').filter(b => b.props.accessibilityLabel === 'Map')).toHaveLength(0);
+      expect(board(r)!.props.overlayTop).toBe(0);
+      reader.sent = [];
+      await act(async () => { r.root.findAll(n => n.props.testID === 'board-pause')[0].props.onPress(); });
+      expect(buttonText(r, 'Resume play')).toBeDefined();
+      // Back to the level map lives in the Pause sheet when there is no header.
+      expect(buttonText(r, 'Back to level map')).toBeDefined();
+      await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
+      // With no header the screen has nothing to send the reader to: the board moves focus itself as play resumes.
+      expect(reader.sent).toEqual([null]);
+      expect(board(r)!.props.active).toBe(true);
+    });
+  }
+
+  it('keeps today\'s header for a 2D world and with the switch empty', async () => {
+    for (const [on, level] of [[true, 'w2-1'], [false, 'w1-1']] as const) {
+      beach.on = on;
+      const r = await play(level, true);
+      expect(title(r)).toHaveLength(1);
+      expect(flat(headerOf(r)!.props.style).position).toBeUndefined();
+      await act(async () => { r.unmount(); }); root = undefined;
+    }
+  });
+});
+
+describe("Beach Ball's lesson and Helper words get the level", () => {
+  for (const [on, level] of [[true, 'w1-1'], [true, 'endless'], [false, 'w1-1'], [false, 'w2-1']] as const) it(`${level} with the 3D switch ${on ? 'on' : 'empty'}`, async () => {
+    beach.on = on;
+    const r = await open(level);
+    // The map has no level, so only what the screen asks once a level is chosen counts.
+    await act(async () => { r.update(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>); });
+    Object.assign(asked, { teach: [], detail: [], helper: [] });
+    await act(async () => { r.update(<StoreProvider><ArcadeGameScreen game={beachGame}/></StoreProvider>); });
+    await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
+    const id = (l: unknown) => l === 'endless' ? l : (l as { id: string }).id;
+    for (const list of [asked.teach, asked.detail, asked.helper]) { expect(list.length).toBeGreaterThan(0); expect(new Set(list.map(id))).toEqual(new Set([level])); }
+    // The words are today's, whatever the level.
+    expect(r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail).toBe('You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.');
+  });
+});
+
+describe("Player 2's saved learner", () => {
+  it('holds a typed full name\'s learner through Play again, never the shorter learner its cut name could match', async () => {
+    beach.on = true;
+    const r = await open('w1-1', true);
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText(LONGER); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await start(r);
+    const first = board(r)!.props.family;
+    expect(first.partner).toEqual({ learner: 'long-kid', look: kidLook });
+    // The match's own name is cut to 16 characters and remembered; Player 2 keeps the full name's learner.
+    expect([...first.names[1]].length).toBe(16);
+    await finish(r, 1);
+    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    expect(board(r)!.props.family.partner).toEqual({ learner: 'long-kid', look: kidLook });
+    await finish(r, 0);
+    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    expect(board(r)!.props.family.partner).toEqual({ learner: 'long-kid', look: kidLook });
+  });
+
+  it('starts coral on a fresh start, even when a remembered Player 2 name belongs to one saved learner', async () => {
+    beach.on = true; store(['Tester', 'Coral Bay']);
+    const r = await play('w1-1', true);
+    expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
+    // Playing again with nobody picked stays coral.
+    await finish(r);
+    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
+  });
+});
