@@ -1,0 +1,564 @@
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  Scene,
+  Vector3,
+  type BufferGeometry,
+  type InstancedMesh,
+  type Material,
+  type WebGLRenderer,
+} from 'three';
+import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import type { IslanderLook } from '../../../../islander/look';
+import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
+import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
+import { finish, finishOutlined, makeBatch, makeOutlinedBatch, push, pushOutlined, reset, resetOutlined, INK, type Batch, type OutlinedBatch } from './batches';
+import { disposeGrove } from './dispose';
+import type { GroveSceneFrame, GroveShield } from './frame';
+import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type LauncherDesignId } from './launcher';
+import { resolveGroveLook, WEATHER_COLOURS, type ResolvedGroveLook } from './look';
+import {
+  armoredBeetleGeometry,
+  beetleGeometry,
+  BREEZE_HALF_SPAN,
+  breezeShieldGeometry,
+  bubbleGlintGeometry,
+  bubbleShellGeometry,
+  crownBeetleGeometry,
+  crownGeometry,
+  driftShadowGeometry,
+  emeraldFrondGeometry,
+  fireflyGeometry,
+  goldenCoconutGeometry,
+  hash01,
+  huskGeometry,
+  leafGeometry,
+  palmCrownGeometry,
+  palmTrunkGeometry,
+  PALM_CROWN_AT,
+  plantedStripGeometry,
+  rainGeometry,
+  sandGeometry,
+  seaGeometry,
+  shieldGeometry,
+  shieldSlotGeometry,
+  snowGeometry,
+  softShadowGeometry,
+  SPROUT_XS,
+  sproutPalmGeometry,
+  swoopGlowGeometry,
+  telegraphRimGeometry,
+} from './pieces';
+import { ISLANDER_SCALE, poseGroveIslander } from './stance';
+import {
+  applyGroveCamera,
+  COS_EL,
+  CROWN_SCALE,
+  DEFENSE_Y,
+  groveCameraPose,
+  groveFraming,
+  groveToWorld,
+  ISLANDER_Y,
+  PLAYFIELD_W,
+  SHIELD_XS,
+  SHIELD_Y,
+  SIN_EL,
+  twinTossXs,
+  worldToGrove,
+  type GroveFraming,
+} from './view';
+
+/** Altitudes the grove draws each actor at (u). Every one is altitude-compensated (see view.ts). */
+export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, weather: 150 } as const;
+
+/** Pool sizes: the spec's maximum load (15 beetles, 12 husks, 3 power-ups) with room to spare. */
+export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72 } as const;
+
+/** Drifting high cloud and leaf shadows move down the beach at 3.0% of H per second (18 u/s). */
+export const DRIFT_SPEED = 0.03 * 600;
+const DRIFT_SPAN = 1300, DRIFT_TOP = -320, DRIFT_COUNT = 9;
+
+/** How far a drifting shadow has moved down the beach (u): none under Reduce Motion. */
+export function driftOffset(clock: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : clock * DRIFT_SPEED;
+}
+
+/** Where drifting shadow `i` sits (logical units, wrapping down the beach). */
+export function driftShadowAt(i: number, clock: number, reducedMotion: boolean): { x: number; y: number; scale: number } {
+  const base = hash01(i * 7 + 3) * DRIFT_SPAN;
+  const y = DRIFT_TOP + ((((base + driftOffset(clock, reducedMotion)) % DRIFT_SPAN) + DRIFT_SPAN) % DRIFT_SPAN);
+  return { x: -560 + hash01(i * 7 + 4) * 1480, y, scale: 70 + hash01(i * 7 + 5) * 70 };
+}
+
+type Palm = { x: number; y: number; ry: number; s: number; phase: number };
+
+/** Tall palms: a canopy row across the top of the beach and groves down both side margins. */
+function groveTrees(): Palm[] {
+  const palms: Palm[] = [];
+  let k = 0;
+  for (let x = -960; x <= 1320; x += 76, k++) {
+    palms.push({ x: x + hash01(k) * 18, y: -12 + hash01(k + 50) * 10, ry: k % 2 ? 0.18 : Math.PI - 0.18, s: 0.92 + hash01(k + 90) * 0.16, phase: hash01(k + 130) * 6.28 });
+  }
+  for (const y of [118, 262, 404, 540]) {
+    for (let c = 0; c < 6; c++, k++) {
+      const jitter = (hash01(k) - 0.5) * 30;
+      palms.push({ x: -96 - c * 140 + jitter, y: y + (c % 2) * 30, ry: Math.PI, s: 0.9 + hash01(k + 7) * 0.2, phase: hash01(k + 9) * 6.28 });
+      palms.push({ x: PLAYFIELD_W + 96 + c * 140 - jitter, y: y + ((c + 1) % 2) * 30, ry: 0, s: 0.9 + hash01(k + 11) * 0.2, phase: hash01(k + 13) * 6.28 });
+    }
+  }
+  return palms;
+}
+
+export type GroveWorldOptions = {
+  readonly launcher?: LauncherDesignId;
+  readonly atmosphere?: Atmosphere;
+};
+
+export type GroveFrameStats = { drawCalls: number; triangles: number };
+
+/**
+ * The 3D beach grove: fixed camera, full-bleed Coconut Cove, the child's own Islander behind Coco,
+ * and every Palm Patrol model, drawn from a plain frame each update. It owns no rules.
+ */
+export class GroveWorld {
+  readonly scene = new Scene();
+  readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, 10);
+  readonly materials: SceneMaterials = createMaterials({ curved: false });
+  private framingNow: GroveFraming = groveFraming(390, 844, { top: 47, bottom: 34 });
+  private look: ResolvedGroveLook;
+  private launcherId: LauncherDesignId;
+
+  // Extra materials the kit set does not have: see-through, soft-edged and glowing pieces.
+  private readonly bubbleMat = new MeshBasicMaterial({ color: '#DFF8FF', transparent: true, opacity: 0.32, depthWrite: false });
+  private readonly fadeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly driftMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.12 });
+  private readonly breezeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
+  private readonly swoopMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  private readonly extraMaterials: Material[] = [this.bubbleMat, this.fadeMat, this.driftMat, this.breezeMat, this.swoopMat];
+
+  private readonly hemi = new HemisphereLight('#FFFFFF', '#FFFFFF', 1);
+  private readonly ambient = new AmbientLight('#FFFFFF', 0.1);
+  private readonly sun = new DirectionalLight('#FFFFFF', 1);
+
+  /** Geometries built once for this world's life. */
+  private readonly fixedGeometries: BufferGeometry[] = [];
+  /** Scenery geometries, rebuilt when the sky changes. */
+  private sceneryGeometries: BufferGeometry[] = [];
+  /** Launcher geometries, rebuilt when the design changes. */
+  private launcherGeometries: BufferGeometry[] = [];
+  /** The current weather piece, rebuilt when the weather changes. */
+  private weatherGeometry: BufferGeometry | null = null;
+
+  // Scenery.
+  private readonly sand = new Mesh();
+  private readonly sea = new Mesh();
+  private readonly strip = new Mesh();
+  private trunks!: Batch;
+  private crowns!: Batch;
+  private sprouts!: OutlinedBatch;
+  private drift!: Batch;
+  private weather!: Batch;
+  private readonly palms = groveTrees();
+
+  // Actors.
+  private beetles!: OutlinedBatch;
+  private armored!: OutlinedBatch;
+  private crownBeetles!: OutlinedBatch;
+  private crownHats!: OutlinedBatch;
+  private crownSeat: [number, number, number] = [0, 0, 0];
+  private husks!: OutlinedBatch;
+  private bubbles!: Batch;
+  private glints!: Batch;
+  private goldens!: Batch;
+  private fronds!: Batch;
+  private shields!: Record<1 | 2 | 3, OutlinedBatch>;
+  private slots!: OutlinedBatch;
+  private shadows!: Batch;
+  private rims!: Batch;
+  private readonly breeze: Mesh;
+  private readonly swoops: [Mesh, Mesh];
+
+  // The Islander and Coco.
+  private islander: IslanderRig;
+  /** The Islander's drawn centre relative to the rig root, in stance (logical units). */
+  private islanderCentre = { x: 0, y: 0 };
+  /** Where the push bar sits relative to the rig root, so the hands rest on it. */
+  private handleFromRoot = { x: 0, z: 0 };
+  private readonly launcher = new Group();
+  private readonly cart = { lit: new Mesh(), ink: new Mesh(), glow: new Mesh() };
+  private readonly barrels: { group: Group; lit: Mesh; ink: Mesh }[] = [];
+
+  constructor(islanderLook: IslanderLook, options: GroveWorldOptions = {}) {
+    this.look = resolveGroveLook(options.atmosphere ?? defaultAtmosphere);
+    this.launcherId = options.launcher ?? 'island';
+    const m = this.materials;
+    this.sun.position.set(-7, 9, 3);
+    this.scene.add(this.hemi, this.ambient, this.sun);
+
+    this.sand.material = m.lit;
+    this.sea.material = m.lit;
+    this.strip.material = m.lit;
+    this.sand.renderOrder = -3;
+    this.sea.renderOrder = -3;
+    this.strip.renderOrder = -2;
+    this.scene.add(this.sand, this.sea, this.strip);
+
+    const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
+    // Scenery pools: their geometry follows the sky (see buildScenery).
+    this.trunks = makeBatch('palmTrunk', this.scene, own(palmTrunkGeometry(this.look.sky)), m.lit, GROVE_POOLS.palms);
+    this.crowns = makeBatch('palmCrown', this.scene, own(palmCrownGeometry(this.look.sky)), m.lit, GROVE_POOLS.palms);
+    this.sprouts = makeOutlinedBatch('sprout', this.scene, sproutPalmGeometry(this.look.sky), m.lit, m.ink, GROVE_POOLS.sprouts, this.fixedGeometries, 0.8);
+    this.drift = makeBatch('driftShadow', this.scene, own(driftShadowGeometry()), this.driftMat, GROVE_POOLS.drift, -1);
+    this.weather = makeBatch('weather', this.scene, own(rainGeometry('#D7ECFA')), m.glow, GROVE_POOLS.weather, 4);
+
+    // Actors.
+    this.shadows = makeBatch('shadow', this.scene, own(softShadowGeometry()), this.fadeMat, GROVE_POOLS.shadows, -1);
+    this.beetles = makeOutlinedBatch('beetle', this.scene, beetleGeometry(), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
+    this.armored = makeOutlinedBatch('armored', this.scene, armoredBeetleGeometry(), m.lit, m.ink, GROVE_POOLS.beetles, this.fixedGeometries);
+    const crown = crownBeetleGeometry();
+    this.crownSeat = crown.crownSeat;
+    this.crownBeetles = makeOutlinedBatch('crownBeetle', this.scene, crown.geometry, m.lit, m.ink, GROVE_POOLS.crowns, this.fixedGeometries);
+    this.crownHats = makeOutlinedBatch('crown', this.scene, crownGeometry(), m.gold, m.ink, GROVE_POOLS.crowns, this.fixedGeometries, 0.8);
+    this.husks = makeOutlinedBatch('husk', this.scene, huskGeometry(), m.lit, m.ink, GROVE_POOLS.husks, this.fixedGeometries, 0.8);
+    this.goldens = makeBatch('goldenCoconut', this.scene, own(goldenCoconutGeometry()), m.gold, GROVE_POOLS.powerUps);
+    this.fronds = makeBatch('emeraldFrond', this.scene, own(emeraldFrondGeometry()), m.lit, GROVE_POOLS.powerUps);
+    this.bubbles = makeBatch('bubble', this.scene, own(bubbleShellGeometry()), this.bubbleMat, GROVE_POOLS.powerUps * 2, 2);
+    this.glints = makeBatch('bubbleGlint', this.scene, own(bubbleGlintGeometry()), m.glow, GROVE_POOLS.powerUps * 2, 3);
+    this.shields = {
+      3: makeOutlinedBatch('shield3', this.scene, shieldGeometry(3), m.lit, m.ink, 3, this.fixedGeometries),
+      2: makeOutlinedBatch('shield2', this.scene, shieldGeometry(2), m.lit, m.ink, 3, this.fixedGeometries),
+      1: makeOutlinedBatch('shield1', this.scene, shieldGeometry(1), m.lit, m.ink, 3, this.fixedGeometries),
+    };
+    this.slots = makeOutlinedBatch('shieldSlot', this.scene, shieldSlotGeometry(), m.lit, m.ink, 3, this.fixedGeometries, 0.8);
+    this.rims = makeBatch('telegraphRim', this.scene, own(telegraphRimGeometry()), m.glow, GROVE_POOLS.beetles, 1);
+
+    this.breeze = new Mesh(own(breezeShieldGeometry()), this.breezeMat);
+    this.breeze.renderOrder = 3;
+    this.breeze.frustumCulled = false;
+    this.breeze.position.set(PLAYFIELD_W / 2, 0, (DEFENSE_Y - 6) / SIN_EL);
+    const swoopGeo = own(swoopGlowGeometry());
+    this.swoops = [new Mesh(swoopGeo, this.swoopMat), new Mesh(swoopGeo, this.swoopMat)];
+    for (const s of this.swoops) { s.renderOrder = 3; s.frustumCulled = false; }
+    this.scene.add(this.breeze, ...this.swoops);
+
+    // Coco: cart, design glow, and two barrels (the second only during Twin Toss).
+    this.cart.lit.material = m.lit;
+    this.cart.ink.material = m.ink;
+    this.cart.glow.material = m.glow;
+    this.launcher.add(this.cart.lit, this.cart.ink, this.cart.glow);
+    for (let i = 0; i < 2; i++) {
+      const b = { group: new Group(), lit: new Mesh(undefined, m.lit), ink: new Mesh(undefined, m.ink) };
+      b.group.add(b.lit, b.ink);
+      this.launcher.add(b.group);
+      this.barrels.push(b);
+    }
+    this.scene.add(this.launcher);
+
+    this.islander = this.buildRig(islanderLook);
+    this.applyLook();
+    this.buildLauncher();
+  }
+
+  get framing(): GroveFraming { return this.framingNow; }
+  get currentLook(): ResolvedGroveLook { return this.look; }
+  get launcherDesign(): LauncherDesignId { return this.launcherId; }
+  get rig(): IslanderRig { return this.islander; }
+
+  private buildRig(look: IslanderLook): IslanderRig {
+    const rig = buildIslander(look, { face: true, materials: this.materials });
+    rig.root.scale.setScalar(ISLANDER_SCALE);
+    this.scene.add(rig.root);
+    // Measure the drawn centre and the hands in the stance pose, with the root at the origin.
+    rig.root.position.set(0, 0, 0);
+    poseGroveIslander(rig, { cheer: null, clock: 0, reducedMotion: true });
+    rig.root.updateMatrixWorld(true);
+    const v = new Vector3();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    rig.root.traverse(o => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || mesh === rig.shadow || mesh.material === this.materials.ink) return;
+      const p = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+        const y = v.z * SIN_EL - v.y * COS_EL;
+        if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    });
+    this.islanderCentre = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    const hand = (fore: Group) => new Vector3(0, -0.28, 0).applyMatrix4(fore.matrixWorld);
+    const l = hand(rig.foreL), r = hand(rig.foreR);
+    this.handleFromRoot = { x: (l.x + r.x) / 2, z: Math.min(l.z, r.z) + 1.5 };
+    return rig;
+  }
+
+  /** Swap in the child's new look (built fresh; the old rig is freed). */
+  setIslanderLook(look: IslanderLook): void {
+    this.scene.remove(this.islander.root);
+    this.islander.dispose();
+    this.islander = this.buildRig(look);
+  }
+
+  setAtmosphere(next: Atmosphere): void {
+    const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
+    const weatherChanged = next.weather !== this.look.atmosphere.weather;
+    this.look = resolveGroveLook(next);
+    if (skyChanged || weatherChanged) this.applyLook(skyChanged);
+  }
+
+  setLauncher(id: LauncherDesignId): void {
+    if (id === this.launcherId) return;
+    this.launcherId = id;
+    this.buildLauncher();
+  }
+
+  /** Lights, background and scenery colours for the current sky and weather. */
+  private applyLook(rebuildScenery = true): void {
+    const L = this.look, S = L.sky;
+    this.scene.background = new Color(S.background);
+    this.hemi.color.set(S.hemiSky);
+    this.hemi.groundColor.set(S.hemiGround);
+    this.hemi.intensity = L.light.hemiIntensity;
+    this.ambient.intensity = S.ambientIntensity;
+    this.sun.color.set(S.sunColor);
+    this.sun.intensity = L.light.sunIntensity;
+    this.sun.position.set(S.sunPosition[0], S.sunPosition[1], S.sunPosition[2]);
+    this.driftMat.opacity = S.driftShadow / 0.3;
+    if (rebuildScenery) {
+      for (const g of this.sceneryGeometries) g.dispose();
+      const own = (g: BufferGeometry) => { this.sceneryGeometries.push(g); return g; };
+      this.sceneryGeometries = [];
+      this.sand.geometry = own(sandGeometry(S));
+      this.sea.geometry = own(seaGeometry(S));
+      this.strip.geometry = own(plantedStripGeometry(S));
+      this.trunks.mesh.geometry = own(palmTrunkGeometry(S));
+      this.crowns.mesh.geometry = own(palmCrownGeometry(S));
+      const sprout = own(sproutPalmGeometry(S));
+      this.sprouts.lit.mesh.geometry = sprout;
+      this.sprouts.ink.mesh.geometry = own(inflate(sprout, 0.8));
+    }
+    const w = L.atmosphere.weather;
+    if (w !== 'clear') {
+      const colour = WEATHER_COLOURS[w][0];
+      const g = w === 'rain' ? rainGeometry(colour) : w === 'snow' ? snowGeometry(colour) : w === 'leaves' ? leafGeometry(colour) : fireflyGeometry(colour);
+      this.weatherGeometry?.dispose();
+      this.weatherGeometry = g;
+      this.weather.mesh.geometry = g;
+    }
+  }
+
+  private buildLauncher(): void {
+    for (const g of this.launcherGeometries) g.dispose();
+    this.launcherGeometries = [];
+    const d = launcherDesignFor(this.launcherId);
+    const { body, glow } = launcherCartGeometry(d);
+    const bodyInk = inflate(body, INK);
+    const barrel = launcherBarrelGeometry(d), barrelInk = inflate(barrel, INK);
+    this.launcherGeometries.push(body, bodyInk, barrel, barrelInk);
+    this.cart.lit.geometry = body;
+    this.cart.ink.geometry = bodyInk;
+    if (glow) this.launcherGeometries.push(glow);
+    this.cart.glow.visible = !!glow;
+    if (glow) this.cart.glow.geometry = glow;
+    for (const b of this.barrels) { b.lit.geometry = barrel; b.ink.geometry = barrelInk; }
+  }
+
+  /** Draw one frame of the grove from the rules' plain data. */
+  update(frame: GroveSceneFrame): void {
+    if (frame.atmosphere) this.setAtmosphere(frame.atmosphere);
+    if (frame.launcher) this.setLauncher(frame.launcher);
+    const f = (this.framingNow = groveFraming(frame.width, frame.height, frame.insets));
+    applyGroveCamera(this.camera, groveCameraPose(f));
+    const rm = frame.reducedMotion, clock = frame.clock;
+    const at: [number, number, number] = [0, 0, 0];
+
+    // Scenery: palms in view, drifting shadows, weather.
+    this.placeScenery(f, clock, rm);
+
+    // Shadows go first: every actor drops one straight down onto the sand.
+    reset(this.shadows);
+    const shadow = (x: number, y: number, alt: number, rx: number, rz = rx) => {
+      groveToWorld(x, y, alt, at);
+      push(this.shadows, at[0], 0.35, at[2], 0, 0, 0, rx, 1, rz);
+    };
+
+    // Beetles.
+    for (const b of [this.beetles, this.armored, this.crownBeetles, this.crownHats]) resetOutlined(b);
+    reset(this.rims);
+    const spin = rm ? 0 : clock * 2.4;
+    for (const b of frame.beetles) {
+      const crown = b.kind === 'crown', size = crown ? CROWN_SCALE : 1;
+      const tele = b.telegraph !== undefined ? Math.max(0, Math.min(1, b.telegraph)) : -1;
+      // Puff up slightly while warning (at most 10%: drawn edges stay within 3 u of the collision box).
+      const puff = tele >= 0 ? 1 + 0.1 * Math.sin(Math.PI * Math.min(1, tele * 1.6)) : 1;
+      groveToWorld(b.x, b.y, GROVE_ALT.beetle, at);
+      pushOutlined(crown ? this.crownBeetles : b.kind === 'armored' ? this.armored : this.beetles, at[0], at[1], at[2], 0, 0, 0, puff);
+      if (crown) {
+        const s = this.crownSeat;
+        pushOutlined(this.crownHats, at[0] + s[0] * puff, at[1] + s[1] * puff, at[2] + s[2] * puff, 0, spin, 0, 1);
+      }
+      if (tele >= 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1 : 1 + 0.06 * Math.sin(clock * 18)));
+      shadow(b.x, b.y, GROVE_ALT.beetle, 15 * size, 13 * size);
+    }
+    for (const b of [this.beetles, this.armored, this.crownBeetles, this.crownHats]) finishOutlined(b);
+    finish(this.rims);
+
+    // Husks.
+    resetOutlined(this.husks);
+    for (const h of frame.husks) {
+      groveToWorld(h.x, h.y, GROVE_ALT.husk, at);
+      pushOutlined(this.husks, at[0], at[1], at[2], rm ? 0 : clock * 6, 0, 0);
+      shadow(h.x, h.y, GROVE_ALT.husk, 5);
+    }
+    finishOutlined(this.husks);
+
+    // Power-up bubbles.
+    for (const b of [this.bubbles, this.glints, this.goldens, this.fronds]) reset(b);
+    for (const p of frame.powerUps) {
+      groveToWorld(p.x, p.y, GROVE_ALT.powerUp, at);
+      const turn = rm ? 0 : clock * 1.4;
+      push(this.bubbles, at[0], at[1], at[2]);
+      push(this.glints, at[0], at[1], at[2]);
+      if (p.kind === 'twin-toss') push(this.goldens, at[0], at[1], at[2], 0, turn, 0);
+      else push(this.fronds, at[0], at[1], at[2], 0, turn, 0);
+      shadow(p.x, p.y, GROVE_ALT.powerUp, 12);
+    }
+    for (const b of [this.bubbles, this.glints, this.goldens, this.fronds]) finish(b);
+
+    // Leaf shields and empty slots.
+    for (const b of [this.shields[1], this.shields[2], this.shields[3], this.slots]) resetOutlined(b);
+    for (let i = 0; i < SHIELD_XS.length; i++) {
+      const s: GroveShield = frame.shields[i] ?? { wear: 3 };
+      groveToWorld(SHIELD_XS[i], SHIELD_Y, 0, at);
+      pushOutlined(s.gap || s.wear === 0 ? this.slots : this.shields[s.wear], at[0], 0, at[2]);
+    }
+    for (const b of [this.shields[1], this.shields[2], this.shields[3], this.slots]) finishOutlined(b);
+
+    // The Islander, centred on (x, 515), and Coco in front of them.
+    const x = frame.islander.x;
+    poseGroveIslander(this.islander, { cheer: frame.islander.cheer ?? null, clock, reducedMotion: rm });
+    const rootX = x - this.islanderCentre.x, rootZ = (ISLANDER_Y - this.islanderCentre.y) / SIN_EL;
+    this.islander.root.position.set(rootX, 0, rootZ);
+    this.launcher.position.set(x, 0, rootZ + this.handleFromRoot.z - LAUNCHER_HANDLE[2]);
+    const pair = frame.twinToss ? twinTossXs(x) : [x];
+    for (let i = 0; i < this.barrels.length; i++) {
+      const b = this.barrels[i];
+      b.group.visible = i < pair.length;
+      if (b.group.visible) b.group.position.set(pair[i] - x, 0, 0);
+    }
+    shadow(x, worldToGrove(0, 0, this.launcher.position.z).y, 0, 22, 17);
+    finish(this.shadows);
+
+    // Glows.
+    this.breeze.visible = !!frame.breezeShield;
+    this.breezeMat.opacity = rm ? 0.85 : 0.75 + 0.25 * Math.sin(clock * 5);
+    const side = frame.swoopGlow ?? null;
+    this.swoops[0].visible = side === 'left' || side === 'both';
+    this.swoops[1].visible = side === 'right' || side === 'both';
+    groveToWorld(-6, 70, GROVE_ALT.swoopGlow, at);
+    this.swoops[0].position.set(at[0], at[1], at[2]);
+    groveToWorld(PLAYFIELD_W + 6, 70, GROVE_ALT.swoopGlow, at);
+    this.swoops[1].position.set(at[0], at[1], at[2]);
+    this.swoopMat.opacity = rm ? 0.85 : 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(clock * Math.PI * 4));
+  }
+
+  private placeScenery(f: GroveFraming, clock: number, rm: boolean): void {
+    const at: [number, number, number] = [0, 0, 0];
+    const pad = 110;
+    const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= f.viewLeft - pad && x0 <= f.viewRight + pad && y1 >= f.viewTop - pad && y0 <= f.viewBottom + pad;
+    reset(this.trunks);
+    reset(this.crowns);
+    for (const p of this.palms) {
+      const cx = p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * p.s, cz = p.y / SIN_EL - Math.sin(p.ry) * PALM_CROWN_AT[0] * p.s;
+      const cy = worldToGrove(cx, PALM_CROWN_AT[1] * p.s, cz).y;
+      if (!inView(Math.min(p.x, cx) - 95 * p.s, Math.max(p.x, cx) + 95 * p.s, Math.min(p.y, cy) - 95 * p.s, Math.max(p.y, cy) + 95 * p.s)) continue;
+      push(this.trunks, p.x, 0, p.y / SIN_EL, 0, p.ry, 0, p.s);
+      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05;
+      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035, p.ry, sway, p.s);
+    }
+    finish(this.trunks);
+    finish(this.crowns);
+
+    // Young palms of the defense line, just beyond the rail on both sides.
+    resetOutlined(this.sprouts);
+    for (const x of SPROUT_XS) if (inView(x - 20, x + 20, DEFENSE_Y - 30, DEFENSE_Y + 10)) pushOutlined(this.sprouts, x, 0, DEFENSE_Y / SIN_EL, 0, hash01(x) * 6, 0);
+    finishOutlined(this.sprouts);
+
+    // High cloud and leaf shadows drifting down the beach.
+    reset(this.drift);
+    for (let i = 0; i < DRIFT_COUNT; i++) {
+      const d = driftShadowAt(i, clock, rm);
+      if (!inView(d.x - d.scale, d.x + d.scale, d.y - d.scale, d.y + d.scale)) continue;
+      push(this.drift, d.x, 0.45, d.y / SIN_EL, 0, hash01(i) * 3, 0, d.scale, 1, d.scale * 0.8);
+    }
+    finish(this.drift);
+
+    // Weather, drifting high above the beetles across the whole screen.
+    reset(this.weather);
+    const w = this.look.atmosphere.weather;
+    if (w !== 'clear') {
+      const t = rm ? 0 : clock, spanX = f.viewRight - f.viewLeft + 40, spanY = f.viewBottom - f.viewTop + 40;
+      const fall = w === 'rain' ? 240 : w === 'snow' ? 36 : w === 'leaves' ? 28 : 0;
+      for (let i = 0; i < GROVE_POOLS.weather; i++) {
+        let x = f.viewLeft - 20 + hash01(i * 13 + 1) * spanX;
+        let y = f.viewTop - 20 + ((hash01(i * 13 + 2) * spanY + t * fall * (0.8 + hash01(i) * 0.4)) % spanY);
+        if (w === 'snow' || w === 'leaves') x += Math.sin(t * 0.8 + i) * 10;
+        if (w === 'fireflies') { x += Math.sin(t * 0.6 + i * 1.7) * 14; y += Math.cos(t * 0.5 + i * 2.3) * 10; }
+        const s = w === 'fireflies' ? (rm ? 1 : 0.7 + 0.3 * Math.sin(t * 3 + i)) : 1;
+        groveToWorld(x, y, GROVE_ALT.weather, at);
+        push(this.weather, at[0], at[1], at[2], 0, w === 'leaves' ? t * 1.5 + i : 0, w === 'leaves' ? Math.sin(t + i) * 0.6 : 0, s);
+      }
+    }
+    finish(this.weather);
+  }
+
+  /** Draw calls and triangles this frame would cost, read from the scene graph. */
+  measureFrameStats(): GroveFrameStats {
+    let drawCalls = 0, triangles = 0;
+    this.scene.traverseVisible(o => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      const inst = o as InstancedMesh;
+      const n = inst.isInstancedMesh ? inst.count : 1;
+      if (n <= 0) return;
+      drawCalls += 1;
+      const idx = m.geometry.getIndex(), pos = m.geometry.getAttribute('position');
+      triangles += Math.floor((idx ? idx.count : pos ? pos.count : 0) / 3) * n;
+    });
+    return { drawCalls, triangles };
+  }
+
+  render(renderer: WebGLRenderer): void {
+    renderer.render(this.scene, this.camera);
+  }
+
+  /** Geometries and materials this world owns outside the scene graph (for disposal checks). */
+  ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
+    return {
+      geometries: [...this.fixedGeometries, ...this.sceneryGeometries, ...this.launcherGeometries, ...(this.weatherGeometry ? [this.weatherGeometry] : [])],
+      materials: [...this.extraMaterials, this.materials.lit, this.materials.gold, this.materials.ink, this.materials.glow, this.materials.litFlat, this.materials.glowFlat, this.materials.shadow],
+    };
+  }
+
+  /** Free every geometry, instance buffer, material and texture, recursively. */
+  dispose(): void {
+    this.islander.dispose();
+    const { geometries, materials } = this.ownedResources();
+    disposeGrove(this.scene, geometries, materials);
+    this.materials.dispose();
+    this.fixedGeometries.length = 0;
+    this.sceneryGeometries = [];
+    this.launcherGeometries = [];
+    this.weatherGeometry = null;
+  }
+}
+
+/** Half the breeze curtain's span, for tests. */
+export const BREEZE_SPAN = BREEZE_HALF_SPAN * 2;
