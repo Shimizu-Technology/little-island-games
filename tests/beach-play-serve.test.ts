@@ -17,7 +17,7 @@ import {
   type Ball,
   type BeachPlayState,
 } from "../src/arcade/games/beach-ball/play/engine";
-import { rally, send, start, tick, type Options } from "./helpers/beach-play";
+import { placedAt, rally, send, servedAt, start, tick, type Options } from "./helpers/beach-play";
 
 /** The score, events and cue a match at these points has, with `hits` paddle hits so far. */
 function story(o: Options, points: [number, number], hits = 0): Partial<BeachPlayState> {
@@ -29,10 +29,11 @@ function story(o: Options, points: [number, number], hits = 0): Partial<BeachPla
 function pair(b0: Partial<Ball>, b1: Partial<Ball>, o: Options, over: Partial<BeachPlayState> = {}, goals?: [number, number]): BeachPlayState {
   const s = start(o),
     points = over.points ?? [0, 0],
-    [g0, g1] = goals ?? [points[0] + points[1], 0];
-  const placed: BeachPlayState = { ...s, ...over, balls: [{ ...s.balls[0], wait: 0, goals: g0, ...b0 }, { ...s.balls[1], wait: 0, goals: g1, ...b1 }] };
-  expect(validBeachPlay(placed), "the fixture is a reachable state").toBe(true);
-  return placed;
+    played = points[0] + points[1],
+    [g0, g1] = goals ?? [played, 0],
+    // A ball that has ended points was last served after the latest of them.
+    serve = (b: Ball, g: number) => (g === 0 ? b.serve : servedAt(s, played));
+  return placedAt(s, { ...s, ...over, balls: [{ ...s.balls[0], wait: 0, goals: g0, serve: serve(s.balls[0], g0), ...b0 }, { ...s.balls[1], wait: 0, goals: g1, serve: serve(s.balls[1], g1), ...b1 }] });
 }
 
 /** Ticks until the score changes, returning the state on the tick the point landed. */
@@ -227,7 +228,13 @@ describe("two balls", () => {
     expect(since).toBeLessThan(BREATH_TICKS);
     // Ball 2's new point takes over at once: the ribbon is gone and Ball 2's own pop shows.
     expect(ribbonShown(s)).toBe(false);
-    expect(breathView(s, 1)).toEqual({ ring: null, scorer: 1, splash: 40, pop: 1 });
+    // The splash shows where Ball 2 itself left. World 3's wind moves it from where it was placed,
+    // so the test checks it is Ball 2's own point on its own side, not an exact x.
+    const own = breathView(s, 1);
+    expect(own).toMatchObject({ ring: null, scorer: 1, pop: 1 });
+    expect(own.splash).toBe(s.balls[1].point!.x);
+    expect(Math.abs(own.splash! - 40)).toBeLessThan(30);
+    expect(breathView(s, 0).splash).toBeNull();
     expect(s.balls[1]).toMatchObject({ x: 228, y: 350, wait: BREATH_TICKS, goals: 1 });
     expect(s.balls[1].vy).toBeGreaterThan(0);
     for (let n = 1; n < 450; n++) {
@@ -252,7 +259,7 @@ describe("two balls", () => {
     expect(ribbonShown(tick(tie, 449))).toBe(false);
     expect(ribbonShown(tick(tie, 450))).toBe(true);
     // From the tie, the next lead wins: 6–5.
-    const lead = untilPoint(pair({ x: 60, y: -10, vx: 0, vy: -300 }, { x: 180, y: 300, vx: 0, vy: 250 }, o, story(o, [5, 5]), [5, 5]));
+    const lead = untilPoint(pair({ x: 60, y: -10, vx: 0, vy: -300 }, { x: 40, y: 300, vx: 0, vy: 300 }, o, story(o, [5, 5]), [5, 5]));
     expect(lead.points).toEqual([6, 5]);
     expect(lead.phase).toBe("celebrate");
     expect(lead.winner).toBe(0);
@@ -260,7 +267,7 @@ describe("two balls", () => {
     const seven = untilPoint(both([6, 6], [6, 6], 0, "w4-1"));
     expect(seven.points).toEqual([7, 7]);
     expect(seven.phase).toBe("play");
-    const eight = untilPoint(pair({ x: 60, y: -10, vx: 0, vy: -300 }, { x: 180, y: 300, vx: 0, vy: 250 }, { ...o, level: "w4-1" }, story({ ...o, level: "w4-1" }, [7, 7]), [7, 7]));
+    const eight = untilPoint(pair({ x: 60, y: -10, vx: 0, vy: -300 }, { x: 40, y: 300, vx: 0, vy: 300 }, { ...o, level: "w4-1" }, story({ ...o, level: "w4-1" }, [7, 7]), [7, 7]));
     expect(eight).toMatchObject({ points: [8, 7], phase: "celebrate", winner: 0 });
     // Two points for one side on one tick both count before the match is judged.
     const double = untilPoint(both([4, 4], [4, 4], 1));

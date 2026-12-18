@@ -2,8 +2,9 @@
  * Certifies the new Canoe Cargo engine and saves what it may serve (spec: "Fairness and
  * certification"; issues CC1.04 and CC1.07). Run it from the repository root:
  *
- *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-cargo.ts            every world, then Endless
+ *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-cargo.ts            every world, Number Voyage, then Endless
  *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-cargo.ts w3         one world's eight levels
+ *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-cargo.ts learn      Number Voyage's eight levels
  *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-cargo.ts endless    the Endless runs only
  *
  * Set CARGO_PROOF_WORKERS to prove that many levels at once in worker threads (default 1). Each level
@@ -14,13 +15,16 @@
  * walks a fixed candidate order and keeps the first POOL seeds on which the bot earns an actual
  * three-star result, and the level's dare, with Helper off and on, and then recovers with no further
  * rescue from a rescue forced after every possible number of loads, Helper off and on. Endless is
- * proved on a fixed list of seeds, none skipped. Nothing depends on the clock or on what was saved before (a stage that does
+ * proved on a fixed list of seeds, none skipped. Number Voyage (VOYAGE_LEVELS, CC1.13) keeps the first
+ * POOL seeds on which the bot earns an actual three-star result, Helper off and on: no "Tide makes
+ * room!" wave and every full row making the level's sum. Nothing depends on the clock or on what was saved before (a stage that does
  * not run keeps its saved entries as they are), so running it twice writes byte-identical files.
  *
  * It writes src/arcade/games/canoe-cargo/cargo/proved.ts (the served seed pool) and
  * tests/fixtures/cargo-proofs.json (the bot's inputs for every level proof, recovery runs on each
  * level's first seed, and every Endless proof), which tests/cargo-proofs.test.ts replays through the
- * real engine. World 1 keeps every recovery point of its first seed, exactly as CC1.04 saved it; Worlds
+ * real engine, and tests/fixtures/cargo-voyage-proofs.json (the bot's inputs for every Number Voyage
+ * proof), which tests/cargo-voyage-proofs.test.ts replays. World 1 keeps every recovery point of its first seed, exactly as CC1.04 saved it; Worlds
  * 2 to 6 keep RECOVERY_KEPT points spread from the first load to the last, so the replay tests stay
  * quick, while the script still proves every point on every seed.
  *
@@ -44,11 +48,15 @@ import {
   proveEndlessRun,
   proveLevelRun,
   proveRecoveryRun,
+  proveVoyageRun,
+  SERVED_LEVELS,
+  VOYAGE_LEVELS,
 } from "../../src/arcade/games/canoe-cargo/cargo/prove";
 import type { LevelId } from "../../src/arcade/types";
 
 const PROVED = "src/arcade/games/canoe-cargo/cargo/proved.ts";
 const PROOFS = "tests/fixtures/cargo-proofs.json";
+const VOYAGE_PROOFS = "tests/fixtures/cargo-voyage-proofs.json";
 /** Endless seeds proved, Helper off and on. */
 const ENDLESS_SEEDS = 6;
 /** Candidate seeds tried per level before the script gives up. */
@@ -66,6 +74,10 @@ export type CargoProofs = {
   recovery: { proved: number; counts: Record<string, number>; levels: Record<string, CargoRecovery> };
   endless: { rows: number; seeds: Record<string, Pair> };
 };
+/** Number Voyage's saved runs: each level's served seeds, Helper off and on. */
+export type CargoVoyageProofs = { version: 1; levels: Record<string, Record<string, Pair>> };
+/** What one Number Voyage level's proof gives back: its served seeds and their runs. */
+type VoyageProof = { level: LevelId; seeds: number[]; tried: number; skipped: number; runs: Record<string, Pair> };
 /** What one level's proof gives back: its served seeds and their runs, and its recovery points. */
 type LevelProof = { level: LevelId; seeds: number[]; tried: number; skipped: { level: number; recovery: number }; runs: Record<string, Pair>; points: number; kept: CargoRecovery };
 
@@ -111,6 +123,30 @@ export function proveLevel(level: LevelId): LevelProof {
 }
 
 /**
+ * Prove one Number Voyage level: the first POOL candidates on which the bot earns three stars with no
+ * wave and no missed sum, Helper off and on. Its candidates follow the arcade levels' in SERVED_LEVELS.
+ */
+export function proveVoyage(level: LevelId): VoyageProof {
+  const n = SERVED_LEVELS.indexOf(level),
+    seeds: number[] = [],
+    runs: Record<string, Pair> = {};
+  let tried = 0,
+    skipped = 0;
+  for (const seed of candidates(0xca60 + n * 977)) {
+    if (seeds.length === POOL) break;
+    if (++tried > TRIES) throw new Error(`${level}: only ${seeds.length} proved seeds in ${TRIES} tries`);
+    const [off, on] = HELPERS.map((helper) => proveVoyageRun(level, seed, helper));
+    if (!off.ok || !on.ok) {
+      skipped++;
+      continue;
+    }
+    seeds.push(seed);
+    runs[seed] = { off: encodeInputs(off.inputs), on: encodeInputs(on.inputs) };
+  }
+  return { level, seeds, tried, skipped, runs };
+}
+
+/**
  * Recovery on one seed from a rescue forced after every load count from 0 up to the last one its proof
  * run made, Helper off and on (`loads` gives each). Null as soon as one point needs a further rescue.
  * The kept runs are filled in only for the level's first served seed.
@@ -136,10 +172,18 @@ function proveSeedRecovery(level: LevelId, seed: number, loads: readonly number[
   return { points, kept };
 }
 
+/** Prove one level of either kind. */
+const proveAny = (level: LevelId): LevelProof | VoyageProof => (VOYAGE_LEVELS.includes(level) ? proveVoyage(level) : proveLevel(level));
+const isVoyageProof = (p: LevelProof | VoyageProof): p is VoyageProof => typeof p.skipped === "number";
+
 /** Prove the given levels, `workers` at a time, and give the results back in the order asked. */
-async function proveLevels(levels: readonly LevelId[], workers: number, log: (line: string) => void): Promise<LevelProof[]> {
-  const out: LevelProof[] = [];
-  const done = (p: LevelProof) => {
+async function proveLevels(levels: readonly LevelId[], workers: number, log: (line: string) => void): Promise<(LevelProof | VoyageProof)[]> {
+  const out: (LevelProof | VoyageProof)[] = [];
+  const done = (p: LevelProof | VoyageProof) => {
+    if (isVoyageProof(p)) {
+      log(`${p.level}: proved ${p.seeds.length} of ${p.tried} seeds (skipped ${p.skipped} short of three stars: a wave or a missed sum)`);
+      return;
+    }
     log(
       `${p.level}${DARE_ROWS[p.level] ? ` (dare: ${DARE_ROWS[p.level]} rows at once)` : ""}: proved ${p.seeds.length} of ${p.tried} seeds ` +
         `(skipped ${p.skipped.level} short of three stars or the dare, ${p.skipped.recovery} with a point that needed a further rescue); recovered from ${p.points} forced rescues`,
@@ -147,19 +191,19 @@ async function proveLevels(levels: readonly LevelId[], workers: number, log: (li
   };
   if (workers <= 1) {
     for (const level of levels) {
-      const p = proveLevel(level);
+      const p = proveAny(level);
       done(p);
       out.push(p);
     }
     return out;
   }
-  const results = new Map<LevelId, LevelProof>();
+  const results = new Map<LevelId, LevelProof | VoyageProof>();
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(workers, levels.length) }, async () => {
       while (next < levels.length) {
         const level = levels[next++];
-        const p = await new Promise<LevelProof>((resolve, reject) => {
+        const p = await new Promise<LevelProof | VoyageProof>((resolve, reject) => {
           const worker = new Worker(new URL(import.meta.url), { workerData: { level } });
           worker.once("message", resolve);
           worker.once("error", reject);
@@ -184,24 +228,26 @@ function savedPool(): { levels: Record<string, number[]>; endless: number[] } {
 }
 
 /**
- * Run a stage: "all", one world ("w1" to "w6"), or "endless". Entries the stage does not prove are
- * kept from the saved files, and everything is written back in level order; a level no stage has
- * proved yet is left out until its world's stage runs.
+ * Run a stage: "all", one world ("w1" to "w6"), "learn" (Number Voyage) or "endless". Entries the stage
+ * does not prove are kept from the saved files, and everything is written back in level order; a level
+ * no stage has proved yet is left out until its world's stage runs.
  */
-export async function proveCargo(stage = "all", workers = 1, log: (line: string) => void = console.log): Promise<{ proved: string; proofs: string }> {
-  const world = /^w[1-6]$/.test(stage) ? stage : null;
-  if (stage !== "all" && stage !== "endless" && !world) throw new Error("usage: prove-cargo.ts [all | w1 … w6 | endless]");
+export async function proveCargo(stage = "all", workers = 1, log: (line: string) => void = console.log): Promise<{ proved: string; proofs: string; voyage: string }> {
+  const world = /^(w[1-6]|learn)$/.test(stage) ? stage : null;
+  if (stage !== "all" && stage !== "endless" && !world) throw new Error("usage: prove-cargo.ts [all | w1 … w6 | learn | endless]");
   const all = stage === "all",
     saved = read<CargoProofs>(PROOFS, { version: 1, levels: {}, recovery: { proved: 0, counts: {}, levels: {} }, endless: { rows: ENDLESS_PROOF_ROWS, seeds: {} } }),
+    savedVoyage = read<CargoVoyageProofs>(VOYAGE_PROOFS, { version: 1, levels: {} }),
     pool = savedPool(),
-    levels = all ? PROVED_LEVELS : PROVED_LEVELS.filter((l) => world && l.startsWith(`${world}-`)),
+    levels = all ? SERVED_LEVELS : SERVED_LEVELS.filter((l) => world && l.startsWith(`${world}-`)),
     proved = await proveLevels(levels, workers, log),
     byLevel = new Map(proved.map((p) => [p.level, p] as const));
   const proofs: CargoProofs = { version: 1, levels: {}, recovery: { proved: 0, counts: {}, levels: {} }, endless: { rows: ENDLESS_PROOF_ROWS, seeds: {} } };
+  const voyage: CargoVoyageProofs = { version: 1, levels: {} };
   const table = { version: 1 as const, levels: {} as Record<string, number[]>, endless: [] as number[] };
   for (const level of PROVED_LEVELS) {
     const p = byLevel.get(level);
-    if (p) {
+    if (p && !isVoyageProof(p)) {
       table.levels[level] = p.seeds;
       proofs.levels[level] = p.runs;
       proofs.recovery.levels[level] = p.kept;
@@ -218,6 +264,17 @@ export async function proveCargo(stage = "all", workers = 1, log: (line: string)
       continue;
     }
     proofs.recovery.proved += proofs.recovery.counts[level];
+  }
+  for (const level of VOYAGE_LEVELS) {
+    const p = byLevel.get(level);
+    if (p && isVoyageProof(p)) {
+      table.levels[level] = p.seeds;
+      voyage.levels[level] = p.runs;
+    } else if (pool.levels[level] && savedVoyage.levels[level]) {
+      // A stage that does not prove Number Voyage keeps what was saved for it.
+      table.levels[level] = pool.levels[level];
+      voyage.levels[level] = savedVoyage.levels[level];
+    } else log(`${level}: not proved yet; run the learn stage`);
   }
 
   if (all || stage === "endless") {
@@ -239,10 +296,11 @@ export async function proveCargo(stage = "all", workers = 1, log: (line: string)
   return {
     proved: `/** Generated by scripts/arcade/prove-cargo.ts. Do not edit by hand. */\nexport const provedCargo: { version: 1; levels: Record<string, readonly number[]>; endless: readonly number[] } = ${JSON.stringify(table)};\n`,
     proofs: `${JSON.stringify(proofs)}\n`,
+    voyage: `${JSON.stringify(voyage)}\n`,
   };
 }
 
-if (!isMainThread) parentPort!.postMessage(proveLevel((workerData as { level: LevelId }).level));
+if (!isMainThread) parentPort!.postMessage(proveAny((workerData as { level: LevelId }).level));
 else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const started = Date.now(),
     workers = Math.max(1, Math.min(cpus().length, Number(process.env.CARGO_PROOF_WORKERS) || 1)),
@@ -250,5 +308,6 @@ else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).h
     out = await proveCargo(stage, workers);
   writeFileSync(PROVED, out.proved);
   writeFileSync(PROOFS, out.proofs);
+  writeFileSync(VOYAGE_PROOFS, out.voyage);
   console.log(`Canoe Cargo ${stage} certified in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }

@@ -14,6 +14,7 @@ import {
   POOL,
   PROVED_LEVELS,
   proveLevelRun,
+  SERVED_LEVELS,
   recoveryProblems,
   rescueRowsProblems,
   tideProblems,
@@ -60,7 +61,8 @@ const keptAt = (r: Recovery, helper: boolean) => r.at?.[helper ? "on" : "off"] ?
 describe("the proved seed pool for all 48 arcade levels", () => {
   it("serves 8 distinct proved seeds on each of w1-1 to w6-8, and Endless has its fixed proved seeds", () => {
     expect(PROVED_LEVELS).toEqual(Array.from({ length: 48 }, (_, i) => `w${Math.floor(i / 8) + 1}-${(i % 8) + 1}`));
-    expect(Object.keys(provedCargo.levels)).toEqual([...PROVED_LEVELS]);
+    // proved.ts lists the 48 arcade levels, then Number Voyage's eight (cargo-voyage-proofs.test.ts).
+    expect(Object.keys(provedCargo.levels)).toEqual([...SERVED_LEVELS]);
     expect(Object.keys(proofs.levels)).toEqual([...PROVED_LEVELS]);
     for (const level of PROVED_LEVELS) {
       const seeds = provedCargo.levels[level];

@@ -1,11 +1,11 @@
 /**
  * BB1.01 (issue #269): the new Beach Ball's logical court is exact (spec-beach-ball: "One set of
- * measurements"), and every timer the spec names is a whole number of ticks.
+ * measurements"), and every timer the spec names is a whole number of ticks. The level table
+ * itself is checked row by row in tests/beach-play-worlds.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import * as C from "../src/arcade/games/beach-ball/play/constants";
 import { clampRail } from "../src/arcade/games/beach-ball/play/controls";
-import { courtFor } from "../src/arcade/games/beach-ball/play/court";
 import { paddleWidth } from "../src/arcade/games/beach-ball/play/state";
 
 describe("the court", () => {
@@ -63,19 +63,5 @@ describe("the court", () => {
     for (const t of [0.8, 1.8, 0.6, 1.6, 0.3, 0.22, 0.2, 0.36, 0.264, 0.24, 0.56, 0.464, 0.44, 0.1, 0.35, 0.9, 1.0]) {
       expect(Number.isInteger(Math.round(t * C.TICKS_PER_SECOND * 1e6) / 1e6), `${t} s`).toBe(true);
     }
-  });
-});
-
-describe("the stand-in courts", () => {
-  it("serves at the spec's level speeds and keeps today's point targets", () => {
-    expect(courtFor("w1-1", "solo")).toEqual({ target: 5, serve: 240, countBy: 1, balls: 1, pool: false });
-    expect(courtFor("w1-8", "solo").serve).toBe(254);
-    expect(courtFor("w2-1", "solo").serve).toBe(256);
-    expect(courtFor("w4-1", "solo")).toEqual({ target: 7, serve: 288, countBy: 1, balls: 2, pool: true });
-    expect(courtFor("w6-8", "solo").serve).toBe(334);
-    expect(courtFor("learn-1", "solo")).toEqual({ target: 5, serve: 210, countBy: 2, balls: 1, pool: false });
-    expect(courtFor("learn-8", "solo")).toEqual({ target: 5, serve: 231, countBy: 5, balls: 1, pool: false });
-    expect(courtFor("endless", "solo").target).toBeNull();
-    expect(courtFor("endless", "together").target).toBe(7);
   });
 });
