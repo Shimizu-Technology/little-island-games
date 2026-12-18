@@ -1,0 +1,89 @@
+/**
+ * Garden and scenery wiring: the engine's state in, one 3D frame out (spec: View and camera). It
+ * joins the rules (parade/) to the garden (three/) through the shared contract's plain frame, and
+ * builds the pieces beside it: reactions and effects, Rilla, and Clever Chicks' tiles. Each piece
+ * is built here with the garden, updated every drawn frame and disposed with the round, so its own
+ * ticket changes only its own module. The frame loop calls `update` and `render`; nothing here
+ * touches React.
+ */
+import type { WebGLRenderer } from 'three';
+import type { Atmosphere } from '../../../../atmosphere/palette';
+import type { IslanderLook } from '../../../../islander/look';
+import type { OutfitId } from '../../../progress';
+import type { WorldId } from '../../../types';
+import { paradeView, type ParadeState, type Square } from '../parade/engine';
+import type { RailGardenFrame } from '../three/frame';
+import { RailGarden } from '../three/GardenWorld';
+import { learningTiles } from './learning';
+import { ParadeReactions } from './reactions';
+import { Rilla } from './rilla';
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+const near = (a: Square, b: Square) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row) <= 1;
+
+export type ParadeStageSetup = {
+  /** Whose scenery the garden wears: Endless keeps Garden Parade's for now. */
+  readonly world: WorldId;
+  readonly look: IslanderLook;
+  readonly outfit: OutfitId;
+  readonly atmosphere?: Atmosphere;
+};
+
+export class ParadeStage {
+  readonly garden: RailGarden;
+  private readonly reactions: ParadeReactions;
+  private readonly rilla: Rilla;
+  private readonly frame: Mutable<RailGardenFrame>;
+  private head: Square | null = null;
+
+  constructor(setup: ParadeStageSetup) {
+    this.garden = new RailGarden({ world: setup.world, look: setup.look, outfit: setup.outfit, atmosphere: setup.atmosphere });
+    this.reactions = new ParadeReactions(this.garden.scene);
+    this.rilla = new Rilla(this.garden, setup.outfit);
+    this.frame = {
+      cols: 1, rows: 1, body: [], next: null, progress: 0, tailHold: false, snake: null, hedges: [], pickup: null,
+      tiles: learningTiles(), helper: false, reduceMotion: false, learning: false, arrows: false, width: 1, height: 1,
+    };
+  }
+
+  /**
+   * Lay out one frame. `dt` is 0 while paused: nothing moves and the garden is redrawn as it was.
+   * The engine keeps a held step's frozen pose in its view, so this draws exactly what it is given.
+   */
+  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean) {
+    const v = paradeView(s),
+      f = this.frame;
+    // A line that jumps (a regroup) starts its walk afresh where it now stands.
+    const head = v.body[0];
+    if (this.head && head && !near(this.head, head)) this.garden.restart();
+    this.head = head ? { col: head.col, row: head.row } : null;
+    f.cols = v.cols;
+    f.rows = v.rows;
+    f.body = v.body;
+    f.next = v.next;
+    f.progress = v.progress;
+    f.tailHold = v.tailHold;
+    f.snake = v.snake;
+    f.hedges = v.hedges;
+    f.pickup = v.pickup;
+    f.helper = v.helper;
+    f.learning = v.learning;
+    f.reduceMotion = reduced;
+    f.width = Math.max(1, width);
+    f.height = Math.max(1, height);
+    this.garden.update(f, dt);
+    this.rilla.update(s, dt, reduced);
+    this.reactions.update(s, dt, reduced);
+  }
+
+  render(renderer: WebGLRenderer) {
+    this.garden.render(renderer);
+  }
+
+  dispose() {
+    this.reactions.dispose();
+    this.rilla.dispose();
+    this.garden.dispose();
+  }
+}

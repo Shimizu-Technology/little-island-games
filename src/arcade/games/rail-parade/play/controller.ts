@@ -1,0 +1,153 @@
+/**
+ * One parade round outside React: engine state, waiting input, the touch layer, Pause, sound cues,
+ * what the HUD shows, and the beat between the end and the result card. The frame loop and the
+ * input handlers call it; React draws only what it publishes. Input waits for the next drawn frame,
+ * which applies it before it moves time, so a swipe turns on that frame.
+ *
+ * Pause, rotation and the app going away all hold the parade the same way: the engine freezes a
+ * moving parade where it stands until "Tap to go", then counts 3, 2, 1; an idle wait just goes on
+ * waiting (spec: Pausing).
+ */
+import type { Direction } from '../../grid/rules';
+import { paradeBumps, paradeReduce, paradeResult, paradeStep, createParade, type ParadeCue, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import type { ParadeLevel } from '../parade/levels';
+import { SwipeGesture } from './gesture';
+import { hudChanged, hudOf, type ParadeHud } from './hud';
+import { NEST_BEAT } from './reactions';
+
+const TICK: ParadeInput = { type: 'tick' };
+
+export type ParadeEnding = { result: ParadeResult; collected: number; bumps: number };
+
+export class ParadeRun {
+  state: ParadeState;
+  active = false;
+  helper: boolean;
+  onHud: (hud: ParadeHud) => void = () => {};
+  onSound: (cue: ParadeCue) => void = () => {};
+  /** The engine reports a result: the round's result, `helped` included, is fixed from here. */
+  onEnd: (end: ParadeEnding) => void = () => {};
+  /** The ending's beat has played: the result card may show. */
+  onDone: () => void = () => {};
+  private readonly gesture = new SwipeGesture();
+  /** Input waiting for the next drawn frame; emptied in place, never replaced. */
+  private readonly waiting: ParadeInput[] = [];
+  private readonly target: number | null;
+  private hud: ParadeHud;
+  private ended = false;
+  private done = false;
+  /** Seconds of the ending's beat still to play; counted only on drawn, playing frames. */
+  private beat = 0;
+
+  constructor(level: ParadeLevel | 'endless', seed: number, helper: boolean) {
+    this.state = createParade(level, seed, helper);
+    this.helper = helper;
+    this.target = level === 'endless' ? null : level.target;
+    this.hud = hudOf(this.state, this.target);
+  }
+  get currentHud() {
+    return this.hud;
+  }
+  /** True once the ending's beat has played. */
+  get finished() {
+    return this.done;
+  }
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (cue: ParadeCue) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void }) {
+    const was = this.active;
+    this.active = o.active;
+    this.onHud = o.onHud;
+    this.onSound = o.onSound;
+    this.onEnd = o.onEnd;
+    this.onDone = o.onDone;
+    // Helper switched on the Pause sheet counts at once: hearts follow it, and switching it off after
+    // too many hits ends the round there and then, so closing Pause goes straight to the result.
+    if (o.helper !== this.helper) {
+      this.helper = o.helper;
+      this.apply({ type: 'helper', value: o.helper });
+    }
+    if (!o.active) {
+      this.release();
+      if (was) this.apply({ type: 'pause' });
+    }
+  }
+  /** The screen turned or changed size: hold the parade as Pause does. */
+  hold() {
+    if (this.active) this.apply({ type: 'pause' });
+  }
+  touchDown(id: number, x: number, y: number) {
+    if (this.active) this.gesture.start(id, x, y);
+  }
+  touchMove(id: number, x: number, y: number) {
+    const dir = this.gesture.move(id, x, y);
+    if (dir) this.turn(dir);
+  }
+  touchUp(id: number) {
+    if (this.gesture.end(id) === 'tap') this.go();
+  }
+  touchCancel(id: number | null) {
+    this.gesture.cancel(id);
+  }
+  /** A swipe, an arrow key or a screen reader's action. While "Tap to go" shows it is the tap. */
+  turn(direction: Direction) {
+    if (!this.active) return;
+    if (this.state.hold?.stage === 'held') return this.go();
+    this.waiting.push({ type: 'turn', direction });
+  }
+  /** "Tap to go": a tap, Space or Enter, or a screen reader's activation starts the count. */
+  go() {
+    if (this.active && this.state.hold?.stage === 'held') this.waiting.push({ type: 'resume' });
+  }
+  finish() {
+    if (this.active) this.waiting.push({ type: 'finish' });
+  }
+  /** Drops what waits and lets go of the finger: on pause, and when the board goes away. */
+  release() {
+    this.waiting.length = 0;
+    this.gesture.cancel();
+  }
+  /**
+   * One drawn frame: waiting input first, then `dt` seconds of play. Paused frames pass 0 and
+   * change nothing. The ending's beat counts down on these frames only, so Pause, rotation or the
+   * app going away holds it where it is and it finishes when play comes back, with no tap.
+   */
+  step(dt: number) {
+    if (!(dt > 0)) return;
+    const waiting = this.waiting;
+    for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
+    waiting.length = 0;
+    const event = this.state.event;
+    this.state = paradeStep(this.state, TICK, dt);
+    if (this.state.event !== event) this.onSound(this.state.cue);
+    this.publish();
+    if (this.ended && !this.done) {
+      this.beat -= dt;
+      if (this.beat <= 0) this.finishBeat();
+    }
+  }
+  private apply(input: ParadeInput) {
+    const before = this.state;
+    this.state = paradeReduce(before, input);
+    if (this.state.event !== before.event) this.onSound(this.state.cue);
+    this.publish();
+    // An ending with no beat (Finish, Helper switched off) needs no frame to show its result.
+    if (this.ended && !this.done && this.beat <= 0) this.finishBeat();
+  }
+  private publish() {
+    const s = this.state;
+    if (hudChanged(this.hud, s)) {
+      this.hud = hudOf(s, this.target);
+      this.onHud(this.hud);
+    }
+    const result = paradeResult(s);
+    if (result && !this.ended) {
+      this.ended = true;
+      // The out-of-hearts bonk has already played in the engine; the nest's warm moment plays here.
+      this.beat = result.end === 'nest' ? NEST_BEAT : 0;
+      this.onEnd({ result, collected: s.collected, bumps: paradeBumps(s) });
+    }
+  }
+  private finishBeat() {
+    this.done = true;
+    this.onDone();
+  }
+}
