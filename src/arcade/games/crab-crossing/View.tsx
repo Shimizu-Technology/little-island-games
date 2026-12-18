@@ -17,9 +17,9 @@ import { useCrabCues } from './audio';
 import type { Draw2D } from '../../../gamekit/draw2d';
 const HUD_TEXT_MAX = 1.5;
 const ARROWS_RIGHT = 10 + 44 * 3 + 4 * 2 + 8;
-export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, size, height, overlayTop = 0, debug }: {
+export function CrabBoard({ initial, active, helper, outfit, onResult, onEnd, onTone, size, height, overlayTop = 0, debug }: {
   initial: CrabState; active: boolean; helper: boolean; outfit: OutfitId;
-  onResult: (r: ArcadeResult) => void; onTone: ArcadeTone;
+  onResult: (r: ArcadeResult) => void; onEnd?: () => void; onTone: ArcadeTone;
   size: number; height: number; wide: boolean; overlayTop?: number; debug: boolean;
 }) {
   const reduced = useReducedMotion();
@@ -35,6 +35,8 @@ export function CrabBoard({ initial, active, helper, outfit, onResult, onTone, s
     window.addEventListener('blur', blur);
     return () => window.removeEventListener('blur', blur);
   }, [release]);
+  const over = !!crabResult(s);
+  useEffect(() => { if (over) onEnd?.(); }, [over, onEnd]);
   useEffect(() => {
     const result = crabResult(s);
     if (!result || !active || reported.current || (result.cleared && (held || arrowHeld))) return;
