@@ -1,0 +1,595 @@
+/**
+ * BB1.12 (issue #280): a round whose result was fixed by `onEnd` is saved at most once, and is saved before the screen leaves it.
+ *
+ * A child plays to the end of a round on the real arcade screen, and something interrupts the beat between the end of
+ * play and the result card: the Pause sheet's "Back to level map", the header's leave, the app going to the background
+ * and back, or the app going to the background and never coming back. Every path saves the round exactly once, with the
+ * same stars, score, facts, Helper flag and dare credit as a round that finished with nothing in the way.
+ *
+ * Crab Crossing and Reef Builder play on their real boards with real taps and drawn frames. Beach Ball's 3D board is not
+ * built yet (BB1.13), so a small stand-in board takes its place: it fixes its result with `onEnd(fixed)` and runs a 1.60 s
+ * celebration that freezes while paused and finishes at once on Resume, the way the spec says Beach Ball's will. Lagoon
+ * Run still calls `onEnd()` with nothing, and it saves and leaves exactly as before. Every save is counted where it
+ * reaches the store, so a second save would show even where the store itself would refuse a repeated round.
+ */
+import React, { createContext, useEffect, useRef } from "react";
+import { readFileSync } from "node:fs";
+import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
+import { arcadeGames } from "../src/arcade/registry";
+import { arcadeDareBank, daresFor, dareRef } from "../src/arcade/dares";
+import { dareMarked } from "../src/arcade/saveAction";
+import type { ArcadeAction } from "../src/arcade/progress";
+import { StarReveal } from "../src/arcade/Juice";
+import { StoreProvider, useStore } from "../src/state/Store";
+import { emptySave, parseSave, type Save } from "../src/state/validation";
+import { progressFor } from "../src/state/challengeDrafts";
+import { unpack } from "../src/state/saveBits";
+import { addLearner, selectLearner } from "../src/learn/learners";
+import { HOP_AND_REACT, nextGoal, planCrossing } from "../src/arcade/games/crab-crossing/crossing/bot";
+import { crossingWorld, type CrossingState } from "../src/arcade/games/crab-crossing/crossing/engine";
+import { REACTION_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/crab-crossing/crossing/tuning";
+import { runFrame, type RunInput, type RunState } from "../src/arcade/games/lagoon-run/track/engine";
+import type { Direction } from "../src/arcade/games/grid/rules";
+import type { GLFrame } from "../src/arcade/kit3d/GLStage";
+import type { ArcadeResult } from "../src/arcade/types";
+
+const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[], crossing: null as null | { state: unknown }, lagoon: null as unknown }));
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+const app = vi.hoisted(() => ({ foreground: null as null | ((value: boolean) => void) }));
+// Every finish that reaches the store, in order. The store would also refuse a repeated round, so this is the count to trust.
+const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: "finish" }>[] }));
+// The stand-in Beach Ball board's controls: the test ends the match, and the board reports what it was given.
+const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
+
+vi.mock("../src/state/storage", () => ({
+  storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
+}));
+vi.mock("../src/arcade/saveAction", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/saveAction")>();
+  return {
+    ...real,
+    applyArcadeAction: (...args: Parameters<typeof real.applyArcadeAction>) => {
+      const next = real.applyArcadeAction(...args);
+      if (args[1].type === "finish") saves.finishes.push(args[1]);
+      return next;
+    },
+  };
+});
+vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
+vi.mock("react-native", () => {
+  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
+  return {
+    View: "View", Image: "Image", Text: "Text", TextInput: "TextInput", ScrollView: "ScrollView", Switch: "Switch",
+    Pressable: "Pressable", Modal: "Modal", KeyboardAvoidingView: "KeyboardAvoidingView",
+    Keyboard: { dismiss: () => {} },
+    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    StyleSheet: {
+      create: (s: object) => s,
+      absoluteFill: {},
+      flatten: (s: unknown) => Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s,
+    },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
+    Animated: {
+      createAnimatedComponent: (c: unknown) => c,
+      View: "AnimatedView",
+      Value,
+      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      spring: () => ({ start: () => {} }),
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+    AppState: { addEventListener: () => ({ remove() {} }) },
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock("react-native-svg", () => ({
+  default: "Svg", Circle: "Circle", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", Rect: "Rect", Stop: "Stop", Text: "SvgText",
+}));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "AnimatedView", createAnimatedComponent: (c: unknown) => c },
+  createAnimatedComponent: (c: unknown) => c,
+  useSharedValue: (value: unknown) => useRef({ value, set(next: unknown) { this.value = next; } }).current,
+  useAnimatedRef: () => useRef(null),
+  useAnimatedReaction: () => {},
+  useAnimatedStyle: () => ({}),
+  useDerivedValue: (f: () => unknown) => ({ value: f() }),
+  measure: () => null,
+  runOnJS: (f: (...args: unknown[]) => unknown) => f,
+  cancelAnimation: () => {},
+  Easing: { linear: "linear", quad: "quad", cubic: "cubic", sin: "sin", out: (f: unknown) => f, in: (f: unknown) => f, inOut: (f: unknown) => f },
+  withDelay: (_: number, a: unknown) => a, withRepeat: (a: unknown) => a, withSequence: (...a: unknown[]) => a[0], withSpring: (v: number) => v, withTiming: (v: number) => v,
+}));
+vi.mock("react-native-gesture-handler", () => {
+  const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
+  return { GestureDetector: ({ children }: { children: React.ReactNode }) => children, Gesture: new Proxy({}, { get: () => () => chain }) };
+});
+vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
+vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock("expo-haptics", () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
+vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
+vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
+vi.mock("../src/components/Settings", () => ({ Settings: () => null }));
+vi.mock("../src/components/SaveStatus", () => ({ SaveStatus: () => null }));
+vi.mock("../src/islander/Companion", () => ({ Companion: "Companion" }));
+vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => ({ skinTone: "honey", hairStyle: "ponytail", hairColor: "espresso", outfit: "island", hat: "none", accessory: "none" }) }));
+vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
+vi.mock("../src/personalization/LearnerChip", () => ({ LearnerChip: () => null }));
+vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
+vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
+// Reef Builder's "Show me" is the shared teaching page: here, only its play button.
+vi.mock("../src/arcade/Teaching", async () => {
+  const { createElement } = await import("react");
+  return { Teaching: ({ onPlay }: { onPlay: () => void }) => createElement("Pressable", { onPress: onPlay, accessibilityLabel: "I’m ready" }) };
+});
+vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+// The app in front, until the test sends it to the background and back.
+vi.mock("../src/arcade/loop", async importOriginal => {
+  const { useState } = await import("react");
+  return { ...await importOriginal<typeof import("../src/arcade/loop")>(), useArcadeForeground: () => { const [front, set] = useState(true); app.foreground = set; return front; } };
+});
+vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
+vi.mock("../src/arcade/games/fruit-bat-flight/FlightCanvasBoard", () => ({ FlightCanvasBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/View", () => ({ CrabBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/audioRuntime", () => ({ useCrabCues: () => () => {} }));
+vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
+vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
+vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
+vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
+vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
+vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
+vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
+vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
+// The stand-in for Beach Ball's board: the match ends when the test says, the result is fixed with `onEnd(fixed)`, and a
+// 1.60 s celebration holds the result card. The celebration freezes while the board is inactive, and coming back finishes
+// it at once, with no count, the way the spec says Beach Ball's will.
+vi.mock("../src/arcade/action/Playfield", async () => {
+  const { useEffect: effect, useRef: ref, useState: state } = await import("react");
+  type Fixed = { result: ArcadeResult; helped: boolean; winner: 0 | 1 };
+  function BeachBoard({ active, helper, onEnd, onResult }: { active: boolean; helper: boolean; onEnd?: (fixed: Fixed) => void; onResult: (r: ArcadeResult, winner?: 0 | 1 | null) => void }) {
+    const [over, setOver] = state<Fixed | null>(null), frozen = ref(false), reported = ref(false);
+    beach.helper = helper;
+    beach.win = (winner, rally) => setOver({ helped: helper, winner, result: { cleared: true, outcome: "cleared", stars: 3, score: 610, detail: "What a splash!", facts: { rally } } });
+    effect(() => { if (over) onEnd?.(over); }, [over, onEnd]);
+    effect(() => {
+      if (!over || reported.current) return;
+      if (!active) { frozen.current = true; return; }
+      const timer = setTimeout(() => { reported.current = true; onResult(over.result, over.winner); }, frozen.current ? 0 : 1600);
+      return () => clearTimeout(timer);
+    }, [over, active, onResult]);
+    return null;
+  }
+  return { BeachBoard, PalmBoard: () => null };
+});
+vi.mock("../src/arcade/kit3d/GLStage", () => ({
+  GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
+    gl.stages = [...gl.stages.filter(s => s.testID !== p.testID), p];
+    useEffect(() => () => { gl.stages = gl.stages.filter(s => s.testID !== p.testID); }, [p.testID]);
+    return null;
+  },
+}));
+// The 3D scenes draw nothing here; they keep the round they were last asked to draw.
+vi.mock("../src/arcade/games/crab-crossing/play/scene", () => ({
+  CrossingStage: class { update(run: { state: unknown }) { gl.crossing = run; } render() {} dispose() {} },
+}));
+vi.mock("../src/arcade/games/crab-crossing/play/Surface", () => ({ CrossingSurface: () => null }));
+vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({
+  LagoonWorld: class { update(state: unknown) { gl.lagoon = state; } render() {} dispose() {} },
+}));
+
+/** The recorded W1-4 solution (tests/fixtures/puzzle-feel.json): seed 42, ten moves, the dare met. */
+const reefFixture = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef.find(f => f.id === "w1-4")!;
+
+const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
+const latest = { save: null as Save | null };
+function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
+let root: ReturnType<typeof TestRenderer.create> | undefined;
+const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
+
+beforeEach(() => {
+  vi.stubGlobal("__DEV__", false);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; beach.win = null; beach.helper = null;
+  // A child on their own profile, with Helper off.
+  const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
+  db.raw = JSON.stringify({ ...emptySave(), learning });
+});
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = undefined;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+// ── The screen, as a child uses it ─────────────────────────────────────────────────────────────
+const pressables = (label: RegExp) => root!.root.findAll(n => typeof n.props.onPress === "function" && !n.props.disabled && (label.test(textOf(n)) || label.test(String(n.props.accessibilityLabel ?? ""))));
+async function press(label: RegExp) {
+  const found = pressables(label);
+  expect(found.length, String(label)).toBeGreaterThan(0);
+  await act(async () => { found[0].props.onPress(); });
+}
+async function flip(label: RegExp, value: boolean) {
+  const found = root!.root.findAll(n => String(n.type) === "Switch" && label.test(String(n.props.accessibilityLabel)));
+  expect(found, String(label)).toHaveLength(1);
+  await act(async () => { found[0].props.onValueChange(value); });
+}
+const resultCard = () => root!.root.findAll(n => n.props.testID === "arcade-result-card");
+const cardStars = () => root!.root.findAllByType(StarReveal).map(n => n.props.stars as number);
+const onMap = () => root!.root.findAll(n => n.props.testID === "arcade-world-tabs").length > 0;
+const person = () => latest.save!.arcade!.people.tester;
+const helperOn = () => person().helper;
+async function background() { await act(async () => { app.foreground!(false); }); }
+async function foreground() { await act(async () => { app.foreground!(true); }); }
+/** What a saved round adds up to, without its round id: the same for every path, interrupted or not. */
+const saved = () => saves.finishes.map(({ round: _round, ...rest }) => rest);
+/** The dare's completion in the learner's Challenge progress: 2 is helped, 5 is independent. */
+function dareCompletion(save: Save, gameId: "crab-crossing" | "reef-builder" | "beach-ball", level: string) {
+  const owner = save.learning!.active, dare = daresFor(gameId, level as never)[0];
+  const bank = progressFor(save, owner)?.banks.find(b => b[0] === arcadeDareBank[gameId]);
+  return { marked: dareMarked(save, owner, dare.slot), completion: bank ? unpack(bank[1], 2, 3)![dareRef(dare).puzzle] : 0 };
+}
+
+async function openGame(gameId: string) {
+  const game = arcadeGames.find(g => g.id === gameId)!;
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+}
+/** On the level map: the level's world, the level, and its dare when the level has one. */
+async function pickLevel(gameId: string, level: string, dare = true) {
+  const game = arcadeGames.find(g => g.id === gameId)!;
+  const tab = `World ${game.worlds.findIndex(w => level.startsWith(`${w.id}-`)) + 1}`;
+  const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+  await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === tab)[0].props.onPress(); });
+  await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
+  if (dare) await flip(/^Dare: /, true);
+}
+async function showMeAndPlay() {
+  await press(/Show me & play/);
+  await press(/I.m ready/);
+  expect(helperOn()).toBe(false);
+}
+
+// ── Crab Crossing: the proving bot's hops, made with the arrow buttons ─────────────────────────
+function stage(id: string) { return gl.stages.find(s => s.testID === id); }
+const crossing = () => (gl.crossing as { state: CrossingState }).state;
+async function crossingFrames(ticks: number) {
+  // A drawn frame is 1/60 s: four engine ticks.
+  await act(async () => {
+    while (ticks > 0) {
+      const board = stage("crossing-gl")!, n = Math.min(4, ticks);
+      expect(board.active).toBe(true);
+      board.onFrame({} as never, 390, 844, n / TICKS_PER_SECOND);
+      ticks -= n;
+    }
+  });
+}
+async function tapArrow(dir: Direction) {
+  const arrow = root!.root.findAll(n => n.props.testID === `crossing-arrow-${dir}` && typeof n.props.onPressIn === "function")[0];
+  await act(async () => { arrow.props.onPressIn({}); arrow.props.onPress({}); });
+}
+/** Plays like the proving bot, 0.35 s to react before each hop, until the level ends. */
+async function crossTo() {
+  if (!gl.crossing) await act(async () => { stage("crossing-gl")!.onFrame({} as never, 390, 844, 0); });
+  const world = crossingWorld(crossing()), target = world.finish;
+  if (crossing().tick === 0) await crossingFrames(REACTION_TICKS);
+  while (crossing().phase === "play" && crossing().furthest < target) {
+    const s = crossing(), plan = planCrossing(world, s, nextGoal(world, s.row, target));
+    expect(plan, `a way on from row ${s.row}`).not.toBeNull();
+    for (const [tick, dir] of plan!) {
+      await crossingFrames(tick - crossing().tick);
+      await tapArrow(dir);
+      await crossingFrames(HOP_AND_REACT);
+      if (crossing().phase !== "play" || crossing().lives.hit > s.lives.hit) break;
+    }
+  }
+}
+
+// ── Reef Builder: one move as a child makes it, a tap on the piece and a tap on the cell ────────
+async function move({ slot, row, col }: { slot: number; row: number; col: number }) {
+  await act(async () => { root!.root.findAll(n => n.props.testID === `coral-piece-${slot}` && typeof n.props.onPress === "function")[0].props.onPress(); });
+  const cell = root!.root.findAll(n => typeof n.props.onPressIn === "function" && String(n.props.accessibilityLabel ?? "").startsWith(`Reef row ${row + 1}, column ${col + 1},`))[0];
+  expect(cell, `cell ${row},${col}`).toBeDefined();
+  await act(async () => { cell.props.onPressIn({}); cell.props.onPressOut?.({}); });
+}
+
+// ── Lagoon Run: a careful player, using the run's own controls ──────────────────────────────────
+const lagoon = () => gl.lagoon as RunState;
+const DT = 1 / 60;
+const ACTIONS: RunInput[] = [{ type: "jump" }, { type: "duck" }, { type: "left" }, { type: "right" }];
+const harmed = (a: RunState, b: RunState) => b.bumps > a.bumps || b.stumbles > a.stumbles || b.status === "stumbled";
+function survives(s: RunState, plan: [number, RunInput][], cap: number) {
+  let t = 0, i = 0, cur = s;
+  while (t < cap) {
+    const now: RunInput[] = [];
+    while (i < plan.length && plan[i][0] <= t + 1e-9) now.push(plan[i++][1]);
+    const next = runFrame(cur, now, DT);
+    if (harmed(cur, next)) return t;
+    if (next.status !== "playing") return cap;
+    cur = next; t += DT;
+  }
+  return cap;
+}
+/** The track engine's careful player (tests/lagoon-track-engine.test.ts): idle unless idling leads to harm. */
+function choose(s: RunState): RunInput[] {
+  const ALARM = 2.4, CAP = 5, idle = survives(s, [], ALARM);
+  if (idle >= ALARM) return [];
+  let best: RunInput[] = [], score = idle;
+  for (const a of ACTIONS) { const alone = survives(s, [[0, a]], CAP); if (alone > score + DT) { best = [a]; score = alone; } }
+  if (score >= ALARM) return best;
+  for (const a of ACTIONS) for (const delay of [.1, .2, .3, .4, .5, .6, .7, .8, .9, 1]) for (const b of ACTIONS) {
+    const pair = survives(s, [[0, a], [delay, b]], CAP);
+    if (pair > score + DT) { best = [a]; score = pair; }
+    if (pair >= CAP) return [a];
+  }
+  return score > idle ? best : [];
+}
+const RUN_ACTION: Record<string, string> = { right: "increment", left: "decrement", jump: "activate", duck: "magicTap" };
+async function runToEnd() {
+  await wait(300);
+  await act(async () => { stage("lagoon-gl")!.onFrame({} as never, 390, 844, DT); });
+  let pause = 0;
+  for (let t = 0; t < 120 && lagoon().status === "playing"; t += 1) {
+    await act(async () => {
+      for (let f = 0; f < 60 && lagoon().status === "playing"; f++) {
+        if (pause <= 0) {
+          const touch = root!.root.findAll(n => n.props.testID === "run-touch" && typeof n.props.onAccessibilityAction === "function")[0];
+          for (const input of choose(lagoon())) touch.props.onAccessibilityAction({ nativeEvent: { actionName: RUN_ACTION[input.type] } });
+          pause = DT * 1.5;
+        }
+        pause -= DT;
+        stage("lagoon-gl")!.onFrame({} as never, 390, 844, DT);
+      }
+    });
+  }
+}
+
+// ── The games with a beat, each played to the moment its result is fixed ───────────────────────
+type Beat = { game: "crab-crossing" | "reef-builder" | "beach-ball"; level: string; beatMs: number; toBeat: () => Promise<void> };
+const games: Beat[] = [
+  {
+    game: "crab-crossing", level: "w2-2", beatMs: 450,
+    async toBeat() {
+      // The round's entropy: Crab Crossing then plays one of its proved seeds.
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      await openGame("crab-crossing"); await pickLevel("crab-crossing", "w2-2"); await showMeAndPlay();
+      await crossTo();
+      expect(crossing().phase).toBe("cleared");
+    },
+  },
+  {
+    game: "reef-builder", level: "w1-4", beatMs: 220,
+    async toBeat() {
+      // The round's entropy: the screen's seed is then the fixture's.
+      vi.spyOn(Math, "random").mockReturnValue((reefFixture.seed + 0.5) / 0x100000000);
+      await openGame("reef-builder"); await pickLevel("reef-builder", "w1-4"); await showMeAndPlay();
+      for (const m of reefFixture.moves) await move(m);
+    },
+  },
+  {
+    game: "beach-ball", level: "w2-1", beatMs: 1600,
+    async toBeat() {
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      await openGame("beach-ball"); await pickLevel("beach-ball", "w2-1"); await showMeAndPlay();
+      await act(async () => { beach.win!(0, 7); });
+    },
+  },
+];
+
+describe.each(games)("$game: a round whose result was fixed by onEnd is saved exactly once", ({ game, level, beatMs, toBeat }) => {
+  /** A round finished with nothing in the way: the save every other path must match. */
+  async function uninterrupted() {
+    await toBeat();
+    expect(resultCard()).toHaveLength(0);
+    expect(saves.finishes).toHaveLength(0);
+    await wait(beatMs + 200);
+    expect(resultCard()).toHaveLength(1);
+    expect(saves.finishes).toHaveLength(1);
+    const finish = saved()[0];
+    expect(finish).toMatchObject({ game, level, dare: daresFor(game, level as never)[0].slot, helped: false });
+    expect(finish.stars).toBeGreaterThan(0);
+    expect(cardStars()).toEqual([finish.stars]);
+    expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
+    return { finish, stars: person().games[game]!.stars[level as never] };
+  }
+  /** Plays a fresh screen to the end with nothing in the way, and returns what it saved. */
+  async function baseline() {
+    const expected = await uninterrupted();
+    await act(async () => { root!.unmount(); });
+    root = undefined; saves.finishes = []; latest.save = null; gl.crossing = null; gl.stages = [];
+    db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
+    vi.restoreAllMocks();
+    return expected;
+  }
+  function savedAsUninterrupted(expected: Awaited<ReturnType<typeof uninterrupted>>) {
+    expect(saved()).toEqual([expected.finish]);
+    expect(person().games[game]!.stars[level as never]).toBe(expected.stars);
+    expect(person().rounds).toHaveLength(1);
+    expect(person().session).toBeUndefined();
+    expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
+  }
+
+  it("a normal finish saves once, with the result card", async () => {
+    await uninterrupted();
+    // Nothing more arrives once the card is open.
+    await wait(beatMs + 200);
+    expect(saves.finishes).toHaveLength(1);
+  });
+
+  it("leaving to the map from the Pause sheet during the beat saves once, and coming back saves nothing more", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    expect(saves.finishes).toHaveLength(0);
+    await press(/^Back to level map$/);
+    // Saved before the screen left the round.
+    expect(onMap()).toBe(true);
+    savedAsUninterrupted(expected);
+    await wait(beatMs + 200);
+    expect(resultCard()).toHaveLength(0);
+    // Back to the same level, and the map again: still the one save.
+    await pickLevel(game, level, false);
+    await press(/^Map$/);
+    savedAsUninterrupted(expected);
+  });
+
+  it("leaving from the header during the beat saves once", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await press(/^Map$/);
+    await press(/Leave round · back to map/);
+    expect(onMap()).toBe(true);
+    savedAsUninterrupted(expected);
+    await wait(beatMs + 200);
+    savedAsUninterrupted(expected);
+  });
+
+  it("going to the background during the beat saves once; coming back twice and Resume open the card with no second save", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await background();
+    savedAsUninterrupted(expected);
+    await foreground();
+    await background();
+    await foreground();
+    savedAsUninterrupted(expected);
+    expect(resultCard()).toHaveLength(0);
+    // Resume finishes the beat and opens the card with the fixed stars.
+    await press(/Resume play/);
+    await wait(beatMs + 200);
+    expect(resultCard()).toHaveLength(1);
+    expect(cardStars()).toEqual([expected.finish.stars]);
+    savedAsUninterrupted(expected);
+  });
+
+  it("going to the background during the beat, then being closed, keeps the save on the device before any return", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await background();
+    savedAsUninterrupted(expected);
+    const round = saves.finishes[0].round;
+    // The phone closes the app while it waits in the background: what was written is what the next launch reads.
+    await wait(50);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    const kept = parseSave(db.raw!), learner = kept.arcade!.people.tester;
+    expect(learner.rounds).toContain(round);
+    expect(learner.games[game]!.stars[level as never]).toBe(expected.stars);
+    expect(learner.session).toBeUndefined();
+    expect(dareCompletion(kept, game, level)).toEqual({ marked: true, completion: 5 });
+  });
+
+  it("going to the background, then leaving to the map, saves once", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await background();
+    await foreground();
+    await press(/^Back to level map$/);
+    expect(onMap()).toBe(true);
+    savedAsUninterrupted(expected);
+  });
+
+  it("Helper switched on during the beat leaves the saved round unhelped, and counts from the next round", async () => {
+    const expected = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    await flip(/^Helper$/, true);
+    expect(helperOn()).toBe(true);
+    await background();
+    savedAsUninterrupted(expected);
+    await foreground();
+    await press(/Resume play/);
+    await wait(beatMs + 200);
+    expect(resultCard()).toHaveLength(1);
+    savedAsUninterrupted(expected);
+    // The next round starts with Helper.
+    await press(/^Play again$/);
+    if (game === "crab-crossing") {
+      await act(async () => { stage("crossing-gl")!.onFrame({} as never, 390, 844, 0); });
+      expect(crossing().helper).toBe(true);
+    } else if (game === "beach-ball") expect(beach.helper).toBe(true);
+    else expect(root!.root.findAll(n => typeof n.props.onSaveReef === "function")[0].props.helper).toBe(true);
+  });
+});
+
+describe("Beach Ball stand-in: a two-player match counts the win exactly once", () => {
+  const tally = () => [...new Set(root!.root.findAll(n => /^Player 1 \d+ : \d+ Player 2$/.test(textOf(n))).map(textOf))];
+  async function startMatch() {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    await openGame("beach-ball"); await pickLevel("beach-ball", "w1-1", false);
+    await press(/^2 players$/);
+    await showMeAndPlay();
+  }
+
+  it("going to the background during the celebration, coming back twice and Resume add one win", async () => {
+    await startMatch();
+    await act(async () => { beach.win!(0, 3); });
+    await background();
+    expect(saves.finishes).toHaveLength(1);
+    await foreground();
+    await background();
+    await foreground();
+    await press(/Resume play/);
+    await wait(200);
+    expect(resultCard()).toHaveLength(1);
+    expect(tally()).toEqual(["Player 1 1 : 0 Player 2"]);
+    expect(saves.finishes).toHaveLength(1);
+    // The next match ends with nothing in the way: one more win, one more save.
+    await press(/^Play again$/);
+    await act(async () => { beach.win!(1, 2); });
+    await wait(1800);
+    expect(tally()).toEqual(["Player 1 1 : 1 Player 2"]);
+    expect(saves.finishes).toHaveLength(2);
+  });
+
+  it("leaving to the map during the celebration adds one win", async () => {
+    await startMatch();
+    await act(async () => { beach.win!(0, 3); });
+    await press(/^Pause$/);
+    await press(/^Back to level map$/);
+    expect(saves.finishes).toHaveLength(1);
+    await wait(1800);
+    await pickLevel("beach-ball", "w1-1", false);
+    expect(root!.root.findAll(n => textOf(n) === "Family match · 1 : 0").length).toBeGreaterThan(0);
+    expect(saves.finishes).toHaveLength(1);
+  });
+});
+
+describe("Lagoon Run calls onEnd() with nothing, and saves and leaves exactly as before", () => {
+  async function toBeat() {
+    // The round's entropy: Lagoon Run then plays seed 0x80000000.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    await openGame("lagoon-run"); await pickLevel("lagoon-run", "w1-3"); await showMeAndPlay();
+    await runToEnd();
+    expect(lagoon().status).toBe("cleared");
+    expect(resultCard()).toHaveLength(0);
+  }
+
+  it("going to the background during the beat saves nothing until Resume, then saves once", async () => {
+    await toBeat();
+    await background();
+    await foreground();
+    expect(saves.finishes).toHaveLength(0);
+    await press(/Resume play/);
+    await wait(800);
+    expect(resultCard()).toHaveLength(1);
+    expect(saves.finishes).toHaveLength(1);
+    expect(saves.finishes[0]).toMatchObject({ game: "lagoon-run", level: "w1-3", helped: false });
+  });
+
+  it("leaving to the map during the beat saves nothing, as before", async () => {
+    await toBeat();
+    await press(/^Pause$/);
+    await press(/^Back to level map$/);
+    await wait(800);
+    expect(onMap()).toBe(true);
+    expect(saves.finishes).toHaveLength(0);
+    expect(person().rounds).toHaveLength(0);
+  });
+});

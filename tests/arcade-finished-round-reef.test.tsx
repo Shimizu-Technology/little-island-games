@@ -1,12 +1,13 @@
 /**
- * PP1.01 review fix (issue #223): a round that ended, then was left and resumed, counts Helper again.
+ * PP1.01 review fix (issue #223): a round that was left and resumed counts Helper again.
  *
- * Reef Builder saves only a reef still in play, so a child who wins and leaves for the map during
- * the clear beat finds that round saved, one move from the end, and can continue it. The resumed
- * round is the same round id. On the real arcade screen and the real reef board, with real taps:
- * win W1-4 with its dare, leave during the clear beat, continue the saved round, switch Helper on
- * mid-play and win again. Helper reaches the board, the saved reef is marked helped, and the dare's
- * attempt is saved as helped.
+ * Since BB1.12 (issue #280), Reef Builder hands its fixed result to `onEnd`, so a child who wins and
+ * leaves for the map during the clear beat has that win saved then, with its dare, and no half-done
+ * reef stays behind. A reef left in the middle of play is still saved, and continuing it is the same
+ * round id. On the real arcade screen and the real reef board, with real taps: play W1-4 with its dare
+ * to one move from the end, leave, continue the saved round, switch Helper on mid-play and win. Helper
+ * reaches the board, the saved reef is marked helped, and the dare's attempt is saved as helped. Then
+ * win W1-4 again with Helper off and leave during the clear beat: that win is saved at once, unhelped.
  */
 import React, { createContext, useEffect, useRef } from "react";
 import { readFileSync } from "node:fs";
@@ -171,7 +172,7 @@ function dareCompletion() {
   return { marked: dareMarked(save, owner, dare.slot), completion: unpack(bank[1], 2, 3)![0] };
 }
 
-it("Reef Builder: a round left during its clear beat and continued from the map counts Helper again", async () => {
+it("Reef Builder: a round left mid-play and continued counts Helper again; a round won and left during its clear beat is saved then", async () => {
   const game = arcadeGames.find(g => g.id === "reef-builder")!;
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
   await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-4" && typeof n.props.onPress === "function")[0].props.onPress(); });
@@ -180,13 +181,10 @@ it("Reef Builder: a round left during its clear beat and continued from the map 
   await press(/I.m ready/);
   expect(person().helper).toBe(false);
 
-  // Round 1: the whole reef, Helper off. The last move clears it; the clear beat holds the result card.
+  // Round 1: the reef one move from the end, Helper off. The child pauses and goes back to the map; the reef in play stays saved.
   const last = fixture.moves[fixture.moves.length - 1];
   for (const m of fixture.moves.slice(0, -1)) await move(m);
   const round = person().session!.round;
-  await move(last);
-  expect(resultCard()).toHaveLength(0);
-  // During the beat the child pauses and goes back to the map. The reef saved one move from the end stays.
   await press(/^Pause$/);
   await press(/^Back to level map$/);
   await wait(400);
@@ -208,4 +206,28 @@ it("Reef Builder: a round left during its clear beat and continued from the map 
   await wait(400);
   expect(resultCard()).toHaveLength(1);
   expect(dareCompletion()).toEqual({ marked: true, completion: 2 });
+
+  // Round 2: the child opens the game again, Helper off, and wins the whole reef. The screen never plays the same seed
+  // twice in a row, so a fresh screen plays the fixture's reef again.
+  await act(async () => { root!.unmount(); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-4" && typeof n.props.onPress === "function")[0].props.onPress(); });
+  await flip(/^Dare: /, true);
+  await flip(/^Helper$/, false);
+  await press(/Let.s play/);
+  expect(board().props.helper).toBe(false);
+  for (const m of fixture.moves.slice(0, -1)) await move(m);
+  const won = person().session!.round;
+  await move(last);
+  expect(resultCard()).toHaveLength(0);
+  // During the clear beat the child pauses and goes back to the map. Since BB1.12 the won round is saved then,
+  // unhelped, with its dare, and no half-done reef stays behind to continue.
+  await press(/^Pause$/);
+  await press(/^Back to level map$/);
+  await wait(400);
+  expect(resultCard()).toHaveLength(0);
+  expect(person().rounds).toContain(won);
+  expect(person().session).toBeUndefined();
+  expect(pressables(/Continue saved Reef Builder round/)).toHaveLength(0);
+  expect(dareCompletion()).toEqual({ marked: true, completion: 5 });
 });
