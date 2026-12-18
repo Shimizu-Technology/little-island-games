@@ -76,8 +76,8 @@ function runtimeImports(file: string): string[] {
   return found;
 }
 
-/** The rig's own source files, the walk's starting points. */
-const rigModules = () => readdirSync(RIG)
+/** The rig's own source files, in every folder under it, the walk's starting points. */
+const rigModules = () => readdirSync(RIG, { recursive: true, encoding: "utf8" })
   .filter(name => /\.tsx?$/.test(name))
   .map(name => path.join(RIG, name))
   .filter(file => rigFiles(relative(file)));
