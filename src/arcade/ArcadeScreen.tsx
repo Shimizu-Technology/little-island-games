@@ -15,7 +15,6 @@ import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useI
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
-import { playsRail3D } from "./games/rail-parade/play/choose";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -46,7 +45,7 @@ import { useArcadeAudio } from "./audio";
 import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./breakClock";
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
-import { arcadePlays } from "./plays";
+import { arcadePlays, type ArcadeHeaderMode } from "./plays";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
 import { allLevelIds, type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
 
@@ -70,6 +69,21 @@ const SHELL_MUTED = "#6A5246";
 const SHELL_CORAL = theme.colors.coral;
 const SHELL_LAGOON = theme.colors.lagoon;
 const SHELL_CARD_SHADOW = "0 6px 0 rgba(61, 43, 36, 0.12), 0 12px 24px rgba(61, 43, 36, 0.08)";
+
+/** The "controls" bar's height below the top safe area, in points: a 44 pt button with 2 pt above and below. */
+export const ARCADE_CONTROLS_BAR = 48;
+/** The widest the "side" header's column grows, so it stays inside the side margins of a short landscape phone. */
+const SIDE_COLUMN = 200;
+/**
+ * The height contract between the shared header and the board: how far below the arena's top the board
+ * frames from, which the screen passes as `overlayTop`. "overlay" gives the header's measured height, as Crab
+ * Crossing, Lagoon Run and the 3D Rail Parade had before modes. "controls" gives the top safe area plus 48 pt,
+ * at every text size. "side" and "hidden" leave the whole height to the board and give 0. No mode keeps the
+ * header above the arena, which also gives 0.
+ */
+export function arcadeOverlayTop(mode: ArcadeHeaderMode | undefined, measured: number, topSafe: number) {
+  return mode === "overlay" ? measured : mode === "controls" ? topSafe + ARCADE_CONTROLS_BAR : 0;
+}
 
 /**
  * Who is playing, and their stickers. A valid name can be 24 wide letters, wider than a phone's line, so the name keeps to one
@@ -293,31 +307,100 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Where the Islander plays with no hero beside them (Number Lagoon), the pictures show the Islander alone.
   const islanderAlone = !withIslander && !!level && !!play.islanderAlone?.(level === "endless" ? "endless" : level.world);
   const heroPicture = withIslander ? "pair" : islanderAlone ? "islander" : undefined;
-  // Rail Parade's 3D levels draw under the header too; its old 2D levels keep the header above them (play/choose.ts).
-  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run" || (game.id === "rail-parade" && !!level && playsRail3D(level))) && playing, headerTextMax = 2;
+  // Each game chooses its header for the round from its own play entry; before and after a round the header sits above.
+  const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1 }) : undefined;
+  const overlaid = headerMode === "overlay", headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
-  const darkOverlayHeader = overlaid || lagoonChrome;
-  const headerBg = lagoonChrome ? "#204946CE" : overlaid ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
-  const headerInk = darkOverlayHeader ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
-  const headerSubInk = darkOverlayHeader ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={overlaid ? headerHeight : 0} overlayInsets={lagoonChrome ? insets : undefined} family={family}/> : null;
+  // Lagoon Run's route draws edge to edge (src/app/arcade.tsx), so this screen keeps it clear of the safe areas
+  // itself. Every other game's route already keeps this screen inside them, so nothing is added here.
+  const topSafe = lagoonGame ? insets.top : 0, leftSafe = lagoonGame ? insets.left : 0, rightSafe = lagoonGame ? insets.right : 0;
+  // Back and Pause in "controls" and "side" sit over the scene with no dark bar behind them, so they keep the
+  // shell border. Only the "side" column's text sits on a dark fill, so it uses the light ink.
+  const darkOverlayHeader = overlaid || lagoonChrome, lightInk = darkOverlayHeader || headerMode === "side";
+  const headerBg = lagoonChrome ? "#204946CE" : overlaid || headerMode === "side" ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
+  const headerInk = lightInk ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
+  const headerSubInk = lightInk ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
+  // The header's Pause button and a board's own Pause (`onPause`) are this one action. It does nothing once the
+  // round's result is credited, outside a round, or behind another sheet, so a late call from a board never opens
+  // Pause over the result or waits behind "Back to the map?". Save-retry and a board's ending beat still pause.
+  // It reads the round and sheet as last drawn, so a board holding an older copy is stopped the same way.
+  const pauseGate = useRef({ playing, sheet });
+  useLayoutEffect(() => { pauseGate.current = { playing, sheet }; }, [playing, sheet]);
+  const pause = useCallback(() => {
+    if (!pauseGate.current.playing || credited.current === liveRound.current || pauseGate.current.sheet) return;
+    setPaused(true);
+  }, [setPaused]);
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={lagoonChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
-  const covered = (paused && !sheet) || sheet === "leave" || sheet === "teach";
+  const pauseOpen = playing && paused && !sheet;
+  const covered = pauseOpen || sheet === "leave" || sheet === "teach";
   // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
   // where a swipe is also how the child plays.
   const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
   useEffect(() => { navigation.setOptions({ gestureEnabled: mayLeave }); }, [navigation, mayLeave]);
   useEffect(() => () => { navigation.setOptions({ gestureEnabled: true }); }, [navigation]);
   // A closing sheet leaves a screen reader with nothing to read: send it to the game's name, not to the Map button beside it.
-  const gameName = useRef<React.ComponentRef<typeof Text>>(null), wasCovered = useRef(false);
+  // The "controls" bar has no title, so there the reader goes to its Pause button instead.
+  const gameName = useRef<React.ComponentRef<typeof Text>>(null), pauseRef = useRef<View>(null), wasCovered = useRef(false);
   useEffect(() => {
-    if (wasCovered.current && !covered) sendReaderTo(gameName.current);
+    if (wasCovered.current && !covered) sendReaderTo(gameName.current ?? pauseRef.current);
     wasCovered.current = covered;
   }, [covered]);
+
+  // The header's pieces, shared by every header mode.
+  const roundLine = level === "endless" ? "Free play" : `${game.worlds.find(w => w.id === level?.world)?.name ?? ""} · Level\u00a0${level?.index}${roundDare !== null ? `\u00a0· Dare: ${arcadeDare(roundDare)?.title ?? ""}` : ""}`;
+  const backButton = (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={level ? "Map" : "Arcade"}
+      onPress={() => { if (playing) setSheet("leave"); else if (level) { setLevel(null); setResult(null); toTop(); } else router.replace("/arcade"); }}
+      style={{
+        minWidth: 44,
+        minHeight: 44,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: flightChrome ? "#F2E6D6" : SHELL_PAPER,
+        borderWidth: 1.5,
+        borderColor: darkOverlayHeader ? "rgba(255, 253, 248, 0.45)" : SHELL_BORDER,
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 2px 0 rgba(61, 43, 36, 0.1)",
+      }}
+    >
+      <Icon name="back" color={SHELL_INK} />
+    </PressableScale>
+  );
+  const pauseButton = (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel="Pause"
+      {...headerMode === "controls" && { ref: pauseRef }}
+      onPress={pause}
+      style={{
+        minWidth: 44,
+        minHeight: 44,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: flightChrome ? "#F2E6D6" : SHELL_PAPER,
+        borderWidth: 1.5,
+        borderColor: darkOverlayHeader ? "rgba(255, 253, 248, 0.45)" : SHELL_BORDER,
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 2px 0 rgba(61, 43, 36, 0.1)",
+      }}
+    >
+      <Svg width={22} height={22} viewBox="0 0 24 24" accessible={false}>
+        <Rect x={5} y={4} width={5} height={16} rx={2} fill={SHELL_INK} />
+        <Rect x={14} y={4} width={5} height={16} rx={2} fill={SHELL_INK} />
+      </Svg>
+    </PressableScale>
+  );
 
   // Never collapsed: hiding it from screen readers would otherwise make it a real native view each time a sheet opens,
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
@@ -326,7 +409,62 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   }]}>
     {playing && !flightChrome && <PlayScene atmosphere={{ ...atmosphere, weather: "clear" }} Scene={play.Scene} game={game.id} world={level && level !== "endless" ? level.world : "w1"} active={foreground && !paused && !sheet}/>}
 
-    {/* Clean Sunlit Floating Header */}
+    {/* Clean Sunlit Floating Header. A game's header mode may swap it for a smaller one while a round plays. */}
+    {headerMode === "controls" ? (
+      // Only Back and Pause, 48 pt below the top safe area at every text size. Taps in the middle reach the board.
+      <View
+        testID="arcade-header"
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          height: topSafe + ARCADE_CONTROLS_BAR,
+          paddingTop: topSafe,
+          paddingLeft: 14 + leftSafe,
+          paddingRight: 14 + rightSafe,
+          flexDirection: "row",
+          alignItems: "center",
+        }}
+      >
+        {backButton}
+        <View testID="arcade-header-middle" pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }}/>
+        {pauseButton}
+      </View>
+    ) : headerMode === "side" ? (
+      // Back and the title in the left margin, Pause in the right, so the board keeps the full height.
+      <View
+        testID="arcade-header"
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          paddingTop: topSafe + 8,
+          paddingLeft: 8 + leftSafe,
+          paddingRight: 8 + rightSafe,
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+        }}
+      >
+        <View testID="arcade-header-side" style={{ maxWidth: SIDE_COLUMN, padding: 8, gap: 6, borderRadius: 18, backgroundColor: headerBg, alignItems: "flex-start" }}>
+          {backButton}
+          <Heading ref={gameName} maxFontSizeMultiplier={headerTextMax} style={{ ...headingFace, fontSize: 15, color: headerInk }}>
+            {game.name}
+          </Heading>
+          <Copy maxFontSizeMultiplier={headerTextMax} style={{ color: headerSubInk, fontSize: 12, lineHeight: 16 }}>
+            {roundLine}
+          </Copy>
+        </View>
+        {pauseButton}
+      </View>
+    ) : headerMode === "hidden" ? null : (
     <View
       testID="arcade-header"
       onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); } : undefined}
@@ -349,26 +487,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     >
       {!playing && <AtmosphereHeader/>}
       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={level ? "Map" : "Arcade"}
-          onPress={() => { if (playing) setSheet("leave"); else if (level) { setLevel(null); setResult(null); toTop(); } else router.replace("/arcade"); }}
-          style={{
-            minWidth: 44,
-            minHeight: 44,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: flightChrome ? "#F2E6D6" : SHELL_PAPER,
-            borderWidth: 1.5,
-            borderColor: darkOverlayHeader ? "rgba(255, 253, 248, 0.45)" : SHELL_BORDER,
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 0 rgba(61, 43, 36, 0.1)",
-          }}
-        >
-          <Icon name="back" color={SHELL_INK} />
-        </PressableScale>
+        {backButton}
 
         <View style={{ flex: 1, alignItems: "center" }}>
           <Heading ref={gameName} maxFontSizeMultiplier={headerTextMax} style={{ ...headingFace, fontSize: playing ? 17 : 19, color: headerInk, textAlign: "center" }}>
@@ -376,35 +495,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           </Heading>
           {playing && (
             <Copy maxFontSizeMultiplier={headerTextMax} style={[{ color: headerSubInk, fontSize: 12, lineHeight: 16, textAlign: "center" }]}>
-              {level === "endless" ? "Free play" : `${game.worlds.find(w => w.id === level?.world)?.name ?? ""} · Level\u00a0${level?.index}${roundDare !== null ? `\u00a0· Dare: ${arcadeDare(roundDare)?.title ?? ""}` : ""}`}
+              {roundLine}
             </Copy>
           )}
         </View>
 
         {playing ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Pause"
-            onPress={() => setPaused(true)}
-            style={{
-              minWidth: 44,
-              minHeight: 44,
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              backgroundColor: flightChrome ? "#F2E6D6" : SHELL_PAPER,
-              borderWidth: 1.5,
-              borderColor: darkOverlayHeader ? "rgba(255, 253, 248, 0.45)" : SHELL_BORDER,
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: "0 2px 0 rgba(61, 43, 36, 0.1)",
-            }}
-          >
-            <Svg width={22} height={22} viewBox="0 0 24 24" accessible={false}>
-              <Rect x={5} y={4} width={5} height={16} rx={2} fill={SHELL_INK} />
-              <Rect x={14} y={4} width={5} height={16} rx={2} fill={SHELL_INK} />
-            </Svg>
-          </PressableScale>
+          pauseButton
         ) : (
           <Button
             quiet
@@ -428,6 +525,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         )}
       </View>
     </View>
+    )}
 
     {!!finishError && !paused && <View style={{ padding: 12, gap: 8, backgroundColor: "#FFF5D8", borderBottomWidth: 1, borderBottomColor: SHELL_BORDER }}><Copy style={{ color: SHELL_INK }}>{finishError}</Copy><Button onPress={() => setPaused(true)}>{invalidResult ? 'Result options' : 'Save my result'}</Button></View>}
 
@@ -776,7 +874,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       </View>
     )}
     </View>
-    <Sheet overGame visible={paused && !sheet} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
+    <Sheet overGame visible={pauseOpen} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
       <View style={{ alignItems: "center" }}><Hero game={game.id} size={96} outfit={p.outfit} active={false} companion={heroPicture} /></View>
       {finishError ? (
         <>
