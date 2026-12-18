@@ -191,27 +191,52 @@ Three hearts normally, five with Helper. A wall, hedge, patrol or self-hit spend
 
 One star for finishing; two for at most one bump within the shown three-star par plus five extra steps per target chick; three for no bumps within the shown par. Pars come from seed-120 legal-route fixtures with 8% route-choice margin, rounded up to five steps. They require both survival and route planning. Clever Chicks retains eight untimed counting/spelling levels from the reviewed reading bank. It moves only on an action, animates that step for 120 ms, and keeps unlimited recoverable learning attempts. Learning animation time does not advance the garden rules.
 
+Rail Parade keeps the shared JS fixed-step loop, publishes shared poses each frame, and memoizes the moving art independently of HUD snapshots. Immediate event counters cover pickups, hits and clears. It is a bounded grid game; the contract's mandatory UI-thread/native-proof condition names Flight, Run, Palm and Beach. Native and physical smoothness still require lead testing.
+
 ## Crab Crossing
 
-Kiko crosses a 9×11 coast. Arrows hop on touch-down and repeat while held after 170 ms, every 120 ms. A swipe commits at 16 px during movement. A hop takes 120 ms and two pending directions are buffered. Up/down preserve fractional x; horizontal hops add exactly one cell. The same cell transform positions the hero, traffic, decks, debug footprint and local splat/splash. Vehicles are drawn at their actual lane widths. A crab body must fit on the visible deck; claws are decorative. Traffic checks the moving body's visible footprint during a hop, and water support is checked on landing.
+The child's own Islander hops forward across Guam in 3D, and new rows keep appearing ahead. Kiko the land crab hops along a row behind and a column to the side. He never blocks the Islander, never gets hit and moves off any square the Islander is hopping to. The code is in `src/arcade/games/crab-crossing/`: pure rules in `crossing/`, the three.js world in `three/` on the shared arcade 3D kit, and the join to the app in `play/`. The old flat 2D board is gone.
 
-| Normal mode | W1-1 | W3-8 | W6-8 |
-| --- | ---: | ---: | ---: |
-| Burrows | 2 | 3 | 5 |
-| Pickup speed, cells/s | 1.000 | 2.115 | 2.815 |
-| First log speed magnitude, cells/s | 0.600 | 1.102 | 1.417 |
-| Pickup spacing, cells | 4.50 | 4.34 | 4.10 |
-| Three-star hop par | 30 | 42 | 73 |
+**The hop.** The Islander crouches the moment a finger touches the screen and hops forward on release. A swipe hops left, right or back as soon as its direction is clear. A hop takes 0.15 s, eases out, and covers more than half its distance in the first 0.05 s. Up to two hops queue, so a burst of taps gives a burst of hops. The Islander turns to face the way they hop. Palms, hibiscus, boulders and mangrove clumps block with a soft bump and no penalty. The on-screen arrows, the keyboard (arrows, WASD and Space) and the web's touch and mouse all send the same hops.
 
-All moving lanes accelerate by up to 15% through each level. Travel is integrated, so speed changes alter velocity without teleporting objects. Helper uses 80% speed and five hearts; normal has three. No countdown or waiting timer exists. Hits leave a 450 ms splat or splash at the impact point, then reset to the current zone's safe sand (row 10 for the road, row 5 for the lagoon), with 300 ms recovery and 1.2 seconds of protection. Zero hearts uses the shared Game over flow; retry restores the same level with fresh hearts. Free play preserves a voluntary Finish and named local best.
+**The world.** A seeded generator builds the rows in bands: rest strips of sand or grass (1–2 rows), roads with island cars and the Håfa Adai bus (1–4), tram crossings (1), and the lagoon with logs, rafts and canoes to ride (1–4). The playfield is 9 columns wide, with scenery closing both sides. A tram rings its bell and flashes its light at least 1.5 s before it arrives, or 2.5 s with Helper. A log is a ride, not a place to rest: being carried off the edge is a splash. Neighbouring water rows drift in opposite directions. Every rest strip has an open way on, and an Islander who lands more than 1.25 s from the edge always has a way up within 3 s. The child can hop back as far as 8 rows behind the furthest row they reached.
 
-Six eight-level worlds add the basic road/log crossing, bikes and a canoe channel, water up to the shore, reversed currents, a mixed-traffic approach lane, then fixed sandbar islands between moving decks. Lane topology remains visible with Helper. Number Lagoon keeps eight untimed counting/skip-counting paths and unlimited learning attempts; its animation clock runs independently of the frozen traffic rules.
+**Worlds.** Each of the six worlds has its own idea, and a test checks it on every served seed:
 
-One star for finishing; two for at most one bump within the displayed three-star par plus ten hops per target burrow; three for no bumps within the displayed par. Hop pars come from deterministic seed-120 moving-lane routes with a 10% route-choice margin. Waiting for a safe gap costs no hops and never loses a star. All 112 level fixtures exercise the pure engines; malformed motion/lives and invented level configurations are rejected. Real-time states remain unsaved; existing versioned progress/migration APIs are unchanged.
+| World | Its own idea |
+| --- | --- |
+| Sunny Coast | Roads and wide, slow logs; trams from level 5 |
+| Canoe Lagoon | Most hazard rows are water; canoes are the main ride |
+| Moonlit Tide | Night light; the highest share of tram rows |
+| Mangrove Channels | The widest lagoon bands (3–4 rows); mangrove clumps leave two ways through |
+| Rainy Coast | Rain; the widest mix of road speeds, with two or more vehicle kinds in each road band |
+| Sunrise Sandbar | The only hazard runs of 6 rows, broken by single sandbar rows |
 
-Both grid games retain the shared JS fixed-step loop, publish shared poses each frame, and memoize the moving art independently of HUD snapshots. Immediate event counters cover pickups, hops, hits and clears. These are bounded grid games; the contract's mandatory UI-thread/native-proof condition names Flight, Run, Palm and Beach. Web scheduling measurements and their limits are recorded in the feel-grid artifact report. Native and physical smoothness still require lead testing.
+Difficulty comes from the mix and lane speed, never from scroll speed. From W1-1 to W6-8 the distance grows from 30 to 90 rows, rest strips fall from 60% of rows to about 25%, and lane speeds rise. Hazard runs stop at 4 rows in Worlds 1–2, 5 in Worlds 3–5 and 6 in World 6. `docs/ARCADE_BOUNDARIES.md` lists every level, and `npm test` fails if one gets easier without a written reason.
 
-### Feel v2 grid verification · 28 October 2026
+**Fairness.** A planning bot plays the real engine with a 0.35 s reaction delay. Every seed a level serves is proved with Helper off and on: crossed with no bump, and finished with three stars. Each crossing level serves eight such seeds (`crossing/proved.ts`, written by `npm run crossing:prove`). Endless joins only stretches the bot proved at the slowest and fastest speeds they can appear at.
+
+**Hits and hearts.** Three hearts, five with Helper. A car, a tram and a splash each have their own animation and sound, with no camera shake. A hit costs one heart and puts the Islander back on an open square of the last rest strip they stood on, with 1.2 s of protection. Out of hearts, the round ends after the hit animation, the level awards no stars, and one tap plays again. Nothing is lost for stopping to think. After 8 s without input on a rest strip a frigatebird circles overhead with a "Hop!" cue, at most every 20 s, and it changes nothing in the game.
+
+**Helper.** Cars, trams, logs, rafts and canoes move at 0.8 of their speed. Helper also gives five hearts, a longer tram warning and no camera drift, for the same stars. In Number Lagoon it highlights the next stone.
+
+**The camera.** The camera is orthographic, at 46° elevation and 20° yaw. Portrait shows about 16 rows and landscape about 10. It catches up forward with a time constant of about 0.47 s and follows sideways within 0.3 s. While the child waits it drifts forward at 0.45 rows a second until the Islander sits 80% down the screen, then stops. It never moves the Islander or ends the run. There is no drift with Helper, with Reduce Motion or in Number Lagoon. If the Islander would sit lower than 85% down the screen (after a hit, a hop back or a turn of the device), the camera eases back until they sit at 80%. With Reduce Motion it cuts there instead.
+
+**Goals and score.** Every crossing level has three stars: reach the level's distance; reach it with at most one bump; reach it with no bumps and the level's shells (about one shell for every three rows, with at least a third more placed than the goal asks for). The card and the engine read the same numbers. Each new row scores 10 points, so ten rows score 100, the same distance as one crossing in earlier builds. A round counts as helped only when Helper was on.
+
+**Endless.** Endless starts as gently as W1-1 and gets harder by distance until row 150, where its lane speeds reach W6-8's and stop. The scenery moves to the next world every 50 rows. A Finish button ends the run and keeps the score. The player name chosen on the card gets a mark on the ground at its best Endless row.
+
+**Number Lagoon.** The eight counting levels keep their number patterns: count on, count back, and count on and back by 2 and by 5. Walkway rows alternate with rows of three stepping stones, one of which is next in the pattern. Sideways hops along the walkway are free, and only a forward hop onto a stone is an answer. A wrong stone bounces the Islander back to the walkway, costs no heart and leaves the same three stones. Water beside the stones only stops the Islander with a soft bump. Stars are for finishing the pattern, finishing with at most one wrong stone, and finishing with none. There is no traffic, drift, timer, idle bird or lost heart, and with Helper on the next stone is highlighted. The round counts as helped when Helper was on or any stone was wrong.
+
+**Dares.** "One clean stretch" (W2-2) and "Two clean stretches" (W5-3) count stretches of 10 new rows in a row without a bump. Their slots, bank, hash and every frozen catalogue field are unchanged from earlier builds.
+
+**Around the game.** "Show me" plays a short round of the real engine: the Islander, with Kiko, crosses a road and rides a log. Level cards, the map, Pause and results show the child's Islander with Kiko beside them, or the Islander alone in Number Lagoon. Kiko's closet still dresses Kiko, at the same star counts. Old saves keep their stars, bests, outfits and dare marks, and nothing is rewritten on load. In test builds the Pause sheet shows a frame meter (Little Island Dev only).
+
+Motion and frame rate are judged on a device, because the simulator shows only the first 3D frame. `docs/QA.md` lists the gate journeys.
+
+## Grid games: Feel v2 verification (historical), 28 October 2026
+
+This receipt covers Rail Parade and the 2D Crab Crossing board that the 3D crossing has since replaced. The Crab Crossing parts are kept as history only.
 
 Final gameplay source `e7c1388`, cache `little-island-e4e1b7e06ca5`, Node 22.22.3. `npm run check` passed typecheck, lint, **918 tests / 60 files** and production web export (5,848 bundled resources). Doctor passed **21/21**; the advisory Impeccable 4.6.0 scan returned `[]`. The final receipt commit changes documentation only.
 
@@ -226,6 +251,8 @@ QA caught and fixed a winning touch reaching the newly mounted result menu, a po
 No new speech keys, voice assets, packages, save schema or protected integration files changed. Shared grid edits are `grid/Art.tsx` (memoized backdrop and exact-width lane art), `grid/Controls.tsx` (repeat/keyboard and touch-release tracking), and new `grid/Feedback.tsx` (450 ms local effects). Native/simulator/Android, VoiceOver, physical sound/haptics and family acceptance were not run; the brief forbids simulators. Independent final-code review, combined native acceptance and release remain with the lead. No PR, merge, release or public publication was performed. Owned browser contexts/processes and preview are cleaned; no Metro, simulator, emulator or container was started, and no runtime resource is handed off. The branch/worktree is retained for integration.
 
 ## Grid games v1 verification receipt (historical)
+
+This receipt also predates the 3D crossing: its Crab Crossing rows describe the retired 2D board.
 
 Full matrix and supplementary source `1181fd80f2dd7e1fae25a3e230d697770db41f33`; final application source `02c2ad4127c7fcda85471cc0871e525b2216fb6c` adds safe-area sizing. Zero-inset web geometry is unchanged. Node 22.22.3; Chromium export on the Mac host, using the brief’s Chromium executable and isolated touch-enabled contexts. Agent-executed QA; no simulators, Metro server, native builds or public publication. `tested-build.json` binds the source to the exported bundle SHA256.
 

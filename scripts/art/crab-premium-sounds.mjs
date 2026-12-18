@@ -1,4 +1,5 @@
-// Original Crab Crossing Foley and marimba cues. Run with node to regenerate the bundled WAVs.
+// Crab Crossing's goal chime: an original marimba arpeggio. Run with node to regenerate the bundled WAV.
+// The 3D crossing's other sounds come from crossing-sounds.mjs.
 import { Buffer } from 'node:buffer';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,24 +17,7 @@ function marimba(t, hz) {
     + .06 * sine(hz * 3.98 * t) * envelope(t, .002, 64);
 }
 
-let seed = 0xb4c2e17, foam = 0, lowFoam = 0;
-function splash(t) {
-  seed ^= seed << 13;
-  seed ^= seed >>> 17;
-  seed ^= seed << 5;
-  const noise = (seed >>> 0) / 0x80000000 - 1;
-  foam += .32 * (noise - foam);
-  lowFoam += .08 * (noise - lowFoam);
-  const plip = Math.max(0, t - .052);
-  return .69 * (foam - lowFoam) * envelope(t, .011, 13)
-    + .18 * sine(212 * t + 950 * t * t) * envelope(t, .005, 31)
-    + .16 * sine(379 * plip + 1550 * plip * plip) * envelope(plip, .006, 34);
-}
-
 const cues = [
-  ['hop', .135, t => .37 * sine(365 * t + 1050 * t * t) * envelope(t, .003, 27)
-    + .17 * marimba(t - .019, 659.25)],
-  ['splash', .26, splash],
   ['goal', .43, t => .32 * marimba(t, 523.25) + .30 * marimba(t - .058, 659.25)
     + .34 * marimba(t - .113, 783.99) + .19 * marimba(t - .158, 1046.50)],
 ];
