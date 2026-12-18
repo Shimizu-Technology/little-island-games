@@ -39,10 +39,15 @@ vi.mock('../src/arcade/action/Teaching', () => ({
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; }, PalmBoard: function PalmBoard() { return null; } }));
 vi.mock('../src/arcade/games/palm-patrol/play/Board', () => ({ PatrolBoard: function PatrolBoard() { return null; } }));
 vi.mock('../src/arcade/games/palm-patrol/play/PauseMeter', () => ({ PalmPauseMeter: function PalmPauseMeter() { return null; } }));
+vi.mock('../src/arcade/games/palm-patrol/play/GroveBoard', () => ({ NumberGroveBoard: function NumberGroveBoard() { return null; } }));
 
 const { arcadePlays } = await import('../src/arcade/plays');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
-const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D } = await import('../src/arcade/games/palm-patrol/play/entry');
+const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D, NumberGroveBoard3D } = await import('../src/arcade/games/palm-patrol/play/entry');
+const grove3D = await import('../src/arcade/games/palm-patrol/play/numberGrove');
+const { groveLevel, groveLevels } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
+const { NumberGroveBoard } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
 const { palmHeaderMode } = await import('../src/arcade/games/palm-patrol/play/header');
 const { provedPatrol } = await import('../src/arcade/games/palm-patrol/patrol/proved');
 const { patrolLevel, patrolLevels } = await import('../src/arcade/games/palm-patrol/patrol/levels');
@@ -122,8 +127,8 @@ function expectTodayFor(entry: Entry, level: (typeof today.levels)[number] | 'en
   }
   todayBoard(entry, level === 'endless' ? level : entry.level(level.id));
 }
-/** The fields that are the same for every level. */
-function expectTodayWords(entry: Entry) {
+/** The fields that are the same for every level. A switched entry may add a world note that keeps today's note (none). */
+function expectTodayWords(entry: Entry, switched = false) {
   expect(entry.speech(false)).toBe('arcade-palm-intro');
   expect(entry.speech(true)).toBe('arcade-palm-math');
   expect(entry.speech(false, true)).toBe('arcade-palm-intro');
@@ -141,7 +146,9 @@ function expectTodayWords(entry: Entry) {
     expect(teach.type).toBe(Demo);
     expect(teach.props).toEqual({ palm: true, learning });
   }
-  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'worldNote', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
+  for (const k of ['startSpeech', 'helperDetail', 'heroWithIslander', 'islanderAlone', 'familyMatch'] as const) expect(entry[k], k).toBeUndefined();
+  if (!switched) expect(entry.worldNote).toBeUndefined();
+  for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(entry.worldNote?.(world), world).toBeUndefined();
 }
 
 describe('with PALM_3D empty, as it ships', () => {
@@ -228,6 +235,8 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : patrolLevel(level.id), seed: 12345, helper: false, active: true, outfit: 'sunhat',
         atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 700, best: null,
+        // Only World 1 of the arcade worlds is on, so Endless stays in Coconut Cove (PP1.12 cycles the worlds that are on).
+        scenery: ['w1'],
       });
     }
     for (const id of ['w2-1', 'w3-4', 'w6-8', 'learn-1', 'learn-8'] as const) todayBoard(on, on.level(id));
@@ -241,10 +250,9 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
       for (let entropy = 0; entropy < 40; entropy += 3) expect(pool).toContain(patrolServedSeed(level, entropy * 7919));
     }
     for (let entropy = 0; entropy < 20; entropy++) expect(provedPatrol.endless.seeds).toContain(patrolServedSeed('endless', entropy));
-    // A level with no proved seeds is never played in 3D, whatever the switch says. Number Grove has none yet.
+    // A level with no proved seeds in the arcade pool is never played on the arcade board: Number Grove has its own pool.
     expect(provedPool({ id: 'learn-1' })).toEqual([]);
     expect(() => patrolServedSeed({ id: 'learn-1' }, 1)).toThrow(/no proved seeds/);
-    expect(choose.playsPalm3D(today.level('learn-1'), new Set<WorldId | 'endless'>(['learn']))).toBe(false);
     // W2-1 has proved seeds now (PP1.07), and it serves only those.
     const w21 = provedPatrol.levels['w2-1'];
     expect(w21.length).toBeGreaterThan(0);
@@ -310,19 +318,22 @@ describe('with a test\'s own set of World 1 and Endless (the exported set stays 
     const worldOnly = withPalm3D(today, new Set<WorldId | 'endless'>(['w1']));
     todayBoard(worldOnly, 'endless');
     expect(worldOnly.headerMode!('endless', PHONE)).toBeUndefined();
-    // Number Grove has no 3D levels yet: switching it on changes nothing.
+    // Number Grove alone switches Number Grove alone: every world and Endless keep today's board.
     const grove = withPalm3D(today, new Set<WorldId | 'endless'>(['learn']));
     for (const id of ['learn-1', 'learn-4', 'learn-8'] as const) {
-      expect(grove.level(id)).toBe(old.palmLevel(id));
-      todayBoard(grove, grove.level(id));
+      expect(grove.level(id)).toBe(groveLevel(id));
+      lazy3D(grove.Board(props(grove.level(id)) as never), NumberGroveBoard3D);
     }
+    for (const level of [grove.level('w1-1'), grove.level('w6-8'), 'endless' as const]) todayBoard(grove, level);
+    expect(worldOnly.level('learn-2')).toBe(old.palmLevel('learn-2'));
+    todayBoard(worldOnly, worldOnly.level('learn-2'));
   });
 });
 
 describe('with one world on (World 1 alone): every swapped field decides per level', () => {
   const W1_ONLY = new Set<WorldId | 'endless'>(['w1']);
   const mixed = withPalm3D(today, W1_ONLY);
-  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap'];
+  const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'level', 'levels', 'onMap', 'worldNote'];
 
   it('passes every other field through as today\'s own, and adds only fields ArcadePlay already has', () => {
     const fields = arcadePlayFields();
@@ -331,7 +342,8 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
     const changed = Object.keys(mixed).filter(k => mixed[k as keyof Entry] !== today[k as keyof Entry]).sort();
     expect(changed).toEqual(SWAPPED);
     for (const k of fields) if (!SWAPPED.includes(k)) expect(mixed[k as keyof Entry], k).toBe(today[k as keyof Entry]);
-    expectTodayWords(mixed);
+    // World 1 keeps today's world note in 3D, so with World 1 alone every world shows today's note.
+    expectTodayWords(mixed, true);
   });
 
   it('plays World 1 in 3D with its own card, goal, header, board and Pause meter', () => {
@@ -351,6 +363,104 @@ describe('with one world on (World 1 alone): every swapped field decides per lev
 
   it('keeps today\'s card, goal, header, board and Pause sheet for every other world, Number Grove and Free Play', () => {
     for (const level of [...today.levels.filter(l => l.world !== 'w1'), 'endless' as const]) expectTodayFor(mixed, level);
+  });
+});
+
+describe('with a test\'s own set holding Number Grove (PP1.13; the exported set stays empty)', () => {
+  const LEARN = new Set<WorldId | 'endless'>(['learn']);
+  const on = withPalm3D(today, LEARN);
+  const learnLevels = () => today.levels.filter(l => l.world === 'learn');
+
+  it('leaves Number Grove off in the exported set: today\'s 2D board, card, goal and Helper line', () => {
+    expect(choose.PALM_3D.has('learn')).toBe(false);
+    for (const level of learnLevels()) {
+      expect(today.level(level.id)).toBe(old.palmLevel(level.id));
+      expect(today.goal!(level, false)).toBe(todayGoal(true));
+      todayBoard(today, level);
+    }
+    expect(today.helperDetail).toBeUndefined();
+  });
+
+  it('gives Number Grove its 3D card, goal and Helper line, and keeps each level\'s id, name, facts, goals and skill', () => {
+    for (const level of learnLevels()) {
+      const own = on.level(level.id);
+      expect(own).toBe(groveLevel(level.id));
+      expect(own).not.toBe(old.palmLevel(level.id));
+      expect(on.levels.find(l => l.id === level.id)).toBe(own);
+      expect([own.id, own.name, own.goals]).toEqual([level.id, old.palmLevel(level.id).name, old.palmLevel(level.id).goals]);
+      expect((own as unknown as { facts: number }).facts).toBe(old.palmLevel(level.id).facts);
+      for (const together of [false, true]) expect(on.goal!(own, together)).toBe(grove3D.GROVE_GOAL);
+      const helper = on.helperDetail as (learning: boolean, level?: unknown) => string;
+      expect(helper(true, own)).toBe(grove3D.GROVE_HELPER);
+      expect(helper(true, own)).not.toMatch(/heart|dive|time|second/i);
+      expect(on.learningSkill(own)?.skill).toBe(level.index === 4 || level.index >= 7 ? 'num.subtract-within-20' : 'num.add-within-20');
+      expect(on.headerMode!(own, PHONE)).toBe('controls');
+      expect(on.headerMode!(own, SHORT)).toBe('side');
+      lazy3D(call(on.PauseExtra, { level: own }), PalmPauseMeter3D);
+    }
+    expect(grove3D.GROVE_GOAL).not.toMatch(/heart|dive|under \d|second/i);
+  });
+
+  it('keeps today\'s Helper line, word for word the shared screen\'s own, for every other level and Free Play', () => {
+    const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
+    expect(screen).toContain(`play.helperDetail ?? "${grove3D.SCREEN_HELPER}"`);
+    const helper = on.helperDetail as (learning: boolean, level?: unknown) => string;
+    for (const level of [...today.levels.filter(l => l.world !== 'learn'), 'endless' as const, undefined]) expect(helper(false, level)).toBe(grove3D.SCREEN_HELPER);
+  });
+
+  it('plays Number Grove on its own 3D board, from its own proved seeds only', () => {
+    for (const level of learnLevels()) {
+      const own = on.level(level.id), p = props(own);
+      const el = lazy3D(on.Board(p as never), NumberGroveBoard3D);
+      expect(el.props).toEqual({ level: own, seed: 12345, helper: false, active: true, outfit: 'sunhat', atmosphere: undefined, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 48, width: 390, height: 700 });
+      const pool = provedGrove.levels[level.id];
+      expect(pool.length).toBe(8);
+      expect(grove3D.groveProvedPool(own)).toBe(pool);
+      for (let entropy = 0; entropy < 40; entropy++) expect(pool).toContain(grove3D.groveServedSeed(own, entropy * 7919));
+    }
+    // A Number Grove level with no proved seeds would stay on today's board, whatever the switch says.
+    expect(grove3D.numberGrove3D({ id: 'w1-1', world: 'w1' })).toBeNull();
+    expect(() => grove3D.groveServedSeed({ id: 'w1-1' }, 1)).toThrow(/no proved seeds/);
+    expect(groveLevels.every(l => grove3D.numberGrove3D(l) === l)).toBe(true);
+  });
+
+  it('writes the 3D result line: facts matched and retries, never hearts, dives or a time limit', () => {
+    const r = { cleared: true, outcome: 'cleared' as const, stars: 2 as const, score: 400, detail: 'x', facts: { aim: 0 }, helped: true };
+    expect(grove3D.groveTerminal(r, 4, 1)).toEqual({ cleared: true, outcome: 'cleared', stars: 2, score: 400, detail: 'Facts matched 4 · 1 retry', facts: { aim: 0 } });
+    expect(grove3D.groveDetail(3, 0)).toBe('Facts matched 3 · 0 retries');
+    expect(grove3D.groveDetail(5, 2)).toBe('Facts matched 5 · 2 retries');
+    expect(grove3D.groveDetail(5, 2)).not.toMatch(/heart|dive|\ds\b|second|aim/i);
+  });
+
+  it('(b) keeps every world and Endless on today\'s card, goal, header, board, Pause sheet and Helper line', () => {
+    for (const level of [...today.levels.filter(l => l.world !== 'learn'), 'endless' as const]) expectTodayFor(on, level);
+  });
+
+  it('(d) swaps only ArcadePlay\'s own fields: today\'s eight, plus the Helper line only while Number Grove is on', () => {
+    const fields = arcadePlayFields();
+    for (const k of Object.keys(on)) expect(fields.has(k), k).toBe(true);
+    const changed = Object.keys(on).filter(k => on[k as keyof Entry] !== today[k as keyof Entry]).sort();
+    expect(changed).toEqual(['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'level', 'levels', 'onMap', 'worldNote']);
+    // Number Grove's world note on the level map stays today's, word for word.
+    for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn'] as const) expect(on.worldNote?.(world), world).toBe(today.worldNote?.(world));
+    for (const k of fields) if (!changed.includes(k)) expect(on[k as keyof Entry], k).toBe(today[k as keyof Entry]);
+    // With every world but Number Grove on, there is no Helper line at all, as today.
+    const allButLearn = withPalm3D(today, new Set<WorldId | 'endless'>(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']));
+    expect(allButLearn.helperDetail).toBeUndefined();
+    const everything = withPalm3D(today, new Set<WorldId | 'endless'>(['w1', 'learn', 'endless']));
+    expect((everything.helperDetail as (l: boolean, v?: unknown) => string)(false, everything.level('w1-1'))).toBe(grove3D.SCREEN_HELPER);
+    expect((everything.helperDetail as (l: boolean, v?: unknown) => string)(true, everything.level('learn-3'))).toBe(grove3D.GROVE_HELPER);
+    lazy3D(everything.Board(props(everything.level('w1-1')) as never), PatrolBoard3D);
+    lazy3D(everything.Board(props(everything.level('learn-3')) as never), NumberGroveBoard3D);
+  });
+
+  it('loads the 3D Number Grove board only when a 3D Number Grove round first shows it', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    let tree: ReturnType<typeof create> | undefined;
+    await act(async () => { tree = create(on.Board(props(on.level('learn-2')) as never) as React.ReactElement); });
+    expect(tree!.root.findAllByType(NumberGroveBoard as never)).toHaveLength(1);
+    await act(async () => tree!.unmount());
+    vi.unstubAllGlobals();
   });
 });
 
@@ -417,7 +527,7 @@ describe('importing the entry starts nothing', () => {
 
   it('loads none of the 3D board, three or the GL surface with the arcade: only the switch, header, levels, words and tallies', () => {
     expect(ROOTS.sort()).toEqual(['src/arcade/games/palm-patrol/play/entry.tsx', 'src/arcade/games/palm-patrol/play/header.ts']);
-    for (const f of ['play/entry.tsx', 'play/header.ts', 'play/choose.ts', 'play/seeds.ts', 'play/numberGrove.ts', 'three/view.ts', 'patrol/levels.ts', 'patrol/tuning.ts', 'patrol/proved.ts']) {
+    for (const f of ['play/entry.tsx', 'play/header.ts', 'play/choose.ts', 'play/seeds.ts', 'play/numberGrove.ts', 'three/view.ts', 'patrol/levels.ts', 'patrol/tuning.ts', 'patrol/proved.ts', 'patrol/numberGrove.ts', 'patrol/numberGroveProved.ts']) {
       expect(withArcade).toContain(`src/arcade/games/palm-patrol/${f}`);
     }
     for (const [file, sf] of eager) {
@@ -432,6 +542,9 @@ describe('importing the entry starts nothing', () => {
   it('adds only Palm Patrol\'s own modules to the app when a 3D round loads its board', () => {
     expect(added.length).toBeGreaterThan(10);
     expect(added.map(([f]) => relative(process.cwd(), f))).toContain('src/arcade/games/palm-patrol/play/Board.tsx');
+    expect(added.map(([f]) => relative(process.cwd(), f))).toContain('src/arcade/games/palm-patrol/play/GroveBoard.tsx');
+    // The planning bot and its proofs are the script's and the tests', never the app's.
+    expect(added.map(([f]) => relative(process.cwd(), f))).not.toContain('src/arcade/games/palm-patrol/patrol/numberGroveBot.ts');
     for (const [f] of added) expect(relative(process.cwd(), f)).toMatch(/^src\/arcade\/games\/palm-patrol\//);
   });
 
@@ -479,7 +592,8 @@ describe('importing the entry starts nothing', () => {
       expect(audio, t.tone).toContain(`"${t.tone}": () => require("../../assets/arcade/kit/${t.tone}.wav")`);
     }
     // The table loads only for Palm Patrol, and only while the switch has a world: no audio waits at module level.
-    expect(audio).toContain(`game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones : {}`);
+    // Canoe Cargo's gated branch (CC1.09) follows Palm's, so the line no longer ends the chain.
+    expect(audio).toMatch(/game === 'palm-patrol' && PALM_3D\.size > 0 \? palm3DTones(?: : \{\})?\n/);
   });
 });
 
@@ -487,8 +601,9 @@ describe('modules', () => {
   it('keeps effects, scenery, launchers, Number Grove and the 3D cards and copy in their own modules behind the switch', () => {
     const files = readdirSync('src/arcade/games/palm-patrol/play');
     for (const f of ['effects.ts', 'scenery.ts', 'launchers.ts', 'numberGrove.ts', 'words.ts', 'choose.ts', 'header.ts', 'entry.tsx']) expect(files).toContain(f);
-    // Only the switch's own module and the entry decide what plays; the board never asks.
+    // Only the switch's own module and the entry decide what plays; the boards never ask.
     expect(readFileSync('src/arcade/games/palm-patrol/play/Board.tsx', 'utf8')).not.toMatch(/PALM_3D/);
+    expect(readFileSync('src/arcade/games/palm-patrol/play/GroveBoard.tsx', 'utf8')).not.toMatch(/PALM_3D|playsPalm3D/);
   });
 
   it('runs no orientation lock', () => {

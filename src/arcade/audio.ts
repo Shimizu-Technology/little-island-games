@@ -10,6 +10,8 @@ import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { RAIL_3D } from "./games/rail-parade/play/choose";
 import { PALM_3D } from "./games/palm-patrol/play/choose";
+import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
+import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -21,6 +23,28 @@ const flightTones: Record<string, () => AudioSource> = {
   "flight-fruit": () => require("../../assets/arcade/fruit-bat/fruit.wav"),
   "flight-clear": () => require("../../assets/arcade/fruit-bat/clear.wav"),
   "flight-bump": () => require("../../assets/arcade/kit/bonk.wav"),
+};
+/**
+ * Fruit Bat Flight's 3D forest sounds (scripts/art/flight-sounds.mjs), loaded only while a world plays the
+ * 3D flight (FLIGHT_3D), so today's 2D flight loads exactly what it did. The lift comes as fast as taps
+ * do, so it has four voices, as today's flap; every other cue has one.
+ */
+const flight3DTones: Record<string, () => AudioSource> = {
+  "flight3d-lift": () => require("../../assets/arcade/kit/flight3d-lift.wav"),
+  "flight3d-golden": () => require("../../assets/arcade/kit/flight3d-golden.wav"),
+  "flight3d-trail-1": () => require("../../assets/arcade/kit/flight3d-trail-1.wav"),
+  "flight3d-trail-2": () => require("../../assets/arcade/kit/flight3d-trail-2.wav"),
+  "flight3d-trail-3": () => require("../../assets/arcade/kit/flight3d-trail-3.wav"),
+  "flight3d-trail-4": () => require("../../assets/arcade/kit/flight3d-trail-4.wav"),
+  "flight3d-trail-5": () => require("../../assets/arcade/kit/flight3d-trail-5.wav"),
+  "flight3d-cloud": () => require("../../assets/arcade/kit/flight3d-cloud.wav"),
+  "flight3d-leaves": () => require("../../assets/arcade/kit/flight3d-leaves.wav"),
+  "flight3d-gust": () => require("../../assets/arcade/kit/flight3d-gust.wav"),
+  "flight3d-bump": () => require("../../assets/arcade/kit/flight3d-bump.wav"),
+  "flight3d-land": () => require("../../assets/arcade/kit/flight3d-land.wav"),
+  "flight3d-cheer": () => require("../../assets/arcade/kit/flight3d-cheer.wav"),
+  "flight3d-ring-right": () => require("../../assets/arcade/kit/flight3d-ring-right.wav"),
+  "flight3d-ring-wrong": () => require("../../assets/arcade/kit/flight3d-ring-wrong.wav"),
 };
 const lagoonTones: Record<string, () => AudioSource> = {
   "lagoon-jump": () => runEffects.jump,
@@ -92,6 +116,31 @@ const palm3DTones: Record<string, () => AudioSource> = {
   "palm-breather": () => require("../../assets/arcade/kit/palm-breather.wav"),
   "palm-boop": () => require("../../assets/arcade/kit/palm-boop.wav"),
 };
+/**
+ * Canoe Cargo's 3D hold sounds (scripts/art/cargo-premium-sounds.mjs), loaded only while a world plays the
+ * 3D hold (CARGO_3D), so today's 2D board loads nothing new. The slide click and the turn blip come back
+ * fastest, so each has two voices; every other cue has one.
+ */
+const cargo3DTones: Record<string, () => AudioSource> = {
+  "cargo-slide": () => require("../../assets/arcade/kit/cargo-slide.wav"),
+  "cargo-turn": () => require("../../assets/arcade/kit/cargo-turn.wav"),
+  "cargo-bump": () => require("../../assets/arcade/kit/cargo-bump.wav"),
+  "cargo-drop": () => require("../../assets/arcade/kit/cargo-drop.wav"),
+  "cargo-lock": () => require("../../assets/arcade/kit/cargo-lock.wav"),
+  "cargo-clear-1": () => require("../../assets/arcade/kit/cargo-clear-1.wav"),
+  "cargo-clear-2": () => require("../../assets/arcade/kit/cargo-clear-2.wav"),
+  "cargo-clear-3": () => require("../../assets/arcade/kit/cargo-clear-3.wav"),
+  "cargo-clear-4": () => require("../../assets/arcade/kit/cargo-clear-4.wav"),
+  "cargo-streak-1": () => require("../../assets/arcade/kit/cargo-streak-1.wav"),
+  "cargo-streak-2": () => require("../../assets/arcade/kit/cargo-streak-2.wav"),
+  "cargo-streak-3": () => require("../../assets/arcade/kit/cargo-streak-3.wav"),
+  "cargo-streak-4": () => require("../../assets/arcade/kit/cargo-streak-4.wav"),
+  "cargo-streak-5": () => require("../../assets/arcade/kit/cargo-streak-5.wav"),
+  "cargo-streak-6": () => require("../../assets/arcade/kit/cargo-streak-6.wav"),
+  "cargo-high": () => require("../../assets/arcade/kit/cargo-high.wav"),
+  "cargo-rescue": () => require("../../assets/arcade/kit/cargo-rescue.wav"),
+  "cargo-cheer": () => require("../../assets/arcade/kit/cargo-cheer.wav"),
+};
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -113,9 +162,10 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     for (const [key, source] of Object.entries(tones)) {
       if (game === 'shell-song' || key !== 'shell-5') sources[key] = source;
     }
-    const gameTones = game === 'fruit-bat-flight' ? flightTones : game === 'lagoon-run' ? lagoonTones
+    const gameTones = game === 'fruit-bat-flight' ? (FLIGHT_3D.size > 0 ? { ...flightTones, ...flight3DTones } : flightTones) : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones)
-      : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones : {};
+      : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones
+      : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
@@ -123,9 +173,9 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
+        || ['flight-flap', 'flight-fruit', 'flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net';
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn';
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;

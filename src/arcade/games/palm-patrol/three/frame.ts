@@ -3,6 +3,7 @@ import type { BurstKind } from './bursts';
 import type { LauncherDesignId } from './launcher';
 import type { CheerReason } from './stance';
 import type { SafeInsets } from './view';
+import type { GroveScenery } from './worldScenery';
 
 /**
  * What the rules hand the grove each frame. Positions are logical units in the 360 x 600 playfield
@@ -25,6 +26,8 @@ export type GroveBeetle = {
   readonly pips?: { readonly on: number; readonly of: number } | null;
   /** Netted: how far through its 0.45 s float (0..1). Drawn wrapped in a net, dizzy, the Crown still crowned. */
   readonly netted?: number;
+  /** Number Grove: the warm golden glow round the beetle with the answer (Help, or Helper on). */
+  readonly glow?: boolean;
 };
 
 /** A sparkle burst: its kind, its point (logical units, at an altitude the grove picks) and seconds since it began. */
@@ -79,4 +82,6 @@ export type GroveSceneFrame = {
   readonly atmosphere?: Atmosphere;
   /** The chosen launcher and basket design (defaults to the world's current one). */
   readonly launcher?: LauncherDesignId;
+  /** The world whose scenery the grove shows, or the two it is easing between (keeps the current one when absent). */
+  readonly scenery?: GroveScenery;
 };

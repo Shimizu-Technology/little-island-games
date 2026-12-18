@@ -99,7 +99,11 @@ describe("one play table for the arcade", () => {
     expect(play.goal?.(play.level("w1-1"), false)).not.toMatch(/burrow/i);
     expect(play.goal?.(play.level("learn-3"), false)).toMatch(/Count on by 2/);
     expect(play.goal?.("endless", false)).not.toMatch(/burrow/i);
-    expect(play.clearedTitle).toBe("Home by the sea!");
+    // The crossings keep their sea title; Number Lagoon, which is counting, gets its own.
+    const title = play.clearedTitle as Exclude<typeof play.clearedTitle, string>;
+    expect(title(play.level("w1-1"))).toBe("Home by the sea!");
+    expect(title("endless")).toBe("Home by the sea!");
+    expect(title(play.level("learn-3"))).toBe("You counted home!");
     // Helper's words on the card and the pause sheet: nothing is slow in Number Lagoon, and it has no hearts.
     const helper = play.helperDetail as (learning: boolean) => string;
     expect(helper(true)).toMatch(/next stone/i);

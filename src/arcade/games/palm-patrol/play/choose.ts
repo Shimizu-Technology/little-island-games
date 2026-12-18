@@ -6,6 +6,7 @@
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { patrolLevel, type PatrolLevel } from '../patrol/levels';
+import type { GroveLevel } from '../patrol/numberGrove';
 import { numberGrove3D } from './numberGrove';
 import { provedPool } from './seeds';
 
@@ -13,8 +14,11 @@ export type PalmSwitch = ReadonlySet<WorldId | 'endless'>;
 
 export const PALM_3D: PalmSwitch = new Set();
 
-/** The 3D grove's own level for this one, or null when today's 2D board plays it. */
-export function palm3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>, on: PalmSwitch = PALM_3D): PatrolLevel | null {
+/**
+ * The 3D grove's own level for this one (an arcade level, or a Number Grove level with its facts), or null when
+ * today's 2D board plays it.
+ */
+export function palm3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>, on: PalmSwitch = PALM_3D): PatrolLevel | GroveLevel | null {
   if (!on.has(level.world)) return null;
   if (level.world === 'learn') return numberGrove3D(level);
   const own = patrolLevel(level.id);

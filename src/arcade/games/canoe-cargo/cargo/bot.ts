@@ -18,10 +18,16 @@
  * same timing the bot will use, so wall nudges, gravity and the lock delay are exactly the game's.
  * A candidate is kept only if every action succeeds and the bundle is still in play when the drop
  * comes. The board each one leaves is scored with one look ahead at the first Next preview.
+ *
+ * In Number Voyage (CC1.13) it plays for three stars: it never fills a row that misses the sum, and it
+ * scores each hold with Helper's own measure (voyage.ts `voyageHoldScore`), reading the numbers on the
+ * active bundle, the Next previews and the Deck, as a child can.
  */
 import { BREATH_MS, CLEAR_MS, COLS, END_MS, RESCUE_MS, ROWS, SPAWN_COL } from "./tuning";
 import { cargoDone, cargoReduce, cargoStep, fits, spawnRow, type CargoBuffered, type CargoInput, type CargoParcel, type CargoPiece, type CargoState } from "./engine";
 import { bundleCells } from "./bundles";
+import { voyageSum } from "./pace";
+import { missedBy, placeVoyage, voyageHoldScore } from "./voyage";
 
 /** A child's reaction time after a bundle appears, in milliseconds. */
 export const REACTION_MS = 350;
@@ -218,6 +224,8 @@ function candidates(sight: CargoSight, goal: BotGoal): Candidate[] {
 /** The worth of the round right after a drop, looking one bundle ahead at the first Next preview. */
 function valueOf(sight: CargoSight, after: CargoState, dare: number): number {
   if (after.phase === "rescue" || after.phase === "settle" || after.phase === "over") return -1e9;
+  const sum = voyageSum(sight.level);
+  if (sum) return voyageValue(sight, after, sum);
   const lines = after.lines - sight.lines,
     met = dare && lines >= dare;
   // Sending the level's target wins at once, unless a dare is still to do.
@@ -225,6 +233,36 @@ function valueOf(sight: CargoSight, after: CargoState, dare: number): number {
   const still = met ? 0 : dare,
     ahead = bestStatic(after.board, sight.next[0], still);
   return linesScore(lines, dare, after.board) + (ahead === -Infinity ? boardScore(after.board, still ? WELL : null) - 50 : ahead);
+}
+
+// ---- Number Voyage ----
+
+/** Making the sum is worth this much a row, on top of what the hold it leaves is worth. */
+const MATCH = 10;
+/** The worth of a Number Voyage round right after a drop: a missed sum is never played, a match is prized, and one bundle ahead is read. */
+function voyageValue(sight: CargoSight, after: CargoState, sum: number): number {
+  if (missedBy(sight, after) > 0) return -1e9;
+  if (after.phase === "sail") return 1e6;
+  const matched = after.canoes - sight.canoes - (after.lines - sight.lines),
+    ahead = bestVoyage(after.board, sight.next[0], sum);
+  return MATCH * matched + (ahead === -Infinity ? voyageHoldScore(after.board, sum) - 50 : ahead);
+}
+/** The best a numbered bundle can do on a hold when it is turned at the top, slid and dropped, never missing the sum. */
+function bestVoyage(board: Board, piece: Pick<CargoPiece, "bundle" | "value">, sum: number): number {
+  let best = -Infinity;
+  const row = spawnRow(piece);
+  for (let turn = 0; turn < 4; turn++) {
+    const p = { bundle: piece.bundle, turn, value: piece.value };
+    if (!fits(board, p, row, SPAWN_COL)) continue;
+    for (const dir of [-1, 1]) {
+      for (let col = dir < 0 ? SPAWN_COL : SPAWN_COL + 1; fits(board, p, row, col); col += dir) {
+        const placed = placeVoyage(board, p, row, col, sum, fits);
+        if (!placed || placed.matched < placed.lines) continue;
+        best = Math.max(best, MATCH * placed.matched + voyageHoldScore(placed.board, sum));
+      }
+    }
+  }
+  return best;
 }
 
 /**
@@ -245,8 +283,9 @@ export function planBundle(sight: CargoSight, goal: BotGoal = {}): BotAction[] {
   if (!sight.holdUsed && best.value < 1e6) {
     const dare = goal.rows && sight.bestRows < goal.rows ? goal.rows : 0,
       other = sight.held ?? sight.next[0],
-      here = bestStatic(sight.board, sight.piece, dare),
-      there = bestStatic(sight.board, other, dare);
+      sum = voyageSum(sight.level),
+      here = sum ? bestVoyage(sight.board, sight.piece, sum) : bestStatic(sight.board, sight.piece, dare),
+      there = sum ? bestVoyage(sight.board, other, sum) : bestStatic(sight.board, other, dare);
     if (fits(sight.board, { ...other, turn: 0 }, spawnRow(other), SPAWN_COL) && there > here + 3) return ["hold"];
   }
   return goal.letFall?.(sight) ? best.actions.slice(0, -1) : best.actions;

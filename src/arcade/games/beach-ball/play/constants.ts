@@ -138,6 +138,25 @@ export const SERVE_LANES = [
 /** A serve's sideways share of its speed is at most half of this. */
 export const SERVE_SPREAD = 1.05;
 
+/**
+ * The protective float ring around the tide pool, from World 2 (spec: "Protective tide-pool float
+ * ring"). The ring is 30 u across its radius, and the napping turtle lies inside it. A ball touches
+ * the ring once its centre is 30 + 14 = 44 u from the ring's centre, and never comes closer.
+ */
+export const RING_Y = MID_Y;
+export const RING_R = 30;
+export const RING_REACH = RING_R + R;
+/** A ball leaving the ring moves away from it at least this fast, so it can never touch it twice at once. */
+export const RING_LEAVE = 1;
+/** In World 6 the ring glides x = 180 + sin(tideClock × 0.65) × 64, from 116 to 244 u. */
+export const TIDE_SWING = 64;
+export const TIDE_RATE = 0.65;
+/** The sea breeze turns over as sin(t × 0.8 + ball), and World 5's gusts reverse together as sin(t × 1.3). */
+export const BREEZE_RATE = 0.8;
+export const GUST_RATE = 1.3;
+/** An edge or flick return's spin fades by exp(−1.8 × dt). */
+export const SPIN_DECAY = 1.8;
+
 export const MAX_SCORE = 99999999;
 export const HIT_POINTS = 10;
 export const GOAL_POINTS = 100;

@@ -25,7 +25,7 @@ import { BURST_PIECES, burstParticle, dizzyAt, DIZZY_STARS, type BurstParticle, 
 import { disposeGrove } from './dispose';
 import type { GroveSceneFrame, GroveShield } from './frame';
 import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type BarrelMount, type LauncherDesignId } from './launcher';
-import { GROVE_ACTORS as A, resolveGroveLook, WEATHER_COLOURS, type ResolvedGroveLook } from './look';
+import { GROVE_ACTORS as A, resolveGroveLook, WEATHER_COLOURS, type GroveWorldId, type ResolvedGroveLook } from './look';
 import {
   armoredBeetleGeometry,
   beetleGeometry,
@@ -88,6 +88,8 @@ import {
   worldToGrove,
   type GroveFraming,
 } from './view';
+import { groveLookOf } from './worlds';
+import { crownSwayOf, SceneryMixer, WorldProps, type GroveScenery } from './worldScenery';
 
 /** Altitudes the grove draws each actor at (u). Every one is altitude-compensated (see view.ts). */
 export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, weather: 150 } as const;
@@ -154,6 +156,10 @@ function groveTrees(): Palm[] {
 export type GroveWorldOptions = {
   readonly launcher?: LauncherDesignId;
   readonly atmosphere?: Atmosphere;
+  /** The world the grove starts in (Coconut Cove when left out). */
+  readonly world?: GroveWorldId;
+  /** Every world this round may show, built before it starts (Endless's cycle); the start world when left out. */
+  readonly worlds?: readonly GroveWorldId[];
 };
 
 export type GroveFrameStats = { drawCalls: number; triangles: number };
@@ -169,6 +175,11 @@ export class GroveWorld {
   private framingNow: GroveFraming = groveFraming(390, 844, { top: 47, bottom: 34 });
   private look: ResolvedGroveLook;
   private launcherId: LauncherDesignId;
+  /** The world the scenery shows, or the two it is easing between, and the next world's look while it eases. */
+  private sceneryNow: GroveScenery = { from: 'w1', to: 'w1', t: 0 };
+  private easingTo: ResolvedGroveLook | null = null;
+  private readonly mixer = new SceneryMixer();
+  private readonly props: WorldProps;
 
   // Extra materials the kit set does not have: see-through, soft-edged and glowing pieces.
   private readonly bubbleMat = new MeshBasicMaterial({ color: '#DFF8FF', transparent: true, opacity: 0.32, depthWrite: false });
@@ -249,9 +260,14 @@ export class GroveWorld {
   private readonly barrels: { group: Group; lit: Mesh; ink: Mesh }[] = [];
 
   constructor(islanderLook: IslanderLook, options: GroveWorldOptions = {}) {
-    this.look = resolveGroveLook(options.atmosphere ?? defaultAtmosphere);
+    const world = options.world ?? 'w1';
+    this.sceneryNow = { from: world, to: world, t: 0 };
+    this.look = resolveGroveLook(options.atmosphere ?? defaultAtmosphere, groveLookOf(world));
     this.launcherId = options.launcher ?? 'island';
     const m = this.materials;
+    // Each world's own pieces, built now for every world the round may show.
+    this.props = new WorldProps(this.scene, m);
+    for (const w of options.worlds ?? [world]) this.props.ensure(w);
     this.sun.position.set(-7, 9, 3);
     this.scene.add(this.hemi, this.ambient, this.sun);
 
@@ -340,6 +356,7 @@ export class GroveWorld {
 
   get framing(): GroveFraming { return this.framingNow; }
   get currentLook(): ResolvedGroveLook { return this.look; }
+  get scenery(): GroveScenery { return this.sceneryNow; }
   get launcherDesign(): LauncherDesignId { return this.launcherId; }
   get rig(): IslanderRig { return this.islander; }
 
@@ -387,8 +404,84 @@ export class GroveWorld {
     const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
     const weatherChanged = next.weather !== this.look.atmosphere.weather;
     if (!skyChanged && !weatherChanged) return;
-    this.look = resolveGroveLook(next);
+    this.look = resolveGroveLook(next, groveLookOf(this.sceneryNow.from));
     this.applyLook(skyChanged);
+    // A new sky rebuilt the scenery in the world eased from: ease on toward the next world under the new sky.
+    if (this.sceneryNow.from !== this.sceneryNow.to) this.easeScenery();
+  }
+
+  /**
+   * Show a world's scenery, or `t` of the way from one world's to the next (Endless). The ease mixes the
+   * painted scenery's colours and the lights in place and grows the next world's pieces out of the sand, so no
+   * frame jumps; when it ends, the next world simply stays, with nothing rebuilt.
+   */
+  setScenery(next: GroveScenery): void {
+    const now = this.sceneryNow;
+    if (next.from === now.from && next.to === now.to && next.t === now.t) return;
+    if (next.from !== now.from) {
+      const atmosphere = this.look.atmosphere;
+      if (next.from === now.to && this.mixer.holds(this.mixKey(now.to))) {
+        // The ease reached its end: the scenery already shows this world, so keep its colours as they are.
+        this.mixer.settle(this.sceneryTargets());
+        this.look = resolveGroveLook(atmosphere, groveLookOf(next.from));
+      } else {
+        this.look = resolveGroveLook(atmosphere, groveLookOf(next.from));
+        this.applyLook(true);
+      }
+    }
+    this.sceneryNow = { from: next.from, to: next.to, t: Math.max(0, Math.min(1, next.t)) };
+    this.easeScenery();
+  }
+
+  /** The key the mixer holds the next world's colours under: the world and the sky they were built for. */
+  private mixKey(world: GroveWorldId): string {
+    return `${world}/${this.look.atmosphere.timeOfDay}`;
+  }
+
+  /** Every painted piece of scenery whose colours ease between worlds. */
+  private sceneryTargets(): BufferGeometry[] {
+    return [this.sand.geometry, this.sea.geometry, this.strip.geometry, this.trunks.mesh.geometry, this.crowns.mesh.geometry, this.sprouts.lit.mesh.geometry];
+  }
+
+  /** The next world's colours for every eased piece, from the same builders under the same sky. */
+  private sceneryColoursOf(world: GroveWorldId): Float32Array[] {
+    const S = resolveGroveLook(this.look.atmosphere, groveLookOf(world)).sky;
+    return [sandGeometry(S), seaGeometry(S), plantedStripGeometry(S), palmTrunkGeometry(S), palmCrownGeometry(S), sproutPalmGeometry(S)].map(g => {
+      const c = Float32Array.from(g.getAttribute('color').array as Float32Array);
+      g.dispose();
+      return c;
+    });
+  }
+
+  private easeScenery(): void {
+    const { from, to, t } = this.sceneryNow;
+    if (from === to || t <= 0) {
+      this.mixer.restore(this.sceneryTargets());
+      this.easingTo = null;
+    } else {
+      const key = this.mixKey(to);
+      this.mixer.mix(this.sceneryTargets(), key, () => this.sceneryColoursOf(to), t);
+      if (this.easingTo?.id !== to || this.easingTo.atmosphere !== this.look.atmosphere) this.easingTo = resolveGroveLook(this.look.atmosphere, groveLookOf(to));
+    }
+    this.applyLights();
+  }
+
+  /** Lights, the clear colour and the drifting shadows' strength: the world's, or eased toward the next one's. */
+  private applyLights(): void {
+    const L = this.look, S = L.sky, N = this.easingTo, t = N ? this.sceneryNow.t : 0;
+    const mixColour = (c: Color, a: string, b: string | undefined) => { c.set(a); if (N && b) c.lerp(EASE_COLOUR.set(b), t); };
+    const mix = (a: number, b: number | undefined) => (N && b !== undefined ? a + (b - a) * t : a);
+    const background = this.scene.background instanceof Color ? this.scene.background : (this.scene.background = new Color());
+    mixColour(background, S.background, N?.sky.background);
+    mixColour(this.hemi.color, S.hemiSky, N?.sky.hemiSky);
+    mixColour(this.hemi.groundColor, S.hemiGround, N?.sky.hemiGround);
+    this.hemi.intensity = mix(L.light.hemiIntensity, N?.light.hemiIntensity);
+    this.ambient.intensity = mix(S.ambientIntensity, N?.sky.ambientIntensity);
+    mixColour(this.sun.color, S.sunColor, N?.sky.sunColor);
+    this.sun.intensity = mix(L.light.sunIntensity, N?.light.sunIntensity);
+    this.sun.position.set(mix(S.sunPosition[0], N?.sky.sunPosition[0]), mix(S.sunPosition[1], N?.sky.sunPosition[1]), mix(S.sunPosition[2], N?.sky.sunPosition[2]));
+    // The drift geometry's peak alpha is 1, so the opacity is the shadow's strength.
+    this.driftMat.opacity = mix(S.driftShadow, N?.sky.driftShadow);
   }
 
   setLauncher(id: LauncherDesignId): void {
@@ -400,17 +493,10 @@ export class GroveWorld {
   /** Lights, background and scenery colours for the current sky and weather. */
   private applyLook(rebuildScenery = true): void {
     const L = this.look, S = L.sky;
-    this.scene.background = new Color(S.background);
-    this.hemi.color.set(S.hemiSky);
-    this.hemi.groundColor.set(S.hemiGround);
-    this.hemi.intensity = L.light.hemiIntensity;
-    this.ambient.intensity = S.ambientIntensity;
-    this.sun.color.set(S.sunColor);
-    this.sun.intensity = L.light.sunIntensity;
-    this.sun.position.set(S.sunPosition[0], S.sunPosition[1], S.sunPosition[2]);
-    // The drift geometry's peak alpha is 1, so the opacity is the shadow's strength.
-    this.driftMat.opacity = S.driftShadow;
+    this.applyLights();
     if (rebuildScenery) {
+      // The pieces are rebuilt in this world's colours: any ease starts again from them.
+      this.mixer.forget();
       for (const g of this.sceneryGeometries) g.dispose();
       const own = (g: BufferGeometry) => { this.sceneryGeometries.push(g); return g; };
       this.sceneryGeometries = [];
@@ -465,7 +551,8 @@ export class GroveWorld {
     const rm = frame.reducedMotion, clock = frame.clock;
     const at: [number, number, number] = [0, 0, 0];
 
-    // Scenery: palms in view, drifting shadows, weather.
+    // Scenery: the world (or the ease between two), palms in view, each world's own pieces, drifting shadows, weather.
+    if (frame.scenery) this.setScenery(frame.scenery);
     this.placeScenery(f, clock, rm);
 
     // Shadows go first: every actor drops one straight down onto the sand.
@@ -511,6 +598,8 @@ export class GroveWorld {
         groveToWorld(b.x, b.y, GROVE_ALT.beetle, at);
       }
       if (tele >= 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1 : 1 + 0.06 * Math.sin(clock * 18)));
+      // Number Grove's golden glow is the same warm rim, a little wider, breathing slowly (steady under Reduce Motion).
+      else if (b.glow && netted < 0) push(this.rims, at[0], at[1], at[2], 0, 0, 0, size * (rm ? 1.15 : 1.15 + 0.05 * Math.sin(clock * 3)));
       if (b.pips && b.pips.of > 0 && netted < 0) {
         // A clean pip bar just above the beetle: gold for each hit it still needs, grey for each it has taken.
         const y = b.y - (crown ? CROWN_HALF_H : BEETLE_HALF_H) - 8, of = b.pips.of;
@@ -625,13 +714,15 @@ export class GroveWorld {
     const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= f.viewLeft - pad && x0 <= f.viewRight + pad && y1 >= f.viewTop - pad && y0 <= f.viewBottom + pad;
     reset(this.trunks);
     reset(this.crowns);
+    // Some worlds' crowns toss further in the breeze (Breezy Palms most of all).
+    const toss = crownSwayOf(this.sceneryNow);
     for (const p of this.palms) {
       const cx = p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * p.s, cz = p.y / SIN_EL - Math.sin(p.ry) * PALM_CROWN_AT[0] * p.s;
       const cy = worldToGrove(cx, PALM_CROWN_AT[1] * p.s, cz).y;
       if (!inView(Math.min(p.x, cx) - 95 * p.s, Math.max(p.x, cx) + 95 * p.s, Math.min(p.y, cy) - 95 * p.s, Math.max(p.y, cy) + 95 * p.s)) continue;
       push(this.trunks, p.x, 0, p.y / SIN_EL, 0, p.ry, 0, p.s);
-      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05;
-      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035, p.ry, sway, p.s);
+      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05 * toss;
+      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035 * toss, p.ry, sway, p.s);
     }
     finish(this.trunks);
     finish(this.crowns);
@@ -640,6 +731,9 @@ export class GroveWorld {
     resetOutlined(this.sprouts);
     for (const x of SPROUT_XS) if (inView(x - 20, x + 20, DEFENSE_Y - 30, DEFENSE_Y + 10)) pushOutlined(this.sprouts, x, 0, DEFENSE_Y / SIN_EL, 0, hash01(x) * 6, 0);
     finishOutlined(this.sprouts);
+
+    // Each world's own pieces: its canoes, lanterns, trees, leaves, stones and paths on the sea.
+    this.props.place(this.sceneryNow, inView, clock, rm);
 
     // High cloud and leaf shadows drifting down the beach.
     reset(this.drift);
@@ -693,7 +787,7 @@ export class GroveWorld {
   /** Geometries and materials this world owns outside the scene graph (for disposal checks). */
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     return {
-      geometries: [...this.fixedGeometries, ...this.sceneryGeometries, ...this.launcherGeometries, ...(this.weatherGeometry ? [this.weatherGeometry] : [])],
+      geometries: [...this.fixedGeometries, ...this.sceneryGeometries, ...this.launcherGeometries, ...this.props.geometries, ...(this.weatherGeometry ? [this.weatherGeometry] : [])],
       materials: [...this.extraMaterials, this.materials.lit, this.materials.gold, this.materials.ink, this.materials.glow, this.materials.litFlat, this.materials.glowFlat, this.materials.shadow],
     };
   }
@@ -707,6 +801,10 @@ export class GroveWorld {
     this.fixedGeometries.length = 0;
     this.sceneryGeometries = [];
     this.launcherGeometries = [];
+    this.props.geometries.length = 0;
     this.weatherGeometry = null;
   }
 }
+
+/** Scratch colour for the ease between two worlds' lights. */
+const EASE_COLOUR = new Color();

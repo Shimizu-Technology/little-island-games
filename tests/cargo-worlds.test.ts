@@ -292,16 +292,25 @@ describe("the Arcade difficulty table for Canoe Cargo", () => {
     });
   });
 
-  it("eases only at the three reviewed one-load tide rests and Number Voyage's learn-5 sum, with every target note retired", () => {
+  it("reads Number Voyage's canoes, one opening row and non-decreasing sums from its new rules, with no fall time or tide", () => {
+    const rows = table.rows.filter((r) => r.level.startsWith("learn-"));
+    expect(rows.map((r) => [r.level, r.values])).toEqual(
+      [9, 9, 12, 12, 15, 15, 18, 21].map((sum, i) => [`learn-${i + 1}`, { fall: null, canoes: [4, 4, 5, 5, 6, 6, 7, 7][i], opening: 1, tide: null, sum }]),
+    );
+  });
+
+  it("eases only at the three reviewed one-load tide rests, with every target note and Number Voyage's sum note retired", () => {
     expect(boundaryIssues(restBeats)).toEqual([]);
     const own = easings().filter((e) => e.game === "canoe-cargo");
     expect(own.map((e) => `${e.from} → ${e.level} ${e.metric} ${e.before} → ${e.after} ${(((e.after - e.before) / e.before) * 100).toFixed(1)}%`)).toEqual([
       "w3-8 → w4-1 tide 9 → 10 11.1%",
       "w4-8 → w5-1 tide 8 → 9 12.5%",
       "w5-8 → w6-1 tide 7 → 8 14.3%",
-      "learn-4 → learn-5 sum 18 → 12 -33.3%",
     ]);
-    expect(restBeats.filter((n) => n.game === "canoe-cargo").map((n) => `${n.level} ${n.metric}`)).toEqual(["w4-1 tide", "w5-1 tide", "w6-1 tide", "learn-5 sum"]);
+    // Every Canoe Cargo note is a reviewed rest beat: no easing note is left.
+    const notes = restBeats.filter((n) => n.game === "canoe-cargo");
+    expect(notes.map((n) => `${n.level} ${n.metric}`)).toEqual(["w4-1 tide", "w5-1 tide", "w6-1 tide"]);
+    expect(notes.every((n) => "restBeat" in n && !("owner" in n))).toBe(true);
   });
 
   it("makes Helper strictly easier on every Helper metric of every level: fall time ×1.25 and 2 more loads between tides", () => {

@@ -89,7 +89,9 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
       'reef -> ../../assets/arcade/kit/reef-loop.wav', 'song -> ../../assets/arcade/kit/song-loop.wav',
     ];
     const now = toneTable(source('src/arcade/audio.ts'));
-    expect(now.filter(entry => !entry.startsWith('palm-'))).toEqual(before);
+    // Fruit Bat's 3D flight rows (p2.08) are gated by its own switch and checked by tests/flight-sounds.test.tsx;
+    // Canoe Cargo's own cargo- table (CC1.09) sits beside this one, and tests/cargo-sounds.test.tsx pins it.
+    expect(now.filter(entry => !entry.startsWith('palm-') && !entry.startsWith('flight3d-') && !entry.startsWith('cargo-'))).toEqual(before);
     expect(now.filter(entry => entry.startsWith('palm-')).sort()).toEqual(PALM_KEYS.map(key => `${key} -> ../../assets/arcade/kit/${key}.wav`).sort());
     const combos = [...source('src/arcade/audio.ts').matchAll(/require\(['"](\.\.\/\.\.\/assets\/arcade\/kit\/combo-\d\.wav)['"]\)/g)].map(m => m[1]);
     expect(combos).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map(i => `../../assets/arcade/kit/combo-${i}.wav`));

@@ -259,6 +259,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setSavedReef(undefined); setEnded(null); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
     helperUsed.current = person.helper;
     if (together) setMatch(previous => ({ ...previous, names: newMatch(previous.names).names }));
+    // A typed Player 2 name is matched to a saved learner when the round starts, and that learner's id is then held,
+    // so Play again never works the learner out again from a name that a rename may since have changed.
+    if (seat1?.learner && partner.learner === undefined) setPartner(previous => ({ ...previous, learner: seat1.learner! }));
     if (level === "endless" || play.familyMatch) store.rememberPlayers(together ? newMatch(match.names).names : [name]);
     sound.say((play.startSpeech ?? play.speech)(level !== "endless" && level?.world === "learn", together)); toTop();
   }

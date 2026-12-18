@@ -15,8 +15,11 @@ import { HarborWorld } from '../three/HarborWorld';
 import type { HarborMode } from '../three/view';
 import type { CargoRun } from './controller';
 
-/** What the board knows about the screen, in points: the arena's size and where its framing starts below the header. */
-export type CargoView = { readonly width: number; readonly height: number; readonly overlayTop: number; readonly mode: HarborMode };
+/**
+ * What the board knows about the screen, in points: the arena's size, where its framing starts below
+ * the header, and whether the saved "Show buttons" setting makes room for the button bar or cluster.
+ */
+export type CargoView = { readonly width: number; readonly height: number; readonly overlayTop: number; readonly mode: HarborMode; readonly showButtons?: boolean };
 
 /** The arena already sits inside the safe area, so the harbor frames it with no insets of its own. */
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
@@ -50,18 +53,20 @@ export function landingPoints(s: Pick<CargoState, 'phase' | 'board' | 'piece' | 
 
 export function harborFrame(run: CargoRun, view: CargoView, reduced: boolean, outfit: OutfitId, atmosphere?: Atmosphere): HarborSceneFrame {
   const s = run.state;
+  const { board, wave, ...fx } = run.effects.frame(s, run.time, reduced);
   return {
     width: view.width,
     height: view.height,
     insets: NO_INSETS,
     overlayTop: view.overlayTop,
-    showButtons: false,
+    showButtons: view.showButtons ?? false,
     mode: view.mode,
-    board: settledCells(s),
+    // While a clear beat runs, the effects draw the hold as the beat has it: the full rows flashing, then the collapse.
+    board: board ?? settledCells(s),
     active: activeCells(s),
     landing: landingPoints(s),
-    ...run.effects.frame(s, run.time, reduced),
-    islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift },
+    ...fx,
+    islander: { steer: reduced ? 0 : run.pose.steer, lift: run.pose.lift, wave },
     outfit,
     clock: run.time,
     reducedMotion: reduced,

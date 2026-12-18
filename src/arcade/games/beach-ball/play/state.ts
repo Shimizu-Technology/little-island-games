@@ -1,10 +1,10 @@
 /**
  * The new Beach Ball's state and inputs, shared by the rules and the validator.
  *
- * Later tickets add to this shape without changing what is here: BB1.03 (issue #271) adds the
- * world twists to the court, and BB1.04 (issue #272) adds Bibi's threat tracking, reaction delay
- * and tiring as new fields of `bibi`. Each ball keeps its own serve clock, so a point on one ball
- * never stops another ball's rally.
+ * Later tickets add to this shape without changing what is here: BB1.04 (issue #272) adds Bibi's
+ * threat tracking, reaction delay and tiring as new fields of `bibi`, and BB1.05 steps Free Play's
+ * `tier` and starts its moving tide on `tideClock`. Each ball keeps its own serve clock and its own
+ * spin, so a point on one ball never stops another ball's rally.
  */
 import type { ArcadeResult, LevelId } from "../../../types";
 import { BIBI_RETURN, BREATH_TICKS, HELPER_PADDLE_W, PADDLE_W, SERVE_WAIT_TICKS, STAGGER_TICKS } from "./constants";
@@ -24,13 +24,15 @@ export type BallPoint = { seat: Seat; x: number };
 /**
  * One beach ball. `wait` is the ticks it still sits on its serve spot before moving: the opening
  * drop-in, or the point breath after `point`. `serve` is the speed it is served at, `rally` the
- * paddle hits since that serve, and `goals` the points this ball has ended.
+ * paddle hits since that serve, and `goals` the points this ball has ended. `spin` is the sideways
+ * push in u/s² its last edge or flick return gave it, which fades as it flies.
  */
 export type Ball = {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  spin: number;
   wait: number;
   serve: number;
   rally: number;
@@ -45,7 +47,7 @@ export type Ball = {
 export type BeachHold = "none" | "paused" | "tap" | "count";
 /** Bibi's paddle in a solo match. `aim` is where she is told to stand; BB1.04 adds her own choices. */
 export type Bibi = { aim: number };
-export type BeachCue = "ready" | "paddle" | "wall" | "point" | "match" | "clear" | "over" | "finish";
+export type BeachCue = "ready" | "paddle" | "wall" | "ring" | "point" | "match" | "clear" | "over" | "finish";
 export type BeachPlayState = {
   version: 1;
   level: LevelId | "endless";
@@ -54,6 +56,8 @@ export type BeachPlayState = {
   rng: number;
   mode: Mode;
   strength: Strength;
+  /** The court's tier. A level has one tier, 0; Free Play's tier picks the court it plays. */
+  tier: number;
   helper: boolean;
   /** Helper was on at some point this match; it stays set. */
   helped: boolean;
@@ -67,8 +71,10 @@ export type BeachPlayState = {
   party: number;
   /** Seconds received but not yet simulated, always under one tick. */
   carry: number;
-  /** Ticks of play so far. Pauses, the count and the celebration do not add to it. */
+  /** Ticks of play so far. Pauses, the count and the celebration do not add to it. The wind turns on this clock. */
   tick: number;
+  /** Ticks of play since the float ring began to move with the tide, and 0 while it stands still. */
+  tideClock: number;
   paddles: [Paddle, Paddle];
   bibi: Bibi;
   balls: Ball[];
@@ -115,7 +121,7 @@ export const longestWait = (balls: number) => Math.max(BREATH_TICKS, openingWait
 export const openingToward = (opening: Seat, index: number): Seat => ((opening + index) % 2) as Seat;
 /** A ball is live once it has left its serve spot; only a live ball can be hit or score. */
 export const live = (b: Pick<Ball, "wait">) => b.wait === 0;
-export const courtOf = (s: Pick<BeachPlayState, "level" | "mode">): Court => courtFor(s.level, s.mode);
+export const courtOf = (s: Pick<BeachPlayState, "level" | "mode" | "tier">): Court => courtFor(s.level, s.mode, s.tier);
 /** Seat 1 is Bibi's in a solo match. */
 export const isBibi = (s: Pick<BeachPlayState, "mode">, seat: Seat) => s.mode === "solo" && seat === 1;
 /** Helper widens the human paddles: Seat 0 in a solo match, both seats in a two-player match. */
