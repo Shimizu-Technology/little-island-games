@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { encodeInputs, STEADY_PACE } from "../../src/arcade/games/palm-patrol/patrol/bot";
 import { patrolLevels } from "../../src/arcade/games/palm-patrol/patrol/levels";
+import { provedPatrol } from "../../src/arcade/games/palm-patrol/patrol/proved";
 import { capBreatherProblems, ENDLESS_WAVES, type EndlessWatch, HELPERS, proveEndlessRun, proveLevelRun } from "../../src/arcade/games/palm-patrol/patrol/prove";
 
 const PROVED = "src/arcade/games/palm-patrol/patrol/proved.ts";
@@ -53,8 +54,8 @@ export function provePatrol(stage: string) {
   const started = Date.now();
   const read = existsSync(PROOFS) ? JSON.parse(readFileSync(PROOFS, "utf8")) : null;
   const proofs: Proofs = read?.version === 1 ? read : { version: 1, pace: STEADY_PACE, levels: {}, endless: { waves: ENDLESS_WAVES, seeds: {} } };
-  const table: Table = { version: 1, levels: {}, endless: { waves: ENDLESS_WAVES, seeds: Object.keys(proofs.endless.seeds).map(Number) } };
-  for (const id of Object.keys(proofs.levels)) table.levels[id] = Object.keys(proofs.levels[id]).map(Number);
+  // The stage not run keeps its seeds exactly as proved.ts has them, in candidate order (the fixture's numeric keys sort).
+  const table: Table = { version: 1, levels: { ...provedPatrol.levels }, endless: { waves: provedPatrol.endless.waves, seeds: [...provedPatrol.endless.seeds] } };
   const save = () => {
     writeFileSync(
       PROVED,

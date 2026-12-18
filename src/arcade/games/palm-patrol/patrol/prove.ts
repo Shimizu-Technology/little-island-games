@@ -15,7 +15,7 @@ import { botPlay, replayInputs, STEADY_PACE, type BotEngine, type BotInput, type
 import { createPatrolIn, patrolIn, patrolStars, type PatrolInput, type PatrolState } from "./engine";
 import { diveStep, rxOf, ryOf, slotAt, swayStep } from "./grove";
 import { courseFor, type Course, type PatrolLevel } from "./levels";
-import { beatOf, living, playOver, TERMINAL } from "./state";
+import { beatOf, BUBBLE_STEP, living, playOver, TERMINAL, type Bubble } from "./state";
 import { BREATHER_TICKS, BURST_TICKS, END_BEAT_TICKS, FLOOR_TOP, SHIELD_BUMPS, SHIELD_Y, TICKS_PER_SECOND } from "./tuning";
 import { validState } from "./validate";
 
@@ -83,6 +83,8 @@ export type WaveFacts = {
   dives: number;
   drops: number;
   breathers: number;
+  /** Breathers that ran their whole 2.0 s and went back to the fight. */
+  resumed: number;
   /** Ticks of the wave played with Twin Toss running. */
   twin: number;
   /** The fastest dive and sway seen, u/s. */
@@ -108,7 +110,7 @@ export class EndlessWatch {
     let f = this.waves.get(w);
     if (!f) {
       const wave = this.course.wave(w);
-      f = { beetles: wave.slots.length, nets: 0, crowns: 0, dives: 0, drops: 0, breathers: 0, twin: 0, diveSpeed: 0, sway: 0, hearts: 0, cleared: false };
+      f = { beetles: wave.slots.length, nets: 0, crowns: 0, dives: 0, drops: 0, breathers: 0, resumed: 0, twin: 0, diveSpeed: 0, sway: 0, hearts: 0, cleared: false };
       for (const slot of wave.slots) {
         f.nets += slot.kind === "crown" ? 5 : slot.kind === "armored" ? 2 : 1;
         if (slot.kind === "crown") f.crowns++;
@@ -170,7 +172,7 @@ export class EndlessWatch {
 
   /** A bubble appears only on a Wave 4+ wave's third net, of the kind the shields call for. */
   private drops(next: PatrolState, prev: PatrolState, f: WaveFacts) {
-    const fresh = next.bubbles.filter((b) => !prev.bubbles.some((p) => p.wave === b.wave));
+    const fresh = freshBubbles(next, prev);
     if (!fresh.length) return;
     const wave = this.course.wave(next.wave),
       netted = (s: PatrolState) => wave.slots.length - s.beetles.filter(living).length;
@@ -178,8 +180,9 @@ export class EndlessWatch {
       f.drops++;
       if (b.wave !== next.wave) this.fail(next, `a bubble from wave ${b.wave}`);
       if (next.wave < SPEC.firstDiveWave) this.fail(next, "a bubble before Wave 4");
-      if (netted(next) !== SPEC.dropOn || netted(prev) !== SPEC.dropOn - 1) this.fail(next, `a bubble on net ${netted(next)}`);
-      const worn = prev.shields.some((n) => n < SHIELD_BUMPS);
+      // A Twin Toss pair can net two beetles in one tick, so the third net only has to fall within this tick.
+      if (!(netted(prev) < SPEC.dropOn && netted(next) >= SPEC.dropOn)) this.fail(next, `a bubble on net ${netted(next)}`);
+      const worn = prev.shields.some((n, i) => i !== this.course.shieldGap && n < SHIELD_BUMPS);
       if (b.kind !== (worn ? "repair" : "twin")) this.fail(next, `a ${b.kind} bubble with shields ${prev.shields.join(",")}`);
     }
   }
@@ -212,8 +215,23 @@ export class EndlessWatch {
     } else if (prev.stage === "breather") {
       if (this.breathing !== BREATHER_TICKS) this.fail(next, `breather of ${this.breathing} ticks`);
       if (next.stage !== "fight" || next.burst !== 0) this.fail(next, "play did not go on after the breather");
+      else f.resumed++;
     }
   }
+}
+
+/**
+ * The bubbles that appeared on this tick. Every bubble already falling is one of the tick before, one fall
+ * step lower, so each is matched once against those and what is left over is new.
+ */
+export function freshBubbles(next: PatrolState, prev: PatrolState): Bubble[] {
+  const before = [...prev.bubbles];
+  return next.bubbles.filter((b) => {
+    const i = before.findIndex((p) => p.wave === b.wave && p.kind === b.kind && Math.abs(p.x - b.x) < 1e-9 && Math.abs(p.y + BUBBLE_STEP - b.y) < 1e-6);
+    if (i < 0) return true;
+    before.splice(i, 1);
+    return false;
+  });
 }
 
 /** One Endless proof: the bot plays 18 waves with the run watched; it must finish them with play still going. */
@@ -250,7 +268,10 @@ export function endlessProblems(s: PatrolState, watch: EndlessWatch): string[] {
   }
   return out;
 }
-/** Across a set of runs, every cap wave and every Crown wave played without Twin Toss opened the 15.0 s breather. */
+/**
+ * Across a set of runs, every cap wave and every Crown wave played without Twin Toss opened the 15.0 s
+ * breather, and each of those waves went back to its fight from a breather in at least one run.
+ */
 export function capBreatherProblems(watches: readonly EndlessWatch[]): string[] {
   const out: string[] = [];
   for (let w = 1; w <= ENDLESS_WAVES; w++) {
@@ -259,10 +280,10 @@ export function capBreatherProblems(watches: readonly EndlessWatch[]): string[] 
     for (const watch of watches) {
       const f = watch.waves.get(w);
       if (!f) continue;
-      seen += f.breathers;
+      seen += f.resumed;
       if (f.twin === 0 && f.breathers === 0) out.push(`wave ${w} played at the steady pace without a breather`);
     }
-    if (seen === 0) out.push(`wave ${w} never opened a breather`);
+    if (seen === 0) out.push(`wave ${w} never played on from a breather`);
   }
   return out;
 }
@@ -366,23 +387,27 @@ export function pauseProblems(engine: BotEngine, start: PatrolState, inputs: rea
     while (i < inputs.length && inputs[i][0] === s.tick && !beatOf(s)) s = engine.reduce(s, inputs[i++][1]);
     if (!paused && s.tick === at.tick && (at.beat === 0 ? !beatOf(s) : beatOf(s) !== null && beatTicks === at.beat)) {
       paused = true;
-      const before = s;
+      const before = s,
+        beat = beatOf(s);
       s = engine.reduce(s, { type: "pause" });
-      // Time paused changes nothing.
+      const held = s;
+      // Time paused changes nothing, a beat's included.
       for (let k = 0; k < 90; k++) step();
+      if (settledState(s) !== settledState(held)) return [`${at.name}: time ran while paused at tick ${at.tick}`];
       s = engine.reduce(s, { type: "resume" });
+      // A beat finishes at once; active play waits for "Tap to continue"; a break or breather simply goes on.
+      const want = beat ? "its end" : before.stage === "entry" || before.stage === "fight" ? "ready" : "play";
+      if (beat ? !TERMINAL.includes(s.phase) : s.phase !== want) return [`${at.name}: resumed to ${s.phase}, not ${want}`];
       if (s.phase === "ready") {
         s = engine.reduce(s, { type: "down", id: 2, x: 180 });
         while (s.phase === "count") step();
       }
-      if (!beatOf(before) && settledState(s) !== settledState(before)) return [`${at.name}: Pause and resume changed the round at tick ${at.tick}`];
+      if (!beat && settledState(s) !== settledState(before)) return [`${at.name}: Pause and resume changed the round at tick ${at.tick}`];
       continue;
     }
     if (beatOf(s)) beatTicks++;
     step();
   }
-  // Bring the beat to its end the same way in both: an unpaused round runs it out.
-  while (!TERMINAL.includes(s.phase) && beatOf(s)) step();
   if (!paused) return [`${at.name}: never reached tick ${at.tick}`];
   return settledState(s) === settledState(straight) ? [] : [`${at.name}: paused at tick ${at.tick}, the round ended differently`];
 }
@@ -428,7 +453,8 @@ export function helperSwitchProblems(before: PatrolState, after: PatrolState, ne
   if (after.lives.hit !== before.lives.hit) out.push(`hits ${before.lives.hit} became ${after.lives.hit}`);
   if (after.lives.maxHearts !== (value ? 5 : 3)) out.push(`${after.lives.maxHearts} hearts with Helper ${value ? "on" : "off"}`);
   if (after.lives.hearts !== Math.max(0, after.lives.maxHearts - after.lives.hit)) out.push("hearts don't match the hits taken");
-  if (!after.helped || (value && !after.helper)) out.push("helped did not latch");
+  if (!after.helped) out.push("helped did not latch");
+  if (after.helper !== value) out.push(`Helper is ${after.helper ? "on" : "off"} after switching it ${value ? "on" : "off"}`);
   if (!value && before.lives.hit >= 3) {
     // Off past three hits: the 1.0 s ending beat, with falling bubbles gone and Twin Toss over.
     if (beatOf(after) !== "ending" || after.end !== "helper") out.push(`Helper off after ${before.lives.hit} hits left the round ${after.phase}`);
@@ -463,10 +489,10 @@ export function helperRun(
   value: boolean,
   at: (s: PatrolState) => boolean,
   opts: BotOptions = {},
-): { problems: string[]; switched: PatrolState | null; state: PatrolState } {
+): { problems: string[]; switched: PatrolState | null; next: PatrolState | null; state: PatrolState } {
   let switched: PatrolState | null = null,
     before: PatrolState | null = null,
-    checked = false;
+    next: PatrolState | null = null;
   const problems: string[] = [];
   const run = botPlay(engine, course, start, {
     ...opts,
@@ -477,14 +503,14 @@ export function helperRun(
     },
     onState: (s, prev) => {
       if (before && prev === before && !switched) switched = s;
-      else if (switched && !checked && s.tick === switched.tick + 1) {
-        checked = true;
+      else if (switched && !next && s.tick === switched.tick + 1) {
+        next = s;
         problems.push(...helperSwitchProblems(before!, switched, s, course, value));
       }
       opts.onState?.(s, prev);
     },
   });
-  if (switched && !checked) problems.push(...helperSwitchProblems(before!, switched, null, course, value));
+  if (switched && !next) problems.push(...helperSwitchProblems(before!, switched, null, course, value));
   if (!switched) problems.push("Helper was never switched");
-  return { problems, switched, state: run.state };
+  return { problems, switched, next, state: run.state };
 }

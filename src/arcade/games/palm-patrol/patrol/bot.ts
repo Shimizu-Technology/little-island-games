@@ -546,12 +546,10 @@ function choose(eyes: Eyes, sight: Sight, hand: Hand, c: ChooseCtx): Plan | null
   // A diver comes first, always.
   if (divers[0]) return go(divers[0]);
   // The lowest bubble still catchable, where it is now (it falls at a steady 42 u/s, so its place now is plain to see).
-  const bubble = c.catching
-    ? v.bubbles
-        .map((b) => ({ x: b.x, y: b.y + (now - sight.tick) * BUBBLE_STEP }))
-        .filter((b) => b.y <= CATCH_BOTTOM)
-        .sort((a, b) => b.y - a.y)[0]
-    : undefined;
+  const bubble = v.bubbles
+    .map((b) => ({ x: b.x, y: b.y + (now - sight.tick) * BUBBLE_STEP }))
+    .filter((b) => b.y <= CATCH_BOTTOM)
+    .sort((a, b) => b.y - a.y)[0];
   if (bubble) {
     const enters = (CATCH_TOP - bubble.y) / BUBBLE_STEP,
       leaves = (CATCH_BOTTOM - bubble.y) / BUBBLE_STEP,

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { botPlay, decodeInputs, replayInputs, type BotEngine, type BotInput } from "../src/arcade/games/palm-patrol/patrol/bot";
 import { createPatrolIn, patrolEngine, patrolIn, patrolResult, type PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
+import { diveStep, diveTicks } from "../src/arcade/games/palm-patrol/patrol/grove";
 import { courseFor, patrolLevel, type Course, type PatrolWave } from "../src/arcade/games/palm-patrol/patrol/levels";
 import {
   capBreatherProblems,
@@ -24,7 +25,8 @@ import {
   type ReturnPath,
 } from "../src/arcade/games/palm-patrol/patrol/prove";
 import { provedPatrol } from "../src/arcade/games/palm-patrol/patrol/proved";
-import { BREATHER_TICKS, BURST_TICKS, END_BEAT_TICKS, HEART_BREEZE_TICKS, START_BREEZE_TICKS } from "../src/arcade/games/palm-patrol/patrol/tuning";
+import { living } from "../src/arcade/games/palm-patrol/patrol/state";
+import { BREATHER_TICKS, BURST_TICKS, END_BEAT_TICKS, HEART_BREEZE_TICKS, SHIELD_Y, START_BREEZE_TICKS } from "../src/arcade/games/palm-patrol/patrol/tuning";
 import { clearBeatCourse, divingLevel, endlessFrom, lazyEndless, play, repairScene } from "./helpers/patrol-scenes";
 
 const real: BotEngine = { step: patrolEngine.step!, reduce: patrolEngine.reduce };
@@ -45,9 +47,9 @@ const changed = (seed: number, change: (w: number, wave: PatrolWave) => PatrolWa
   const base = courseFor("endless", seed);
   return { ...base, wave: (w: number) => change(w, base.wave(w)) };
 };
-function watchBroken(course: Course, waves: number, opts: Parameters<typeof botPlay>[3] = {}) {
+function watchBroken(course: Course, waves: number, opts: Parameters<typeof botPlay>[3] = {}, wrap: (e: BotEngine) => BotEngine = (e) => e) {
   const watch = new EndlessWatch(course);
-  botPlay(patrolIn(course), course, createPatrolIn(course, "endless", 7, false), {
+  botPlay(wrap(patrolIn(course)), course, createPatrolIn(course, "endless", 7, false), {
     catchBubbles: false,
     until: (s) => s.wave > waves,
     maxTicks: 300 * 60 * 6,
@@ -83,13 +85,14 @@ describe("18-wave Endless runs, Helper off and on", () => {
         { beetles: 15, crowns: 1, nets: 22 },
       ]);
     }
-    // Dives were measured on every diving wave (in one run or another), and always slower than today's.
-    for (let w = 4; w <= ENDLESS_WAVES; w++) expect(Math.max(...replays.map((r) => r.watch.waves.get(w)!.diveSpeed)), `wave ${w}`).toBeGreaterThan(100);
+    // Dives were measured at full speed on every diving wave (Helper off, in one run or another), and always slower than today's.
+    const off = replays.filter((r) => !r.helper);
+    for (let w = 4; w <= ENDLESS_WAVES; w++) expect(Math.max(...off.map((r) => r.watch.waves.get(w)!.diveSpeed)), `wave ${w}`).toBeGreaterThan(100);
   });
 
   it("open the 15.0 s breather on cap and Crown waves at the steady pace, and play on from it", () => {
     expect(capBreatherProblems(replays.map((r) => r.watch))).toEqual([]);
-    const capBreathers = replays.reduce((n, r) => n + [16, 17, 18].reduce((k, w) => k + r.watch.waves.get(w)!.breathers, 0), 0);
+    const capBreathers = replays.reduce((n, r) => n + [16, 17, 18].reduce((k, w) => k + r.watch.waves.get(w)!.resumed, 0), 0);
     expect(capBreathers).toBeGreaterThanOrEqual(replays.length);
   });
 
@@ -108,20 +111,58 @@ describe("18-wave Endless runs, Helper off and on", () => {
     expect(finishProblems(leaky, falling).join()).toMatch(/bubble still falls/);
   });
 
-  it("refuse broken Endless rules: an early dive, a bubble on the wrong net, a short Crown wave, fast dives, overlap, a late breather", () => {
+  it("refuse broken Endless rules: an early dive, a bubble on the wrong net, a short Crown wave, fast dives, overlap, an early or late breather", () => {
     expect(watchBroken(changed(7, (w, wave) => (w === 2 ? { ...wave, dives: { every: 1, speed: 130, max: 1, aimed: false } } : wave)), 2)).toMatch(/dive before Wave 4/);
     expect(watchBroken(changed(7, (w, wave) => (w === 4 ? { ...wave, drop: 2 } : wave)), 4)).toMatch(/bubble on net 2/);
     expect(watchBroken(changed(7, (w, wave) => (w === 2 ? { ...wave, drop: 3 } : wave)), 2)).toMatch(/bubble before Wave 4/);
     expect(watchBroken(changed(7, (w, wave) => (w === 4 ? { ...wave, dives: { ...wave.dives!, speed: 240 } } : wave)), 4)).toMatch(/dive at 2\d\d\.\d u\/s, today 151/);
     expect(watchBroken(changed(7, (w, wave) => (w === 1 ? { ...wave, slots: [...wave.slots.slice(0, 9), { ...wave.slots[0], row: 0 }] } : wave)), 1)).toMatch(/overlap/);
     expect(watchBroken(changed(7, (w, wave) => (w === 6 ? { ...wave, slots: wave.slots.slice(0, 14) } : wave)), 6)).toMatch(/Crown wave of 14 beetles/);
-    // A breather that opens late, or not at the start height, is refused.
-    const watch = new EndlessWatch(courseFor("endless", 7)),
-      base = createPatrolIn(courseFor("endless", 7), "endless", 7, false),
-      fight = { ...base, tick: 9000, stage: "fight" as const, entry: base.entryTotal, burst: BURST_TICKS - 2, beetles: [] };
-    watch.see({ ...fight, tick: 9001, stage: "breather", burst: 0, wait: BREATHER_TICKS, marchY: 12 }, fight);
-    expect(watch.problems.join()).toMatch(/breather after 4499 ticks.*start height/);
-    expect(capBreatherProblems([new EndlessWatch(courseFor("endless", 7))])).toContain("wave 6 never opened a breather");
+    // A breather that opens early, or not at the start height, is refused.
+    const base = createPatrolIn(courseFor("endless", 7), "endless", 7, false),
+      fight = { ...base, tick: 9000, stage: "fight" as const, entry: base.entryTotal, burst: BURST_TICKS - 2, beetles: [] },
+      early = new EndlessWatch(courseFor("endless", 7));
+    early.see({ ...fight, tick: 9001, stage: "breather", burst: 0, wait: BREATHER_TICKS, marchY: 12 }, fight);
+    expect(early.problems.join()).toMatch(/breather after 4499 ticks.*start height/);
+    // A breather that opens late is refused, and so is play that runs past 15.0 s without one.
+    const late = new EndlessWatch(courseFor("endless", 7)),
+      full = { ...fight, burst: BURST_TICKS };
+    late.see({ ...full, tick: 9001, stage: "breather", burst: 0, wait: BREATHER_TICKS, marchY: 0 }, full);
+    expect(late.problems.join()).toMatch(/breather after 4501 ticks/);
+    const over = new EndlessWatch(courseFor("endless", 7));
+    over.see({ ...full, tick: 9001, burst: BURST_TICKS + 1 }, full);
+    expect(over.problems.join()).toMatch(/play past 15\.0 s with no breather/);
+    expect(capBreatherProblems([new EndlessWatch(courseFor("endless", 7))])).toContain("wave 6 never played on from a breather");
+  });
+
+  it("refuse broken drops: a second bubble while the first still falls, the wrong kind, and a Wave 4+ with none", () => {
+    const netted = (s: PatrolState, course: Course) => course.wave(s.wave).slots.length - s.beetles.filter(living).length;
+    // Broken: Wave 4 drops a second bubble on its fourth net, with the third net's bubble still falling.
+    const twice = changed(7, (_, wave) => wave);
+    const second = (e: BotEngine): BotEngine => ({
+      ...e,
+      step: (s, i, dt) => {
+        const n = e.step(s, i, dt);
+        if (n.wave !== 4 || s.wave !== 4 || !(netted(s, twice) < 4 && netted(n, twice) >= 4) || !n.bubbles.some((b) => b.wave === 4)) return n;
+        return { ...n, bubbles: [...n.bubbles, { ...n.bubbles[0], y: n.bubbles[0].y - 50 }] };
+      },
+    });
+    const both = watchBroken(twice, 4, {}, second);
+    expect(both).toMatch(/a bubble on net 4/);
+    expect(both).toMatch(/wave 4 dropped 2 bubbles/);
+    // Broken: the bubble that drops is the other kind from what the shields call for.
+    const flipped = (e: BotEngine): BotEngine => ({
+      ...e,
+      step: (s, i, dt) => {
+        const n = e.step(s, i, dt);
+        if (n.bubbles.length <= s.bubbles.length) return n;
+        const last = n.bubbles[n.bubbles.length - 1];
+        return { ...n, bubbles: [...n.bubbles.slice(0, -1), { ...last, kind: last.kind === "twin" ? "repair" : "twin" }] };
+      },
+    });
+    expect(watchBroken(changed(7, (_, wave) => wave), 4, {}, flipped)).toMatch(/a (twin|repair) bubble with shields/);
+    // Broken: a Wave 4+ that never drops.
+    expect(watchBroken(changed(7, (w, wave) => (w === 4 ? { ...wave, drop: null } : wave)), 4)).toMatch(/wave 4 dropped 0 bubbles/);
   });
 });
 
@@ -167,7 +208,20 @@ describe("Pause, mid-round and mid-beat", () => {
     expect(pauseProblems(nudged, start, inputs, at, (s) => s.tick >= at.tick + 600).join()).toMatch(/changed the round/);
     // Broken: time keeps running while paused.
     const leaky: BotEngine = { ...real, step: (s, i, dt) => (s.phase === "paused" ? { ...real.step({ ...s, phase: "play", back: null }, i, dt), phase: "paused", back: "play" } : real.step(s, i, dt)) };
-    expect(pauseProblems(leaky, start, inputs, at, (s) => s.tick >= at.tick + 600).join()).toMatch(/changed the round|ended differently/);
+    expect(pauseProblems(leaky, start, inputs, at, (s) => s.tick >= at.tick + 600).join()).toMatch(/time ran while paused/);
+    // Broken: a resumed fight that skips "Tap to continue" and its count.
+    const skips: BotEngine = { ...real, reduce: (s, i) => (i.type === "resume" && s.phase === "paused" && s.back === "play" ? { ...real.reduce(s, i), phase: "play" } : real.reduce(s, i)) };
+    expect(pauseProblems(skips, start, inputs, at, (s) => s.tick >= at.tick + 600).join()).toMatch(/resumed to play, not ready/);
+    // Broken: a beat that ticks on while paused, and one that does not finish when play comes back.
+    const lazy = lazyEndless(2, false),
+      ending = pausePoints(lazy.engine, lazy.start, lazy.run.inputs, () => false).find((p) => p.name === "mid-ending-beat")!;
+    const beatLeaks: BotEngine = {
+      ...lazy.engine,
+      step: (s, i, dt) => (s.phase === "paused" && s.back === "ending" ? { ...s, beat: Math.max(0, s.beat - 1) } : lazy.engine.step(s, i, dt)),
+    };
+    expect(pauseProblems(beatLeaks, lazy.start, lazy.run.inputs, ending, () => false).join()).toMatch(/time ran while paused/);
+    const beatStays: BotEngine = { ...lazy.engine, reduce: (s, i) => (i.type === "resume" && s.phase === "paused" && s.back === "ending" ? { ...s, phase: "ending", back: null } : lazy.engine.reduce(s, i)) };
+    expect(pauseProblems(beatStays, lazy.start, lazy.run.inputs, ending, () => false).join()).toMatch(/resumed to ending, not its end/);
   });
 });
 
@@ -204,6 +258,19 @@ describe("Helper switched mid-round", () => {
       expect(r.problems, `from ${helper}`).toEqual([]);
       expect(r.switched!.beetles.some((b) => b.mode === "tele")).toBe(true);
       expect(r.state).toMatchObject({ wave: 8, helped: true, helper: !helper });
+    }
+  });
+
+  it("in Endless, on and off mid-dive: the dive goes on at the new speed on the next tick", () => {
+    const atDive = (s: PatrolState) => s.wave >= 5 && s.stage === "fight" && s.beetles.some((b) => b.mode === "dive" && b.y > b.y0 + 40 && b.y < SHIELD_Y - 80);
+    for (const helper of HELPERS) {
+      const course = courseFor("endless", firstSeed),
+        r = helperRun(real, course, createPatrolIn(course, "endless", firstSeed, helper), !helper, atDive, { catchBubbles: false, until: (s) => s.wave > 7 });
+      expect(r.problems, `from ${helper}`).toEqual([]);
+      // The dive check ran: the diver was diving across the switch and the tick after it.
+      const diver = r.switched!.beetles.find((b) => b.mode === "dive")!;
+      expect(r.next!.beetles.find((b) => b.id === diver.id)?.mode).toBe("dive");
+      expect(r.state).toMatchObject({ helped: true, helper: !helper });
     }
   });
 
@@ -246,6 +313,20 @@ describe("Helper switched mid-round", () => {
     expect(helperSwitchProblems(hit, on, snapped, course, true).join()).toMatch(/telegraph of beetle \d+ jumped/);
     const beat = { ...s, phase: "ending" as const, end: "hearts" as const, beat: 100 };
     expect(helperSwitchProblems(beat, { ...beat, helper: true, helped: true }, null, course, true).join()).toMatch(/changed a round in its beat/);
+    // Broken: Helper stays on after it is switched off.
+    const helped = real.reduce(s, { type: "helper", value: true }),
+      stuck = { ...real.reduce(helped, { type: "helper", value: false }), helper: true };
+    expect(helperSwitchProblems(helped, stuck, null, course, false).join()).toMatch(/Helper is on after switching it off/);
+    // Broken: a dive that keeps its old speed after Helper comes on.
+    const diving = stateWhere(real, createPatrolIn(course, "endless", firstSeed, false), decodeInputs(endlessRun(firstSeed, false).inputs), (x) =>
+        x.wave >= 5 && x.stage === "fight" && x.beetles.some((b) => b.mode === "dive" && b.y > b.y0 + 40 && b.y < SHIELD_Y - 80),
+      ),
+      sped = real.reduce(diving, { type: "helper", value: true }),
+      after = real.step(sped, { type: "tick" }, 1 / 300),
+      speed = course.wave(diving.wave).dives!.speed;
+    expect(helperSwitchProblems(diving, sped, after, course, true)).toEqual([]);
+    const old = { ...after, beetles: after.beetles.map((b) => (b.mode === "dive" ? { ...b, y: sped.beetles.find((x) => x.id === b.id)!.y + diveStep(speed, false) } : b)) };
+    expect(helperSwitchProblems(diving, sped, old, course, true).join()).toMatch(/dive of beetle \d+ not at the new speed/);
   });
 });
 
@@ -285,30 +366,43 @@ describe("dive eligibility across every return path", () => {
       // No diver can reach the palms under these in legal play, so a real diver is placed just above them with the shields worn away.
       const lazy = lazyEndless(1, false),
         s = stateWhere(lazy.engine, lazy.start, lazy.run.inputs, (x) => x.stage === "fight" && x.beetles.some((b) => b.mode === "dive" && b.y > b.y0 + 60));
+      // The diver is the only beetle left and the dive clock is already full, so the picker looks for a diver
+      // on every tick of the flight home: only the beetle's own state keeps it from being picked.
       const diver = s.beetles.find((b) => b.mode === "dive")!,
+        every = lazy.course.wave(s.wave).dives!.every,
         arranged: PatrolState = {
           ...s,
           shields: [0, 0, 0],
           breeze: { kind, left: kind === "start" ? START_BREEZE_TICKS : HEART_BREEZE_TICKS },
           lives: kind === "heart" ? { ...s.lives, hit: 1, hearts: s.lives.maxHearts - 1 } : s.lives,
-          beetles: s.beetles.map((b) => (b.id === diver.id ? { ...b, y: 498, x: b.x } : b)),
+          burst: 0,
+          diveClock: diveTicks(every, true),
+          beetles: s.beetles.filter((b) => b.id === diver.id).map((b) => ({ ...b, y: 498 })),
         };
       const watch = new EligibilityWatch(lazy.course);
       let x = arranged,
-        returning = false,
-        settledAt = -1;
-      for (let i = 0; i < 300 * 8 && x.phase === "play" && settledAt < 0; i++) {
+        returnTicks = 0,
+        settledAt = -1,
+        pickedAt = -1;
+      for (let i = 0; i < 300 * 8 && x.phase === "play" && pickedAt < 0; i++) {
         const next = lazy.engine.step(x, { type: "tick" }, 1 / 300);
         watch.see(next, x);
         const b = next.beetles.find((y) => y.id === diver.id);
-        if (b?.mode === "return") returning = true;
-        if (returning && b?.mode === "tele" && settledAt < 0) throw new Error("picked while returning");
-        if (returning && b?.mode === "slot" && settledAt < 0) settledAt = next.tick;
+        if (b?.mode === "return") {
+          returnTicks++;
+          expect(next.diveClock).toBeGreaterThanOrEqual(diveTicks(every, next.helper));
+        }
+        // Settling is arriving in the slot; the picker may take it that same tick, once it is exactly there.
+        if (returnTicks && (b?.mode === "slot" || b?.mode === "tele") && settledAt < 0) settledAt = next.tick;
+        if (returnTicks && b?.mode === "tele") pickedAt = next.tick;
         x = next;
       }
       expect(watch.problems).toEqual([]);
-      expect(tally(watch)[`breeze-${kind}`]?.slice(0, 2)).toEqual([1, 1]);
+      expect(returnTicks).toBeGreaterThan(30);
+      // Blown home, settled in its slot, and picked again only then.
+      expect(tally(watch)[`breeze-${kind}`]).toEqual([1, 1, 1]);
       expect(settledAt).toBeGreaterThan(0);
+      expect(pickedAt).toBeGreaterThanOrEqual(settledAt);
       expect(x.lives.hit).toBe(arranged.lives.hit);
     });
 
