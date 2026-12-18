@@ -47,12 +47,15 @@ function hiddenRounds(play: ArcadePlay) {
   return rounds;
 }
 
-/** A node a screen reader can reach: neither it nor anything above it is hidden from VoiceOver or TalkBack. */
+/**
+ * A node a screen reader can reach: neither it nor anything above it is hidden from VoiceOver or TalkBack, and it
+ * is not itself left out (`accessible={false}`) or marked disabled.
+ */
 function readerReaches(node: ReactTestInstance) {
   for (let n: ReactTestInstance | null = node; n; n = n.parent) {
     if (n.props.accessibilityElementsHidden || n.props.importantForAccessibility === 'no-hide-descendants' || n.props['aria-hidden']) return false;
   }
-  return !node.props.disabled && node.props.importantForAccessibility !== 'no';
+  return !node.props.disabled && !node.props.accessibilityState?.disabled && node.props.accessible !== false && node.props.importantForAccessibility !== 'no';
 }
 
 /** What is missing, for each round in which the entry hides the header: a labelled board Pause that pauses. */
@@ -97,11 +100,14 @@ describe('a hidden header always leaves a Pause on the board', () => {
     expect(result.gaps[0]).toMatch(/no Pause button a screen reader can reach/);
   });
 
-  it('fails a board Pause that has no label, is hidden from the screen reader, or does not pause', async () => {
+  it('fails a board Pause that has no label, is hidden from or left out for the screen reader, is disabled, or does not pause', async () => {
     const unlabelled = await boardPauseGaps('test', testEntry(p => <View><View accessibilityRole="button" onPress={p.onPause}/></View>));
     const hidden = await boardPauseGaps('test', testEntry(p => <View accessibilityElementsHidden><View accessibilityRole="button" accessibilityLabel="Pause" onPress={p.onPause}/></View>));
     const inert = await boardPauseGaps('test', testEntry(() => <View accessibilityRole="button" accessibilityLabel="Pause" onPress={() => {}}/>));
-    for (const result of [unlabelled, hidden, inert]) expect(result.gaps).toHaveLength(result.rounds);
+    const leftOut = await boardPauseGaps('test', testEntry(p => <View accessible={false} accessibilityRole="button" accessibilityLabel="Pause" onPress={p.onPause}/>));
+    const disabled = await boardPauseGaps('test', testEntry(p => <View accessibilityState={{ disabled: true }} accessibilityRole="button" accessibilityLabel="Pause" onPress={p.onPause}/>));
+    for (const result of [unlabelled, hidden, inert, leftOut, disabled]) expect(result.gaps).toHaveLength(result.rounds);
+    for (const result of [leftOut, disabled]) expect(result.gaps[0]).toMatch(/no Pause button a screen reader can reach/);
     expect(inert.gaps[0]).toMatch(/does not call onPause/);
   });
 

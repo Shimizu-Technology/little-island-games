@@ -74,8 +74,11 @@ export type ArcadeBoardProps = {
   /** The family free-play board; a game may mark the chosen name's best. */
   scores: ArcadeSave["scores"];
   /**
-   * Opens the Pause sheet, the same action as the header's Pause button. A board whose header mode is
-   * "hidden" must draw its own Pause button with a screen reader label and call this.
+   * Opens the Pause sheet, the same action as the header's Pause button. It does nothing outside a round, once
+   * the round's result is credited, or while another sheet is open. A board whose header mode is "hidden" must
+   * draw its own Pause button with a screen reader label and call this. With no header, the shared screen has
+   * nothing to send VoiceOver or TalkBack to when a sheet closes, so that board moves the reader's focus itself
+   * when play resumes (`active` turns true again), for example to its own Pause button.
    */
   onPause?: () => void;
   /** Crab Crossing's on-screen arrows (the app setting the Pause sheet switches); shown unless set off. */
@@ -85,7 +88,9 @@ export type ArcadeBoardProps = {
  * How the shared header shows over a round. "overlay" is the see-through header over the board, with the
  * title, at its measured height. "controls" shows only Back and Pause in a bar exactly 48 pt below the top
  * safe area, and lets taps through its middle to the board. "side" moves the header into the side margins.
- * "hidden" shows no header, so the board must offer its own Pause (`onPause`).
+ * "hidden" shows no header, so the board must offer its own Pause (`onPause`) and move the screen reader's focus
+ * itself when a sheet closes. When a sheet closes, the shared screen sends the reader to the header's title, or in
+ * "controls" to its Pause button.
  */
 export type ArcadeHeaderMode = "overlay" | "controls" | "side" | "hidden";
 export type ArcadePlay = {

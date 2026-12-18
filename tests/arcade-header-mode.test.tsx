@@ -20,7 +20,10 @@ const rail = vi.hoisted(() => ({ on: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 // The test game's choices: its header mode, whether its board draws its own Pause, and what its board's
 // control in the middle of the top bar has been tapped.
-const testGame = vi.hoisted(() => ({ mode: undefined as string | undefined, boardPause: false, views: [] as unknown[], finishTaps: 0, lagoonMode: undefined as string | undefined }));
+const testGame = vi.hoisted(() => ({ mode: undefined as string | undefined, boardPause: false, views: [] as { level: unknown; view: unknown }[], finishTaps: 0, lagoonMode: undefined as string | undefined, family: false }));
+// Where the screen sends VoiceOver or TalkBack when a sheet closes.
+const reader = vi.hoisted(() => ({ sent: [] as unknown[] }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { reader.sent.push(node); } }));
 
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
@@ -36,7 +39,7 @@ vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
 vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
 vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
-vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
+vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: ({ onMode }: { onMode: (mode: string) => void }) => <button onClick={() => onMode('together')}>Play together</button> }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
 vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
@@ -94,7 +97,8 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     testGame.boardPause ? React.createElement('PressableScale', { testID: 'board-pause', accessibilityRole: 'button', accessibilityLabel: 'Pause', onPress: props.onPause }) : null);
   const testPlay = {
     level: reefLevel, levels: reefLevels, speech: () => '', goal: () => 'Goal', clearedTitle: 'Done', learningSkill: () => null, Board: testBoard,
-    headerMode: (_level: unknown, view: unknown) => { testGame.views.push(view); return testGame.mode; },
+    headerMode: (level: unknown, view: unknown) => { testGame.views.push({ level, view }); return testGame.mode; },
+    get familyMatch() { return testGame.family; },
   };
   return { ...actual, arcadePlays: { ...Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board, Scene: undefined, PauseExtra: undefined, goal: () => 'Goal', ...(play.headerMode && { headerMode: (level: never, view: never) => (id === 'lagoon-run' && testGame.lagoonMode) || play.headerMode!(level, view) }) }])), 'header-test': testPlay } };
 });
@@ -119,15 +123,20 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined; rail.on = false;
-  Object.assign(testGame, { mode: undefined, boardPause: false, views: [], finishTaps: 0, lagoonMode: undefined });
+  Object.assign(testGame, { mode: undefined, boardPause: false, views: [], finishTaps: 0, lagoonMode: undefined, family: false }); reader.sent = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
 
-async function mount(game: ArcadeGame, stage: Stage) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+// A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
+const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {} });
+// The before/after baseline records refs as the renderer leaves them, so only the reader tests fill them in.
+const nodes = vi.hoisted(() => ({ mock: false }));
+async function mount(game: ArcadeGame, stage: Stage, together = false) {
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, nodes.mock ? { createNodeMock } : undefined); });
   if (stage === 'map') return root!;
   await act(async () => { press(root!, `Choose ${stage}`); });
+  if (together) await act(async () => { press(root!, 'Play together'); });
   const start = root!.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0];
   await act(async () => { start.props.onPress(); });
   await act(async () => { press(root!, 'Teach play'); });
@@ -184,9 +193,28 @@ async function playTestGame(mode: string | undefined, fontScale = 1) {
 }
 
 describe('header modes, with a test game entry', () => {
-  it('asks the entry with the round\'s level, the window size and the number of players', async () => {
+  it('asks the entry only during a round, with the round\'s level, the window size and the number of players', async () => {
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={testCove}/></StoreProvider>); });
+    await act(async () => { press(root!, 'Choose w1-1'); });
+    // On the map and the level card the header always sits above, so the entry is not asked.
+    expect(testGame.views).toEqual([]);
+    await act(async () => { root!.unmount(); }); root = undefined;
     await playTestGame(undefined);
-    expect(testGame.views).toContainEqual({ width: 390, height: 844, players: 1 });
+    expect(testGame.views.length).toBeGreaterThan(0);
+    for (const { level, view } of testGame.views) { expect((level as { id: string }).id).toBe('w1-1'); expect(view).toEqual({ width: 390, height: 844, players: 1 }); }
+  });
+
+  it('asks with "endless" in Free Play', async () => {
+    await mount(testCove, 'endless');
+    expect(testGame.views.length).toBeGreaterThan(0);
+    for (const { level } of testGame.views) expect(level).toBe('endless');
+  });
+
+  it('asks with two players when a family plays together', async () => {
+    testGame.family = true;
+    await mount(testCove, 'w1-1', true);
+    expect(testGame.views.length).toBeGreaterThan(0);
+    for (const { view } of testGame.views) expect(view).toEqual({ width: 390, height: 844, players: 2 });
   });
 
   it('no mode keeps the header above the board, as for every game without one', async () => {
@@ -221,7 +249,8 @@ describe('header modes, with a test game entry', () => {
     expect(hosts(header, 'Heading', 'Copy', 'Button')).toHaveLength(0);
     const buttons = hosts(header, 'PressableScale');
     expect(buttons.map(b => b.props.accessibilityLabel)).toEqual(['Map', 'Pause']);
-    for (const b of buttons) expect(flat(b.props.style)).toMatchObject({ width: 44, height: 44, minWidth: 44, minHeight: 44 });
+    // No dark bar sits behind them, so they keep the shell's border rather than the overlay's light one.
+    for (const b of buttons) expect(flat(b.props.style)).toMatchObject({ width: 44, height: 44, minWidth: 44, minHeight: 44, borderColor: '#E8D8BE' });
     expect(board(r)!.props.overlayTop).toBe(48);
   });
 
@@ -263,8 +292,13 @@ describe('header modes, with a test game entry', () => {
     // Largest text: every line in the header stops growing at 2x.
     for (const text of hosts(header, 'Heading', 'Copy', 'Button')) expect(text.props.maxFontSizeMultiplier).toBe(2);
     expect(labelled(header, 'Pause')).toBeDefined();
+    // Pause sits over the scene with no dark bar behind it, so Back and Pause keep the shell's border.
+    for (const label of ['Map', 'Pause']) expect(flat(labelled(header, label).props.style).borderColor).toBe('#E8D8BE');
+    // The title and subtitle sit on the column's dark fill, so they use the light ink.
+    expect(flat(side.props.style).backgroundColor).toBe('#173D4AAA');
+    expect(hosts(side, 'Heading')[0].props.style.color).toBe('#FFFDF8');
     expect(board(r)!.props.overlayTop).toBe(0);
-    expect(testGame.views).toContainEqual({ width: 844, height: 390, players: 1 });
+    expect(testGame.views.map(call => call.view)).toContainEqual({ width: 844, height: 390, players: 1 });
   });
 
   it('"hidden": no header, and the board keeps the full height', async () => {
@@ -306,5 +340,76 @@ describe('header modes, with a test game entry', () => {
       expect(arcadeOverlayTop('hidden', 172, topSafe)).toBe(0);
       expect(arcadeOverlayTop(undefined, 172, topSafe)).toBe(0);
     }
+  });
+});
+
+describe('the screen reader after a sheet closes', () => {
+  beforeEach(() => { nodes.mock = true; });
+  afterEach(() => { nodes.mock = false; });
+  it('goes to the title in "overlay" and with no mode', async () => {
+    for (const mode of ['overlay', undefined]) {
+      const r = await playTestGame(mode);
+      await act(async () => { labelled(headerOf(r)!, 'Pause').props.onPress(); });
+      await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
+      expect(reader.sent.at(-1)).toMatchObject({ type: 'Heading', label: 'Test Cove' });
+      await act(async () => { r.unmount(); }); root = undefined; reader.sent = [];
+    }
+  });
+
+  it('goes to Pause in "controls", which has no title, after Pause, Leave and Show me close', async () => {
+    const r = await playTestGame('controls'), header = headerOf(r)!;
+    // Show me closing as the round starts already sent the reader to Pause.
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    reader.sent = [];
+    await act(async () => { labelled(header, 'Pause').props.onPress(); });
+    expect(reader.sent).toEqual([]);
+    await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
+    expect(reader.sent).toHaveLength(1);
+    expect(reader.sent[0]).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); });
+    await act(async () => { buttonText(r, 'Keep playing')!.props.onPress(); });
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+    await act(async () => { labelled(headerOf(r)!, 'Pause').props.onPress(); });
+    await act(async () => { buttonText(r, 'How to play')!.props.onPress(); });
+    await act(async () => { press(r, 'Teach play'); });
+    // Show me returns to the Pause sheet, so the reader moves only when play resumes.
+    expect(reader.sent).toHaveLength(2);
+    await act(async () => { buttonText(r, 'Resume play')!.props.onPress(); });
+    expect(reader.sent).toHaveLength(3);
+    expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
+  });
+});
+
+describe('a board\'s onPause only pauses a live round with no other sheet open', () => {
+  const reef = () => arcadeGames.find(g => g.id === 'reef-builder')!;
+
+  it('does not open Pause over the result, in the same moment or later', async () => {
+    const r = await mount(reef(), 'w1-1'), { onResult, onPause } = board(r)!.props as { onResult: (result: object) => void; onPause: () => void };
+    await act(async () => { onResult({ cleared: true, stars: 3, score: 40, detail: '' }); onPause(); });
+    expect(board(r)).toBeUndefined();
+    expect(buttonText(r, 'Resume play')).toBeUndefined();
+    await act(async () => { onPause(); });
+    expect(buttonText(r, 'Resume play')).toBeUndefined();
+  });
+
+  it('does not wait behind "Back to the map?" and open when the child keeps playing', async () => {
+    const r = await mount(reef(), 'w1-1'), held = board(r)!.props.onPause as () => void;
+    await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); });
+    expect(buttonText(r, 'Keep playing')).toBeDefined();
+    // Both the board's current onPause and a copy it took before the sheet opened.
+    await act(async () => { (board(r)!.props.onPause as () => void)(); held(); });
+    await act(async () => { buttonText(r, 'Keep playing')!.props.onPress(); });
+    expect(buttonText(r, 'Resume play')).toBeUndefined();
+    expect(board(r)).toBeDefined();
+    await act(async () => { held(); });
+    expect(buttonText(r, 'Resume play')).toBeDefined();
+  });
+
+  it('is one function for the whole screen, shared with the header\'s Pause', async () => {
+    const r = await playTestGame('controls'), first = board(r)!.props.onPause;
+    expect(labelled(headerOf(r)!, 'Pause').props.onPress).toBe(first);
+    await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); });
+    await act(async () => { buttonText(r, 'Keep playing')!.props.onPress(); });
+    expect(board(r)!.props.onPause).toBe(first);
   });
 });

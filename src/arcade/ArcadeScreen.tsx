@@ -178,8 +178,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const person = arcadeLearner(store.save.arcade, owner.id), p = gameProgress(person, game.id), foreground = useArcadeForeground();
   const comfort = learningComfort(store.save, owner.id), marked = (slot: number) => dareMarked(store.save, owner.id, slot);
   const [level, setLevel] = useState<ArcadeLevel | "endless" | null>(null), [playing, setPlaying] = useState(false), [paused, setPaused] = useState(false);
-  // The header's Pause button and a board's own Pause (`onPause`) open the same Pause sheet.
-  const pause = () => setPaused(true);
   const [sheet, setSheet] = useState<"book" | "outfits" | "settings" | "teach" | "chest" | "leave" | null>(null), [result, setResult] = useState<ArcadeResult | null>(null);
   const [savedReef, setSavedReef] = useState<ReefState | undefined>(undefined);
   const [round, setRound] = useState(""), [seed, setSeed] = useState(1), [name, setName] = useState(owner.id === "family" ? store.save.players?.[0] ?? "Family" : owner.name);
@@ -317,26 +315,39 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Lagoon Run's route draws edge to edge (src/app/arcade.tsx), so this screen keeps it clear of the safe areas
   // itself. Every other game's route already keeps this screen inside them, so nothing is added here.
   const topSafe = lagoonGame ? insets.top : 0, leftSafe = lagoonGame ? insets.left : 0, rightSafe = lagoonGame ? insets.right : 0;
-  const barOverBoard = headerMode === "controls" || headerMode === "side";
-  const darkOverlayHeader = overlaid || lagoonChrome || barOverBoard;
+  // Back and Pause in "controls" and "side" sit over the scene with no dark bar behind them, so they keep the
+  // shell border. Only the "side" column's text sits on a dark fill, so it uses the light ink.
+  const darkOverlayHeader = overlaid || lagoonChrome, lightInk = darkOverlayHeader || headerMode === "side";
   const headerBg = lagoonChrome ? "#204946CE" : overlaid || headerMode === "side" ? "#173D4AAA" : flightChrome ? flightPalette.chrome : SHELL_BG;
-  const headerInk = darkOverlayHeader ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
-  const headerSubInk = darkOverlayHeader ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
+  const headerInk = lightInk ? "#FFFDF8" : flightChrome ? flightPalette.ink : SHELL_INK;
+  const headerSubInk = lightInk ? "#EBF6F2" : flightChrome ? flightPalette.muted : SHELL_MUTED;
+  // The header's Pause button and a board's own Pause (`onPause`) are this one action. It does nothing once the
+  // round's result is credited, outside a round, or behind another sheet, so a late call from a board never opens
+  // Pause over the result or waits behind "Back to the map?". Save-retry and a board's ending beat still pause.
+  // It reads the round and sheet as last drawn, so a board holding an older copy is stopped the same way.
+  const pauseGate = useRef({ playing, sheet });
+  useLayoutEffect(() => { pauseGate.current = { playing, sheet }; }, [playing, sheet]);
+  const pause = useCallback(() => {
+    if (!pauseGate.current.playing || credited.current === liveRound.current || pauseGate.current.sheet) return;
+    setPaused(true);
+  }, [setPaused]);
   const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={lagoonChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   const showNextPrimary = !!(nextOpen && result?.cleared);
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
-  const covered = (paused && !sheet) || sheet === "leave" || sheet === "teach";
+  const pauseOpen = playing && paused && !sheet;
+  const covered = pauseOpen || sheet === "leave" || sheet === "teach";
   // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
   // where a swipe is also how the child plays.
   const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
   useEffect(() => { navigation.setOptions({ gestureEnabled: mayLeave }); }, [navigation, mayLeave]);
   useEffect(() => () => { navigation.setOptions({ gestureEnabled: true }); }, [navigation]);
   // A closing sheet leaves a screen reader with nothing to read: send it to the game's name, not to the Map button beside it.
-  const gameName = useRef<React.ComponentRef<typeof Text>>(null), wasCovered = useRef(false);
+  // The "controls" bar has no title, so there the reader goes to its Pause button instead.
+  const gameName = useRef<React.ComponentRef<typeof Text>>(null), pauseRef = useRef<View>(null), wasCovered = useRef(false);
   useEffect(() => {
-    if (wasCovered.current && !covered) sendReaderTo(gameName.current);
+    if (wasCovered.current && !covered) sendReaderTo(gameName.current ?? pauseRef.current);
     wasCovered.current = covered;
   }, [covered]);
 
@@ -368,6 +379,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel="Pause"
+      {...headerMode === "controls" && { ref: pauseRef }}
       onPress={pause}
       style={{
         minWidth: 44,
@@ -862,7 +874,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       </View>
     )}
     </View>
-    <Sheet overGame visible={paused && !sheet} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
+    <Sheet overGame visible={pauseOpen} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
       <View style={{ alignItems: "center" }}><Hero game={game.id} size={96} outfit={p.outfit} active={false} companion={heroPicture} /></View>
       {finishError ? (
         <>

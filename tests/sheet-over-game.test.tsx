@@ -124,9 +124,13 @@ it('every other sheet is a modal and plays its exit', async () => {
 });
 it('is how the round\'s own sheets work, beside the screen they cover, and leaving a round never leaves it paused', () => {
   const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
-  for (const own of ['paused && !sheet', 'sheet === "leave"', 'sheet === "teach"']) expect(screen).toContain(`\n    <Sheet overGame visible={${own}} `);
-  expect(screen).toContain('\n    </View>\n    <Sheet overGame visible={paused && !sheet}');
+  for (const own of ['pauseOpen', 'sheet === "leave"', 'sheet === "teach"']) expect(screen).toContain(`\n    <Sheet overGame visible={${own}} `);
+  expect(screen).toContain('\n    </View>\n    <Sheet overGame visible={pauseOpen}');
+  // Pause shows only in a round, and never behind another sheet (issue #308).
+  expect(screen).toContain('const pauseOpen = playing && paused && !sheet;');
   // Back to the game's name when they close, never to the Map button, which ends the round.
   expect(screen).toMatch(/<Heading ref=\{gameName\}[^>]*>\s*\{game\.name\}/);
+  // A header with no title (the "controls" mode) sends it to Pause instead.
+  expect(screen).toContain('sendReaderTo(gameName.current ?? pauseRef.current)');
   expect(screen).toMatch(/onPress=\{\(\) => \{ setSheet\(null\); setPaused\(false\); setPlaying\(false\);[^\n]*Leave round/);
 });
