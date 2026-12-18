@@ -145,5 +145,42 @@ describe('a save with the Canoe Cargo settings', () => {
     await act(async () => { root = TestRenderer.create(<StoreProvider><Probe /></StoreProvider>); });
     expect(store.recovery).not.toBeNull();
     expect(db.raw).toBe(raw);
+    expect(db.writes).toBe(0);
+    expect(db.preserved).toEqual([raw]);
+  });
+
+  it.each<[string, Record<string, unknown>, { showCargoButtons: boolean; cargoDragFeel: CargoDragFeel }]>([
+    ['only showCargoButtons', { showCargoButtons: true }, { showCargoButtons: true, cargoDragFeel: 'standard' }],
+    ['only cargoDragFeel', { cargoDragFeel: 'gentle' }, { showCargoButtons: false, cargoDragFeel: 'gentle' }],
+  ])('accepts a save with %s, round-trips it byte for byte and reads the other default', async (_name, patch, read) => {
+    const raw = withSettings(parseSave(testBuild), patch), save = parseSave(raw);
+    expect(save.settings).toEqual({ ...settingsOf(testBuild), ...patch });
+    expect(Object.keys(save.settings)).toEqual(Object.keys({ ...settingsOf(testBuild), ...patch }));
+    expect(cargoSettings(save.settings)).toEqual(read);
+    expect(encodeSave(save)).toBe(raw);
+    expect(await open(raw)).toEqual(save);
+    expect(db).toEqual({ raw, preserved: [], writes: 0 });
+  });
+
+  it('carries both settings through a grown-up backup and restore', async () => {
+    const raw = withSettings(parseSave(testBuild), { showCargoButtons: true, cargoDragFeel: 'gentle' });
+    await open(raw);
+    let backup = '';
+    await act(async () => { backup = await store.backup(); });
+    expect(backup).toBe(raw);
+    expect(db.writes).toBe(0);
+    await close();
+    // Restore it over a save that has neither setting.
+    Object.assign(db, { preserved: [], writes: 0 });
+    await open(testBuild);
+    await act(async () => { await store.restore(backup); });
+    expect(store.recovery).toBeNull();
+    expect(cargoSettings(store.save.settings)).toEqual({ showCargoButtons: true, cargoDragFeel: 'gentle' });
+    expect(settingsOf(db.raw!)).toEqual(settingsOf(raw));
+    expect(JSON.stringify(JSON.parse(db.raw!).arcade)).toBe(JSON.stringify(JSON.parse(raw).arcade));
+    const settled = db.raw!, writes = db.writes;
+    await close();
+    expect(cargoSettings((await open(settled)).settings)).toEqual({ showCargoButtons: true, cargoDragFeel: 'gentle' });
+    expect(db.writes).toBe(writes);
   });
 });
