@@ -39,8 +39,7 @@ import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine
 import { CargoScene } from "./games/canoe-cargo/Art";
 import { CargoBoard } from "./games/canoe-cargo/View";
 import { cargo3DLevel, cargoHeaderMode, playsCargo3D } from "./games/canoe-cargo/play/choose";
-import { CargoBoard3D } from "./games/canoe-cargo/play/Board";
-import { CargoPauseMeter } from "./games/canoe-cargo/play/PauseMeter";
+import { CargoPauseExtra, LazyCargoBoard3D } from "./games/canoe-cargo/play/lazy";
 import { resetCargoTally } from "./games/canoe-cargo/play/meter";
 import { cargoBest } from "./games/canoe-cargo/play/best";
 import { cargoGoal, cargoHelperDetail } from "./games/canoe-cargo/play/words";
@@ -188,12 +187,12 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       const sum = cargoLevel(level.id).targetSum ?? 10;
       return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
     },
-    PauseExtra: CargoPauseMeter, onMap: resetCargoTally,
+    PauseExtra: CargoPauseExtra, onMap: resetCargoTally,
     Board: p => {
       if (playsCargo3D(p.level)) {
         // Scored levels play a proved seed from the round's entropy (cargoScoredSeed); Free Play keeps free entropy.
         const level = p.level === "endless" ? p.level : cargo3DLevel(p.level)!;
-        return <CargoBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} best={level === "endless" ? cargoBest(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+        return <LazyCargoBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} best={level === "endless" ? cargoBest(p.scores, p.family.names[0] ?? "") : null} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
       }
       return <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />;
     },
