@@ -19,7 +19,7 @@ const runtime = vi.hoisted(() => ({
   surface: [] as PatrolSurfaceProps[],
   clock: 0,
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
