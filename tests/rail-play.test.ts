@@ -9,7 +9,7 @@ import { BufferGeometry, InstancedMesh, Material, type Mesh, type Object3D } fro
 import { defaultLook } from '../src/islander/look';
 import { proveLevelRun } from '../src/arcade/games/rail-parade/parade/prove';
 import { replay } from '../src/arcade/games/rail-parade/parade/bot';
-import { paradeIn, paradeView, validParade, type ParadeCue, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
+import { paradeIn, paradeView, validParade, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import { paradeLevel, paradeLevels, paradeServedSeed, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
 import { COUNT_MS } from '../src/arcade/games/rail-parade/parade/tuning';
 import { RailGarden } from '../src/arcade/games/rail-parade/three/GardenWorld';
@@ -19,7 +19,7 @@ import { SwipeGesture, swipeDirection, SWIPE_PX } from '../src/arcade/games/rail
 import { paradeKey } from '../src/arcade/games/rail-parade/play/keys';
 import type { ParadeHud } from '../src/arcade/games/rail-parade/play/hud';
 import { describeTally, emptyTally, FrameClock, showFrameMeter, SLOW_MS, tallyFrame } from '../src/arcade/games/rail-parade/play/meter';
-import { NEST_BEAT, paradeTone } from '../src/arcade/games/rail-parade/play/reactions';
+import { NEST_BEAT, paradeSounds, type ParadeSound } from '../src/arcade/games/rail-parade/play/reactions';
 import { ParadeStage } from '../src/arcade/games/rail-parade/play/scene';
 import { paradeDetail, paradeGoal, paradeTerminal } from '../src/arcade/games/rail-parade/play/words';
 import { validTerminalResult } from '../src/arcade/terminal';
@@ -31,7 +31,7 @@ const W1 = paradeLevel('w1-1')!;
 
 function round(level: ParadeLevel | 'endless' = W1, helper = false, entropy = 0) {
   const run = new ParadeRun(level, paradeServedSeed(level, entropy), helper);
-  const huds: ParadeHud[] = [], cues: ParadeCue[] = [], ends: ParadeEnding[] = [];
+  const huds: ParadeHud[] = [], cues: ParadeSound[] = [], ends: ParadeEnding[] = [];
   let done = 0;
   const configure = (active: boolean, help = run.helper) =>
     run.configure({ active, helper: help, onHud: (h) => huds.push(h), onSound: (c) => cues.push(c), onEnd: (e) => ends.push(e), onDone: () => done++ });
@@ -326,18 +326,18 @@ describe('the round', () => {
     expect(cues.slice(-2)).toEqual(['mango', 'turn']);
   });
 
-  it('keeps every state it makes valid, and plays today\'s sounds for its cues', () => {
+  it('keeps every state it makes valid, and plays the garden\'s own sounds for its cues', () => {
     const { run, cues } = round(W1, true);
     bump(run);
     run.turn('right');
     frames(run, 3);
     expect(validParade(run.state)).toBe(true);
     expect(cues).toEqual(expect.arrayContaining(['go', 'grace', 'bump', 'regroup']));
-    expect(paradeTone('mango')).toEqual({ tone: 'rail-chirp', haptic: true });
-    expect(paradeTone('nest')).toEqual({ tone: 'rail-nest', haptic: true });
-    expect(paradeTone('bump')).toEqual({ tone: 'shell-0', haptic: true });
-    expect(paradeTone('turn')).toEqual({ tone: 'rail-step', haptic: false });
-    expect(paradeTone('hold')).toBeNull();
+    expect(paradeSounds('mango', 'up')).toEqual([{ key: 'rail-mango', haptic: true }, { key: 'rail-chick', haptic: false }]);
+    expect(paradeSounds('nest', 'up')).toEqual([{ key: 'rail-cozy', haptic: true }]);
+    expect(paradeSounds('bump', 'up')).toEqual([{ key: 'rail-bonk', haptic: true }]);
+    expect(paradeSounds('turn', 'left')).toEqual([{ key: 'rail-swoosh-left', haptic: true }]);
+    expect(paradeSounds('hold', 'up')).toEqual([]);
   });
 });
 
