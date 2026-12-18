@@ -1,0 +1,212 @@
+/**
+ * Canoe Cargo CC1.16 groundwork (part of #264): a game may keep the screen's built-in lesson on some levels.
+ *
+ * The arcade screen now asks an optional `ownLesson(level)` on the play entry before it frames the "Show me" lesson
+ * with `PlayTeaching`. No entry sets it yet, so on the real screen every game, every level and Free Play, alone and
+ * (where the game has a two-player match) together, must draw the same lesson with the same inputs as before. With
+ * every 3D switch empty, the "before" is the rule the screen had until now: a game with `Teach` draws it inside
+ * `PlayTeaching`, and any other game draws the built-in `Teaching`.
+ */
+import React, { createContext } from "react";
+import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
+import { PlayTeaching } from "../src/arcade/PlayTeaching";
+import { Teaching } from "../src/arcade/Teaching";
+import { arcadeGames } from "../src/arcade/registry";
+import { arcadePlays } from "../src/arcade/plays";
+import type { ArcadeLevel } from "../src/arcade/types";
+import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
+import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
+import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
+import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
+import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
+import { StoreProvider } from "../src/state/Store";
+import { emptySave } from "../src/state/validation";
+import { addLearner, selectLearner } from "../src/learn/learners";
+
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+
+vi.mock("../src/state/storage", () => ({
+  storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
+}));
+vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
+vi.mock("react-native", () => {
+  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
+  return {
+    View: "View", Image: "Image", Text: "Text", TextInput: "TextInput", ScrollView: "ScrollView", Switch: "Switch",
+    Pressable: "Pressable", Modal: "Modal", KeyboardAvoidingView: "KeyboardAvoidingView",
+    Keyboard: { dismiss: () => {} },
+    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    StyleSheet: {
+      create: (s: object) => s,
+      absoluteFill: {},
+      flatten: (s: unknown) => Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s,
+    },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
+    Animated: {
+      createAnimatedComponent: (c: unknown) => c,
+      View: "AnimatedView",
+      Value,
+      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      spring: () => ({ start: () => {} }),
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+    AppState: { addEventListener: () => ({ remove() {} }) },
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock("react-native-svg", () => ({
+  default: "Svg", Circle: "Circle", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", Rect: "Rect", Stop: "Stop",
+}));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "AnimatedView" },
+  useSharedValue: (v: unknown) => ({ value: v }),
+  useAnimatedStyle: () => ({}),
+  cancelAnimation: () => {},
+  Easing: { inOut: () => {}, out: () => {}, sin: {}, quad: {} },
+  withDelay: () => 0, withRepeat: () => 0, withSequence: () => 0, withSpring: () => 0, withTiming: () => 0,
+}));
+vi.mock("react-native-gesture-handler", () => {
+  const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
+  return { GestureDetector: ({ children }: { children: React.ReactNode }) => children, Gesture: { Pan: () => chain } };
+});
+vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
+vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
+vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
+vi.mock("../src/components/Settings", () => ({ Settings: () => null }));
+vi.mock("../src/components/SaveStatus", () => ({ SaveStatus: () => null }));
+vi.mock("../src/islander/Companion", () => ({ Companion: "Companion" }));
+vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => ({ skinTone: "honey", hairStyle: "ponytail", hairColor: "espresso", outfit: "island", hat: "none", accessory: "none" }) }));
+vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
+vi.mock("../src/personalization/LearnerChip", () => ({ LearnerChip: () => null }));
+vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
+vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
+vi.mock("../src/arcade/Teaching", () => ({ Teaching: () => null }));
+vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+// The app stays in front for the whole test.
+vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
+vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
+vi.mock("../src/arcade/games/fruit-bat-flight/FlightCanvasBoard", () => ({ FlightCanvasBoard: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/audioRuntime", () => ({ useCrabCues: () => () => {} }));
+vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
+vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
+vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
+vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
+vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
+vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
+vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
+vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
+vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
+vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: () => null }));
+vi.mock("../src/arcade/games/crab-crossing/play/scene", () => ({ CrossingStage: class { update() {} render() {} dispose() {} } }));
+vi.mock("../src/arcade/games/crab-crossing/play/Surface", () => ({ CrossingSurface: () => null }));
+vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({ LagoonWorld: class { update() {} render() {} dispose() {} } }));
+
+const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
+/** The props a test can compare: every value that is not a callback or the lesson inside the frame. */
+const plain = (props: Record<string, unknown>) => Object.fromEntries(Object.entries(props).filter(([key, value]) => key !== "children" && typeof value !== "function"));
+const callbacks = (props: Record<string, unknown>) => Object.keys(props).filter(key => typeof props[key] === "function").sort();
+// Each 3D switch is emptied for this file, and its worlds come back afterwards.
+const switches = [CROSSING_3D, RAIL_3D, FLIGHT_3D, CARGO_3D, PALM_3D, BEACH_3D] as unknown as Set<string>[];
+const kept = switches.map(set => [...set]);
+let root: ReturnType<typeof TestRenderer.create> | undefined;
+
+beforeAll(() => { for (const set of switches) set.clear(); });
+afterAll(() => { switches.forEach((set, i) => { for (const world of kept[i]) set.add(world); }); });
+beforeEach(() => {
+  vi.stubGlobal("__DEV__", false);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // A child on their own profile, with Helper off.
+  const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
+  db.raw = JSON.stringify({ ...emptySave(), learning });
+});
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = undefined;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function press(found: ReactTestInstance[], what: string) {
+  expect(found.length, what).toBeGreaterThan(0);
+  await act(async () => { found[0].props.onPress(); });
+}
+const pressable = (match: (n: ReactTestInstance) => boolean) => root!.root.findAll(n => typeof n.props.onPress === "function" && !n.props.disabled && match(n));
+/** The lesson element the screen hands its "Show me" sheet now, whether or not the sheet is open. */
+const showMe = () => {
+  const sheets = root!.root.findAll(n => n.props.title === "Show me" && n.props.overGame === true && typeof n.type !== "string");
+  expect(sheets.length).toBe(1);
+  return sheets[0].props.children as React.ReactElement<Record<string, unknown>>;
+};
+
+describe("ownLesson opt-in on the real arcade screen", () => {
+  it("leaves every play entry without ownLesson, so no game changes in this step", () => {
+    for (const game of arcadeGames) expect(arcadePlays[game.id].ownLesson, game.id).toBeUndefined();
+  });
+
+  it("draws the same lesson with the same inputs for every game, level and Free Play, alone and together", async () => {
+    let checked = 0;
+    for (const game of arcadeGames) {
+      const play = arcadePlays[game.id];
+      await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+      await act(async () => { await new Promise(done => setTimeout(done, 20)); });
+      // Only a game with a two-player match can be played together on this screen.
+      const modes = play.familyMatch ? [false, true] : [false];
+      for (const level of [...play.levels, "endless"] as (ArcadeLevel | "endless")[]) {
+        const where = `${game.id} ${level === "endless" ? level : level.id}`;
+        if (level === "endless") await press(pressable(n => /^Play freely$/.test(textOf(n).trim())), `${where} Play freely`);
+        else {
+          // The map shows one world at a time, so the child picks the level's world first.
+          const index = game.worlds.findIndex(world => world.id === level.world), tab = game.worlds[index].learning ? "Discover" : `World ${index + 1}`;
+          const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+          await press(tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n).trim() === tab), `${where} world`);
+          await press(pressable(n => n.props.testID === `level-${level.id}`), `${where} level`);
+        }
+        for (const together of modes) {
+          if (play.familyMatch) {
+            const setup = root!.root.findAll(n => typeof n.props.onMode === "function");
+            expect(setup.length, where).toBeGreaterThan(0);
+            await act(async () => { setup[0].props.onMode(together ? "together" : "solo"); });
+          }
+          const at = `${where} ${together ? "together" : "alone"}`;
+          const learning = level !== "endless" && level.world === "learn";
+          const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
+          const lesson = showMe();
+          if (play.Teach) {
+            expect(lesson.type, at).toBe(PlayTeaching);
+            expect(plain(lesson.props), at).toEqual({ goal, detail: play.teachingDetail?.(learning, together, level) ?? "" });
+            expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
+            const inner = lesson.props.children as React.ReactElement<Record<string, unknown>>;
+            expect(inner.type, at).toBe(play.Teach);
+            // The sheet is closed, so the lesson is not active.
+            expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
+            expect(callbacks(inner.props), at).toEqual(["onTone"]);
+          } else {
+            expect(lesson.type, at).toBe(Teaching);
+            expect(plain(lesson.props), at).toEqual({ game, learning });
+            expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
+          }
+          checked++;
+        }
+        await press(pressable(n => n.props.accessibilityLabel === "Map"), `${where} back to the map`);
+      }
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    // Every game's 56 levels and Free Play, alone, and together for each game with a two-player match.
+    const matches = arcadeGames.filter(game => arcadePlays[game.id].familyMatch).length;
+    expect(checked).toBe((arcadeGames.length + matches) * 57);
+  }, 240_000);
+});
