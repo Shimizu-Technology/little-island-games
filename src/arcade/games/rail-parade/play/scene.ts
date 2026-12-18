@@ -38,10 +38,11 @@ export class ParadeStage {
   private head: Square | null = null;
   private length = 0;
   private event = -1;
+  private cheers = 0;
 
   constructor(setup: ParadeStageSetup) {
     this.garden = new RailGarden({ world: setup.world, look: setup.look, outfit: setup.outfit, atmosphere: setup.atmosphere });
-    this.reactions = new ParadeReactions(this.garden.scene);
+    this.reactions = new ParadeReactions(this.garden.scene, this.garden);
     this.rilla = new Rilla(this.garden, setup.outfit);
     this.frame = {
       cols: 1, rows: 1, body: [], next: null, progress: 0, tailHold: false, snake: null, hedges: [], pickup: null,
@@ -54,8 +55,10 @@ export class ParadeStage {
    * The engine keeps a held step's frozen pose in its view, so this draws exactly what it is given.
    * A held round ("Tap to go" and the 3, 2, 1 count, after Pause or a turn of the screen) gets live
    * frames, but its garden stays frozen too: no sway, bob or easing until the count ends.
+   * `cheers` counts Rilla's cheers so far this round (the round's controller decides them): each
+   * new one starts her cheer.
    */
-  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean) {
+  update(s: ParadeState, dt: number, width: number, height: number, reduced: boolean, cheers = 0) {
     const v = paradeView(s),
       f = this.frame,
       still = s.hold ? 0 : dt;
@@ -81,9 +84,14 @@ export class ParadeStage {
     f.reduceMotion = reduced;
     f.width = Math.max(1, width);
     f.height = Math.max(1, height);
+    if (cheers > this.cheers) this.rilla.cheer();
+    this.cheers = cheers;
+    // The moments' clocks and the line's hops first, so the garden walks everyone with them; then
+    // what the moments do to the Islander and Rilla, and Rilla's cheer, over the walk.
+    this.reactions.update(s, v, still, reduced);
     this.garden.update(f, still);
+    this.reactions.pose(s, v, reduced);
     this.rilla.update(s, still, reduced);
-    this.reactions.update(s, still, reduced);
   }
 
   render(renderer: WebGLRenderer) {

@@ -109,7 +109,8 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
     expect(m.play.teachingDetail!(true, false)).toBe('The world waits for your next swipe. Take all the time you need.');
     expect(m.play.helperDetail).toBeUndefined();
-    expect(m.play.heroWithIslander).toBeUndefined();
+    // Every picture stays today's: no world shows the Islander leading Rilla.
+    for (const w of [...m.play.levels.map(l => l.world), 'endless' as const]) expect(m.play.heroWithIslander?.(w) ?? false, w).toBe(false);
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.GridTeaching);
@@ -184,9 +185,14 @@ describe('with World 1 and Endless switched on in a test', () => {
       expect(el.type).toBe(m.ParadeBoard);
       expect(el.props).toEqual({
         level: level === 'endless' ? 'endless' : m.parade.paradeLevel(level.id), seed: 12345, helper: false, active: true, outfit: 'sunhat',
-        atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 88, width: 390, height: 700,
+        atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, best: null, overlayTop: 88, width: 390, height: 700,
       });
     }
+    // Endless brings the chosen player's own saved best, for Rilla to cheer them past; a level never does.
+    const scores = [{ game: 'rail-parade', name: 'Kai', score: 320 }, { game: 'crab-crossing', name: 'Bibi', score: 900 }];
+    expect((m.play.Board(props('endless', { scores }) as never) as unknown as El).props.best).toBe(320);
+    expect((m.play.Board(props('endless', { scores, family: { mode: 'solo', strength: 'gentle', names: ['Bibi', 'Kai'] } }) as never) as unknown as El).props.best).toBeNull();
+    expect((m.play.Board(props(m.play.level('w1-1'), { scores }) as never) as unknown as El).props.best).toBeNull();
     for (const id of ['w2-1', 'w6-8', 'learn-3'] as const) oldBoard(m, m.play.level(id));
     expect(m.play.PauseExtra).toBe(m.RailPauseMeter);
     expect(m.play.onMap).toBe(m.meter.resetRailTally);

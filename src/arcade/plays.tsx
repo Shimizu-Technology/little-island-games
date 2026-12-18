@@ -11,11 +11,12 @@ import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrollin
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
-import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
 import { resetRailTally } from "./games/rail-parade/play/meter";
 import { paradeGoal } from "./games/rail-parade/play/words";
+import { paradeBest } from "./games/rail-parade/play/cheers";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
@@ -232,11 +233,13 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
+    heroWithIslander: world => RAIL_3D.has(world),
     Board: p => {
       if (playsRail3D(p.level)) {
         // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
         const level = p.level === "endless" ? p.level : rail3DLevel(p.level)!;
-        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} best={level === "endless" ? paradeBest(p.scores, p.family.names[0] ?? "") : null} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
       }
       // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
       const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p)} onResult={result => p.onResult(result, result.stars < 3)}/></View>;
