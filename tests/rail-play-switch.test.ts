@@ -20,7 +20,6 @@ vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null 
 vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: function RailBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: function ParadeBoard() { return null; } }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: function RailPauseMeter() { return null; } }));
-vi.mock('../src/arcade/games/crab-crossing/View', () => ({ CrabBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
@@ -114,7 +113,7 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.GridTeaching);
-    expect(teach.props).toEqual({ crab: false, learning: false });
+    expect(teach.props).toEqual({ learning: false });
   });
 
   it('plays the old board, 10×10 with its arrow pad, at today\'s speeds, guessing helped from the stars', async () => {

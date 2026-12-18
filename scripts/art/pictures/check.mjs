@@ -185,7 +185,7 @@ export function checkDictionary({ w1 = w1FromEnv(), reachable = dictionaryReacha
   if (total !== manifest.totalBytes) problems.push('manifest totalBytes is wrong');
   if (total > LIMITS.totalBytes) problems.push(`total ${total} bytes is over ${LIMITS.totalBytes}`);
   if (sources.pictures.length !== ids.length || approvals.pictures.length !== ids.length) problems.push('sources/approvals do not cover every picture');
-  for (const a of approvals.pictures) if (a.leon.decision !== null && !['approved', 'redraw', 'drop'].includes(a.leon.decision)) problems.push(`${a.id}: unknown decision`);
+  for (const a of approvals.pictures) if (!a.reviewer) problems.push(`${a.id}: no reviewer record`); else if (a.reviewer.decision !== null && !['approved', 'redraw', 'drop'].includes(a.reviewer.decision)) problems.push(`${a.id}: unknown decision`);
   const stale = staleOutputs();
   if (stale.length) problems.push(`generated files are out of date: ${stale.slice(0, 5).join(', ')}`);
   return { problems, count: ids.length, totalBytes: total, membership, reachable };
