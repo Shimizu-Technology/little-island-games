@@ -72,7 +72,7 @@ export function cargoKey(e: Pick<KeyboardEvent, 'key' | 'code'>): CargoKeyAction
   return null;
 }
 
-type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey' | 'preventDefault'> & { type: string; target?: EventTarget | null };
+type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey' | 'preventDefault'> & { type: string; target?: unknown };
 
 /** A key typed into a text field, or a browser shortcut, is not the game's. */
 function notOurs(e: KeyEventLike): boolean {

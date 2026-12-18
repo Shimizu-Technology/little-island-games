@@ -266,7 +266,7 @@ describe('held buttons and keys', () => {
 });
 
 /** A keyboard event as the browser sends it. */
-function key(code: string, type: 'keydown' | 'keyup' = 'keydown', over: Partial<KeyboardEvent> & { target?: unknown } = {}) {
+function key(code: string, type: 'keydown' | 'keyup' = 'keydown', over: Partial<Omit<KeyboardEvent, 'target'>> & { target?: unknown } = {}) {
   const chars: Record<string, string> = { Space: ' ', Enter: 'Enter', NumpadEnter: 'Enter', ShiftLeft: 'Shift', ShiftRight: 'Shift', Escape: 'Escape' };
   const e = {
     type, code, key: chars[code] ?? (code.startsWith('Key') ? code.slice(3).toLowerCase() : code), repeat: false, ctrlKey: false, metaKey: false, altKey: false,
