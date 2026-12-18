@@ -93,7 +93,7 @@ describe('with Number Canopy\'s own id switched on in a test', () => {
       const level = m.play.level(id), old = m.old.flightLevel(id);
       expect(level, id).toBe(m.canopy.canopyLevel(id));
       expect(m.play.levels.find((l) => l.id === id), id).toBe(level);
-      expect([level.name, level.index, level.world, (level as { target: number }).target], id).toEqual([old.name, old.index, old.world, old.target]);
+      expect([level.name, level.index, level.world, (level as unknown as { target: number }).target], id).toEqual([old.name, old.index, old.world, old.target]);
       expect(level.goals, id).toEqual([`Find ${old.target} answers`, 'Clear with at most one wrong ring', 'No wrong rings']);
       expect(level.goals.join(' '), id).not.toMatch(/hit|fruit|heart/i);
       expect(helper(m, level), id).toBe(m.words.CANOPY_HELPER);

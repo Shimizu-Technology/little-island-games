@@ -20,7 +20,6 @@ import {
   MID_Y,
   MOVE_TICKS,
   RING_Y,
-  ringX,
   stepRing,
   validCanopy,
   WAIT_TICKS,
@@ -384,6 +383,7 @@ describe('validation', () => {
     s = until(s, (x) => x.phase === 'wait');
     s = away(away(s), -1);
     s = until(s, (x) => x.phase !== 'wait' && x.phase !== 'move');
+    expect(s.phase).toBe('through');
     expect(seen.length).toBeGreaterThan(1000);
     for (const state of seen) if (!validCanopy(state)) throw new Error(`refused: ${JSON.stringify(state)}`);
     expect(validCanopy(createCanopy(level('learn-8'), 0xffffffff, true))).toBe(true);
