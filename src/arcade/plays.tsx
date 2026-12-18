@@ -10,6 +10,11 @@ import { ScrollBoard, type LagoonInsets } from "./games/scrolling/Board";
 import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrolling/content";
 import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
 import { RailBoard } from "./games/rail-parade/View";
+import { rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { ParadeBoard } from "./games/rail-parade/play/Board";
+import { RailPauseMeter } from "./games/rail-parade/play/PauseMeter";
+import { resetRailTally } from "./games/rail-parade/play/meter";
+import { paradeGoal } from "./games/rail-parade/play/words";
 import { createCrab, crabLevel, crabLevels, crabScoredSeed } from "./games/crab-crossing/engine";
 import { CrabBoard } from "./games/crab-crossing/View";
 import { CROSSING_3D, crossing3DLevel, playsCrossing3D } from "./games/crab-crossing/play/choose";
@@ -179,16 +184,25 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <ScrollBoard game="lagoon-run" {...p} level={p.level === "endless" ? p.level : runLevel(p.level.id)}/>,
   },
   "rail-parade": {
-    levels: railLevels, level: railLevel,
+    // A world switched on in play/choose.ts plays the 3D parade with its own cards, goals and rules; every other keeps today's.
+    levels: railLevels.map(l => rail3DLevel(l) ?? l), level: id => { const l = railLevel(id); return rail3DLevel(l) ?? l; },
     speech: learning => `arcade-rail-${learning ? "learn" : "intro"}`,
     clearedTitle: "Parade party!", fullBleed: true,
-    goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : "Lead the chicks home. Watch for the tree snake!",
+    goal: level => level !== "endless" && level.world === "learn" ? railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
     Scene: p => <GridBackdrop crab={false} {...p}/>,
     Teach: p => <GridTeaching crab={false} learning={p.learning}/>,
     teachingDetail: learning => learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
     learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
-    // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
-    Board: p => { const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>; },
+    PauseExtra: RailPauseMeter, onMap: resetRailTally,
+    Board: p => {
+      if (playsRail3D(p.level)) {
+        // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
+        const level = p.level === "endless" ? p.level : rail3DLevel(p.level)!;
+        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+      }
+      // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
+      const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p, false)} onResult={result => p.onResult(result, result.stars < 3)}/></View>;
+    },
   },
   "crab-crossing": {
     // The six worlds, Number Lagoon and Endless play the 3D crossing with its own cards and goals; play/choose.ts says which.

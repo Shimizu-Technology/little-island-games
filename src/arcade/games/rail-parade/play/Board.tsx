@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
+import type { WebGLRenderer } from 'three';
+import Constants from 'expo-constants';
+import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import { useReducedMotion } from '../../../../components/motion';
+import { Text } from '../../../../components/Text';
+import { Button } from '../../../../components/ui';
+import { useActiveIslanderLook } from '../../../../islander/active';
+import { GLStage } from '../../../kit3d/GLStage';
+import type { OutfitId } from '../../../progress';
+import type { ArcadeResult } from '../../../types';
+import type { Direction } from '../../grid/rules';
+import { live } from '../parade/engine';
+import { paradeServedSeed, type ParadeLevel } from '../parade/levels';
+import { colToX, projectPoint, rowToZ } from '../three';
+import { ParadeRun, type ParadeEnding } from './controller';
+import { paradeKey } from './keys';
+import { FrameClock, showFrameMeter } from './meter';
+import { paradeTone } from './reactions';
+import { ParadeStage } from './scene';
+import { ParadeSurface } from './Surface';
+import { paradeTerminal, surfaceLabel } from './words';
+
+export type ParadeBoardProps = {
+  level: ParadeLevel | 'endless';
+  /** Round entropy; the round plays one of the bot's proved seeds. */
+  seed: number;
+  helper: boolean;
+  active: boolean;
+  /** Rilla wears the outfit chosen for the round. */
+  outfit: OutfitId;
+  atmosphere?: Atmosphere;
+  /** `helped` is the engine's own: Helper was on at some point in this round. */
+  onResult: (result: ArcadeResult, helped: boolean) => void;
+  onEnd?: () => void;
+  onTone: (tone: string, haptic?: boolean) => void;
+  /** The shared header's height: the garden runs on under it, and the top bar sits just below. */
+  overlayTop?: number;
+  /** The board's size in points. */
+  width: number;
+  height: number;
+};
+
+const ARROW: Record<Direction, string> = { up: '↑', right: '→', down: '↓', left: '←' };
+const STEP: Record<Direction, [number, number]> = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * World 1 and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
+ * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
+ * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
+ */
+export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, overlayTop = 0, width, height }: ParadeBoardProps) {
+  const reduced = useReducedMotion();
+  // The leader is the child's own Islander; a round keeps the look and outfit it started with.
+  const islander = useActiveIslanderLook();
+  const [look] = useState(islander);
+  const [run] = useState(() => new ParadeRun(level, paradeServedSeed(level, seed), helper));
+  const stage = useMemo(
+    () => new ParadeStage({ world: level === 'endless' ? 'w1' : level.world, look, outfit, atmosphere }),
+    // One stage per round: the board is keyed by round. A new sky is lit below, not rebuilt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, look]);
+  useEffect(() => () => stage.dispose(), [stage]);
+  useEffect(() => { if (stage.garden.sky !== (atmosphere ?? defaultAtmosphere)) stage.garden.setAtmosphere(atmosphere ?? defaultAtmosphere); }, [stage, atmosphere]);
+  const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
+  const [hud, setHud] = useState(() => run.currentHud);
+  const [ending, setEnding] = useState<ParadeEnding | null>(null);
+  const [done, setDone] = useState(false);
+  const running = active && !ending;
+  useLayoutEffect(() => {
+    run.configure({
+      active: running, helper, onHud: setHud, onEnd: setEnding, onDone: () => setDone(true),
+      onSound: cue => { const t = paradeTone(cue); if (t) onTone(t.tone, t.haptic); },
+    });
+  }, [run, running, helper, onTone]);
+
+  // Turning the device (or any change of size) holds a moving parade, as Pause does.
+  const size = useRef({ width, height });
+  useEffect(() => {
+    if (size.current.width === width && size.current.height === height) return;
+    size.current = { width, height };
+    run.hold();
+  }, [run, width, height]);
+
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+    run.step(dt);
+    const s = run.state;
+    stage.update(s, dt, w, h, reduced);
+    stage.render(renderer);
+    meter?.frame(now(), dt > 0 && live(s) && !s.hold);
+  }, [run, stage, reduced, meter]);
+
+  // The round's result is fixed as soon as the engine reports it, before the ending's beat.
+  useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);
+  const delivered = useRef(false);
+  useEffect(() => {
+    if (!ending || !done || !active || delivered.current) return;
+    delivered.current = true;
+    onResult(paradeTerminal(ending.result, ending.collected, ending.bumps), ending.result.helped);
+  }, [ending, done, active, onResult]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !running) return;
+    const handler = (e: KeyboardEvent) => {
+      const k = paradeKey(e.code, e.target as Element | null);
+      if (!k) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (k.kind === 'turn') run.turn(k.direction);
+      else run.go();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [running, run]);
+
+  const turn = useCallback((d: Direction) => run.turn(d), [run]);
+  const go = useCallback(() => run.go(), [run]);
+  const touch = useMemo(() => ({
+    down: (id: number, x: number, y: number) => run.touchDown(id, x, y),
+    move: (id: number, x: number, y: number) => run.touchMove(id, x, y),
+    up: (id: number) => run.touchUp(id),
+    cancel: (id: number | null) => run.touchCancel(id),
+  }), [run]);
+
+  const endless = level === 'endless';
+  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  // The heading arrow sits on the square ahead of the Islander, where the garden draws them.
+  const f = stage.garden.framing, cols = level === 'endless' ? 12 : level.cols, rows = level === 'endless' ? 16 : level.rows;
+  const counting = hud.hold === 'count' && !ending;
+  let arrowAt: { x: number; y: number } | null = null;
+  if (counting && f) {
+    const k = width / f.width, [dc, dr] = STEP[hud.heading];
+    const p = projectPoint(f, colToX(cols, hud.head.col + dc), 0, rowToZ(rows, hud.head.row + dr));
+    arrowAt = { x: p.x * k, y: p.y * k };
+  }
+  const chicks = hud.target === null ? `${hud.collected}` : `${hud.collected}/${hud.target}`;
+  return <View style={styles.fill} testID="parade-board">
+    <GLStage onFrame={frame} active={active} testID="parade-gl"/>
+    <ParadeSurface active={running} label={label} turn={turn} go={go} {...touch}/>
+    <View pointerEvents="none" testID="parade-hud" style={[styles.bar, { top: overlayTop + 6 }]}>
+      <View style={styles.pill} testID="parade-chicks" accessible accessibilityLabel={hud.target === null ? `${hud.collected} chicks` : `${hud.collected} of ${hud.target} chicks`}>
+        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{chicks}</Text>
+        <Text maxFontSizeMultiplier={1.3} style={styles.small}>CHICKS</Text>
+      </View>
+      <View style={styles.pill} testID="parade-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">
+        <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>
+      </View>
+      <View style={styles.pill} testID="parade-score" accessible accessibilityLabel={`Score ${hud.score}`}>
+        <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
+        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
+      </View>
+    </View>
+    {hud.hold === 'held' && !ending ? <View pointerEvents="none" style={styles.center} testID="parade-tap-to-go" accessibilityLiveRegion="polite">
+      <Text maxFontSizeMultiplier={1.6} style={styles.callout}>Tap to go</Text>
+    </View> : null}
+    {counting ? <View pointerEvents="none" style={styles.center} testID="parade-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
+      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+    </View> : null}
+    {counting && arrowAt ? <View pointerEvents="none" testID="parade-heading" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[styles.arrow, { left: arrowAt.x - 22, top: arrowAt.y - 22 }]}>
+      <Text maxFontSizeMultiplier={1} style={styles.arrowGlyph}>{ARROW[hud.heading]}</Text>
+    </View> : null}
+    <View pointerEvents="box-none" style={styles.corner}>
+      {hud.waiting && !hud.hold && !ending ? <View pointerEvents="none" testID="parade-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Text maxFontSizeMultiplier={1.4} style={styles.hint}>Swipe to go</Text>
+      </View> : null}
+      {endless && !ending ? <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button> : null}
+    </View>
+  </View>;
+}
+
+const styles: Record<string, ViewStyle & TextStyle> = {
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  // One slim bar: wraps rather than running off the edge at the largest text with Helper's five hearts.
+  bar: { position: 'absolute', left: 10, right: 10, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 18, backgroundColor: 'rgba(16,47,57,.72)' },
+  big: { color: '#FFF8E8', fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  small: { color: '#FFF4C7', fontSize: 12, fontWeight: '900' },
+  hearts: { color: '#FF6F61', fontSize: 18, letterSpacing: 1 },
+  lost: { color: 'rgba(255,255,255,.35)' },
+  center: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
+  callout: { color: '#FFF8E8', fontSize: 26, fontWeight: '900', backgroundColor: 'rgba(16,47,57,.82)', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 22, overflow: 'hidden' },
+  count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
+  arrow: { position: 'absolute', width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,248,232,.85)' },
+  arrowGlyph: { color: '#173D4A', fontSize: 28, fontWeight: '900' },
+  corner: { position: 'absolute', left: 10, bottom: 12, right: 10, gap: 8, alignItems: 'flex-start' },
+  hint: { color: '#FFF4C7', fontSize: 14, fontWeight: '800', backgroundColor: 'rgba(16,47,57,.8)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, overflow: 'hidden' },
+};
