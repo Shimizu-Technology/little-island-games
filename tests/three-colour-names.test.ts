@@ -8,18 +8,21 @@ describe('three ships without CSS colour names', () => {
   it('has an empty name table', () => {
     expect(Object.keys(Color.NAMES)).toEqual([]);
   });
-  it('Lagoon Run, Crab Crossing (world and play), Fruit Bat Flight, Rail Parade, Palm Patrol (3D and play) and kit3d never pass a colour name to three', () => {
+  it('Lagoon Run, Crab Crossing (world and play), Fruit Bat Flight, Rail Parade (garden and play), Palm Patrol (3D and play), Canoe Cargo (harbor and play) and kit3d never pass a colour name to three', () => {
     const dirs = [
       'src/arcade/games/lagoon-run/three',
       'src/arcade/games/crab-crossing/three',
       'src/arcade/games/crab-crossing/play',
       'src/arcade/games/fruit-bat-flight/three',
       'src/arcade/games/rail-parade/three',
+      'src/arcade/games/rail-parade/play',
       'src/arcade/games/palm-patrol/three',
+      'src/arcade/games/canoe-cargo/three',
       'src/arcade/kit3d',
     ];
-    // Palm Patrol's play folder arrives with its rules tickets; it is checked as soon as it exists.
-    const arriving = ['src/arcade/games/palm-patrol/play'];
+    // Palm Patrol's play folder arrives with its rules tickets, Canoe Cargo's with its first playable
+    // board (CC1.06); each is checked as soon as it exists.
+    const arriving = ['src/arcade/games/palm-patrol/play', 'src/arcade/games/canoe-cargo/play'];
     for (const dir of [...dirs, ...arriving.filter(d => existsSync(d))]) {
       const files = readdirSync(dir).filter(f => statSync(join(dir, f)).isFile() && /\.[jt]sx?$/.test(f));
       for (const f of files) {
