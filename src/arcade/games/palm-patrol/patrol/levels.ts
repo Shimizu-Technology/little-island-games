@@ -155,13 +155,30 @@ export function courseFor(l: PatrolLevel | "endless", seed: number): Course {
       shieldGap: l === "endless" ? -1 : l.shieldGap,
       wave: (w) => {
         let wave = cache.get(w);
-        if (!wave) cache.set(w, (wave = make(w)));
+        if (!wave) {
+          // Play reads the current and next wave; a long walk through the waves can't grow this without limit.
+          if (cache.size >= 64) cache.clear();
+          cache.set(w, (wave = make(w)));
+        }
         return wave;
       },
     };
   if (courses.size > 64) courses.clear();
   courses.set(key, course);
   return course;
+}
+const totals = new WeakMap<Course, { beetles: number[]; nets: number[] }>();
+/** Beetles and nets in waves 1 … w−1, as running sums, so each earlier wave is read once per course. */
+export function totalsBefore(course: Course, w: number): { beetles: number; nets: number } {
+  let t = totals.get(course);
+  if (!t) totals.set(course, (t = { beetles: [0], nets: [0] }));
+  while (t.beetles.length < w) {
+    const k = t.beetles.length,
+      wave = course.wave(k);
+    t.beetles.push(t.beetles[k - 1] + wave.slots.length);
+    t.nets.push(t.nets[k - 1] + netsOf(wave));
+  }
+  return { beetles: t.beetles[w - 1], nets: t.nets[w - 1] };
 }
 /**
  * A course from given waves, for tests and proofs: a level's when `level` is given (it ends after

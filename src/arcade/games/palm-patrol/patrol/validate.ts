@@ -7,6 +7,7 @@ import { validLevelId } from "../../../types";
 import { exact, integer } from "../../grid/rules";
 import {
   BEETLE_KEYS,
+  fingerId,
   ctxOf,
   HUSK_STEP,
   KEYS,
@@ -23,7 +24,7 @@ import {
   type PatrolState,
 } from "./state";
 import { diveTicks, diveX, entryAt, marchCap, slotAt, swayBounds, telegraphAt } from "./grove";
-import { hpOf, patrolLevel, type PatrolWave } from "./levels";
+import { hpOf, patrolLevel, totalsBefore, type PatrolWave } from "./levels";
 import {
   AIM_SLOPE_MAX,
   BREAK_TICKS,
@@ -83,6 +84,8 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   if (!Array.isArray(v.husks) || !Array.isArray(v.beetles) || !Array.isArray(v.shields)) return false;
   const s = v as PatrolState;
   if ((s.wave as number) < 1 || (ctx.course.waves !== null && s.wave > ctx.course.waves)) return false;
+  // Every wave after the first follows a whole break, so the tick bounds the wave (Endless has no last wave).
+  if ((s.wave - 1) * BREAK_TICKS > s.tick) return false;
   const wave = ctx.course.wave(s.wave);
   // Beetles first: the clocks measure the formation by the beetles' ids.
   return validPhase(ctx, s) && validBeetles(s, wave) && validClocks(ctx, s, wave) && validTouch(s) && validHusks(s) && validCounts(ctx, s, wave) && validDefense(ctx, s);
@@ -106,7 +109,7 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   if (lives.hit > heartsFor(s.helped)) return false;
   if ((lives.hearts === 0) !== (s.end === "hearts" || s.end === "helper")) return false;
   if (s.end === "hearts" && lives.hit !== lives.maxHearts) return false;
-  if (s.end === "helper" && (s.helper || lives.hit >= heartsFor(true))) return false;
+  if (s.end === "helper" && (s.helper || !s.helped || lives.hit >= heartsFor(true))) return false;
   if ((s.event === 0) !== (s.cue === "ready")) return false;
   if (s.event < s.shots + s.caught + lives.hit) return false;
   return true;
@@ -140,7 +143,7 @@ function validClocks(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
 /** One finger, tracked 1:1 or sprinted to; nothing held once the round isn't running. */
 function validTouch(s: PatrolState): boolean {
   const f = s.finger;
-  if (f !== null && (!exact(f, ["id", "x"]) || !num(f.id, -1e9, 1e9) || !onRail(f.x))) return false;
+  if (f !== null && (!exact(f, ["id", "x"]) || !fingerId(f.id) || !onRail(f.x))) return false;
   if (s.target !== null && (!onRail(s.target) || Math.abs(s.target - s.launcher) <= LOCK)) return false;
   if (f && (s.target === null ? f.x !== s.launcher : f.x !== s.target)) return false;
   if (s.phase !== "play" && (f !== null || s.target !== null || s.buffered)) return false;
@@ -231,13 +234,9 @@ function validBeetle(s: PatrolState, wave: PatrolWave, b: Beetle): boolean {
 
 /** What was netted, landed and scored adds up across the waves. */
 function validCounts(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
-  let beetles = 0,
-    hits = 0;
-  for (let w = 1; w < s.wave; w++) {
-    const before = ctx.course.wave(w);
-    beetles += before.slots.length;
-    hits += before.slots.reduce((n, slot) => n + hpOf(slot.kind), 0);
-  }
+  const before = totalsBefore(ctx.course, s.wave),
+    beetles = before.beetles;
+  let hits = before.nets;
   const here = new Map(s.beetles.map((b) => [b.id, b]));
   let netted = 0;
   wave.slots.forEach((slot, id) => {

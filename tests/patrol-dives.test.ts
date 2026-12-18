@@ -5,9 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import type { Beetle, PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
-import { aimSlope, diveStep, slotAt } from "../src/arcade/games/palm-patrol/patrol/grove";
+import { aimSlope, diveStep, diveX, slotAt } from "../src/arcade/games/palm-patrol/patrol/grove";
 import { fixedCourse, type DivePlan } from "../src/arcade/games/palm-patrol/patrol/levels";
 import {
+  BEETLE_RX,
   BEETLE_RY,
   ENTRY_TICKS,
   FLOOR_TOP,
@@ -275,6 +276,44 @@ describe("leaf shields", () => {
       expect(s.lives.hit).toBe(0);
       expect(beetle(s, 0).mode).toBe("return");
     }
+  });
+
+  it("catch a straight dive the tick its bottom edge reaches the shield line, as before", () => {
+    const e = over(course({ aimed: true }));
+    let s: PatrolState = { ...fight(e), breeze: null, tick: START_BREEZE_TICKS };
+    s = arrange(s, 0, { mode: "dive", x0: 72, y0: 150, x: 72, y: 300 });
+    let last = beetle(s, 0);
+    while (beetle(s, 0).mode === "dive") {
+      last = beetle(s, 0);
+      s = e.step(s, tick, TICK);
+    }
+    expect(beetle(s, 0).mode).toBe("return");
+    expect(last.y + BEETLE_RY).toBeLessThan(SHIELD_Y);
+    expect(last.y + diveStep(195, false) + BEETLE_RY).toBeGreaterThanOrEqual(SHIELD_Y);
+    expect([s.shields, s.lives.hit]).toEqual([[2, 3, 3], 0]);
+  });
+
+  it("catch an aimed diagonal dive that reaches a healthy shield only after its bottom edge passes the line", () => {
+    // Shield 1 spent; from (280, 150) aimed at x = 95 the bottom edge reaches y = 450 at x ≈ 132.5, just past
+    // Shield 0's reach (72 ± 56), and the body then crosses the line well inside it.
+    const e = over(course({ aimed: true })),
+      slope = (95 - 280) / (PALM_Y - 150),
+      reach = 72 + 38 + BEETLE_RX;
+    expect(Math.abs(slope)).toBeLessThanOrEqual(0.6);
+    expect(diveX(280, 150, slope, 0, SHIELD_Y - BEETLE_RY)).toBeGreaterThan(reach);
+    let s: PatrolState = { ...fight(e), shields: [3, 0, 3], breeze: null, tick: START_BREEZE_TICKS };
+    s = arrange(s, 0, { mode: "dive", x0: 280, y0: 150, slope, x: diveX(280, 150, slope, 0, 400), y: 400 });
+    let last = beetle(s, 0);
+    while (beetle(s, 0).mode === "dive" && s.lives.hit === 0) {
+      last = beetle(s, 0);
+      s = e.step(s, tick, TICK);
+    }
+    expect(beetle(s, 0).mode).toBe("return");
+    expect([s.shields, s.lives.hit]).toEqual([[2, 0, 3], 0]);
+    // Caught later than the bottom-edge tick, once inside the reach, while still touching the line.
+    expect(last.y + BEETLE_RY).toBeGreaterThan(SHIELD_Y);
+    expect(last.x).toBeGreaterThan(reach);
+    expect(diveX(280, 150, slope, 0, last.y + diveStep(195, false))).toBeLessThanOrEqual(reach);
   });
 
   it("let a diver through when spent, or in a shield gap", () => {

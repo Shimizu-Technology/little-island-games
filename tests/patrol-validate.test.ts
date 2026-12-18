@@ -198,6 +198,7 @@ describe("damaged states", () => {
       Object.assign(s, { phase: "cleared", end: "cleared", carry: 0, finger: null, target: null, buffered: false })],
     ["playing on after the last heart", (s) => playing(s) && s.lives.hit === 2 && !s.helper, (s) => Object.assign(s, { end: "hearts", lives: { ...s.lives, hearts: 0, hit: 3 } })],
     ["Helper's hits with Helper never on", (s) => s.end === "helper", (s) => Object.assign(s, { helped: false })],
+    ["Helper's ending with Helper never on", (s) => s.end === "hearts" && !s.helped && s.lives.hit === 3, (s) => Object.assign(s, { end: "helper" })],
     ["Helper's ending called hearts", (s) => s.end === "helper", (s) => Object.assign(s, { end: "hearts" })],
     ["Helper's ending after the fifth heart", (s) => s.end === "helper", (s) => Object.assign(s, { event: s.event + 1, lives: { ...s.lives, hit: 5 } })],
     ["over without running out of hearts", (s) => s.phase === "stopped", (s) => Object.assign(s, { phase: "over", end: "hearts" })],
@@ -343,6 +344,33 @@ describe("damaged states", () => {
       // Refused by a rule, not by an exception the engine's guard swallows.
       expect(validState(broken, ctxFor(e, s))).toBe(false);
     });
+
+  it("refuses an Endless wave past what the clock allows, at once and without walking the waves", () => {
+    // Past the cap, Endless waves six apart share their formation, so only the counts could tell them apart:
+    // without a bound, checking them would walk every wave before.
+    const capped = over(endlessFrom(20)),
+      s = ticks(capped, capped.create(5), ENTRY_TICKS + 30),
+      ctx = ctxFor(capped, s);
+    expect([s.wave, s.stage, capped.validate(s)]).toEqual([1, "fight", true]);
+    for (const wave of [1 + 6 * 2_000_000, 1 + 6 * 16_000_000]) {
+      const broken = { ...clone(s), wave },
+        t0 = performance.now();
+      expect(capped.validate(broken)).toBe(false);
+      expect(validState(broken, ctx)).toBe(false);
+      expect(performance.now() - t0).toBeLessThan(50);
+    }
+  });
+
+  it("keeps no finger the validator would refuse", () => {
+    const s = ticks(later, later.create(2), ENTRY_TICKS + 1);
+    for (const id of [2e9, -2e9, Infinity, NaN]) {
+      expect(later.reduce(s, { type: "down", id, x: 100 }).finger).toBeNull();
+      expect(later.reduce(s, { type: "move", id, x: 100 }).finger).toBeNull();
+    }
+    const held = later.reduce(s, { type: "down", id: 1e9, x: 100 });
+    expect(held.finger?.id).toBe(1e9);
+    expect(later.validate(held)).toBe(true);
+  });
 
   it("refuses non-states", () => {
     for (const v of [null, undefined, 3, "state", [], {}]) expect(patrolEngine.validate(v)).toBe(false);

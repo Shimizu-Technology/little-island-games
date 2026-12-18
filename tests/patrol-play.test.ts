@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { palmConfig, palmLevel as todayLevel, type PalmState } from "../src/arcade/games/palm-patrol/engine";
 import { patrolEngine, patrolResult, patrolStars, type PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
-import { diveStep, swayStep } from "../src/arcade/games/palm-patrol/patrol/grove";
+import { diveStep, diveTicks, swayStep } from "../src/arcade/games/palm-patrol/patrol/grove";
 import { courseFor, endlessDives, fixedCourse, netsOf, patrolLevels, type Course } from "../src/arcade/games/palm-patrol/patrol/levels";
 import { BURST_TICKS, COUNT_TICKS, ENTRY_TICKS, HELPER_ENTRY_TICKS, PALM_Y, TELEGRAPH_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/palm-patrol/patrol/tuning";
 import { TAP_TO_CONTINUE, viewIn } from "../src/arcade/games/palm-patrol/patrol/view";
@@ -113,6 +113,34 @@ describe("Helper mid-round", () => {
     expect(patrolResult(t)).toMatchObject({ outcome: "game-over", stars: 0, helped: true, end: "helper" });
   });
 
+  it("spaces dives by Helper's interval from the next dive check, switched on or off", () => {
+    const e = over(diving),
+      every = diving.wave(1).dives!.every,
+      [off, on] = [diveTicks(every, false), diveTicks(every, true)];
+    expect(on).toBeGreaterThan(off);
+    const divers = (x: PatrolState) => x.beetles.filter((b) => b.mode === "tele" || b.mode === "dive").length;
+    /** Ticks until the next dive is picked, from a dive clock one tick short of the normal interval. */
+    const untilDive = (s: PatrolState, helper: boolean) => {
+      let t = e.reduce({ ...s, diveClock: off - 1 }, { type: "helper", value: helper }),
+        n = 0;
+      const before = divers(t);
+      while (divers(t) === before) {
+        t = e.step(t, tick, TICK);
+        n++;
+      }
+      return n;
+    };
+    const fight = ticks(e, e.create(3), ENTRY_TICKS + 10);
+    expect(divers(fight)).toBe(0);
+    expect(untilDive(fight, false)).toBe(1);
+    expect(untilDive(fight, true)).toBe(on - off + 1);
+    // Switched back off mid-wait, the normal interval applies at once.
+    const waiting = ticks(e, e.reduce({ ...fight, diveClock: off - 1 }, { type: "helper", value: true }), 5);
+    expect([divers(waiting), waiting.diveClock]).toEqual([0, off + 4]);
+    expect(off + 4).toBeLessThan(on);
+    expect(divers(e.step(e.reduce(waiting, { type: "helper", value: false }), tick, TICK))).toBe(1);
+  });
+
   it("updates sway, dive speed and dive spacing on the next tick, and never snaps a telegraph into a dive", () => {
     const e = over(diving);
     let s = ticks(e, e.create(3), ENTRY_TICKS + 10);
@@ -120,8 +148,7 @@ describe("Helper mid-round", () => {
     s = { ...s, beetles: s.beetles.map((x) => (x.id === b.id ? { ...x, mode: "tele" as const, left: 100, total: TELEGRAPH_TICKS, x0: x.x, y0: x.y, side: 1 } : x)) };
     s = { ...s, beetles: s.beetles.map((x) => (x.id === 7 ? { ...x, mode: "dive" as const, left: 0, total: 0, x0: x.x, y0: x.y, side: 1, slope: 0, y: 300 } : x)) };
     const on = e.reduce(s, { type: "helper", value: true }),
-      next = e.step(on, tick, TICK),
-      wave = diving.wave(1);
+      next = e.step(on, tick, TICK);
     expect(next.beetles.find((x) => x.id === b.id)!).toMatchObject({ mode: "tele", left: 99, total: TELEGRAPH_TICKS });
     expect(next.beetles.find((x) => x.id === 7)!.y - 300).toBeCloseTo(diveStep(195, true), 9);
     expect(Math.abs(next.marchX - on.marchX)).toBeCloseTo(swayStep(30, true), 9);
@@ -140,7 +167,6 @@ describe("Helper mid-round", () => {
     let u = t;
     while (!u.beetles.some((x) => x.mode === "tele" && x.left === x.total)) u = e.step(u, tick, TICK);
     expect(u.beetles.find((x) => x.mode === "tele" && x.left === x.total)!.total).toBe(225);
-    void wave;
     const w = start(W1(8), 1, false);
     let h = real.reduce(w, { type: "helper", value: true });
     expect(h.entryTotal).toBe(ENTRY_TICKS);
@@ -305,7 +331,7 @@ describe("Endless", () => {
     const e = over(endlessFrom(16, 2));
     let breathers = 0,
       waves = 0;
-    const s = pilot(e, e.create(2, true), {
+    pilot(e, e.create(2, true), {
       pace: 0.9,
       waitEntry: true,
       maxSeconds: 120,
@@ -317,7 +343,6 @@ describe("Endless", () => {
     });
     expect(breathers).toBeGreaterThan(0);
     expect(waves).toBeGreaterThan(1);
-    void s;
   });
 });
 

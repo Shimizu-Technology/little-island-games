@@ -14,6 +14,7 @@ import { aimSlope, diveStep, diveTicks, diveX, entryAt, marchCap, rxOf, ryOf, sl
 import { courseFor, hpOf, type Course, type PatrolLevel, type PatrolWave } from "./levels";
 import {
   ctxOf,
+  fingerId,
   entryTicksFor,
   HUSK_STEP,
   kindOf,
@@ -187,10 +188,9 @@ function sway(wave: PatrolWave, s: PatrolState) {
   s.marchX = x;
 }
 
-/** Moves every beetle one tick; returns the divers' heights before the move. */
-function moveBeetles(wave: PatrolWave, s: PatrolState): Map<number, number> {
-  const before = new Map<number, number>(),
-    out: Beetle[] = [];
+/** Moves every beetle one tick. */
+function moveBeetles(wave: PatrolWave, s: PatrolState) {
+  const out: Beetle[] = [];
   for (const b of s.beetles) {
     const slot = wave.slots[b.id];
     switch (b.mode) {
@@ -224,7 +224,6 @@ function moveBeetles(wave: PatrolWave, s: PatrolState): Map<number, number> {
         break;
       }
       case "dive": {
-        before.set(b.id, b.y);
         b.y += diveStep(wave.dives!.speed, s.helper);
         b.x = diveX(b.x0, b.y0, b.slope, b.side, b.y);
         break;
@@ -253,7 +252,6 @@ function moveBeetles(wave: PatrolWave, s: PatrolState): Map<number, number> {
     out.push(b);
   }
   s.beetles = out;
-  return before;
 }
 
 /** Husks climb; each checks its swept path and hits the beetle nearest the Islander. */
@@ -291,15 +289,18 @@ function moveHusks(wave: PatrolWave, s: PatrolState) {
   s.husks = out;
 }
 
-/** Leaf shields catch divers on a bottom-edge touch; the palms cost a heart unless a breeze shield guards them. */
-function defend(wave: PatrolWave, s: PatrolState, before: Map<number, number>) {
+/**
+ * A diver touching a healthy leaf shield (its body over the shield line, within the shield's reach) spends a
+ * frond bump and is sent back; a straight dive is caught the tick its bottom edge reaches the line. The palms
+ * cost a heart unless a breeze shield guards them.
+ */
+function defend(wave: PatrolWave, s: PatrolState) {
   const crossing: number[] = [];
   s.beetles = s.beetles.map((b) => {
     if (b.mode !== "dive") return b;
     const ry = ryOf(kindOf(wave, b)),
-      rx = rxOf(kindOf(wave, b)),
-      was = before.get(b.id) ?? b.y;
-    if (was + ry < SHIELD_Y && b.y + ry >= SHIELD_Y) {
+      rx = rxOf(kindOf(wave, b));
+    if (b.y + ry >= SHIELD_Y && b.y - ry <= SHIELD_Y) {
       let best = -1;
       for (let i = 0; i < SHIELD_X.length; i++)
         if (s.shields[i] > 0 && Math.abs(b.x - SHIELD_X[i]) <= SHIELD_REACH + rx && (best < 0 || Math.abs(b.x - SHIELD_X[i]) < Math.abs(b.x - SHIELD_X[best]))) best = i;
@@ -407,9 +408,9 @@ function playTick(ctx: Ctx, s: PatrolState) {
   moveIslander(s);
   if (s.cooldown > 0) s.cooldown--;
   if (s.stage === "fight") sway(wave, s);
-  const before = moveBeetles(wave, s);
+  moveBeetles(wave, s);
   moveHusks(wave, s);
-  defend(wave, s, before);
+  defend(wave, s);
   if (s.phase !== "play") return;
   // Protection never runs out while a beetle still overlaps the palms.
   if (s.breeze && s.breeze.left === 0 && !s.beetles.some((b) => living(b) && b.y >= ZONE_Y)) s.breeze = null;
@@ -456,7 +457,7 @@ function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
   if (TERMINAL.includes(s.phase) || !input || typeof input !== "object") return s;
   switch (input.type) {
     case "down": {
-      if (!Number.isFinite(input.x) || !Number.isFinite(input.id)) return s;
+      if (!Number.isFinite(input.x) || !fingerId(input.id)) return s;
       // Back from a pause, a tap starts the 3, 2, 1 count; it is not a toss or a slide.
       if (s.phase === "ready") return { ...s, phase: "count", count: COUNT_TICKS };
       // A second finger is ignored while the first is down.
@@ -466,7 +467,7 @@ function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
       return next;
     }
     case "move": {
-      if (s.phase !== "play" || !Number.isFinite(input.x) || !Number.isFinite(input.id)) return s;
+      if (s.phase !== "play" || !Number.isFinite(input.x) || !fingerId(input.id)) return s;
       const next = { ...s };
       // Once the first finger has lifted, a finger still on the beach takes over when it moves.
       if (!s.finger) {
@@ -557,7 +558,7 @@ export const patrolAim = (s: Pick<PatrolState, "shots" | "landed">) => (s.shots 
 export function patrolStars(s: PatrolState, level: PatrolLevel | null = levelOf(s)): 0 | 1 | 2 | 3 {
   if (s.phase !== "cleared" || !level) return 0;
   const hit = s.lives.hit;
-  return hit === 0 && s.landed * 100 >= level.aim * s.shots ? 3 : hit <= 1 ? 2 : 1;
+  return hit === 0 && s.shots > 0 && s.landed * 100 >= level.aim * s.shots ? 3 : hit <= 1 ? 2 : 1;
 }
 export const patrolResult = (s: PatrolState) => resultIn(levelOf(s), s);
 function resultIn(level: PatrolLevel | null, s: PatrolState): PatrolResult | null {

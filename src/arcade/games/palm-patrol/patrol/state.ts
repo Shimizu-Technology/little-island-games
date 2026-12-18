@@ -179,4 +179,6 @@ export const telegraphTicksFor = (helper: boolean) => (helper ? HELPER_TELEGRAPH
 /** A shield that began the round empty (a W5–W6 gap) stays empty. */
 export const startShields = (gap: number) => [0, 1, 2].map((i) => (i === gap ? 0 : SHIELD_BUMPS));
 export const patrolScore = (caught: number) => Math.min(MAX_SCORE, caught * POINTS_PER_BEETLE);
+/** A finger id the rules keep: any whole or fractional number within ±1e9. */
+export const fingerId = (id: unknown): id is number => typeof id === "number" && Number.isFinite(id) && Math.abs(id) <= 1e9;
 export const volleysInFlight = (husks: readonly Husk[]) => new Set(husks.map((h) => h.volley)).size;

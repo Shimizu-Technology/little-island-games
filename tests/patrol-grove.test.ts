@@ -322,7 +322,7 @@ describe("breathers and breaks", () => {
       rest++;
       expect(s.marchY).toBe(0);
     }
-    expect(s.shots).toBeLessThanOrEqual(shots + 1);
+    expect(s.shots).toBe(shots);
     expect(rest).toBe(BREATHER_TICKS);
     expect(s.stage).toBe("fight");
     expect(s.burst).toBe(0);

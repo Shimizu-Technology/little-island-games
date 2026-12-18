@@ -163,5 +163,4 @@ export const cuts: Record<string, (seconds: number) => number[]> = {
 };
 
 export const view = patrolView;
-export const levelFor = (id: string): PatrolLevel => patrolLevel(id as `w1-${number}`)!;
 export const start = (l: PatrolLevel | "endless", seed = 1, helper = false) => createPatrol(l, seed, helper);
