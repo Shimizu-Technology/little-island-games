@@ -5,10 +5,11 @@
  * another" kept whole on screen at the largest text on every screen, for every fact a served round can ask.
  */
 import { describe, expect, it } from 'vitest';
+import type { LevelId } from '../src/arcade/types';
 import { palmWorkedHint } from '../src/arcade/games/palm-patrol/engine';
 import { createPatrol, patrolDiveSpeed, patrolSwaySpeed, type PatrolState } from '../src/arcade/games/palm-patrol/patrol/engine';
 import { courseFor, patrolLevel, patrolLevels, type PatrolLevel } from '../src/arcade/games/palm-patrol/patrol/levels';
-import { groveLevels } from '../src/arcade/games/palm-patrol/patrol/numberGrove';
+import { groveLevels, HOVER_Y, PICK_BOTTOM, PICK_TOP } from '../src/arcade/games/palm-patrol/patrol/numberGrove';
 import { roundFacts } from '../src/arcade/games/palm-patrol/patrol/numberGroveBot';
 import { provedGrove } from '../src/arcade/games/palm-patrol/patrol/numberGroveProved';
 import { BREATHER_NOTICE, CROWN_NOTICE, patrolView, TAP_TO_CONTINUE } from '../src/arcade/games/palm-patrol/patrol/view';
@@ -21,7 +22,6 @@ import {
 import { GROVE_HELPER, nextFactWords, SCREEN_HELPER, spokenPrompt } from '../src/arcade/games/palm-patrol/play/numberGrove';
 import { DIVE_WORDS, heartWords, REPAIR_WORDS, REPEAT_TICKS, REST_WORDS, resultWords, TWIN_WORDS, waveWords, PatrolAnnouncer } from '../src/arcade/games/palm-patrol/play/voice';
 import { PATROL_HELPER } from '../src/arcade/games/palm-patrol/play/words';
-import { PICK_BOTTOM, PICK_TOP, HOVER_Y } from '../src/arcade/games/palm-patrol/patrol/numberGrove';
 import { groveFraming } from '../src/arcade/games/palm-patrol/three/view';
 import { botRound, driveTicks } from './helpers/palm-drive';
 
@@ -170,7 +170,7 @@ describe('Helper\'s line on the card and the Pause sheet matches what Helper doe
   });
 
   it('and the rules do exactly that, in every world and Endless: slower drift and dives, longer warnings, five hearts', () => {
-    for (const level of [...['w1-3', 'w2-1', 'w3-5', 'w4-8', 'w5-5', 'w6-8'].map((id) => patrolLevel(id)!), 'endless' as const]) {
+    for (const level of [...['w1-3', 'w2-1', 'w3-5', 'w4-8', 'w5-5', 'w6-8'].map((id) => patrolLevel(id as LevelId)!), 'endless' as const]) {
       const off = createPatrol(level, 3, false), on = createPatrol(level, 3, true);
       expect([off.lives.maxHearts, on.lives.maxHearts]).toEqual([3, 5]);
       expect(patrolSwaySpeed(on)).toBeLessThan(patrolSwaySpeed(off));

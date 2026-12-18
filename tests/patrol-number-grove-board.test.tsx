@@ -249,7 +249,8 @@ describe('answering', () => {
     expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
   });
 
-  for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [667, 375, 0], [844, 390, 0], [932, 430, 0]] as const)
+  // On a short landscape phone the hint moves into the right margin instead (PP1.14): see the test after this one.
+  for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [375, 667, 68], [1133, 744, 72]] as const)
     it(`stacks the worked hint below Help in one column, clear of the beetles, at ${w} x ${h} and the largest text`, async () => {
       await mount({ width: w, height: h, overlayTop: top });
       await untilAsking();
@@ -283,6 +284,27 @@ describe('answering', () => {
       expect(texts.length).toBeGreaterThan(1);
       for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.4);
       expect(Number(style.width)).toBeCloseTo(Math.max(0, f.boxWidth - 16), 6);
+    });
+
+  for (const [w, h] of [[667, 375], [844, 390], [932, 430]] as const)
+    it(`puts the worked hint in the right margin under the stats, with Help under the beetles, at ${w} x ${h} and the largest text`, async () => {
+      await mount({ width: w, height: h, overlayTop: 0 });
+      await untilAsking();
+      const f = groveFraming(w, h, stageInsets(0));
+      const help = () => all(n => (n.type as unknown) === 'Button')[0];
+      await act(async () => (help().props.onPress as () => void)());
+      await frame();
+      const column = byId('grove-help'), hint = byId('grove-hint');
+      expect(Number(flat(column.props.style).top)).toBeCloseTo(f.boxTop + HELP_Y * f.scale, 6);
+      expect((column.children as ReactTestInstance[]).map(k => (typeof k.type === 'string' ? k.type : 'composite'))).toEqual(['Button']);
+      const own = flat(hint.props.style);
+      expect(own.position).toBe('absolute');
+      expect(Number(own.left)).toBeGreaterThanOrEqual(f.boxLeft + f.boxWidth);
+      expect(Number(own.left) + Number(own.width)).toBeLessThanOrEqual(w);
+      const stats = flat(byId('grove-hud').props.style);
+      expect(Number(own.top)).toBeGreaterThan(Number(stats.top));
+      // Every dot row is a fixed number of fixed cells, so the hint's height is known at any text size.
+      expect(all(n => n.props.testID === 'grove-dot-row').length).toBeGreaterThan(0);
     });
 
   it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {

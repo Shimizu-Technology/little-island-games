@@ -16,7 +16,7 @@ import type { GroveStageView } from '../src/arcade/games/palm-patrol/play/groveS
 import type { StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import type { PatrolSurfaceProps } from '../src/arcade/games/palm-patrol/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
-import type { ArcadeResult } from '../src/arcade/types';
+import type { ArcadeLevel, ArcadeResult, LevelId } from '../src/arcade/types';
 
 const runtime = vi.hoisted(() => ({
   os: 'web',
@@ -81,8 +81,6 @@ vi.mock('../src/arcade/games/palm-patrol/play/groveRun', async (real) => {
 
 const { PatrolBoard } = await import('../src/arcade/games/palm-patrol/play/Board');
 const { NumberGroveBoard } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
-const { PatrolRun } = await import('../src/arcade/games/palm-patrol/play/controller');
-const { GroveRun } = await import('../src/arcade/games/palm-patrol/play/groveRun');
 const { patrolLevel, patrolLevels, courseFor } = await import('../src/arcade/games/palm-patrol/patrol/levels');
 const { groveLevel, groveLevels, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
 const { solvePrompt } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
@@ -97,8 +95,8 @@ const { CROWN_WORDS, DIVE_WORDS, waveWords } = await import('../src/arcade/games
 const { GROVE_DONE, nextFactWords, spokenPrompt } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { botRound, driveTicks, KeyboardChild } = await import('./helpers/palm-drive');
 
-type Run = InstanceType<typeof PatrolRun>;
-type GRun = InstanceType<typeof GroveRun>;
+type Run = import('../src/arcade/games/palm-patrol/play/controller').PatrolRun;
+type GRun = import('../src/arcade/games/palm-patrol/play/groveRun').GroveRun;
 type Level = NonNullable<ReturnType<typeof patrolLevel>>;
 type Results = { result: ArcadeResult; helped: boolean }[];
 
@@ -130,7 +128,7 @@ afterEach(async () => {
 type Screen = { w: number; h: number; top: number };
 const PHONE: Screen = { w: 390, h: 844, top: 47 };
 /** The header's `overlayTop` on a screen: the 48 pt bar under the top safe area, or 0 beside a "side" header. */
-const overlayOf = (s: Screen, level: Level | 'endless' | { id: string; world: 'learn' } = 'endless') =>
+const overlayOf = (s: Screen, level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless' = 'endless') =>
   palmHeaderMode(level, { width: s.w, height: s.h, players: 1 }, new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'])) === 'side' ? 0 : s.top + 48;
 const framingOf = (s: Screen, overlayTop: number) => groveFraming(s.w, s.h, stageInsets(overlayTop));
 
@@ -147,7 +145,7 @@ async function mountPatrol(level: Level | 'endless', o: { helper?: boolean; scre
   return runtime.runs[runtime.runs.length - 1] as Run;
 }
 async function mountGrove(id: string, o: { helper?: boolean; screen?: Screen } = {}) {
-  const screen = o.screen ?? PHONE, level = groveLevel(id)!, overlayTop = overlayOf(screen, level);
+  const screen = o.screen ?? PHONE, level = groveLevel(id as LevelId)!, overlayTop = overlayOf(screen, level);
   mounted = { results: [], ends: 0, screen, overlayTop, props: {} };
   const m = mounted;
   m.props = { level, seed: 0, helper: o.helper ?? false, active: true, outfit: 'island', onTone: () => {}, width: screen.w, height: screen.h, overlayTop,
@@ -166,9 +164,6 @@ async function rerender(extra: Record<string, unknown>) {
 async function frame(ticks = 5) {
   const gl = runtime.gl!;
   await act(async () => gl.onFrame({} as never, 0, 0, gl.active ? ticks / TICKS_PER_SECOND : 0));
-}
-async function seconds(s: number) {
-  for (let t = 0; t < s * 60; t++) await frame();
 }
 const all = (pred: (n: ReactTestInstance) => boolean) => tree!.root.findAll((n: ReactTestInstance) => typeof n.type === 'string' && pred(n));
 const byId = (id: string) => all((n) => n.props.testID === id)[0];
@@ -232,7 +227,7 @@ const KEY_SETS = [
 describe('finishing by touch on the web: a level in every world, Endless and every Number Grove level', () => {
   for (const id of ['w1-3', 'w2-6', 'w3-8', 'w4-2', 'w5-3', 'w6-8']) {
     it(`clears ${id} with 3 stars through the touch surface`, async () => {
-      const level = patrolLevel(id)!, bot = botRound(level, 0, false);
+      const level = patrolLevel(id as LevelId)!, bot = botRound(level, 0, false);
       const run = await mountPatrol(level);
       await playByTouch(run, bot.inputs);
       await finishBeat(run);
@@ -294,7 +289,7 @@ describe('finishing by keyboard on the web: a level in every world, Endless and 
   levels.forEach((id, i) => {
     const codes = KEY_SETS[i % KEY_SETS.length];
     it(`clears ${id} holding ${codes.left}, ${codes.right} and ${codes.toss}`, async () => {
-      const run = await mountPatrol(patrolLevel(id)!);
+      const run = await mountPatrol(patrolLevel(id as LevelId)!);
       await playByKeys(run, codes);
       await finishBeat(run);
       expect(run.state.phase).toBe('cleared');
@@ -505,7 +500,7 @@ describe('turning an iPad or a phone mid-wave keeps the exact same fair 360×600
 });
 
 describe('Helper switched on the Pause sheet mid-wave, in every world and Endless', () => {
-  const CASES: [string, Level | 'endless'][] = [...['w1-6', 'w2-5', 'w3-6', 'w4-3', 'w5-5', 'w6-8'].map((id) => [id, patrolLevel(id)!] as [string, Level]), ['endless', 'endless']];
+  const CASES: [string, Level | 'endless'][] = [...['w1-6', 'w2-5', 'w3-6', 'w4-3', 'w5-5', 'w6-8'].map((id) => [id, patrolLevel(id as LevelId)!] as [string, Level]), ['endless', 'endless']];
   for (const [name, level] of CASES) {
     it(`${name}: switching on and off mid-wave keeps the hits, latches helped, and changes speeds on the next tick${name === 'w1-6' ? '' : ', mid-telegraph too'}`, async () => {
       const bot = botRound(level, 0, false, level === 'endless' ? { until: (s) => s.wave > 5 } : {});
