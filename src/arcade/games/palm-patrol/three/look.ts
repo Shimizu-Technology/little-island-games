@@ -121,14 +121,17 @@ export const GROVE_ACTORS = {
   badgeDigit: '#2A1A14',
 } as const;
 
+/** The arcade world a grove look belongs to: Coconut Cove is `w1`, the other five live in worlds.ts. */
+export type GroveWorldId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6';
+
 export type GroveLook = {
-  readonly id: 'coconut-cove';
+  readonly id: GroveWorldId;
   readonly name: string;
   readonly skies: Record<Atmosphere['timeOfDay'], GroveSky>;
 };
 
 export const COCONUT_COVE: GroveLook = {
-  id: 'coconut-cove',
+  id: 'w1',
   name: 'Coconut Cove',
   skies: {
     day: {

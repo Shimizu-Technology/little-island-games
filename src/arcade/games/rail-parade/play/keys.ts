@@ -26,3 +26,36 @@ export function paradeKey(code: string, target: Focus): KeyAction | null {
   }
   return d ? { kind: 'turn', direction: d } : { kind: 'go' };
 }
+
+/**
+ * A click with no pointer behind it. On the web that is VoiceOver's activation: a pointer's own
+ * click counts one or more (`detail`). On Android, TalkBack and Switch Access press with a bare
+ * event, which has no DOM type and none of the touches a finger's release carries.
+ */
+export const assistiveClick = (e: { nativeEvent?: unknown } | null | undefined) => {
+  if (!e) return false;
+  const n = (e.nativeEvent ?? {}) as { type?: unknown; detail?: unknown; touches?: unknown };
+  if (n.type === undefined) return n.touches === undefined;
+  return n.type === 'click' && n.detail === 0;
+};
+
+/** A click this long after a press-in belongs to a new press. */
+export const PRESS_SPAN_MS = 1000;
+
+/**
+ * One on-screen arrow, as Crab Crossing's: its press-in turns (a touch, a mouse, or Space and Enter
+ * on the focused arrow). The click that may follow turns only when no press-in began it, which is a
+ * screen reader's activation, so nothing ever turns twice.
+ */
+export class ArrowPresses {
+  private at = -Infinity;
+  pressIn(now: number) {
+    this.at = now;
+    return true;
+  }
+  press(e: { nativeEvent?: unknown } | null | undefined, now: number) {
+    const began = now - this.at < PRESS_SPAN_MS;
+    this.at = -Infinity;
+    return !began && assistiveClick(e);
+  }
+}

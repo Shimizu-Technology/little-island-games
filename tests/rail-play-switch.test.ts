@@ -48,7 +48,7 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
     words: await import('../src/arcade/games/rail-parade/play/words'),
     meter: await import('../src/arcade/games/rail-parade/play/meter'),
     RailBoard: (await import('../src/arcade/games/rail-parade/View')).RailBoard,
-    RailPauseMeter: (await import('../src/arcade/games/rail-parade/play/PauseMeter')).RailPauseMeter,
+    RailPauseExtra: (await import('../src/arcade/games/rail-parade/play/lazy')).LazyRailPauseExtra,
     ParadeBoard: (await import('../src/arcade/games/rail-parade/play/Board')).ParadeBoard,
     GridTeaching: (await import('../src/arcade/games/grid/Teaching')).GridTeaching,
   };
@@ -143,8 +143,8 @@ describe('with the switch empty, as it ships', () => {
 
   it('adds nothing on the Pause sheet and draws no garden under the header', async () => {
     const m = await withWorlds();
-    // Its own meter, which draws nothing for a level the switch leaves off (tests/rail-play-board.test.tsx).
-    expect(m.play.PauseExtra).toBe(m.RailPauseMeter);
+    // Its own arrows switch and meter, loaded only when drawn and nothing for a level the switch leaves off (tests/rail-access-board.test.tsx).
+    expect(m.play.PauseExtra).toBe(m.RailPauseExtra);
     // Rail Parade's entry draws a level under the header only when the switch plays it (issue #308), and the
     // shared screen reads only that choice.
     const view = { width: 390, height: 844, players: 1 as const };
@@ -199,7 +199,7 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect((m.play.Board(props('endless', { scores, family: { mode: 'solo', strength: 'gentle', names: ['Bibi', 'Kai'] } }) as never) as unknown as El).props.best).toBeNull();
     expect((m.play.Board(props(m.play.level('w1-1'), { scores }) as never) as unknown as El).props.best).toBeNull();
     for (const id of ['w2-1', 'w6-8', 'learn-3'] as const) oldBoard(m, m.play.level(id));
-    expect(m.play.PauseExtra).toBe(m.RailPauseMeter);
+    expect(m.play.PauseExtra).toBe(m.RailPauseExtra);
     expect(m.play.onMap).toBe(m.meter.resetRailTally);
     for (const level of [m.play.level('w1-2'), 'endless' as const]) expect(m.choose.playsRail3D(level)).toBe(true);
     for (const id of ['w2-2', 'learn-1'] as const) expect(m.choose.playsRail3D(m.play.level(id))).toBe(false);
