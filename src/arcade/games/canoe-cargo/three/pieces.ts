@@ -104,18 +104,26 @@ export function stuckCrateGeometry(): BufferGeometry {
 /** This is the depth of a Number Voyage badge on the front of a parcel. The world lifts it by z · tan 8° so that it stays centred. */
 export const BADGE_Z = F + 0.04;
 
+/**
+ * The Number Voyage badge's radius and dark rim, in cells. The badge is sized for the numeral: at the
+ * smallest cell anywhere (21 pt, a compact phone held sideways) the numeral stands about 9 pt tall,
+ * the height of a bold 13 pt figure, as the spec asks.
+ */
+export const BADGE_RADIUS = 0.32;
+export const BADGE_RIM = 0.045;
+
 /** This is the Number Voyage badge on the front of a parcel, and the numerals are drawn over it. */
 export function badgeGeometry(): BufferGeometry {
-  const disc = paint(new CircleGeometry(0.24, 20).translate(0, 0, BADGE_Z), HARBOR_ACTORS.badge);
-  const rim = paint(new RingGeometry(0.24, 0.285, 20).translate(0, 0, BADGE_Z - 0.001), HARBOR_ACTORS.badgeRim);
+  const disc = paint(new CircleGeometry(BADGE_RADIUS, 20).translate(0, 0, BADGE_Z), HARBOR_ACTORS.badge);
+  const rim = paint(new RingGeometry(BADGE_RADIUS, BADGE_RADIUS + BADGE_RIM, 20).translate(0, 0, BADGE_Z - 0.001), HARBOR_ACTORS.badgeRim);
   return merge([disc, rim]);
 }
 
 /** The numerals sit just in front of their badge, so they are drawn over the cream disc. */
 export const DIGIT_Z = BADGE_Z + 0.006;
-/** The numeral's height and stroke on the badge, in cells: bold enough to read at the smallest 21 pt cell. */
-export const DIGIT_HEIGHT = 0.3;
-export const DIGIT_STROKE = 0.068;
+/** The numeral's height and stroke on the badge, in cells: about 8.8 pt tall and 1.7 pt thick on the smallest 21 pt cell. */
+export const DIGIT_HEIGHT = 0.42;
+export const DIGIT_STROKE = 0.08;
 
 type Stroke = readonly (readonly [number, number])[];
 /**
@@ -129,25 +137,42 @@ const DIGIT_STROKES: readonly (readonly Stroke[])[] = [
 ];
 
 /**
- * One Number Voyage numeral (1, 2 or 3) as dark rounded strokes, centred on the badge and facing the
- * camera. Each stroke is a run of flat bars with a round cap at every joint, so the corners read soft.
+ * One Number Voyage numeral (1, 2 or 3) as dark bold strokes, centred on the badge and facing the
+ * camera. Each stroke is one flat strip of triangles with mitred corners (a corner sharper than a
+ * right angle is trimmed), so a numeral costs about a dozen triangles and a full hold of them stays
+ * well inside the frame budget.
  */
 export function digitGeometry(value: number): BufferGeometry {
   const strokes = DIGIT_STROKES[Math.max(1, Math.min(3, Math.round(value))) - 1];
-  const s = DIGIT_HEIGHT / 4, t = DIGIT_STROKE;
-  const at = (x: number, y: number): [number, number] => [(x - 1) * s, (y - 2) * s];
-  const parts: BufferGeometry[] = [];
+  const s = DIGIT_HEIGHT / 4, half = DIGIT_STROKE / 2;
+  const pos: number[] = [];
   for (const stroke of strokes) {
-    stroke.forEach(([gx, gy], i) => {
-      const [x, y] = at(gx, gy);
-      parts.push(new CircleGeometry(t / 2, 8).translate(x, y, DIGIT_Z));
-      if (i === 0) return;
-      const [px, py] = at(stroke[i - 1][0], stroke[i - 1][1]);
-      const length = Math.hypot(x - px, y - py);
-      parts.push(new PlaneGeometry(length, t).rotateZ(Math.atan2(y - py, x - px)).translate((x + px) / 2, (y + py) / 2, DIGIT_Z));
+    const pts = stroke.map(([x, y]) => [(x - 1) * s, (y - 2) * s] as const);
+    // Each point's two strip edges: the miter of its two segments, no longer than twice the half width.
+    const edges = pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dir = (from: readonly [number, number], to: readonly [number, number]) => {
+        const l = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+        return [(to[0] - from[0]) / l, (to[1] - from[1]) / l] as const;
+      };
+      const d1 = i > 0 ? dir(a, p) : dir(p, b), d2 = i < pts.length - 1 ? dir(p, b) : d1;
+      let nx = -(d1[1] + d2[1]), ny = d1[0] + d2[0];
+      const nl = Math.hypot(nx, ny) || 1;
+      nx /= nl; ny /= nl;
+      const cos = Math.max(0.5, nx * -d1[1] + ny * d1[0]);
+      const k = half / cos;
+      return [[p[0] + nx * k, p[1] + ny * k], [p[0] - nx * k, p[1] - ny * k]] as const;
     });
+    for (let i = 1; i < edges.length; i++) {
+      const [a0, a1] = edges[i - 1], [b0, b1] = edges[i];
+      pos.push(a0[0], a0[1], DIGIT_Z, a1[0], a1[1], DIGIT_Z, b0[0], b0[1], DIGIT_Z);
+      pos.push(b0[0], b0[1], DIGIT_Z, a1[0], a1[1], DIGIT_Z, b1[0], b1[1], DIGIT_Z);
+    }
   }
-  return merge(parts.map(g => paint(g, HARBOR_ACTORS.badgeDigit)));
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return paint(g, HARBOR_ACTORS.badgeDigit);
 }
 
 function roundedSquare(size: number, radius: number): Shape {

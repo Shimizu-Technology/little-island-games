@@ -10,7 +10,7 @@ import { View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import type { CargoRowPreview } from '../cargo/voyage';
 import type { HarborFraming, Rect } from '../three/view';
-import { SUM_LINE_HEIGHT, SUM_TEXT_SCALE, sumLayout } from './layout';
+import { SUM_LINE_HEIGHT, SUM_TEXT_PAD, SUM_TEXT_SCALE, sumLayout } from './layout';
 import { rowsLabel, rowWords, rowWordsShort, sumGoalLine } from './words';
 
 const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
@@ -35,7 +35,7 @@ export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   card: { borderRadius: 12, backgroundColor: 'rgba(16,47,57,.72)', borderWidth: 1, borderColor: 'rgba(247,205,131,.8)' },
-  row: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6, borderRadius: 10, backgroundColor: 'rgba(16,47,57,.82)', overflow: 'hidden' },
+  row: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: SUM_TEXT_PAD, borderRadius: 10, backgroundColor: 'rgba(16,47,57,.82)', overflow: 'hidden' },
   // A full row that makes the sum: warm gold, dark words. A full row that misses: a muted rim.
   match: { backgroundColor: '#FFD15C', borderWidth: 1, borderColor: '#FFF4C7' },
   miss: { borderWidth: 1, borderColor: 'rgba(255,255,255,.45)' },

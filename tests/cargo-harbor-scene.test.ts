@@ -673,6 +673,8 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
                 board, mode, showButtons, atmosphere, outfit, clock: 6, reducedMotion: false,
                 active: [{ row: -3, col: 3, kind: heaviest, value: 2 }, { row: -2, col: 3, kind: heaviest, value: 2 }, { row: -1, col: 3, kind: heaviest, value: 1 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
                 landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
+                // CC1.20: Helper's golden shimmer on a four-cell hint spot (drawn in Number Voyage only).
+                hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
                 canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
                 dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },

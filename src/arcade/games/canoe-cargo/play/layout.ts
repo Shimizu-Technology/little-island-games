@@ -118,7 +118,9 @@ export const SUM_TEXT_SCALE = 1.3;
 export const SUM_GLYPH_EM = 0.64;
 /** The most characters a full line or a grid pill ever shows (play/words.ts `rowWords` and `rowWordsShort`). */
 export const SUM_LINE_CHARS = 21;
-export const SUM_PILL_CHARS = 11;
+export const SUM_PILL_CHARS = 10;
+/** Room inside each line or pill on either side of its words (pt). */
+export const SUM_TEXT_PAD = 6;
 /** The sum text's size range (pt): never larger than a 20 pt row holds at the largest text size. */
 export const SUM_FONT = { min: 9, max: 12 } as const;
 /** A line of text is this many times its font size tall. */
@@ -127,9 +129,9 @@ export const SUM_LINE_HEIGHT = 1.2;
 export type SumSlot = { readonly rect: Rect; readonly short: boolean };
 export type SumLayout = { readonly area: Rect; readonly slots: readonly SumSlot[]; readonly font: number; readonly grid: boolean };
 
-/** The font that fits `chars` characters across `width` at the largest text size, kept inside SUM_FONT. */
+/** The font that fits `chars` characters across a `width` slot, inside its padding, at the largest text size, kept inside SUM_FONT. */
 export const sumFont = (width: number, chars: number) =>
-  Math.max(SUM_FONT.min, Math.min(SUM_FONT.max, Math.floor(width / (chars * SUM_GLYPH_EM * SUM_TEXT_SCALE))));
+  Math.max(SUM_FONT.min, Math.min(SUM_FONT.max, Math.floor((width - 2 * SUM_TEXT_PAD) / (chars * SUM_GLYPH_EM * SUM_TEXT_SCALE))));
 
 /** Where Number Voyage's row sums go for `count` rows (0 shows one line naming the sum), or null outside Number Voyage. */
 export function sumLayout(f: HarborFraming, count: number): SumLayout | null {

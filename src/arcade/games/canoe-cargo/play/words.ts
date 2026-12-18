@@ -63,7 +63,7 @@ export function rowWords(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete'
 export function rowWordsShort(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>, sum: number): string {
   if (r.match) return `${r.sum} ✓ match`;
   if (r.complete) return `${r.sum}, not ${sum}`;
-  return `${r.sum} · ${r.missing} left`;
+  return `${r.sum}, ${r.missing} left`;
 }
 
 /** The sum band's one line while no bundle is there to place: the level's sum. */
