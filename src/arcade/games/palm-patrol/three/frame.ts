@@ -3,6 +3,7 @@ import type { BurstKind } from './bursts';
 import type { LauncherDesignId } from './launcher';
 import type { CheerReason } from './stance';
 import type { SafeInsets } from './view';
+import type { GroveScenery } from './worldScenery';
 
 /**
  * What the rules hand the grove each frame. Positions are logical units in the 360 x 600 playfield
@@ -79,4 +80,6 @@ export type GroveSceneFrame = {
   readonly atmosphere?: Atmosphere;
   /** The chosen launcher and basket design (defaults to the world's current one). */
   readonly launcher?: LauncherDesignId;
+  /** The world whose scenery the grove shows, or the two it is easing between (keeps the current one when absent). */
+  readonly scenery?: GroveScenery;
 };

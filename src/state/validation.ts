@@ -32,7 +32,7 @@ import { arcadeIds, validArcade, migrateArcade, type ArcadeId, type ArcadeSave }
 import { validPersonalization, type Personalization } from "../personalization/model";
 import { validProfiles, projectProfile, type Profiles } from "./profiles";
 import { validSchool, validSchoolTogether, type SchoolProgress, type SchoolTogetherProgress } from "../learn/schoolProgress";
-export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; /** Learners who chose "Make it later" on the first islander sheet; absent means none. Older builds ignore it. */ islanderLater?: string[]; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm"; showCargoButtons?: boolean; cargoDragFeel?: CargoDragFeel };
+export type Settings = { unlockSeasonalPacks?: boolean; /** Crab Crossing's on-screen arrows; absent means shown. Older builds ignore it. */ crossingArrows?: boolean; /** Rail Parade's on-screen arrows; absent means hidden. Older builds ignore it. */ railArrows?: boolean; /** Learners who chose "Make it later" on the first islander sheet; absent means none. Older builds ignore it. */ islanderLater?: string[]; learningBridges?: Partial<Record<string, LearnId[]>>; learningComfort?: Partial<Record<string, Comfort>>; sound: boolean; help: boolean; homeNavigationSeen?: boolean; learningIslander?: boolean; practice?: PracticeSettings; narration?: boolean; effects?: boolean; automaticSpeech?: boolean; narrationVolume?: number; voice?: "warm" | "calm"; showCargoButtons?: boolean; cargoDragFeel?: CargoDragFeel };
 /** Canoe Cargo drag sensitivity, a family preference; read through `cargoSettings` so omitted means `"standard"`. */
 export type CargoDragFeel = "gentle" | "standard" | "snappy";
 export const cargoDragFeels: readonly CargoDragFeel[] = ["gentle", "standard", "snappy"];
@@ -419,7 +419,7 @@ export function parseSave(raw: string): Save {
     !obj(v.settings) ||
     typeof v.settings.sound !== "boolean" ||
     typeof v.settings.help !== "boolean" ||
-    ["narration", "effects", "automaticSpeech", "learningIslander", "homeNavigationSeen", "unlockSeasonalPacks", "crossingArrows", "showCargoButtons"].some(k => (v.settings as Record<string, unknown>)[k] !== undefined && typeof (v.settings as Record<string, unknown>)[k] !== "boolean") ||
+    ["narration", "effects", "automaticSpeech", "learningIslander", "homeNavigationSeen", "unlockSeasonalPacks", "crossingArrows", "railArrows", "showCargoButtons"].some(k => (v.settings as Record<string, unknown>)[k] !== undefined && typeof (v.settings as Record<string, unknown>)[k] !== "boolean") ||
     (v.settings.narrationVolume !== undefined && (typeof v.settings.narrationVolume !== "number" || !Number.isFinite(v.settings.narrationVolume) || v.settings.narrationVolume < 0 || v.settings.narrationVolume > 1)) ||
     (v.settings.voice !== undefined && !["warm", "calm"].includes(v.settings.voice as string)) ||
     (v.settings.cargoDragFeel !== undefined && !cargoDragFeels.includes(v.settings.cargoDragFeel as CargoDragFeel)) ||

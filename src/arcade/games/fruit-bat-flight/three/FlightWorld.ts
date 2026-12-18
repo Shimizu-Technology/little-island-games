@@ -521,7 +521,7 @@ export class FlightWorld {
     const clock = frame.clock;
     if (this.hasUpdated && clock < this.prevClock) this.resetMotionState();
 
-    const view = flightView(frame.width, frame.height, this.viewScratch);
+    const view = flightView(frame.width, frame.height, this.viewScratch, frame.clearTop ?? 0);
     const islanderX = frame.islander.x;
     applyFlightCamera(this.camera, view, islanderX);
     const camX = cameraWorldXForFlight(view, islanderX);

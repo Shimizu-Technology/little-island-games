@@ -1,0 +1,312 @@
+/**
+ * p2.04 (issue #188): Fruit Bat Flight's 3D board as React mounts it. The GL surface and the 3D stage
+ * are stand-ins that record what the board asks of them; the flight itself is real. Covers a tap as
+ * the finger goes down and on the next frame, even before the first one; the HUD; "Tap to fly"; the
+ * 3, 2, 1 count; Pause and turning the device; `onEnd` before the result; `helped` from the engine;
+ * Finish; keys on the web; the frame meter on the Pause sheet; the header's clearance; and the forest
+ * freed when the board goes.
+ */
+import React from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FlightView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
+import type { FlightSurfaceProps } from '../src/arcade/games/fruit-bat-flight/play/touchSurface';
+import type { GLFrame } from '../src/arcade/kit3d/GLStage';
+
+const runtime = vi.hoisted(() => ({
+  os: 'ios',
+  gl: null as null | { onFrame: GLFrame; active: boolean },
+  view: null as null | FlightView,
+  stages: [] as { disposed: boolean; dt: number[]; clear: number[]; world: string; atmosphere: unknown }[],
+  surface: [] as FlightSurfaceProps[],
+  clock: 0,
+  meter: true,
+}));
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy' }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({
+  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+    runtime.gl = p;
+    return null;
+  },
+}));
+vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', () => ({
+  FlightStage: class {
+    record = { disposed: false, dt: [] as number[], clear: [] as number[], world: '', atmosphere: undefined as unknown };
+    constructor(o: { world: string; atmosphere?: unknown }) {
+      this.record.world = o.world;
+      this.record.atmosphere = o.atmosphere;
+      runtime.stages.push(this.record);
+    }
+    setClearTop(v: number) { this.record.clear.push(v); }
+    update(v: FlightView, dt: number) {
+      runtime.view = v;
+      this.record.dt.push(dt);
+    }
+    render() {}
+    dispose() { this.record.disposed = true; }
+  },
+}));
+vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
+  FlightSurface: (p: FlightSurfaceProps) => {
+    runtime.surface.push(p);
+    return null;
+  },
+}));
+
+const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
+const { FlightPauseMeter } = await import('../src/arcade/games/fruit-bat-flight/play/PauseMeter');
+const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
+const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
+const { flightLevel: oldLevel } = await import('../src/arcade/games/scrolling/content');
+const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
+
+const FRAME = 1 / 60;
+const W11 = flightLevel('w1-1')!;
+let tree: ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], clock: 0, meter: true });
+  vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
+  resetFlightTally();
+});
+afterEach(async () => {
+  if (tree) await act(async () => tree!.unmount());
+  tree = undefined;
+  (choose.FLIGHT_3D as Set<string>).clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+type Props = Partial<React.ComponentProps<typeof FlightBoard3D>>;
+const base = { level: W11, seed: 0, helper: false, active: true, onResult: () => {}, onTone: () => {}, width: 390, height: 844 };
+const board = (p: Props = {}) => <FlightBoard3D {...base} {...p} />;
+async function mount(p: Props = {}) {
+  await act(async () => { tree = create(board(p)); });
+}
+async function update(p: Props = {}) {
+  await act(async () => tree!.update(board(p)));
+}
+/** One drawn frame from the GL surface: dt while active, 0 while paused. */
+async function frame() {
+  const gl = runtime.gl!;
+  await act(async () => gl.onFrame({} as never, 390, 844, gl.active ? FRAME : 0));
+  return runtime.view!;
+}
+async function frames(seconds: number) {
+  for (let t = 0; t < seconds; t += FRAME) await frame();
+  return runtime.view!;
+}
+const has = (id: string) => tree!.root.findAll((n: ReactTestInstance) => n.props.testID === id && typeof n.type === 'string').length > 0;
+const byId = (id: string) => tree!.root.find((n: ReactTestInstance) => n.props.testID === id && typeof n.type === 'string');
+const text = (n: ReactTestInstance): string => n.children.map((c) => (typeof c === 'string' ? c : text(c))).join('');
+const buttons = () => tree!.root.findAll((n: ReactTestInstance) => n.type === ('Button' as never));
+const surface = () => runtime.surface[runtime.surface.length - 1];
+const tap = () => act(async () => surface().tap());
+/** Taps from each hover and never otherwise, until the engine has a result. */
+async function crashOut(onEach?: () => void) {
+  for (let i = 0; i < 60 * 120 && !(runtime.view && ['over', 'cleared', 'stopped'].includes(runtime.view.phase)); i++) {
+    if (runtime.view && (runtime.view.phase === 'start' || runtime.view.phase === 'hover')) await tap();
+    await frame();
+    onEach?.();
+  }
+}
+
+describe('the board', () => {
+  it('shows trees against the target, golden fruit, score and hearts below the header, and "Tap to fly" before the first tap', async () => {
+    await mount({ overlayTop: 70, overlayInsets: { left: 0, right: 0, bottom: 34 } });
+    await frame();
+    expect(byId('flight3d-hud').props.style).toEqual(expect.arrayContaining([expect.objectContaining({ top: 76, left: 10 })]));
+    expect(text(byId('flight3d-trees'))).toBe(`0/${W11.target}TREES`);
+    expect(text(byId('flight3d-golden'))).toBe(`0/${W11.fruitGoal}`);
+    expect(byId('flight3d-golden').props.accessibilityLabel).toBe(`0 of ${W11.fruitGoal} golden fruit`);
+    expect(text(byId('flight3d-score'))).toBe('SCORE0');
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    expect(has('flight3d-tap-to-fly')).toBe(true);
+    // No Finish in a level.
+    expect(buttons()).toHaveLength(0);
+    expect(runtime.stages[0].world).toBe('w1');
+  });
+
+  it('lifts on the next frame for a tap made as the flight appears, before any frame is drawn', async () => {
+    await mount();
+    expect(surface().active).toBe(true);
+    await tap();
+    const v = await frame();
+    expect(v.phase).toBe('fly');
+    expect(v.vy).toBeGreaterThan(0.6);
+    expect(has('flight3d-tap-to-fly')).toBe(false);
+  });
+
+  it('never drops a fast tap: three taps in three frames are three lifts', async () => {
+    const tones: string[] = [];
+    await mount({ onTone: (t) => tones.push(t) });
+    for (let i = 0; i < 3; i++) {
+      await tap();
+      await frame();
+    }
+    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+  });
+
+  it('freezes exactly on Pause, then shows "Tap to fly"; that tap counts 3, 2, 1 and the flight carries on', async () => {
+    await mount();
+    await tap();
+    await frames(0.4);
+    await update({ active: false });
+    const frozen = await frame();
+    expect(frozen.phase).toBe('paused');
+    expect(surface().active).toBe(false);
+    for (let i = 0; i < 10; i++) expect(await frame()).toEqual(frozen);
+    expect(runtime.stages[0].dt.slice(-10)).toEqual(Array(10).fill(0));
+    await update({ active: true });
+    expect(has('flight3d-tap-to-fly')).toBe(true);
+    await tap();
+    await frame();
+    expect(has('flight3d-tap-to-fly')).toBe(false);
+    expect(text(byId('flight3d-count'))).toBe('3');
+    const v = await frames(1.6);
+    expect(has('flight3d-count')).toBe(false);
+    expect(v.phase).toBe('fly');
+    expect(v.x).toBeGreaterThan(frozen.x);
+  });
+
+  it('freezes a moving flight when the device turns, as Pause does', async () => {
+    await mount();
+    await tap();
+    await frames(0.3);
+    const x = runtime.view!.x;
+    await update({ width: 844, height: 390 });
+    const v = await frames(0.5);
+    expect(v.phase).toBe('ready');
+    expect(v.x).toBe(x);
+    expect(has('flight3d-tap-to-fly')).toBe(true);
+  });
+
+  it('does not freeze for the arena settling its first measured size as the flight appears, but does for any later change', async () => {
+    await mount();
+    await tap();
+    await frames(0.3);
+    // The shared screen's first estimate of the arena settles to its measured size: same way up.
+    await update({ width: 390, height: 790 });
+    let v = await frames(0.2);
+    expect(v.phase).toBe('fly');
+    expect(has('flight3d-tap-to-fly')).toBe(false);
+    // Any later change of size freezes it, as a turn does.
+    await update({ width: 390, height: 760 });
+    v = await frames(0.2);
+    expect(v.phase).toBe('ready');
+  });
+
+  it('calls onEnd as soon as the engine has a result, before onResult, and reports helped from the engine', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const onResult = vi.fn(() => order.push('result')),
+      onEnd = vi.fn(() => order.push('end'));
+    await mount({ onResult, onEnd, helper: true });
+    await crashOut();
+    expect(runtime.view!.phase).toBe('over');
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(250); });
+    expect(order).toEqual(['end', 'result']);
+    const [result, helped] = onResult.mock.calls[0] as unknown as [Record<string, unknown>, boolean];
+    expect(helped).toBe(true);
+    expect(result).toEqual({ cleared: false, outcome: 'game-over', stars: 0, score: expect.any(Number), detail: expect.stringMatching(/palms passed · \d+ golden fruit · 5 hits$/), facts: { fruit: expect.any(Number) } });
+    expect(Object.keys(result)).not.toContain('end');
+  });
+
+  it('gives Endless hearts and a Finish button that keeps the score', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    await mount({ level: 'endless', onResult });
+    expect(has('flight3d-trees')).toBe(false);
+    expect(has('flight3d-golden')).toBe(false);
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    expect(runtime.stages[0].world).toBe('w1');
+    await tap();
+    await frames(5);
+    const score = runtime.view!.score;
+    await act(async () => (buttons()[0].props.onPress as () => void)());
+    await frame();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', score });
+  });
+
+  it('lifts with Space, Up and W on the web, not on a key repeat, and not while typing', async () => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    const tones: string[] = [];
+    await mount({ onTone: (t) => tones.push(t) });
+    const key = (code: string, extra: Record<string, unknown> = {}) => act(async () => listeners.at(-1)!({ code, repeat: false, preventDefault: () => {}, target: null, ...extra }));
+    for (const code of ['Space', 'ArrowUp', 'KeyW']) {
+      await key(code);
+      await frame();
+    }
+    await key('KeyW', { repeat: true });
+    await frame();
+    await key('Space', { target: { closest: (sel: string) => (sel.startsWith('input') ? {} : null) } });
+    await frame();
+    await key('KeyS');
+    await frame();
+    expect(tones.filter((t) => t === 'flight-flap')).toHaveLength(3);
+  });
+
+  it('keeps the playfield below the header and HUD row in portrait, and below the header alone in landscape', async () => {
+    await mount({ overlayTop: 120 });
+    await act(async () => byId('flight3d-hud').props.onLayout({ nativeEvent: { layout: { x: 10, y: 126, width: 370, height: 40 } } }));
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo((126 + 40 + 4) / 844, 12);
+    await update({ overlayTop: 60, width: 844, height: 390 });
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(64 / 390, 12);
+    // In landscape the HUD is a column at the left, behind the Islander.
+    expect(byId('flight3d-hud').props.style).toEqual(expect.arrayContaining([expect.objectContaining({ alignItems: 'flex-start' })]));
+  });
+
+  it('re-divides the HUD row\'s last measured bottom when the board\'s height changes and the row doesn\'t move', async () => {
+    await mount({ overlayTop: 120 });
+    await act(async () => byId('flight3d-hud').props.onLayout({ nativeEvent: { layout: { x: 10, y: 126, width: 370, height: 40 } } }));
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(170 / 844, 12);
+    await update({ overlayTop: 120, height: 900 });
+    expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(170 / 900, 12);
+  });
+
+  it('frees the forest when the board goes', async () => {
+    await mount();
+    await frame();
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    expect(runtime.stages[0].disposed).toBe(true);
+  });
+});
+
+describe('the frame meter on the Pause sheet (test builds)', () => {
+  it('counts only frames drawn while the world moves, and shows only for a level the switch plays', async () => {
+    (choose.FLIGHT_3D as Set<string>).add('w1');
+    await mount();
+    await frames(0.5);
+    expect(flightTally().frames).toBe(0);
+    await tap();
+    await frames(1);
+    expect(flightTally().frames).toBeGreaterThan(50);
+    await update({ active: false });
+    const counted = flightTally().frames;
+    await frames(0.5);
+    expect(flightTally().frames).toBe(counted);
+    const meter = FlightPauseMeter({ level: W11 }) as unknown as { props: { testID: string } };
+    expect(meter.props.testID).toBe('flight-frame-meter');
+    expect(FlightPauseMeter({ level: oldLevel('w2-1') })).toBeNull();
+    expect(FlightPauseMeter({ level: 'endless' })).toBeNull();
+    runtime.meter = false;
+    expect(FlightPauseMeter({ level: W11 })).toBeNull();
+  });
+
+  it('shows nothing with the switch empty, as it ships', () => {
+    for (const level of [oldLevel('w1-1'), oldLevel('w3-2'), oldLevel('learn-1'), 'endless' as const]) expect(FlightPauseMeter({ level })).toBeNull();
+  });
+});

@@ -16,6 +16,7 @@ import { hudChanged, hudOf, type ParadeHud } from './hud';
 import { paradeCheer } from './cheers';
 import { NEST_BEAT } from './moments';
 import type { ParadeSound } from './reactions';
+import { ParadeAnnouncer, resultWords } from './voice';
 
 const TICK: ParadeInput = { type: 'tick' };
 
@@ -33,6 +34,10 @@ export class ParadeRun {
   onEnd: (end: ParadeEnding) => void = () => {};
   /** The ending's beat has played: the result card may show. */
   onDone: () => void = () => {};
+  /** Speaks to a screen reader; null while none is on, and then nothing is worked out or said. */
+  onSay: ((words: string) => void) | null = null;
+  private readonly announcer: ParadeAnnouncer;
+  private readonly endless: boolean;
   private readonly gesture = new SwipeGesture();
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
   private readonly waiting: ParadeInput[] = [];
@@ -51,6 +56,8 @@ export class ParadeRun {
     this.target = level === 'endless' ? null : level.target;
     this.best = level === 'endless' ? best : null;
     this.hud = hudOf(this.state, this.target);
+    this.announcer = new ParadeAnnouncer(this.target);
+    this.endless = level === 'endless';
   }
   get currentHud() {
     return this.hud;
@@ -59,13 +66,14 @@ export class ParadeRun {
   get finished() {
     return this.done;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (sound: ParadeSound) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void }) {
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (sound: ParadeSound) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void; onSay?: ((words: string) => void) | null }) {
     const was = this.active;
     this.active = o.active;
     this.onHud = o.onHud;
     this.onSound = o.onSound;
     this.onEnd = o.onEnd;
     this.onDone = o.onDone;
+    this.onSay = o.onSay ?? null;
     // Helper switched on the Pause sheet counts at once: hearts follow it, and switching it off after
     // too many hits ends the round there and then, so closing Pause goes straight to the result.
     if (o.helper !== this.helper) {
@@ -139,6 +147,10 @@ export class ParadeRun {
       this.cheers++;
       this.onSound('cheer');
     }
+    if (this.onSay) {
+      const words = this.announcer.next(before, this.state);
+      if (words) this.onSay(words);
+    }
     this.publish();
     if (this.ended && !this.done) {
       this.beat -= dt;
@@ -165,6 +177,7 @@ export class ParadeRun {
       // The out-of-hearts bonk has already played in the engine; the nest's warm moment plays here.
       this.beat = result.end === 'nest' ? NEST_BEAT : 0;
       this.onEnd({ result, collected: s.collected, bumps: paradeBumps(s) });
+      this.onSay?.(resultWords(result, s.collected, this.endless));
     }
   }
   private finishBeat() {
