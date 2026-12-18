@@ -1,0 +1,16 @@
+/**
+ * Fruit Bat Flight's off switch on its own (spec: "The off switch", "Two steps on"): the modes, by id,
+ * that play the new 3D flight, "learn" for Number Canopy and "endless" for Endless. It ships empty. This
+ * module imports nothing, so a shared module (the closet's words, the shelf and Home icon) can read the
+ * switch without loading the game's levels. `choose.ts` re-exports it, with the questions that read it.
+ */
+export const FLIGHT_3D: ReadonlySet<string> = new Set();
+
+/**
+ * Step 2 of the off switch, the gate build: every world, Number Canopy and Endless play the new game.
+ * Only then do the whole game's own surfaces change (the closet and its gliders, the shelf and Home
+ * icon, the tagline and the hero line). Read each time, so it follows the set. The modes are written
+ * out here because this file imports nothing; tests/flight-gliders.test.tsx checks them against the
+ * arcade's own world list.
+ */
+export const flightWholeGame = () => ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'].every(mode => FLIGHT_3D.has(mode));
