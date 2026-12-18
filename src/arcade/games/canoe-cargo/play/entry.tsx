@@ -1,9 +1,9 @@
 /**
  * Canoe Cargo's arcade entry with the off switch applied (spec: "Off switch"). `today` is the 2D entry
  * exactly as it plays now. A level whose world is in `on` plays the 3D hold with its own card, goal
- * line, Helper words, learning skill (Number Voyage), board, header and Pause-sheet frame meter; every other world, Number Voyage and
- * Free Play keep all of today's, field by field and level by level. With the switch empty, as it
- * ships, the entry is today's own object, unchanged.
+ * line, Helper words, learning skill (Number Voyage), board, header and Pause-sheet controls; every
+ * other world, Number Voyage and Free Play keep all of today's, field by field and level by level.
+ * With the switch empty, as it ships, the entry is today's own object, unchanged.
  *
  * Nothing here or in what it imports runs at load: the 3D board and meter load lazily (lazy.tsx), the
  * board's cues reuse the arcade's existing tones, and no sound, picture or engine starts until a round
@@ -56,7 +56,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
       const level = p.level === 'endless' ? p.level : cargo3DLevel(p.level, on)!;
       return <LazyCargoBoard3D level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere}
         best={level === 'endless' ? cargoBest(p.scores, p.family.names[0] ?? '') : null}
-        onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
+        onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} width={p.width} height={p.height} onPause={p.onPause}/>;
     },
   };
 }
