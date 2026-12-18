@@ -18,6 +18,7 @@ import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
 import * as meter from '../src/arcade/games/canoe-cargo/play/meter';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
+import { cargoTarget } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { CARGO_HELPER, CARGO_HELPER_2D, cargoGoal, cargoHelperFor } from '../src/arcade/games/canoe-cargo/play/words';
 
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -307,8 +308,17 @@ describe('served seeds', () => {
   it('never serves an unproved seed: a switched-on world with no proved pool or no canoe target keeps today\'s board', () => {
     const all = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const);
     for (const level of old.cargoLevels) expect(cargo3DLevel(level, all) === null, level.id).toBe(!(level.id in provedCargo.levels));
-    // A pool the bot proved for World 2 would still wait for World 2's canoe target (CC1.07).
-    expect(cargo3DLevel(old.cargoLevel('w2-1'), all, { levels: { 'w2-1': [1, 2, 3] } })).toBeNull();
+    // No canoe target yet (Number Voyage, until CC1.13): even a proved pool keeps today's board.
+    expect(cargoTarget('learn-1')).toBeNull();
+    expect(cargo3DLevel(old.cargoLevel('learn-1'), all, { levels: { 'learn-1': [1, 2, 3] } })).toBeNull();
+    // A target but no proved pool keeps today's board too.
+    expect(cargoTarget('w2-1')).not.toBeNull();
+    expect(cargo3DLevel(old.cargoLevel('w2-1'), all, { levels: {} })).toBeNull();
+    // World 2 has its canoe target since CC1.07: with a proved pool it builds, and serves only that pool.
+    const w2 = cargo3DLevel(old.cargoLevel('w2-1'), all, { levels: { 'w2-1': [1, 2, 3] } })!;
+    expect(w2).toMatchObject({ id: 'w2-1', world: 'w2', target: cargoTarget('w2-1'), seeds: [1, 2, 3] });
+    expect(w2.goals).toEqual([`Send ${cargoTarget('w2-1')} canoes`, 'Need one wave rescue at most', 'Need no wave rescue']);
+    expect(new Set(Array.from({ length: 64 }, (_, e) => cargoScoredSeed(w2, e * 7919)))).toEqual(new Set([1, 2, 3]));
     // Whatever pool proved.ts holds is what is served, with no other change.
     const level = cargo3DLevel(old.cargoLevel('w1-2'), all, { levels: { 'w1-2': [11, 22, 33] } })!;
     expect([0, 1, 2, 3].map((e) => cargoScoredSeed(level, e))).toEqual([11, 22, 33, 11]);
