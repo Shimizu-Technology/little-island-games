@@ -136,22 +136,24 @@ export function wallTime(x0: number, x1: number): number | null {
  */
 export function wallBounce(wall: -1 | 1, vx: number, vy: number, serve: number, helper: boolean) {
   "worklet";
-  const x = wall < 0 ? WALL_LO + WALL_INSET : WALL_HI - WALL_INSET;
-  let nx = -wall * Math.max(Math.abs(vx), MIN_WALL_VX),
-    ny = vy;
-  const floorVy = minVy(helper);
-  if (Math.abs(ny) < floorVy) ny = (ny < 0 ? -1 : 1) * floorVy;
-  const floor = WALL_SPEED_FLOOR * serve,
-    cap = speedCap(helper);
-  let speed = Math.hypot(nx, ny);
-  if (speed < floor) {
-    nx *= floor / speed;
-    ny *= floor / speed;
-    speed = floor;
+  const x = wall < 0 ? WALL_LO + WALL_INSET : WALL_HI - WALL_INSET,
+    inward = -wall,
+    along = vy < 0 ? -1 : 1,
+    floorVy = minVy(helper);
+  let nx = Math.max(Math.abs(vx), MIN_WALL_VX),
+    ny = Math.max(Math.abs(vy), floorVy);
+  // Keep the speed between the floor and the cap, then restore whichever minimum the scaling took away.
+  // Every serve is at least 176 u/s, so the floor leaves room for both minimums at once.
+  const raw = Math.hypot(nx, ny),
+    speed = clamp(raw, WALL_SPEED_FLOOR * serve, speedCap(helper));
+  nx *= speed / raw;
+  ny *= speed / raw;
+  if (ny < floorVy) {
+    ny = floorVy;
+    nx = Math.sqrt(Math.max(0, speed * speed - ny * ny));
+  } else if (nx < MIN_WALL_VX) {
+    nx = MIN_WALL_VX;
+    ny = Math.sqrt(Math.max(0, speed * speed - nx * nx));
   }
-  if (speed > cap) {
-    nx *= cap / speed;
-    ny *= cap / speed;
-  }
-  return { x, vx: nx, vy: ny };
+  return { x, vx: inward * nx, vy: along * ny };
 }
