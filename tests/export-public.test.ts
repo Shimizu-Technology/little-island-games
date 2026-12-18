@@ -7,20 +7,20 @@ import { describe, expect, it } from 'vitest';
 // Opt in on heavily loaded shared hosts; keep normal CI's hang guard unchanged.
 // This fixture copies and validates complete trees, not interactive latency.
 describe('public source export boundary', () => {
-  it('exports eligible source or rejects private family decisions atomically', () => {
+  it('exports eligible source, holds back Library records awaiting re-approval, and rejects private data atomically', () => {
     const scratch = mkdtempSync(join(tmpdir(), 'island-export-test-'));
     const snapshot = join(scratch, 'snapshot');
     const run = (script: string, target: string) => execFileSync(process.execPath, [script, target], { encoding: 'utf8', stdio: 'pipe' });
     try {
-      const library = JSON.parse(readFileSync('content/library/items.json', 'utf8'));
-      if (library.some((item: { review: { familyDecision?: { scope?: string } } }) => item.review.familyDecision?.scope === 'reconciled recommendations')) {
-        // The private family's named decision records must never enter a public
-        // source snapshot. Keep the production privacy guard fully enforced.
-        expect(() => run(resolve('scripts/export-public.mjs'), snapshot)).toThrow(/Privacy guard failed/);
-        expect(existsSync(snapshot)).toBe(false);
-        return;
-      }
       run(resolve('scripts/export-public.mjs'), snapshot);
+      // Library records awaiting family re-approval stay out; the rest of the Library still validates.
+      const held = JSON.parse(readFileSync('content/library/export-held.json', 'utf8')) as { items: string[]; files: { path: string }[] };
+      const exported = JSON.parse(readFileSync(join(snapshot, 'content/library/items.json'), 'utf8')) as { id: string }[];
+      expect(exported.length).toBeGreaterThan(0);
+      expect(exported.map(item => item.id).filter(id => held.items.includes(id))).toEqual([]);
+      for (const file of held.files) expect(existsSync(join(snapshot, file.path)), file.path).toBe(false);
+      expect(readFileSync(join(snapshot, 'content/library/export-held.json'), 'utf8')).toBe(readFileSync('content/library/export-held.json', 'utf8'));
+      for (const script of ['scripts/library/validate.mjs', 'scripts/library/destinations.mjs']) execFileSync(process.execPath, [script], { cwd: snapshot, stdio: 'pipe' });
       for (const name of ['src/app/index.tsx', 'modules/island-nearby/ios/IslandNearbyModule.swift', 'tests/fixtures/neural-audio.json', 'patches/expo-audio+57.0.5.patch', 'README.md', 'LICENSE']) expect(existsSync(join(snapshot, name)), name).toBe(true);
       for (const name of ['docs', '.git', 'node_modules', 'ios', 'android', 'dist', 'artifacts']) expect(existsSync(join(snapshot, name)), name).toBe(false);
       const app = JSON.parse(readFileSync(join(snapshot, 'app.json'), 'utf8'));

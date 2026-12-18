@@ -24,6 +24,48 @@ const secret = /-----BEGIN (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\b(?:
 const credentialField = /["']?(?:ascApiKeyId|appStoreConnectApiKeyId|apiKeyId|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["'][^"'\s]{8,}["']/i;
 const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|[^/]+\.(?:p8|p12|pem|key|mobileprovision)|credentials\.json)$/i;
 
+// Library records whose text still names a family member: hash-bound approved text, or the family's
+// own decision note. The family app keeps them; this export leaves them out until the family
+// re-approves reworded text. The list holds ids and paths only and is generated from scanFile by
+// scripts/library/export-held.mjs.
+export const HELD_PATH = 'content/library/export-held.json';
+export const LIBRARY_ITEM_FILES = ['book-items', 'content-pass-items', 'exhibit-items', 'items', 'legacy-items', 'new-items']
+  .map(name => `content/library/${name}.json`);
+export const LIBRARY_RECORD_FILES = [...LIBRARY_ITEM_FILES, 'content/library/content-pass-language.json'];
+const LIBRARY_SPEECH = 'scripts/learn/library.json', LIBRARY_RECEIPT = 'scripts/library/audio-receipt.json';
+let held;
+/** Held ids and record files, plus the speech keys and pictures that only held items use. */
+export function heldLibrary() {
+  if (held) return held;
+  held = { ids: new Set(), files: new Set(), speechKeys: new Set(), pictures: new Set() };
+  if (!existsSync(join(root, HELD_PATH))) return held;
+  const list = JSON.parse(readFileSync(join(root, HELD_PATH), 'utf8'));
+  if (list.schemaVersion !== 1 || !Array.isArray(list.items) || !Array.isArray(list.files)) throw new Error('Invalid Library hold list');
+  held.ids = new Set(list.items);
+  held.files = new Set(list.files.map(file => file.path));
+  const use = { held: { keys: new Set(), pictures: new Set() }, kept: { keys: new Set(), pictures: new Set() } };
+  const collect = (value, into) => {
+    if (Array.isArray(value)) value.forEach(child => collect(child, into));
+    else if (value && typeof value === 'object') {
+      if (typeof value.speechKey === 'string') into.keys.add(value.speechKey);
+      if (typeof value.path === 'string' && typeof value.alt === 'string') into.pictures.add(value.path);
+      Object.values(value).forEach(child => collect(child, into));
+    }
+  };
+  for (const path of LIBRARY_ITEM_FILES) if (existsSync(join(root, path)) && !held.files.has(path))
+    for (const item of JSON.parse(readFileSync(join(root, path), 'utf8'))) collect(item, held.ids.has(item.id) ? use.held : use.kept);
+  for (const category of JSON.parse(readFileSync(join(root, 'content/library/categories.json'), 'utf8'))) use.kept.keys.add(category.speechKey);
+  // The app derives these keys from an id (src/library/catalog.ts); a held topic falls back to its legacy page.
+  const derived = /^library-(?:question|name|word)-/;
+  held.speechKeys = new Set([...use.held.keys].filter(key => !use.kept.keys.has(key) && !derived.test(key)));
+  held.pictures = new Set([...use.held.pictures].filter(path => !use.kept.pictures.has(path)));
+  return held;
+}
+const heldOut = path => {
+  const { files, speechKeys, pictures } = heldLibrary();
+  return files.has(path) || pictures.has(path) || (/^assets\/audio\/[^/]+\.m4a$/.test(path) && speechKeys.has(path.slice(13, -4)));
+};
+
 export function isPrivateWordFile(name) {
   return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
 }
@@ -57,7 +99,7 @@ export function scanFile(name, bytes) {
 /** Every source path the export copies (README.md is added separately). */
 export function publicPaths() {
   return [...files, ...optional.filter(f => existsSync(join(root, f))),
-    ...directories.flatMap(d => tree(join(root, d), d))];
+    ...directories.flatMap(d => tree(join(root, d), d))].filter(path => !heldOut(path));
 }
 
 /** The bytes the export writes for a path: store identity and private scripts are stripped first. */
@@ -80,6 +122,19 @@ export function publicBytes(path) {
     for(const key of Object.keys(config.scripts)) if(key.startsWith('qa:') || key.startsWith('check:words') || key.startsWith('deliver:') || ['ios:preview-bundle-prep','ios:preview-build','ios:restore-generated'].includes(key)) delete config.scripts[key];
     config.scripts.check=config.scripts.check.replace(' && npm run check:words:export','');
     bytes=Buffer.from(JSON.stringify(config,null,2)+'\n');
+  } else if (LIBRARY_ITEM_FILES.includes(path) && heldLibrary().ids.size) {
+    // Leave held items out, with the links and collection memberships that point at them.
+    const { ids } = heldLibrary(), items = JSON.parse(bytes);
+    const kept = items.filter(item => !ids.has(item.id)).map(item => ({ ...item,
+      ...(Array.isArray(item.links) ? { links: item.links.filter(link => link.kind !== 'item' || !ids.has(link.target)) } : {}),
+      ...(Array.isArray(item.members) ? { members: item.members.filter(id => !ids.has(id)) } : {}) }));
+    if (JSON.stringify(kept) !== JSON.stringify(items)) bytes = Buffer.from(JSON.stringify(kept, null, 2) + '\n');
+  } else if ((path === LIBRARY_SPEECH || path === LIBRARY_RECEIPT) && heldLibrary().speechKeys.size) {
+    // Speech only held items use leaves with their recordings.
+    const config = JSON.parse(bytes), table = path === LIBRARY_SPEECH ? config : config.clips;
+    const before = Object.keys(table).length;
+    for (const key of heldLibrary().speechKeys) delete table[key];
+    if (Object.keys(table).length !== before) bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
   } else if (path === 'eas.json') {
     const config = JSON.parse(bytes);
     delete config.submit; // Contributors supply their own account, team and store app.
@@ -132,11 +187,11 @@ export function exportPublic(target) {
       throw new Error('Neural speech receipt and source map disagree.');
     // Staged Library recordings have an isolated, complete warm-only receipt.
     // This source snapshot is not shipping approval or a publication operation.
-    const libraryReceiptPath = join(root, 'scripts/library/audio-receipt.json');
-    const libraryClips = existsSync(libraryReceiptPath) ? JSON.parse(readFileSync(libraryReceiptPath, 'utf8')) : undefined;
+    // Both are read as exported, so held-only speech is checked as absent rather than skipped.
+    const libraryClips = existsSync(join(root, LIBRARY_RECEIPT)) ? JSON.parse(publicBytes(LIBRARY_RECEIPT)) : undefined;
     const libraryHashes = {};
     if (libraryClips) {
-      const scripts = JSON.parse(readFileSync(join(root, 'scripts/learn/library.json'), 'utf8'));
+      const scripts = JSON.parse(publicBytes(LIBRARY_SPEECH));
       if (libraryClips.voice !== 'af_heart' || libraryClips.networkPlayback !== false) throw new Error('Invalid Library generation receipt');
       for (const [key, text] of Object.entries(scripts)) {
         const clip = libraryClips.clips[key], path = `audio/${key}.m4a`;
@@ -163,7 +218,11 @@ export function exportPublic(target) {
     scanFile('README.md', readme);
     writeFileSync(join(staging, 'README.md'), readme);
     renameSync(staging, destination);
+    const libraryIds = new Set(JSON.parse(readFileSync(join(root, 'content/library/items.json'), 'utf8')).map(item => item.id));
+    const heldItems = [...heldLibrary().ids].filter(id => libraryIds.has(id)).length;
+    const exportedItems = JSON.parse(publicBytes('content/library/items.json')).length;
     console.log(`Exported ${paths.length + 1} files to ${destination}. Privacy, secrets and ${audio.size} audio hashes passed. No Git history included.`);
+    console.log(`Library: ${exportedItems} of ${libraryIds.size} items exported; ${heldItems} held back awaiting family re-approval.`);
   } catch (error) {
     rmSync(staging, { recursive: true, force: true });
     throw error;
