@@ -12,7 +12,7 @@ const changed = (slot: number) => { const c = JSON.parse(packaged); c.banks.find
 function tips(program: string, main: string, working: string) {
   const cwd = mkdtempSync(join(tmpdir(), 'li-save-writer-')), file = join(cwd, 'src/state/save-catalog.json');
   mkdirSync(join(cwd, 'src/state'), { recursive: true }); symlinkSync(resolve('src/content'), join(cwd, 'src/content'));
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Save Test', '-c', 'user.email=save-test@invalid.local', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Save Test', '-c', 'user.email=save-test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   git('init', '-q', '-b', 'work');
   const tip = (text: string) => { writeFileSync(file, text); git('add', 'src/state/save-catalog.json'); git('commit', '-q', '--allow-empty', '-m', 'published catalog'); return git('rev-parse', 'HEAD'); };
   git('update-ref', 'refs/remotes/origin/program/4.0', tip(program)); git('update-ref', 'refs/remotes/origin/main', tip(main));
