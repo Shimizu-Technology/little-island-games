@@ -67,6 +67,7 @@ vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
   <button onClick={() => onLevel('w1-1')}>Choose w1-1</button>
+  <button onClick={() => onLevel('w1-2')}>Choose w1-2</button>
   <button onClick={() => onLevel('w2-1')}>Choose w2-1</button>
   <button onClick={() => onLevel('endless')}>Choose endless</button>
 </> }));
@@ -370,5 +371,157 @@ describe("Player 2's saved learner", () => {
     await finish(r);
     await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
     expect(board(r)!.props.family.partner).toEqual({ learner: null, look: coralIslander });
+  });
+});
+
+/**
+ * Issue #334 (BB1.27): Player 2's pick is held for the session across the map. A level without saved-learner chips
+ * keeps it unused, and the next level with chips shows it again. Only editing Player 2's name, turning 2 players off,
+ * a change of learner or restore, or a picked learner who is no longer saved clears it. With the test switch, the
+ * `w1` levels and Free Play are 3D, and `w2-1` is a 2D level.
+ */
+describe("Player 2's pick across the map", () => {
+  const picked = (r: ReactTestRenderer) => hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children);
+  const toMap = async (r: ReactTestRenderer) => { await act(async () => { labelled(headerOf(r)!, 'Map').props.onPress(); }); expect(buttonText(r, 'Show me & play') ?? buttonText(r, 'Let’s play')).toBeUndefined(); };
+  const choose = async (r: ReactTestRenderer, level: string) => { await act(async () => { press(r, `Choose ${level}`); }); };
+  const pick = async (r: ReactTestRenderer, name: string) => { await act(async () => { chip(r, name).props.onPress(); }); };
+  const partner = (r: ReactTestRenderer) => board(r)!.props.family.partner;
+  const bay = { learner: 'bay-kid', look: defaultLook }, coral = { learner: null, look: coralIslander };
+  // The pick is still held after the map and shows on the next 3D level's card, which is where every clear test starts.
+  async function held(name = 'Coral Bay') {
+    const r = await open('w1-1', true);
+    await pick(r, name);
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual([name]);
+    return r;
+  }
+
+  it('keeps a picked chip through the map onto another 3D level', async () => {
+    beach.on = true;
+    const r = await held();
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+    await finish(r, 1);
+    await toMap(r); await choose(r, 'endless');
+    expect(picked(r)).toEqual(['Coral Bay']);
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+  });
+
+  it("keeps a typed name's pinned learner through the map onto another 3D level, even after a rename", async () => {
+    beach.on = true;
+    const r = await open('w1-1', true);
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+    await finish(r, 1);
+    await toMap(r);
+    // The learner was pinned by id when the round started, so a rename on the map leaves the pick held.
+    await act(async () => { expect(live.store!.renameLearner('bay-kid', 'Sandy Shore')).toBe(true); });
+    await choose(r, 'w1-2');
+    expect(picked(r)).toEqual(['Sandy Shore']);
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+  });
+
+  it('keeps the pick unused on a 2D level in between, and shows it again on the next 3D level', async () => {
+    beach.on = true;
+    const r = await held(LONGER);
+    await toMap(r); await choose(r, 'w2-1');
+    // The 2D card has no chips, and its round gets no partner, as every round without `familyLearners` does today.
+    expect(hosts(r.root, 'Chip').filter(n => n.props.label)).toHaveLength(0);
+    await start(r);
+    expect(board(r)!.props.family.partner).toBeUndefined();
+    expect([...board(r)!.props.family.names[1]].length).toBe(16);
+    await finish(r, 1);
+    // Play again on the 2D level, whose Start tidies the names again, still leaves the pick held.
+    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    expect(board(r)!.props.family.partner).toBeUndefined();
+    await finish(r, 0);
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual([LONGER]);
+    expect(input(r, 'Player 2 name').props.value).toBe(LONGER);
+    await start(r);
+    expect(partner(r)).toEqual({ learner: 'long-kid', look: kidLook });
+  });
+
+  it("clears when Player 2's name is edited on a 3D card", async () => {
+    beach.on = true;
+    const r = await held();
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Sunny Pal'); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    expect(picked(r)).toEqual([]);
+    await start(r);
+    expect(partner(r)).toEqual(coral);
+    await finish(r, 1);
+    await toMap(r); await choose(r, 'endless');
+    expect(picked(r)).toEqual([]);
+  });
+
+  it("clears when Player 2's name is edited on a 2D card, and not for Player 1's name or a tidy", async () => {
+    beach.on = true;
+    const r = await held();
+    await toMap(r); await choose(r, 'w2-1');
+    // Player 1's name and closing Player 2's input without typing are not edits of Player 2's name.
+    await act(async () => { input(r, 'Player 1 name').props.onChangeText('Tide Pal'); });
+    await act(async () => { input(r, 'Player 1 name').props.onEndEditing(); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual(['Coral Bay']);
+    await toMap(r); await choose(r, 'w2-1');
+    expect(input(r, 'Player 2 name').props.value).toBe('Coral Bay');
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Ba'); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual([]);
+    expect(input(r, 'Player 2 name').props.value).toBe('Coral Ba');
+    await start(r);
+    expect(partner(r)).toEqual(coral);
+  });
+
+  it('clears when 2 players is turned off', async () => {
+    beach.on = true;
+    const r = await held();
+    await act(async () => { chip(r, 'With Bibi').props.onPress(); });
+    await act(async () => { chip(r, '2 players').props.onPress(); });
+    expect(picked(r)).toEqual([]);
+    await start(r);
+    expect(partner(r)).toEqual(coral);
+  });
+
+  for (const [what, change] of [
+    ['a switch to another learner', async () => { live.store!.selectLearner('short-kid'); }],
+    ['a restore', async () => { const backup = await live.store!.backup(); await live.store!.restore(backup); }],
+    ['a delete of the active learner', async () => { expect(await live.store!.removeLearner('tester')).toBe(true); }],
+  ] as const) it(`clears on ${what}`, async () => {
+    beach.on = true;
+    const r = await held();
+    await act(async () => { await change(); });
+    // The identity change closes the card, as it does today; the next 3D card starts with nobody picked.
+    await choose(r, 'w1-2');
+    if (!hosts(r.root, 'Chip').some(n => n.props.children === '2 players' && n.props.selected)) await act(async () => { chip(r, '2 players').props.onPress(); });
+    expect(chip(r, 'Coral Bay').props.selected).toBe(false);
+    expect(picked(r)).toEqual([]);
+    await start(r);
+    expect(partner(r)).toEqual(coral);
+  });
+
+  it('clears when the picked learner is deleted, and a restore that brings them back never brings the pick back', async () => {
+    beach.on = true;
+    let backup = '';
+    const r = await held();
+    await act(async () => { backup = await live.store!.backup(); });
+    await act(async () => { expect(await live.store!.removeLearner('bay-kid')).toBe(true); });
+    await choose(r, 'w1-2');
+    expect(hosts(r.root, 'Chip').some(n => n.props.children === 'Coral Bay')).toBe(false);
+    await start(r);
+    expect(partner(r)).toEqual(coral);
+    await finish(r, 1);
+    await act(async () => { await live.store!.restore(backup); });
+    await choose(r, 'w1-2');
+    expect(chip(r, 'Coral Bay').props.selected).toBe(false);
+    await start(r);
+    expect(partner(r)).toEqual(coral);
   });
 });

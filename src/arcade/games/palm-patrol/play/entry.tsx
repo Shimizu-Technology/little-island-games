@@ -10,7 +10,7 @@ import { resetPalmTally } from './meter';
 import { palmWorldNote } from './notes';
 import { GROVE_GOAL, GROVE_HELPER, numberGrove3D, SCREEN_HELPER } from './numberGrove';
 import { sceneryCycle } from './scenery';
-import { GROVE_SPEECH, GROVE_TEACHING, PATROL_GOAL, PATROL_SPEECH, PATROL_TEACHING } from './words';
+import { GROVE_SPEECH, GROVE_TEACHING, PATROL_FREE_PLAY_HELPER, PATROL_GOAL, PATROL_HELPER, PATROL_SPEECH, PATROL_TEACHING } from './words';
 
 /**
  * The 3D board and its Pause-sheet meter load the first time a 3D round shows them, never with the arcade:
@@ -28,8 +28,10 @@ export const PalmLesson3D = React.lazy(() => import('./ShowMe').then(m => ({ def
  * it plays now. A world in `on` plays the 3D grove with its own level card (no printed time limit), goal,
  * world note, board and scenery, Pause-sheet frame meter, header, spoken intro, "Show me" lesson and words, and pictures (the child's
  * Islander with Coco's launcher, `heroWithIslander`); every other world, Number Grove and Endless keep all of today's.
- * Number Grove in `on` plays the 3D Number Grove board with its own card, goal and Helper line; only then does
- * the entry carry a Helper line at all, and every other level's is the shared screen's own, word for word.
+ * Number Grove in `on` plays the 3D Number Grove board with its own card, goal and Helper line, and a 3D world or
+ * Endless has its own Helper line too; every level the switch leaves on the 2D board keeps the shared screen's own
+ * line, word for word. Only while Endless plays in 3D does the entry ask the screen to show its own Free Play line
+ * (`helperDetailInFreePlay`); otherwise Free Play keeps the screen's line.
  * With the switch empty, as it ships, the entry is today's own object, unchanged. Only fields `ArcadePlay`
  * already has are swapped, and importing this module starts nothing: no sound, no asset and no 3D engine
  * until a 3D round mounts its board (`PatrolBoard3D`).
@@ -67,8 +69,12 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     PauseExtra: ({ level }) => (playsPalm3D(level, on) ? <Suspense fallback={null}><PalmPauseMeter3D level={level} on={on}/></Suspense> : null),
     // The level map resets the frame meter's tally, which only 3D rounds count into: a no-op for every other round.
     onMap: resetPalmTally,
-    // Only a switch with Number Grove carries a Helper line, so any other switch adds no field to today's entry.
-    ...(on.has('learn') ? { helperDetail: (learning: boolean, level?: ArcadeLevel | 'endless') => (level && level !== 'endless' && level.world === 'learn' && playsPalm3D(level, on) ? GROVE_HELPER : todayHelper(today, learning, level)) } : {}),
+    // Helper's line on the card and the Pause sheet follows the level: Number Grove's glow in the 3D Number Grove,
+    // the slower beetles and dives, longer dive warnings and five hearts in a 3D world or Endless, and today's
+    // line, word for word, everywhere the switch leaves the 2D board.
+    helperDetail: (learning: boolean, level?: ArcadeLevel | 'endless') => palmHelper(today, on, learning, level),
+    // Free Play shows that line only while Endless plays the 3D grove, whose Helper the line describes.
+    ...(playsPalm3D('endless', on) ? { helperDetailInFreePlay: true as const } : {}),
     Board: p => {
       if (!playsPalm3D(p.level, on)) return today.Board(p);
       const grove = p.level === 'endless' ? null : numberGrove3D(p.level);
@@ -88,6 +94,13 @@ const isGrove = (level: ArcadeLevel | 'endless') => level !== 'endless' && level
 function todayTeach(today: ArcadePlay, p: ArcadeTeachProps) {
   const own = today.Teach as ((p: ArcadeTeachProps) => React.ReactNode) | undefined;
   return own ? own(p) : null;
+}
+
+/** Helper's line for a level: the 3D Number Grove's, the 3D grove's, its Free Play line in Endless, or today's. */
+export function palmHelper(today: ArcadePlay, on: PalmSwitch, learning: boolean, level?: ArcadeLevel | 'endless') {
+  if (!level || !playsPalm3D(level, on)) return todayHelper(today, learning, level);
+  if (level === 'endless') return PATROL_FREE_PLAY_HELPER;
+  return level.world === 'learn' ? GROVE_HELPER : PATROL_HELPER;
 }
 
 /** Today's Helper line for a level: the entry's own, or the shared screen's when the entry leaves it to the screen. */

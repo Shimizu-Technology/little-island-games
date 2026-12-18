@@ -16,6 +16,7 @@ import { patrolView, type PatrolView } from '../patrol/view';
 import { hudChanged, hudOf, type PatrolHud } from './hud';
 import { KEY_SLIDE_SPEED, type PatrolKey } from './keys';
 import { momentsBetween, type PatrolMoment } from './moments';
+import { PatrolAnnouncer, resultWords } from './voice';
 
 const TICK: PatrolInput = { type: 'tick' };
 /** A quarter second of play: size changes before this are the arena's opening layout (see `hold`). */
@@ -41,6 +42,13 @@ export class PatrolRun {
   onEnd: () => void = () => {};
   /** The round has ended: the result card may show. */
   onDone: (end: PatrolEnding) => void = () => {};
+  /**
+   * What a screen reader hears (voice.ts), or null while no screen reader is on: then nothing is worked out or
+   * said. The words of one published state come as one announcement.
+   */
+  onSay: ((words: string) => void) | null = null;
+  private readonly announcer = new PatrolAnnouncer();
+  private readonly endless: boolean;
   /** Input waiting for the next drawn frame; emptied in place, never replaced. */
   private readonly waiting: PatrolInput[] = [];
   /** Touch fingers the surface has put down and not lifted. */
@@ -52,6 +60,7 @@ export class PatrolRun {
 
   constructor(level: PatrolLevel | 'endless', seed: number, helper: boolean) {
     this.state = createPatrol(level, seed, helper);
+    this.endless = level === 'endless';
     this.helper = helper;
     this.view = patrolView(this.state);
     this.hud = hudOf(this.view, false);
@@ -69,6 +78,7 @@ export class PatrolRun {
     onCue: (moment: PatrolMoment, s: PatrolState) => void;
     onEnd: () => void;
     onDone: (end: PatrolEnding) => void;
+    onSay?: ((words: string) => void) | null;
   }) {
     const was = this.active;
     this.active = o.active;
@@ -76,6 +86,7 @@ export class PatrolRun {
     this.onCue = o.onCue;
     this.onEnd = o.onEnd;
     this.onDone = o.onDone;
+    this.onSay = o.onSay ?? null;
     // Helper switched on the Pause sheet counts on the next tick; once play is over the rules ignore it.
     if (o.helper !== this.helper) {
       this.helper = o.helper;
@@ -185,7 +196,12 @@ export class PatrolRun {
     const before = this.state, beforeView = this.view;
     this.state = next;
     this.view = patrolView(next);
-    if (next.event !== before.event) for (const m of momentsBetween(before, beforeView, next, this.view)) this.onCue(m, next);
+    const moments = next.event !== before.event ? momentsBetween(before, beforeView, next, this.view) : [];
+    for (const m of moments) this.onCue(m, next);
+    if (this.onSay) {
+      const words = this.announcer.next(moments, this.view, next.tick);
+      if (words) this.onSay(words);
+    }
     this.publish();
   }
   private publish() {
@@ -205,6 +221,7 @@ export class PatrolRun {
     const result = patrolResult(s);
     if (result && !this.done) {
       this.done = true;
+      this.onSay?.(resultWords(result, s.caught, this.endless));
       this.onDone({ result, caught: s.caught, aim: patrolAim(s), heartsLost: s.lives.hit });
     }
   }

@@ -1,4 +1,8 @@
 /**
+ * p1.10 (issue #219) extends it to Clever Chicks: a learning round's practice counts as independent
+ * only with Helper off and no wrong tile, through the same real chain (the screen's
+ * `recordWarmup`/`notePractice` read the board's `helped`).
+ *
  * p1.05 rework: a Rail Parade dare round is credited as independent only when Helper was never on,
  * through the app's own chain. The real Arcade screen starts the round, Rail Parade's real
  * `plays.tsx` entry mounts the real 3D board, the board's round plays the proving bot's swipes frame
@@ -20,6 +24,9 @@ import { arcadeDareBank, daresFor, dareRef } from "../src/arcade/dares";
 import { dareMarked } from "../src/arcade/saveAction";
 import { botPlay, type BotInput } from "../src/arcade/games/rail-parade/parade/bot";
 import { paradeIn, paradeResult, type ParadeState } from "../src/arcade/games/rail-parade/parade/engine";
+import { swipeTo, swipesToTile } from "../src/arcade/games/rail-parade/parade/coach";
+import { FOUR, toward, type Direction } from "../src/arcade/games/rail-parade/parade/garden";
+import { wordEntry } from "../src/learn/kit/reading";
 import type { ParadeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { RAIL_3D, rail3DLevel } from "../src/arcade/games/rail-parade/play/choose";
 import type { ParadeSurfaceProps } from "../src/arcade/games/rail-parade/play/touchSurface";
@@ -72,7 +79,7 @@ vi.mock("react-native", () => {
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native-svg", () => ({
-  default: "Svg", Circle: "Circle", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", Rect: "Rect", Stop: "Stop",
+  default: "Svg", Circle: "Circle", Defs: "Defs", Ellipse: "Ellipse", G: "G", Line: "Line", LinearGradient: "LinearGradient", Path: "Path", Polygon: "Polygon", Rect: "Rect", Stop: "Stop",
 }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView" },
@@ -348,5 +355,99 @@ describe("Rail Parade's dare credit, from the board to the save", () => {
     expect(resultCard()).toHaveLength(1);
     expect(reported).toEqual([[gl.old, true]]);
     expect(dareCompletion("w1-5").completion).toBe(2);
+  });
+});
+
+// ── Clever Chicks: practice credit ─────────────────────────────────────────────────────────────
+/** Opens Rail Parade's Discover tab, picks a Clever Chicks level, sets Helper on the card, and starts. */
+async function startLearn(level: LevelId, helper: boolean) {
+  const game = arcadeGames.find(g => g.id === "rail-parade")!;
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+  await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "Discover")[0].props.onPress(); });
+  await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
+  if (helper) await flip(/^Helper$/, true);
+  await press(/Show me & play/);
+  await press(/I.m ready/);
+  expect(helperOn()).toBe(helper);
+}
+/** One swipe on the board's own surface, then drawn frames until the garden rests again. */
+async function swipe(d: Direction) {
+  await act(async () => surface().turn(d));
+  for (let i = 0; i < 30; i++) {
+    await frame(1000 / 60);
+    if (parade().phase !== "step") break;
+  }
+}
+/** Steps once onto the wrong tile, by the shortest way next to it. */
+async function oneWrongTile(level: ParadeLevel) {
+  await frame(0);
+  const e = paradeIn(level, level.id), seen = new Set<string>();
+  type Node = { s: ParadeState; path: Direction[] };
+  const queue: Node[] = [{ s: parade(), path: [] }];
+  for (let i = 0; i < queue.length; i++) {
+    const { s, path } = queue[i], decoy = s.learn!.decoy!;
+    const into = FOUR.find(d => { const p = toward(s.body[0], d); return p.col === decoy.col && p.row === decoy.row; });
+    if (into) {
+      for (const d of [...path, into]) await swipe(d);
+      expect(parade().learn!.wrong).toBe(1);
+      return;
+    }
+    for (const d of FOUR) {
+      const t = swipeTo(e, s, d), k = t.body.map(p => `${p.col},${p.row}`).join(" ");
+      if (t.time === s.time || t.collected !== s.collected || seen.has(k)) continue;
+      seen.add(k);
+      queue.push({ s: t, path: [...path, d] });
+    }
+  }
+  throw new Error("no way to the wrong tile");
+}
+/** Every tile in order, each swipe on the board's own surface. */
+async function gatherAll(level: ParadeLevel) {
+  await frame(0);
+  const e = paradeIn(level, level.id);
+  for (let n = 0; n < 300 && parade().phase === "wait"; n++) await swipe(swipesToTile(e, parade())![0]);
+  expect(parade().phase).toBe("cleared");
+}
+async function toLearnResult() {
+  for (let f = 0; f < 600 && !root!.root.findAll(n => n.props.testID === "arcade-result-card").length; f++) await frame(1000 / 60);
+  expect(root!.root.findAll(n => n.props.testID === "arcade-result-card").length).toBeGreaterThan(0);
+}
+const practiced = (skill: string) => latest.save!.practiceNotes?.[skill];
+
+describe("Clever Chicks' practice credit, from the board to the save", () => {
+  it("learn-1 switched on: Helper off and no wrong tile is independent practice", async () => {
+    const level = level3D("learn-1");
+    await startLearn("learn-1", false);
+    await gatherAll(level);
+    expect(paradeResult(parade())).toMatchObject({ cleared: true, stars: 3, helped: false, detail: `${level.target} answers · 0 wrong tiles` });
+    await toLearnResult();
+    expect(reported).toHaveLength(1);
+    expect(reported[0][0]).toMatchObject({ cleared: true, stars: 3, detail: `${level.target} answers · 0 wrong tiles` });
+    expect(reported[0][1]).toBe(false);
+    expect(practiced("num.count-on")).toEqual({ independent: 1, helped: 0 });
+  });
+
+  it("learn-5 switched on: one wrong tile with Helper off is helped practice, two stars", async () => {
+    const level = level3D("learn-5"), skill = wordEntry(railLevel("learn-5").word!)!.skill;
+    await startLearn("learn-5", false);
+    await oneWrongTile(level);
+    await gatherAll(level);
+    expect(paradeResult(parade())).toMatchObject({ cleared: true, stars: 2, helped: true });
+    await toLearnResult();
+    expect(reported).toHaveLength(1);
+    expect(reported[0][0]).toMatchObject({ cleared: true, stars: 2, detail: "3 answers · 1 wrong tile" });
+    expect(reported[0][1]).toBe(true);
+    expect(practiced(skill)).toEqual({ independent: 0, helped: 1 });
+  });
+
+  it("learn-1 switched on: Helper on from the card, no wrong tile, is helped practice with three stars", async () => {
+    const level = level3D("learn-1");
+    await startLearn("learn-1", true);
+    await gatherAll(level);
+    expect(paradeResult(parade())).toMatchObject({ cleared: true, stars: 3, helped: true });
+    await toLearnResult();
+    expect(reported[0][1]).toBe(true);
+    expect(practiced("num.count-on")).toEqual({ independent: 0, helped: 1 });
   });
 });

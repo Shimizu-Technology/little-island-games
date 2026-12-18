@@ -17,14 +17,13 @@ import { colToX, rowToZ } from '../three/frame';
 import type { RailGarden } from '../three/GardenWorld';
 import { ISLANDER_SCALE } from '../three/pose';
 import { MomentFx } from './fx';
-import { blinkHidden, bonkShift, bonkSquash, DIZZY_FROM, ParadeMoments, steadyOutline } from './moments';
+import { blinkHidden, bonkShift, bonkSquash, DIZZY_FROM, nudgeShift, ParadeMoments, steadyOutline } from './moments';
 import { SteadyOutline } from './outline';
 
 export { NEST_BEAT } from './moments';
 
 /**
- * Every sound the round can ask for: the engine's cues, Rilla's cheer, and Clever Chicks' wrong
- * tile and soft fence stop (played by the learning garden when it is built in 3D).
+ * Every sound the round can ask for: the engine's cues (Clever Chicks' among them) and Rilla's cheer.
  */
 export type ParadeSound = ParadeCue | 'cheer' | 'wrong' | 'fence';
 export type ParadePlay = { key: string; haptic: boolean };
@@ -42,13 +41,17 @@ export function paradeSounds(sound: ParadeSound, heading: Direction): ParadePlay
     case 'save':
       return [{ key: `rail-swoosh-${heading}`, haptic: true }];
     case 'mango':
+    case 'tile':
       return [{ key: 'rail-mango', haptic: true }, { key: 'rail-chick', haptic: false }];
     case 'nest':
       return [{ key: 'rail-cozy', haptic: true }];
     case 'bump':
       return [{ key: 'rail-bonk', haptic: true }];
+    // Clever Chicks' soft stops and its unfold ("Let's make room!") rustle with no haptic.
     case 'soft':
     case 'fence':
+    case 'stop':
+    case 'unfold':
       return [{ key: 'rail-rustle', haptic: false }];
     case 'wrong':
       return [{ key: 'rail-boop', haptic: false }];
@@ -174,6 +177,16 @@ export class ParadeReactions {
       fx.bonk(at, puff, bonk.age, reduced);
     }
 
+    // Clever Chicks: a soft stop or a wrong tile presses the Islander gently toward it and back.
+    const nudge = mo.nudge;
+    if (nudge && shown && v.learning) {
+      const k = nudgeShift(nudge.age, reduced),
+        dc = nudge.dir === 'left' ? -1 : nudge.dir === 'right' ? 1 : 0,
+        dr = nudge.dir === 'up' ? -1 : nudge.dir === 'down' ? 1 : 0;
+      root.position.x += dc * k;
+      root.position.z += dr * k;
+    }
+
     // Protected: a blink, or a steady outline with Reduce Motion.
     root.visible = shown && !blinkHidden(s, reduced);
     this.outline.show(root, shown && steadyOutline(s, reduced));
@@ -201,7 +214,8 @@ export class ParadeReactions {
 
     // The mango zips from where it lay into the Islander's hand.
     const pick = mo.pickup;
-    if (pick && shown) {
+    // A learning tile stays a tile: no mango zips from it.
+    if (pick && shown && !v.learning) {
       rig.foreR.getWorldPosition(this._v);
       this.at.x = colToX(v.cols, pick.col);
       this.at.y = 0.2;

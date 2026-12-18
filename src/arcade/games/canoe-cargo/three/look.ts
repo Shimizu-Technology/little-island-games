@@ -32,6 +32,9 @@ export const HARBOR_ACTORS = {
   badge: '#FFF8E6',
   badgeRim: '#2A1A14',
   badgeDigit: '#2A1A14',
+  /** Helper's golden lantern shimmer on its hint spot in Number Voyage: a warm gold ring and pale gold sparkles. */
+  hint: '#FFC93C',
+  hintCore: '#FFF6CF',
   /** Sea-foam hard-drop column, high-water amber gunwale glow, Big Wave Rescue foam. */
   foam: '#E6FFF9',
   foamEdge: '#9FE8DD',

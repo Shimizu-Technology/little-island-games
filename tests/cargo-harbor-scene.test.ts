@@ -662,23 +662,27 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
       world.dispose();
       return out;
     })[0];
-    const mixed = fullHold('crate').map((c, i) => ({ ...c, kind: cargoKinds[i % 4], stuck: c.row >= 9 }));
+    // Every parcel shows a 3, Number Voyage's heaviest numeral, so the numbered holds cost the most they can.
+    const threes = (cells: HarborCell[]) => cells.map(c => ({ ...c, value: 3 }));
+    const mixed = threes(fullHold('crate').map((c, i) => ({ ...c, kind: cargoKinds[i % 4], stuck: c.row >= 9 })));
     for (const atmosphere of [{ timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
       for (const outfit of outfitIds) {
         const world = new HarborWorld(look, { outfit, atmosphere });
         for (const d of DEVICES) {
           for (const { mode, showButtons } of MODES) {
-            for (const [label, board] of [[`full ${heaviest}`, fullHold(heaviest)], ['mixed', mixed]] as const) {
+            for (const [label, board] of [[`full ${heaviest}`, threes(fullHold(heaviest))], ['mixed', mixed]] as const) {
               world.update(frame(d, {
                 board, mode, showButtons, atmosphere, outfit, clock: 6, reducedMotion: false,
-                active: [{ row: -3, col: 3, kind: heaviest, value: 2 }, { row: -2, col: 3, kind: heaviest, value: 2 }, { row: -1, col: 3, kind: heaviest, value: 1 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
+                active: [{ row: -3, col: 3, kind: heaviest, value: 3 }, { row: -2, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
                 landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
+                // CC1.20: Helper's golden shimmer on a four-cell hint spot (drawn in Number Voyage only).
+                hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
                 canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
                 dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
                 // CC1.09's effects, all at once: a Full Voyage's gold flash, lantern glow, spotlight and spray, the hull moving and Poko cheering.
                 flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 }, lanternGlow: 1, spotlight: 1, amber: 0.8, hull: 0.05, poko: { cheer: 1 },
-                spray: Array.from({ length: 28 }, (_, i) => ({ row: (i * 5) % 14, col: i % 9, size: 1 })),
+                spray: Array.from({ length: HARBOR_POOLS.spray }, (_, i) => ({ row: (i * 5) % 14, col: i % 9, size: 1 })),
               }));
               const st = world.measureFrameStats();
               const key = d.label, at = `${key} ${mode}${showButtons ? ' buttons' : ''} ${label} ${atmosphere.weather} ${outfit}`;

@@ -22,6 +22,11 @@ export type ParadeGarden = {
   readonly target: number | null;
   /** Steady step time of a level in ms; null for Endless's chick-count curve. */
   readonly stepMs: number | null;
+  /**
+   * Clever Chicks only: the number or letter tiles to gather in order, and the pictured word on a
+   * spelling level (null when counting). Absent in every arcade garden.
+   */
+  readonly learn?: { readonly sequence: readonly string[]; readonly word: string | null };
 };
 
 export const DELTA: Record<Direction, Square> = {

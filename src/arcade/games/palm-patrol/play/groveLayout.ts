@@ -1,12 +1,10 @@
 /**
- * Where the 3D Number Grove's words and number badges sit over the grove (logical units, and points where said).
+ * Where the 3D Number Grove's prompt and number badges sit over the grove (logical units, and points where said).
  * The board (GroveBoard.tsx) and the "Show me" lesson (ShowMe.tsx) both draw from these, so the lesson's badges and
- * prompt sit exactly where a round's do.
+ * prompt sit exactly where a round's do. The notice and Help, which the lesson does not draw, are placed by groveFit.ts.
  */
-/** The math prompt sits near the top of the grove; the notice and Help sit under the beetles. */
+/** The math prompt sits near the top of the grove. */
 export const PROMPT_Y = 20;
-export const NOTICE_Y = 222;
-export const HELP_Y = 296;
 /** The number badge each beetle wears: a disc this wide (u), centred this far above the beetle's middle. */
 export const BADGE_U = 40;
 export const BADGE_LIFT = 6;
