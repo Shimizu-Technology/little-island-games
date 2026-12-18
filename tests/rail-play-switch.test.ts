@@ -139,9 +139,11 @@ describe('with the switch empty, as it ships', () => {
     const m = await withWorlds();
     // Its own meter, which draws nothing for a level the switch leaves off (tests/rail-play-board.test.tsx).
     expect(m.play.PauseExtra).toBe(m.RailPauseMeter);
-    // ArcadeScreen draws a Rail Parade level under the header only when the switch plays it.
-    const screen = readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8');
-    expect(screen).toContain('(game.id === "rail-parade" && !!level && playsRail3D(level))');
+    // Rail Parade's entry draws a level under the header only when the switch plays it (issue #308), and the
+    // shared screen reads only that choice.
+    const view = { width: 390, height: 844, players: 1 as const };
+    for (const level of [...m.play.levels, 'endless' as const]) expect(m.play.headerMode!(level, view)).toBeUndefined();
+    expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toContain('playsRail3D');
     expect(m.choose.playsRail3D('endless')).toBe(false);
   });
 
@@ -190,6 +192,10 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(m.play.onMap).toBe(m.meter.resetRailTally);
     for (const level of [m.play.level('w1-2'), 'endless' as const]) expect(m.choose.playsRail3D(level)).toBe(true);
     for (const id of ['w2-2', 'learn-1'] as const) expect(m.choose.playsRail3D(m.play.level(id))).toBe(false);
+    // The 3D parade draws under the see-through header; the old levels keep the header above them.
+    const view = { width: 390, height: 844, players: 1 as const };
+    for (const level of [m.play.level('w1-2'), 'endless' as const]) expect(m.play.headerMode!(level, view)).toBe('overlay');
+    for (const id of ['w2-2', 'learn-1'] as const) expect(m.play.headerMode!(m.play.level(id), view)).toBeUndefined();
   });
 
   it('keeps a world off until its own name is in the set', async () => {
@@ -197,5 +203,37 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(m.play.level('w1-3').name).toBe('Follow Mama');
     expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.ParadeBoard);
     oldBoard(m, m.play.level('w1-1'));
+  });
+});
+
+describe('with Worlds 2 to 6 switched on in a test (p1.04)', () => {
+  it('plays every world of the new game on its own proved seeds and rules version, and keeps Clever Chicks as today', async () => {
+    const m = await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless');
+    for (const level of m.play.levels) {
+      if (level.world === 'learn') {
+        expect(level, level.id).toBe(m.old.railLevel(level.id));
+        continue;
+      }
+      const parade = m.parade.paradeLevel(level.id)!;
+      expect(level).toBe(parade);
+      expect(m.play.level(level.id)).toBe(parade);
+      expect(parade.rulesVersion).toBe(3);
+      expect(parade.seeds).toHaveLength(8);
+      expect(m.play.goal!(level, false), level.id).toBe(m.words.paradeGoal(parade));
+    }
+    for (const id of ['w2-1', 'w4-3', 'w6-8'] as const) {
+      const el = m.play.Board(props(m.play.level(id)) as never) as unknown as El;
+      expect(el.type).toBe(m.ParadeBoard);
+      expect(el.props.level).toBe(m.parade.paradeLevel(id));
+    }
+  });
+
+  it('switches each world on only through its own name', async () => {
+    const m = await withWorlds('w4');
+    expect(m.play.level('w4-3')).toBe(m.parade.paradeLevel('w4-3'));
+    for (const id of ['w3-8', 'w5-1', 'w1-1'] as const) {
+      expect(m.play.level(id)).toBe(m.old.railLevel(id));
+      oldBoard(m, m.play.level(id));
+    }
   });
 });

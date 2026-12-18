@@ -89,6 +89,7 @@
     "arcade:certify": "node --import ./scripts/puzzles/register.mjs scripts/arcade/certify-curves.ts",
     "crossing:prove": "node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-crossing.ts",
     "flight:prove": "node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-flight.ts",
+    "prove:parade": "node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-parade.ts",
     "boards:catalog": "node --import ./scripts/puzzles/register.mjs scripts/boards/pits-catalog.ts",
     "qa:matrix": "node --experimental-strip-types scripts/qa/render.mjs",
     "qa:matrix:generate": "node --experimental-strip-types scripts/qa/render.mjs",
