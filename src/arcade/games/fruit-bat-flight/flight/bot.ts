@@ -208,14 +208,18 @@ export class Pilot {
       return true;
     }
     if (seen.phase !== "fly" && seen.phase !== "count") return false;
-    if (due % DECIDE_TICKS !== 0) return false;
+    // Planned on an even grid, and once more the moment a countdown ends, when a fall may need a tap at once.
+    const resumeAt = seen.phase === "count" ? this.resumeAfter(at) : null;
+    if (due % DECIDE_TICKS !== 0 && due !== resumeAt) return false;
     if (seen.phase === "fly")
       for (const t of seen.trees) {
         const was = this.moves.get(t.index);
         this.moves.set(t.index, was ? { lo: Math.min(was.lo, t.mid), hi: Math.max(was.hi, t.mid) } : { lo: t.mid, hi: t.mid });
       }
-    const model = this.predict(seen, at, due);
-    if (!model) return false;
+    const predicted = this.predict(seen, at, due);
+    // A tap for flying that lands while the world is stopped (a countdown, or a pause) is lost: none then.
+    if (!predicted || !predicted.running) return false;
+    const model = predicted.m;
     const tap = this.choose(model, seen, at);
     if (tap) this.taps.push({ at: due, kind: "fly" });
     return tap;
@@ -225,15 +229,21 @@ export class Pilot {
    * Where the glider is when the tap at `due` lands: from the moment seen at the start of wall tick
    * `at`, through the bot's own taps, pauses and ticks at `at` up to `due - 1`.
    */
-  private predict(seen: Sight, at: number, due: number): Model | null {
+  /** When the countdown started by the bot's last "count" tap, made before wall tick `at`, ends. */
+  private resumeAfter(at: number): number | null {
+    for (let k = this.taps.length - 1; k >= 0; k--) if (this.taps[k].kind === "count" && this.taps[k].at < at) return this.taps[k].at + COUNT_TICKS;
+    return null;
+  }
+
+  /** Also whether the world will be flying as the tap at `due` lands. */
+  private predict(seen: Sight, at: number, due: number): { m: Model; running: boolean } | null {
     const pace = this.speed ?? 0.25 * (seen.helper ? HELPER_PACE : 1);
     let running = seen.phase === "fly",
       resumeAt = Infinity;
     if (seen.phase === "count") {
-      let count: OwnTap | undefined;
-      for (let k = this.taps.length - 1; k >= 0 && !count; k--) if (this.taps[k].kind === "count" && this.taps[k].at < at) count = this.taps[k];
-      if (!count) return null;
-      resumeAt = count.at + COUNT_TICKS;
+      const resume = this.resumeAfter(at);
+      if (resume === null) return null;
+      resumeAt = resume;
     }
     const m: Model = { x: seen.x, y: seen.y, vy: seen.vy, speed: pace, helper: seen.helper, gust: seen.wind?.blowing ? -seen.wind.dir * SEEN_GUST : 0 };
     // A tap due near `at` may have landed before it or after it (a shaky hand). The seen nose says
@@ -263,7 +273,8 @@ export class Pilot {
       if (running && lifts.has(w)) m.vy = LIFT;
       if (running) advance(m, 1);
     }
-    return m;
+    // A pause made at `due` comes before the tap lands there.
+    return { m, running: (running || resumeAt === due) && !pauses.includes(due) };
   }
 
   /** Tap now, or wait: the best of a few next-tap moments, each followed by a plain steady flight. */
@@ -303,6 +314,8 @@ export class Pilot {
   }
 }
 
+/** How far inside a moving opening's worst case the bot keeps its body: a fruit is never worth less. */
+const EDGE_MARGIN = 0.01;
 /** How much a tree past the next one counts in a plan. */
 const LATER_TREES = 0.02;
 /**
@@ -401,8 +414,9 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
       if (inside) {
         const room = Math.min(m.y - (mid - tree.open / 2), mid + tree.open / 2 - m.y) - BODY_RY;
         if (room < 0) here += 1e7;
-        // Into the swing of a moving opening: worse than anything but a sure hit, and worse the further in.
-        else if (room < wobble) here += 1e5 + 3e6 * (wobble - room);
+        // Into the swing of a moving opening, or within EDGE_MARGIN of it: worse than anything but a
+        // sure hit, and worse the further in. The margin covers the bot's own guesses (its pace).
+        else if (wobble > 0 && room < wobble + EDGE_MARGIN) here += 1e5 + 3e6 * (wobble + EDGE_MARGIN - room);
         if (room - wobble < 0.035) here += 4000 * (0.035 - Math.max(0, room - wobble)) ** 2;
       }
       // The next tree counts in full; later ones, seen for less time, guide but never outweigh it.
