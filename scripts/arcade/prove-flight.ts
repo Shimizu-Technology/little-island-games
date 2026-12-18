@@ -14,8 +14,10 @@
  * every core (worker threads, FLIGHT_PROVE_THREADS to choose how many); the files depend only on the code, never on
  * the number of threads, so running it again gives the same files.
  * The fixture keeps every run the tests replay; tests/flight-proofs.test.ts replays them through the real engine.
+ * FLIGHT_PROVE_CACHE names a file where each level and stretch candidate's result is kept as it is proved, so a run
+ * stopped part way (a machine restart) goes on from there; the results are the same with it or without.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -183,6 +185,37 @@ function workers() {
 }
 type Pool = ReturnType<typeof workers>;
 
+/** Candidates already proved by this code, by task: read from FLIGHT_PROVE_CACHE, and added to it as they are proved. */
+const cachePath = process.env.FLIGHT_PROVE_CACHE;
+const cache = new Map<string, unknown>(
+  cachePath && existsSync(cachePath)
+    ? readFileSync(cachePath, "utf8")
+        .split("\n")
+        .flatMap((line) => {
+          // A line cut short by a stop is left out: that candidate is proved again.
+          try {
+            const { k, r } = JSON.parse(line) as { k: string; r: unknown };
+            return [[k, r] as const];
+          } catch {
+            return [];
+          }
+        })
+    : [],
+);
+const keyOf = (task: Task) => (task.kind === "level" ? `level:${task.id}:${task.seed}` : task.kind === "stretch" ? `stretch:${task.step}:${task.seed}` : null);
+/** `pool.run`, reusing cached results and caching new ones. */
+async function cachedRun<T>(pool: Pool, tasks: Task[]): Promise<T[]> {
+  const todo = tasks.filter((t) => !cache.has(keyOf(t) ?? "")),
+    fresh = await pool.run<T>(todo);
+  todo.forEach((t, k) => {
+    const key = keyOf(t);
+    if (!key) return;
+    cache.set(key, fresh[k]);
+    if (cachePath) appendFileSync(cachePath, `${JSON.stringify({ k: key, r: fresh[k] })}\n`);
+  });
+  return tasks.map((t) => (cache.get(keyOf(t) ?? "") ?? fresh[todo.indexOf(t)]) as T);
+}
+
 /**
  * The first `want` candidates that pass, in candidate order, proving a batch at a time on every core.
  * `lean` proves only as many as are still wanted in each batch, for searches run side by side that
@@ -196,7 +229,7 @@ async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number
     if (tried >= TRIES) throw new Error(`${label}: only ${kept.length} proved in ${tried} tries`);
     const size = lean ? want - kept.length : Math.max(pool.size, 2 * (want - kept.length)),
       batch = Array.from({ length: Math.min(TRIES - tried, size) }, () => order.next().value as number),
-      results = await pool.run<T>(batch.map(make));
+      results = await cachedRun<T>(pool, batch.map(make));
     for (const r of results) {
       tried++;
       if (r.ok) kept.push(r);
