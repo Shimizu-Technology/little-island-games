@@ -226,7 +226,8 @@ export class CargoEffects {
     let hull = 0;
     if (!reduced) {
       hull += hullDip(time - this.dipAt);
-      if (s.high) hull += swell(time);
+      // The swell rides on play; the last heart's settle takes the hull down calmly instead.
+      if (s.high && s.phase !== 'settle' && s.phase !== 'over') hull += swell(time);
       if (s.phase === 'rescue') hull += rescueRock(s.beat);
       if (s.phase === 'settle') hull += lossSettle(s.beat);
       else if (s.phase === 'over') hull += SETTLE_CELL;
