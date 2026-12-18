@@ -43,7 +43,8 @@ vi.mock('../src/arcade/breakClock',()=>({markArcadePlaying(){},arcadeBreakDue:()
 vi.mock('../src/arcade/loop',()=>({useArcadeForeground:()=>true}));
 vi.mock('../src/arcade/LevelMap',()=>({LevelMap:({onLevel}:{onLevel:(id:string)=>void})=><button onClick={()=>onLevel('w1-1')}>Choose w1-1</button>}));
 vi.mock('../src/arcade/registry',()=>({arcadeShelfGames:()=>[],arcadeGames:[]}));
-vi.mock('../src/arcade/plays',async()=>{const {reefLevel,reefLevels}=await import('../src/arcade/games/reef-builder/engine');const play={level:reefLevel,levels:reefLevels,speech:()=>'',goal:()=>'',Board:(props:unknown)=>React.createElement('audit-board',props as Record<string,unknown>),Scene:()=>null};return {arcadePlays:{'lagoon-run':play,'reef-builder':play}};});
+// Lagoon Run's real entry chooses the overlaid header (issue #308), so its stand-in does too.
+vi.mock('../src/arcade/plays',async()=>{const {reefLevel,reefLevels}=await import('../src/arcade/games/reef-builder/engine');const play={level:reefLevel,levels:reefLevels,speech:()=>'',goal:()=>'',Board:(props:unknown)=>React.createElement('audit-board',props as Record<string,unknown>),Scene:()=>null};return {arcadePlays:{'lagoon-run':{...play,headerMode:()=>'overlay'},'reef-builder':play}};});
 const world=[{id:'w1',name:'Morning Beach',detail:'',stars:0}] as ArcadeGame['worlds'];
 const game=(id:'lagoon-run'|'reef-builder'):ArcadeGame=>({id,name:'Lagoon Run',color:'#123',hero:'Pip',tagline:'Audit',surface:'#fff',subject:'math',twoPlayer:false,worlds:world});
 for(const id of ['lagoon-run','reef-builder'] as const) it(`${id}: the board gets the overlaid header's measured height`,async()=>{
