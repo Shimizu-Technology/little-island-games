@@ -174,7 +174,7 @@ describe('with Clever Chicks switched on in a test', () => {
       expect(teach(play, level), level.id).toEqual({ type: 'LazyParadeLesson', props: { outfit: 'sunhat', active: true, learning: true } });
       expect(words(play, level), level.id).toBe(LEARN_TEACHING);
       expect(helper(play, level), level.id).toBe(LEARN_HELPER);
-      expect(play.goal(level), level.id).toBe(learnGoal(level.index > 4 ? (level as unknown as { learn: { word: string } }).learn.word : null));
+      expect(play.goal!(level, false), level.id).toBe(learnGoal(level.index > 4 ? (level as unknown as { learn: { word: string } }).learn.word : null));
       expect(level, level.id).toMatchObject({ rulesVersion: 3, cols: 10, rows: 10 });
       expect(level.goals.slice(1), level.id).toEqual(['At most one wrong tile', 'No wrong tiles']);
     }
