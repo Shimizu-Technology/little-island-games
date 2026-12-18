@@ -4,13 +4,13 @@
  * Decisions items 5 and 10): the swept float ring that keeps every ball off the napping turtle,
  * the sea breeze, World 5's reversing gusts, edge and flick spin, and World 6's moving tide on its
  * own clock. The stress runs here are a fixed sample; scripts/arcade/beach-twist-sweep.ts runs the
- * same driver over every level with a float ring.
+ * same driver over all 57 courts: each of the 56 levels and Free Play.
  */
 import { describe, expect, it } from "vitest";
 import { MAX_SIN, RING_REACH, RING_Y, SERVE_LANES, TICK, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
 import { courtFor, ringX } from "../src/arcade/games/beach-ball/play/court";
 import { beachPlayStep, courtOf, validBeachPlay, type Ball, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
-import { returnSine, returnSpin, ringBounce, ringTime } from "../src/arcade/games/beach-ball/play/physics";
+import { returnSine, returnSpin, ringBounce, ringTime, steer } from "../src/arcade/games/beach-ball/play/physics";
 import { allLevelIds, type LevelId } from "../src/arcade/types";
 import { rally, send, settled, start, tick, type Options } from "./helpers/beach-play";
 import { stressTwists } from "./helpers/beach-stress";
@@ -119,18 +119,30 @@ describe("the protective float ring", () => {
   });
 
   it("bounces a ball served straight at the ring, Ball 2's drop-in included, without it ever touching the turtle", () => {
-    let hits = 0;
+    const hits = [0, 0];
     for (const level of ["w3-1", "w6-1"] as LevelId[])
-      for (let seed = 1; seed <= 60; seed++) {
-        const s = start({ level, seed });
+      for (let k = 1; k <= 60; k++) {
+        // Nearby seeds give nearly the same first serve, so the seeds are spread across their whole
+        // range: otherwise Ball 1 would fly the same way from its lane every time.
+        const seed = Math.imul(k, 0x9e3779b1) >>> 0,
+          s = start({ level, seed });
         // Bibi stands aside, so each ball is served, flies at the ring or past it, and is never hit.
         const seen = steps(send(s, { type: "bibi", x: 43 }), 2.2, TICK);
         expect(closest(seen), `${level} seed ${seed}`).toBeGreaterThanOrEqual(RING_REACH - 1e-9);
         expect(seen.every((t) => validBeachPlay(t))).toBe(true);
-        for (const i of [0, 1]) if (seen.some((t, k) => k > 0 && t.balls[i].wait === 0 && seen[k - 1].balls[i].wait === 0 && Math.sign(t.balls[i].vy) !== Math.sign(seen[k - 1].balls[i].vy) && t.tick > 0 && t.balls[i].y > 150 && t.balls[i].y < 450)) hits++;
+        // A ball came off the ring when it turned sharply in one tick while touching it. Wind and spin
+        // turn a ball by far less than this in a tick, and no paddle or wall is near the ring.
+        const offRing = (i: number) =>
+          seen.some((t, k) => {
+            const was = k > 0 ? seen[k - 1].balls[i] : null,
+              b = t.balls[i];
+            if (!was || was.wait !== 0 || b.wait !== 0 || gap(t, b) > RING_REACH + 1) return false;
+            return (was.vx * b.vx + was.vy * b.vy) / (Math.hypot(was.vx, was.vy) * Math.hypot(b.vx, b.vy)) < Math.cos(0.1);
+          });
+        for (const i of [0, 1]) if (offRing(i)) hits[i]++;
       }
-    // Real serves from both lanes run into the ring and come off it.
-    expect(hits).toBeGreaterThan(10);
+    // Real serves from each lane, counted ball by ball, run into the ring and come off it.
+    for (const i of [0, 1]) expect(hits[i], `Ball ${i + 1}`).toBeGreaterThan(10);
   });
 });
 
@@ -172,16 +184,51 @@ describe("World 6's moving tide", () => {
 });
 
 describe("the wind and the spin", () => {
-  it("turn a ball without changing its speed, and never past 55.1° or below its least speed along the court", () => {
-    const s = rally({ x: 60, y: 520, vx: 240, vy: -180 }, { level: "w6-8" }, { tick: 2000 });
-    let t = s;
-    for (let k = 0; k < 150; k++) {
+  it("turn a ball without changing its speed, up to 55.1° from straight along the court and never past it", () => {
+    // At this moment World 6's gust and the ball's full spin both push it the way it already goes.
+    const at = 3021;
+    expect(Math.sin(at * TICK * 1.3)).toBeGreaterThan(0.99);
+    const s = rally({ x: 60, y: 520, vx: 240, vy: -180, spin: 48 }, { level: "w6-8" }, { tick: at }),
+      limit = MAX_SIN * 300;
+    // At 300 u/s the angle is the binding limit: the ball still keeps more than its least speed along the court.
+    expect(Math.sqrt(300 * 300 - limit * limit)).toBeGreaterThan(110);
+    let t = s,
+      widest = 0,
+      atLimit = 0;
+    for (let k = 0; k < 300; k++) {
       t = tick(t);
       const b = t.balls[0];
       expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(300, 9);
-      expect(Math.abs(b.vx)).toBeLessThanOrEqual(MAX_SIN * 300 + 1e-9);
-      expect(Math.abs(b.vy)).toBeGreaterThanOrEqual(110);
+      expect(b.vx).toBeLessThanOrEqual(limit + 1e-9);
+      expect(b.vy).toBeLessThan(0);
+      widest = Math.max(widest, b.vx);
+      if (b.vx >= limit - 1e-9) atLimit++;
     }
+    // The push held the ball on the limit for most of the run, and never past it.
+    expect(widest).toBeCloseTo(limit, 9);
+    expect(atLimit).toBeGreaterThan(200);
+  });
+
+  it("keep a slower ball's least speed along the court, with Helper off and on, when that is the binding limit", () => {
+    // No reachable rally is this slow, so this steps the steering itself: at 180 u/s, or 150 u/s
+    // with Helper on, the least speed along the court binds before the 55.1° limit does.
+    for (const [speed, helper, floor] of [[180, false, 110], [150, true, 92]] as const)
+      for (const side of [-1, 1]) {
+        expect(Math.sqrt(speed * speed - floor * floor)).toBeLessThan(MAX_SIN * speed);
+        let vx = side * 60,
+          vy = -Math.sqrt(speed * speed - vx * vx),
+          least = Infinity;
+        for (let k = 0; k < 2000; k++) {
+          ({ vx, vy } = steer(vx, vy, side * 76, helper));
+          expect(Math.hypot(vx, vy)).toBeCloseTo(speed, 9);
+          expect(Math.abs(vy), `${speed} ${side}`).toBeGreaterThanOrEqual(floor - 1e-9);
+          expect(vy).toBeLessThan(0);
+          least = Math.min(least, Math.abs(vy));
+        }
+        // The push reached the floor and held the ball there.
+        expect(least).toBeCloseTo(floor, 9);
+        expect(Math.abs(vy)).toBeCloseTo(floor, 9);
+      }
   });
 
   it("blows a sea breeze that turns over on each ball's own phase until World 5, whose gusts reverse every ball together", () => {
