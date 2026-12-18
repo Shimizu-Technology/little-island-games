@@ -39,7 +39,8 @@ const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const app = vi.hoisted(() => ({ foreground: null as null | ((value: boolean) => void) }));
 // Every finish that reaches the store, in order. The store would also refuse a repeated round, so this is the count to trust.
-const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: "finish" }>[] }));
+// While `refuse` is set, the store turns a finish away, as a full or failing device would.
+const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: "finish" }>[], refuse: false }));
 // The stand-in Beach Ball board's controls: the test ends the match, and the board reports what it was given.
 const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
 
@@ -51,6 +52,7 @@ vi.mock("../src/arcade/saveAction", async importOriginal => {
   return {
     ...real,
     applyArcadeAction: (...args: Parameters<typeof real.applyArcadeAction>) => {
+      if (args[1].type === "finish" && saves.refuse) return args[0];
       const next = real.applyArcadeAction(...args);
       if (args[1].type === "finish") saves.finishes.push(args[1]);
       return next;
@@ -188,15 +190,15 @@ vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({
 const reefFixture = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef.find(f => f.id === "w1-4")!;
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
-const latest = { save: null as Save | null };
-function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
+const latest = { save: null as Save | null, store: null as null | ReturnType<typeof useStore> };
+function SaveProbe() { const store = useStore(), { save } = store; useEffect(() => { latest.save = save; latest.store = store; }, [save, store]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
 
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; beach.win = null; beach.helper = null;
+  gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
   // A child on their own profile, with Helper off.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
@@ -572,6 +574,106 @@ describe("Beach Ball stand-in: a two-player match counts the win exactly once", 
     await pickLevel("beach-ball", "w1-1", false);
     expect(root!.root.findAll(n => textOf(n) === "Family match · 1 : 0").length).toBeGreaterThan(0);
     expect(saves.finishes).toHaveLength(1);
+  });
+});
+
+describe("Reef Builder: a won reef left during its beat, and the reef still in play", () => {
+  const leaveSheetText = () => root!.root.findAll(n => n.props.testID === undefined && String(n.type) === "Text" && /next time|will be saved/.test(textOf(n))).map(textOf);
+  async function toLastMove() {
+    vi.spyOn(Math, "random").mockReturnValue((reefFixture.seed + 0.5) / 0x100000000);
+    await openGame("reef-builder"); await pickLevel("reef-builder", "w1-4"); await showMeAndPlay();
+    for (const m of reefFixture.moves.slice(0, -1)) await move(m);
+    expect(person().session).toBeDefined();
+  }
+  const expectedOwner = () => ({ epoch: latest.store!.epoch, learner: latest.save!.learning!.active });
+
+  it("(a) leaving saves the win and clears the saved reef in the same step; a stale continue or save is refused", async () => {
+    await toLastMove();
+    const stale = person().session!, round = stale.round;
+    await move(reefFixture.moves[reefFixture.moves.length - 1]);
+    await press(/^Pause$/);
+    await press(/^Back to level map$/);
+    // In the same step as the save: the win is in, and the reef in play is gone.
+    expect(person().rounds).toEqual([round]);
+    expect(person().session).toBeUndefined();
+    expect(pressables(/Continue saved Reef Builder round/)).toHaveLength(0);
+    const stars = person().games["reef-builder"]!.stars["w1-4"], dare = dareCompletion(latest.save!, "reef-builder", "w1-4");
+    expect(dare).toEqual({ marked: true, completion: 5 });
+    expect(saves.finishes).toHaveLength(1);
+    // A late reef save or a repeated finish for the won round is turned away, and nothing doubles.
+    let saved = true, finished = true;
+    await act(async () => {
+      saved = latest.store!.arcade({ type: "save-round", session: stale }, expectedOwner());
+      finished = latest.store!.arcade({ ...saves.finishes[0] }, expectedOwner());
+    });
+    expect(saved).toBe(false);
+    expect(finished).toBe(false);
+    expect(person().session).toBeUndefined();
+    expect(person().rounds).toEqual([round]);
+    expect(person().games["reef-builder"]!.stars["w1-4"]).toBe(stars);
+    expect(dareCompletion(latest.save!, "reef-builder", "w1-4")).toEqual(dare);
+    expect(pressables(/Continue saved Reef Builder round/)).toHaveLength(0);
+    // The screen adds no save after leaving: the only other finish is the test's own refused one.
+    await wait(400);
+    expect(saves.finishes).toHaveLength(2);
+  });
+
+  it("(b) the leave sheet offers to continue only an unfinished reef", async () => {
+    await toLastMove();
+    // Mid-play, the reef is saved and can be continued.
+    await press(/^Map$/);
+    expect(leaveSheetText()).toContain("Your reef is saved. Continue this round from the map next time.");
+    await press(/^Keep playing$/);
+    // During the clear beat, the round is finished: the sheet says it will be saved, and offers no continue.
+    await move(reefFixture.moves[reefFixture.moves.length - 1]);
+    await press(/^Map$/);
+    expect(leaveSheetText()).toContain("Your finished round will be saved.");
+    expect(leaveSheetText().some(t => /Continue this round/.test(t))).toBe(false);
+    await press(/Leave round · back to map/);
+    expect(person().session).toBeUndefined();
+    expect(saves.finishes).toHaveLength(1);
+  });
+
+  it("a backup restored after a finished round lets that round be continued, finished and saved again", async () => {
+    await toLastMove();
+    const round = person().session!.round;
+    let backup = "";
+    await act(async () => { backup = await latest.store!.backup(); });
+    await move(reefFixture.moves[reefFixture.moves.length - 1]);
+    await wait(400);
+    expect(resultCard()).toHaveLength(1);
+    expect(saves.finishes).toHaveLength(1);
+    // The family restores the backup taken one move from the end: a new epoch, and the reef in play is back.
+    await act(async () => { await latest.store!.restore(backup); });
+    await wait(50);
+    expect(person().rounds).toEqual([]);
+    expect(person().session?.round).toBe(round);
+    await press(/Continue saved Reef Builder round/);
+    await move(reefFixture.moves[reefFixture.moves.length - 1]);
+    await wait(400);
+    expect(resultCard()).toHaveLength(1);
+    expect(saves.finishes).toHaveLength(2);
+    expect(saves.finishes[1].round).toBe(round);
+    expect(person().rounds).toEqual([round]);
+    expect(person().session).toBeUndefined();
+  });
+
+  it("a failed save on leaving keeps the round; leaving from the header after that clears the error on the map", async () => {
+    await toLastMove();
+    await move(reefFixture.moves[reefFixture.moves.length - 1]);
+    saves.refuse = true;
+    await press(/^Map$/);
+    await press(/Leave round · back to map/);
+    // The save failed: the screen stays and offers to keep the result.
+    expect(onMap()).toBe(false);
+    expect(pressables(/Try saving again/).length).toBeGreaterThan(0);
+    // The child chooses the map anyway, from the header.
+    await press(/^Map$/);
+    await press(/Leave round · back to map/);
+    expect(onMap()).toBe(true);
+    expect(root!.root.findAll(n => String(n.type) === "Text" && /could not be saved/.test(textOf(n)))).toHaveLength(0);
+    expect(pressables(/Try saving again|Save my result/)).toHaveLength(0);
+    expect(saves.finishes).toHaveLength(0);
   });
 });
 
