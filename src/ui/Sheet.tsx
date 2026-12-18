@@ -7,6 +7,7 @@ import { useSheetPresence } from "../components/sheetPresence";
 import { IconButton } from "./IconButton";
 import { Text } from "./Text";
 import { X } from "./icons";
+import { ALL_ORIENTATIONS } from "./orientations";
 import { theme } from "./theme";
 
 /**
@@ -200,7 +201,7 @@ export function Sheet({ visible, onClose, mode = "dim", heightRatio, scroll, com
   );
 
   return dim
-    ? <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>{body}</Modal>
+    ? <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ALL_ORIENTATIONS}>{body}</Modal>
     : <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.undimmedOverlay]}>{body}</View>;
 }
 

@@ -532,6 +532,11 @@ describe("Sheet", () => {
     const r = await mount(<Sheet visible={false} onClose={() => {}}><Text>x</Text></Sheet>);
     expect(r.findAll(n => n.props.testID === "sheet")).toHaveLength(0);
   });
+
+  it.each(["dim", "large"] as const)("keeps the screen's orientation: the %s sheet's Modal takes all five", async mode => {
+    const r = await mount(<Sheet visible mode={mode} onClose={() => {}}><Text>x</Text></Sheet>);
+    expect(host(r, "dialog").map(m => m.props.supportedOrientations)).toEqual([["portrait", "portrait-upside-down", "landscape", "landscape-left", "landscape-right"]]);
+  });
 });
 
 describe("Sheet on Web", () => {
