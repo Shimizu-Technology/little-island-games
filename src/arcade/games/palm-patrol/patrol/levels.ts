@@ -8,7 +8,7 @@
  */
 import { levelNumber, nextRandom, worldOf, type ArcadeLevel, type LevelId } from "../../../types";
 import { palmLevel as todayLevel } from "../engine";
-import { ARMOR_HP, CROWN_HP } from "./tuning";
+import { ARMOR_HP, CROWN_HP, DROP_ON, ENDLESS_FIRST_DROP } from "./tuning";
 
 export type BeetleKind = "beetle" | "armored" | "crown";
 /** A beetle's place in its formation: a column (0 is the middle; halves allowed) and a row (0 is the top). */
@@ -27,6 +27,12 @@ export type PatrolWave = {
   /** Step-down after each sway reversal, 10–14 u, clamped at the floor. */
   readonly stepDown: number;
   readonly dives: DivePlan | null;
+  /**
+   * The power-up drop: which netted beetle of the wave (1st, 2nd, …) drops its one bubble, or null for
+   * none. Every eligible wave uses 3; PP1.07 gives W2-1's Wave 1 a 1 here. A level's last wave never
+   * drops, whatever this says (`dropOf`).
+   */
+  readonly drop: number | null;
 };
 export type PatrolLevel = ArcadeLevel & {
   /** 0 for W1-1 up to 47 for W6-8: where the level sits on the difficulty curve. */
@@ -102,7 +108,8 @@ export const patrolLevel = (id: LevelId) => patrolLevels.find((l) => l.id === id
 
 /** Coconut Cove: gentle arcs and classic rows, no dives. */
 function coveWave(l: PatrolLevel, wave: number, seed: number): PatrolWave {
-  const base = { sway: swayAt(l.step), stepDown: stepDownAt(l.step), dives: null };
+  // Coconut Cove has no power-ups.
+  const base = { sway: swayAt(l.step), stepDown: stepDownAt(l.step), dives: null, drop: null };
   if (wave === 2) return { ...base, formation: "crown", slots: soloCrown, entry: { from: "top", sides: sideFor(seed, wave) } };
   const count = COVE_COUNTS[l.index - 1],
     entry: EntryPlan = l.index <= 3 ? { from: "top", sides: sideFor(seed, wave) } : l.index === 6 || l.index === 7 ? { from: "side", sides: "both" } : { from: "top", sides: "both" };
@@ -124,7 +131,7 @@ export function endlessDives(w: number): DivePlan | null {
 export const netsOf = (wave: PatrolWave) => wave.slots.reduce((n, s) => n + hpOf(s.kind), 0);
 
 function endlessWave(w: number, seed: number): PatrolWave {
-  const base = { sway: endlessSway(w), stepDown: endlessStepDown(w), dives: endlessDives(w) },
+  const base = { sway: endlessSway(w), stepDown: endlessStepDown(w), dives: endlessDives(w), drop: w >= ENDLESS_FIRST_DROP ? DROP_ON : null },
     armored = endlessArmored(w);
   if (endlessCrown(w)) return { ...base, formation: "crown", slots: crownGrid(armored), entry: { from: "top", sides: "both" } };
   const n = endlessCount(w),
@@ -167,18 +174,36 @@ export function courseFor(l: PatrolLevel | "endless", seed: number): Course {
   courses.set(key, course);
   return course;
 }
-const totals = new WeakMap<Course, { beetles: number[]; nets: number[] }>();
-/** Beetles and nets in waves 1 … w−1, as running sums, so each earlier wave is read once per course. */
-export function totalsBefore(course: Course, w: number): { beetles: number; nets: number } {
+/**
+ * Which netted beetle of wave `w` drops a power-up bubble, or null. Only a wave with another wave after
+ * it can drop (Endless never runs out of waves), so a level's last wave never does.
+ */
+export function dropOf(course: Course, w: number): number | null {
+  if (course.waves !== null && w >= course.waves) return null;
+  return course.wave(w).drop;
+}
+/** Wave `w` has dropped its bubble once `netted` of its beetles are netted. */
+export const droppedIn = (course: Course, w: number, netted: number) => {
+  const at = dropOf(course, w);
+  return at !== null && at >= 1 && netted >= at;
+};
+
+const totals = new WeakMap<Course, { beetles: number[]; nets: number[]; drops: number[] }>();
+/**
+ * Beetles, nets and power-up drops in waves 1 … w−1, as running sums, so each earlier wave is read once
+ * per course. Every earlier wave was netted in full, so it dropped if it has beetles enough.
+ */
+export function totalsBefore(course: Course, w: number): { beetles: number; nets: number; drops: number } {
   let t = totals.get(course);
-  if (!t) totals.set(course, (t = { beetles: [0], nets: [0] }));
+  if (!t) totals.set(course, (t = { beetles: [0], nets: [0], drops: [0] }));
   while (t.beetles.length < w) {
     const k = t.beetles.length,
       wave = course.wave(k);
     t.beetles.push(t.beetles[k - 1] + wave.slots.length);
     t.nets.push(t.nets[k - 1] + netsOf(wave));
+    t.drops.push(t.drops[k - 1] + Number(droppedIn(course, k, wave.slots.length)));
   }
-  return { beetles: t.beetles[w - 1], nets: t.nets[w - 1] };
+  return { beetles: t.beetles[w - 1], nets: t.nets[w - 1], drops: t.drops[w - 1] };
 }
 /**
  * A course from given waves, for tests and proofs: a level's when `level` is given (it ends after

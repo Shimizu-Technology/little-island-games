@@ -15,6 +15,7 @@ import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useI
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
+import { playsRail3D } from "./games/rail-parade/play/choose";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -292,7 +293,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Where the Islander plays with no hero beside them (Number Lagoon), the pictures show the Islander alone.
   const islanderAlone = !withIslander && !!level && !!play.islanderAlone?.(level === "endless" ? "endless" : level.world);
   const heroPicture = withIslander ? "pair" : islanderAlone ? "islander" : undefined;
-  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run") && playing, headerTextMax = 2;
+  // Rail Parade's 3D levels draw under the header too; its old 2D levels keep the header above them (play/choose.ts).
+  const overlaid = (game.id === "crab-crossing" || game.id === "lagoon-run" || (game.id === "rail-parade" && !!level && playsRail3D(level))) && playing, headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
   const darkOverlayHeader = overlaid || lagoonChrome;

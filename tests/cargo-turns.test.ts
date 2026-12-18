@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bundles } from "../src/arcade/games/canoe-cargo/cargo/bundles";
-import { cellsAt, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cellsAt, createCargo3D, spawnRow, validCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { holdOf, position, press, run } from "./helpers/cargo";
 
 const MAST = 4,
@@ -78,5 +78,35 @@ describe("clockwise turns", () => {
     expect(t.grounded).toBe(300);
     t = press(t, { type: "rotate" });
     expect([t.grounded, t.resets, t.bump]).toEqual([0, 1, 0]);
+  });
+});
+
+describe("turning on the spawn frame", () => {
+  it("lets a Bamboo Plank or Canoe Mast, whose box starts on ceiling row -1, turn up into the ceiling and back in four turns", () => {
+    for (const bundle of [PLANK, MAST]) {
+      let s = createCargo3D("w1-1", 1);
+      s = { ...s, piece: { ...s.piece, bundle, turn: 0 }, row: spawnRow({ bundle }) };
+      expect([s.row, validCargo3D(s)]).toEqual([-1, true]);
+      const start = held(s);
+      s = press(s, { type: "rotate" });
+      // Standing up, it reaches one row above the rim.
+      expect(Math.min(...held(s).map(([r]) => r))).toBe(-1);
+      expect([s.row, s.col, s.bump, validCargo3D(s)]).toEqual([-1, 3, 0, true]);
+      s = press(s, { type: "rotate" }, { type: "rotate" }, { type: "rotate" });
+      expect(held(s)).toEqual(start);
+    }
+  });
+
+  it("nudges a spawn-frame turn off a parcel and drops it from there", () => {
+    // A parcel where the standing mast would go (row 1, column 5) sends it one column left.
+    const s0 = position({ board: holdOf(".....#...", ...Array(12).fill(".........")), piece: { bundle: MAST, turn: 0 } });
+    expect([s0.row, validCargo3D(s0)]).toEqual([-1, true]);
+    const turned = press(s0, { type: "rotate" });
+    expect([turned.row, turned.col, turned.bump]).toEqual([-1, 2, 0]);
+    expect(held(turned)).toEqual([[-1, 4], [0, 4], [1, 4], [2, 4]]);
+    const dropped = press(turned, { type: "drop" });
+    expect(dropped.lastDrop).toEqual({ cells: [[-1, 4], [0, 4], [1, 4], [2, 4]], distance: 11 });
+    expect([10, 11, 12, 13].every((r) => dropped.board[r * 9 + 4])).toBe(true);
+    expect(validCargo3D(dropped)).toBe(true);
   });
 });

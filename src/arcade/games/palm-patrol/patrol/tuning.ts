@@ -44,8 +44,8 @@ export const HUSK_TOP = 0;
 export const HUSK_RADIUS = 6;
 export const MAX_VOLLEYS = 5;
 export const MAX_HUSKS = 12;
-/** Husks in one volley: 1 here; Twin Toss (PP1.03) makes 2. */
-export const VOLLEY_HUSKS = 1;
+/** The most husks in one volley: 1, or 2 while Twin Toss runs. */
+export const VOLLEY_HUSKS = 2;
 export const POINTS_PER_BEETLE = 40;
 export const MAX_SCORE = 99999999;
 
@@ -114,6 +114,36 @@ export const heartsFor = (helper: boolean) => (helper ? HELPER_HEARTS : HEARTS);
 
 /** Back from a pause: a 3, 2, 1 count of 1.5 s. */
 export const COUNT_TICKS = ticksOf(1.5);
+/**
+ * The two beats that end a round: 0.6 s while a cleared level's falling bubbles glide to the Islander,
+ * and 1.0 s on the sand when the hearts are gone. Both ignore play input.
+ */
+export const CLEAR_BEAT_TICKS = ticksOf(0.6);
+export const END_BEAT_TICKS = ticksOf(1);
+
+/**
+ * Power-up bubbles (spec-palm-patrol: "Power-ups"). One drops on a wave's third netted beetle (from
+ * Endless Wave 4), falls straight down at 42 u/s and is caught by the Islander while its centre is in
+ * y 485–540 and within 40 u of the launcher. Below y 540 it is gone.
+ */
+export const DROP_ON = 3;
+export const ENDLESS_FIRST_DROP = 4;
+export const BUBBLE_SPEED = 42;
+export const CATCH_TOP = 485;
+export const CATCH_BOTTOM = 540;
+export const CATCH_REACH = 40;
+/** The highest a bubble can start: a beetle netted just inside the top edge (a Crown's half-height above y = 0, less a husk step). */
+export const BUBBLE_TOP = -40;
+/** Twin Toss: 8.0 s of entry and fight play, two husks 14 u either side of clamp(launcher, 38, 322). */
+export const TWIN_TICKS = ticksOf(8);
+export const TWIN_GAP = 14;
+export const TWIN_MIN = 38;
+export const TWIN_MAX = 322;
+/** Every husk starts inside [24, 336]: on the rail, or one side of a Twin Toss pair. */
+export const HUSK_MIN = TWIN_MIN - TWIN_GAP;
+export const HUSK_MAX = TWIN_MAX + TWIN_GAP;
+/** Leaf Repair with every active shield full: a 3.0 s breeze shield over the palms. */
+export const REPAIR_BREEZE_TICKS = ticksOf(3);
 /** A netted beetle floats up for 0.45 s at 170 u/s. */
 export const NET_TICKS = ticksOf(0.45);
 export const NET_RISE = 170;

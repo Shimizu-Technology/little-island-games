@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cargoFrame, cargoResult, cargoStep, createCargo3D, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cargoDone, cargoFrame, cargoResult, cargoStep, createCargo3D, type CargoInput, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import type { CargoLevelId } from "../src/arcade/games/canoe-cargo/cargo/pace";
-import { playScript, rng, script, tidyMoves } from "./helpers/cargo";
+import { endlessAt, playScript, rng, script, tidyMoves } from "./helpers/cargo";
 
 /** Different ways a screen might cut the same time into steps, in seconds. */
 const slicers: Record<string, () => (left: number, i: number) => number> = {
@@ -35,20 +35,33 @@ describe("determinism", () => {
     expect(first.end.tick + first.end.loads).toBeGreaterThan(0);
   });
 
+  it.each(cases)("gives the same round through pauses, counts, rescues and waits however time is cut: $level, Helper $helper", ({ level, helper, seed }) => {
+    const timed = script(seed * 17 + 3, 400, 60000, true),
+      start = createCargo3D(level, seed, helper);
+    const runs = Object.entries(slicers).map(([name, make]) => ({ name, end: playScript(start, timed, 62000, make()) }));
+    const [first, ...rest] = runs;
+    for (const r of rest) {
+      expect(comparable(r.end), r.name).toEqual(comparable(first.end));
+      expect(cargoResult(r.end), r.name).toEqual(cargoResult(first.end));
+    }
+    expect(first.end.loads).toBeGreaterThan(1);
+  });
+
   it("gives the same long tidy round however time is cut, with rows sent along the way", () => {
-    for (const level of ["w2-5", "endless"] as const) {
+    for (const level of ["w2-5", "endless", "endless@20"] as const) {
       const ends = Object.entries(slicers).map(([name, make]) => {
         const slice = make();
-        let s = createCargo3D(level, 31, false),
+        let s = level === "endless@20" ? endlessAt(20, 31) : createCargo3D(level, 31, false),
           n = 0;
-        for (let k = 0; k < 120 && s.phase === "play"; k++) {
+        for (let k = 0; k < 160 && !cargoDone(s); k++) {
           let left = 0.35;
-          while (left > 1e-12 && s.phase === "play") {
+          while (left > 1e-12 && !cargoDone(s)) {
             const dt = Math.min(left, slice(left, n++));
             s = cargoStep(s, { type: "tick" }, dt);
             left -= dt;
           }
-          s = cargoFrame(s, tidyMoves(s), 0);
+          const moves: CargoInput[] = s.phase === "play" ? tidyMoves(s) : [{ type: "continue" }];
+          s = cargoFrame(s, moves, 0);
         }
         return { name, s };
       });
