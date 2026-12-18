@@ -23,11 +23,11 @@ const TRADE_WIND_DAY: HarborSky = {
   sunColor: '#FFF6E6', sunIntensity: 2.9, sunPosition: [-6, 8, 14],
 };
 
-/** Moon Tide: a moonlit harbor with a silver-blue sky, a deep teal-blue lagoon and dark reef hills. */
+/** Moon Tide: a moonlit harbor with a deep indigo sky, a dark teal lagoon and blue-black volcanic rock. */
 const MOON_TIDE_DAY: HarborSky = {
   skyTop: '#28366E', skyHorizon: '#8A9CCB',
-  lagoonNear: '#1D5774', lagoonFar: '#3E7896', ripple: '#CFE2FF',
-  headland: '#3C6A5C', headlandDark: '#284C44', beach: '#C6C4D6', palm: '#2E5E4C',
+  lagoonNear: '#176A78', lagoonFar: '#3A8C98', ripple: '#CFE2FF',
+  headland: '#3E4A72', headlandDark: '#2A3354', beach: '#C6C4D6', palm: '#2E5E4C',
   hemiSky: '#DDE6FF', hemiGround: '#8C8A9E', hemiIntensity: 1.25, ambientIntensity: 0.24,
   sunColor: '#E6EDFF', sunIntensity: 2.7, sunPosition: [5, 8, 14],
 };
@@ -41,11 +41,11 @@ const OUTRIGGER_DAY: HarborSky = {
   sunColor: '#FFF0D2', sunIntensity: 2.8, sunPosition: [-8, 7, 14],
 };
 
-/** Monsoon Harbor: a soft grey-violet rain sky over slate-green water and wet, dark green hills. */
+/** Monsoon Harbor: a soft grey-violet rain sky over olive rain-fed water and wet, dark green hills. */
 const MONSOON_DAY: HarborSky = {
   skyTop: '#6E6893', skyHorizon: '#C4BCD6',
-  lagoonNear: '#4D7A7A', lagoonFar: '#86A3A6', ripple: '#D6E6E8',
-  headland: '#4C7650', headlandDark: '#33553A', beach: '#C8BEA4', palm: '#3A6840',
+  lagoonNear: '#6A7E56', lagoonFar: '#9AAA84', ripple: '#E2E8D4',
+  headland: '#3E6A3E', headlandDark: '#2A4E2E', beach: '#C8BEA4', palm: '#3A6840',
   hemiSky: '#ECEAF6', hemiGround: '#A0A08C', hemiIntensity: 1.32, ambientIntensity: 0.24,
   sunColor: '#F2F2FF', sunIntensity: 2.4, sunPosition: [-3, 9, 14],
 };
@@ -62,24 +62,35 @@ const STAR_COMPASS_DAY: HarborSky = {
 /** Each later world's day, by world id. */
 const DAYS: Record<Exclude<HarborWorldId, 'w1'>, HarborSky> = { w2: TRADE_WIND_DAY, w3: MOON_TIDE_DAY, w4: OUTRIGGER_DAY, w5: MONSOON_DAY, w6: STAR_COMPASS_DAY };
 
-/** How a Home sky turns a world's day: the tint mixed into its scenery, and how much of it. */
+/**
+ * How a Home sky turns a world's day: the tint mixed into its painted scenery and how much of it, then
+ * how much light is left. Night darkens each colour toward a moonlit blue but keeps its own hue, so the
+ * harbors stay apart at bedtime too. The sky itself takes a stronger share of the tint.
+ */
 const SKY_TURN = {
-  sunset: { tint: '#FF9E6E', share: 0.22, sky: '#F2A07E', skyShare: 0.45 },
-  night: { tint: '#1C2552', share: 0.5, sky: '#141D45', skyShare: 0.62 },
+  sunset: { tint: '#FF9E6E', share: 0.2, keep: 0.97, sky: '#F2A07E', skyShare: 0.42 },
+  night: { tint: '#2A3A78', share: 0.22, keep: 0.6, sky: '#141D45', skyShare: 0.5 },
 } as const;
 
 /** The parts of a sky that are lights rather than painted scenery. */
-const LIGHTS = ['hemiSky', 'hemiGround', 'hemiIntensity', 'ambientIntensity', 'sunColor', 'sunIntensity', 'sunPosition'] as const;
+const LIGHTS = new Set<string>(['hemiSky', 'hemiGround', 'hemiIntensity', 'ambientIntensity', 'sunColor', 'sunIntensity', 'sunPosition']);
 /** The painted sky colours, which take a stronger tint than the water and the hills. */
 const SKY_COLOURS = new Set<string>(['skyTop', 'skyHorizon']);
 
+/** `a` mixed `share` of the way toward `b`, then scaled by `keep`, as a `#RRGGBB` string. */
+function turn(a: string, b: string, share: number, keep: number): string {
+  const mixed = mixHex(a, b, share), p = parseInt(mixed.slice(1), 16);
+  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((p >> s) & 255) * keep))).toString(16).padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`.toUpperCase();
+}
+
 /** A world's sunset or night, worked out from its day and lit by Picnic Harbor's sunset or night lights. */
 export function turnedSky(day: HarborSky, time: 'sunset' | 'night'): HarborSky {
-  const turn = SKY_TURN[time], lamps = PICNIC_HARBOR[time];
+  const t = SKY_TURN[time], lamps = PICNIC_HARBOR[time];
   const out: Record<string, unknown> = { ...day };
   for (const [key, value] of Object.entries(day)) {
-    if ((LIGHTS as readonly string[]).includes(key)) out[key] = lamps[key as (typeof LIGHTS)[number]];
-    else if (typeof value === 'string') out[key] = SKY_COLOURS.has(key) ? mixHex(value, turn.sky, turn.skyShare) : mixHex(value, turn.tint, turn.share);
+    if (LIGHTS.has(key)) out[key] = lamps[key as keyof HarborSky];
+    else if (typeof value === 'string') out[key] = SKY_COLOURS.has(key) ? turn(value, t.sky, t.skyShare, 1) : turn(value, t.tint, t.share, t.keep);
   }
   return out as HarborSky;
 }

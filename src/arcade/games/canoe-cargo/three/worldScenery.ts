@@ -4,7 +4,7 @@ import { finish, makeBatch, push, reset, type Batch } from './batches';
 import type { HarborWorldId } from './look';
 import { WATER_Y } from './pieces';
 import { COS_PITCH, SIN_PITCH, screenToWorld, type HarborFraming } from './view';
-import { pieceSpots, worldPieceKinds, type PieceKind, type PieceSpot } from './worldPieces';
+import { pieceSpots, SKY_SWAY, worldPieceKinds, type PieceKind, type PieceSpot } from './worldPieces';
 
 /**
  * Each world's own pieces in the harbor, and the scenery's ease from one world to the next (spec:
@@ -95,12 +95,8 @@ export class WorldPieces {
             }
             if (kind.zone === 'sky') {
               const z = horizonZ - SKY_BEHIND;
-              let sx = p.x;
-              if (kind.motion === 'drift' && !still) {
-                // Clouds sail slowly across and come round again out of sight past the screen's edge.
-                const span = f.width + kind.size[0] * c * 2;
-                sx = ((((p.x + kind.size[0] * c + t * 3) % span) + span) % span) - kind.size[0] * c;
-              }
+              // Clouds drift slowly to and fro in the breeze, never further than their own open stretch of sky.
+              const sx = kind.motion === 'drift' && !still ? p.x + Math.sin(t * 0.25 + p.phase) * SKY_SWAY * c : p.x;
               const [x, y] = screenToWorld(f, sx, p.y, z);
               push(batch, x, y, z, FACE_CAMERA, 0, 0, s);
             } else {

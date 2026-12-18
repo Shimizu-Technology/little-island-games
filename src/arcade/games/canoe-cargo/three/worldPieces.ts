@@ -10,7 +10,7 @@ import type { HarborFraming, Rect } from './view';
  * or in the sky, never over the hold, the dock or the characters. Picnic Harbor (World 1) keeps
  * exactly the harbor it has.
  *
- * - Trade Wind Bay: puffy trade-wind clouds sailing across the sky, and mooring buoys whose pennants
+ * - Trade Wind Bay: puffy trade-wind clouds drifting in the sky, and mooring buoys whose pennants
  *   stream out in the breeze.
  * - Moon Tide: a big full moon, dark reef rocks ringed with moonlit foam, and silver glints on the tide.
  * - Outrigger Passage: outrigger canoes moored in the passage, and red and white channel posts.
@@ -176,25 +176,48 @@ type Box = { x0: number; x1: number; y0: number; y1: number };
 const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const boxOf = (r: Rect, pad = 0): Box => ({ x0: r.x - pad, x1: r.x + r.width + pad, y0: r.y - pad, y1: r.y + r.height + pad });
 
-/** How far the hold's carved frame, rim, hull ends and outrigger reach past its cells, in cells. */
-export const HOLD_KEEP_OUT = { side: 2.1, top: 1.2, bottom: 2.6 } as const;
+/** How far a drifting sky piece sways to each side of its spot, in cells. */
+export const SKY_SWAY = 0.6;
+
+/**
+ * How far the hold's carved frame, rim, hull ends and outrigger reach past its cells on screen, in
+ * cells, with a little room to spare: the hull's end cones reach about 1.6 cells out at each side, the
+ * rim and its bamboo rail 0.6 cells above, and the outrigger about 1.1 cells below (pieces.ts).
+ */
+export const HOLD_KEEP_OUT = { side: 1.8, top: 1.0, bottom: 1.5 } as const;
 
 /**
  * Screen boxes no piece may touch: the hold with its frame, hull and outrigger, the dock and its
  * pier, and the Islander and Poko.
  */
-export function keepOut(f: HarborFraming): Box[] {
+export function keepOut(f: HarborFraming, zone: PieceZone = 'water'): Box[] {
   const c = f.cell, h = f.hold, k = HOLD_KEEP_OUT;
   const out: Box[] = [{ x0: h.x - k.side * c, x1: h.x + h.width + k.side * c, y0: h.y - k.top * c, y1: h.y + h.height + k.bottom * c }];
+  // Sky pieces stand far behind the dock and the characters, so only the hold's outline keeps them apart.
+  if (zone === 'sky') return out;
   out.push(boxOf(f.pier, c * 0.6));
   for (const spot of [f.islander, f.poko]) out.push({ x0: spot.x - spot.height * 0.7, x1: spot.x + spot.height * 0.7, y0: spot.footY - spot.height * 1.1, y1: spot.footY + c * 1.5 });
-  // In portrait the dock band runs the full width above the hold.
-  if (f.orientation === 'portrait') out.push({ x0: -Infinity, x1: Infinity, y0: -Infinity, y1: f.top + f.dockBand + c * 0.4 });
+  // In portrait the dock band runs the full width above the hold, over the water (the sky shows above it).
+  if (f.orientation === 'portrait' && zone === 'water') out.push({ x0: -Infinity, x1: Infinity, y0: -Infinity, y1: f.top + f.dockBand + c * 0.4 });
   return out;
 }
 
 /** The horizon's screen height: the sky shows above it, the lagoon below. */
 export const horizonOf = (f: HarborFraming) => (f.orientation === 'portrait' ? f.top + f.dockBand * 0.3 : f.top * 0.75);
+
+/** Candidate water spots for a piece `pw` by `ph` points, its feet on a staggered grid. */
+function waterSpots(f: HarborFraming, pw: number, ph: number, s: number, top: number, blocked: readonly Box[], seed: number): PieceSpot[] {
+  const out: PieceSpot[] = [], c = f.cell, stepX = pw * 1.5, stepY = ph * 1.6;
+  for (let y = top + ph, row = 0; y <= f.height - 2; y += stepY, row++) {
+    for (let x = pw / 2 + 2 + (row % 2) * stepX * 0.5, col = 0; x <= f.width - pw / 2 - 2; x += stepX, col++) {
+      const jx = (hash01(seed * 7 + row * 41 + col) - 0.5) * stepX * 0.3;
+      const spot = { x: Math.max(pw / 2 + 2, Math.min(f.width - pw / 2 - 2, x + jx)), y, s, phase: hash01(seed * 3 + row * 29 + col) * Math.PI * 2 };
+      const room: Box = { x0: spot.x - pw / 2, x1: spot.x + pw / 2, y0: spot.y - ph, y1: spot.y + c * 0.2 };
+      if (!blocked.some(b => overlaps(room, b))) out.push(spot);
+    }
+  }
+  return out;
+}
 
 /**
  * Where a kind's pieces go on this screen: spread over the open water around the hold (or across the
@@ -202,31 +225,30 @@ export const horizonOf = (f: HarborFraming) => (f.orientation === 'portrait' ? f
  * them. Pure: the same framing always gives the same spots.
  */
 export function pieceSpots(f: HarborFraming, kind: PieceKind, seed: number): PieceSpot[] {
-  const c = f.cell, [w, h] = kind.size, horizon = horizonOf(f), blocked = keepOut(f);
+  const c = f.cell, [w, h] = kind.size, horizon = horizonOf(f), blocked = keepOut(f, kind.zone);
   const out: PieceSpot[] = [];
   if (kind.zone === 'sky') {
-    // A row across the sky strip, its pieces sized to fit the strip's height.
+    // A row across the sky strip, its pieces sized to fit the strip's height, wherever the hold and the characters leave it open.
     const room = horizon - 4;
     const s = Math.min(1, (room * 0.8) / (h * c));
     if (s < 0.3) return out;
-    const n = Math.min(kind.most, Math.max(1, Math.floor(f.width / (w * c * s * 1.4))));
-    for (let i = 0; i < n; i++) {
+    const pw = w * c * s, ph = h * c * s, sway = SKY_SWAY * c;
+    const n = Math.max(1, Math.floor(f.width / (pw * 1.4)));
+    for (let i = 0; i < n && out.length < kind.most; i++) {
       const u = (i + 0.5 + (hash01(seed * 31 + i) - 0.5) * 0.5) / n;
-      const y = 2 + room / 2 + (hash01(seed * 17 + i) - 0.5) * Math.max(0, room - h * c * s) * 0.8;
-      out.push({ x: u * f.width, y, s, phase: hash01(seed * 13 + i) * Math.PI * 2 });
+      const x = Math.max(pw / 2 + sway + 2, Math.min(f.width - pw / 2 - sway - 2, u * f.width));
+      const y = 2 + room / 2 + (hash01(seed * 17 + i) - 0.5) * Math.max(0, room - ph) * 0.8;
+      const box: Box = { x0: x - pw / 2 - sway, x1: x + pw / 2 + sway, y0: y - ph / 2, y1: y + ph / 2 };
+      if (!blocked.some(b => overlaps(box, b))) out.push({ x, y, s, phase: hash01(seed * 13 + i) * Math.PI * 2 });
     }
     return out;
   }
   // Water: a grid of candidate spots below the horizon, kept where the whole piece fits in the open.
-  const top = horizon + c, pw = w * c, ph = h * c, stepX = pw * 1.5, stepY = ph * 1.6;
-  const candidates: PieceSpot[] = [];
-  for (let y = top + ph, row = 0; y <= f.height - 2; y += stepY, row++) {
-    for (let x = pw / 2 + 2 + (row % 2) * stepX * 0.5, col = 0; x <= f.width - pw / 2 - 2; x += stepX, col++) {
-      const jx = (hash01(seed * 7 + row * 41 + col) - 0.5) * stepX * 0.3;
-      const spot = { x: Math.max(pw / 2 + 2, Math.min(f.width - pw / 2 - 2, x + jx)), y, s: 1, phase: hash01(seed * 3 + row * 29 + col) * Math.PI * 2 };
-      const room: Box = { x0: spot.x - pw / 2, x1: spot.x + pw / 2, y0: spot.y - ph, y1: spot.y + c * 0.2 };
-      if (!blocked.some(b => overlaps(room, b))) candidates.push(spot);
-    }
+  // Where the open water is narrow (the iPad upright), the pieces come smaller rather than not at all.
+  let candidates: PieceSpot[] = [];
+  for (const s of [1, 0.75, 0.55]) {
+    candidates = waterSpots(f, w * c * s, h * c * s, s, horizon + c, blocked, seed);
+    if (candidates.length) break;
   }
   // Spread the pieces over every open stretch: take every k-th candidate, starting from a hashed one.
   if (candidates.length <= kind.most) return candidates;
