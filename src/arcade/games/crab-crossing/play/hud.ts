@@ -87,3 +87,9 @@ export function hudChanged(hud: CrossingHud, s: CrossingState): boolean {
  * count shows the way to go there, and the count's spoken label always says "row".
  */
 export const showsRowsWord = (width: number, fontScale: number) => width / Math.min(1.3, Math.max(1, fontScale)) >= 430;
+/**
+ * The number on Endless's BEST pill: the best saved for the name on the card until the Islander
+ * passes it, then the row they have reached, live. The saved best and the mark on the ground keep
+ * the saved row until the round ends. No saved best shows no pill.
+ */
+export const shownBest = (saved: number | null, row: number): number | null => (saved ? Math.max(saved, row) : null);

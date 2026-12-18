@@ -40,6 +40,12 @@ export const HARBOR_ACTORS = {
   rescueFoam: '#F4FFFC',
   rescueSpray: '#B5F0E6',
   rescueWave: '#4FC7C0',
+  /** The gold sail-flash on a full row: a warm gold band with a pale gold core. */
+  sailFlash: '#FFD54A',
+  sailFlashCore: '#FFF6C9',
+  /** The warm sunset spotlight on a Full Voyage: soft coral orange fading to pale apricot. */
+  sunset: '#FF9A5C',
+  sunsetCore: '#FFD59A',
 } as const;
 
 /** The carved canoe hold, bamboo gunwales and the plank dock (lit by the sky). */
