@@ -117,6 +117,91 @@ export function Shell({ size = 120, index = 0, glowing = false, outfit = "island
   </Svg>;
 }
 
+const KIKO_INK = "#2E211B";
+/** One claw: the arm and a two-fingered mitt, drawn for the right side and mirrored for the left. */
+function KikoClaw({ side, up }: { side: -1 | 1; up: boolean }) {
+  const mirror = side < 0 ? "translate(100 0) scale(-1 1)" : undefined;
+  const arm = up ? "M69 58Q78 50 80 36" : "M70 62Q82 60 86 50";
+  return <G transform={mirror}>
+    <Path d={arm} fill="none" stroke={KIKO_INK} strokeWidth={8.5} strokeLinecap="round"/>
+    <Path d={arm} fill="none" stroke="#E8643F" strokeWidth={5} strokeLinecap="round"/>
+    <G transform={up ? "translate(80 30) rotate(-12)" : "translate(88 44) rotate(22)"}>
+      <Path d="M-9 4Q-12-8-3-12L0-5L5-14Q13-11 11 2Q8 11-1 10Q-8 9-9 4Z" fill="#F2814F" stroke={KIKO_INK} strokeWidth={2.4} strokeLinejoin="round"/>
+      <Path d="M-5-2Q-4-7 0-6" fill="none" stroke="#FFD0B0" strokeWidth={1.6} strokeLinecap="round"/>
+    </G>
+  </G>;
+}
+
+/**
+ * Kiko the crab, front on, as he looks in the 3D crossing: coral shell and cream belly, big eyes on
+ * stalks, two claws, wearing `outfit`. `cheer` raises his claws. The colours are the 3D model's.
+ */
+export function KikoArt({ size = 100, outfit = "island", cheer = false }: { size?: number; outfit?: OutfitId; cheer?: boolean }) {
+  return <View testID={`kiko-art-${outfit}`} accessible={false} pointerEvents="none">
+    <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
+      <Ellipse cx={50} cy={89} rx={31} ry={4.5} fill="#3D2B24" opacity={0.16}/>
+      {[-1, 1].map(side => <G key={side} transform={side < 0 ? "translate(100 0) scale(-1 1)" : undefined}>
+        {["M72 70Q82 72 86 84", "M70 75Q78 80 79 89", "M65 78Q70 84 69 91"].map(d => <G key={d}>
+          <Path d={d} fill="none" stroke={KIKO_INK} strokeWidth={6.5} strokeLinecap="round"/>
+          <Path d={d} fill="none" stroke="#E8643F" strokeWidth={3.6} strokeLinecap="round"/>
+        </G>)}
+      </G>)}
+      <KikoClaw side={-1} up={cheer}/>
+      <KikoClaw side={1} up={cheer}/>
+      <Ellipse cx={50} cy={66} rx={30} ry={19} fill="#F0764F" stroke={KIKO_INK} strokeWidth={2.6}/>
+      <Ellipse cx={50} cy={73} rx={20} ry={9.5} fill="#FFD9B0"/>
+      <Ellipse cx={38} cy={54} rx={4} ry={1.8} fill="#C8492F"/><Ellipse cx={61} cy={53} rx={3.2} ry={1.5} fill="#C8492F"/><Ellipse cx={68} cy={58} rx={2.6} ry={1.3} fill="#C8492F"/>
+      {outfit === "starlight" && <Path d="M22 63Q50 79 78 63" fill="none" stroke="#936CC4" strokeWidth={5} strokeLinecap="round"/>}
+      {outfit === "starlight" && [[31, 49, .42], [50, 43, .52], [69, 49, .42]].map(([x, y, k]) =>
+        <Path key={x} d={plumpStar} transform={`translate(${x} ${y}) scale(${k})`} fill="#FFCE45" stroke={KIKO_INK} strokeWidth={3.4} strokeLinejoin="round"/>)}
+      {[-1, 1].map(side => <G key={side}>
+        <Path d={`M${50 + side * 8} 51L${50 + side * 11} 37`} stroke={KIKO_INK} strokeWidth={6.5} strokeLinecap="round"/>
+        <Path d={`M${50 + side * 8} 51L${50 + side * 11} 37`} stroke="#F0764F" strokeWidth={3.6} strokeLinecap="round"/>
+      </G>)}
+      {/* The sun hat sits on the shell in front of the eye stalks, under the eyes. */}
+      {outfit === "sunhat" && <G>
+        <Ellipse cx={50} cy={51} rx={21} ry={5} fill="#E5AE44" stroke={KIKO_INK} strokeWidth={2.2}/>
+        <Path d="M39 50Q39 36 50 36Q61 36 61 50Z" fill="#FFD977" stroke={KIKO_INK} strokeWidth={2.2} strokeLinejoin="round"/>
+        <Path d="M39.6 46.5H60.4" stroke="#2E6E73" strokeWidth={3.4}/>
+      </G>}
+      {[-1, 1].map(side => <G key={side}>
+        <Circle cx={50 + side * 11} cy={30} r={9.5} fill="#FFFDF6" stroke={KIKO_INK} strokeWidth={2.4}/>
+        <Circle cx={50 + side * 11 + 1} cy={30.5} r={5} fill="#2B1E19"/>
+        <Circle cx={50 + side * 11 - 0.8} cy={28.4} r={1.8} fill="#FFFDF6"/>
+      </G>)}
+      <Path d="M43.5 67Q50 73 56.5 67" fill="none" stroke="#2B1E19" strokeWidth={2.4} strokeLinecap="round"/>
+      <Ellipse cx={36} cy={66} rx={4.2} ry={2.6} fill="#FF9C8E" opacity={0.85}/><Ellipse cx={64} cy={66} rx={4.2} ry={2.6} fill="#FF9C8E" opacity={0.85}/>
+      {outfit === "explorer" && <G>
+        <Path d="M26 30H22M74 30H78" stroke="#2E6E73" strokeWidth={3} strokeLinecap="round"/>
+        <Rect x={26} y={21} width={48} height={19} rx={9} fill="#8FE4DA" fillOpacity={0.55} stroke="#2E6E73" strokeWidth={3}/>
+        <Path d="M50 22V39" stroke="#2E6E73" strokeWidth={2.2}/>
+        <Path d="M31 26L36 24.5" stroke="#FFFDF6" strokeWidth={2} strokeLinecap="round"/>
+        <Path d="M78 34V16Q78 11 83 11" fill="none" stroke={KIKO_INK} strokeWidth={6.5} strokeLinecap="round"/>
+        <Path d="M78 34V16Q78 11 83 11" fill="none" stroke="#FFB52E" strokeWidth={3.6} strokeLinecap="round"/>
+      </G>}
+    </Svg>
+  </View>;
+}
+
+/** Crab Crossing's 3D worlds: the child's own Islander, with Kiko beside them wearing his outfit. */
+function IslanderWithKiko({ size, outfit, happy }: { size: number; outfit: OutfitId; happy: boolean }) {
+  const look = useIslanderLook(), tall = size * 0.92;
+  return <View testID="crossing-hero-pair" style={{ width: size, height: size }}>
+    <View style={{ position: "absolute", left: size * 0.5 - tall * 80 / 132 * 0.5 - size * 0.14, top: size * 0.02 }}>
+      <Islander view="front" pose={happy ? "cheer" : "idle"} look={look} size={tall}/>
+    </View>
+    <View style={{ position: "absolute", left: size * 0.5, top: size * 0.52 }}><KikoArt size={size * 0.46} outfit={outfit} cheer={happy}/></View>
+  </View>;
+}
+
+/** The child's Islander by themselves, where they play with no hero beside them (Crab Crossing's counting levels). */
+function IslanderAlone({ size, happy }: { size: number; happy: boolean }) {
+  const look = useIslanderLook(), tall = size * 0.92;
+  return <View testID="crossing-hero-islander" style={{ width: size, height: size, alignItems: "center" }}>
+    <View style={{ marginTop: size * 0.02 }}><Islander view="front" pose={happy ? "cheer" : "idle"} look={look} size={tall}/></View>
+  </View>;
+}
+
 /** Lagoon Run's runner is the child's own Islander, so its medallion shows them mid-stride from behind. */
 function LagoonRunnerArt({ size }: { size: number }) {
   const look = useIslanderLook();
@@ -127,7 +212,16 @@ function LagoonRunnerArt({ size }: { size: number }) {
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.
  * Replaces legacy flat SVG hero mascots across LevelMap, StartCard, ResultScreen, Pause, and OutfitCloset.
  */
-export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, dizzy = false }: { game?: ArcadeId; size?: number; outfit?: OutfitId; happy?: boolean; dizzy?: boolean }) {
+export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, dizzy = false, companion }: {
+  game?: ArcadeId; size?: number; outfit?: OutfitId; happy?: boolean; dizzy?: boolean;
+  /**
+   * For a game whose hero comes along beside the child's Islander (Crab Crossing's 3D worlds):
+   * "pair" draws the Islander with the hero beside them; "alone" draws the hero by itself, where
+   * the Islander already stands next to the picture. Either way the hero wears the outfit.
+   * "islander" draws the Islander alone, where they play with no hero beside them.
+   */
+  companion?: "pair" | "alone" | "islander";
+}) {
   if (!game || !hasArcadeArt(game)) {
     return <ReefFish size={size} outfit={outfit} />;
   }
@@ -153,7 +247,10 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
       }}
     >
       <View style={{ opacity: dizzy ? 0.88 : 1, transform: dizzy ? [{ rotate: "-6deg" }] : undefined }}>
-        {game === "lagoon-run" ? <LagoonRunnerArt size={artSize} /> : <IllustratedArcadeArt id={game} size={artSize} />}
+        {companion === "pair" ? <IslanderWithKiko size={artSize} outfit={outfit} happy={happy} />
+          : companion === "alone" ? <KikoArt size={artSize * 0.9} outfit={outfit} cheer={happy} />
+          : companion === "islander" ? <IslanderAlone size={artSize} happy={happy} />
+          : game === "lagoon-run" ? <LagoonRunnerArt size={artSize} /> : <IllustratedArcadeArt id={game} size={artSize} />}
       </View>
       {happy && (
         <View pointerEvents="none" style={{ position: "absolute", left: -4, top: 2 }}>
@@ -162,7 +259,7 @@ export function ArcadeArt({ game, size = 120, outfit = "island", happy = false, 
           </Svg>
         </View>
       )}
-      {outfit !== "island" && <OutfitBadge outfit={outfit} size={size} />}
+      {outfit !== "island" && !companion && <OutfitBadge outfit={outfit} size={size} />}
     </View>
   );
 }

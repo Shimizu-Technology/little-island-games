@@ -32,6 +32,15 @@ export function buildTrie(words: ReadonlySet<string>): TrieNode {
   }
   return root;
 }
+/**
+ * Crab Crossing's world details as they were when children found words in them. A saved round is refused if
+ * one of its words has left this list, and an earlier build refuses a word it never had. So these two stay
+ * in the list word for word while the Arcade shows newer text.
+ */
+const FROZEN_DETAILS: Readonly<Record<string, string>> = {
+  'crab-crossing/w3': 'Follow the moon to your burrow.',
+  'crab-crossing/w6': 'Hop between small islands and moving logs.',
+};
 let lexicon: ReadonlySet<string> | undefined;
 let trie: TrieNode | undefined;
 /** Existing human-facing Library, Explore, game help, Word Rescue, science and maths prose only.
@@ -108,9 +117,14 @@ export function getWordLexicon(): ReadonlySet<string> {
   }
   for (const game of arcadeGames) {
     prose(game.name); prose(game.tagline);
-    for (const world of game.worlds) { prose(world.name); prose(world.detail); }
+    // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
+    // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
+    for (const world of game.worlds) { prose(world.name); prose(FROZEN_DETAILS[`${game.id}/${world.id}`] ?? world.detail); }
   }
   for (const dare of arcadeDares) {
+    // Crab Crossing's two dares change their words with the board that plays their level. A saved round is
+    // checked against this list, so a word must not come or go with them. They add none of their own.
+    if (dare.game === 'crab-crossing') continue;
     prose(dare.title); prose(dare.detail);
   }
   for (const habitat of HABITATS) {

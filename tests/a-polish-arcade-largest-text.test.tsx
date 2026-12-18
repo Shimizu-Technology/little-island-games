@@ -16,7 +16,7 @@ vi.mock('react-native',()=>({View:'View',Image:'Image',TextInput:'TextInput',Scr
 vi.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:59,bottom:34,left:0,right:0})}));
 vi.mock('react-native-svg',()=>({default:'Svg',Rect:'Rect',Path:'Path',Circle:'Circle'}));
 vi.mock('react-native-reanimated',()=>({default:{View:'AnimatedView'},useSharedValue:(value:unknown)=>({value}),useAnimatedStyle:()=>({}),useFrameCallback:()=>{},cancelAnimation:()=>{},Easing:{inOut:()=>{},sin:{}},withDelay:()=>0,withRepeat:()=>0,withSequence:()=>0,withTiming:()=>0}));
-vi.mock('expo-router',()=>({router:{replace(){}}}));
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return {router:{replace(){}},useNavigation:()=>navigation}; });
 vi.mock('../src/components/Audio',()=>({AudioPreferences:createContext({})}));
 vi.mock('../src/components/ui',()=>({Button:'Button',Chip:'Chip',Copy:'Copy',Heading:'Heading',IconButton:'IconButton',PressableScale:'PressableScale',ToggleRow:'ToggleRow',C:{line:'#ccc',paper:'#fff',ink:'#000'},font:undefined,styles:{},Sheet:({visible,children}:{visible:boolean;children:React.ReactNode})=>visible?children:null}));
 vi.mock('../src/components/Text',()=>({Text:'Text'}));
