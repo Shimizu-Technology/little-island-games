@@ -39,7 +39,7 @@ describe('public source export boundary', () => {
       const fixture = join(snapshot, 'scripts/guard-fixture.txt');
       const attempts = [
         ['privacy', ['Sta', 'ssie'].join('')],
-        ['email', ['private', '@', 'example.org'].join('')],
+        ['email', ['private', '@', 'mail-host', '.com'].join('')],
         ['token', ['ghp_', 'a'.repeat(36)].join('')],
         ['key', ['-----BEGIN ', 'PRIVATE KEY-----'].join('')],
         ['store-key', JSON.stringify({ apiKeyId: 'A'.repeat(10) })],
