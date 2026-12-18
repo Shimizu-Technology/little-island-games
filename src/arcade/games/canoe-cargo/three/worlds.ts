@@ -14,11 +14,11 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
  * one of them (`tests/cargo-worlds-3d.test.ts` measures it under every Home sky and weather).
  */
 
-/** Trade Wind Bay: a breezy, bright morning with a deep blue bay, white-capped water and sunny green hills. */
+/** Trade Wind Bay: a breezy, bright morning with a deep blue bay, white-capped water and tawny savanna hills dried by the wind. */
 const TRADE_WIND_DAY: HarborSky = {
   skyTop: '#3FA9F2', skyHorizon: '#E4F6FF',
   lagoonNear: '#1F78C8', lagoonFar: '#56AEE8', ripple: '#F4FBFF',
-  headland: '#86B84A', headlandDark: '#5A9238', beach: '#F8E9BC', palm: '#4E9C3A',
+  headland: '#C9A04A', headlandDark: '#9A7634', beach: '#F8E9BC', palm: '#4E9C3A',
   hemiSky: '#F2F8FF', hemiGround: '#C2A472', hemiIntensity: 1.2, ambientIntensity: 0.2,
   sunColor: '#FFF6E6', sunIntensity: 2.9, sunPosition: [-6, 8, 14],
 };

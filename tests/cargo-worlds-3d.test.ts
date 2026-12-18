@@ -87,21 +87,25 @@ describe('six harbors a child can tell apart', () => {
     expect(harborLookOf({ timeOfDay: 'day', weather: 'clear' })).toEqual(harborLookOf({ timeOfDay: 'day', weather: 'clear' }, 'w1'));
   });
 
-  it('keeps every pair of harbors far apart in colour under every Home sky: lagoon, sky and headland', () => {
+  it('keeps every pair of harbors far apart in colour under every Home sky and weather: lagoon, sky and headland', () => {
     const report: Record<string, number> = {};
-    for (const time of timesOfDay) {
-      for (let i = 0; i < HARBOR_WORLDS.length; i++) {
-        for (let j = i + 1; j < HARBOR_WORLDS.length; j++) {
-          const a = harborSkiesOf(HARBOR_WORLDS[i])[time], b = harborSkiesOf(HARBOR_WORLDS[j])[time];
-          const parts = [deltaE(a.lagoonNear, b.lagoonNear), deltaE(a.lagoonFar, b.lagoonFar), deltaE(a.skyTop, b.skyTop), deltaE(a.headland, b.headland)];
-          const sum = parts.reduce((x, y) => x + y, 0), key = `${time} ${HARBOR_WORLDS[i]}/${HARBOR_WORLDS[j]}`;
-          report[key] = Math.round(sum);
-          // The four together differ a lot, and at least one of them differs clearly by itself.
-          expect(sum, key).toBeGreaterThanOrEqual(40);
-          expect(Math.max(...parts), key).toBeGreaterThanOrEqual(12);
+    for (const timeOfDay of timesOfDay) {
+      for (const weather of weatherKinds) {
+        for (let i = 0; i < HARBOR_WORLDS.length; i++) {
+          for (let j = i + 1; j < HARBOR_WORLDS.length; j++) {
+            // The looks as drawn: the sky top carries the weather's tint, and the lagoon and headland are the sky's own.
+            const a = harborLookOf({ timeOfDay, weather }, HARBOR_WORLDS[i]), b = harborLookOf({ timeOfDay, weather }, HARBOR_WORLDS[j]);
+            const parts = [deltaE(a.sky.lagoonNear, b.sky.lagoonNear), deltaE(a.sky.lagoonFar, b.sky.lagoonFar), deltaE(a.skyTop, b.skyTop), deltaE(a.sky.headland, b.sky.headland)];
+            const sum = parts.reduce((x, y) => x + y, 0), key = `${timeOfDay}/${weather} ${HARBOR_WORLDS[i]}/${HARBOR_WORLDS[j]}`;
+            report[key] = Math.round(sum * 10) / 10;
+            // The four together differ a lot, and at least one of them differs clearly by itself.
+            expect(sum, key).toBeGreaterThanOrEqual(40);
+            expect(Math.max(...parts), key).toBeGreaterThanOrEqual(12);
+          }
         }
       }
     }
+    expect(Object.keys(report)).toHaveLength(timesOfDay.length * weatherKinds.length * 15);
     console.log('closest harbor pairs (sum of ΔE2000):', Object.entries(report).sort((a, b) => a[1] - b[1]).slice(0, 5));
   });
 
@@ -205,6 +209,12 @@ describe('the cargo stays high-contrast in every harbor', () => {
 describe('the frame budget with CC1.09\'s effects at their peak', () => {
   it('keeps every world and every Free Play ease within 120 draw calls and 120,000 triangles at maximum load, on every screen', () => {
     const look = heaviestLook(), kind = heaviestKind();
+    // Poko's heaviest outfit, measured rather than assumed: the same harbor drawn in each outfit, the most triangles wins.
+    const probe = new HarborWorld(look);
+    const outfitTriangles = outfitIds.map(o => { probe.update(frame(DEVICES[0], { outfit: o })); return [o, probe.measureFrameStats().triangles] as const; });
+    probe.dispose();
+    const outfit = [...outfitTriangles].sort((a, b) => b[1] - a[1])[0][0];
+    expect(outfit).toBe('explorer');
     const mixed = fullHold('crate').map((c, i) => ({ ...c, kind: cargoKinds[i % 4], stuck: c.row >= 9 }));
     const boards = [[`full ${kind}`, fullHold(kind)], ['mixed', mixed], ['stuck', fullHold('stuck')]] as const;
     type Peak = { drawCalls: number; triangles: number; at: string };
@@ -215,7 +225,7 @@ describe('the frame budget with CC1.09\'s effects at their peak', () => {
     ];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const atmosphere of [{ timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
-      const world = new HarborWorld(look, { outfit: 'starlight', atmosphere, worlds: HARBOR_WORLDS });
+      const world = new HarborWorld(look, { outfit, atmosphere, worlds: HARBOR_WORLDS });
       for (const scenery of sceneries) {
         const tag = scenery.from === scenery.to ? scenery.from : `${scenery.from}>${scenery.to}`;
         for (const d of DEVICES) {
@@ -223,7 +233,7 @@ describe('the frame budget with CC1.09\'s effects at their peak', () => {
           const modes: [HarborMode, boolean][] = [['normal', false], ['normal', true], ['endless', false], ['endless', true], ...(scenery.from === 'w1' && scenery.to === 'w1' ? [['number-voyage', false], ['number-voyage', true]] as [HarborMode, boolean][] : [])];
           for (const [mode, showButtons] of modes) {
             for (const [label, board] of boards) {
-              world.update(frame(d, { ...maxLoad(board, kind), mode, showButtons, atmosphere, outfit: 'starlight', scenery }));
+              world.update(frame(d, { ...maxLoad(board, kind), mode, showButtons, atmosphere, outfit, scenery }));
               const st = world.measureFrameStats(), at = `${d.label} ${mode}${showButtons ? ' buttons' : ''} ${label} ${atmosphere.timeOfDay}/${atmosphere.weather}`;
               const p = peaks.get(tag) ?? { drawCalls: 0, triangles: 0, at: '' };
               if (st.triangles > p.triangles) { p.triangles = st.triangles; p.at = at; }
@@ -240,7 +250,7 @@ describe('the frame budget with CC1.09\'s effects at their peak', () => {
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
     const table = [...peaks].map(([tag, p]) => `${tag}: ${p.drawCalls} draw calls, ${p.triangles} triangles (${120_000 - p.triangles} headroom) at ${p.at}`);
-    console.log(`combined peaks at maximum load, heaviest Islander, ${kind} cargo:\n${table.join('\n')}`);
+    console.log(`combined peaks at maximum load, heaviest Islander, Poko in ${outfit}, ${kind} cargo:\n${table.join('\n')}`);
   });
 });
 
