@@ -15,6 +15,7 @@ import type { LagoonInsets } from '../../scrolling/Board';
 import type { FlightResult } from '../flight/engine';
 import type { FlightLevel } from '../flight/levels';
 import { flightGlider } from '../three/gliders';
+import { announce, useScreenReader } from './announce';
 import { endlessScenery } from './choose';
 import { FlightRun } from './controller';
 import { drawFlightFrame } from './frame';
@@ -72,6 +73,7 @@ export function framePoints(w: number, h: number, width: number, height: number)
  */
 export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', best = null, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
   const reduced = useReducedMotion();
+  const reader = useScreenReader();
   // The pilot is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -101,8 +103,10 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
       onSound: (cue, moment) => { const t = flightTone(cue, moment.inLine); if (t) onTone(t.tone, t.haptic); },
       // Tavi's cheer plays through the same sound path.
       onCheer: () => { const t = flightTone('cheer'); if (t) onTone(t.tone, t.haptic); },
+      // VoiceOver hears "Tap to fly", the count, hits, hearts left, every fifth tree and the result (play/voice.ts).
+      onSay: reader ? announce : null,
     });
-  }, [run, active, helper, onTone]);
+  }, [run, active, helper, onTone, reader]);
 
   // Turning the device (or any later change of size) freezes a moving flight, as Pause does. The arena's
   // first measurement as the flight appears is no turn: it only settles the estimated size, keeping the

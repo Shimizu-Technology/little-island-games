@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -16,6 +16,7 @@ import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { flightGlider } from '../three/gliders';
 import type { OutfitId } from '../../../progress';
 import { projectFlightPoint } from '../three/view';
+import { announce, useScreenReader } from './announce';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
 import { canopyKey } from './keys';
@@ -54,22 +55,6 @@ const MIN_TARGET = 48;
 export const HUD_ROW_ESTIMATE = 56;
 const sizeKey = (b: { width: number; height: number }) => `${b.width}x${b.height}`;
 
-/** True while VoiceOver or TalkBack is running (the web has no such signal). */
-function useScreenReader(): boolean {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    let live = true;
-    void AccessibilityInfo?.isScreenReaderEnabled?.().then((value) => { if (live) setOn(value); }).catch(() => undefined);
-    const sub = AccessibilityInfo?.addEventListener?.('screenReaderChanged', setOn);
-    return () => {
-      live = false;
-      sub?.remove();
-    };
-  }, []);
-  return on;
-}
-
 /**
  * Number Canopy in 3D (p2.10, issue #194): the child's own Islander glides up to three rings and waits
  * there until they choose. A tap on a ring picks it; a tap anywhere else steps up one ring. The round's
@@ -96,7 +81,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
 
   const say = useRef(reader);
   useLayoutEffect(() => { say.current = reader; }, [reader]);
-  const speak = useCallback((words: string) => { if (say.current) AccessibilityInfo?.announceForAccessibility?.(words); }, []);
+  const speak = useCallback((words: string) => { if (say.current) announce(words); }, []);
   const onCue = useCallback((cue: CanopyCue, v: CanopyView) => {
     const t = canopyTone(cue);
     if (t) onTone(t.tone, t.haptic);

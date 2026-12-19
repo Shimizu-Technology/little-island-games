@@ -17,6 +17,7 @@ import { cheerFor } from './cheers';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
 import { momentsOf, type FlightMoment } from './moments';
 import { movingPhase } from './phases';
+import { FlightAnnouncer } from './voice';
 
 const TAP: FlightInput = { type: 'tap' };
 const FINISH: FlightInput = { type: 'finish' };
@@ -33,6 +34,8 @@ export type FlightOptions = {
   onEnd: (result: FlightResult) => void;
   /** Tavi cheers (play/cheers.ts): every 10 trees, a level's last tree, or passing the name's own best in Endless. */
   onCheer?: (reason: FlightCheerReason) => void;
+  /** A screen reader's words (play/voice.ts), or null while none is running. */
+  onSay?: ((words: string) => void) | null;
 };
 
 export class FlightRun {
@@ -45,6 +48,8 @@ export class FlightRun {
   private onSound: (cue: FlightCue, moment: FlightMoment) => void = () => {};
   private onEnd: (result: FlightResult) => void = () => {};
   private onCheer: (reason: FlightCheerReason) => void = () => {};
+  private onSay: ((words: string) => void) | null = null;
+  private readonly announcer: FlightAnnouncer;
   private readonly rules: ReturnType<typeof flightIn>;
   private readonly course: ReturnType<typeof courseFor>;
   /** What the last drawn frame brought, in order: the scene starts its effects from these. Emptied in place at the start of each frame. */
@@ -73,6 +78,7 @@ export class FlightRun {
     this.helper = helper;
     this.goals = hudGoals(level);
     this.hud = hudOf(this.state, this.goals, this.tailwind());
+    this.announcer = new FlightAnnouncer(this.goals.target, (s) => this.rules.result(s));
   }
   get currentHud() {
     return this.hud;
@@ -112,6 +118,7 @@ export class FlightRun {
     this.onSound = o.onSound;
     this.onEnd = o.onEnd;
     this.onCheer = o.onCheer ?? (() => {});
+    this.onSay = o.onSay ?? null;
     if (o.active === this.active) return;
     this.active = o.active;
     if (o.active) {
@@ -169,6 +176,7 @@ export class FlightRun {
       left -= chunk;
     }
     this.state = s;
+    this.speak(was, dt);
     const cheer = cheerFor(was, s, this.goals.target, this.best);
     if (cheer) {
       this.cheers.push(cheer);
@@ -194,8 +202,16 @@ export class FlightRun {
     return next;
   }
   private apply(input: FlightInput) {
+    const was = this.state;
     this.state = this.reduce(this.state, input);
+    this.speak(was, 0);
     this.publish();
+  }
+  /** What a screen reader hears for the change from `was` to now; a frame's words come as one line. */
+  private speak(was: FlightState, dt: number) {
+    if (!this.onSay) return;
+    const words = this.announcer.next(was, this.state, dt);
+    if (words) this.onSay(words);
   }
   private publish() {
     const s = this.state;
