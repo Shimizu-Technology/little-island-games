@@ -404,8 +404,8 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
       await act(async () => { root!.unmount(); });
       root = undefined;
     }
-    // Every other arcade game keeps its own shelf picture.
-    expect(arcadeShelfArt("rail-parade", 74)).toBeUndefined();
+    // Every other arcade game keeps its own shelf picture: Rail Parade, with every mode on (p1.12), draws its own still.
+    expect((arcadeShelfArt("rail-parade", 74)?.type as { name?: string } | undefined)?.name).toBe("RailShelfArt");
     expect(arcadeShelfArt("crab-crossing", 74)).toBeUndefined();
   });
 

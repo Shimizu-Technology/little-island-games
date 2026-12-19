@@ -11,6 +11,7 @@ import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from '../src/arcad
 import { arcadeShelfGames } from '../src/arcade/registry';
 import { hasArcadeArt } from '../src/art/illustrated';
 import { GameIcon } from '../src/components/GameIcon';
+import { arcadeShelfArt } from '../src/arcade/shelfArt';
 import { styles } from '../src/components/ui';
 import { addLearner } from '../src/learn/learners';
 import { emptySave } from '../src/state/validation';
@@ -110,7 +111,11 @@ it('shows decorative arcade images in fixed-size tiles and keeps the other shelf
   await mount(<>{[...games.map(game => game.id), ...vectorIds].map(id => <GameIcon key={id} id={id} size={120}/>)}</>);
   for (const icon of screen.root.findAllByType(GameIcon)) {
     const { id } = icon.props;
-    if (hasArcadeArt(id)) {
+    // A game that draws its own still (Rail Parade, with every mode on since p1.12) shows it in the same tile, with no illustrated image.
+    if (hasArcadeArt(id) && arcadeShelfArt(id, 120)) {
+      expect(icon.findAllByType(Image), id).toHaveLength(0);
+      expect(icon.findByType(View).props.style).toMatchObject({ width: 120, height: 120, borderWidth: 1 });
+    } else if (hasArcadeArt(id)) {
       const art = icon.findByType(Image);
       expect(art.props).toMatchObject({ source: artPath(id), resizeMode: 'contain', fadeDuration: 0, accessible: false });
       expect(icon.findByType(View).props.style).toMatchObject({ width: 120, height: 120, borderWidth: 1 });
@@ -157,11 +162,15 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all nine cards and lobby ac
   const sentence = screen.root.find(node => node.type === View && node.props.testID === 'arcade-learner');
   expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island stickers');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
-  expect(screen.root.findAllByType(Image).map(art => art.props.source)).toEqual(games.map(game => artPath(game.id)));
+  // A game that draws its own still (Rail Parade, with every mode on since p1.12) shows no illustrated image.
+  const own = (id: string) => !!arcadeShelfArt(id as never, 120);
+  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['rail-parade']);
+  expect(screen.root.findAllByType(Image).map(art => art.props.source)).toEqual(games.filter(game => !own(game.id)).map(game => artPath(game.id)));
   for (const game of games) {
     const play = button(`Play ${game.name}, open level map`);
     expect(StyleSheet.flatten(play.props.style).flexDirection).toBe(direction);
-    expect(play.findByType(Image).props.source).toBe(artPath(game.id));
+    if (own(game.id)) expect(play.findAllByType(Image)).toHaveLength(0);
+    else expect(play.findByType(Image).props.source).toBe(artPath(game.id));
     expect(button(`Favorite ${game.name}`).props.accessibilityState.selected).toBe(false);
   }
   const bat = button('Play Fruit Bat Flight, open level map');

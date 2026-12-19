@@ -4,7 +4,9 @@
  * the Home, shelf and arcade lobby sizes draws its illustrated picture exactly as `program/4.0` did: each one
  * is hashed here and checked against the hash recorded on `program/4.0`'s own GameIcon.tsx. With a world
  * switched on in a test's own set, Palm Patrol's icon shows the Islander with the coconut launcher under a
- * palm frond, and every other icon stays the same. The frond stays inside the tile's rounded corners.
+ * palm frond, and every other icon stays the same. The frond stays inside the tile's rounded corners. Rail
+ * Parade ships with every mode on (p1.12), so its icon shows the Islander leading Rilla and her chicks; with
+ * its switch emptied in a test, it is program/4.0's byte for byte.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -17,6 +19,7 @@ import { hasArcadeArt } from "../src/art/illustrated";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
+import { RAIL_3D } from "../src/arcade/games/rail-parade/play/switch";
 import { FROND_SHAPE } from "../src/arcade/games/palm-patrol/play/pictures";
 
 vi.mock("react-native", () => ({
@@ -48,7 +51,10 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
 };
 
 const world = PALM_3D as Set<string>;
-afterEach(() => world.clear());
+// Rail Parade ships with every mode on (p1.12, issue #221), so it draws its own picture; a test that empties
+// its switch puts it back.
+const parade = RAIL_3D as Set<string>, paradeShipped = [...parade];
+afterEach(() => { world.clear(); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
 
 /** An element's type by name: a host element's own, or a component's name, never its source code. */
 const typeName = (type: unknown) => (typeof type === "string" ? type : (type as { displayName?: string; name?: string }).displayName ?? (type as { name?: string }).name ?? "?");
@@ -66,9 +72,10 @@ async function icon(id: ArcadeId, size: number, bare: boolean) {
   const images = tree.findAllByType(Image).map(i => i.props.source as unknown);
   const shelf = tree.findAll(n => n.props.testID === "palm-shelf-art" && typeof n.type === "string");
   const shelfSize = shelf.length ? (shelf[0].props.style as { width: number }).width : null;
+  const rail = tree.findAll(n => n.props.testID === "rail-shelf-art" && typeof n.type === "string").length;
   const text = drawing(tree);
   await act(async () => root!.unmount());
-  return { images, shelf: shelf.length, shelfSize, text };
+  return { images, shelf: shelf.length, shelfSize, rail, text };
 }
 /** Every size of one game's icon, plain and bare, hashed together. */
 async function iconHash(id: ArcadeId) {
@@ -79,7 +86,17 @@ async function iconHash(id: ArcadeId) {
 const shelfIds = () => arcadeIds.filter(id => hasArcadeArt(id));
 
 describe("with PALM_3D empty, as it ships", () => {
-  it("draws every arcade game's icon at the Home, shelf and lobby sizes from its illustrated picture, as program/4.0 did", async () => {
+  it("draws Rail Parade's own picture with every mode on, as it ships, and no illustrated one", async () => {
+    for (const size of SIZES) for (const bare of [false, true]) {
+      const drawn = await icon("rail-parade", size, bare);
+      expect(drawn.images, `${size} ${bare}`).toEqual([]);
+      expect(drawn.rail, `${size} ${bare}`).toBe(1);
+    }
+    expect(await iconHash("rail-parade")).not.toBe(PROGRAM_4_0["rail-parade"]);
+  });
+
+  it("draws every arcade game's icon at the Home, shelf and lobby sizes from its illustrated picture, as program/4.0 did, Rail Parade's with its switch empty", async () => {
+    parade.clear();
     expect(shelfIds().sort()).toEqual([...arcadeIds].sort());
     const now: Record<string, string> = {};
     for (const id of shelfIds()) {
@@ -106,9 +123,11 @@ describe("with a world switched on in the test's own set (the exported set stays
   });
 
   it("changes no other game's icon", async () => {
+    const rail = await iconHash("rail-parade");
     world.add("w1");
     world.add("endless");
-    for (const id of shelfIds().filter(id => id !== "palm-patrol")) expect(await iconHash(id), id).toBe(PROGRAM_4_0[id]);
+    // Rail Parade's stays as it ships (every mode on); every other is program/4.0's.
+    for (const id of shelfIds().filter(id => id !== "palm-patrol")) expect(await iconHash(id), id).toBe(id === "rail-parade" ? rail : PROGRAM_4_0[id]);
   });
 });
 
