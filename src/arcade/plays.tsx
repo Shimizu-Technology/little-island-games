@@ -37,7 +37,7 @@ import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { playsBeach3D } from "./games/beach-ball/play/choose";
-import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
+import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
@@ -377,7 +377,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     headerMode: (level, view) => !playsBeach3D(level) ? undefined : view.players === 2 || (view.width > view.height && view.height <= 450) ? "hidden" : "controls",
     goal: (level, together) => actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
-    Teach: p => <Demo palm={false} learning={p.learning}/>,
+    // "Show me" plays the real 3D game for a level the switch plays in 3D (play/lesson.ts); every other level, and no level, keeps today's lesson.
+    Teach: p => beach3DLesson(p) ?? <Demo palm={false} learning={p.learning}/>,
     teachingDetail: (_, together) => together ? "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!" : "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.",
     // Shared counting is not evidence of an independently answered fact. The chest records actual practice.
     learningSkill: () => null,
