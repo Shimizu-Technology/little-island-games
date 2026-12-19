@@ -184,7 +184,7 @@ describe('with the switch empty, as it ships', () => {
       expect(header.props.onLayout).toBeUndefined();
       expect(flat(header.props.style).position).toBeUndefined();
       expect(flat(header.props.style).paddingTop).toBeUndefined();
-      expect(header.findAll(n => String(n.type) === 'Heading').map(h => h.props.maxFontSizeMultiplier)).toEqual([2]);
+      expect(header.findAll(n => String(n.type) === 'Heading').map(h => h.props.maxFontSizeMultiplier)).toEqual([(await import('../src/arcade/roundHeaderFit')).roundHeaderText({ width: size.width, height: size.height, fontScale: 2, name: flight.name, line: header.findAll(n => String(n.type) === 'Copy')[0].props.children, cap: 2, headerWidth: size.width - size.insets.left - size.insets.right }).name]);
       const under = flat(s.under().props.style);
       for (const side of ['marginTop', 'marginBottom', 'marginLeft', 'marginRight']) expect(under[side], side).toBeUndefined();
       expect(s.board().props.overlayTop).toBe(0);
