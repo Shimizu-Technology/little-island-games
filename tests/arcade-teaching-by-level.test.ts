@@ -12,8 +12,10 @@ import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
+import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
+import { restoreCargoSwitch } from "./helpers/cargo-switch";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
@@ -45,6 +47,9 @@ vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
   return actual;
 });
 afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
+// Canoe Cargo builds its entry from its switch the same way, so its switch is emptied before that too.
+vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 const onTone = () => {};
 
@@ -56,6 +61,9 @@ describe("lesson and Helper copy by level", () => {
     expect(palmPrior.worlds).toEqual(["w1", "endless"]);
     expect(PALM_3D.size).toBe(0);
     expect(arcadePlays["palm-patrol"].helperDetailInFreePlay).toBeUndefined();
+    // Canoe Cargo's was emptied the same way, so its entry is today's own too.
+    expect(CARGO_3D.size).toBe(0);
+    expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
     const served = RAIL_3D as Set<string>, prior = [...served];
     served.clear();
     let helped: Set<string>;
@@ -63,6 +71,9 @@ describe("lesson and Helper copy by level", () => {
     // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("palm-patrol endless alone")).toBe(true);
     expect(helped.has("palm-patrol endless together")).toBe(true);
+    // So is Canoe Cargo's.
+    expect(helped.has("canoe-cargo endless alone")).toBe(true);
+    expect(helped.has("canoe-cargo endless together")).toBe(true);
   });
 });
 

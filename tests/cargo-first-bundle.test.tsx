@@ -233,10 +233,13 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it('is this file\'s own: the exported CARGO_3D stays empty', async () => {
+  it('is this file\'s own, with World 1 on and nothing else', () => {
+    expect([...CARGO_3D]).toEqual(['w1']);
+  });
+
+  it('ships empty', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
     expect(actual.CARGO_3D.size).toBe(0);
-    expect([...CARGO_3D]).toEqual(['w1']);
   });
 });
 
