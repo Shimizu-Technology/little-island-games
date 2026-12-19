@@ -305,7 +305,7 @@ describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () =
           expect(el.type, name).toBe(Suspense);
           const lesson = el.props.children as El;
           expect(lesson.type, name).toBe(CargoLesson3D);
-          expect(lesson.props, name).toEqual({ learning: voyage, outfit: 'sunhat', active });
+          expect(lesson.props, name).toEqual({ learning: voyage, outfit: 'sunhat', active, goal: 'Goal' });
         }
       }
       // With no level, the words are today's (none) and there is no lesson of the game's own.

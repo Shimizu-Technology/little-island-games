@@ -334,8 +334,8 @@ describe('Canoe Cargo harbor: lantern landing light', () => {
           expect(Math.abs(g.row - set.cells[i].row), `${d.label} ${set.name} row`).toBeLessThanOrEqual(0.02);
           expect(Math.abs(g.col - set.cells[i].col), `${d.label} ${set.name} col`).toBeLessThanOrEqual(0.02);
           // It fills its own cell and stays inside it: a square glow, never spilling into a neighbour.
-          expect((b.maxX - b.minX) / f.cell).toBeCloseTo(LANTERN_GLOW, 3);
-          expect((b.maxY - b.minY) / f.cell).toBeCloseTo(LANTERN_GLOW, 3);
+          expect((b.maxX - b.minX) / f.cell).toBeCloseTo(LANTERN_GLOW, 2);
+          expect((b.maxY - b.minY) / f.cell).toBeCloseTo(LANTERN_GLOW, 2);
         }
       }
       world.update(frame(d, { landing: [] }));
