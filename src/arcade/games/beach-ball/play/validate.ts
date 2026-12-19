@@ -80,14 +80,13 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!(v.opening === 0 || v.opening === 1) || (v.mode === "solo" && v.opening !== 0)) return false;
   if (!whole(v.count, COUNT_TICKS) || !whole(v.party, PARTY_TICKS)) return false;
   if (!whole(v.tick, MAX_TICKS) || !whole(v.hits) || !whole(v.ballRally) || !whole(v.score) || !whole(v.event)) return false;
-  // Free Play has six tiers. The court is read from this one, so its number is checked first.
-  if (!whole(v.tier, FREE_TIERS - 1)) return false;
   if (!whole(v.tideClock, MAX_TICKS)) return false;
   if (!Array.isArray(v.points) || v.points.length !== 2 || !v.points.every((n) => whole(n))) return false;
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
   if (!exact(v.bibi, BIBI_FIELDS)) return false;
   const s = v as BeachPlayState;
-  return validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBibi(s) && validBalls(s) && validLadder(s) && validHeld(s) && validTide(s);
+  // The tier picks the court that the other rules read, so it is checked first.
+  return validLadder(s) && validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBibi(s) && validBalls(s) && validHeld(s) && validTide(s);
 }
 
 /**
@@ -106,7 +105,7 @@ function validLadder(s: BeachPlayState): boolean {
   if (s.pendingTier === null) return s.tier === freeTierAt(points);
   // A pending tier is the next one up, and its points are the ones that just reached it: another
   // point would end the last live ball, and the tier would apply.
-  if (s.pendingTier !== s.tier + 1 || points !== s.pendingTier * FREE_STEP) return false;
+  if (s.pendingTier !== freeTierAt(points) || s.tier !== s.pendingTier - 1 || points !== s.pendingTier * FREE_STEP) return false;
   // It waits only for a live ball, and the ball that reached it waits in its breath.
   return s.balls.some(live) && s.balls.some((b) => b.point !== null);
 }
@@ -120,16 +119,14 @@ function validHeld(s: BeachPlayState): boolean {
     if (typeof b.held !== "boolean") return false;
     // While a tier is pending, no ball that has scored goes past its held moment.
     if (!b.held) return s.pendingTier === null || b.point === null || b.wait > SERVE_WAIT_TICKS;
-    if (b.point === null || b.wait !== SERVE_WAIT_TICKS) return false;
+    if (b.wait !== SERVE_WAIT_TICKS) return false;
     if (s.pendingTier !== null) return true;
-    // Once the tier has applied, the other ball is in the first 0.40 s of its breath, on a tier two
-    // balls stepped up to, and the points are the ones that reached the tier or at most one more.
-    const other = s.balls[1 - i];
+    // Once the tier has applied, the match plays on a tier that two balls stepped up to. The other
+    // ball is in the first 0.40 s of its breath, and it scored at most one point past the threshold.
     return (
       !wonPhase(s.phase) &&
       s.tier > TWO_BALL_TIER &&
-      other.point !== null &&
-      other.wait > SERVE_WAIT_TICKS + STAGGER_TICKS &&
+      s.balls[1 - i].wait > SERVE_WAIT_TICKS + STAGGER_TICKS &&
       qualifyingPoints(s.mode, s.points) <= s.tier * FREE_STEP + 1
     );
   });
