@@ -1,0 +1,106 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/flight-producer.test.ts:
+//   FLIGHT_OUT=<file> npx vitest run tests/flight-producer.test.ts               (3.0.0, before dares existed)
+//   FLIGHT_DARES=1 FLIGHT_OUT=<file> npx vitest run tests/flight-producer.test.ts   (4.0.0 (21), with both dares)
+// Every round is played by that build's own 2D Fruit Bat Flight engine and saved through its own reducer and encoder.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as flight from '../src/arcade/games/fruit-bat-flight/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, gameProgress, levelOpen, type ArcadeAction } from '../src/arcade/progress';
+import { allLevelIds, type ArcadeResult, type LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; the 4.0.0 (21) test build has both Fruit Bat dares and envelope 3. */
+const DARES = process.env.FLIGHT_DARES === '1';
+const FIFTEEN = 4048, TWENTY_EIGHT = 4049;
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+type Level = flight.FlightState['level'];
+/**
+ * A simple steering hand on the old engine: tap when below the next opening and not already rising. `stop`
+ * finishes an Endless flight from Pause once that many palms are passed.
+ */
+function steer(level: Level, seed: number, helper: boolean, offset: number, look: number, trigger: number, stop = Infinity) {
+  let s = flight.createFlight(level, seed, helper);
+  for (let i = 0; i < 40000 && !flight.flightResult(s); i++) {
+    if (s.passed >= stop) { s = flight.flightTransition(s, { type: 'finish' }); break; }
+    const gate = s.gates.filter((g) => !g.passed && g.x > look).sort((a, b) => a.x - b.x)[0];
+    const target = gate ? gate.center : 0.5;
+    if (s.waiting || (s.y > target + offset && s.vy > trigger)) s = flight.flightTransition(s, { type: 'flap' });
+    s = flight.flightStep(s, { type: 'idle' }, 1 / 60);
+  }
+  return flight.flightResult(s);
+}
+/**
+ * The first steering that meets `ok` with three stars, over a few seeds from 981 and a small grid of hands;
+ * failing that, the one that meets it with the most stars.
+ */
+function flown(level: Level, helper: boolean, ok: (r: ArcadeResult) => boolean, stop = Infinity): ArcadeResult {
+  let best: ArcadeResult | null = null;
+  for (let seed = 981; seed < 1001; seed++)
+    for (const trigger of [-0.05, -0.35, 0.1]) for (const look of [0.175, 0.19, 0.2, 0.22, 0.14]) for (const offset of [0.045, 0.025, 0.065, 0, -0.02, 0.035, 0.055, 0.015, 0.075]) {
+      const r = steer(level, seed, helper, offset, look, trigger, stop);
+      if (!r || !ok(r)) continue;
+      if (level === 'endless' || r.stars === 3) return r;
+      if (!best || r.stars > best.stars) best = r;
+    }
+  if (best) return best;
+  throw new Error(`no flight met the goal on ${level === 'endless' ? level : level.id}`);
+}
+/** One finished round: cleared, three stars where the hand finds them, with at least `fruit` fruit for a dare; Endless is finished from Pause after `palms` palms. */
+function finish(id: LevelId | 'endless', { name, helper = false, palms = 20, dare, fruit = 0 }: { name: string; helper?: boolean; palms?: number; dare?: number; fruit?: number }) {
+  if (id !== 'endless') expect(levelOpen(gameProgress(arcadeLearner(save.arcade, owner()), 'fruit-bat-flight'), id), id).toBe(true);
+  const r = id === 'endless'
+    ? flown('endless', helper, (r) => r.score === palms, palms)
+    : flown(flight.flightLevel(id), helper, (r) => r.cleared && fruitOf(r) >= fruit);
+  act({ type: 'finish', game: 'fruit-bat-flight', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `flight-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Nova opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; Pip opens one; Wren and Family close theirs.
+  const open = owner() === 'nova' ? /^w[12]-/.test(id) : owner() === 'pip' && id === 'w1-8';
+  if (chest && open) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else if (chest && owner() !== 'nova') act({ type: 'skip-chest', round: chest.round });
+}
+/** The fruit a round collected: its facts where this version has them (4.0.0 (21)), else its result line (3.0.0). */
+const fruitOf = (r: ArcadeResult) => r.facts?.fruit ?? Number(/(\d+) fruit/.exec(r.detail)![1]);
+const as = (id: string) => { save = projectProfile(save, selectLearner(save.learning!, id)); };
+const worlds = (...w: number[]) => allLevelIds.filter((id) => w.some((n) => id.startsWith(`w${n}-`))) as LevelId[];
+
+it('plays Fruit Bat Flight and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797700000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip'), 'Wren', 'wren') });
+  // Nova: Worlds 1 to 3 (and, in 4.0.0 (21), W4-1 to W4-4), both dares, all four outfits (wearing the third), an Endless best and a waiting chest.
+  as('nova');
+  act({ type: 'coached', game: 'fruit-bat-flight' });
+  for (const id of worlds(1, 2, 3)) finish(id, { name: 'Nova', dare: id === 'w1-6' ? FIFTEEN : undefined, fruit: id === 'w1-6' ? 15 : 0 });
+  if (DARES) for (const id of worlds(4).slice(0, 4)) finish(id, { name: 'Nova', dare: id === 'w4-4' ? TWENTY_EIGHT : undefined, fruit: id === 'w4-4' ? 28 : 0 });
+  finish('endless', { name: 'Nova', palms: 37 });
+  act({ type: 'outfit', game: 'fruit-bat-flight', outfit: 'explorer' });
+  // Pip: World 1 and W2-1 to W2-3 with Helper on (three outfits open), the first dare with Helper on in 4.0.0 (21), the Sun hat worn, no Endless score.
+  as('pip');
+  act({ type: 'helper', value: true });
+  for (const id of [...worlds(1), ...worlds(2).slice(0, 3)]) finish(id, { name: 'Pip', helper: true, dare: id === 'w1-6' ? FIFTEEN : undefined, fruit: id === 'w1-6' ? 15 : 0 });
+  act({ type: 'outfit', game: 'fruit-bat-flight', outfit: 'sunhat' });
+  // Wren: one level, so only the first outfit is open, and no other choice.
+  as('wren');
+  finish('w1-1', { name: 'Wren' });
+  // Family practice: four levels (two outfits open), no outfit chosen, and (where this version's own rules allow it) a small Endless score under a second name.
+  as('family');
+  for (const id of worlds(1).slice(0, 4)) finish(id, { name: 'Family' });
+  if (DARES) finish('endless', { name: 'Tala', palms: 9 });
+  as('nova');
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.FLIGHT_OUT!, raw);
+  console.log(raw.length, JSON.stringify(save.arcade));
+}, 1800000);
