@@ -9,8 +9,8 @@
  *
  * A turn the rules have not yet made is not on the path: the corner the Islander is leaving grows
  * from sharp to fully round over that step, so the Islander leaves its square's centre in a straight
- * line and the followers meet the full curve. A turn that is queued and certain (the engine's
- * `paradeAhead`) is drawn early instead: the square after the one being entered joins the front of
+ * line and the followers meet the full curve. A turn that is queued and certain (`paradeAhead` in
+ * play/ahead.ts) is drawn early instead: the square after the one being entered joins the front of
  * the path, and the corner there is rounded as much as the Islander's distance to it allows, up to
  * the full radius, so the Islander starts round it up to 0.45 square before the centre. That corner
  * keeps its radius as the step commits and it becomes the corner being left. Nothing jumps when a

@@ -8,15 +8,16 @@
  * moving parade where it stands until "Tap to go", then counts 3, 2, 1; an idle wait just goes on
  * waiting (spec: Pausing).
  *
- * A turn's swoosh and haptic come as soon as the turn is certain (the engine's `paradeAhead`: queued,
+ * A turn's swoosh and haptic come as soon as the turn is certain (`paradeAhead`: queued,
  * and the rules will take it at the next square), which is the frame that takes the swipe, not the
  * step that makes the turn; the garden draws it from then too. That turn's own cue at the square
  * then plays nothing more. A swipe the rules refuse (a third, the same way, straight back) or a turn
  * into something is never certain, so it sounds only if and when the rules act on it.
  */
 import type { Direction } from '../../grid/rules';
-import { paradeAhead, paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import { paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
 import type { ParadeLevel } from '../parade/levels';
+import { paradeAhead } from './ahead';
 import { SwipeGesture } from './gesture';
 import { hudChanged, hudOf, type ParadeHud } from './hud';
 import { paradeCheer } from './cheers';
