@@ -1,7 +1,7 @@
 /**
  * The few words the core 3D board draws itself (spec-beach-ball: "Controls, HUD and access"). The drawn
- * HUD's scores, pops, ribbon and banners belong to the HUD layer, which a later ticket adds in its own
- * module; these are only the touch hint, the hold after a pause and the controls the board must offer.
+ * HUD's pops, "Phew!" and banners have their words in hudWords.ts; these are only the touch hint, the hold
+ * after a pause and the controls the board must offer.
  */
 import type { Mode } from './controls';
 
@@ -9,7 +9,7 @@ import type { Mode } from './controls';
 export const DRAG_TIP = '← Drag ● →';
 /** Back from a pause mid-rally, play waits for a tap before the 3, 2, 1 count. */
 export const TAP_TO_CONTINUE = 'Tap to continue';
-/** The board's own Pause button, drawn only when the shared header is hidden. */
+/** The HUD's own Pause button, drawn only when the shared header is hidden. */
 export const PAUSE_LABEL = 'Pause';
 /** Solo Free Play ends when the child taps this. */
 export const FINISH = 'Finish';
