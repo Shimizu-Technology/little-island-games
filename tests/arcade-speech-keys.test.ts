@@ -5,7 +5,7 @@
  * adds a vi.mock line for that module.
  */
 /**
- * Issue #196:`ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
+ * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
  * give a switched-on world its own intro. Every other game must resolve exactly the keys it did before,
  * for every level and Endless, learning or not, together or not, at every place the screen asks (the
  * teaching sheet, "Hear how to play" and the start of a round, which uses `startSpeech` where a game has
