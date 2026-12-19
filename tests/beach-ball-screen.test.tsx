@@ -88,6 +88,8 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPa
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+// Beach Ball's 3D lesson draws a GL surface; here it is a stand-in, so a 3D level's "Show me" still opens its sheet.
+vi.mock('../src/arcade/games/beach-ball/play/ShowMe', () => ({ BeachLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
