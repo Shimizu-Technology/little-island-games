@@ -203,9 +203,9 @@ describe('the words under Show me', () => {
     expect(words.CARGO_TEACHING).toMatch(/^Tap anywhere to turn\. Drag to slide/);
     expect(words.CARGO_TEACHING).toMatch(/lantern light glows where it lands/);
     expect(words.CARGO_TEACHING).toMatch(/Flick down to drop, or pull slowly/);
-    expect(words.CARGO_TEACHING).toMatch(/flashes gold and sends a canoe sailing/);
-    expect(words.CARGO_TEACHING).toMatch(/Tap Deck to save one/);
-    expect(words.CARGO_TEACHING).toMatch(/If the hold fills, a Big Wave Rescue makes room for a heart/);
+    expect(words.CARGO_TEACHING).toMatch(/Full rows flash gold and send canoes sailing/);
+    expect(words.CARGO_TEACHING).toMatch(/Tap Deck to save a bundle/);
+    expect(words.CARGO_TEACHING).toMatch(/If the hold fills, a Big Wave Rescue costs a heart/);
     // Number Voyage's: nothing falls, the row totals change as it slides, and a match sails two canoes.
     expect(words.VOYAGE_TEACHING).toMatch(/^Nothing falls until you drop it\./);
     expect(words.VOYAGE_TEACHING).toMatch(/watch the row totals change/);

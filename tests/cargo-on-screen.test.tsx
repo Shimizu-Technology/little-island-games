@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { contrast, laid, lightOn, lit, luminance, rgb } from './helpers/crossing-colour';
+import { nunitoLines } from './helpers/nunito';
 import { DEVICES, drawnBox, frame, visibleTones } from './helpers/cargo-harbor';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -284,21 +285,26 @@ describe('the lesson leaves room for the start button', () => {
   const ROUND = 12 + 67 + 32 + 4 * 16 + 63 + 2 * 48;
   const screen = (width: number, height: number, insets: { top: number; bottom: number }, learning: boolean, fontScale = 1) =>
     ({ width, height, insets, fontScale, goal: 'Pack full rows. Send 4 canoes sailing.', words: learning ? VOYAGE_TEACHING : CARGO_TEACHING });
-  // Seven lines of words is the most either lesson takes at these widths (the browser wraps them to six).
-  const WORDS = 7 * 25;
+  /** The height of the lesson's words under its picture, in the app's own font (a 16 pt size on 25 pt lines). */
+  const wordsHeight = (learning: boolean, width: number) => nunitoLines(learning ? VOYAGE_TEACHING : CARGO_TEACHING, 16, width).length * 25;
+  it('measures words as the browser draws them', () => {
+    // Line breaks read off a browser picture of the sheet at 375×667.
+    const words = 'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. Flick down to drop, or pull slowly. Tap Deck to save one. A full row';
+    expect(nunitoLines(words, 16, 299)).toEqual(['Tap anywhere to turn. Drag to slide: a', 'lantern light glows where it lands. Flick', 'down to drop, or pull slowly. Tap Deck', 'to save one. A full row']);
+  });
   it('shows it without scrolling on a 390×844 phone, with and without its safe areas', () => {
     for (const insets of [{ top: 0, bottom: 0 }, { top: 47, bottom: 34 }]) for (const learning of [false, true]) {
       const box = lessonBox(screen(390, 844, insets, learning), learning);
       expect(box.width).toBe(314);
-      expect(insets.top + ROUND + WORDS + box.height).toBeLessThanOrEqual(844 - insets.bottom);
+      expect(insets.top + ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(844 - insets.bottom);
       expect(box.height - box.band).toBeGreaterThanOrEqual(190);
     }
   });
-  it('gives a 375×667 phone the shortest picture that stays readable, which leaves the button room for six lines of words', () => {
+  it('gives a 375×667 phone the shortest picture that stays readable, and shows the whole button there', () => {
     for (const learning of [false, true]) {
       const box = lessonBox(screen(375, 667, { top: 0, bottom: 0 }, learning), learning);
       expect(box.height).toBe(LESSON_MIN_H);
-      expect(ROUND + 6 * 25 + box.height).toBeLessThanOrEqual(667);
+      expect(ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(667);
     }
   });
   it('keeps the tall picture where there is room, and never grows past it', () => {
