@@ -263,6 +263,8 @@ describe('where Tavi flies', () => {
         const run = new CanopyRun(level, 7, false);
         run.configure({ active: true, helper: false, onHud: () => {}, onCue: () => {}, onEnd: () => {} });
         const record = { x: 0, numbers: [0, 0, 0] as [number, number, number], heights: [0, 0, 0] as [number, number, number], chosen: null as FlightRingsExtra['chosen'], result: null as FlightRingsExtra['result'] };
+        // This test flies both levels on one stage, so the second begins where the first left him: half a second to come back.
+        let wallAt = 0;
         for (let i = 0; i < 60 * 90 && run.view().phase !== 'cleared'; i++) {
           // A child who mostly picks the right ring, and now and then a wrong one (it pops).
           const now = run.view();
@@ -293,7 +295,11 @@ describe('where Tavi flies', () => {
             expect(overlaps(tr, screenRect(kb, camera, kr)), `${where}: covers a ring`).toBe(false);
             rings++;
           }
-          expect(tavi.position.x, `${where}: behind`).toBeLessThan(rider.worldX);
+          // Behind, except while the ring wall goes past an Islander with too little screen behind them (#195): then ahead of it,
+          // and for the half second it takes to come back round over their head once they are through.
+          const wall = record.x * WORLD_H - rider.worldX;
+          if (wall < 2.5 && wall > -3.5) wallAt = i;
+          if (tavi.position.x >= rider.worldX) expect(i - wallAt, `${where}: ahead with no ring wall passing`).toBeLessThanOrEqual(30);
           expect(Math.hypot(tavi.position.x - rider.worldX, tavi.position.y - rider.worldY), `${where}: a glider length away`).toBeGreaterThanOrEqual(glider);
           expect(boxesMeet(tb, rb), `${where}: touches the Islander`).toBe(false);
         }

@@ -14,6 +14,11 @@
  * screen when he can; he moves round the back of the circle, never across the Islander, and a place
  * that would cover something is never drawn. Far straight behind is always clear, because everything
  * he must not cover lies at or ahead of the Islander's back edge.
+ *
+ * Number Canopy's three rings stand one above another, a wall the whole playfield high. On a tall phone the
+ * screen shows too little behind the Islander for him to wait behind it while they fly through, so there he
+ * hops ahead of the wall instead, keeping to the screen and clear of every ring, and comes back behind once
+ * the Islander is through (#195). Where the screen shows more behind them he waits behind, as before.
  */
 import { ExtrudeGeometry, Group, Shape, type BufferGeometry } from 'three';
 import { ball, cone, merge, outlined, paint, type SceneMaterials } from '../../../kit3d/paint';
@@ -155,13 +160,22 @@ export function taviSide(riderY: number, was: 'above' | 'below', behind: number)
   return riderY + homeRise(back, 'above') + TAVI_REACH <= WORLD_H - EDGE_ROOM - 0.4 || !fitsBelow ? 'above' : 'below';
 }
 
-/** What a place that leaves the playfield (up into the header, or below it) or the screen's left edge costs. The playfield comes first. */
+/**
+ * What a place that leaves the playfield (up into the header, or below it) or the screen's sides costs, and a place
+ * ahead of the Islander (Number Canopy only). The playfield comes first, then the screen, then being behind.
+ */
 const OUT_OF_BAND = 200;
 const PAST_LEFT = 100;
+const PAST_RIGHT = 100;
+const AHEAD = 50;
 /** Within the playfield's height: under the header and above the bottom. */
-const inBand = (p: { y: number }) => p.y - TAVI_REACH >= EDGE_ROOM && p.y + TAVI_REACH <= WORLD_H - EDGE_ROOM;
+export const inBand = (p: { y: number }) => p.y - TAVI_REACH >= EDGE_ROOM && p.y + TAVI_REACH <= WORLD_H - EDGE_ROOM;
 /** Inside the screen's left edge. */
 const insideLeft = (p: { x: number }, leftEdge: number) => p.x - TAVI_REACH >= leftEdge + EDGE_ROOM;
+/** Inside the screen's right edge (none given: no edge). */
+const insideRight = (p: { x: number }, rightEdge: number) => p.x + TAVI_REACH <= rightEdge - EDGE_ROOM;
+/** In the playfield and inside both of the screen's edges. */
+export const taviShows = (p: { x: number; y: number }, leftEdge: number, rightEdge = Infinity) => inBand(p) && insideLeft(p, leftEdge) && insideRight(p, rightEdge);
 /** Scratch places for `taviPlace`, which runs every frame and must make nothing. */
 const _c = { x: 0, y: 0 },
   _h = { x: 0, y: 0 },
@@ -170,8 +184,10 @@ const _c = { x: 0, y: 0 },
 /**
  * Where Tavi should be: `home` when it covers nothing and shows, else the place that covers nothing
  * nearest to where he is now (`now`), leaning toward home, keeping to the playfield and the screen
- * when he can. When he can't do both, he slips past the left edge rather than up into the header. `leftEdge` is the screen's left edge (world x). Far straight behind always covers
- * nothing, so there is always an answer. `out` is filled and returned.
+ * when he can. When he can't do both, he slips past the left edge rather than up into the header. `leftEdge` and
+ * `rightEdge` are the screen's edges (world x). With `ahead` (Number Canopy's ring wall), places ahead of the
+ * Islander count too, after every place behind that shows: so he hops over the wall rather than leave the screen.
+ * Far straight behind always covers nothing, so there is always an answer. `out` is filled and returned.
  */
 export function taviPlace(
   riderX: number,
@@ -181,11 +197,13 @@ export function taviPlace(
   keepOut: readonly TaviBox[],
   leftEdge: number,
   out: TaviPlace = { deg: 0, r: 0 },
+  rightEdge = Infinity,
+  ahead = false,
 ): TaviPlace {
   const c = _c,
     h = taviCentre(riderX, riderY, home.deg, _h, home.r),
     n = taviCentre(riderX, riderY, now.deg, _n, now.r);
-  if (taviClear(h.x, h.y, keepOut) && inBand(h) && insideLeft(h, leftEdge)) {
+  if (taviClear(h.x, h.y, keepOut) && taviShows(h, leftEdge, rightEdge)) {
     out.deg = home.deg;
     out.r = home.r;
     return out;
@@ -194,10 +212,14 @@ export function taviPlace(
   out.deg = 90;
   out.r = TAVI_RADIUS + FURTHER[FURTHER.length - 1];
   for (const more of FURTHER) {
-    for (let deg = LEAST_DEG; deg <= 180 - LEAST_DEG; deg += 2) {
+    for (let deg = ahead ? LEAST_DEG - 180 : LEAST_DEG; deg <= 180 - LEAST_DEG; deg += 2) {
+      // Straight above and below: over the Islander, never a place.
+      if (deg > -LEAST_DEG && deg < LEAST_DEG) continue;
       taviCentre(riderX, riderY, deg, c, TAVI_RADIUS + more);
       if (!taviClear(c.x, c.y, keepOut)) continue;
-      const cost = Math.hypot(c.x - n.x, c.y - n.y) + 0.5 * Math.hypot(c.x - h.x, c.y - h.y) + (inBand(c) ? 0 : OUT_OF_BAND) + (insideLeft(c, leftEdge) ? 0 : PAST_LEFT);
+      const cost =
+        Math.hypot(c.x - n.x, c.y - n.y) + 0.5 * Math.hypot(c.x - h.x, c.y - h.y) + (inBand(c) ? 0 : OUT_OF_BAND) + (insideLeft(c, leftEdge) ? 0 : PAST_LEFT) +
+        (insideRight(c, rightEdge) ? 0 : PAST_RIGHT) + (deg < 0 ? AHEAD : 0);
       if (cost < best) {
         best = cost;
         out.deg = deg;
@@ -295,9 +317,9 @@ export function poseTavi(rig: TaviRig, clock: number, hovering: boolean, reduced
   }
   rig.nearWing.rotation.set(flap, 0, 0);
   rig.farWing.rotation.set(-flap, 0, 0);
-  // A cheer: one happy roll about his own body (Reduce Motion: wings spread wide and held).
+  // A cheer: one happy roll about his own body and a little swell (Reduce Motion: wings spread wide and held, his size steady).
   rig.body.rotation.x = 0.42 + (reduced ? 0 : Math.sin(u * Math.PI) * 0.6);
-  const grow = cheering ? 1 + 0.08 * Math.sin(u * Math.PI) : 1;
+  const grow = cheering && !reduced ? 1 + 0.08 * Math.sin(u * Math.PI) : 1;
   rig.root.scale.setScalar(TAVI_SIZE * grow);
 }
 
@@ -308,7 +330,8 @@ export function poseTavi(rig: TaviRig, clock: number, hovering: boolean, reduced
 export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
   const rig = buildTavi(materials);
   const keepOut: TaviBox[] = [];
-  const at = { x: 0, y: 0 };
+  const at = { x: 0, y: 0 },
+    goal = { x: 0, y: 0 };
   const now: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS },
     home: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS },
     want: TaviPlace = { deg: TAVI_ABOVE_DEG, r: TAVI_RADIUS };
@@ -334,10 +357,13 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
         cheerStart = frame.clock;
       }
       const behind = view.behindH * WORLD_H;
+      const left = rider.worldX - behind,
+        right = rider.worldX + view.aheadH * WORLD_H,
+        rings = frame.rings ?? null;
       side = taviSide(rider.worldY, placed ? side : 'above', behind);
       taviHome(behind, side, home);
-      taviKeepOut(extra?.next, frame.fruit, rider.x, rider.worldX, rider.worldY, keepOut, frame.rings);
-      taviPlace(rider.worldX, rider.worldY, home, placed ? now : home, keepOut, rider.worldX - behind, want);
+      taviKeepOut(extra?.next, frame.fruit, rider.x, rider.worldX, rider.worldY, keepOut, rings);
+      taviPlace(rider.worldX, rider.worldY, home, placed ? now : home, keepOut, left, want, right, rings !== null);
       if (!placed) {
         now.deg = want.deg;
         now.r = want.r;
@@ -348,8 +374,10 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
         now.r += (want.r - now.r) * k;
       }
       taviCentre(rider.worldX, rider.worldY, now.deg, at, now.r);
-      // On the way, a place that would cover something is never drawn: he goes straight to where he is going.
-      if (!taviClear(at.x, at.y, keepOut)) {
+      // On the way, a place that would cover something is never drawn, nor one that leaves the playfield or the
+      // screen while where he is going shows: he goes straight to where he is going.
+      const shows = taviShows(at, left, right);
+      if (!taviClear(at.x, at.y, keepOut) || (!shows && taviShows(taviCentre(rider.worldX, rider.worldY, want.deg, goal, want.r), left, right))) {
         now.deg = want.deg;
         now.r = want.r;
         taviCentre(rider.worldX, rider.worldY, now.deg, at, now.r);

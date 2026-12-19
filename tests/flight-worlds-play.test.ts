@@ -555,6 +555,17 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
     }
     return out;
   };
+  /**
+   * The least the core or its rim stands out (whichever more) from any colour at all: every WCAG luminance from black to
+   * white, in steps of 1/1000. Covers what is lit (floorA, floorB, the falling leaves) under any light.
+   */
+  const leastOverLuminance = (ink: { body: string; edge: string }) => {
+    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const body = luminance(ink.body), edge = luminance(ink.edge);
+    let least = Infinity;
+    for (let i = 0; i <= 1000; i++) least = Math.min(least, Math.max(ratio(body, i / 1000), ratio(edge, i / 1000)));
+    return least;
+  };
   /** The Home weather's own particles, read from the shapes the forest draws. */
   const particles = (() => {
     const of = (g: BufferGeometry) => { const out = [...colours(g)]; g.dispose(); return out; };
@@ -590,6 +601,10 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
             const d = shown(p);
             if (d < GUST_BAR) low.push(`${where}: ${ink.body}/${ink.edge} against ${p}: ${d.toFixed(2)}`);
           }
+          // The lit shapes (the floor's two variants and the falling leaves) take each sky's light, so their drawn colour
+          // is not their vertex colour: the core and rim stand clear of every luminance there is, so of any colour lit at all.
+          const byLuminance = leastOverLuminance(ink);
+          if (byLuminance < GUST_BAR) low.push(`${where}: ${ink.body}/${ink.edge} over the lit floor and leaves: ${byLuminance.toFixed(2)} at some luminance`);
           least[where.replace(` ${weather}`, '')] = leastHere.toFixed(2);
           world.dispose();
         }

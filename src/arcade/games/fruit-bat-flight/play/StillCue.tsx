@@ -23,7 +23,8 @@ export function StillCue({ gust, blowing, tailwind }: Props) {
   const chevron = tailwind === null ? 0 : STILL_CHEVRON_PT[tailwind];
   // With neither cue the pill keeps its place, unseen, so the HUD never shifts as a gust comes and goes.
   const empty = gust === null && tailwind === null;
-  return <View style={[styles.pill, empty && styles.empty]} testID="flight3d-still-cue" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+  // Only a picture: touches go through it to the forest's surface.
+  return <View pointerEvents="none" style={[styles.pill, empty && styles.empty]} testID="flight3d-still-cue" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
     <View style={styles.arrowSlot}>
       {gust !== null ? <View testID="flight3d-still-gust" style={{ width: arrow * STILL_ARROW_BOX.width, height: arrow * STILL_ARROW_BOX.height }}>
         <Svg width={arrow * STILL_ARROW_BOX.width} height={arrow * STILL_ARROW_BOX.height} viewBox={`${0.15 - EDGE} ${-EDGE} ${STILL_ARROW_BOX.width} ${STILL_ARROW_BOX.height}`}>
