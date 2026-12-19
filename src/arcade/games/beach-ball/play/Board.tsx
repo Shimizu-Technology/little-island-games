@@ -4,9 +4,7 @@ import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
 import { useReducedMotion } from '../../../../components/motion';
-import { sendReaderTo } from '../../../../components/readerFocus';
 import { Text } from '../../../../components/Text';
-import { Button, PressableScale } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import type { IslanderLook } from '../../../../islander/look';
 import { GLStage } from '../../../kit3d/GLStage';
@@ -22,7 +20,8 @@ import { passedBest } from './best';
 import type { Mode, Seat } from './controls';
 import { BeachEffects } from './effects';
 import type { BeachFixed, BeachPlayResult, BeachPlayState, Strength } from './engine';
-import { beachFraming, screenToCourt, type Rect } from './framing';
+import { beachFraming, screenToCourt } from './framing';
+import { BeachHud } from './Hud';
 import { beachKey, beachKeyUp } from './keys';
 import { FrameClock, showFrameMeter } from './meter';
 import { nextOpening } from './opening';
@@ -32,7 +31,7 @@ import { beachClips, beachHaptics, beachTone } from './sounds';
 import { BeachSurface } from './Surface';
 import { dismissTip, TIP_FADE, tipGone } from './tip';
 import { spokenNames } from './voice';
-import { DRAG_TIP, FINISH, PAUSE_LABEL, TAP_TO_CONTINUE, surfaceLabel } from './words';
+import { DRAG_TIP, TAP_TO_CONTINUE, surfaceLabel } from './words';
 
 export type BeachBoard3DProps = {
   level: ArcadeLevel | 'endless';
@@ -77,10 +76,9 @@ export const fixedOf = (f: BeachFixed): ArcadeFixedResult => ({ result: plainRes
 /**
  * World 1 and Free Play in 3D (spec-beach-ball). The match lives outside React (run.ts) and the beach is
  * drawn each frame from the engine's state (scene.ts), with its living effects (effects.ts), sounds and
- * haptics (sounds.ts) read from the engine's own cues. React draws only the board's own few controls:
- * the drag hint, "Tap to continue" and the 3, 2, 1 count, its own Pause when the shared header is
- * hidden, and Finish in solo Free Play. The drawn HUD (scores, pops, the Match point ribbon and the
- * banners) is a separate layer a later ticket adds over this board.
+ * haptics (sounds.ts) read from the engine's own cues. React draws the drag hint, "Tap to continue" and
+ * the 3, 2, 1 count here, and the drawn HUD (Hud.tsx) over them: the scores, pops, the Match point ribbon,
+ * "Phew!", the banners, Finish in solo Free Play, and Pause when the shared header is hidden.
  */
 export function BeachBoard3D({
   level, seed, helper, active, outfit, atmosphere, mode, strength, names, partner, opening,
@@ -109,9 +107,11 @@ export function BeachBoard3D({
   useLayoutEffect(() => { latest.current = { onResult, onEnd, onTone }; }, [onResult, onEnd, onTone]);
   const ended = useCallback((fixed: BeachFixed) => latest.current.onEnd?.(fixedOf(fixed)), []);
   const done = useCallback((r: BeachPlayResult) => latest.current.onResult(plainResult(r), r.helped, r.winner), []);
+  const insets = useMemo(() => boardInsets(overlayTop), [overlayTop]);
+  const framing = useMemo(() => beachFraming(width, height, insets, mode), [width, height, insets, mode]);
   useLayoutEffect(() => {
-    run.configure({ active, helper, onHud: setHud, onEnd: ended, onDone: done, onSay: reader ? announce : null });
-  }, [run, active, helper, ended, done, reader]);
+    run.configure({ active, helper, framing, onHud: setHud, onEnd: ended, onDone: done, onSay: reader ? announce : null });
+  }, [run, active, helper, framing, ended, done, reader]);
   useEffect(() => () => run.release(), [run]);
 
   // Turning the device, or any change of size, freezes the match as Pause does.
@@ -121,9 +121,6 @@ export function BeachBoard3D({
     size.current = { width, height };
     run.hold();
   }, [run, width, height]);
-
-  const insets = useMemo(() => boardInsets(overlayTop), [overlayTop]);
-  const framing = useMemo(() => beachFraming(width, height, insets, mode), [width, height, insets, mode]);
 
   // The living effects, sounds and haptics read each frame's cues and state; one tracker serves one match.
   const [fx] = useState(() => new BeachEffects());
@@ -222,22 +219,15 @@ export function BeachBoard3D({
   }), [run, framing, firstTouch]);
   const label = useMemo(() => surfaceLabel(mode), [mode]);
 
-  // With the shared header hidden (two players, or a short landscape window) the board draws its own Pause,
-  // and sends a screen reader there when play comes back from a sheet. The header picks its mode from the
-  // window, and gives the board an overlay top of 0 only when it is hidden; a header that is there keeps its
-  // own Pause, even over a short arena that uses the side layout, so the board never draws a second one.
+  // The header picks its mode from the window, and gives the board an overlay top of 0 only when it is hidden
+  // (two players, or a short landscape window). A header that is there keeps its own Pause, even over a short
+  // arena that uses the side layout, so the board never draws a second one.
   const ownPause = overlayTop === 0;
-  const pauseRef = useRef(null);
-  const wasActive = useRef(active);
-  useEffect(() => {
-    if (active && !wasActive.current && ownPause) sendReaderTo(pauseRef.current);
-    wasActive.current = active;
-  }, [active, ownPause]);
+  const finish = useCallback(() => run.finish(), [run]);
 
   const solo = mode === 'solo';
   const freePlay = level === 'endless' && solo;
   const court = framing.court, scale = framing.scale;
-  const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
   const tipAt = (y: number, turned: boolean): ViewStyle => ({ position: 'absolute', left: court.x, width: court.width, top: court.y + y * scale - 16, alignItems: 'center', transform: turned ? [{ rotate: '180deg' }] : undefined });
   const countScale = reduced || hud.count === null ? 1 : 1 + 0.25 * (1 - hud.countAt);
   return <View style={styles.fill} testID="beach-board">
@@ -257,13 +247,8 @@ export function BeachBoard3D({
     {hud.count !== null ? <View pointerEvents="none" testID="beach-count" style={[styles.center, { top: court.y + 250 * scale }]} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={1.2} style={[styles.count, { transform: [{ scale: countScale }] }]}>{hud.count}</Text>
     </View> : null}
-    {ownPause && !hud.over ? <PressableScale testID="beach-pause" accessibilityRole="button" accessibilityLabel={PAUSE_LABEL} onPress={() => onPause?.()}
-      style={[at(framing.hud.pause), styles.pause]} {...{ ref: pauseRef }}>
-      <Text maxFontSizeMultiplier={1.2} style={styles.pauseText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">||</Text>
-    </PressableScale> : null}
-    {freePlay && framing.hud.finish && !hud.over ? <View pointerEvents="box-none" testID="beach-finish" style={[at(framing.hud.finish), styles.finish]}>
-      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>{FINISH}</Button>
-    </View> : null}
+    <BeachHud framing={framing} drawn={hud.drawn} mode={mode} names={run.names} freePlay={freePlay} ownPause={ownPause} active={active} over={hud.over}
+      reduced={reduced} onPause={onPause} onFinish={finish}/>
   </View>;
 }
 
@@ -274,7 +259,4 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   tip: { color: '#173D4A', fontSize: 15, fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, overflow: 'hidden' },
   notice: { color: '#173D4A', fontSize: 22, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.88)', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', ...shadow, textShadowRadius: 8 },
-  pause: { borderRadius: 22, backgroundColor: 'rgba(23,61,74,.72)', alignItems: 'center', justifyContent: 'center' },
-  pauseText: { color: '#FFF8E8', fontSize: 18, fontWeight: '900' },
-  finish: { alignItems: 'center', justifyContent: 'center' },
 };

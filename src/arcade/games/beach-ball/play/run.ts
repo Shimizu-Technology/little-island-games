@@ -28,6 +28,8 @@ import {
   type BeachPlayState,
   type Strength,
 } from './engine';
+import type { BeachFraming } from './framing';
+import { drawnHud, sameDrawn, type DrawnHud } from './hudView';
 import { KEY_NUDGE, KEY_SPEED, type BeachKey } from './keys';
 import { announcementBetween, PAUSED, resumeWords, startWords, type SpokenNames } from './voice';
 import type { LevelId } from '../../../types';
@@ -53,16 +55,18 @@ export type BoardHud = {
   readonly countAt: number;
   /** The match has been won or finished: its result is fixed. */
   readonly over: boolean;
+  /** The drawn HUD: scores, pops, the Match point ribbon, "Phew!" and the match-end banners (hudView.ts). */
+  readonly drawn: DrawnHud;
 };
 
-export function hudOf(s: BeachPlayState): BoardHud {
+export function hudOf(s: BeachPlayState, framing: BeachFraming | null = null): BoardHud {
   const counting = s.hold === 'count' && s.count > 0;
   const count = counting ? (Math.ceil(s.count / COUNT_STEP) as 1 | 2 | 3) : null;
   const into = counting ? 1 - (s.count - (count! - 1) * COUNT_STEP) / COUNT_STEP : 0;
-  return { hold: s.hold, count, countAt: Math.round(into * 10) / 10, over: s.phase !== 'play' };
+  return { hold: s.hold, count, countAt: Math.round(into * 10) / 10, over: s.phase !== 'play', drawn: drawnHud(s, framing) };
 }
 
-const sameHud = (a: BoardHud, b: BoardHud) => a.hold === b.hold && a.count === b.count && a.countAt === b.countAt && a.over === b.over;
+const sameHud = (a: BoardHud, b: BoardHud) => a.hold === b.hold && a.count === b.count && a.countAt === b.countAt && a.over === b.over && a.drawn === b.drawn;
 
 export type BeachRunOptions = {
   level: LevelId | 'endless';
@@ -101,6 +105,8 @@ export class BeachRun {
   /** Each seat's waiting key or reader nudge, in court units. */
   private readonly nudges: [number, number] = [0, 0];
   private hud: BoardHud;
+  /** The court's framing on this screen, which the drawn HUD is placed by. */
+  private framing: BeachFraming | null = null;
   private greeted = false;
   private ended = false;
   private done = false;
@@ -120,6 +126,7 @@ export class BeachRun {
   configure(o: {
     active: boolean;
     helper: boolean;
+    framing?: BeachFraming;
     onHud: (hud: BoardHud) => void;
     onEnd: (fixed: BeachFixed) => void;
     onDone: (result: BeachPlayResult) => void;
@@ -131,6 +138,10 @@ export class BeachRun {
     this.onEnd = o.onEnd;
     this.onDone = o.onDone;
     this.onSay = o.onSay ?? null;
+    if (o.framing && o.framing !== this.framing) {
+      this.framing = o.framing;
+      this.publish();
+    }
     // Helper switched on the Pause sheet counts at once; during the celebration the rules leave it for the next round.
     if (o.helper !== this.helper) {
       this.helper = o.helper;
@@ -297,7 +308,9 @@ export class BeachRun {
   }
   private publish() {
     const s = this.state,
-      hud = hudOf(s);
+      next = hudOf(s, this.framing),
+      // The same drawn HUD stays the same object, so React draws it again only when something in it changed.
+      hud = sameDrawn(this.hud.drawn, next.drawn) ? { ...next, drawn: this.hud.drawn } : next;
     if (!sameHud(this.hud, hud)) {
       this.hud = hud;
       this.onHud(hud);

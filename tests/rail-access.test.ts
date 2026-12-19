@@ -352,9 +352,12 @@ function moduleSpecifiers(file: string, src: string): string[] {
 
 describe('choose.ts', () => {
   const FILE = 'src/arcade/games/rail-parade/play/choose.ts';
-  it('imports only level data, and keeps its comment', () => {
+  it('imports only level data and its import-free switch file, and keeps its comment', () => {
     const src = readFileSync(FILE, 'utf8');
-    expect(moduleSpecifiers(FILE, src)).toEqual(['../../../types', '../parade/levels']);
+    expect(moduleSpecifiers(FILE, src)).toEqual(['../../../types', '../parade/levels', './switch']);
+    // The switch file (p1.12) imports nothing at all, so the shelf and Home icon can read it.
+    const SWITCH = 'src/arcade/games/rail-parade/play/switch.ts';
+    expect(moduleSpecifiers(SWITCH, readFileSync(SWITCH, 'utf8'))).toEqual([]);
     expect(src).toMatch(/^import type \{ ArcadeLevel, WorldId \} from '\.\.\/\.\.\/\.\.\/types';$/m);
     expect(src).toContain('it ships empty until the family asks to try Rail Parade');
   });

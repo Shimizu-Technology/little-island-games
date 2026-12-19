@@ -37,6 +37,11 @@ export type RailGardenFrame = {
   readonly body: readonly RailSquare[];
   /** The square the Islander is stepping into, or null whenever the parade is not moving. */
   readonly next: RailSquare | null;
+  /**
+   * The square after `next` when the parade will certainly turn into it there (a queued turn the
+   * rules will take): the garden draws that corner early. Null or absent otherwise.
+   */
+  readonly ahead?: RailSquare | null;
   /** 0 to 1, the linear share of the current step done; 0 whenever the parade is not moving. */
   readonly progress: number;
   /**

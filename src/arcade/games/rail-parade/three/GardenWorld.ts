@@ -35,8 +35,8 @@ import type { WorldId } from '../../../types';
 import { applyRailCamera, railFraming, type RailFraming } from './camera';
 import { colToX, PARADE_SLOTS, rowToZ, type RailGardenFrame } from './frame';
 import { labelGeometry } from './glyphs';
-import { ACTOR_COLOURS, GARDEN_LOOKS, SKY_LIGHT, type GardenLook } from './look';
-import { createSample, easeStep, headingYaw, memberDistance, RoundedPath, TailTrail } from './path';
+import { ACTOR_COLOURS, GARDEN_LOOKS, gardenLight, type GardenLook } from './look';
+import { createSample, EarlyTurn, easeStep, headingYaw, leanInto, memberDistance, RoundedPath, TailTrail } from './path';
 import {
   apronModel,
   chickBuild,
@@ -129,8 +129,9 @@ export class RailGarden {
   readonly islander: IslanderRig;
   /** Rilla: her body and its ink line, which swap when she changes outfit. */
   readonly rilla = new Group();
-  readonly world: WorldId;
-  readonly look: GardenLook;
+  /** Whose scenery the garden wears; Endless changes it as the parade grows (`setWorld`). */
+  get world(): WorldId { return this.scenery; }
+  get look(): GardenLook { return GARDEN_LOOKS[this.scenery]; }
   framing: RailFraming | null = null;
   /**
    * Extra height for each place in the line (0 the Islander, 1 Rilla, then the chicks, and the
@@ -142,13 +143,16 @@ export class RailGarden {
   private readonly owned: BufferGeometry[] = [];
   private readonly pools: Pool[] = [];
   private readonly hemi = new HemisphereLight('#FFFFFF', '#FFFFFF', 1);
-  private readonly ambient = new AmbientLight('#FFFFFF', 0.1);
+  private readonly ambientLight = new AmbientLight('#FFFFFF', 0.1);
   private readonly sun = new DirectionalLight('#FFFFFF', 1);
   private readonly rillaLit: Mesh;
   private readonly rillaInk: Mesh;
   private outfit: OutfitId;
+  private scenery: WorldId;
   private atmosphere: Atmosphere = defaultAtmosphere;
   private weather: WeatherField;
+  /** A twilight world's own fireflies, drifting whatever the Home weather; null where the world has none. */
+  private ambient: WeatherField | null = null;
 
   // Static garden, built for one garden size.
   private garden: { cols: number; rows: number; group: Group; geos: BufferGeometry[] } | null = null;
@@ -159,6 +163,8 @@ export class RailGarden {
   private readonly shadows: Pool;
   private readonly hedges: Pool;
   private readonly hedgeInk: Pool;
+  /** The current trim's geometry and its ink line, swapped when the scenery changes. */
+  private hedgeGeos: [BufferGeometry, BufferGeometry];
   private readonly beads: Pool;
   private readonly bands: Pool;
   private readonly beadInk: Pool;
@@ -176,6 +182,7 @@ export class RailGarden {
   private readonly path = new RoundedPath();
   private readonly snakePath = new RoundedPath();
   private readonly trail = new TailTrail();
+  private readonly early = new EarlyTurn();
   private readonly snakeTrail = new TailTrail();
   private readonly sample = createSample();
   private clock = 0;
@@ -187,13 +194,13 @@ export class RailGarden {
   private readonly pose: IslanderPose = { x: 0, z: 0, yaw: 0, moving: false, travelled: 0, reduceMotion: false };
 
   constructor(setup: RailGardenSetup) {
-    this.world = setup.world;
-    this.look = GARDEN_LOOKS[setup.world];
+    this.scenery = setup.world;
     this.outfit = setup.outfit;
     const mats = this.materials;
-    this.scene.add(this.hemi, this.ambient, this.sun, this.sun.target);
+    this.scene.add(this.hemi, this.ambientLight, this.sun, this.sun.target);
     this.setAtmosphere(setup.atmosphere ?? defaultAtmosphere);
     this.weather = new WeatherField(this.scene, mats, this.atmosphere.weather);
+    this.fireflies();
 
     const own = <G extends BufferGeometry>(g: G) => { this.owned.push(g); return g; };
     const track = (p: Pool) => { this.pools.push(p); return p; };
@@ -206,9 +213,10 @@ export class RailGarden {
     this.chickInk = track(pool(this.scene, own(inflate(chick.outline, INK)), mats.ink, PARADE_SLOTS));
     chick.outline.dispose();
 
-    const hedge = own(hedgeModel(this.look));
+    const hedge = hedgeModel(this.look), hedgeInk = inflate(hedge, INK);
+    this.hedgeGeos = [hedge, hedgeInk];
     this.hedges = track(pool(this.scene, hedge, mats.lit, HEDGE_POOL));
-    this.hedgeInk = track(pool(this.scene, own(inflate(hedge, INK)), mats.ink, HEDGE_POOL));
+    this.hedgeInk = track(pool(this.scene, hedgeInk, mats.ink, HEDGE_POOL));
 
     const beadCap = SNAKE_SQUARES * BEADS_PER_SQUARE + 4;
     const bead = own(snakeBead(false));
@@ -265,6 +273,7 @@ export class RailGarden {
     this.yawSet = false;
     this.trail.reset();
     this.snakeTrail.reset();
+    this.early.reset();
   }
 
   /** Rilla wears one of her four outfits. */
@@ -283,23 +292,54 @@ export class RailGarden {
     for (const g of old) if (g.getAttribute('position')) g.dispose();
   }
 
-  /** Light the garden for a Home sky; its weather drifts softly over the garden. */
+  /**
+   * Light the garden for a Home sky; its weather drifts softly over the garden. A twilight world
+   * (Firefly Grove) tints and dims that light a little and darkens the sky behind the garden.
+   */
   setAtmosphere(a: Atmosphere): void {
     this.atmosphere = a;
-    const sky = SKY_LIGHT[a.timeOfDay];
-    this.scene.background = new Color(sky.background);
-    this.hemi.color.set(sky.hemiSky);
-    this.hemi.groundColor.set(sky.hemiGround);
-    this.hemi.intensity = sky.hemiIntensity;
-    this.ambient.color.set(sky.ambient);
-    this.ambient.intensity = sky.ambientIntensity;
-    this.sun.color.set(sky.sun);
-    this.sun.intensity = sky.sunIntensity;
-    this.sun.position.set(sky.sunFrom[0], sky.sunFrom[1], sky.sunFrom[2]);
+    const light = gardenLight(a.timeOfDay, this.look);
+    this.scene.background = new Color(light.background);
+    this.hemi.color.set(light.hemiSky);
+    this.hemi.groundColor.set(light.hemiGround);
+    this.hemi.intensity = light.hemiIntensity;
+    this.ambientLight.color.set(light.ambient);
+    this.ambientLight.intensity = light.ambientIntensity;
+    this.sun.color.set(light.sun);
+    this.sun.intensity = light.sunIntensity;
+    this.sun.position.set(light.sunFrom[0], light.sunFrom[1], light.sunFrom[2]);
     if (this.weather && this.weather.kind !== a.weather) {
       this.weather.dispose(this.scene);
       this.weather = new WeatherField(this.scene, this.materials, a.weather);
     }
+    if (this.weather) this.fireflies();
+  }
+
+  /**
+   * Wear another world's scenery (Endless, every 15 chicks): its lawn, fence, scenery beyond the fence,
+   * trim, light and fireflies. Only the drawing changes; the frame drawn is the same. The old world's
+   * geometry is freed now, so changing worlds never adds GPU memory.
+   */
+  setWorld(world: WorldId): void {
+    if (world === this.scenery) return;
+    this.scenery = world;
+    this.freeGarden();
+    const [oldHedge, oldInk] = this.hedgeGeos;
+    const hedge = hedgeModel(this.look), hedgeInk = inflate(hedge, INK);
+    this.hedgeGeos = [hedge, hedgeInk];
+    this.hedges.mesh.geometry = hedge;
+    this.hedgeInk.mesh.geometry = hedgeInk;
+    oldHedge.dispose();
+    oldInk.dispose();
+    this.setAtmosphere(this.atmosphere);
+  }
+
+  /** The world's own fireflies: on in a twilight world unless the Home weather already brings them. */
+  private fireflies(): void {
+    const want = this.look.fireflies && this.atmosphere.weather !== 'fireflies';
+    if (want === !!this.ambient) return;
+    if (this.ambient) { this.ambient.dispose(this.scene); this.ambient = null; }
+    else this.ambient = new WeatherField(this.scene, this.materials, 'fireflies');
   }
 
   get sky(): Atmosphere { return this.atmosphere; }
@@ -359,7 +399,10 @@ export class RailGarden {
 
     // The parade on its one rounded path.
     const body = frame.body.length > PARADE_SLOTS ? frame.body.slice(0, PARADE_SLOTS) : frame.body;
-    this.path.set(moving ? frame.next : null, body, eased, this.trail.update(body));
+    // A certain turn is drawn early: its corner and the Islander's lean start before the square.
+    const trail = this.trail.update(body), early = this.early;
+    early.update(moving ? frame.next : null, body, eased, trail, frame.ahead ?? null, step);
+    this.path.set(moving ? frame.next : null, body, eased, trail, early.ahead, early.radius, early.held);
     const s = this.sample;
     const n = body.length;
     const newcomer = moving && frame.tailHold && n >= 1 && n < PARADE_SLOTS;
@@ -369,10 +412,13 @@ export class RailGarden {
     rig.root.visible = n > 0;
     if (n > 0) {
       this.path.sample(memberDistance(0, moving, eased), s);
-      const x = X(s.col), z = Z(s.row);
+      const x = X(s.col + early.offset.col), z = Z(s.row + early.offset.row);
       if (this.lastHead.set) this.travelled += Math.hypot(x - this.lastHead.x, z - this.lastHead.z);
       this.lastHead.x = x; this.lastHead.z = z; this.lastHead.set = true;
-      const facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
+      let facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
+      // Through a turn drawn early, the Islander leans into it and its heading keeps up with the curve.
+      if (moving && early.ahead) facing = leanInto(facing, headingYaw(early.ahead.col - frame.next!.col, early.ahead.row - frame.next!.row));
+      else if (moving && early.held > 0) facing = leanInto(facing, headingYaw(frame.next!.col - body[0].col, frame.next!.row - body[0].row));
       // A paused frame (dt 0) keeps the turn exactly where it was; only real time eases it on.
       if (!this.yawSet) { this.yaw = facing; this.yawSet = true; }
       else if (step > 0) this.yaw = easeAngle(this.yaw, facing, 1 - Math.exp(-step / TURN_TAU));
@@ -483,6 +529,7 @@ export class RailGarden {
     }
 
     this.weather.update(clock, cols, rows, reduce);
+    this.ambient?.update(clock, cols, rows, reduce);
     for (const p of this.pools) flush(p);
     this.scene.updateMatrixWorld(true);
   }
@@ -514,7 +561,9 @@ export class RailGarden {
   dispose(): void {
     this.islander.dispose();
     this.weather.dispose(this.scene);
-    const extra = [...this.owned, ...this.labelCache.values()];
+    this.ambient?.dispose(this.scene);
+    this.ambient = null;
+    const extra = [...this.owned, ...this.hedgeGeos, ...this.labelCache.values()];
     if (this.garden) extra.push(...this.garden.geos);
     disposeScene(this.scene, extra);
     this.materials.dispose();

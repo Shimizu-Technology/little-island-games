@@ -42,7 +42,6 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
-vi.mock('../src/components/feel', () => ({ feel: () => {} }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { runtime.reader.push(node); } }));
