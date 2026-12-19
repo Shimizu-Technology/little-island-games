@@ -5,8 +5,25 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { WorldId } from '../../../types';
 
+/**
+ * How a world trims the squares the parade walks around (spec: "What makes each world different"):
+ * a clipped hedge, a fern island, a bamboo clump, a mango grove block or a stepped sunrise terrace.
+ * Each is drawn in the world's own hedge colours, so the squares read the same way under every sky.
+ */
+export type FoliageTrim = 'hedge' | 'fern' | 'bamboo' | 'grove' | 'terrace';
+
+/**
+ * A twilight world's light over the Home sky: the light's colour is tinted and dimmed a little, and the
+ * sky behind the garden darkens toward `background`, never so far that a square stops reading.
+ */
+export type Dusk = { readonly tint: string; readonly dim: number; readonly background: string };
+
 export type GardenLook = {
   readonly id: WorldId;
+  /** Twilight over the Home sky, or null for the sky as it is. */
+  readonly dusk: Dusk | null;
+  /** Fireflies drift low past the fence whatever the Home weather (held still with Reduce Motion). */
+  readonly fireflies: boolean;
   /** The two lawn squares of the checkerboard, and the lawn beyond the fence. */
   readonly lawnLight: string;
   readonly lawnDark: string;
@@ -48,24 +65,34 @@ const BASE = {
   bamboos: 0.3,
   palms: 0.3,
   mangoTrees: 0,
+  dusk: null,
+  fireflies: false,
 } as const;
 
 export const GARDEN_LOOKS: Record<WorldId, GardenLook> = {
   // Garden Parade: an open sunlit lawn.
   w1: { ...BASE, id: 'w1', lawnLight: '#9BD66F', lawnDark: '#8BC960', lawnOuter: '#79B955' },
-  // Fern Valley: deeper greens and many ferns.
+  // Fern Valley: deeper greens and many ferns; two fern islands in the middle to loop around.
   w2: { ...BASE, id: 'w2', lawnLight: '#8FD07A', lawnDark: '#7FC36B', lawnOuter: '#6AAE5C', ferns: 1, bamboos: 0.15, palms: 0.15 },
-  // Firefly Grove: a cool twilight grove, still bright enough to read every square.
-  w3: { ...BASE, id: 'w3', lawnLight: '#86C489', lawnDark: '#77B77C', lawnOuter: '#5E9C6B', hedge: '#2A6B45', hedgeTop: '#358552', hedgeLight: '#5FAE79', fern: '#3F9466', fernDark: '#2C7350', flowers: ['#B9A6FF', '#FFE58A', '#8FE3FF', '#FFFFFF'], ferns: 0.8, palms: 0.1 },
-  // Bamboo Bend: pale green lawn between bamboo.
+  // Firefly Grove: a cool twilight grove with fireflies drifting past the fence, still bright enough to
+  // read every square; staggered fern pockets.
+  w3: {
+    ...BASE, id: 'w3', lawnLight: '#86C489', lawnDark: '#77B77C', lawnOuter: '#5E9C6B', hedge: '#2A6B45', hedgeTop: '#358552', hedgeLight: '#5FAE79', fern: '#3F9466', fernDark: '#2C7350',
+    flowers: ['#B9A6FF', '#FFE58A', '#8FE3FF', '#FFFFFF'], ferns: 0.8, palms: 0.1,
+    dusk: { tint: '#D2DAFF', dim: 0.9, background: '#365A52' }, fireflies: true,
+  },
+  // Bamboo Bend: pale green lawn between bamboo; bamboo corridors with wide turns at both ends.
   w4: { ...BASE, id: 'w4', lawnLight: '#A6D877', lawnDark: '#96CB68', lawnOuter: '#84B85A', bamboos: 1, ferns: 0.3, palms: 0.05 },
-  // Mango Maze: warm lawn under mango trees.
+  // Mango Maze: warm lawn under mango trees; four grove blocks.
   w5: { ...BASE, id: 'w5', lawnLight: '#A0D46C', lawnDark: '#90C75E', lawnOuter: '#7DB352', flowers: ['#FFB43A', '#FF7F8E', '#FFE07A', '#FFFFFF'], mangoTrees: 1, ferns: 0.3, palms: 0.2 },
-  // Sunrise Nest: golden morning lawn.
+  // Sunrise Nest: golden morning lawn; stepped sunrise terraces.
   w6: { ...BASE, id: 'w6', lawnLight: '#B1D97A', lawnDark: '#A2CC6C', lawnOuter: '#8FB95E', fence: '#FFEBC8', flowers: ['#FF9C6B', '#FFD15C', '#FF7F8E', '#FFF4D8'], palms: 0.5, ferns: 0.4 },
   // Clever Chicks: a cosy garden plot.
   learn: { ...BASE, id: 'learn', lawnLight: '#A3DB80', lawnDark: '#93CF71', lawnOuter: '#7FBC62', flowers: ['#FF7F8E', '#FFD15C', '#8FC9FF', '#FFFFFF'], ferns: 0.4, bamboos: 0.1, palms: 0.2 },
 };
+
+/** Each world's trim for the squares the parade walks around (its own table: the colour tables hold only colours). */
+export const FOLIAGE_TRIM: Record<WorldId, FoliageTrim> = { w1: 'hedge', w2: 'fern', w3: 'fern', w4: 'bamboo', w5: 'grove', w6: 'terrace', learn: 'hedge' };
 
 /** The characters, pickups and lane: the same in every world, so a child learns them once. */
 export const ACTOR_COLOURS = {
@@ -160,3 +187,33 @@ export const SKY_LIGHT: Record<Atmosphere['timeOfDay'], SkyLight> = {
 
 /** The weather drawn softly over the garden: small, few and high, never over a square for long. */
 export type WeatherKind = Atmosphere['weather'];
+
+/** A `#RRGGBB` colour times another, channel by channel. */
+function tinted(hex: string, tint: string): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map(i => Math.round((ch(hex, i) * ch(tint, i)) / 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+/** Halfway between two `#RRGGBB` colours. */
+function between(a: string, b: string): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map(i => Math.round((ch(a, i) + ch(b, i)) / 2).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/**
+ * The light a world's garden gets under a Home sky: the sky's own, or in a twilight world (Firefly
+ * Grove) the sky's light tinted and dimmed by its dusk, with the sky behind the garden halfway to dusk.
+ */
+export function gardenLight(sky: Atmosphere['timeOfDay'], look: Pick<GardenLook, 'dusk'>): SkyLight {
+  const base = SKY_LIGHT[sky], dusk = look.dusk;
+  if (!dusk) return base;
+  return {
+    ...base,
+    background: between(base.background, dusk.background),
+    hemiSky: tinted(base.hemiSky, dusk.tint),
+    ambient: tinted(base.ambient, dusk.tint),
+    sun: tinted(base.sun, dusk.tint),
+    hemiIntensity: base.hemiIntensity * dusk.dim,
+    ambientIntensity: base.ambientIntensity * dusk.dim,
+    sunIntensity: base.sunIntensity * dusk.dim,
+  };
+}
