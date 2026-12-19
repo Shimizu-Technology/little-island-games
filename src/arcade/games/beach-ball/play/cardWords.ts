@@ -1,8 +1,9 @@
 /**
  * Beach Ball's card words for the levels that play the 3D beach (spec-beach-ball: "Everything around the game").
- * These are the interim words for World 1 and Free Play; BB1.23 replaces them with the final ones. Worlds 2 to 6
- * and Counting Coast keep today's words, switched on or not, until BB1.20 and BB1.21 write theirs. Each function
- * gives nothing where today's words stay, so the arcade entry (src/arcade/plays.tsx) falls back to them.
+ * World 1 and Free Play have interim words, which BB1.23 replaces with the final ones. Worlds 2 to 6 have their
+ * own, each with the one new thing its beach brings. Counting Coast keeps today's words, switched on or not,
+ * until BB1.21 writes its own. Each function gives nothing where today's words stay, so the arcade entry
+ * (src/arcade/plays.tsx) falls back to them.
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { BEACH_3D, playsBeach3D } from './choose';
@@ -23,27 +24,90 @@ export const BEACH_TEACHING_TOGETHER =
   'Player 1 is ● at the bottom. Player 2 is ◆ at the top. Your Islanders stand on the sand, one at each end. Drag in your own half. ' +
   'Keep sliding as you hit to bend the ball and speed it up. Held upright, Pause is on the right edge, halfway between you. First to the star goal wins!';
 
+/** What is new in each world after the first. World 1 is the plain game, so it has nothing here. */
+type Twist = {
+  /** The first half of the goal line. */
+  readonly goal: string;
+  /** The sentence that opens the words under "Show me". */
+  readonly teaching: string;
+  /** The level map's note under the world's name. */
+  readonly note: string;
+  /** Two balls are in play, so the last half of the goal and the Helper line speak of both. */
+  readonly two: boolean;
+};
+const TWISTS: Partial<Record<WorldId, Twist>> = {
+  w2: {
+    goal: 'The breeze bends the ball.',
+    teaching: 'A sea breeze pushes the ball sideways, and the ball bounces off the float ring where the turtle naps.',
+    note: 'A sea breeze, and a float ring around the napping turtle.',
+    two: false,
+  },
+  w3: {
+    goal: 'Watch two balls at once.',
+    teaching: 'Two balls are in play at once. Watch the one that will reach you first.',
+    note: 'Two balls at once. Keep your eye on both!',
+    two: true,
+  },
+  w4: {
+    goal: 'Hit with the edge to curve your shots.',
+    teaching: 'Hit with your paddle’s edge, or slide fast as you hit, and the ball spins so its path curves.',
+    note: 'Edge hits and fast slides make the balls curve.',
+    two: true,
+  },
+  w5: {
+    goal: 'The wind keeps turning around.',
+    teaching: 'The wind blows both balls the same way, then turns around.',
+    note: 'Gusts push both balls one way, then the other.',
+    two: true,
+  },
+  w6: {
+    goal: 'The float ring moves with the tide.',
+    teaching: 'The float ring glides from side to side with the tide. Send your shots through the wider gap.',
+    note: 'The float ring glides with the tide. Both balls bounce off it!',
+    two: true,
+  },
+};
+/** The last half of a later world's goal line, as World 1's says it for one player and for two. */
+const goalEnd = (two: boolean, together: boolean) => (together ? 'Rally from opposite ends!' : two ? 'Send both balls past Bibi!' : 'Send it past Bibi!');
+
 /** What Helper does, on the level card and the Pause sheet. */
 export const BEACH_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same stars.';
+/** The same on the beaches with two balls. */
+export const BEACH_HELPER_TWO_BALLS = 'A bigger paddle, slower balls and an easier Bibi. Same stars.';
 /** The same in Free Play, which gives no level stars, as the other games' Free Play Helper lines say. */
 export const BEACH_FREE_PLAY_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.';
 
-/** True where the interim words apply: World 1 and Free Play, while the switch plays them in 3D. */
-const interim = (level: Level | undefined, on: Switch): boolean =>
-  !!level && (level === 'endless' || level.world === 'w1') && playsBeach3D(level, on);
+/** True where the new words apply: every level the switch plays in 3D but Counting Coast's. */
+const worded = (level: Level | undefined, on: Switch): level is Level =>
+  !!level && (level === 'endless' || level.world !== 'learn') && playsBeach3D(level, on);
+const twistOf = (level: Level): Twist | undefined => (level === 'endless' ? undefined : TWISTS[level.world]);
 
-export const beachGoal = (level: Level, together: boolean, on: Switch = BEACH_3D): string | undefined =>
-  interim(level, on) ? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : undefined;
+export function beachGoal(level: Level, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  if (!worded(level, on)) return undefined;
+  const twist = twistOf(level);
+  if (!twist) return together ? BEACH_GOAL_TOGETHER : BEACH_GOAL;
+  return `${twist.goal} ${goalEnd(twist.two, together)}`;
+}
 
-export const beachTeaching = (level: Level | undefined, together: boolean, on: Switch = BEACH_3D): string | undefined =>
-  interim(level, on) ? (together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING) : undefined;
+export function beachTeaching(level: Level | undefined, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  if (!worded(level, on)) return undefined;
+  const twist = twistOf(level), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
+  return twist ? `${twist.teaching} ${plain}` : plain;
+}
 
 /**
  * Helper's line (ArcadePlay.helperDetail). With the switch empty it is today's line itself; with any world on it
- * asks the level, and a level with no interim words keeps today's line.
+ * asks the level, and a level with no words of its own keeps today's line.
  */
 export const beachHelper = (today: string, on: Switch = BEACH_3D) =>
-  on.size ? (_learning: boolean, level?: Level) => (interim(level, on) ? (level === 'endless' ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : today) : today;
+  on.size ? (_learning: boolean, level?: Level) => {
+    if (!worded(level, on)) return today;
+    if (level === 'endless') return BEACH_FREE_PLAY_HELPER;
+    return twistOf(level)?.two ? BEACH_HELPER_TWO_BALLS : BEACH_HELPER;
+  } : today;
+
+/** The level map's note under a later world the switch plays in 3D, or nothing to keep today's. */
+export const beachWorldNote = (world: WorldId, on: Switch = BEACH_3D): string | undefined => (on.has(world) ? TWISTS[world]?.note : undefined);
 
 /** Free Play shows Beach Ball's own Helper line only while it plays in 3D; otherwise the screen keeps its own. */
 export const beachFreePlayHelper = (on: Switch = BEACH_3D): true | undefined => (on.has('endless') ? true : undefined);

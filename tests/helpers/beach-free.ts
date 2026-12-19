@@ -4,10 +4,10 @@
  * ladder through touches alone.
  */
 import { expect } from "vitest";
-import { CONTACT_Y, WALL_HI, WALL_LO } from "../../src/arcade/games/beach-ball/play/constants";
 import type { Mode } from "../../src/arcade/games/beach-ball/play/controls";
 import { courtFor, freeTierAt, qualifyingPoints } from "../../src/arcade/games/beach-ball/play/court";
 import { beachPlayReduce, beachPlayStep, validBeachPlay, type Ball, type BeachPlayInput, type BeachPlayState } from "../../src/arcade/games/beach-ball/play/engine";
+import { LADDER_START, ladderTarget } from "../../src/arcade/games/beach-ball/play/ladder";
 import { ballAt } from "../../src/arcade/games/beach-ball/play/shape";
 import { start, type Options, type Script } from "./beach-play";
 
@@ -47,22 +47,14 @@ export type LadderRun = { inputs: Script; changes: TierChange[]; end: BeachPlayS
 
 const FRAME = 1 / 60;
 
-/** Where a ball will cross Seat 0's contact line, with its side-wall bounces folded in. */
-function crossing(b: Ball) {
-  const span = WALL_HI - WALL_LO,
-    flat = b.x + (b.vx * (CONTACT_Y[0] - b.y)) / b.vy - WALL_LO,
-    folded = ((flat % (2 * span)) + 2 * span) % (2 * span);
-  return WALL_LO + (folded > span ? 2 * span - folded : folded);
-}
-
 /**
  * Plays the known solo Free Play match until the child has `goal` points, through one finger, with
- * Bibi making her own moves. The child stands off-centre to send each ball toward the side Bibi is
- * not on. Once for every three of the child's points, they stand aside and let Bibi score one in
- * between. `watch` sees every frame's state, and the inputs are kept so the match can be replayed.
+ * Bibi making her own moves. The finger is the watchable fixture's own (`ladderTarget`), which lets Bibi
+ * score once for every three of the child's points. `watch` sees every frame's state, and the inputs are
+ * kept so the match can be replayed.
  */
 export function playLadder(goal: number, o: Options = {}, watch: (s: BeachPlayState, before: BeachPlayState) => void = () => {}): LadderRun {
-  let s = start({ level: "endless", seed: 20, ...o }),
+  let s = start({ ...LADDER_START, ...o }),
     time = 0;
   const inputs: Script = [],
     changes: TierChange[] = [],
@@ -74,17 +66,8 @@ export function playLadder(goal: number, o: Options = {}, watch: (s: BeachPlaySt
   // Ten minutes of play is far more than the match needs, so a broken one fails here instead of hanging.
   for (let frame = 0; s.points[0] < goal || s.pendingTier !== null; frame++) {
     if (frame === 60 * 600) throw new Error(`only ${s.points[0]} points after ten minutes`);
-    const soonest = s.balls
-      .filter((b) => b.wait === 0 && b.vy > 0 && b.y <= CONTACT_Y[0])
-      .sort((a, b) => (CONTACT_Y[0] - a.y) / a.vy - (CONTACT_Y[0] - b.y) / b.vy)[0];
-    if (soonest) {
-      const x = crossing(soonest),
-        giving = s.points[1] < Math.floor((s.points[0] + 1) / 3),
-        // Standing left of the ball sends it right, and the other way round.
-        aside = s.paddles[1].x < 180 ? -26 : 26,
-        target = giving ? (x < 180 ? 310 : 50) : x + aside;
-      send({ type: "move", id: 1, x: Math.round(target * 10) / 10, y: 535 });
-    }
+    const x = ladderTarget(s);
+    if (x !== null) send({ type: "move", id: 1, x, y: 535 });
     const before = s;
     s = beachPlayStep(s, { type: "tick" }, FRAME);
     time += FRAME;
