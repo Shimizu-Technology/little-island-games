@@ -1,7 +1,7 @@
 /**
  * BB1.23 (issue #291): Beach Ball's three spoken intros. The 3D beach speaks its own three keys, which name the child's
- * Islander and the flick, follow the line rules (two sentences at most, 14 words or fewer each) and wait in
- * src/arcade/unrecorded.ts for the lead's recordings. Today's three keys keep their words and recorded clips, pinned
+ * Islander and the flick, follow the line rules (two sentences at most, 14 words or fewer each) and are recorded word
+ * for word in both voices. Today's three keys keep their words and recorded clips, pinned
  * here by hash, for the 2D game. Every other game's lesson, words, Helper line and intro is the same whichever Beach
  * Ball worlds are on.
  */
@@ -86,11 +86,11 @@ describe('the spoken intros', () => {
     }
   });
 
-  it("wait for the lead's recordings of the three 3D lines, which have no clip that speaks them yet", () => {
+  it("speak the three 3D lines, recorded word for word", () => {
     for (const key of KEYS.map(in3D)) {
       expect(lines, key).toHaveProperty(key);
-      // Once the lead records a line word for word, it leaves the list in the same commit.
-      expect(UNRECORDED.has(key), key).toBe(clips[key] !== lines[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(clips[key], key).toBe(lines[key]);
     }
   });
 
