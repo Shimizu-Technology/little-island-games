@@ -8,7 +8,4 @@
  * tests/arcade-unrecorded.test.tsx holds it to the truth: a line listed here must differ from its
  * recording, and every line not listed must match its recording word for word.
  */
-export const UNRECORDED: ReadonlySet<string> = new Set<string>([
-  // Rail Parade's intro, true for both the 3D parade and the old 2D worlds from the switch-on (p1.11).
-  "arcade-rail-intro",
-]);
+export const UNRECORDED: ReadonlySet<string> = new Set<string>([]);
