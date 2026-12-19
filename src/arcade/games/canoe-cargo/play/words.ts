@@ -24,8 +24,8 @@ export const cardBundle = (name: string, value: number | null) => (value === nul
  * The words under "Show me" for a 3D arcade level or Free Play, matching the lesson above them (play/lesson.ts):
  * a tap anywhere turns the bundle, a drag anywhere slides it while the lantern light shows where it will land,
  * and a flick drops it. They also say what Deck does, and that a full hold costs a heart and brings a Big Wave
- * Rescue rather than ending the round. They are short enough that the sheet's start button shows under them on a
- * small phone (play/lessonLayout.ts).
+ * Rescue rather than ending the round. They are short enough to show in full on a small phone, above the start
+ * button pinned under them (play/lessonLayout.ts).
  */
 export const CARGO_TEACHING =
   'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. ' +

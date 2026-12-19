@@ -1,10 +1,11 @@
 /**
- * How tall the "Show me" picture is, and where its thumb and row sums go, so the sheet's start button shows
- * without scrolling on a phone. The picture keeps its tall 3:4 shape where the screen has room for it, and turns
+ * How tall the "Show me" picture is, and where its thumb and row sums go, so its words and "Hear how to play" show
+ * without scrolling on a phone, above the start button the sheet pins at its bottom (on the smallest phones that
+ * button's last few points are cut off). The picture keeps its tall 3:4 shape where the screen has room for it, and turns
  * into a wide one where it does not: a wide picture draws a bigger hold than a tall one squeezed to that height.
  *
  * The sheet and the frame round the picture are shared by every game (components/ui.tsx `Sheet`,
- * arcade/PlayTeaching.tsx), so their sizes are added up here from what they draw.
+ * arcade/PlayTeaching.tsx and TeachStart.tsx), so their sizes are added up here from what they draw.
  */
 import { FRAME_CELLS, SUM_BAND_PT, type HarborFraming, type Rect } from '../three/view';
 import { wrapLines } from './layout';
@@ -24,11 +25,13 @@ const SHEET = {
   wideFrom: 600, wideMax: 560, wideMargin: 24, gutter: 22 + 16,
   /** Over the sheet, its grabber and title row, and the paddings down to the picture. */
   above: 12, title: 67, paddings: 16 + 16,
-  /** The gaps between the picture, the goal, the words and the two buttons, and the bottom padding the start button stays above. */
-  gaps: 4 * 16, below: 8,
+  /** The gaps between the picture, the goal, the words and "Hear how to play", and a little room under that button. */
+  gaps: 3 * 16, below: 8,
+  /** Round the pinned start button: its line and padding on top, and the padding under it, at least this much on a phone and always this much on the centred sheet. */
+  footer: { top: 1 + 12, phone: 14, wide: 18 },
   heading: { size: 23, line: 32 }, words: { size: 16, line: 25 },
   /** The sheet's rounded font is this much narrower than the heavy glyphs `wrapLines` measures with. */
-  glyph: 0.8, button: { text: 20, padding: 28, min: 48 },
+  glyph: 0.8, button: { text: 20, padding: 28, min: 48, startScale: 2 },
 } as const;
 
 export type LessonScreen = {
@@ -54,9 +57,11 @@ export function lessonBox(s: LessonScreen, learning: boolean): LessonBox {
   const width = Math.max(1, (wide ? Math.min(SHEET.wideMax, s.width - 2 * SHEET.wideMargin) : s.width) - 2 * SHEET.gutter);
   const scale = Math.max(1, s.fontScale);
   const text = (words: string, t: { readonly size: number; readonly line: number }) => (words ? wrapLines(words, t.size * SHEET.glyph * scale, width) * t.line * scale : 0);
-  const button = Math.max(SHEET.button.min, SHEET.button.text * scale + SHEET.button.padding);
-  const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + text(s.goal, SHEET.heading) + text(s.words, SHEET.words) + 2 * button;
-  const room = s.height - s.insets.top - s.insets.bottom - (wide ? SHEET.above : 0) - rest;
+  const button = (by: number) => Math.max(SHEET.button.min, SHEET.button.text * by + SHEET.button.padding);
+  // The start button's text stops growing at twice its size.
+  const footer = SHEET.footer.top + button(Math.min(scale, SHEET.button.startScale)) + (wide ? SHEET.footer.wide + s.insets.bottom + SHEET.above : Math.max(s.insets.bottom, SHEET.footer.phone));
+  const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + text(s.goal, SHEET.heading) + text(s.words, SHEET.words) + button(scale);
+  const room = s.height - s.insets.top - rest - footer;
   const tall = Math.min(LESSON_MAX_H, (width * 4) / 3);
   if (tall >= width * TALL && room >= width * TALL) return { width, height: Math.floor(Math.min(tall, room)), band: 0 };
   const band = learning ? SUM_BAND_PT : 0;
