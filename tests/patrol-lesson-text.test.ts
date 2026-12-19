@@ -13,6 +13,7 @@ import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 import { UNRECORDED } from '../src/arcade/unrecorded';
+import { lazyNames, lessonValue, type LazyNames } from './helpers/lesson-elements';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -42,7 +43,6 @@ vi.mock('../src/arcade/games/palm-patrol/play/GroveBoard', () => ({ NumberGroveB
 afterEach(() => vi.resetModules());
 
 type Level = ArcadeLevel | 'endless';
-type El = { type: { name?: string }; props: Record<string, unknown> };
 /** The app's modules as they load when exactly these Palm Patrol worlds play the 3D grove. */
 async function withWorlds(...on: (WorldId | 'endless')[]) {
   vi.resetModules();
@@ -53,7 +53,8 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
   const { arcadePlays } = await import('../src/arcade/plays');
   const { arcadeGames } = await import('../src/arcade/registry');
   const words = await import('../src/arcade/games/palm-patrol/play/words');
-  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['palm-patrol'], words };
+  // The lazily loaded drawings of this very load, named so lessons from two loads compare by what they draw.
+  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['palm-patrol'], words, names: await lazyNames() };
 }
 type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
@@ -84,14 +85,16 @@ const learningOf = (level?: Level) => !!level && level !== 'endless' && level.wo
 const name = (level?: Level) => (level === undefined ? 'no level' : level === 'endless' ? level : level.id);
 
 /** Everything the screen asks of one game's lesson, words, Helper line and intro, for every level and none. */
-function surfaceOf(play: Play) {
+function surfaceOf(play: Play, names: LazyNames) {
   const out: unknown[] = [play.speech(false), play.speech(true), play.speech(false, true)];
   for (const level of [undefined, ...play.levels, 'endless' as const]) {
     for (const learning of [false, true]) for (const together of [false, true]) {
       // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
       const lesson = [true, false].map(active => {
-        const el = play.Teach ? (play.Teach as (p: object) => El)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
-        return el && [el.type.name, Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+        const el = play.Teach ? (play.Teach as (p: object) => unknown)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
+        // Another game's switched-on lesson may wrap a lazily loaded drawing, a new object on each load, so the lesson
+        // is read by the names of what it draws (tests/helpers/lesson-elements.ts).
+        return el && lessonValue(el, names);
       });
       out.push([
         name(level), learning, together,
@@ -103,7 +106,7 @@ function surfaceOf(play: Play) {
   }
   return out;
 }
-const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'palm-patrol').map(g => [g.id, surfaceOf(m.plays[g.id])]));
+const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'palm-patrol').map(g => [g.id, surfaceOf(m.plays[g.id], m.names)]));
 
 describe('the spoken intros', () => {
   it('speak today\'s keys with the switch empty, and the 3D keys for what the switch plays', async () => {

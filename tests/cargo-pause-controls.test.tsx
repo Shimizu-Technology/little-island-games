@@ -2,11 +2,11 @@
  * CC1.19 (#257): the Pause sheet's "Show buttons" switch and "Drag feel" choice in a 3D Canoe Cargo
  * round, saved through the real Store's existing settings path (CC1.01's `showCargoButtons` and
  * `cargoDragFeel`), and the board reading them back. World 1 and Free Play are switched on with a set
- * of this test's own; the exported CARGO_3D stays empty, and with it no Pause sheet changes.
+ * of this test's own; this file empties the exported CARGO_3D as it loads, and with it empty no Pause sheet changes.
  */
 import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cargoLevel, cargoLevels } from '../src/arcade/games/canoe-cargo/engine';
 import { CARGO_3D, cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
@@ -18,6 +18,7 @@ import type { ArcadeLevel } from '../src/arcade/types';
 import { encodeSave, migrateProfiles } from '../src/state/profiles';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { emptySave } from '../src/state/validation';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const db = vi.hoisted(() => ({ raw: null as string | null, writes: 0 }));
 const boards = vi.hoisted(() => [] as Record<string, unknown>[]);
@@ -32,6 +33,8 @@ vi.mock('../src/state/storage', () => ({
   },
 }));
 vi.mock('react-native', () => ({ View: 'View', AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
 vi.mock('../src/components/ui', () => ({ C: { paper: '#FFF', line: '#EEE', ink: '#111' }, Chip: 'Chip', Copy: 'Copy', ToggleRow: 'ToggleRow' }));
 vi.mock('../src/arcade/games/canoe-cargo/play/PauseMeter', () => ({ CargoPauseMeter: 'CargoPauseMeter' }));
@@ -72,8 +75,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('the exported switch', () => {
-  it('ships empty, so no level\'s Pause sheet shows the 3D controls', async () => {
+describe('the default switch, emptied for this file', () => {
+  it('shows the 3D controls on no level\'s Pause sheet while it is empty', async () => {
     expect(CARGO_3D.size).toBe(0);
     await open(<>{[...cargoLevels, 'endless' as const].map((l, i) => <CargoPauseControls key={i} level={l as ArcadeLevel | 'endless'}/>)}</>);
     expect(byType('ToggleRow')).toEqual([]);

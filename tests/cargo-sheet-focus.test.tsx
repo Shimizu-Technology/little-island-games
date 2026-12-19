@@ -219,9 +219,12 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it('is this test\'s own: the exported CARGO_3D stays empty, and W1-1 plays the 3D board under the "controls" bar', async () => {
+  it('ships empty', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
     expect(actual.CARGO_3D.size).toBe(0);
+  });
+
+  it('is this test\'s own, and W1-1 plays the 3D board under the "controls" bar', () => {
     const play = arcadePlays['canoe-cargo'];
     expect(play.headerMode?.(play.level('w1-1'), { width: 390, height: 844, players: 1 } as never)).toBe('controls');
   });
