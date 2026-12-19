@@ -11,15 +11,25 @@ import { BeachWorld } from '../three/BeachWorld';
 import type { Seat } from './controls';
 import { BeachEffects } from './effects';
 import { beachFraming, courtToScreen } from './framing';
+import { TICKS_PER_SECOND } from './constants';
 import { BeachLessonRound, SOLO_LESSON, THUMB_Y, TOGETHER_LESSON } from './lesson';
 import { beachScene } from './scene';
 
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
 export const LESSON_REST = 1.2;
-/** Each fade between one showing and the next lasts this many seconds. With Reduce Motion the next showing starts with no fade. */
+/** Each fade between one showing and the next lasts this many seconds. */
 export const LESSON_FADE = 0.3;
+/**
+ * The Reduce Motion still is run up to in steps of this many whole rules ticks (a hundredth of a second each), so
+ * the beach's effects see each moment as they would in play.
+ */
+const STILL_TICKS = 5;
 const PAPER = '#FFFDF8';
-/** The lesson draws no header and no safe areas: the court frames inside the picture's own edges. */
+/**
+ * The lesson draws no header and has no safe areas, so its insets are all 0. The court is framed by the board's own
+ * rule (`beachFraming`), which still keeps the 48 pt top bar in a solo match and the right rail in a two-player one,
+ * so the beach sits exactly as it does in a match and the thumbs, placed by the same framing, line up with it.
+ */
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 /** This says where each end's thumb is drawn (pt from the picture's top left), or null while that thumb is lifted. */
@@ -30,6 +40,18 @@ const sameThumbs = (a: LessonThumbs, b: LessonThumbs) => a.every((t, i) => (t ==
 /** Each showing of the lesson has its real round, the effects tracker that reads it, and its own clock. */
 type Showing = { round: BeachLessonRound; fx: BeachEffects; clock: number; rest: number; covered: boolean };
 const show = (together: boolean): Showing => ({ round: new BeachLessonRound(together ? TOGETHER_LESSON : SOLO_LESSON), fx: new BeachEffects(), clock: 0, rest: 0, covered: false });
+
+/** This runs a new showing's real round, and its effects, straight on to the script's still, a few ticks at a time. */
+function runToStill(s: Showing) {
+  const still = s.round.lesson.still;
+  for (let i = 0; i < 10_000 && s.round.tick < still; i++) {
+    const before = s.round.tick;
+    s.round.seek(Math.min(still, before + STILL_TICKS));
+    if (s.round.tick === before) break;
+    s.clock += (s.round.tick - before) / TICKS_PER_SECOND;
+    s.fx.step(s.round.state, s.round.heard, s.clock);
+  }
+}
 
 export type BeachLessonProps = {
   /** When this is set, both Islanders rally from opposite ends; otherwise the solo lesson plays against Bibi. */
@@ -48,12 +70,12 @@ export type BeachLessonProps = {
  * players, Player 2's Islander follows the board's rule for a match with no saved learner given, the neutral coral
  * Islander, and both Islanders rally from opposite ends.
  *
- * It loops with a soft fade and makes no sounds. With Reduce Motion it is drawn as the board draws a match under
- * Reduce Motion: the ball, paddles, thumbs and the steady drop-in ring still move, every decorative effect is gone,
- * and the next showing starts with no fade. Nothing is built until the sheet draws it. While not active (the app in
- * the background, or the sheet closing) there is no GL surface at all and the beach and every GPU resource it made
- * are freed; the lesson holds where it was and goes on from there when it is active again. Everything goes when the
- * sheet closes.
+ * It loops with a soft fade and makes no sounds. With Reduce Motion it is one still frame of the real run, as every
+ * other 3D lesson is: the round is run up to the script's still and drawn once, with the board's Reduce Motion look,
+ * and the GL surface then stops drawing. Nothing is built until the sheet draws it. While not active (the app in the
+ * background, or the sheet closing) there is no GL surface at all and the beach and every GPU resource it made are
+ * freed; the lesson holds where it was and goes on from there when it is active again, except that a showing already
+ * fading out starts again from the beginning. Everything goes when the sheet closes.
  */
 export function BeachLesson({ together = false, outfit = 'island', active = true }: BeachLessonProps) {
   const reduced = useReducedMotion();
@@ -71,8 +93,10 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     showing.current = null;
   }, [together, outfit, reduced]);
   // The beach is freed whenever its surface goes: on becoming inactive, on any change that builds a new one, and
-  // when the sheet closes. The veil is lifted too, so a fade cut short never hides what comes next.
+  // when the sheet closes. The veil is lifted too, so a fade cut short never hides what comes next, and a showing that
+  // was already fading out is dropped, so coming back starts the next showing instead of an uncovered last moment.
   useEffect(() => () => {
+    if (showing.current?.covered) showing.current = null;
     world.current?.dispose();
     world.current = null;
     shown.current = NO_THUMBS;
@@ -89,26 +113,29 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     const ratio = PixelRatio.get(), width = w / ratio, height = h / ratio;
     const beach = (world.current ??= new BeachWorld(look, together ? coralIslander : null, { designs: [outfit] }));
     let s = showing.current;
-    if (!s) s = showing.current = show(together);
-    else if (s.round.done) {
+    if (!s) {
+      s = showing.current = show(together);
+      // With Reduce Motion the real run goes straight on to its still, which every frame after this draws again.
+      if (reduced) runToStill(s);
+    } else if (!reduced && s.round.done) {
       s.rest += dt;
-      if (reduced && s.rest >= LESSON_REST) s = showing.current = show(together);
-      else if (!reduced && !s.covered && s.rest >= LESSON_REST) {
+      if (!s.covered && s.rest >= LESSON_REST) {
         s.covered = true;
         fade(1);
-      } else if (!reduced && s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
+      } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
         s = showing.current = show(together);
         fade(0);
       }
     }
-    // A finished showing holds its last moment: the beach gets no time while it rests.
-    const moving = !s.round.done;
-    if (moving) {
-      s.round.advance(dt);
-      s.clock += dt;
-    } else s.round.advance(0);
+    // A finished showing holds its last moment, and the still holds its own: the beach gets no time in either.
+    if (!reduced) {
+      if (!s.round.done) {
+        s.round.advance(dt);
+        s.clock += dt;
+      } else s.round.advance(0);
+      s.fx.step(s.round.state, s.round.heard, s.clock);
+    }
     const state = s.round.state;
-    s.fx.step(state, s.round.heard, s.clock);
     beach.update(beachScene(state, { width, height, insets: NO_INSETS, clock: s.clock, reducedMotion: reduced, design: outfit, fx: s.fx.frame(state, reduced) }));
     beach.render(renderer);
 
@@ -126,11 +153,15 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     }
   }, [look, together, outfit, reduced, fade]);
 
-  const label = together
-    ? 'Two Islanders rally from opposite ends of the beach. Each player slides their own paddle in front of the ball, and the ball goes back and forth.'
-    : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
+  const label = reduced
+    ? together
+      ? 'Two Islanders rally from opposite ends of the beach. Player 2 has just slid their paddle in front of the ball and sent it back down to Player 1.'
+      : 'Your Islander has just slid the paddle through the ball as it hit, so the ball flies off at an angle, up the beach toward Bibi’s end.'
+    : together
+      ? 'Two Islanders rally from opposite ends of the beach. Each player slides their own paddle in front of the ball, and the ball goes back and forth.'
+      : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
   return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={label} style={styles.frame}>
-    {active && <GLStage onFrame={frame} active testID="beach-lesson-gl"/>}
+    {active && <GLStage onFrame={frame} active={!reduced} testID="beach-lesson-gl"/>}
     {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y}/> : null}
     {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y}/> : null}
     <Animated.View pointerEvents="none" style={[styles.fill, { backgroundColor: PAPER, opacity: cover }]}/>

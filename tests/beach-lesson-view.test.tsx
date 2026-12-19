@@ -253,37 +253,48 @@ describe('the two-player lesson on the real beach', () => {
 });
 
 describe('Reduce Motion', () => {
-  it("draws the lesson as the board draws a match under Reduce Motion: the ball, paddles, thumb and steady ring move, and no decorative effect shows", async () => {
-    runtime.reduced = true;
-    await mount();
-    await frames(LESSON_FRAMES(SOLO_LESSON));
-    const w = runtime.worlds[0];
-    expect(w.frames.every(f => f.reducedMotion)).toBe(true);
-    // The ball still travels and is still hit, the thumb still slides, and the drop-in ring still shrinks.
-    expect(runtime.states.at(-1)!.points).toEqual([1, 0]);
-    expect(new Set(w.frames.map(f => f.balls[0]?.y)).size).toBeGreaterThan(100);
-    expect(w.frames.some(f => (f.effects ?? []).some(e => e.kind === 'drop-ring'))).toBe(true);
-    // No trail, no rolling spin, no paddle dip or tilt, and no sparks or confetti.
-    for (const f of w.frames) {
-      expect(f.balls.every(b => !b.trail?.length && b.spin === undefined)).toBe(true);
-      expect(f.seats.every(seat => !seat.rebound)).toBe(true);
-      expect((f.effects ?? []).some(e => e.kind === 'spark' || e.kind === 'confetti' || e.kind === 'wind-streak')).toBe(false);
-    }
-  });
+  for (const together of [false, true]) {
+    const script = together ? TOGETHER_LESSON : SOLO_LESSON;
+    it(`${together ? 'two players' : 'solo'}: draws one still frame of the real run, at the script's still, and the stage stops drawing`, async () => {
+      runtime.reduced = true;
+      await mount({ together });
+      // The stage is inactive from the start: it draws one still frame, and frames after it get no time.
+      expect(runtime.gl!.active).toBe(false);
+      await frames(1, 0);
+      const truth = new BeachLessonRound(script);
+      truth.seek(script.still);
+      const drawn = runtime.states.at(-1)!;
+      expect(drawn).toEqual(truth.state);
+      expect(drawn.tick).toBe(script.still);
+      // A redraw, as after a resize, draws the very same moment again, and nothing ever fades.
+      await frames(5, 0);
+      await frames(5);
+      expect(runtime.states.slice(-10).every(s => s === drawn)).toBe(true);
+      expect(runtime.fades).toEqual([]);
+      expect(runtime.worlds).toHaveLength(1);
+      const w = runtime.worlds[0];
+      expect(w.frames.every(f => f.reducedMotion)).toBe(true);
+      // The still is drawn with the board's Reduce Motion look: no trail, no rolling spin, no paddle dip and no sparks.
+      for (const f of w.frames) {
+        expect(f.balls.every(b => !b.trail?.length && b.spin === undefined)).toBe(true);
+        expect(f.seats.every(seat => !seat.rebound)).toBe(true);
+        expect((f.effects ?? []).some(e => e.kind === 'spark' || e.kind === 'confetti' || e.kind === 'wind-streak')).toBe(false);
+      }
+      // Each finger that is down at the still shows its thumb.
+      expect(thumbAt(0)).not.toBeNull();
+      expect(thumbAt(1) !== null).toBe(together);
+      const label = String(root!.root.findAll(n => n.props.testID === 'beach-lesson')[0].props.accessibilityLabel);
+      expect(label).toMatch(together ? /Player 2 has just slid their paddle/ : /has just slid the paddle through the ball/);
+    });
+  }
 
-  it('starts the next showing straight after its rest, with no fade', async () => {
-    runtime.reduced = true;
+  it('without Reduce Motion, keeps the stage drawing and the lesson moving', async () => {
     await mount();
-    await frames(LESSON_FRAMES(SOLO_LESSON));
-    const last = runtime.states.at(-1)!;
-    expect(last.tick).toBe(SOLO_LESSON.end);
-    let n = 0;
-    while (runtime.states.at(-1) === last && n++ < 200) await frames(1);
-    expect(n * FRAME).toBeGreaterThan(LESSON_REST - 3 * FRAME);
-    expect(n * FRAME).toBeLessThan(LESSON_REST + 3 * FRAME);
-    expect(runtime.fades).toEqual([]);
-    expect(runtime.cover!.value).toBe(0);
-    expect(runtime.states.at(-1)!.tick).toBeLessThan(10);
+    expect(runtime.gl!.active).toBe(true);
+    await frames(30);
+    expect(runtime.states.at(-1)!.tick).toBeGreaterThan(200);
+    const label = String(root!.root.findAll(n => n.props.testID === 'beach-lesson')[0].props.accessibilityLabel);
+    expect(label).toMatch(/keeps sliding as it hits/);
   });
 });
 
@@ -306,6 +317,24 @@ describe('while not active, and when the sheet closes', () => {
     expect(next.tick - held.tick).toBeGreaterThan(0);
     expect(next.tick - held.tick).toBeLessThanOrEqual(9);
     expect(next.points).toEqual(held.points);
+  });
+
+  it('starts the next showing, never an uncovered last moment, when it comes back after going inactive mid fade-out', async () => {
+    await mount();
+    await frames(LESSON_FRAMES(SOLO_LESSON));
+    let n = 0;
+    while (runtime.fades.length < 1 && n++ < 200) await frames(1);
+    expect(runtime.fades).toEqual([1]);
+    expect(runtime.states.at(-1)!.tick).toBe(SOLO_LESSON.end);
+    // The sheet goes inactive part way through the fade-out, and the veil is lifted.
+    await frames(5);
+    await act(async () => { root!.update(<BeachLesson active={false}/>); });
+    expect(runtime.cover!.value).toBe(0);
+    await act(async () => { root!.update(<BeachLesson active/>); });
+    await frames(1);
+    // The uncovered first frame back is the opening of the next showing, not the finished one's last moment.
+    expect(runtime.states.at(-1)!.tick).toBeLessThan(10);
+    expect(runtime.states.at(-1)!.points).toEqual([0, 0]);
   });
 
   it('frees every geometry, material and texture the beach made when the sheet closes, with no growth over ten opens', async () => {

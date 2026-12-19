@@ -3,7 +3,8 @@
  * real-engine lesson (play/ShowMe.tsx), solo or two-player as the sheet is, with the chosen paddle design and the
  * sheet's `active`; every other level, and no level, keeps today's 2D `Demo` exactly. The exported BEACH_3D stays
  * empty, so this file passes its own `{ "w1", "endless" }` switch, the Stage 2 checkpoint. The lesson, its script,
- * the beach and its effects load only the first time the sheet draws the lesson, never with the game list.
+ * the beach and its effects, the GL surface and three.js load only the first time the sheet draws the lesson, never
+ * with the game list.
  */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -34,13 +35,15 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmB
 type El = { type: unknown; props: Record<string, unknown> };
 const STAGE_2 = new Set(['w1', 'endless'] as const);
 
-/** Beach Ball's lesson modules, by the path this file mocks them with, and a name for each. */
+/** Beach Ball's lesson modules, the GL surface and three.js, by the path this file mocks them with, and a name for each. */
 const LESSON_MODULES = [
   ['../src/arcade/games/beach-ball/play/ShowMe', 'ShowMe'],
   ['../src/arcade/games/beach-ball/play/lesson', 'lesson'],
   ['../src/arcade/games/beach-ball/play/effects', 'effects'],
   ['../src/arcade/games/beach-ball/play/scene', 'scene'],
   ['../src/arcade/games/beach-ball/three/BeachWorld', 'BeachWorld'],
+  ['../src/arcade/kit3d/GLStage', 'GLStage'],
+  ['three', 'three'],
 ] as const;
 
 /** Fresh modules in which each of Beach Ball's lesson modules records that it was loaded. */
@@ -105,7 +108,7 @@ describe("Beach Ball's lesson with the shipped switch, which is empty", () => {
 });
 
 describe("Beach Ball's lesson and the game list", () => {
-  it('never loads the lesson, its script, the effects, the scene or the beach with plays.tsx', async () => {
+  it('never loads the lesson, its script, the effects, the scene, the beach, the GL surface or three.js with plays.tsx', async () => {
     const loaded = watchLessonModules();
     const { arcadePlays } = await import('../src/arcade/plays');
     expect(arcadePlays['beach-ball'].Teach).toBeTypeOf('function');

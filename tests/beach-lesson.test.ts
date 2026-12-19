@@ -213,3 +213,44 @@ describe('the two-player lesson', () => {
     expect(Math.abs(startOf(0) - at(hits[2].tick).paddles[0].x)).toBeGreaterThan(PADDLE_W);
   });
 });
+
+describe('the Reduce Motion stills', () => {
+  for (const script of [SOLO_LESSON, TOGETHER_LESSON]) {
+    it(`${script.mode}: seeking the real round to its still gives the engine's own state at that tick`, () => {
+      const truth = replay(script);
+      const round = new BeachLessonRound(script);
+      round.seek(script.still);
+      expect(round.tick).toBe(script.still);
+      expect(round.state).toEqual(truth.get(script.still));
+      // Seeking never goes back, and never past the end.
+      round.seek(0);
+      expect(round.tick).toBe(script.still);
+      round.seek(script.end + 500);
+      expect(round.tick).toBe(script.end);
+    });
+  }
+
+  it('solo: is the moment just after the flick, with the thumb down and the angled shot on its way up toward Bibi', () => {
+    const round = new BeachLessonRound(SOLO_LESSON);
+    round.seek(SOLO_LESSON.still);
+    const s = round.state;
+    expect(seconds(SOLO_LESSON.still)).toBeCloseTo(1.9, 5);
+    expect(s.hits).toBe(1);
+    expect(s.points).toEqual([0, 0]);
+    expect(s.balls[0].vy).toBeLessThan(0);
+    expect(s.balls[0].vx).toBeGreaterThan(90);
+    expect(round.thumb(0)).not.toBeNull();
+  });
+
+  it("two players: is a mid-rally moment just after Player 2's return, with both thumbs down", () => {
+    const round = new BeachLessonRound(TOGETHER_LESSON);
+    round.seek(TOGETHER_LESSON.still);
+    const s = round.state;
+    expect(s.hits).toBe(2);
+    expect(s.points).toEqual([0, 0]);
+    expect(s.balls[0].vy).toBeGreaterThan(0);
+    expect(s.balls[0].y).toBeLessThan(SEAT_LINE);
+    expect(round.thumb(0)).not.toBeNull();
+    expect(round.thumb(1)).not.toBeNull();
+  });
+});

@@ -30,6 +30,8 @@ export type BeachLessonScript = {
   readonly inputs: readonly LessonInput[];
   /** The lesson has played out on this tick, and then it starts again. */
   readonly end: number;
+  /** With Reduce Motion the lesson is one still frame of the real run, drawn at this tick. */
+  readonly still: number;
 };
 
 /** Each end has its own finger: Seat 0's thumb is finger 1, and Seat 1's thumb is finger 2. */
@@ -74,7 +76,8 @@ export const SOLO_LIFT = ticksOf(2.01);
  * about 1.72 s, so the return is an active flick that flies off to the right and faster. The angled shot goes wide
  * of Bibi's paddle into the right-hand corner of her end for a point at about 3.72 s. After the 1.8 s point breath the ball
  * comes back on its shrinking drop-in ring, and is served toward Bibi, who conceded, at about 5.52 s. The lesson
- * ends at 5.9 s, with the served ball on its way.
+ * ends at 5.9 s, with the served ball on its way. The Reduce Motion still is the moment at 1.9 s, just after the
+ * flick, with the thumb still down and the angled shot on its way toward Bibi's side.
  */
 export const SOLO_LESSON: BeachLessonScript = {
   level: 'w1-1',
@@ -87,6 +90,7 @@ export const SOLO_LESSON: BeachLessonScript = {
     lift(SOLO_LIFT, 0),
   ]),
   end: ticksOf(5.9),
+  still: ticksOf(1.9),
 };
 
 /**
@@ -95,7 +99,8 @@ export const SOLO_LESSON: BeachLessonScript = {
  * the paddle a little left in front of it (1.03 s to 1.53 s) and holds still, so the return is soft. Player 2's
  * thumb slides the paddle across to the left (2.81 s to 3.31 s) and holds, and the ball comes back off the side.
  * Player 1 slides over to it again (4.6 s to 5.1 s). The paddles meet the ball at about 1.72 s, 3.5 s and 5.28 s,
- * and the lesson ends at 5.9 s with the ball on its way back up to Player 2.
+ * and the lesson ends at 5.9 s with the ball on its way back up to Player 2. The Reduce Motion still is the moment
+ * at 3.6 s, just after Player 2's return, with both thumbs down and the ball on its way back to Player 1.
  */
 export const TOGETHER_LESSON: BeachLessonScript = {
   level: 'w1-1',
@@ -109,6 +114,7 @@ export const TOGETHER_LESSON: BeachLessonScript = {
     ...slide(ticksOf(4.596), ticksOf(5.096), 0, 129, 60),
   ]),
   end: ticksOf(5.9),
+  still: ticksOf(3.6),
 };
 
 /**
@@ -142,6 +148,14 @@ export class BeachLessonRound {
     const whole = Math.floor(this.carry + 1e-9);
     this.carry = Math.max(0, this.carry - whole);
     this.run(Math.min(whole, this.lesson.end - this.state.tick));
+  }
+  /**
+   * This plays the lesson straight on to `tick` (never back, and never past its end), for the Reduce Motion still.
+   * The cues it raises are kept in `heard`, as `advance` keeps them.
+   */
+  seek(tick: number) {
+    this.heard.length = 0;
+    this.run(Math.max(0, Math.min(tick, this.lesson.end) - this.state.tick));
   }
   /** This gives where an end's thumb is on its rail (court x), or null while that thumb is lifted. */
   thumb(seat: Seat): number | null {
