@@ -1,6 +1,7 @@
 /**
  * How tall the "Show me" picture is, and where its thumb and row sums go, so its words and "Hear how to play" show
- * without scrolling on a phone, above the start button the sheet pins at its bottom. The picture keeps its tall 3:4 shape where the screen has room for it, and turns
+ * without scrolling on a phone, above the start button the sheet pins at its bottom (on the smallest phones that
+ * button's last few points are cut off). The picture keeps its tall 3:4 shape where the screen has room for it, and turns
  * into a wide one where it does not: a wide picture draws a bigger hold than a tall one squeezed to that height.
  *
  * The sheet and the frame round the picture are shared by every game (components/ui.tsx `Sheet`,
@@ -26,7 +27,7 @@ const SHEET = {
   above: 12, title: 67, paddings: 16 + 16,
   /** The gaps between the picture, the goal, the words and "Hear how to play", and a little room under that button. */
   gaps: 3 * 16, below: 8,
-  /** Round the pinned start button: its line and padding on top, and the least padding under it on a phone and on the centred sheet. */
+  /** Round the pinned start button: its line and padding on top, and the padding under it, at least this much on a phone and always this much on the centred sheet. */
   footer: { top: 1 + 12, phone: 14, wide: 18 },
   heading: { size: 23, line: 32 }, words: { size: 16, line: 25 },
   /** The sheet's rounded font is this much narrower than the heavy glyphs `wrapLines` measures with. */
