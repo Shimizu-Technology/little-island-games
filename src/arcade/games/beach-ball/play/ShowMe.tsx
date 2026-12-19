@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, PixelRatio, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebGLRenderer } from 'three';
@@ -103,14 +103,16 @@ export function BeachLesson({ together = false, counting = false, outfit = 'isla
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
   const box = lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale });
 
-  // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame.
-  useEffect(() => () => {
+  // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame. This and the next are
+  // layout effects, so they run before that frame: an inactive stage draws its still only once, and must not draw it
+  // from the old showing or have it cleared after.
+  useLayoutEffect(() => () => {
     showing.current = null;
   }, [script, outfit, reduced]);
   // The beach is freed whenever its surface goes: on becoming inactive, on any change that builds a new one, and
   // when the sheet closes. The veil is lifted too, so a fade cut short never hides what comes next, and a showing that
   // was already fading out is dropped, so coming back starts the next showing instead of an uncovered last moment.
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (showing.current?.covered) showing.current = null;
     world.current?.dispose();
     world.current = null;

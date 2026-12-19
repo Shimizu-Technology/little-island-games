@@ -34,6 +34,7 @@ const runtime = vi.hoisted(() => ({
   cover: null as null | { value: number },
   ratio: 2,
   measure: false,
+  eager: false,
   screen: { width: 320, height: 568, fontScale: 1 },
 }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -58,10 +59,12 @@ vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotio
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ ...(runtime.look as object) }) }));
 vi.mock('../src/arcade/kit3d/GLStage', async () => {
-  const { useEffect } = await import('react');
+  const { useEffect, useLayoutEffect } = await import('react');
   return {
     GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
       runtime.gl = p;
+      // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
+      useLayoutEffect(() => { if (runtime.eager && !p.active) p.onFrame({ render() {}, localClippingEnabled: false } as never, 600, 800, 0); }, [p.active]);
       useEffect(() => () => { runtime.gl = null; }, []);
       return null;
     },
@@ -131,7 +134,7 @@ const thumbAt = (seat: 0 | 1) => {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false, screen: { width: 320, height: 568, fontScale: 1 } });
+  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false, eager: false, screen: { width: 320, height: 568, fontScale: 1 } });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -298,6 +301,22 @@ describe('Reduce Motion', () => {
       expect(label).toMatch(together ? /Player 2 has just slid their paddle/ : /has just slid the paddle through the ball/);
     });
   }
+
+  for (const counting of [false, true]) it(`${counting ? 'Counting Coast' : 'World 1'}: shows the still when the setting arrives after the lesson has begun, even if the stage draws it at once`, async () => {
+    // The app asks the system for this setting, so every sheet opens without it and hears the answer a moment later.
+    runtime.eager = true;
+    await mount({ counting });
+    await frames(3);
+    runtime.reduced = true;
+    await act(async () => { root!.update(<BeachLesson counting={counting}/>); });
+    // The stage has drawn its one frame, and nothing asks it for another.
+    const still = lessonFor(counting, false).still;
+    expect(runtime.states.at(-1)!.tick).toBe(still);
+    expect(thumbAt(0)).not.toBeNull();
+    expect(byTestID('beach-pop')).toHaveLength(counting ? 1 : 0);
+    // That frame was drawn on the beach that stays, not on the one that was freed.
+    expect(runtime.worlds.map(w => w.disposed)).toEqual([1, 0]);
+  });
 
   it('without Reduce Motion, keeps the stage drawing and the lesson moving', async () => {
     await mount();
