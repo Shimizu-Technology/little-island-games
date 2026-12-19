@@ -12,7 +12,7 @@ import { TICKS_PER_SECOND } from '../flight/tuning';
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { projectFlightPoint } from '../three/view';
 import { CanopyLessonRound, FlightLessonRound, canopyLesson, flightLesson } from './lesson';
-import { LESSON_SUM, TAP_GROW, TAP_SIZE, lessonSumLayout, type LessonSumLayout } from './lessonSum';
+import { LESSON_SUM, TAP_GROW, TAP_SIZE, lessonSumBox, lessonSumLayout, lessonSums, type LessonSumLayout } from './lessonSum';
 import { CANOPY_LESSON_LABEL, FLIGHT_LESSON_LABEL } from './lessonWords';
 import { FlightStage } from './scene';
 
@@ -27,6 +27,9 @@ const STILL_STEP = 1 / 60;
 /** Where a tap anywhere is shown on the flying lesson, as shares of its width and height. */
 const TAP_SPOT = { x: 0.78, y: 0.72 };
 const PAPER = '#FFFDF8';
+/** How strongly the still tap shows under Reduce Motion: the flying lesson's sits on open forest; Number Canopy's sits on a ring's rim, so it is drawn stronger. */
+const STILL_TAP = 0.5;
+export const STILL_RING_TAP = 0.85;
 
 type Round = FlightLessonRound | CanopyLessonRound;
 /** `framing`: Number Canopy's sum and camera the showing was built for (lessonSum.ts); a new size starts a new showing. */
@@ -56,8 +59,13 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   // The picture is sized so all of it shows above the sheet's pinned start button.
   const { width: pictureWidth, height: pictureHeight } = useLessonBox(WIDE_LESSON);
   const { fontScale } = useWindowDimensions();
-  // Number Canopy's sum and the lesson's framing round it, for this picture at this text size.
-  const framing = useMemo(() => (learning ? lessonSumLayout({ width: pictureWidth, height: pictureHeight }, fontScale) : null), [learning, pictureWidth, pictureHeight, fontScale]);
+  // Number Canopy's sum and the lesson's framing round it, for this picture at this text size. Under Reduce Motion the
+  // still is drawn once and the GL surface doesn't draw again for a text-size change alone, so it is framed for the
+  // largest the sum grows to: any text size then fits above the same still.
+  const frameScale = reduced ? LESSON_SUM.maxScale : fontScale;
+  const framing = useMemo(() => (learning ? lessonSumLayout({ width: pictureWidth, height: pictureHeight }, frameScale) : null), [learning, pictureWidth, pictureHeight, frameScale]);
+  // The sum as drawn, at this text size: anchored at the same corner, never bigger than the box the framing kept clear.
+  const sumBox = useMemo(() => (learning ? lessonSumBox(lessonSums(), pictureWidth, fontScale) : null), [learning, pictureWidth, fontScale]);
   const framingNow = useRef(framing);
   useLayoutEffect(() => { framingNow.current = framing; }, [framing]);
   const tapSize = framing ? framing.tap : TAP_SIZE;
@@ -116,7 +124,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const showTap = useCallback((s: Showing) => {
     placeTap(s);
     tapGrow.stopAnimation();
-    if (reduced) tapGrow.setValue(0.5);
+    if (reduced) tapGrow.setValue(s.framing ? STILL_RING_TAP : STILL_TAP);
     else {
       tapGrow.setValue(0);
       Animated.timing(tapGrow, { toValue: 1, duration: TAP_SHOW * 1000, useNativeDriver: nativeDriver }).start();
@@ -155,7 +163,16 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     let s = showing.current;
     // A new size or text size frames Number Canopy's sum anew: the lesson starts again with it.
     const reframed = !!s && s.framing !== framingNow.current;
-    if (s && reframed) s.stage.dispose();
+    if (s && reframed) {
+      // A clean start: no cover left from a fade, and no tap left on the old picture.
+      s.stage.dispose();
+      cover.stopAnimation();
+      cover.setValue(0);
+      tapGrow.stopAnimation();
+      tapGrow.setValue(0);
+      tapX.setValue(-999);
+      tapY.setValue(-999);
+    }
     if (!s || reframed) {
       s = showing.current = show(learning, look, framingNow.current);
       if (reduced) {
@@ -184,7 +201,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     const before = shown.current.round === s.round ? shown.current.taps : 0;
     if (s.round.tapped > before) showTap(s);
     shown.current = { round: s.round, taps: s.round.tapped };
-  }, [learning, look, reduced, fade, draw, showTap]);
+  }, [learning, look, reduced, fade, draw, showTap, cover, tapGrow, tapX, tapY]);
 
   const tapScale = tapGrow.interpolate({ inputRange: [0, 1], outputRange: [0.5, TAP_GROW] });
   const tapFade = tapGrow.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.95, 0] });
@@ -196,8 +213,8 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       position: 'absolute', left: 0, top: 0, width: tapSize, height: tapSize, borderRadius: tapSize / 2, borderWidth: 4, borderColor: '#FFFFFF',
       backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapX }, { translateY: tapY }, { scale: reduced ? 1 : tapScale }],
     }}/>}
-    {learning && active && sum && framing ? <View pointerEvents="none" testID="flight-lesson-sum" style={{
-      position: 'absolute', top: framing.sum.y0, right: LESSON_SUM.inset, width: framing.sum.x1 - framing.sum.x0, height: framing.sum.y1 - framing.sum.y0,
+    {learning && active && sum && sumBox ? <View pointerEvents="none" testID="flight-lesson-sum" style={{
+      position: 'absolute', top: sumBox.y0, right: LESSON_SUM.inset, width: sumBox.x1 - sumBox.x0, height: sumBox.y1 - sumBox.y0,
       alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#FFF4DA', borderWidth: LESSON_SUM.border, borderColor: '#3E2A22',
     }}>
       <Text maxFontSizeMultiplier={LESSON_SUM.maxScale} numberOfLines={1} style={{ color: '#173D3A', fontSize: LESSON_SUM.size, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{sum}</Text>

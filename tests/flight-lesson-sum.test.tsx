@@ -24,7 +24,8 @@ const rt = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
-  return { View: 'View', useWindowDimensions: () => rt.screen, Animated: { View: 'AnimatedView', Value, timing: () => ({ start() {} }) } };
+  // An animation lands at once, so a fade's cover is really there to see.
+  return { View: 'View', useWindowDimensions: () => rt.screen, Animated: { View: 'AnimatedView', Value, timing: (v: Value, c: { toValue: number }) => ({ start() { v.setValue(c.toValue); } }) } };
 });
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -52,7 +53,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
   };
 });
 
-const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
+const { FlightShowMe, LESSON_FADE, LESSON_REST, STILL_RING_TAP } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
 const { canopyLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
 const { LESSON_SUM, RING_REACH_H, TAP_GROW } = await import('../src/arcade/games/fruit-bat-flight/play/lessonSum');
 const { KEEP, flightKeepBoxes, textWidth } = await import('../src/arcade/games/fruit-bat-flight/play/layout');
@@ -124,10 +125,11 @@ async function playShowing(width: number, height: number, fontScale: number) {
   await act(async () => byId('flight-lesson').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: pic.width, height: pic.height } } }));
   const gl = rt.gl[rt.gl.length - 1], frames = Math.ceil((canopyLesson().end / 240) / FRAME) + 2;
   let closest = Infinity, what = '';
-  let sum: Box | null = null;
+  let sum: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   for (let i = 0; i < frames; i++) {
     await act(async () => gl.onFrame({} as never, pic.width, pic.height, FRAME));
-    sum ??= sumBox(pic.width);
+    // Measured on every frame: the sum's box as drawn now, whichever question is asked.
+    sum = sumBox(pic.width);
     const boxes = drawnBoxes();
     for (const [name, b] of boxes) {
       const g = gap(sum, b);
@@ -141,7 +143,7 @@ async function playShowing(width: number, height: number, fontScale: number) {
   }
   await act(async () => tree!.unmount());
   tree = undefined;
-  return { closest, what, sum: sum!, pic };
+  return { closest, what, sum, pic };
 }
 
 describe("Number Canopy's Show me sum", () => {
@@ -217,7 +219,59 @@ describe("Number Canopy's Show me sum", () => {
       await act(async () => rt.gl[rt.gl.length - 1].onFrame({} as never, pic.width, pic.height, FRAME));
       const sum = sumBox(pic.width), boxes = drawnBoxes();
       expect(boxes.map(([name]) => name)).toContain('tap cue');
+      // Drawn strong enough to read over the ring's rim (review N-2).
+      expect((byId('flight-lesson-tap').props.style.opacity as { value: number }).value).toBe(STILL_RING_TAP);
       for (const [name, b] of boxes) expect(gap(sum, b), `${w}x${h}: ${name}`).toBeGreaterThanOrEqual(KEEP - 1e-6);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+  // Review S-1: a turn or a text-size change during the fade starts a clean showing, never one hidden under the cover.
+  it('starts a clean showing when reframed during the fade: no cover left on it, and no tap left on the old picture', async () => {
+    rt.screen = { width: 402, height: 874, fontScale: 1 };
+    const pic = lessonBox({ width: 402, height: 874, insets: { top: 0, bottom: 0 }, fontScale: 1 }, WIDE_LESSON);
+    await act(async () => { tree = create(<FlightShowMe learning/>); });
+    await act(async () => byId('flight-lesson').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: pic.width, height: pic.height } } }));
+    const cover = () => tree!.root.find((n: ReactTestInstance) => n.type === ('AnimatedView' as never) && n.props.style.backgroundColor === '#FFFDF8').props.style.opacity.value as number;
+    const tapX = () => (byId('flight-lesson-tap').props.style.transform[0].translateX as { value: number }).value;
+    const frame = () => act(async () => rt.gl[rt.gl.length - 1].onFrame({} as never, pic.width, pic.height, FRAME));
+    // Through the showing and into its rest, until the fade has covered it.
+    const toCover = Math.ceil((canopyLesson().end / 240 + LESSON_REST) / FRAME) + 2;
+    for (let i = 0; i < toCover && cover() === 0; i++) await frame();
+    expect(cover()).toBe(1);
+    expect(tapX()).toBeGreaterThan(-999);
+    expect(rt.stages).toHaveLength(1);
+    // Larger text mid-fade: the next frame starts again, framed anew, uncovered and with no tap yet.
+    rt.screen = { width: 402, height: 874, fontScale: 1.3 };
+    await act(async () => tree!.update(<FlightShowMe learning/>));
+    await frame();
+    expect(rt.stages).toHaveLength(2);
+    expect(cover()).toBe(0);
+    expect(tapX()).toBe(-999);
+    // And it stays uncovered while it plays, well past where the old fade would have ended.
+    for (let i = 0; i < Math.ceil((2 * LESSON_FADE) / FRAME) + 60; i++) await frame();
+    expect(cover()).toBe(0);
+  });
+
+  // Review S-2: under Reduce Motion the still is drawn once; a larger text size alone draws nothing new, and the sum still clears it.
+  it('with Reduce Motion, keeps the sum clear of the still when only the text size grows, with no new frame drawn', async () => {
+    rt.reduced = true;
+    for (const [w, h] of [[320, 568], [375, 667], [402, 874]] as const) {
+      rt.screen = { width: w, height: h, fontScale: 1 };
+      const pic = lessonBox({ width: w, height: h, insets: { top: 0, bottom: 0 }, fontScale: 1 }, WIDE_LESSON);
+      await act(async () => { tree = create(<FlightShowMe learning/>); });
+      await act(async () => byId('flight-lesson').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: pic.width, height: pic.height } } }));
+      await act(async () => rt.gl[rt.gl.length - 1].onFrame({} as never, pic.width, pic.height, FRAME));
+      const drawn = rt.stages.length;
+      for (const fontScale of [1, 1.3, 2]) {
+        rt.screen = { width: w, height: h, fontScale };
+        // The picture keeps its size upright, so GLStage draws no new still: only React redraws the sum.
+        expect(lessonBox({ width: w, height: h, insets: { top: 0, bottom: 0 }, fontScale }, WIDE_LESSON)).toEqual(pic);
+        await act(async () => tree!.update(<FlightShowMe learning/>));
+        const sum = sumBox(pic.width);
+        for (const [name, b] of drawnBoxes()) expect(gap(sum, b), `${w}x${h} at text ${fontScale}: ${name}`).toBeGreaterThanOrEqual(KEEP - 1e-6);
+      }
+      expect(rt.stages).toHaveLength(drawn);
       await act(async () => tree!.unmount());
       tree = undefined;
     }
