@@ -20,6 +20,8 @@ const rt = vi.hoisted(() => ({
   reduced: false,
   screen: { width: 402, height: 874, fontScale: 1 },
   gl: [] as { onFrame: GLFrame; active: boolean }[],
+  /** When set, the GL stand-in draws one frame of this size from its layout effect: before the lesson's passive effects run, as the real surface can. */
+  drawOnLayout: null as null | { width: number; height: number },
   stages: [] as { clear: number; drawn: { x: number; y: number; w: number; h: number; ringsX: number; heights: number[] }[]; disposed: boolean }[],
 }));
 vi.mock('react-native', () => {
@@ -31,7 +33,20 @@ vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => rt.reduced }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
-vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { rt.gl.push(p); return null; } }));
+vi.mock('../src/arcade/kit3d/GLStage', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      rt.gl.push(p);
+      useLayoutEffect(() => {
+        const size = rt.drawOnLayout;
+        rt.drawOnLayout = null;
+        if (size) p.onFrame({} as never, size.width, size.height, p.active ? 1 / 60 : 0);
+      });
+      return null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
   const { flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
   return {
@@ -45,7 +60,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
       // The lesson's clear band never changes during a showing, so the stand-in frames with it from the first frame, as the stage does.
       update(v: RulesView, _dt: number, w: number, h: number) {
         this.world.currentView = flightView(w, h, undefined, this.record.clear);
-        this.record.drawn.push({ x: v.x, y: v.y, w, h, ringsX: this.rings!.x, heights: [...this.rings!.heights] });
+        this.record.drawn.push({ x: v.x, y: v.y, w, h, ringsX: this.rings?.x ?? 0, heights: this.rings ? [...this.rings.heights] : [] });
       }
       render() {}
       dispose() { this.record.disposed = true; }
@@ -53,7 +68,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
   };
 });
 
-const { FlightShowMe, LESSON_FADE, LESSON_REST, STILL_RING_TAP } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
+const { FlightShowMe, LESSON_FADE, LESSON_REST, STILL_RING_TAP, STILL_TAP } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
 const { canopyLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
 const { LESSON_SUM, RING_REACH_H, TAP_GROW } = await import('../src/arcade/games/fruit-bat-flight/play/lessonSum');
 const { KEEP, flightKeepBoxes, textWidth } = await import('../src/arcade/games/fruit-bat-flight/play/layout');
@@ -67,6 +82,7 @@ beforeEach(() => {
   rt.reduced = false;
   rt.gl = [];
   rt.stages = [];
+  rt.drawOnLayout = null;
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -272,6 +288,35 @@ describe("Number Canopy's Show me sum", () => {
         for (const [name, b] of drawnBoxes()) expect(gap(sum, b), `${w}x${h} at text ${fontScale}: ${name}`).toBeGreaterThanOrEqual(KEEP - 1e-6);
       }
       expect(rt.stages).toHaveLength(drawn);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+  // Recheck S-1: Reduce Motion's answer arrives after mount. The surface can draw its one still frame with it before the
+  // lesson's passive effects run; nothing afterwards may take that still's tap away, and no other frame is coming.
+  it('keeps the Reduce Motion still and its tap when the motion setting arrives after the first frames', async () => {
+    for (const learning of [true, false]) {
+      rt.reduced = false;
+      rt.screen = { width: 320, height: 568, fontScale: 1 };
+      const pic = lessonBox({ width: 320, height: 568, insets: { top: 0, bottom: 0 }, fontScale: 1 }, WIDE_LESSON);
+      await act(async () => { tree = create(<FlightShowMe learning={learning}/>); });
+      await act(async () => byId('flight-lesson').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: pic.width, height: pic.height } } }));
+      for (let i = 0; i < 20; i++) await act(async () => rt.gl[rt.gl.length - 1].onFrame({} as never, pic.width, pic.height, FRAME));
+      // Reduce Motion turns out to be on: the surface stops looping and draws one still, before the passive effects.
+      rt.reduced = true;
+      rt.drawOnLayout = { width: pic.width, height: pic.height };
+      const before = rt.stages.length;
+      await act(async () => tree!.update(<FlightShowMe learning={learning}/>));
+      expect(rt.drawOnLayout, 'the still frame was drawn').toBeNull();
+      expect(rt.gl[rt.gl.length - 1].active).toBe(false);
+      // That still is the one on screen: its stage lives, and its tap shows, on its spot.
+      expect(rt.stages).toHaveLength(before + 1);
+      const still = rt.stages[rt.stages.length - 1];
+      expect(still.disposed, `learning ${learning}`).toBe(false);
+      expect(rt.stages.slice(0, -1).every((st) => st.disposed)).toBe(true);
+      const tap = byId('flight-lesson-tap').props.style as { opacity: { value: number }; transform: { translateX?: { value: number } }[] };
+      expect(tap.opacity.value, `learning ${learning}`).toBe(learning ? STILL_RING_TAP : STILL_TAP);
+      expect(tap.transform[0].translateX!.value).toBeGreaterThan(-999);
       await act(async () => tree!.unmount());
       tree = undefined;
     }

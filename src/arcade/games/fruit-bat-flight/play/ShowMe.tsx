@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
@@ -28,20 +28,23 @@ const STILL_STEP = 1 / 60;
 const TAP_SPOT = { x: 0.78, y: 0.72 };
 const PAPER = '#FFFDF8';
 /** How strongly the still tap shows under Reduce Motion: the flying lesson's sits on open forest; Number Canopy's sits on a ring's rim, so it is drawn stronger. */
-const STILL_TAP = 0.5;
+export const STILL_TAP = 0.5;
 export const STILL_RING_TAP = 0.85;
 
 type Round = FlightLessonRound | CanopyLessonRound;
-/** `framing`: Number Canopy's sum and camera the showing was built for (lessonSum.ts); a new size starts a new showing. */
-type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; framing: LessonSumLayout | null };
+/**
+ * `learning`, `reduced` and `framing`: the lesson, the motion setting, and Number Canopy's sum and camera (lessonSum.ts) the
+ * showing was built for. A change to any of them starts a new showing on the next frame drawn.
+ */
+type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; learning: boolean; reduced: boolean; framing: LessonSumLayout | null };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, framing: LessonSumLayout | null): Showing {
+function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, reduced: boolean, framing: LessonSumLayout | null): Showing {
   // Sunset Forest's scenery for both, as the boards draw them in this build.
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({ world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}) });
   if (framing) stage.setClearTop(framing.clearTop);
-  return { round, stage, rest: 0, covered: false, framing };
+  return { round, stage, rest: 0, covered: false, learning, reduced, framing };
 }
 
 /**
@@ -66,8 +69,6 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const framing = useMemo(() => (learning ? lessonSumLayout({ width: pictureWidth, height: pictureHeight }, frameScale) : null), [learning, pictureWidth, pictureHeight, frameScale]);
   // The sum as drawn, at this text size: anchored at the same corner, never bigger than the box the framing kept clear.
   const sumBox = useMemo(() => (learning ? lessonSumBox(lessonSums(), pictureWidth, fontScale) : null), [learning, pictureWidth, fontScale]);
-  const framingNow = useRef(framing);
-  useLayoutEffect(() => { framingNow.current = framing; }, [framing]);
   const tapSize = framing ? framing.tap : TAP_SIZE;
   // The look is kept as the sheet opened with it, as on the board.
   const islander = useActiveIslanderLook();
@@ -87,6 +88,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   /** Number Canopy's sum, shown above the forest as the board shows it; it changes twice a showing. */
   const [sum, setSum] = useState<string | null>(null);
   const sumShown = useRef<string | null>(null);
+  // The forest goes with the surface: when the sheet closes, the app leaves the foreground, or the lesson goes. A change of
+  // lesson or motion setting is handled by the next frame instead (`frame`), so it can never undo a still already drawn:
+  // Reduce Motion's answer can arrive after the surface has drawn its one still frame with it.
   useEffect(() => () => {
     showing.current?.stage.dispose();
     showing.current = null;
@@ -94,7 +98,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     cover.setValue(0);
     tapGrow.stopAnimation();
     tapGrow.setValue(0);
-  }, [learning, look, reduced, active, cover, tapGrow]);
+    tapX.setValue(-999);
+    tapY.setValue(-999);
+  }, [active, cover, tapGrow, tapX, tapY]);
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
   }, [cover]);
@@ -161,8 +167,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
 
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     let s = showing.current;
-    // A new size or text size frames Number Canopy's sum anew: the lesson starts again with it.
-    const reframed = !!s && s.framing !== framingNow.current;
+    // A new size or text size frames Number Canopy's sum anew, and a change of lesson or motion setting needs its own
+    // showing: the lesson starts again with it.
+    const reframed = !!s && (s.framing !== framing || s.reduced !== reduced || s.learning !== learning);
     if (s && reframed) {
       // A clean start: no cover left from a fade, and no tap left on the old picture.
       s.stage.dispose();
@@ -174,7 +181,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       tapY.setValue(-999);
     }
     if (!s || reframed) {
-      s = showing.current = show(learning, look, framingNow.current);
+      s = showing.current = show(learning, look, reduced, framing);
       if (reduced) {
         // One still: the rules and the forest are run up to it, and it is drawn once.
         const still = s.round.script.still;
@@ -190,7 +197,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
         fade(1);
       } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
         s.stage.dispose();
-        s = showing.current = show(learning, look, framingNow.current);
+        s = showing.current = show(learning, look, reduced, framing);
         fade(0);
       }
     }
@@ -201,7 +208,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
     const before = shown.current.round === s.round ? shown.current.taps : 0;
     if (s.round.tapped > before) showTap(s);
     shown.current = { round: s.round, taps: s.round.tapped };
-  }, [learning, look, reduced, fade, draw, showTap, cover, tapGrow, tapX, tapY]);
+  }, [learning, look, reduced, framing, fade, draw, showTap, cover, tapGrow, tapX, tapY]);
 
   const tapScale = tapGrow.interpolate({ inputRange: [0, 1], outputRange: [0.5, TAP_GROW] });
   const tapFade = tapGrow.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.95, 0] });
