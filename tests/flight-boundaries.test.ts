@@ -69,7 +69,7 @@ describe("the new flight's difficulty table", () => {
 });
 
 describe("switching worlds on: ready, and not done here", () => {
-  const on = (...worlds: WorldId[]) => withFlightWorlds(new Set(worlds), flightWorldBeats, boundaryTables(), restBeats, table);
+  const on = (...worlds: (WorldId | "endless")[]) => withFlightWorlds(new Set(worlds), flightWorldBeats, boundaryTables(), restBeats, table);
   const ar07 = (notes: readonly { game: string; metric: string }[]) => notes.filter((n) => n.game === "fruit-bat-flight" && n.metric === "gates").length;
 
   it("with nothing on, the table and reasons are exactly today's", () => {
@@ -94,5 +94,32 @@ describe("switching worlds on: ready, and not done here", () => {
     expect(boundaryIssues(notes, tables)).toEqual([]);
     expect(ar07(notes)).toBe(0);
     for (const n of flightWorldBeats) expect(notes).toContainEqual(n);
+  });
+
+  // The generated Markdown for each switch state: one section per table, each with only its own easings.
+  const sections = (text: string) => text.split("\n").filter((l) => l === "## fruit-bat-flight").length;
+  it("writes the Markdown table with nothing on exactly as today", () => {
+    const { tables, notes } = on();
+    expect(boundaryMarkdown(notes, tables)).toBe(boundaryMarkdown(restBeats));
+  });
+
+  it("writes the Markdown table at the checkpoint (Sunset Forest and Endless): old and new sections, every easing explained", () => {
+    const { tables, notes } = on("w1", "endless"), text = boundaryMarkdown(notes, tables);
+    expect(sections(text)).toBe(2);
+    // World 2 is still on the old version, so its entry stays in the old section and the new reasons don't apply yet.
+    const [old, fresh] = text.split("## fruit-bat-flight").slice(1).map((part) => part.split("\n## ")[0]);
+    expect([old.includes("| w2-1 |"), old.includes("| w1-1 |"), fresh.includes("| w1-1 | 0.38 |"), fresh.includes("| w2-1 |")]).toEqual([true, false, true, false]);
+    expect(text).not.toContain("teaches openings that take turns");
+    expect(text).not.toContain("UNEXPLAINED");
+  });
+
+  it("writes the Markdown table with every mode on: the new section alone, its five reasons, every easing explained", () => {
+    const flying = on(...FLYING_WORLDS, "endless"), every = on(...FLYING_WORLDS, "learn", "endless");
+    // With Number Canopy still on its old version, the old section keeps only its learn rows.
+    expect(sections(boundaryMarkdown(flying.notes, flying.tables))).toBe(2);
+    const text = boundaryMarkdown(every.notes, every.tables);
+    expect(sections(text)).toBe(1);
+    for (const n of flightWorldBeats) expect(text).toContain(`Rest beat, teaches ${"restBeat" in n ? n.restBeat.teaches : ""}.`);
+    expect(text).not.toContain("UNEXPLAINED");
   });
 });

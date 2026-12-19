@@ -391,9 +391,10 @@ export function boundaryIssues(notes: readonly EasingNote[], tables = boundaryTa
  * old table's rows and reasons; a switched-on world gets the new table's (flight/difficulty.ts) and
  * the reasons in `flightNotes`. A reason at a world's first level stays only while that world and
  * the one before it play the same version, so the old AR-07 exception retires as its worlds switch
- * on. With nothing on, this is exactly today's table and reasons.
+ * on. A Fruit Bat table left with no rows is dropped, so `on` can be the switch itself (Endless has
+ * no rows). With nothing on, this is exactly today's table and reasons.
  */
-export function withFlightWorlds(on: ReadonlySet<WorldId>, flightNotes: readonly EasingNote[], tables = boundaryTables(), notes: readonly EasingNote[] = [], fresh: GameTable = flightWorldTable()): { tables: GameTable[]; notes: EasingNote[] } {
+export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNotes: readonly EasingNote[], tables = boundaryTables(), notes: readonly EasingNote[] = [], fresh: GameTable = flightWorldTable()): { tables: GameTable[]; notes: EasingNote[] } {
   const isOn = (level: LevelId) => on.has(worldOf(level)),
     before = (level: LevelId): LevelId | null => {
       const [w, n] = level.split("-");
@@ -406,7 +407,7 @@ export function withFlightWorlds(on: ReadonlySet<WorldId>, flightNotes: readonly
   if (!on.size) return { tables: [...tables], notes: [...notes] };
   const old = tables.map((t) => (flight(t) ? { ...t, rows: t.rows.filter((r) => !isOn(r.level)), helper: t.helper.filter((h) => !isOn(h.level)) } : t));
   return {
-    tables: [...old, { ...fresh, rows: fresh.rows.filter((r) => isOn(r.level)), helper: fresh.helper.filter((h) => isOn(h.level)) }],
+    tables: [...old, { ...fresh, rows: fresh.rows.filter((r) => isOn(r.level)), helper: fresh.helper.filter((h) => isOn(h.level)) }].filter((t) => !flight(t) || t.rows.length > 0),
     notes: [...notes.filter((n) => n.game !== "fruit-bat-flight" || keeps(n, false)), ...flightNotes.filter((n) => keeps(n, true))],
   };
 }
@@ -424,11 +425,12 @@ const arcadeHead = () => [
 ];
 /** Generated Markdown. tests/arcade-boundaries.test.ts fails when the committed copy is stale. `head` replaces the title and introduction. */
 export function boundaryMarkdown(notes: readonly EasingNote[], tables = boundaryTables(), head: readonly string[] = arcadeHead()): string {
-  const found = easings(tables), lines = [...head];
+  const lines = [...head];
   for (const t of tables) {
+    // Each table's own easings: two Fruit Bat tables (old and new flight) share a game id at switch-on.
+    const own = easings([t]);
     lines.push(`## ${t.game}`, "", `| Level | ${t.metrics.map(m => `${m.label}${m.unit ? ` (${m.unit})` : ""} ${m.harder === "up" ? "▲" : "▼"}`).join(" | ")} |`, `|---|${t.metrics.map(() => "---:").join("|")}|`);
-    for (const r of t.rows) lines.push(`| ${r.level} | ${t.metrics.map(m => `${fmt(r.values[m.id])}${found.some(e => e.game === t.game && e.level === r.level && e.metric === m.id) ? " ↓" : ""}`).join(" | ")} |`);
-    const own = found.filter(e => e.game === t.game);
+    for (const r of t.rows) lines.push(`| ${r.level} | ${t.metrics.map(m => `${fmt(r.values[m.id])}${own.some(e => e.level === r.level && e.metric === m.id) ? " ↓" : ""}`).join(" | ")} |`);
     lines.push("", own.length ? "**Easings**" : "No easings.", "");
     for (const e of own) {
       const n = notes.find(n => n.game === e.game && n.level === e.level && n.metric === e.param);
