@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, PixelRatio, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Animated, PixelRatio, View, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -8,13 +7,14 @@ import type { IslanderLook } from '../../../../islander/look';
 import { coralIslander } from '../../../familyLearners';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
+import { useLessonBox } from '../../../useLessonBox';
 import { BeachWorld } from '../three/BeachWorld';
 import type { Seat } from './controls';
 import { BeachEffects } from './effects';
 import { beachFraming, courtToScreen } from './framing';
 import { TICKS_PER_SECOND } from './constants';
 import { BeachLessonRound, SOLO_LESSON, THUMB_Y, TOGETHER_LESSON } from './lesson';
-import { lessonBox, lessonInsets } from './lessonLayout';
+import { lessonInsets } from './lessonLayout';
 import { beachScene } from './scene';
 
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
@@ -83,9 +83,8 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
   const shown = useRef<LessonThumbs>(NO_THUMBS);
   const showing = useRef<Showing | null>(null);
   const world = useRef<BeachWorld | null>(null);
-  // The picture is sized so the whole court shows above the sheet's pinned start button (lessonLayout.ts).
-  const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
-  const box = lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale });
+  // The picture is sized so the whole court shows above the sheet's pinned start button.
+  const box = useLessonBox();
 
   // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame.
   useEffect(() => () => {

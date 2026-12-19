@@ -5,6 +5,8 @@ import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import { TALL_LESSON } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import type { OutfitId } from '../../../progress';
 import { groveView } from '../patrol/numberGrove';
 import { patrolView } from '../patrol/view';
@@ -119,6 +121,8 @@ function draw(s: Showing, framing: GroveFraming, outfit: OutfitId, reduced: bool
  */
 export function PalmLesson({ learning = false, outfit = 'island', active = true }: { learning?: boolean; outfit?: OutfitId; active?: boolean }) {
   const reduced = useReducedMotion();
+  // The picture is sized so all of it shows above the sheet's pinned start button.
+  const { height: pictureHeight } = useLessonBox(TALL_LESSON);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -184,7 +188,7 @@ export function PalmLesson({ learning = false, outfit = 'island', active = true 
     : 'A thumb on the sand below your Islander slides them along the beach and holds to toss coconut nets. A net catches a beetle as it swoops in.';
   const b = hud.badgeSize;
   return <View testID="palm-lesson" accessible accessibilityRole="image" accessibilityLabel={label}
-    style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: 420, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
+    style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="palm-lesson-gl"/>}
     {active && hud.prompt ? <View pointerEvents="none" testID="palm-lesson-prompt" style={[styles.prompt, { top: hud.prompt.y }]}>
       <Text maxFontSizeMultiplier={1} style={styles.promptText}>{hud.prompt.text}</Text>

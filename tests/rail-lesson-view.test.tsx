@@ -17,6 +17,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   stages: [] as Stage[],
   reduced: false,
+  screen: { width: 402, height: 874, fontScale: 1 },
   fades: [] as number[],
   // The veil over the stage: a fade lands at once here, so its value is where the fade was going.
   cover: null as null | { value: number; stops: number },
@@ -30,6 +31,7 @@ vi.mock('react-native', () => {
   }
   return {
     View: 'View',
+    useWindowDimensions: () => runtime.screen,
     Animated: {
       View: 'AnimatedView',
       Value,
@@ -37,6 +39,7 @@ vi.mock('react-native', () => {
     },
   };
 });
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
@@ -231,5 +234,24 @@ describe('the Rail Parade lesson on screen', () => {
     expect(runtime.cover!.value).toBe(1);
     await update('sunhat', false);
     expect(runtime.cover!.value).toBe(0);
+  });
+});
+
+describe('the size of the picture', () => {
+  const heightOn = async (width: number, height: number) => {
+    runtime.screen = { width, height, fontScale: 1 };
+    await act(async () => { tree = create(<ParadeLesson/>); });
+    const { style } = tree!.root.findByProps({ testID: 'parade-lesson' }).props;
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    runtime.screen = { width: 402, height: 874, fontScale: 1 };
+    expect(style).toMatchObject({ width: '100%' });
+    return style.height;
+  };
+  it('keeps its own shape upright, and fits above the pinned start button on a short, wide screen', async () => {
+    expect(await heightOn(320, 568)).toBe(325);
+    expect(await heightOn(744, 1133)).toBe(420);
+    // The sheet has 176 pt between the picture's top and the footer here.
+    expect(await heightOn(667, 375)).toBe(176);
   });
 });

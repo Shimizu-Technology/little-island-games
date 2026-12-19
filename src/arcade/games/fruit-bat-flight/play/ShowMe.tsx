@@ -5,6 +5,8 @@ import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { Text } from '../../../../components/Text';
 import { GLStage } from '../../../kit3d/GLStage';
+import { WIDE_LESSON } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import { equation } from '../../scrolling/content';
 import { TICKS_PER_SECOND } from '../flight/tuning';
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
@@ -48,6 +50,8 @@ function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>)
  */
 export function FlightShowMe({ learning, active = true }: { learning: boolean; active?: boolean }) {
   const reduced = useReducedMotion();
+  // The picture is sized so all of it shows above the sheet's pinned start button.
+  const { height: pictureHeight } = useLessonBox(WIDE_LESSON);
   // The look is kept as the sheet opened with it, as on the board.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -169,7 +173,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const tapFade = tapGrow.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.95, 0] });
   return <View testID="flight-lesson" accessible accessibilityRole="image" onLayout={onLayout}
     accessibilityLabel={learning ? CANOPY_LESSON_LABEL : FLIGHT_LESSON_LABEL}
-    style={{ width: '100%', aspectRatio: 4 / 3, maxHeight: 360, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F6C98B' }}>
+    style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F6C98B' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="flight-lesson-gl"/>}
     {active && <Animated.View pointerEvents="none" testID="flight-lesson-tap" style={{
       position: 'absolute', left: 0, top: 0, width: TAP_SIZE, height: TAP_SIZE, borderRadius: TAP_SIZE / 2, borderWidth: 4, borderColor: '#FFFFFF',

@@ -11,14 +11,16 @@ import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 
 const rt = vi.hoisted(() => ({
   reduced: false,
+  screen: { width: 402, height: 874, fontScale: 1 },
   gl: [] as { testID?: string; onFrame: GLFrame; active: boolean }[],
   stages: [] as { views: FlightView[]; rings: unknown[]; dt: number[]; disposed: boolean; withRings: boolean }[],
 }));
 vi.mock('react-native', () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
-  return { View: 'View', Animated: { View: 'AnimatedView', Value, timing: () => ({ start() {} }) } };
+  return { View: 'View', useWindowDimensions: () => rt.screen, Animated: { View: 'AnimatedView', Value, timing: () => ({ start() {} }) } };
 });
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => rt.reduced }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
@@ -154,5 +156,24 @@ describe("Number Canopy's lesson as drawn", () => {
     // The sum is shown above the forest, as on the board: the second question's by now.
     const sum = tree!.root.findByProps({ testID: 'flight-lesson-sum' });
     expect(sum.findByType('Text' as never).props.children).toMatch(/^\d+ [+−] \d+ = \?$/);
+  });
+});
+
+describe('the size of the picture', () => {
+  const heightOn = async (width: number, height: number) => {
+    rt.screen = { width, height, fontScale: 1 };
+    await act(async () => { tree = create(<FlightShowMe learning={false}/>); });
+    const { style } = tree!.root.findByProps({ testID: 'flight-lesson' }).props;
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    rt.screen = { width: 402, height: 874, fontScale: 1 };
+    expect(style).toMatchObject({ width: '100%' });
+    return style.height;
+  };
+  it('keeps its own shape upright, and fits above the pinned start button on a short, wide screen', async () => {
+    expect(await heightOn(320, 568)).toBe(183);
+    expect(await heightOn(744, 1133)).toBe(360);
+    // The sheet has 176 pt between the picture's top and the footer here.
+    expect(await heightOn(667, 375)).toBe(176);
   });
 });
