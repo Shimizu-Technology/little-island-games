@@ -10,6 +10,7 @@ import { Text } from '../../../../components/Text';
 import { Button, PressableScale } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { CargoDragFeel } from '../../../../state/validation';
@@ -138,12 +139,12 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const atmosphereRef = useRef(atmosphere);
   useLayoutEffect(() => { viewRef.current = view; atmosphereRef.current = atmosphere; }, [view, atmosphere]);
 
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     stage.update(run, viewRef.current, reduced, atmosphereRef.current);
     stage.render(renderer);
     // Frames held on Continue, the count or the rescue wait are not play: the meter skips them as it skips Pause.
-    meter?.frame(now(), dt > 0 && run.active && live(run.state) && !ending(run.state));
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.active && live(run.state) && !ending(run.state));
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed the moment its beat begins; the shared screen hears it then.

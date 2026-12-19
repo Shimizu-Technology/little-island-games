@@ -7,6 +7,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { CrossingRun } from '../src/arcade/games/crab-crossing/play/controller';
 import type { CrossingSurfaceProps } from '../src/arcade/games/crab-crossing/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -318,6 +319,19 @@ describe('the frame meter on the Pause sheet', () => {
   it('shows for the six worlds, Number Lagoon and Endless', () => {
     for (const id of ['w1-3', 'w2-1', 'w3-4', 'w4-2', 'w5-7', 'w6-8', 'learn-2'] as const) expect(meterText(crossingLevel(id)!), id).not.toBeNull();
     expect(meterText('endless')).not.toBeNull();
+  });
+
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetCrossingTally();
+    await mount({ level: 'endless' });
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(crossingTally()).toMatchObject({ slow: 0, screen: true });
+    const before = crossingTally().frames;
+    await play(10, 6);
+    expect(crossingTally().slow).toBe(1);
+    expect(crossingTally().frames).toBe(before + 10);
   });
 
   it('adds up over a restart and starts again on return to the map', async () => {

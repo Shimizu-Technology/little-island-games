@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const directories = ['src', 'assets', 'scripts', 'tests', 'modules', ...(['content', 'patches'].filter(d => existsSync(join(root, d))))];
+const directories = ['src', 'assets', 'scripts', 'tests', 'modules', 'plugins', ...(['content', 'patches'].filter(d => existsSync(join(root, d))))];
 const files = ['app.json', 'eas.json', 'package.json', 'package-lock.json', 'tsconfig.json',
   'eslint.config.js', 'vitest.config.mts', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const optional = ['babel.config.js', 'babel.config.cjs', 'metro.config.js', 'metro.config.cjs'];
@@ -85,7 +85,7 @@ const heldOut = path => {
 };
 
 export function isPrivateWordFile(name) {
-  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts','tests/beep-artifact.test.ts','tests/reading-parity.test.ts','tests/solitaire-qa-alias.test.ts','tests/word-review-prompt-version.test.ts','tests/word-search-adoption.test.ts','tests/word-search-bake.test.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
+  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts','tests/beep-artifact.test.ts','tests/reading-parity.test.ts','tests/solitaire-qa-alias.test.ts','tests/word-review-prompt-version.test.ts','tests/word-search-adoption.test.ts','tests/word-search-bake.test.ts','scripts/puzzles/words/install.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
 }
 export function hasEmail(text) {
   for (const [, domain] of text.matchAll(email)) if (!reservedMailDomain.test(domain) && !imageDensity.test(domain)) return true;
@@ -119,6 +119,12 @@ export function publicPaths() {
   return [...files, ...optional.filter(f => existsSync(join(root, f))),
     ...directories.flatMap(d => tree(join(root, d), d))].filter(path => !heldOut(path));
 }
+
+/** Exported files that load a private module only where it exists (a guarded import). They ship and run, but the
+ * module's types stay behind, so only the export's tsconfig.json leaves them out of its type check. */
+export const UNCHECKED_IN_EXPORT = ['scripts/export-growth-audio.ts', 'tests/library-discovery-labs-engines.test.ts', 'tests/word-search-starter.test.ts'];
+// A project's own "exclude" replaces expo/tsconfig.base.json's, so the export repeats that list.
+const BASE_EXCLUDE = ['node_modules', 'babel.config.js', 'metro.config.js', 'jest.config.js', 'android', 'ios'];
 
 /** The bytes the export writes for a path: store identity and private scripts are stripped first. */
 export function publicBytes(path) {
@@ -159,6 +165,10 @@ export function publicBytes(path) {
     const actions = JSON.parse(bytes), before = Object.keys(actions).length;
     for (const id of heldLibrary().ids) delete actions[id];
     if (Object.keys(actions).length !== before) bytes = Buffer.from(JSON.stringify(actions, null, 2) + '\n');
+  } else if (path === 'tsconfig.json') {
+    const config = JSON.parse(bytes);
+    config.exclude = [...new Set([...(config.exclude ?? BASE_EXCLUDE), ...UNCHECKED_IN_EXPORT])];
+    bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
   } else if (path === 'eas.json') {
     const config = JSON.parse(bytes);
     delete config.submit; // Contributors supply their own account, team and store app.
