@@ -154,11 +154,9 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
     let s = showing.current;
     // A new size or text size frames Number Canopy's sum anew: the lesson starts again with it.
-    if (s && s.framing !== framingNow.current) {
-      s.stage.dispose();
-      s = showing.current = null;
-    }
-    if (!s) {
+    const reframed = !!s && s.framing !== framingNow.current;
+    if (s && reframed) s.stage.dispose();
+    if (!s || reframed) {
       s = showing.current = show(learning, look, framingNow.current);
       if (reduced) {
         // One still: the rules and the forest are run up to it, and it is drawn once.
