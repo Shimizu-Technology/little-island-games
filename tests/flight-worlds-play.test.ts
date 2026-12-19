@@ -471,9 +471,9 @@ describe('the tailwind never looks like a gust warning', () => {
         const c = g.getAttribute('color');
         return new Set(Array.from({ length: c.count }, (_, i) => `#${new Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString()}`));
       };
-      const tint = tailwindTint(sky);
+      const tint = tailwindTint(sky).toLowerCase();
       for (const g of tail) expect([...colours(g.mesh.geometry)], timeOfDay).toEqual([tint]);
-      for (const c of [world.look.windStreak, world.look.windCurl]) expect(tint.toLowerCase(), timeOfDay).not.toBe(c.toLowerCase());
+      for (const c of [world.look.windStreak, world.look.windCurl]) expect(tint, timeOfDay).not.toBe(c.toLowerCase());
       for (const bg of [sky.skyTop, sky.skyMid, sky.skyHorizon])
         expect(contrast(tint, bg), `${timeOfDay} on ${bg}`).toBeLessThan(contrast(world.look.windStreak, bg));
       // Drawn behind the gust streaks.
