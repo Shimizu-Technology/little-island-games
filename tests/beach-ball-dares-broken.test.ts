@@ -76,7 +76,7 @@ describe("the dare check", () => {
   it.each([["w2-1", 6], ["w4-1", 8]] as const)("%s: fails when Bibi rests after 2 returns, so a gentle child seldom gets a rally of %i", async (level, value) => {
     patchPlay("constants", "export const BIBI_REST = 8;", "export const BIBI_REST = 2;");
     const m = await load(), runs = m.DARE_SEEDS.map((seed) => m.playDare(level, seed, false, { gentleUntil: value }));
-    failsFor(m.oftenEnough(runs, value, m.EARNED_AT_LEAST[level]), /the dare was earned in \d+ of 40 matches, under \d+/);
+    failsFor(m.oftenEnough(runs, value, m.EARNED_AT_LEAST[level].off), /the dare was earned in \d+ of 40 matches, under \d+/);
   });
 
   it("fails for a match that is lost after the rally", async () => {

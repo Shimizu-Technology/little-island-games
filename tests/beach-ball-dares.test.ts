@@ -45,7 +45,7 @@ describe("the bot earns both dares in the new engine", () => {
     if (process.env.DARE_TABLE) console.log(`${level} Helper ${helper}: earned ${runs.filter((r) => dareEarned(r, value).length === 0).length} of ${runs.length}, longest ${Math.max(...runs.map((r) => r.longest))}\n${runs.map((r) => `  ${r.seed}: rally ${r.longest}, through the other ball's point ${r.through}, both added ${r.together}, ${r.end.points.join(":")}, ${r.result?.stars} stars`).join("\n")}`);
     expect(daresFor("beach-ball", level)).toEqual([dare]);
     expect(dare).toMatchObject({ fact: "rally", at: "least", value });
-    expect(oftenEnough(runs, value, EARNED_AT_LEAST[level])).toEqual([]);
+    expect(oftenEnough(runs, value, EARNED_AT_LEAST[level][helper])).toEqual([]);
     for (const run of runs) {
       const long = run.longest >= value;
       // Every match is won with still blocks. A short rally is the only reason a match may not earn the dare.

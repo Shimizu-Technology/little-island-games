@@ -37,8 +37,12 @@ export const RALLY_DARES = [
 export const DARE_SEEDS = SEEDS;
 /** One seed from that list on which the bot does everything a single match is needed for. */
 export const ONE_SEED = DARE_SEEDS[2];
-/** Of those 40 matches, the fewest in which the bot must earn each dare, with Helper off and with it on. */
-export const EARNED_AT_LEAST = { "w2-1": 35, "w4-1": 20 } as const;
+/**
+ * Of those 40 matches, the fewest in which the bot must earn each dare, with Helper off and with it on. Each
+ * floor sits a few matches under what the bot earns today (39 and 37 on w2-1, 31 and 24 on w4-1), so a real
+ * loss shows up with either setting.
+ */
+export const EARNED_AT_LEAST = { "w2-1": { off: 35, on: 33 }, "w4-1": { off: 26, on: 20 } } as const;
 
 /** The bot looks and moves its finger every 8 ticks, which is 0.016 s. A match still going after 240 s has timed out. */
 const LOOK_TICKS = 8;
