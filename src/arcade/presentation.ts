@@ -8,6 +8,8 @@ import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 import { railWholeGame } from "./games/rail-parade/play/switch";
+import { BEACH_3D } from "./games/beach-ball/play/choose";
+import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
@@ -53,7 +55,9 @@ export type ClosetWords = {
  * and, wherever a world plays the 3D canoe hold, pictures Poko himself in each outfit in place of the canoe
  * picture and its outfit badge; with the switch empty its closet is today's. Rail Parade's closet keeps
  * today's words ("Dress Rilla") and, once every mode plays the 3D parade, pictures the child's Islander
- * leading Rilla in each outfit, with her chicks behind; until then its closet is today's.
+ * leading Rilla in each outfit, with her chicks behind; until then its closet is today's. Beach Ball's unlocks
+ * are the paddle designs the child's Islander uses, wherever a world plays the 3D beach, each pictured by
+ * itself; with the switch empty its closet is today's "Dress Bibi", whatever the registry calls its hero.
  */
 export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -69,6 +73,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
   "canoe-cargo": () => CARGO_3D.size ? { ...outfitWords(arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" } : undefined,
+  "beach-ball": () => BEACH_3D.size ? {
+    title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,
+    choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
+  } : outfitWords({ hero: "Bibi" }),
   "rail-parade": game => railWholeGame() ? { ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" } : undefined,
 };
 

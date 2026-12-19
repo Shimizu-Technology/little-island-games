@@ -492,6 +492,26 @@ export function confettiStarGeometry(): BufferGeometry {
   return paint(g, A.confettiStar);
 }
 
+/** A spark: a small four-pointed twinkle lying flat, about 7 u across. */
+export function sparkGeometry(): BufferGeometry {
+  const g = new CylinderGeometry(3.5, 3.5, 0.4, 8, 1);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    // Every other rim point is pulled in, so the eight rim points make four sharp tips.
+    const a = Math.atan2(p.getX(i), p.getZ(i)), len = Math.hypot(p.getX(i), p.getZ(i));
+    if (len < 1e-6) continue;
+    const k = Math.round(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 2;
+    p.setX(i, Math.sin(a) * len * (k ? 0.3 : 1));
+    p.setZ(i, Math.cos(a) * len * (k ? 0.3 : 1));
+  }
+  return paintAlpha(g, A.spark, () => 1);
+}
+
+/** A float ring bounce's ripple: a thin ring one ball wide at scale 1, so its scale is its radius over 14 u. */
+export function ringRippleGeometry(): BufferGeometry {
+  return paintAlpha(flat(new RingGeometry(BALL_R - 1.2, BALL_R, 48)).translate(0, 0.5, 0), A.ringRipple, () => 1);
+}
+
 /** A wind streak: a long thin wisp along x, fading at both ends, about 56 u long. */
 export function windStreakGeometry(): BufferGeometry {
   const g = flat(new PlaneGeometry(56, 1.8, 12, 1));

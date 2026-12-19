@@ -231,6 +231,32 @@ describe("Clever Chicks' top bar and feel", () => {
     expect(textOf(find('parade-next')[0])).toBe(`NEXT${SPELL.learn.sequence[1]}`);
   });
 
+  it('reads the spelling word once: the picture\'s own name and the letter slots are hidden from screen readers (#392)', async () => {
+    await mount(SPELL);
+    await frame();
+    const word = SPELL.learn.word!;
+    const [box] = find('parade-word');
+    expect(box.props.accessible).toBe(true);
+    expect(box.props.accessibilityLabel).toBe(`Spelling ${word}: ${SPELL.learn.sequence.map(() => 'blank').join(', ')}`);
+    // Hidden on iOS, Android and the web alike.
+    const hidden = (n: ReactTestInstance) => n.props.accessibilityElementsHidden === true && n.props.importantForAccessibility === 'no-hide-descendants' && n.props['aria-hidden'] === true;
+    // What a screen reader can reach by name. The real PictureObject is an accessible view labelled with its
+    // name (src/learn/art/Objects.tsx), which the web read out on its own as a bare "cat".
+    const names = (n: ReactTestInstance): string[] => {
+      if (hidden(n)) return [];
+      const own = n.type === ('PictureObject' as never) ? [n.props.name as string] : typeof n.props.accessibilityLabel === 'string' ? [n.props.accessibilityLabel as string] : [];
+      return [...own, ...n.children.flatMap((c) => (typeof c === 'string' ? [] : names(c)))];
+    };
+    const heard = names(find('parade-hud')[0]);
+    expect(heard.filter((l) => l.includes(word))).toEqual([box.props.accessibilityLabel]);
+    expect(names(box)).toEqual([box.props.accessibilityLabel]);
+    // The picture and the slots are still drawn for the eyes.
+    expect(hidden(find('parade-word-picture')[0])).toBe(true);
+    expect(find('parade-word-picture')[0].findAll((n) => n.type === ('PictureObject' as never))).toHaveLength(1);
+    expect(hidden(find('parade-slots')[0])).toBe(true);
+    expect(textOf(find('parade-slots')[0])).toBe('_ _ _');
+  });
+
   it('counting levels show the next number and no word', async () => {
     await mount(COUNT);
     await frame();

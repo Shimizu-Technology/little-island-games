@@ -1,4 +1,5 @@
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import { PADDLE_EMBLEM } from './paddleLook';
 
 /**
  * Sunny Sands, the 3D beach's own look: warm coral sand between two driftwood rails, with the lagoon's
@@ -55,9 +56,9 @@ export const BEACH_ACTORS = {
   /** The ribbon trail behind a fast ball: a warm cream ribbon. */
   trail: '#FFF3D6',
   /** Seat 0's Lagoon teal circle emblem and Seat 1's Coral diamond emblem, each on a cream ring. */
-  emblemTeal: '#159CA4',
-  emblemCoral: '#F0614E',
-  emblemRing: '#FFF4DE',
+  emblemTeal: PADDLE_EMBLEM.teal,
+  emblemCoral: PADDLE_EMBLEM.coral,
+  emblemRing: PADDLE_EMBLEM.ring,
   /** Weathered driftwood side rails, their grain, lashings and posts. */
   rail: '#6C5642',
   railGrain: '#56432F',
@@ -83,6 +84,12 @@ export const BEACH_ACTORS = {
   splashDeep: '#8FE3EA',
   confettiStar: '#FFD95A',
   windStreak: '#FFFFFF',
+  /** Bibi's tiring sparks and the sparks of a wall bounce or a surf splash: a warm sunny gold. */
+  spark: '#FFE27A',
+  /** A float ring bounce's ripple, a clear lagoon turquoise. */
+  ringRipple: '#1E9FB0',
+  /** Bibi's steady tired outline under Reduce Motion, a soft cream. */
+  tiredOutline: '#FFF4D2',
 } as const;
 
 export type BeachLook = {

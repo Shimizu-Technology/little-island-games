@@ -34,6 +34,7 @@ import {
   GOAL_POINTS,
   GOAL_TOP,
   GUST_RATE,
+  H,
   HELPER_SPEED,
   HIT_POINTS,
   JOIN_TICKS,
@@ -103,9 +104,32 @@ export * from "./state";
 export { breathView, latestBreath, ribbonShown, type BreathView } from "./breath";
 export { bibiResting, bibiTired } from "./bibi";
 
-function emit(s: BeachPlayState, cue: BeachCue) {
+/**
+ * One cue as it happened, for the board's effects, sounds and haptics. The state keeps only the newest
+ * cue and a count, so a frame that covers several ticks would lose all but the last; the step can hand
+ * every one to a listener instead (see `beachPlayStep`). `ball` is the ball's index, or -1 for a cue of
+ * the whole match. `x` and `y` are where it happened in court units: the paddle contact, the wall or ring
+ * contact, or the point where the ball left along its end line. `seat` is the seat that hit the ball,
+ * scored or won, and null otherwise. `flick` is set on a paddle return made with an active flick, and `vx`
+ * is the ball's sideways speed after a paddle return.
+ */
+export type BeachEvent = {
+  readonly cue: BeachCue;
+  readonly ball: number;
+  readonly x: number;
+  readonly y: number;
+  readonly seat: Seat | null;
+  readonly flick: boolean;
+  readonly vx: number;
+};
+
+/** This is the list the running step hands each cue to, and it is null while no one listens. Only `run` sets it. */
+let heard: BeachEvent[] | null = null;
+
+function emit(s: BeachPlayState, cue: BeachCue, ball = -1, x = 0, y = 0, seat: Seat | null = null, flick = false, vx = 0) {
   s.cue = cue;
   s.event++;
+  if (heard) heard.push({ cue, ball, x, y, seat, flick, vx });
 }
 
 /**
@@ -276,10 +300,10 @@ function steered(b: Ball, index: number, court: Court, now: number, helper: bool
   return { ...b, vx: v.vx, vy: v.vy, spin: b.spin * SPIN_KEEP };
 }
 
-/** The cue a leg's contact raises, if any. */
-function contactCue(s: BeachPlayState, leg: Leg) {
-  if (leg.contact === WALL_CONTACT) emit(s, "wall");
-  else if (leg.contact === RING_CONTACT) emit(s, "ring");
+/** This raises the cue a leg's contact makes, if any, where the ball touched. */
+function contactCue(s: BeachPlayState, leg: Leg, index: number) {
+  if (leg.contact === WALL_CONTACT) emit(s, "wall", index, leg.x1, leg.y1);
+  else if (leg.contact === RING_CONTACT) emit(s, "ring", index, leg.x1, leg.y1);
 }
 
 /**
@@ -288,7 +312,7 @@ function contactCue(s: BeachPlayState, leg: Leg) {
  * and it travels on for the rest of the tick; contacts after the touch point on the old path never
  * happened.
  */
-function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring, court: Court): { ball: Ball; leg: number } {
+function touch(s: BeachPlayState, index: number, b: Ball, legs: Leg[], moved: Ball, ring: Ring, court: Court): { ball: Ball; leg: number } {
   let at = 0;
   for (let k = 0; k < legs.length; k++) {
     const leg = legs[k],
@@ -298,7 +322,7 @@ function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring,
       // A resting Bibi's dimmed paddle lets every ball through.
       t = seat === 1 && thinking(s) && bibiResting(s.bibi) ? null : sweptCapsule(leg.x0, leg.y0, leg.x1, leg.y1, paddle.x, seat, width);
     if (t === null) {
-      contactCue(s, leg);
+      contactCue(s, leg, index);
       at += leg.time;
       continue;
     }
@@ -317,8 +341,8 @@ function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring,
     if (bibi && thinking(s)) bibiReturned(s);
     s.ballRally = Math.max(s.ballRally, after.ball.rally);
     s.score = Math.min(MAX_SCORE, s.score + HIT_POINTS);
-    emit(s, "paddle");
-    for (const l of after.legs) contactCue(s, l);
+    emit(s, "paddle", index, x, y, seat, !bibi && flickOf(paddle.pvx) !== 0, v.vx);
+    for (const l of after.legs) contactCue(s, l, index);
     return { ball: after.ball, leg: k };
   }
   return { ball: moved, leg: legs.length };
@@ -354,8 +378,8 @@ function goal(s: BeachPlayState, i: number) {
   // Any point ends Bibi's run of returns, and with it her rest: she lasts at most one point resting.
   s.bibi.returns = 0;
   if (scorer === 0 || s.mode === "together") s.score = Math.min(MAX_SCORE, s.score + GOAL_POINTS);
-  emit(s, "point");
   const point = pointAt(scorer, Math.max(WALL_LO, Math.min(WALL_HI, b.x)));
+  emit(s, "point", i, point.x, scorer === 0 ? 0 : H, scorer);
   s.balls[i] = serve(s, i, scorer === 0 ? 1 : 0, BREATH_TICKS, b.goals + 1, point);
 }
 
@@ -374,7 +398,7 @@ function judge(s: BeachPlayState) {
   s.pendingTier = null;
   for (const b of s.balls) b.held = false;
   s.paddles = [liftPaddle(s.paddles[0]), liftPaddle(s.paddles[1])];
-  emit(s, winCue(s, winner));
+  emit(s, winCue(s, winner), -1, 0, 0, winner);
 }
 
 /** The celebration is over: the fixed result becomes final. No new cue is raised. */
@@ -442,7 +466,7 @@ function stepLadder(s: BeachPlayState) {
 function ribbon(s: BeachPlayState) {
   if (s.phase !== "play") return;
   const latest = latestBreath(s.balls);
-  if (latest !== null && s.balls[latest].wait === BREATH_TICKS - RIBBON_TICKS && matchPoint(s.points, courtOf(s).target)) emit(s, "match");
+  if (latest !== null && s.balls[latest].wait === BREATH_TICKS - RIBBON_TICKS && matchPoint(s.points, courtOf(s).target)) emit(s, "match", latest);
 }
 
 function playTick(s: BeachPlayState, court: Court) {
@@ -461,7 +485,7 @@ function playTick(s: BeachPlayState, court: Court) {
     }
     const turned = steered(b, i, court, now, s.helper),
       path = travel(turned, 0, TICK, ring, s.helper),
-      hit = touch(s, turned, path.legs, path.ball, ring, court);
+      hit = touch(s, i, turned, path.legs, path.ball, ring, court);
     bounced(s, i, path.legs, hit.leg);
     s.balls[i] = hit.ball;
   }
@@ -615,9 +639,21 @@ export function beachPlayReduce(s: BeachPlayState, input: BeachPlayInput): Beach
   }
 }
 
-export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: number): BeachPlayState {
+/**
+ * One input. A tick plays `dt` more seconds; when `listen` is given, every cue those ticks raise is
+ * added to it in order, so none is lost when one frame covers several ticks. Listening changes nothing
+ * in the match.
+ */
+export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: number, listen?: BeachEvent[]): BeachPlayState {
   if (!input || input.type !== "tick") return beachPlayReduce(s, input);
-  return run(s, dt, null);
+  // A step inside another one hears only its own cues, and the outer step's listener is put back after it.
+  const outer = heard;
+  heard = listen ?? null;
+  try {
+    return run(s, dt, null);
+  } finally {
+    heard = outer;
+  }
 }
 
 /**
