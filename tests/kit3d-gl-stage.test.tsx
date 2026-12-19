@@ -7,9 +7,19 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShownFrames } from '../src/arcade/kit3d/shownFrames';
 
-const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0 }));
+const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), web: null as null | object, raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => Math.round(n * 2) } }));
-vi.mock('expo-gl', () => ({ GLView: (p: { onContextCreate: (gl: unknown) => void }) => { runtime.create = p.onContextCreate; return null; } }));
+vi.mock('expo-gl', async () => {
+  const { useEffect } = await import('react');
+  return {
+    GLView: (p: { onContextCreate: (gl: unknown) => void }) => {
+      runtime.create = p.onContextCreate;
+      // expo-gl's web canvas hands its context over in a passive effect, and again each time React re-runs that effect.
+      useEffect(() => { if (runtime.web) runtime.create!(runtime.web); }, []);
+      return null;
+    },
+  };
+});
 vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: number, h: number) { runtime.sizes.push([w, h]); } dispose() {} } }));
 // An expo-gl without our patch has no getPresentedFrames; with it, the log is null once the view is gone.
 // GLStage reads the JSI module table (globalThis.expo.modules) when it loads, so set it up first.
@@ -30,7 +40,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => runtime.raf.push(f));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  runtime.os = 'ios'; runtime.raf = []; runtime.sizes = []; runtime.presented = null; runtime.reads = 0; shown = undefined; drawn.length = 0;
+  runtime.os = 'ios'; runtime.web = null; runtime.raf = []; runtime.sizes = []; runtime.presented = null; runtime.reads = 0; shown = undefined; drawn.length = 0;
 });
 afterEach(async () => { await act(async () => tree.unmount()); vi.unstubAllGlobals(); });
 
@@ -91,6 +101,29 @@ describe('GLStage', () => {
     await act(async () => tree.update(<Sheet open={false}/>));
     tick(3);
     expect(drawn).toHaveLength(live);
+  });
+  it('starts nothing when the context arrives after it is taken away', async () => {
+    // The native surface reports its context later, so it can miss the stage, or fall between it going and React running its passive effects.
+    const late = { drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} };
+    function Sheet({ open }: { open: boolean }) {
+      React.useLayoutEffect(() => { if (!open) runtime.create!(late); }, [open]);
+      return open ? stage(true) : null;
+    }
+    await act(async () => { tree = create(<Sheet open/>); });
+    await act(async () => tree.update(<Sheet open={false}/>));
+    await act(async () => runtime.create!(late));
+    tick(3);
+    expect(runtime.sizes).toHaveLength(0);
+    expect(drawn).toHaveLength(0);
+  });
+  it('keeps drawing on the web when React re-runs its effects, as StrictMode does', async () => {
+    runtime.os = 'web';
+    runtime.web = { drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} };
+    await act(async () => { tree = create(<React.StrictMode>{stage(true)}</React.StrictMode>); });
+    // Two contexts, so the effects did run twice; only the second one's loop draws.
+    expect(runtime.sizes).toHaveLength(2);
+    tick(3);
+    expect(drawn).toHaveLength(3);
   });
   it('follows the live canvas on the web', async () => {
     runtime.os = 'web';

@@ -50,7 +50,7 @@ vi.mock('../src/arcade/kit3d/GLStage', async () => {
     GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
       runtime.gl = p;
       // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
-      useLayoutEffect(() => { if (runtime.eager && !p.active) p.onFrame({} as never, 360, 480, 0); }, [p.active]);
+      useLayoutEffect(() => { if (runtime.eager && !p.active) runtime.gl!.onFrame({} as never, 360, 480, 0); }, [p.active]);
       return null;
     },
   };
