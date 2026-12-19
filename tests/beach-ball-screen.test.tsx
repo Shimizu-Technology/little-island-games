@@ -19,8 +19,12 @@ import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
 import { starterPerson } from '../src/personalization/model';
 import { StoreProvider, useStore } from '../src/state/Store';
-import { emptySave } from '../src/state/validation';
+import { emptySave, parseSave } from '../src/state/validation';
 import { emptyArcade } from '../src/arcade/progress';
+import { beachPlayResult } from '../src/arcade/games/beach-ball/play/engine';
+import { dareMarked } from '../src/arcade/saveAction';
+import { progressFor } from '../src/state/challengeDrafts';
+import { dareRecord, handed, playDare, playTogether } from './helpers/beach-dares';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const beach = vi.hoisted(() => ({ on: false, worlds: ['w1', 'endless'] as string[] }));
@@ -34,7 +38,7 @@ vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => viewport, AppState: { addEventListener: () => ({ remove() {} }) } }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
-vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect', Circle: 'Circle', Path: 'Path' }));
 vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
 vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => null }));
 vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
@@ -523,5 +527,41 @@ describe("Player 2's pick across the map", () => {
     expect(chip(r, 'Coral Bay').props.selected).toBe(false);
     await start(r);
     expect(partner(r)).toEqual(coral);
+  });
+});
+
+/**
+ * Issue #286 (BB1.18): dares are personal marks, so a two-player round writes none even when a dare was chosen before
+ * "2 players". The rounds are real 3D engine matches on `w2-1`, each with a rally long enough for "Rally of 6".
+ */
+describe('the rally dare through the real screen', () => {
+  const SIX = 4040;
+  const launched = async (together: boolean) => { beach.on = true; beach.worlds = ['w2']; return play('w2-1', together); };
+  const hand = async (r: ReactTestRenderer, result: ReturnType<typeof beachPlayResult>) => {
+    const { winner, ...rest } = result!;
+    expect(rest.cleared).toBe(true);
+    expect(rest.facts!.rally).toBeGreaterThanOrEqual(6);
+    await act(async () => { board(r)!.props.onResult(handed(result!), rest.helped, winner); });
+    expect(board(r)).toBeUndefined();
+    // The round really saved, so a missing mark is the dare's own rule and not a refused round.
+    const saved = parseSave(db.raw!);
+    expect(saved.arcade!.people.tester.games['beach-ball']!.stars['w2-1']).toBe(rest.stars);
+    return saved;
+  };
+
+  it('writes no mark for a two-player round, and none for Play again', async () => {
+    const r = await launched(true);
+    const before = JSON.stringify(progressFor(live.store!.save, 'tester'));
+    for (const seed of [11, 222]) {
+      const saved = await hand(r, beachPlayResult(playTogether('w2-1', seed, false, 6)));
+      expect(dareMarked(saved, 'tester', SIX)).toBe(false);
+      expect(JSON.stringify(progressFor(saved, 'tester'))).toBe(before);
+      await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
+    }
+  });
+
+  for (const [what, helper, kept] of [['alone', false, 5], ['with Helper on', true, 2]] as const) it(`writes the mark for the same dare played solo, kept as earned ${what}`, async () => {
+    const saved = await hand(await launched(false), playDare('w2-1', 222, helper, { gentleUntil: 6 }).result);
+    expect(dareRecord(saved, 'tester', SIX)).toEqual({ mark: true, kept });
   });
 });
