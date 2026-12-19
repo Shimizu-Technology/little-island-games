@@ -123,6 +123,8 @@ const SIDES = [MID_X - 10, MID_X + 10];
 const START = 0.6;
 /** A ball may still be met this far past the contact line, on a paddle's rounded end. */
 const LATE = 23;
+/** It counts a ball as struck only when the touch is this many u clear of a miss, and otherwise keeps after it. */
+const SURE = 3;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
 const ENDS = [1.2, 1.12, 1.04, 0.95, 0.8, 0.6, 0.3, 0];
 /** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
@@ -252,14 +254,14 @@ export class SkilledBot {
       else to = this.meet(ball, next, fresh);
       if (this.lifted !== null) to = this.at;
     } else if (this.lifted === null) to = toward(this.at, this.plan!.at, DRAG_STEP);
-    for (const a of this.coming) if (a.time + this.delay(a, to) < FRAME - 0.003) this.struck[a.i] = true;
+    for (const a of this.coming) if (a.time + this.delay(a, to, SURE) < FRAME - 0.003) this.struck[a.i] = true;
     return to;
   }
 
   /** Where its finger goes next to strike the ball that is nearly home. */
   private meet(ball: Arrival, next: Arrival | undefined, fresh: boolean): number {
     // A ball past the paddle's face may still meet a rounded end: it holds still for that, or else chases the ball.
-    if (ball.time < 0) return this.delay(ball, this.at) === Infinity ? toward(this.at, this.under(ball), DRAG_STEP) : this.at;
+    if (ball.time < 0) return this.delay(ball, this.at, SURE) === Infinity ? toward(this.at, this.under(ball), DRAG_STEP) : this.at;
     const frames = Math.floor(ball.time / FRAME);
     if ((frames <= 24 && this.shot?.i !== ball.i) || frames === 24 || frames === 11 || (fresh && frames > 1)) this.shot = this.choose(ball, next, frames > 14);
     if (this.shot?.i !== ball.i) return toward(this.at, clampRail(ball.x, this.width), DRAG_STEP);
@@ -359,9 +361,9 @@ export class SkilledBot {
     return clampRail(toward(from, clampRail(p - Math.sign(run) * Math.min(Math.abs(run), frames) * DRAG_STEP, this.width), DRAG_STEP), this.width);
   }
 
-  /** How long after crossing the contact line a ball meets a paddle at `at`: 0 on its flat face, later on a rounded end, and never if it is out of reach. */
-  private delay(a: Arrival, at: number) {
-    const flat = this.width / 2 - CAP_R;
+  /** How long after crossing the contact line a ball meets a paddle at `at`: 0 on its flat face, later on a rounded end, and never if it is out of reach or within `sure` u of that. */
+  private delay(a: Arrival, at: number, sure = 0) {
+    const flat = this.width / 2 - CAP_R - sure;
     if (Math.abs(a.x - at) - flat > CAP_REACH + (Math.abs(a.vx) * CAP_REACH) / a.vy) return Infinity;
     for (let wait = 0; wait * a.vy < CAP_REACH - 0.5; wait += TICK) {
       const d = Math.max(0, Math.abs(inside(a.x + a.vx * wait) - at) - flat),
