@@ -286,12 +286,11 @@ describe("a profile that already finished today's Show me", () => {
     expect(surfaces()).toEqual(["parade-lesson-gl"]);
     drawLesson(1);
     expect(gl.outfits).toEqual(["explorer"]);
-    // Watching it again changes nothing saved: "I'm ready" closes the sheet and leaves the card.
+    // Its "I'm ready · let's play" starts the round, as "Show me & play" does.
     await press(button(/I.m ready/));
     expect(openSheet()).toHaveLength(0);
-    expect(surfaces()).toEqual([]);
+    expect(surfaces()).toEqual(["parade-gl"]);
     // And from the Pause sheet in the round.
-    await press(button(/Let.s play/, root!.root.findByProps({ testID: "arcade-start-dock" })));
     await press(root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0]);
     await press(button(/^How to play$/));
     expect(openSheet().some(s => s.findAllByProps({ testID: "parade-lesson" }).length > 0)).toBe(true);
