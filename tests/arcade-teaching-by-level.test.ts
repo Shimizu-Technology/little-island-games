@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
+import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
@@ -39,11 +40,12 @@ const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    // Rail Parade gives its switched-on levels their own words (tests/rail-lesson-text.test.ts), so its switch is
-    // emptied here, as it was when these words were recorded, and its worlds are put back afterwards.
-    const served = RAIL_3D as Set<string>, prior = [...served];
-    served.clear();
-    try { checkEveryGame(); } finally { served.clear(); for (const w of prior) served.add(w); }
+    // Rail Parade and Palm Patrol give their switched-on levels their own words (tests/rail-lesson-text.test.ts,
+    // tests/patrol-lesson-text.test.ts), so their switches are emptied here, as they were when these words were
+    // recorded, and their worlds are put back afterwards.
+    const switches = [RAIL_3D, PALM_3D].map(set => ({ served: set as Set<string>, prior: [...set] }));
+    for (const { served } of switches) served.clear();
+    try { checkEveryGame(); } finally { for (const { served, prior } of switches) { served.clear(); for (const w of prior) served.add(w); } }
   });
 });
 

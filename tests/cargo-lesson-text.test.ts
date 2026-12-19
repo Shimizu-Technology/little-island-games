@@ -84,6 +84,18 @@ const RETIRED = /loads or fewer|bundles or fewer|\bpar\b|buttons|outline|dashed|
 const learningOf = (level?: Level) => !!level && level !== 'endless' && level.world === 'learn';
 const name = (level?: Level) => (level === undefined ? 'no level' : level === 'endless' ? level : level.id);
 const typeName = (t: El['type']) => (typeof t === 'string' ? t : typeof t === 'symbol' ? String(t) : t.displayName ?? t.name);
+/**
+ * A lesson prop as the comparison reads it: a function as "fn", and a drawn element by its kind of type and its own
+ * props. Palm Patrol's switched-on lesson (PP1.11) wraps a lazily loaded drawing, a new object each time the modules
+ * load, so the element is compared by what it draws rather than by that object.
+ */
+const propOf = (v: unknown): unknown => {
+  if (typeof v === 'function') return 'fn';
+  const el = v as (El & { $$typeof?: symbol }) | null;
+  if (!el || typeof el !== 'object' || typeof el.$$typeof !== 'symbol') return v;
+  const t = el.type as El['type'] & { $$typeof?: symbol };
+  return [typeName(t) ?? String(t.$$typeof), Object.fromEntries(Object.entries(el.props).map(([k, p]) => [k, propOf(p)]))];
+};
 
 /** Everything the screen asks of one game's lesson, words, Helper line and intro, for every level and none. */
 function surfaceOf(play: Play) {
@@ -96,7 +108,7 @@ function surfaceOf(play: Play) {
       // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
       const lesson = [true, false].map((active) => {
         const el = play.Teach ? (play.Teach as (p: object) => El | null)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
-        return el && [typeName(el.type), Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+        return el && [typeName(el.type), Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, propOf(v)]))];
       });
       out.push([
         name(level), learning, together,

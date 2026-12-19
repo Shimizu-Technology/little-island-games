@@ -250,7 +250,7 @@ describe('with PALM_3D empty (the off-switch test)', () => {
   });
 });
 
-describe('with a test\'s own set of World 1 and Endless (the exported set stays empty)', () => {
+describe('with a test\'s own set of World 1 and Endless (the set this file emptied stays empty)', () => {
   const on = withPalm3D(today, ON);
 
   it('leaves the exported set empty', () => {
@@ -495,7 +495,7 @@ describe('the spoken intros under a mixed switch (PP1.15 review round 1)', () =>
   });
 });
 
-describe('with a test\'s own set holding Number Grove (PP1.13; the exported set stays empty)', () => {
+describe('with a test\'s own set holding Number Grove (PP1.13; the set this file emptied stays empty)', () => {
   const LEARN = new Set<WorldId | 'endless'>(['learn']);
   const on = withPalm3D(today, LEARN);
   const learnLevels = () => today.levels.filter(l => l.world === 'learn');
