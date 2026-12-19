@@ -1,4 +1,3 @@
-import { admitLibraryIndex } from "../words/generated-admission.mjs";
 import { createHash } from "node:crypto";
 import { admittedItems } from "./admission.mjs";
 import { Buffer } from "node:buffer";
@@ -6,6 +5,9 @@ import { readFileSync, writeFileSync, statSync, existsSync, mkdirSync } from "no
 import { canonicalLibraryId } from "../../src/library/ids.ts";
 import { buildIndex } from "../../src/library/search.ts";
 import { TOPICS } from "../../src/explore/content.ts";
+// The private word check is left out of the public export, whose Library was admitted before it was exported.
+// Where scripts/words exists, a missing or broken check still stops the build.
+const wordCheck = existsSync(new URL("../words", import.meta.url)) ? await import("../words/generated-admission.mjs") : undefined;
 const output = process.argv.includes("--output-dir") ? process.argv[process.argv.indexOf("--output-dir") + 1] : "src/library";
 mkdirSync(output, { recursive: true });
 const authored = JSON.parse(readFileSync("content/library/items.json", "utf8"));
@@ -45,7 +47,7 @@ const entries = [
   })),
 ];
 const index = buildIndex(entries);
-admitLibraryIndex(process.cwd(), index, undefined, items.map(item => item.id));
+wordCheck?.admitLibraryIndex(process.cwd(), index, undefined, items.map(item => item.id));
 const files = new Set();
 const images = new Set();
 const sentences = items.flatMap((item) => [

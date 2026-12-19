@@ -4,6 +4,7 @@ import { boundaryIssues, boundaryMarkdown, boundaryTables, easings, songUnits, t
 import { restBeats } from "../src/arcade/restBeats";
 import { songLevel } from "../src/arcade/games/shell-song/engine";
 import { arcadeIds } from "../src/arcade/types";
+import { exportedTree } from "./helpers/exported-tree";
 
 const file = "docs/ARCADE_BOUNDARIES.md";
 /** Copy a table and change one value, so the validator is shown failing on real shapes. */
@@ -20,7 +21,8 @@ describe("AR-00 Arcade boundary table", () => {
     // One note per eased parameter; a note covers its parameter's start and peak columns.
     expect(new Set(easings().map(e => `${e.game} ${e.level} ${e.param}`)).size).toBe(restBeats.length);
   });
-  it("keeps the committed generated table current", () => {
+  // docs/ is left out of the public export.
+  it.skipIf(exportedTree)("keeps the committed generated table current", () => {
     const text = boundaryMarkdown(restBeats);
     if (process.env.LITTLE_ISLAND_WRITE_ARCADE_TABLE === "1") writeFileSync(file, text);
     expect(readFileSync(file, "utf8")).toBe(text);

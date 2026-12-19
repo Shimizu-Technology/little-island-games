@@ -85,7 +85,7 @@ const heldOut = path => {
 };
 
 export function isPrivateWordFile(name) {
-  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
+  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts','tests/beep-artifact.test.ts','tests/reading-parity.test.ts','tests/solitaire-qa-alias.test.ts','tests/word-review-prompt-version.test.ts','tests/word-search-adoption.test.ts','tests/word-search-bake.test.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
 }
 export function hasEmail(text) {
   for (const [, domain] of text.matchAll(email)) if (!reservedMailDomain.test(domain) && !imageDensity.test(domain)) return true;
