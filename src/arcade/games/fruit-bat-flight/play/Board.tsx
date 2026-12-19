@@ -22,7 +22,7 @@ import { FlightRun } from './controller';
 import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
-import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, FINISH_TEXT_MAX, flightHudItems, flightKeepBoxes, hudFit, stillSpots, type Box, type StillSpots } from './layout';
+import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, HUD_STYLE, finishItem, finishSpot, flightHudItems, flightKeepBoxes, hudBox, hudFit, stillSpots, type Box, type StillSpots } from './layout';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
 import { StillCue } from './StillCue';
@@ -58,10 +58,12 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 /** How long the result waits after the engine's: a cleared level's last tree, then the card. Out of hearts the engine has already waited about a second on the leaves. */
 const RESULT_BEAT: Record<NonNullable<ArcadeResult['outcome']>, number> = { cleared: 450, 'game-over': 200, stopped: 0 };
 
-const NO_SPOTS: StillSpots = { callout: null, calloutCap: CALLOUT_TEXT_MAX, count: null, finish: null };
-/** A still spot as a style: its box, the words centred in it. With none found yet, the middle of the board. */
+const NO_SPOTS: StillSpots = { callout: null, calloutCap: CALLOUT_TEXT_MAX, count: null };
+/** A still spot as a style: its box, the words centred in it. With none clear at all (never on the screens tested), the middle of the board. */
 const spotStyle = (b: Box | null): ViewStyle =>
   b ? { position: 'absolute', left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, justifyContent: 'center', alignItems: 'center' } : styles.center;
+/** What Finish says to a screen reader: what it does, not only its word. */
+export const FINISH_LABEL = 'Finish, and keep your score';
 /**
  * What nothing may cover while the forest stands still: the Islander, and the openings they are in or flying to
  * next (the rules' own, H). Built when the forest stops, never per frame.
@@ -83,8 +85,8 @@ export function framePoints(w: number, h: number, width: number, height: number)
 
 /**
  * World 1 and Endless in 3D (spec: "The off switch"): the child's own Islander flies the woven leaf
- * glider. The flight lives outside React (controller.ts); React draws the HUD, "Tap to fly", the
- * 3, 2, 1 count and Finish from what the flight publishes.
+ * glider. The flight lives outside React (controller.ts); React draws the HUD (Endless's Finish in it),
+ * "Tap to fly" and the 3, 2, 1 count from what the flight publishes.
  */
 export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', best = null, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
   const reduced = useReducedMotion();
@@ -139,15 +141,12 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   // The size, sky and clock for each frame. GLStage reports its buffer in pixels; the forest is framed in points.
   const points = useRef({ width, height });
-  // Places "Tap to fly", the count and Finish after each frame (set below, after every render).
-  const placeStillRef = useRef(() => {});
   useLayoutEffect(() => { points.current = { width, height }; }, [width, height]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     const size = framePoints(w, h, points.current.width, points.current.height);
     drawFlightFrame(run, stage, dt, size.width, size.height, reduced, sky.current);
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
-    placeStillRef.current();
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed as soon as the engine reports it, before the result's beat.
@@ -170,96 +169,95 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   }, [running, run]);
 
   const tap = useCallback(() => run.tap(), [run]);
+  const finish = useCallback(() => run.finish(), [run]);
   const endless = level === 'endless';
   const label = useMemo(() => surfaceLabel(endless), [endless]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
-  // The playfield starts below the header, and in portrait below the HUD row too; in landscape the HUD stands at the left, behind the Islander.
-  // The HUD row's last measured bottom is kept, so a new board height or header re-divides it even when the row itself doesn't move.
-  const hudBottom = useRef<number | null>(null);
-  const clearAsked = useRef(0);
-  // The HUD's measured box, and what the still spots were last placed for.
-  const hudBoxRef = useRef<Box | null>(null);
-  const placedRef = useRef('');
-  const setClear = useCallback((share: number) => {
-    clearAsked.current = share;
-    stage.setClearTop(share);
-  }, [stage]);
-  useEffect(() => {
-    if (wide) setClear((overlayTop + 4) / Math.max(1, height));
-    else if (hudBottom.current !== null) setClear(hudBottom.current / Math.max(1, height));
-  }, [setClear, wide, overlayTop, height]);
-  const onHudLayout = useCallback((e: LayoutChangeEvent) => {
-    const { x, y, width: w, height: h } = e.nativeEvent.layout;
-    hudBoxRef.current = { x0: x, y0: y, x1: x + w, y1: y + h };
-    placedRef.current = '';
-    if (wide) return;
-    hudBottom.current = y + h + 4;
-    setClear(hudBottom.current / Math.max(1, height));
-  }, [setClear, wide, height]);
 
   // The HUD's text grows only as far as it leaves the flight clear on this screen, under this header (play/layout.ts).
+  // Endless's Finish stands in it, the whole flight: sized and kept clear with it.
   const insets = useMemo(() => ({ top: 0, ...inset }), [inset.left, inset.right, inset.bottom]); // eslint-disable-line react-hooks/exhaustive-deps
   const { fontScale } = useWindowDimensions();
-  const screen = useMemo(() => ({ width, height, insets, overlayTop, fontScale, view: flightView(width, height, undefined, wide ? (overlayTop + 4) / Math.max(1, height) : 0) }), [width, height, insets, overlayTop, fontScale, wide]);
-  const { cap, bare } = useMemo(() => hudFit(flightHudItems({ target: hud.target, fruitGoal: hud.fruitGoal, maxHearts: 5 }), { ...screen, slot: reduced }), [screen, hud.target, hud.fruitGoal, reduced]);
+  const screen = useMemo(() => ({ width, height, insets, overlayTop, fontScale, slot: reduced, view: flightView(width, height, undefined, wide ? (overlayTop + 4) / Math.max(1, height) : 0) }), [width, height, insets, overlayTop, fontScale, reduced, wide]);
+  const items = useMemo(() => flightHudItems({ target: hud.target, fruitGoal: hud.fruitGoal, maxHearts: 5, finish: endless }), [hud.target, hud.fruitGoal, endless]);
+  const { cap, bare } = useMemo(() => hudFit(items, screen), [items, screen]);
 
-  // "Tap to fly", the count and Finish: placed while the forest stands still, from the view it was just drawn with.
-  const [spots, setSpots] = useState<StillSpots>(NO_SPOTS);
-  useLayoutEffect(() => {
-    placeStillRef.current = () => {
-      const h = run.currentHud;
-      if (!(h.tapToFly || h.count !== null) || h.over) {
-        placedRef.current = '';
-        return;
-      }
-      // The forest's view as the stage frames it while it stands still: this size, under the clearance the board asked for.
-      const v = run.view(), sv = flightView(width, height, undefined, clearAsked.current);
-      const key = `${h.count}|${v.x.toFixed(4)}|${v.y.toFixed(4)}|${width}x${height}|${clearAsked.current}|${JSON.stringify(hudBoxRef.current)}|${overlayTop}`;
-      if (key === placedRef.current) return;
-      placedRef.current = key;
-      setSpots(stillSpots({ width, height, insets, overlayTop, hud: hudBoxRef.current, keep: flightKeepBoxes(sv, keepOf(v), width, height), finish: endless }));
-    };
-  });
+  // The HUD's box: as measured once it is laid out for this screen, header and text, and until then the rules' own
+  // estimate (never smaller than what is drawn). So the playfield's top and the still spots are right from the first
+  // frame, after a resume and after a turn, never waiting for a measurement. A new board height alone re-divides the
+  // last measured row: in portrait the row doesn't depend on it, and on its side the playfield starts under the header.
+  const hudKey = `${wide ? 'side' : `up ${width} ${insets.right}`} ${overlayTop} ${insets.left} ${cap} ${bare} ${reduced} ${fontScale}`;
+  const keyNow = useRef(hudKey);
+  useLayoutEffect(() => { keyNow.current = hudKey; }, [hudKey]);
+  const [measured, setMeasured] = useState<{ key: string; box: Box } | null>(null);
+  const estimate = useMemo(() => hudBox(items, screen, cap, bare), [items, screen, cap, bare]);
+  const hudNow = measured && measured.key === hudKey ? measured.box : estimate;
+  const onHudLayout = useCallback((e: LayoutChangeEvent) => {
+    const { x, y, width: w, height: h } = e.nativeEvent.layout;
+    setMeasured({ key: keyNow.current, box: { x0: x, y0: y, x1: x + w, y1: y + h } });
+  }, []);
+  // The playfield starts below the header, and in portrait below the HUD row too; in landscape the HUD stands at the left, behind the Islander.
+  const clearShare = (wide ? overlayTop + 4 : hudNow.y1 + HUD_STYLE.below) / Math.max(1, height);
+  useLayoutEffect(() => { stage.setClearTop(clearShare); }, [stage, clearShare]);
+
+  // "Tap to fly" and the count: placed while the forest stands still (nothing moves then: play/phases.ts), from the
+  // rules' own view and the view the stage frames it with, as the board renders, so they never show in a stale spot.
+  const still = (hud.tapToFly || hud.count !== null) && !hud.over;
+  // The rules' view while still: it changes only with the HUD (a render), and while flying nothing is placed.
+  const at = still ? run.view() : null;
+  const atKey = at ? `${at.x} ${at.y}` : '';
+  const spots = useMemo(() => {
+    if (!atKey) return NO_SPOTS;
+    const v = run.view(), sv = flightView(width, height, undefined, clearShare);
+    // Finish at the HUD row's right end, or the column's foot on its side: "Tap to fly" never covers it.
+    const buttons = endless ? [finishSpot(hudNow, finishItem(cap, bare, fontScale), wide)] : [];
+    return stillSpots({ width, height, insets, overlayTop, hud: hudNow, keep: flightKeepBoxes(sv, keepOf(v), width, height), buttons });
+  }, [run, atKey, width, height, clearShare, insets, overlayTop, hudNow, endless, cap, bare, fontScale, wide]);
   const hearts = <Text maxFontSizeMultiplier={cap} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   const pills = <>
-    {hud.target !== null ? <View style={styles.pill} testID="flight3d-trees" accessible accessibilityLabel={`${hud.passed} of ${hud.target} trees`}>
+    {hud.target !== null ? <View pointerEvents="none" style={styles.pill} testID="flight3d-trees" accessible accessibilityLabel={`${hud.passed} of ${hud.target} trees`}>
       <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.passed}/${hud.target}`}</Text>
       {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>TREES</Text>}
     </View> : null}
-    {hud.fruitGoal !== null ? <View style={styles.pill} testID="flight3d-golden" accessible accessibilityLabel={`${hud.golden} of ${hud.fruitGoal} golden fruit`}>
+    {hud.fruitGoal !== null ? <View pointerEvents="none" style={styles.pill} testID="flight3d-golden" accessible accessibilityLabel={`${hud.golden} of ${hud.fruitGoal} golden fruit`}>
       <View style={styles.gold}/>
       <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.golden}/${hud.fruitGoal}`}</Text>
     </View> : null}
-    <View style={styles.pill} testID="flight3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
+    <View pointerEvents="none" style={styles.pill} testID="flight3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
       {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>SCORE</Text>}
       <Text maxFontSizeMultiplier={cap} style={styles.big}>{hud.score}</Text>
     </View>
-    <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>
+    <View pointerEvents="none" style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>
   </>;
+  // Endless's Finish, the whole flight (spec: Endless): ends it and keeps the score. A real button above the forest's
+  // surface, never inside it, so a press on it is never a lift; a focused Finish keeps its own Space on the web (play/keys.ts).
+  // Upright, the pills wrap in their own box when something fixed stands beside them: Reduce Motion's cue, or Finish.
+  const boxed = !wide && (reduced || endless);
+  const finishButton = endless && !ending ? <View pointerEvents="box-none" testID="flight3d-finish">
+    <Button compact quiet label={FINISH_LABEL} disabled={!running} onPress={finish} maxFontSizeMultiplier={cap}>Finish</Button>
+  </View> : null;
   return <View style={styles.fill} testID="flight3d-board">
     <GLStage onFrame={frame} active={active} testID="flight3d-gl"/>
     <FlightSurface active={running} label={label} tap={tap}/>
-    <View pointerEvents="none" testID="flight3d-hud" onLayout={onHudLayout}
-      style={[wide ? styles.column : reduced ? styles.rowWithCue : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
+    <View pointerEvents="box-none" testID="flight3d-hud" onLayout={onHudLayout}
+      style={[wide ? styles.column : boxed ? styles.rowWithCue : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
       {/* Reduce Motion's still gust arrow and tailwind chevron: one slot, always laid out, empty while neither shows. In portrait it
           stands first in the row and the pills wrap in their own box beside it, so a cue never wraps or moves them; in landscape it
           ends the column. Either way it stays at the left, where the Islander has already flown, never over an opening still to come. */}
       {reduced && !wide ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
-      {!wide && reduced ? <View style={styles.pills} testID="flight3d-hud-pills">{pills}</View> : pills}
+      {boxed ? <View pointerEvents="box-none" style={styles.pills} testID="flight3d-hud-pills">{pills}</View> : pills}
       {reduced && wide ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
+      {/* Endless's Finish: upright at the row's right end, fixed, beside the wrapping pills; on its side at the column's foot. */}
+      {finishButton}
     </View>
-    {/* While the forest stands still: each in the nearest spot clear of the Islander, the openings that matter and the HUD (play/layout.ts).
-        VoiceOver hears them from play/voice.ts. */}
+    {/* While the forest stands still: each in the nearest spot clear of the Islander, the openings that matter and the HUD, Finish
+        included (play/layout.ts). VoiceOver hears them from play/voice.ts. */}
     {hud.tapToFly && !hud.over ? <View pointerEvents="none" style={spotStyle(spots.callout)} testID="flight3d-tap-to-fly">
       <Text maxFontSizeMultiplier={spots.calloutCap} style={styles.callout}>Tap to fly</Text>
     </View> : null}
     {hud.count !== null ? <View pointerEvents="none" style={spotStyle(spots.count)} testID="flight3d-count" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={COUNT_TEXT_MAX} style={styles.count}>{hud.count}</Text>
-    </View> : null}
-    {/* Endless's Finish, while the flight waits for a tap: never over a flight in motion. Pause, then Finish, ends one mid-air. */}
-    {endless && hud.tapToFly && !hud.over ? <View pointerEvents="box-none" style={spotStyle(spots.finish)} testID="flight3d-finish">
-      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={FINISH_TEXT_MAX}>Finish</Button>
     </View> : null}
   </View>;
 }
@@ -268,7 +266,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   // Portrait: one row under the header; it wraps rather than running off the edge at the largest text with Helper's five hearts.
   row: { position: 'absolute', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
-  // Portrait under Reduce Motion: the still cue's slot at the top left, never wrapped, and the same wrapping pills beside it.
+  // Portrait under Reduce Motion or in Endless: the still cue's slot at the left and Finish at the right, never wrapped, and the same wrapping pills between.
   rowWithCue: { position: 'absolute', flexDirection: 'row', alignItems: 'flex-start', columnGap: 8 },
   pills: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
   // Landscape: a column at the left, behind the Islander, so the playfield needs only the header's height.

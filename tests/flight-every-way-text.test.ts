@@ -5,8 +5,8 @@
  * the playfield can start (#381 pins it; the program lead owns the header).
  *
  * The board's own rules decide (play/layout.ts): the HUD's text cap for the screen and the header's measured
- * height, and the spots where "Tap to fly", the 3, 2, 1 count and Endless's Finish stand while the forest is
- * still. Real flights are flown through the board's frame (play/frame.ts) and the forest's own camera, so what is
+ * height (Endless's Finish is a button in the HUD, the whole flight), and the spots where "Tap to fly" and the
+ * 3, 2, 1 count stand while the forest is still. Real flights are flown through the board's frame (play/frame.ts) and the forest's own camera, so what is
  * checked is what is drawn. Text is measured with the system font's own advances, a little widened (never narrower than what is drawn),
  * and checked against #381's measurements of the real HUD in a browser.
  */
@@ -21,7 +21,7 @@ import { equation } from '../src/arcade/games/scrolling/content';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import {
-  CALLOUT_TEXT_MAX, calloutSize, canopyHudFit, canopyHudItems, countSize, finishSize, flightHudItems, flightKeepBoxes, hudBox, hudFit, HUD_TEXT_MAX, KEEP, playfieldTopLimit, riderBackX, stillSpots, textWidth,
+  CALLOUT_TEXT_MAX, calloutSize, canopyHudFit, canopyHudItems, countSize, finishItem, finishSpot, flightHudItems, flightKeepBoxes, hudBox, hudFit, HUD_TEXT_MAX, KEEP, playfieldTopLimit, riderBackX, stillSpots, textWidth,
   type Box, type HudScreen,
 } from '../src/arcade/games/fruit-bat-flight/play/layout';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
@@ -61,7 +61,7 @@ function screenOf(s: (typeof SCREENS)[number], text: 0 | 1, slot = false): HudSc
   return { width: s.width, height: s.height, insets: s.insets, overlayTop, fontScale, view: flightView(s.width, s.height, undefined, wide ? (overlayTop + 4) / s.height : 0), slot };
 }
 const levelHud = (level: FlightLevel | 'endless') =>
-  flightHudItems({ target: level === 'endless' ? null : level.target, fruitGoal: level === 'endless' ? null : level.fruitGoal, maxHearts: 5 });
+  flightHudItems({ target: level === 'endless' ? null : level.target, fruitGoal: level === 'endless' ? null : level.fruitGoal, maxHearts: 5, finish: level === 'endless' });
 /** The HUD's box as the board draws it: at its fitted cap, with or without words. */
 const fittedBox = (items: ReturnType<typeof levelHud>, scr: HudScreen) => {
   const f = hudFit(items, scr);
@@ -79,7 +79,10 @@ describe('the HUD at every text size', () => {
             const scr = screenOf(s, text, reduced), wide = s.width > s.height;
             const label = `${s.width}x${s.height} ${TEXT[text]}`;
             const items = levelHud(level);
+            // Endless's Finish is in the HUD, last, a full touch target at the HUD's cap.
+            expect(items.at(-1) === finishItem).toBe(level === 'endless');
             const { fit, box } = fittedBox(items, scr);
+            if (level === 'endless') expect(finishItem(fit.cap, fit.bare, scr.fontScale!).h).toBeGreaterThanOrEqual(44);
             caps[`${label} ${level === 'endless' ? 'endless' : level.id}${reduced ? ' RM' : ''}`] = `${fit.cap.toFixed(2)}${fit.bare ? ' bare' : ''}`;
             if (wide) {
               if (box.x1 + KEEP > riderBackX(scr)) fails.push(`${label}: the HUD column reaches the Islander (${box.x1.toFixed(0)} > ${riderBackX(scr).toFixed(0)})`);
@@ -126,6 +129,7 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
   const fail = (what: string) => { if (fails.length < 16) fails.push(`${label}: ${what}`); };
   const wide = s.width > s.height, scr = screenOf(s, text, true);
   const hud = fittedBox(levelHud(level), scr).box;
+  const finish = level === "endless" ? finishSpot(hud, finishItem(hudFit(levelHud(level), scr).cap, hudFit(levelHud(level), scr).bare, scr.fontScale!), wide) : null;
   const run = new FlightRun(level, 0, false);
   run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} });
   const stage = new FlightStage({ world: level === 'endless' ? 'w1' : level.world, look: defaultLook });
@@ -139,8 +143,8 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
     const v = run.view(), sv = stage.world.currentView;
     const openings = v.trees.filter((t) => t === v.next || Math.abs(t.x - v.x) <= t.width / 2 + 0.15);
     const keep = flightKeepBoxes(sv, { x: v.x, y: v.y, openings }, s.width, s.height);
-    const spots = stillSpots({ width: s.width, height: s.height, insets: s.insets, overlayTop: s.header[text], hud, keep, finish: level === 'endless' });
-    const shown: [string, Box | null][] = h.count !== null ? [['the count', spots.count]] : [['"Tap to fly"', spots.callout], ...(level === 'endless' ? [['Finish', spots.finish] as [string, Box | null]] : [])];
+    const spots = stillSpots({ width: s.width, height: s.height, insets: s.insets, overlayTop: s.header[text], hud, keep, buttons: finish ? [finish] : [] });
+    const shown: [string, Box | null][] = h.count !== null ? [['the count', spots.count]] : [['"Tap to fly"', spots.callout]];
     for (const [what, b] of shown) {
       if (!b) { fail(`no clear spot for ${what} at ${v.x.toFixed(2)}`); continue; }
       if (!inside(b, bounds)) fail(`${what} ${fmt(b)} leaves the screen`);
@@ -151,15 +155,14 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
       }
       keep.forEach((kb, i) => { if (meets(b, kb)) fail(`${what} ${fmt(b)} covers ${i === 0 ? 'the Islander' : 'an opening'} ${fmt(kb)}`); });
     }
-    if (spots.callout && spots.finish && h.count === null && level === 'endless' && meets(spots.callout, spots.finish)) fail('Finish covers "Tap to fly"');
+    // Nothing ever covers Finish, even where "Tap to fly" lies over the HUD's pills.
+    for (const [what, b] of shown) if (b && finish && meets(b, finish)) fail(`${what} ${fmt(b)} covers Finish ${fmt(finish)}`);
     // Each is no bigger than its spot.
     expect(spots.callout ? spots.callout.x1 - spots.callout.x0 : Infinity).toBeGreaterThanOrEqual(calloutSize(spots.calloutCap).w - 1e-9);
     if (spots.calloutCap < CALLOUT_TEXT_MAX) seen.smaller.add(`${label} ${spots.calloutCap}`);
     expect(spots.count ? spots.count.y1 - spots.count.y0 : Infinity).toBeGreaterThanOrEqual(countSize().h - 1e-9);
-    if (level === 'endless') expect(spots.finish ? spots.finish.y1 - spots.finish.y0 : Infinity).toBeGreaterThanOrEqual(finishSize().h - 1e-9);
     if (h.count !== null) seen.counts++;
     else seen.stills++;
-    if (level === 'endless') seen.finishes++;
   };
   let still = 0;
   for (let frames = 0; frames < 40_000 && !run.result(); frames++) {
@@ -184,14 +187,23 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
     seen.frames++;
     const h = run.currentHud;
     if ((h.tapToFly || h.count !== null) && !h.over) checkStill();
+    // Finish stands in the HUD the whole flight, in motion too, so it is checked with the HUD below.
+    if (finish && run.moving) seen.finishes++;
     // In flight the HUD never reaches what flies: on its side the Islander and the next opening, upright the playfield.
     const sv = stage.world.currentView;
     if (wide) {
       const v = run.view();
       const keep = flightKeepBoxes(sv, { x: v.x, y: v.y, openings: v.next ? [v.next] : [] }, s.width, s.height);
       keep.forEach((kb, i) => { if (meets(hud, kb)) fail(`the HUD ${fmt(hud)} covers ${i === 0 ? 'the Islander' : 'the next opening'} ${fmt(kb)}`); });
+      if (finish && !inside(finish, hud)) fail(`Finish ${fmt(finish)} outside the HUD ${fmt(hud)}`);
     } else if (`${s.width}x${s.height} ${TEXT[text]}` !== HEADER_PAST_CLAMP && hud.y1 > sv.playfieldTopScreenY * s.height + 1e-6) {
       fail(`the HUD ends at ${hud.y1.toFixed(0)}, under the playfield's top ${(sv.playfieldTopScreenY * s.height).toFixed(0)}`);
+    }
+    // Finish never covers the Islander or the next opening, upright too, even where the header itself reaches the playfield.
+    if (finish) {
+      const v = run.view();
+      flightKeepBoxes(sv, { x: v.x, y: v.y, openings: v.next ? [v.next] : [] }, s.width, s.height)
+        .forEach((kb, i) => { if (meets(finish, kb)) fail(`Finish ${fmt(finish)} covers ${i === 0 ? 'the Islander' : 'the next opening'} ${fmt(kb)}`); });
     }
     // Every few seconds of flight, pause and come back, as turning the device does.
     if (run.moving && run.state.phase === 'fly' && (sincePause += ticks * DT) > 2.7 && pauses < 6) {
@@ -204,8 +216,8 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
   if (!run.result()) fail('did not finish');
 }
 
-describe('"Tap to fly", the count and Finish while the forest stands still', () => {
-  it.each(SCREENS.map((s) => [`${s.width}x${s.height}`, s] as const))('always stand clear of the Islander, the openings that matter, the HUD and each other, inside the screen: %s', (_, s) => {
+describe('"Tap to fly" and the count while the forest stands still, and Endless\'s Finish in the HUD all flight', () => {
+  it.each(SCREENS.map((s) => [`${s.width}x${s.height}`, s] as const))('always stand clear of the Islander, the openings that matter, the HUD and Finish, inside the screen: %s', (_, s) => {
     const fails: string[] = [];
     const seen: Seen = { stills: 0, counts: 0, finishes: 0, frames: 0, smaller: new Set(), overHud: 0 };
     for (const text of [0, 1] as const)
@@ -216,7 +228,8 @@ describe('"Tap to fly", the count and Finish while the forest stands still', () 
     expect(fails).toEqual([]);
     expect(seen.stills).toBeGreaterThan(100);
     expect(seen.counts).toBeGreaterThan(100);
-    expect(seen.finishes).toBeGreaterThan(10);
+    // Finish was there through Endless's flights in motion, not only while still.
+    expect(seen.finishes).toBeGreaterThan(100);
   });
 
   it('goes red for a label in the middle of the screen, as today: "Tap to fly" there covers the Islander', () => {
@@ -230,7 +243,7 @@ describe('"Tap to fly", the count and Finish while the forest stands still', () 
     const middle: Box = { x0: (s.width - c.w) / 2, x1: (s.width + c.w) / 2, y0: (s.height - c.h) / 2, y1: (s.height + c.h) / 2 };
     expect(meets(middle, rider)).toBe(true);
     // The spot the board takes does not.
-    const spots = stillSpots({ width: s.width, height: s.height, insets: s.insets, overlayTop: scr.overlayTop, hud: null, keep: [rider], finish: false });
+    const spots = stillSpots({ width: s.width, height: s.height, insets: s.insets, overlayTop: scr.overlayTop, hud: null, keep: [rider] });
     expect(meets(spots.callout!, rider)).toBe(false);
   });
 });

@@ -189,6 +189,59 @@ describe('a flight as a screen reader hears it', () => {
     expect(said[said.length - 1].words.endsWith(FLIGHT_SAY.result(r, true))).toBe(true);
   });
 
+  describe('Helper switched on the Pause sheet: one line on Resume, never a pile-up', () => {
+    /** A flight with a screen reader, and the Pause sheet's own steps: pause, switch Helper, resume. */
+    function reader(helper: boolean) {
+      const said: string[] = [];
+      const run = new FlightRun(W11, 0, helper);
+      const set = (active: boolean, h: boolean) => run.configure({ active, helper: h, onHud: () => {}, onSound: () => {}, onEnd: () => {}, onSay: (w) => said.push(w) });
+      set(true, helper);
+      /** Flies, tapping only from "Tap to fly", until the flight has taken `hits` hits; then a moment of flight. */
+      const flyUntil = (hits: number) => {
+        for (let i = 0; i < 60 * 120 && run.state.lives.hit < hits; i++) {
+          if (['start', 'hover', 'ready'].includes(run.state.phase)) run.tap();
+          run.step(FRAME);
+        }
+        run.tap();
+        for (let i = 0; i < 20; i++) run.step(FRAME);
+        expect(run.state.lives.hit).toBe(hits);
+      };
+      const switchOnPause = (h: boolean) => {
+        set(false, run.helper);
+        set(false, h);
+        said.length = 0;
+        set(true, h);
+        return [...said];
+      };
+      return { run, flyUntil, switchOnPause };
+    }
+
+    it('Helper on: the hearts left and "Tap to fly" as one line, said once', () => {
+      const { run, flyUntil, switchOnPause } = reader(false);
+      flyUntil(0);
+      expect(switchOnPause(true)).toEqual(['5 hearts left. Tap to fly.']);
+      expect(run.state.phase).toBe('ready');
+    });
+
+    it('Helper off after one hit: the hearts left and "Tap to fly", and the flight goes on', () => {
+      const { run, flyUntil, switchOnPause } = reader(true);
+      flyUntil(1);
+      expect(switchOnPause(false)).toEqual(['2 hearts left. Tap to fly.']);
+      expect(run.result()).toBeNull();
+    });
+
+    it('Helper off after three hits ends the flight: only the result, never "0 hearts left"', () => {
+      const { run, flyUntil, switchOnPause } = reader(true);
+      flyUntil(3);
+      const said = switchOnPause(false);
+      const r = run.result()!;
+      expect(r.outcome).toBe('game-over');
+      expect(said).toEqual([FLIGHT_SAY.result(r, false)]);
+      expect(said[0]).toMatch(/^Out of hearts\. /);
+      expect(said[0]).not.toContain('hearts left');
+    });
+  });
+
   it('goes red for a line every tree: the announcer reads only multiples of five', () => {
     const a = new FlightAnnouncer(12, () => null);
     const s0 = new FlightRun(W11, 0, false).state;

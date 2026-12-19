@@ -12,7 +12,7 @@ import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { Atmosphere } from '../src/atmosphere/palette';
 import { decodeSteps } from '../src/arcade/games/fruit-bat-flight/flight/bot';
-import { answerRing, canopyLevels } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
+import { answerRing, canopyLevels, type CanopyView } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
 import { flightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
 import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
@@ -20,7 +20,7 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { CanopyLessonRound, canopyLesson, FlightLessonRound, flightLesson } from '../src/arcade/games/fruit-bat-flight/play/lesson';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { createRingsSlot } from '../src/arcade/games/fruit-bat-flight/three/rings';
+import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -127,17 +127,30 @@ describe('offline: no network request anywhere in Fruit Bat', () => {
     }
     expect(lesson.done).toBe(true);
     stage.dispose();
-    // Number Canopy: its lesson, then a whole round, answered ring by ring.
+    // Number Canopy: its lesson, then a whole round, answered ring by ring, each drawn with its rings as the lesson and the board draw them.
     const rings = new FlightStage({ world: 'w1', look: defaultLook, atmosphere: sky, rings: createRingsSlot });
+    const ringsOf = (v: CanopyView): FlightRingsExtra => ({
+      x: v.rings.x, numbers: v.rings.numbers, heights: v.rings.heights, chosen: v.chosen,
+      result: v.result ? { index: v.result.index, right: v.result.right, clock: v.result.seconds } : null,
+    });
     const math = new CanopyLessonRound(canopyLesson());
-    for (let f = 0; f < 3600 && !math.done; f++) math.advance(FRAME);
+    let lessonFrames = 0;
+    for (let f = 0; f < 3600 && !math.done; f++) {
+      math.advance(FRAME);
+      const v = math.view();
+      rings.setRings(ringsOf(v));
+      rings.update(math.run.stage(v), FRAME, 390, 844, false, sky);
+      lessonFrames++;
+    }
     expect(math.done).toBe(true);
+    expect(lessonFrames).toBeGreaterThan(60);
     const canopy = new CanopyRun(canopyLevels[7], 11, false);
     canopy.configure({ active: true, helper: false, onHud: () => {}, onCue: () => {}, onEnd: () => {} });
     for (let f = 0; f < 60 * 600 && !canopy.result(); f++) {
       const v = canopy.view();
       if (v.phase === 'hover' && v.chosen === null) canopy.ring(answerRing(v.question));
       canopy.tick(FRAME);
+      rings.setRings(ringsOf(canopy.view()));
       rings.update(canopy.stage(), FRAME, 390, 844, false, sky, []);
     }
     expect(canopy.result()?.outcome).toBe('cleared');

@@ -7,8 +7,9 @@
  *   portrait its rows end above the highest the playfield can start (three/view.ts keeps 70% of the height for it
  *   and the leaves below); on its side its column ends left of the Islander. Its cap is the largest that fits at
  *   that cap, so any smaller text fits too.
- * - "Tap to fly", the 3, 2, 1 count and Endless's Finish show only while the forest stands still, and each takes
- *   the nearest spot that covers neither the Islander nor the opening they are in or flying to next, nor the HUD.
+ * - Endless's Finish is a button in the HUD itself, there the whole flight, so it is sized and kept clear with it.
+ * - "Tap to fly" and the 3, 2, 1 count show only while the forest stands still, and each takes the nearest spot
+ *   that covers neither the Islander nor the opening they are in or flying to next, nor the HUD (Finish included).
  *
  * Text widths come from the system font's own advances at the weight the HUD draws (`SF_BLACK`), a little widened,
  * every other character counted as the widest glyph, so an estimate is never narrower than what is drawn. Where a
@@ -22,11 +23,10 @@ import { STILL_CUE_PILL } from './stillCueLook';
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type Insets = { top: number; bottom: number; left: number; right: number };
 
-/** Today's caps: the most the HUD, "Tap to fly", the count and Finish may grow. */
+/** Today's caps: the most the HUD (Endless's Finish with it), "Tap to fly" and the count may grow. */
 export const HUD_TEXT_MAX = 1.3;
 export const CALLOUT_TEXT_MAX = 1.6;
 export const COUNT_TEXT_MAX = 1.2;
-export const FINISH_TEXT_MAX = 1.4;
 /** A line's height over its size for the system font (San Francisco draws 1.19). */
 const LINE = 1.2;
 /** The caps the HUD may take, largest first. */
@@ -36,10 +36,10 @@ export const KEEP = 6;
 
 /** The HUD's own sizes (Board.tsx and CanopyBoard.tsx styles), in points at text size 1. */
 export const HUD_STYLE = { top: 6, left: 10, below: 4, padX: 12, padY: 4, gap: 6, columnGap: 8, rowGap: 6, big: 20, small: 12, heart: 18, gold: 14, sum: 24, sumPadX: 18, sumPadY: 6, sumBorder: 2 } as const;
-/** The callout ("Tap to fly"), the count and Finish (Board.tsx styles; Finish is the shared compact quiet button). */
+/** The callout ("Tap to fly"), the count and Finish (Board.tsx styles; Finish is the shared compact quiet button: its padding 13 by 9, its border 1 with 2 below). */
 export const CALLOUT_STYLE = { size: 26, padX: 22, padY: 12, words: 'Tap to fly' } as const;
 export const COUNT_STYLE = { size: 72, digit: '3' } as const;
-export const FINISH_STYLE = { size: 15, padX: 13, minHeight: 44, border: 2, words: 'Finish' } as const;
+export const FINISH_STYLE = { size: 15, padX: 13, padY: 9, minHeight: 44, border: 2, words: 'Finish' } as const;
 
 /**
  * San Francisco's advances at the black weight (fontWeight '900'), per 1,000 units of size, read with CoreText on
@@ -72,11 +72,14 @@ const word = (text: string, s: number, bare: boolean) => (bare ? 0 : HUD_STYLE.g
 /** Reduce Motion's still cue (play/StillCue.tsx): a fixed slot of its own, never wrapped. */
 export const STILL_SLOT = { w: STILL_CUE_PILL.width, h: STILL_CUE_PILL.height } as const;
 
+/** Endless's Finish button under the HUD's cap (it keeps the shared button's 44 pt height at least). */
+export const finishItem: HudItem = (cap, _bare, font) => finishSize(Math.min(cap, font));
+
 /**
- * The flying worlds' HUD at its widest (trees against the target, golden fruit, score and every heart), the pills
- * only: under Reduce Motion the still cue's slot stands beside them (`hudBox`).
+ * The flying worlds' HUD at its widest (trees against the target, golden fruit, score and every heart, and Endless's
+ * Finish last): under Reduce Motion the still cue's slot stands beside them (`hudBox`).
  */
-export function flightHudItems(o: { target: number | null; fruitGoal: number | null; maxHearts: number }): HudItem[] {
+export function flightHudItems(o: { target: number | null; fruitGoal: number | null; maxHearts: number; finish?: boolean }): HudItem[] {
   const S = HUD_STYLE;
   const items: HudItem[] = [];
   if (o.target !== null) items.push(pill((s, bare) => width(`${o.target}/${o.target}`, S.big * s) + word('TREES', s, bare)));
@@ -85,6 +88,7 @@ export function flightHudItems(o: { target: number | null; fruitGoal: number | n
   items.push(pill((s, bare) => width(o.target === null ? '8888' : '888', S.big * s) + word('SCORE', s, bare)));
   // Every heart, each with its letter spacing.
   items.push(pill((s) => o.maxHearts * (width('♥', S.heart * s) + 1)));
+  if (o.finish) items.push(finishItem);
   return items;
 }
 
@@ -142,20 +146,29 @@ export type HudScreen = {
 export type HudFit = { cap: number; bare: boolean; fits: boolean };
 
 /**
- * The HUD's box under text cap `s`: a row under the header in portrait (wrapping; under Reduce Motion the still cue's
- * slot first and the pills wrapping beside it), a column at the left on its side (the slot last).
+ * The HUD's box under text cap `s`: a row under the header in portrait, a column at the left on its side. Upright,
+ * the pills wrap; under Reduce Motion the still cue's slot stands first and Endless's Finish last, each fixed, with
+ * the pills wrapping in their own box between. On its side the slot and then Finish end the column.
  */
 export function hudBox(items: readonly HudItem[], scr: HudScreen, s: number, bare = false): Box {
-  const S = HUD_STYLE, sized = items.map((it) => it(s, bare, scr.fontScale ?? Infinity));
+  const S = HUD_STYLE, font = scr.fontScale ?? Infinity;
+  const pills = items.filter((it) => it !== finishItem).map((it) => it(s, bare, font));
+  const finish = items.includes(finishItem) ? finishItem(s, bare, font) : null;
   const x0 = scr.insets.left + S.left, y0 = scr.overlayTop + S.top;
   if (scr.view.landscape) {
-    if (scr.slot) sized.push(STILL_SLOT);
+    const sized = [...pills, ...(scr.slot ? [STILL_SLOT] : []), ...(finish ? [finish] : [])];
     const w = Math.max(...sized.map((it) => it.w)), h = sized.reduce((a, it) => a + it.h, 0) + S.rowGap * (sized.length - 1);
     return { x0, y0, x1: x0 + w, y1: y0 + h };
   }
   const across = scr.width - scr.insets.left - scr.insets.right - 2 * S.left;
-  const h = scr.slot ? Math.max(STILL_SLOT.h, rows(sized, across - STILL_SLOT.w - S.columnGap, S.columnGap, S.rowGap)) : rows(sized, across, S.columnGap, S.rowGap);
+  const fixed = [...(scr.slot ? [STILL_SLOT] : []), ...(finish ? [finish] : [])];
+  const h = Math.max(...fixed.map((it) => it.h), rows(pills, across - fixed.reduce((a, it) => a + it.w + S.columnGap, 0), S.columnGap, S.rowGap));
   return { x0, y0, x1: x0 + across, y1: y0 + h };
+}
+
+/** Where Endless's Finish stands in the HUD's box: at the row's right end upright, at the column's foot on its side. */
+export function finishSpot(hud: Box, finish: { w: number; h: number }, landscape: boolean): Box {
+  return landscape ? { x0: hud.x0, y0: hud.y1 - finish.h, x1: hud.x0 + finish.w, y1: hud.y1 } : { x0: hud.x1 - finish.w, y0: hud.y0, x1: hud.x1, y1: hud.y0 + finish.h };
 }
 
 /** The lowest a portrait playfield can start (three/view.ts): the HUD must end above it. */
@@ -194,14 +207,14 @@ export function canopyHudFit(o: { target: number; widestSum: string }, scr: HudS
 }
 
 /**
- * "Tap to fly" under text cap `cap` (today's 1.6 unless no spot is clear), the count and Finish at their caps: the
- * largest they are ever drawn (points).
+ * "Tap to fly" under text cap `cap` (today's 1.6 unless no spot is clear) and the count at its cap: the largest they
+ * are ever drawn (points). Finish at text size `s`.
  */
 export const calloutSize = (cap: number = CALLOUT_TEXT_MAX) => ({ w: 2 * CALLOUT_STYLE.padX + width(CALLOUT_STYLE.words, CALLOUT_STYLE.size * cap), h: 2 * CALLOUT_STYLE.padY + lineOf(CALLOUT_STYLE.size * cap) });
 /** The caps "Tap to fly" may take, largest first. */
 const CALLOUT_CAPS = [CALLOUT_TEXT_MAX, 1.45, 1.3, 1.15, 1] as const;
 export const countSize = () => ({ w: width(COUNT_STYLE.digit, COUNT_STYLE.size * COUNT_TEXT_MAX) + 8, h: lineOf(COUNT_STYLE.size * COUNT_TEXT_MAX) });
-export const finishSize = () => ({ w: 2 * (FINISH_STYLE.padX + FINISH_STYLE.border) + width(FINISH_STYLE.words, FINISH_STYLE.size * FINISH_TEXT_MAX), h: Math.max(FINISH_STYLE.minHeight, 18 + lineOf(FINISH_STYLE.size * FINISH_TEXT_MAX)) });
+export const finishSize = (s: number) => ({ w: 2 * (FINISH_STYLE.padX + FINISH_STYLE.border) + width(FINISH_STYLE.words, FINISH_STYLE.size * s), h: Math.max(FINISH_STYLE.minHeight, 2 * FINISH_STYLE.padY + 3 + lineOf(FINISH_STYLE.size * s)) });
 
 /** What the flight shows that nothing may cover: the Islander (rules' place, H) and the openings that matter (H). */
 export type FlightKeep = {
@@ -252,16 +265,16 @@ export function spotFor(size: { w: number; h: number }, bounds: Box, avoid: read
   return best;
 }
 
-export type StillSpots = { callout: Box | null; calloutCap: number; count: Box | null; finish: Box | null };
+export type StillSpots = { callout: Box | null; calloutCap: number; count: Box | null };
 
 /**
- * Where "Tap to fly", the count and Finish stand while the forest is still: inside the screen's safe area and below
- * the header, clear of the HUD, the Islander and the openings that matter, and of each other. "Tap to fly" and the
- * count prefer the middle of the screen, below the Islander's height when they can; Finish the lower left. Where
- * "Tap to fly" at its full size finds no clear spot (the smallest phone at the largest text), it takes the largest
- * smaller cap that does, and failing that lies over the HUD.
+ * Where "Tap to fly" and the count stand while the forest is still: inside the screen's safe area and below the
+ * header, clear of the HUD (Endless's Finish with it), the Islander and the openings that matter. Both prefer the
+ * middle of the screen, below the Islander's height when they can. Where "Tap to fly" at its full size finds no
+ * clear spot (the smallest phone at the largest text), it takes the largest smaller cap that does, and failing that
+ * lies over the HUD's pills, never over a button in it (`buttons`).
  */
-export function stillSpots(o: { width: number; height: number; insets: Insets; overlayTop: number; hud: Box | null; keep: readonly Box[]; finish: boolean }): StillSpots {
+export function stillSpots(o: { width: number; height: number; insets: Insets; overlayTop: number; hud: Box | null; keep: readonly Box[]; buttons?: readonly Box[] }): StillSpots {
   const bounds: Box = { x0: o.insets.left + 8, y0: o.overlayTop + 4, x1: o.width - o.insets.right - 8, y1: o.height - o.insets.bottom - 8 };
   const avoid = o.hud ? [o.hud, ...o.keep] : [...o.keep];
   const middle = { x: o.width / 2, y: o.height * 0.62 };
@@ -271,9 +284,8 @@ export function stillSpots(o: { width: number; height: number; insets: Insets; o
     calloutCap = cap;
     if (callout) break;
   }
-  // Last, it may lie over the HUD (never over the flight): the forest and the HUD's numbers stand still under it.
-  callout ??= spotFor(calloutSize(calloutCap), bounds, o.keep, middle);
+  // Last, it may lie over the HUD's pills (never over the flight or a button): the forest and the HUD's numbers stand still under it.
+  callout ??= spotFor(calloutSize(calloutCap), bounds, [...o.keep, ...(o.buttons ?? [])], middle);
   const count = spotFor(countSize(), bounds, avoid, middle);
-  const finish = o.finish ? spotFor(finishSize(), bounds, callout ? [...avoid, callout] : avoid, { x: bounds.x0, y: bounds.y1 }) : null;
-  return { callout, calloutCap, count, finish };
+  return { callout, calloutCap, count };
 }

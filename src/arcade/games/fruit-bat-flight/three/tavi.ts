@@ -317,9 +317,9 @@ export function poseTavi(rig: TaviRig, clock: number, hovering: boolean, reduced
   }
   rig.nearWing.rotation.set(flap, 0, 0);
   rig.farWing.rotation.set(-flap, 0, 0);
-  // A cheer: one happy roll about his own body (Reduce Motion: wings spread wide and held).
+  // A cheer: one happy roll about his own body and a little swell (Reduce Motion: wings spread wide and held, his size steady).
   rig.body.rotation.x = 0.42 + (reduced ? 0 : Math.sin(u * Math.PI) * 0.6);
-  const grow = cheering ? 1 + 0.08 * Math.sin(u * Math.PI) : 1;
+  const grow = cheering && !reduced ? 1 + 0.08 * Math.sin(u * Math.PI) : 1;
   rig.root.scale.setScalar(TAVI_SIZE * grow);
 }
 

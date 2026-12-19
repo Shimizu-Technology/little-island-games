@@ -26,6 +26,7 @@ const runtime = vi.hoisted(() => ({
   clear: [] as number[],
   meter: false,
   surface: [] as FlightSurfaceProps[],
+  fontScale: 1,
 }));
 vi.mock('react-native', () => {
   class ValueXY {
@@ -40,7 +41,7 @@ vi.mock('react-native', () => {
     Pressable: 'Pressable',
     Platform: { get OS() { return runtime.os; } },
     Animated: { View: 'AnimatedView', ValueXY },
-    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: runtime.fontScale }),
     AccessibilityInfo: {
       isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
       addEventListener: () => ({ remove() {} }),
@@ -89,16 +90,24 @@ const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/t
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL, ringLabel, sayRight, sayWrong } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
-const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
+const { canopyHudFit, canopyHudItems, HUD_STYLE, hudBox, textWidth } = await import('../src/arcade/games/fruit-bat-flight/play/layout');
+const { equation } = await import('../src/arcade/games/scrolling/content');
 
 const FRAME = 1 / 60;
 const L1 = canopyLevel('learn-1')!;
 const SEED = 4242;
 const QS = canopyQuestions(L1.index, SEED, L1.target);
+/** The portrait HUD row's bottom as the rules lay it out (play/layout.ts) for this round under a header of `top`, at text size `font`. */
+function estimateBottom(top: number, font: number) {
+  const widestSum = QS.map(equation).reduce((a, b) => (textWidth(b, 1) > textWidth(a, 1) ? b : a), '');
+  const scr = { width: 390, height: 844, overlayTop: top, fontScale: font, insets: { top: 0, bottom: 0, left: 0, right: 0 }, view: flightView(390, 844) };
+  const fit = canopyHudFit({ target: L1.target, widestSum }, scr);
+  return hudBox(canopyHudItems({ target: L1.target, widestSum, sumSize: fit.sumSize }), scr, fit.cap, fit.bare).y1 + HUD_STYLE.below;
+}
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, meter: false, clear: [], surface: [] });
+  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, meter: false, clear: [], surface: [], fontScale: 1 });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -399,10 +408,22 @@ describe('the board', () => {
     expect(runtime.view!.phase).toBe('fly');
   });
 
+  // p2.11 (#195) review N-4: at the largest text the sum pill alone is about 59 pt tall; a fixed 56 pt row left it 13 pt into the forest.
+  it("estimates the HUD row from the rules' own layout before it is measured, at the largest text too", async () => {
+    runtime.fontScale = 3;
+    await mount({ overlayTop: 100 });
+    expect(runtime.clear).toHaveLength(1);
+    expect(runtime.clear[0]).toBeCloseTo(estimateBottom(100, 3) / 844, 12);
+    // Six above, the grown sum pill's row (about 59 pt) and four below: never the old fixed 56.
+    expect(estimateBottom(100, 3) - 100).toBeGreaterThanOrEqual(69);
+    expect(estimateBottom(100, 1) - 100).toBeLessThan(estimateBottom(100, 3) - 100);
+  });
+
   it('fixes the header\'s clearance before the first frame and keeps it for the board\'s size, so the camera never moves in a round', async () => {
     await mount({ overlayTop: 100 });
-    // Portrait, before anything is measured: an estimate of the HUD row.
-    expect(runtime.clear).toEqual([(100 + HUD_ROW_ESTIMATE) / 844]);
+    // Portrait, before anything is measured: the rules' estimate of the HUD row (play/layout.ts) at this text size, for this round's widest sum.
+    expect(runtime.clear).toHaveLength(1);
+    expect(runtime.clear[0]).toBeCloseTo(estimateBottom(100, 1) / 844, 12);
     const layout = (y: number, height: number) => act(async () => byId('canopy3d-hud').props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 370, height } } }));
     // Measured before the first frame: that is the one used.
     await layout(106, 46);

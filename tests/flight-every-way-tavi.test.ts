@@ -9,18 +9,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Vector3 } from 'three';
 import { defaultLook } from '../src/islander/look';
-import { canopyLevels, RINGS, type RingIndex } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
+import { canopyLevels, RINGS, type CanopyLevel, type RingIndex } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
+import { equation } from '../src/arcade/games/scrolling/content';
+import { canopyHudFit, canopyHudItems, HUD_STYLE, hudBox, textWidth } from '../src/arcade/games/fruit-bat-flight/play/layout';
 import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { GLIDER_LENGTH } from '../src/arcade/games/fruit-bat-flight/three/tavi';
-import { ISLANDER_OVAL_W, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { flightView, ISLANDER_OVAL_W, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
-/** CanopyBoard.tsx's estimate of the portrait HUD row's bottom below the header (its HUD_ROW_ESTIMATE). */
-const HUD_ROW_ESTIMATE = 56;
 /** #381's eight screens (tests/flight-worlds-play.test.ts): the shared header's height at text size 1 and at the largest text. */
 const SCREENS = [
   { width: 390, height: 844, header: [119, 154] },
@@ -50,11 +50,25 @@ function screenRect(box: Box3, camera: FlightStage['world']['camera']): Rect {
 type Tally = { frames: number; ahead: number; nearest: number; wallAt: number };
 
 /** One whole level through its own stage, as the board keys one stage to each round: CanopyBoard.tsx's own order (rules, rings, stage). */
-function playLevel(clear: number, levelIndex: number, size: (typeof SCREENS)[number], think: number, helper: boolean, tally: Tally, fails: string[]) {
-  const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot });
-  stage.setClearTop(clear);
+/**
+ * As CanopyBoard.tsx sets it before the HUD row is measured: below the row as the rules lay it out for this round's
+ * widest sum at this text size (play/layout.ts), below the header alone in landscape.
+ */
+function clearFor(size: (typeof SCREENS)[number], header: number, text: 0 | 1, level: CanopyLevel, questions: readonly Parameters<typeof equation>[0][]) {
+  const wide = size.width > size.height;
+  if (wide) return (header + 4) / size.height;
+  const widestSum = questions.map(equation).reduce((a, b) => (textWidth(b, 1) > textWidth(a, 1) ? b : a), '');
+  const scr = { width: size.width, height: size.height, overlayTop: header, fontScale: text ? Infinity : 1, insets: { top: 0, bottom: 0, left: 0, right: 0 }, view: flightView(size.width, size.height) };
+  const fit = canopyHudFit({ target: level.target, widestSum }, scr);
+  return (hudBox(canopyHudItems({ target: level.target, widestSum, sumSize: fit.sumSize }), scr, fit.cap, fit.bare).y1 + HUD_STYLE.below) / size.height;
+}
+
+function playLevel(header: number, text: 0 | 1, levelIndex: number, size: (typeof SCREENS)[number], think: number, helper: boolean, tally: Tally, fails: string[]) {
   const level = canopyLevels[levelIndex];
   const run = new CanopyRun(level, 7 + levelIndex, helper);
+  const clear = clearFor(size, header, text, level, run.questions);
+  const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot });
+  stage.setClearTop(clear);
   run.configure({ active: true, helper, onHud: () => {}, onCue: () => {}, onEnd: () => {} });
   const record = { x: 0, numbers: [0, 0, 0] as [number, number, number], heights: [0, 0, 0] as [number, number, number], chosen: null as FlightRingsExtra['chosen'], result: null as FlightRingsExtra['result'] };
   const tb = new Box3(), rb = new Box3(), kb = new Box3();
@@ -123,13 +137,11 @@ describe('Tavi in Number Canopy, on every screen, at every text size', () => {
     const fails: string[] = [];
     for (const text of [0, 1] as const) {
       const header = size.header[text];
-      // As CanopyBoard.tsx sets it: below the portrait HUD row (its estimate), below the header alone in landscape.
-      const clear = size.width > size.height ? (header + 4) / size.height : (header + HUD_ROW_ESTIMATE) / size.height;
       const tally: Tally = { frames: 0, ahead: 0, nearest: Infinity, wallAt: -1e9 };
       for (let l = 0; l < canopyLevels.length; l++) {
         // Answering at once and after two seconds' thought (fewer levels for the slower child: the same moments, longer).
-        playLevel(clear, l, size, 0, l % 2 === 1, tally, fails);
-        if (l % 4 === 0) playLevel(clear, l, size, 2, false, tally, fails);
+        playLevel(header, text, l, size, 0, l % 2 === 1, tally, fails);
+        if (l % 4 === 0) playLevel(header, text, l, size, 2, false, tally, fails);
       }
       report[text ? 'largest' : 'default'] = `${tally.frames} frames, ahead of the Islander ${((100 * tally.ahead) / tally.frames).toFixed(1)}%, nearest ${tally.nearest.toFixed(2)}`;
     }

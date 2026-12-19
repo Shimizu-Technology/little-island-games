@@ -20,6 +20,8 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { createEmptyEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
+import { buildTavi, CHEER_SECONDS, poseTavi, TAVI_SIZE } from '../src/arcade/games/fruit-bat-flight/three/tavi';
+import { createMaterials } from '../src/arcade/kit3d/paint';
 import type { Atmosphere } from '../src/atmosphere/palette';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 
@@ -153,6 +155,36 @@ describe('Reduce Motion in a whole flight', () => {
     expect(off.blinked).toBeGreaterThan(0);
     expect(off.riderOff).toBeGreaterThan(0);
     expect(off.outlined).toBe(0);
+  });
+});
+
+// p2.11 (#195) review N-1: a cheer (every 10 trees, a level's last tree, an Endless best) is past what a whole flight above reaches.
+describe("Tavi's cheer under Reduce Motion", () => {
+  /** Tavi's pose through one whole cheer, frame by frame: his size, his roll and his wings. */
+  function cheer(reduced: boolean) {
+    const materials = createMaterials({ curved: false });
+    const rig = buildTavi(materials);
+    const poses = new Set<string>(), sizes = new Set<number>();
+    for (let t = 0; t <= CHEER_SECONDS + 0.1; t += FRAME) {
+      poseTavi(rig, 10 + t, false, reduced, t);
+      sizes.add(Number(rig.root.scale.x.toFixed(6)));
+      poses.add([rig.root.scale.x, rig.body.rotation.x, rig.nearWing.rotation.x, rig.farWing.rotation.x].map((n) => n.toFixed(6)).join(' '));
+    }
+    materials.dispose();
+    return { poses, sizes };
+  }
+
+  it('spreads his wings wide and holds them, and neither grows nor rolls: one still pose through the cheer, then his own', () => {
+    const { poses, sizes } = cheer(true);
+    expect([...sizes]).toEqual([Number(TAVI_SIZE.toFixed(6))]);
+    // The cheer's held wings, then (past CHEER_SECONDS) his steady ones: two poses, never a motion.
+    expect(poses.size).toBe(2);
+  });
+
+  it('goes red without Reduce Motion: he swells and rolls through the cheer', () => {
+    const { poses, sizes } = cheer(false);
+    expect(Math.max(...sizes)).toBeGreaterThan(TAVI_SIZE * 1.05);
+    expect(poses.size).toBeGreaterThan(30);
   });
 });
 

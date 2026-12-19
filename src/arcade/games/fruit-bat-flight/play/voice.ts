@@ -63,15 +63,16 @@ export class FlightAnnouncer {
       return n === null ? null : FLIGHT_SAY.count(n);
     }
     const parts: string[] = [];
+    const end = ENDED.has(s.phase) && !ENDED.has(was.phase) ? this.result(s) : null;
     const hit = s.lives.hit > was.lives.hit;
     if (hit) {
       parts.push(FLIGHT_SAY.hit(s.lives.hearts));
       this.hitLeft = HIT_HOLD;
-    } else if (s.lives.hearts !== was.lives.hearts || s.lives.maxHearts !== was.lives.maxHearts) {
-      // Helper switched in the middle of a flight changes the hearts; say how many are left.
+    } else if (!end && (s.lives.hearts !== was.lives.hearts || s.lives.maxHearts !== was.lives.maxHearts)) {
+      // Helper switched in the middle of a flight changes the hearts; say how many are left. Switched off
+      // after three or more hits it ends the flight instead, and the result says so on its own.
       parts.push(FLIGHT_SAY.hearts(s.lives.hearts));
     }
-    const end = ENDED.has(s.phase) && !ENDED.has(was.phase) ? this.result(s) : null;
     if (end) {
       parts.push(FLIGHT_SAY.result(end, this.target === null));
       return this.say(parts);

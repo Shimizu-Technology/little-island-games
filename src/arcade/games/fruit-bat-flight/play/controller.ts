@@ -123,9 +123,14 @@ export class FlightRun {
     this.active = o.active;
     if (o.active) {
       // A Helper change made on the Pause sheet counts before the flight comes back: turning it off
-      // after three or more hits ends the flight here, with no "Tap to fly" in between.
-      if (this.state.helper !== o.helper) this.apply({ type: 'helper', value: o.helper });
-      this.apply(RESUME);
+      // after three or more hits ends the flight here, with no "Tap to fly" in between. Both are one
+      // change, so a screen reader hears them as one line ("5 hearts left. Tap to fly.").
+      const was = this.state;
+      let s = was;
+      if (s.helper !== o.helper) s = this.reduce(s, { type: 'helper', value: o.helper });
+      this.state = this.reduce(s, RESUME);
+      this.speak(was, 0);
+      this.publish();
     }
     else {
       this.waiting.length = 0;

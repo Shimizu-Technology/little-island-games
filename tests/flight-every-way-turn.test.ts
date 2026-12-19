@@ -11,7 +11,7 @@ import { defaultLook } from '../src/islander/look';
 import { decodeSteps } from '../src/arcade/games/fruit-bat-flight/flight/bot';
 import { flightLevel, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import type { FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
-import { DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
+import { COUNT_TICKS, DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
@@ -105,6 +105,62 @@ describe('turning the device in the middle of a flight', () => {
       expect(fails).toEqual([]);
     },
   );
+
+  // p2.11 (#195) review N-2: the turns above come mid-flight with no protection; these come while protected and mid-count.
+  it('while protected after a hit, and again in the middle of the 3, 2, 1 count: protection kept whole, the count started over', () => {
+    const run = new FlightRun(flightLevel('w1-1')!, 0, false);
+    run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} });
+    const stage = new FlightStage({ world: 'w1', look: defaultLook });
+    let [w, h] = [390, 844];
+    const draw = (dt: number) => drawFlightFrame(run, stage, dt, w, h, false);
+    const turn = () => {
+      [w, h] = [h, w];
+      run.hold();
+      draw(0);
+    };
+    // Into the first tree, then a tap from the hover: flying again, protected.
+    for (let i = 0; i < 60 * 20 && run.state.lives.hit === 0; i++) {
+      if (run.state.phase === 'start') run.tap();
+      draw(DT);
+    }
+    expect(run.state.phase).toBe('hover');
+    run.tap();
+    for (let i = 0; i < 12; i++) draw(DT);
+    expect(run.state.phase).toBe('fly');
+    expect(run.state.protect).toBeGreaterThan(0);
+    // Turned while protected: frozen to "Tap to fly" with the protection left exactly as it was.
+    const protectedAt = run.state;
+    turn();
+    expect(run.state.phase).toBe('ready');
+    expect(run.state.protect).toBe(protectedAt.protect);
+    expect(same(protectedAt, run.state)).toEqual([]);
+    // The count starts; turned again halfway through it: back to "Tap to fly", nothing else changed.
+    run.tap();
+    for (let i = 0; i < COUNT_TICKS / 2; i++) draw(DT);
+    expect(run.state.phase).toBe('count');
+    expect(run.state.count).toBeLessThan(COUNT_TICKS);
+    const counting = run.state;
+    turn();
+    expect(run.state.phase).toBe('ready');
+    expect(same(counting, run.state)).toEqual([]);
+    // The next tap counts 3, 2, 1 from the start, and the flight goes on protected as it was when the device first turned.
+    run.tap();
+    draw(DT);
+    expect(run.state.phase).toBe('count');
+    expect(run.state.count).toBe(COUNT_TICKS - 1);
+    for (let i = 0; i < COUNT_TICKS + 5 && run.state.phase === 'count'; i++) {
+      expect(run.state.protect).toBe(protectedAt.protect);
+      draw(DT);
+    }
+    expect(run.state.phase).toBe('fly');
+    expect(run.state.protect).toBe(protectedAt.protect);
+    expect(run.state.lives).toEqual(protectedAt.lives);
+    // And on it flies from where it was, its protection running down again.
+    for (let i = 0; i < 3; i++) draw(DT);
+    expect(run.state.x).toBeGreaterThan(protectedAt.x);
+    expect(run.state.protect).toBeLessThan(protectedAt.protect);
+    stage.dispose();
+  });
 
   it('goes red for a turn that changes the engine state: a turn that also drops a heart is caught', () => {
     const a = new FlightRun(flightLevel('w1-1')!, 0, false).state;
