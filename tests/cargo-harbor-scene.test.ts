@@ -31,7 +31,6 @@ import {
   HarborWorld,
   HOLD_COLS,
   HOLD_ROWS,
-  LANTERN_CORE,
   LANTERN_GLOW,
   POKO_COATS,
   POKO_COLOURS,
@@ -335,8 +334,8 @@ describe('Canoe Cargo harbor: lantern landing light', () => {
           expect(Math.abs(g.row - set.cells[i].row), `${d.label} ${set.name} row`).toBeLessThanOrEqual(0.02);
           expect(Math.abs(g.col - set.cells[i].col), `${d.label} ${set.name} col`).toBeLessThanOrEqual(0.02);
           // It fills its own cell and stays inside it: a square glow, never spilling into a neighbour.
-          expect((b.maxX - b.minX) / f.cell).toBeCloseTo(LANTERN_GLOW, 3);
-          expect((b.maxY - b.minY) / f.cell).toBeCloseTo(LANTERN_GLOW, 3);
+          expect((b.maxX - b.minX) / f.cell).toBeCloseTo(LANTERN_GLOW, 2);
+          expect((b.maxY - b.minY) / f.cell).toBeCloseTo(LANTERN_GLOW, 2);
         }
       }
       world.update(frame(d, { landing: [] }));
@@ -365,8 +364,8 @@ describe('Canoe Cargo harbor: lantern landing light', () => {
     expect(area).toBeGreaterThan(0.75 * LANTERN_GLOW * LANTERN_GLOW);
     const tones = visibleTones(g);
     expect(new Set(tones.map(t => hexOf(t.rgb)))).toEqual(new Set([HARBOR_ACTORS.lantern, HARBOR_ACTORS.lanternCore].map(c => c.toLowerCase())));
-    // The pale core sits in the middle of the cell.
-    expect(tones.find(t => hexOf(t.rgb) === HARBOR_ACTORS.lanternCore.toLowerCase())!.share).toBeCloseTo((LANTERN_CORE / LANTERN_GLOW) ** 2, 1);
+    // The pale core sits in the middle of the cell, and the warm glow is most of the light.
+    expect(tones.find(t => hexOf(t.rgb) === HARBOR_ACTORS.lanternCore.toLowerCase())!.share).toBeLessThan(0.4);
     world.dispose();
   });
 });

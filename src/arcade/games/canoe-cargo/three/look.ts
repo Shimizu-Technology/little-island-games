@@ -56,6 +56,8 @@ export const HARBOR_TIMBER = {
   /** The hold's inside back: one dark plank per column, two shades. */
   hold: '#2A1C14',
   holdAlt: '#33231A',
+  /** The narrow grooves between the planks: darker than both, so the floor never shows the water behind it. */
+  holdSeam: '#160D08',
   wall: '#A0653A',
   wallDark: '#6E4122',
   carving: '#E4B36A',

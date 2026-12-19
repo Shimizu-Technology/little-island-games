@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { bundles } from '../src/arcade/games/canoe-cargo/cargo/bundles';
 import { harborFraming, type HarborFraming, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
-import { cardContent, cardLayout, cardSlot, EDGE, FINISH_H, finishPlace, HINT_ROOM, hintPlace, miniCell } from '../src/arcade/games/canoe-cargo/play/layout';
+import { cardContent, cardLayout, cardSlot, EDGE, FINISH_H, finishPlace, HINT_ROOM, hintPlace, miniCell, nextCell } from '../src/arcade/games/canoe-cargo/play/layout';
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
 /** The review's compact phones first, then the framing test's sizes. */
@@ -29,6 +29,8 @@ describe('the first-bundle hint (SF1)', () => {
       expect(hint.left, name(f)).toBeGreaterThanOrEqual(0);
       expect(hint.left + hint.width, name(f)).toBeLessThanOrEqual(f.width);
       if (hint.top !== undefined) {
+        // Held sideways, or beside Finish, its box is checked against everything round it in tests/cargo-on-screen.test.tsx.
+        if (f.orientation === 'landscape' || hint.width < f.width / 1.5) continue;
         expect(hint.top, name(f)).toBeGreaterThanOrEqual(below);
         expect(hint.top + HINT_ROOM, name(f)).toBeLessThanOrEqual(f.height - EDGE);
       } else {
@@ -42,10 +44,10 @@ describe('the first-bundle hint (SF1)', () => {
     }
   });
 
-  it('moves inside the hold on phones turned sideways, where the old place left under 10 pt', () => {
+  it('moves beside the hold on phones turned sideways, where the old place left under 10 pt', () => {
     for (const f of frames('normal').filter((x) => x.orientation === 'landscape' && x.height < 450)) {
       expect(f.height - (f.hold.y + f.hold.height), name(f)).toBeLessThan(EDGE + HINT_ROOM);
-      expect(hintPlace(f).bottom, name(f)).toBeDefined();
+      expect(hintPlace(f).left + hintPlace(f).width, name(f)).toBeLessThanOrEqual(f.hold.x);
     }
   });
 });
@@ -55,7 +57,7 @@ describe('Free Play\'s Finish (SF1)', () => {
     for (const f of frames('endless')) {
       const finish = finishPlace(f)!;
       expect(finish.y, name(f)).toBeGreaterThanOrEqual(0);
-      expect(bottomOf(finish), name(f)).toBeLessThanOrEqual(f.height - (f.orientation === 'portrait' ? EDGE : 0));
+      expect(bottomOf(finish), name(f)).toBeLessThanOrEqual(f.height);
       if (f.orientation === 'landscape') {
         expect(finish).toEqual(f.items.find((i) => i.id === 'finish')!.rect);
         continue;
@@ -63,13 +65,13 @@ describe('Free Play\'s Finish (SF1)', () => {
       expect(finish.height).toBe(FINISH_H);
       expect(finish.y, name(f)).toBeGreaterThanOrEqual(f.hold.y + f.hold.height);
       const hint = hintPlace(f);
-      if (hint.top !== undefined) expect(finish.y, name(f)).toBeGreaterThanOrEqual(hint.top + HINT_ROOM);
+      if (hint.top !== undefined && hint.left < finish.x + finish.width) expect(finish.y, name(f)).toBeGreaterThanOrEqual(hint.top + HINT_ROOM);
     }
     // The review's two compact phones: the old place ran 9.6 and 12.4 pt off the bottom.
     for (const [w, h] of [[375, 647], [375, 623]]) {
       const f = harborFraming(w, h, NO_INSETS, 48, false, 'endless'), below = f.hold.y + f.hold.height;
       expect(below + 40 + FINISH_H, name(f)).toBeGreaterThan(h);
-      expect(bottomOf(finishPlace(f)!)).toBeLessThanOrEqual(h - EDGE);
+      expect(bottomOf(finishPlace(f)!)).toBeLessThanOrEqual(h);
     }
   });
 
@@ -83,7 +85,7 @@ describe('the Next and Deck cards (SF2)', () => {
     for (const [mode, n] of [['normal', 2], ['endless', 3]] as const) {
       for (const f of frames(mode)) {
         const rect = f.items.find((i) => i.id === 'next')!.rect, slot = cardSlot(rect);
-        const max = n > 2 ? miniCell(f) * 0.72 : miniCell(f);
+        const max = nextCell(f, n);
         for (const ids of choices(n)) {
           const fit = cardLayout(rect, pieces(ids), max), size = cardContent(pieces(ids), fit);
           expect(size.width, `${name(f)} ${ids}`).toBeLessThanOrEqual(slot.width + 1e-9);

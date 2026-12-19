@@ -64,7 +64,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     // and buttons), because `ownLesson` says false for it. With no level given, today's words stay.
     ownLesson: (level) => playsCargo3D(level, on),
     Teach: (p) => (p.level && playsCargo3D(p.level, on)
-      ? <Suspense fallback={null}><CargoLesson3D learning={isVoyageLevel(p.level)} outfit={p.outfit} active={p.active}/></Suspense>
+      ? <Suspense fallback={null}><CargoLesson3D learning={isVoyageLevel(p.level)} outfit={p.outfit} active={p.active} goal={p.goal}/></Suspense>
       : null),
     teachingDetail: (learning, together, level) => (level && playsCargo3D(level, on)
       ? (isVoyageLevel(level) ? VOYAGE_TEACHING : CARGO_TEACHING)

@@ -24,19 +24,20 @@ export const cardBundle = (name: string, value: number | null) => (value === nul
  * The words under "Show me" for a 3D arcade level or Free Play, matching the lesson above them (play/lesson.ts):
  * a tap anywhere turns the bundle, a drag anywhere slides it while the lantern light shows where it will land,
  * and a flick drops it. They also say what Deck does, and that a full hold costs a heart and brings a Big Wave
- * Rescue rather than ending the round. They replace the interim line CC1.10 left for this ticket.
+ * Rescue rather than ending the round. They are short enough that the sheet's start button shows under them on a
+ * small phone (play/lessonLayout.ts).
  */
 export const CARGO_TEACHING =
-  'Tap anywhere to turn the bundle. Drag anywhere to slide it, and the lantern light glows where it will land. ' +
-  'Flick down to drop it, or pull down slowly to lower it. A full row flashes gold and sends a canoe sailing. ' +
-  'Tap Deck to keep a bundle for later. If the hold fills, a Big Wave Rescue clears the top for one heart.';
+  'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. ' +
+  'Flick down to drop, or pull slowly. Tap Deck to save a bundle. ' +
+  'Full rows flash gold and send canoes sailing. If the hold fills, a Big Wave Rescue costs a heart.';
 /**
  * The words under "Show me" for a 3D Number Voyage level, matching its lesson: nothing falls on its own, the
  * live row totals change as the bundle slides, and a row that makes the sum sails two canoes.
  */
 export const VOYAGE_TEACHING =
   'Nothing falls until you drop it. Slide the bundle and watch the row totals change. ' +
-  'When a row makes the sum, it turns gold: flick down there, and two canoes sail. Tap anywhere to turn. No timer and no hearts.';
+  'A row that makes the sum turns gold: flick down there, and two canoes sail. Tap anywhere to turn. No timer, no hearts.';
 /**
  * The spoken lines for the 3D game, keys in scripts/arcade-speech.json. They have keys of their own, so today's
  * 2D intros keep their words and their recorded clips; src/arcade/unrecorded.ts lists them until the lead records

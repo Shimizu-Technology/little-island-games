@@ -94,7 +94,7 @@ describe('the arcade lesson: slide, turn and drop a bundle into the gap', () => 
     expect(light).toContainEqual({ row: ROWS - 1, col: 1 });
     expect(light.filter((p) => p.row === ROWS - 1)).toEqual([{ row: ROWS - 1, col: 1 }]);
     // The still has the thumb down, under the basket it has just slid.
-    expect(still.thumb).toEqual({ col: middleColumn(still.state), down: 0 });
+    expect(still.thumb).toMatchObject({ col: middleColumn(still.state), down: 0 });
   });
 
   it('flicks it in: the bottom row is full, flashes gold in its clear beat, and sends one canoe sailing', () => {
@@ -148,7 +148,7 @@ describe('the Number Voyage lesson: check the row totals, then sail two canoes',
     const still = at(VOYAGE_LESSON, VOYAGE_LESSON.still);
     expect(words(still)).toEqual(['12 ✓ match · 2 canoes']);
     expect(cargoRowPreview(still.state)[0]).toMatchObject({ row: ROWS - 1, sum: 12, complete: true, match: true, canoes: 2 });
-    expect(still.thumb).toEqual({ col: middleColumn(still.state), down: 0 });
+    expect(still.thumb).toMatchObject({ col: middleColumn(still.state), down: 0 });
   });
 
   it('drops it in: the matching row sends two canoes by the rules, and two canoes sail', () => {
