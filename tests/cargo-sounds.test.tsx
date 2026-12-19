@@ -38,11 +38,11 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/** The switch a test turns on, while the module's own export ships empty (spec: "Off switch"). */
-const world = CARGO_3D as Set<string>;
+/** The switch a test turns on. Every test starts with it empty, and gets back what the app ships afterwards (spec: "Off switch"). */
+const world = CARGO_3D as Set<string>, shipped = [...world];
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); world.clear(); });
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); vi.unstubAllGlobals(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); shipped.forEach(w => world.add(w)); vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
 function Host({ settings }: { settings: Settings }) {

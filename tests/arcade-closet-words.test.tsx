@@ -88,11 +88,12 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
 
 // These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
 const world = PALM_3D as Set<string>, shipped = [...world];
-const hold = CARGO_3D as Set<string>;
+// Canoe Cargo's switch is held the same way.
+const hold = CARGO_3D as Set<string>, holdShipped = [...hold];
 // Rail Parade ships with every mode on (p1.12, issue #221); a test that empties it puts it back.
 const parade = RAIL_3D as Set<string>, paradeShipped = [...parade];
-beforeEach(() => world.clear());
-afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
+beforeEach(() => { world.clear(); hold.clear(); });
+afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); for (const w of holdShipped) hold.add(w); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
 /** Runs `body` with Rail Parade's switch empty, as program/4.0 drew it, then puts it back. */
 async function paradeOff<T>(body: () => Promise<T>): Promise<T> {
   parade.clear();
@@ -227,7 +228,7 @@ describe("with a world switched on in the test's own set, starting from an empty
   });
 });
 
-describe("with a Canoe Cargo world switched on in the test's own set (CARGO_3D stays empty in the app)", () => {
+describe("with a Canoe Cargo world switched on in the test's own set, starting from an empty set", () => {
   it("keeps \"Dress Poko\" and today's outfit words, and draws Poko himself in each outfit in place of the canoe and its badge", async () => {
     for (const on of ["w1", "endless", "learn"]) {
       hold.clear();

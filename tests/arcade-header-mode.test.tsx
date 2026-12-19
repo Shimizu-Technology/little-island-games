@@ -13,6 +13,7 @@ import { arcadeGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -99,6 +100,9 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   palmPrior.worlds = [...served]; served.clear();
   return actual;
 });
+// Canoe Cargo's switch is emptied the same way (tests/helpers/cargo-switch.ts). Its 3D header is held by
+// tests/cargo-play-switch.test.ts.
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -141,6 +145,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+afterAll(restoreCargoSwitch);
 afterAll(async () => {
   const served = (await import('../src/arcade/games/rail-parade/play/choose')).RAIL_3D as Set<string>;
   served.clear(); for (const w of railPrior.worlds) served.add(w);
