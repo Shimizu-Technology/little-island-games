@@ -11,4 +11,6 @@
 export const UNRECORDED: ReadonlySet<string> = new Set<string>([
   // Rail Parade's intro, true for both the 3D parade and the old 2D worlds from the switch-on (p1.11).
   "arcade-rail-intro",
+  // Clever Chicks' intro, true for the 3D garden's one-step parade (p1.12).
+  "arcade-rail-learn",
 ]);
