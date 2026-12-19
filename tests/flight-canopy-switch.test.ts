@@ -124,7 +124,8 @@ describe('with Number Canopy\'s own id switched on in a test', () => {
       expect(el.type).toBe(m.CanopyBoard3D);
       expect(el.props).toEqual({
         level: m.canopy.canopyLevel(id), seed: 12345, helper: false, active: true, atmosphere: { timeOfDay: 'night', weather: 'rain' },
-        onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 92, overlayInsets: { left: 0, right: 0, bottom: 34 }, width: 390, height: 700,
+        // The saved outfit opens the glider the Islander flies (#193).
+        outfit: 'sunhat', onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 92, overlayInsets: { left: 0, right: 0, bottom: 34 }, width: 390, height: 700,
       });
     }
     for (const id of ['w1-1', 'w3-2'] as const) expect((m.play.Board(props(m.play.level(id)) as never) as unknown as El).type).toBe(m.ScrollBoard);

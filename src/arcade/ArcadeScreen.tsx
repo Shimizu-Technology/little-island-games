@@ -242,6 +242,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, person.helper]);
   useEffect(() => { arcade({ type: "visit", game: game.id }, expected); }, [arcade, expected, game.id]);
+  // A game may hold the phone upright while its screen is open; closing the screen gives back the app's own rotation.
+  const lockUpright = play.lockUpright;
+  useEffect(() => lockUpright?.(), [lockUpright]);
   // A game's own per-visit state (Crab Crossing's frame meter) starts again on the level map and when the screen goes.
   const onMap = play.onMap;
   useEffect(() => { if (!level) onMap?.(); }, [level, onMap]);
@@ -273,7 +276,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // so Play again never works the learner out again from a name that a rename may since have changed.
     if (seat1?.learner && partner.learner === undefined) setPartner(previous => ({ ...previous, learner: seat1.learner! }));
     if (level === "endless" || play.familyMatch) store.rememberPlayers(together ? newMatch(match.names).names : [name]);
-    sound.say((play.startSpeech ?? play.speech)(level !== "endless" && level?.world === "learn", together)); toTop();
+    sound.say((play.startSpeech ?? play.speech)(level !== "endless" && level?.world === "learn", together, level ?? undefined)); toTop();
   }
   const onSaveReef = useCallback((state: ReefState) => {
     if (round) arcade({ type: "save-round", session: { version: 1, game: "reef-builder", round, state: withReefHelp(state, helperUsed.current), ...(launchDare.current !== null && liveRound.current === round ? { dare: launchDare.current } : {}) } }, expected);
@@ -291,7 +294,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const onEnd = useCallback((fixed?: ArcadeFixedResult) => {
     if (endedNow.current?.round !== round) setEnded({ round, helper: helperNow.current, ...(fixed ? { fixed } : {}) });
   }, [round, setEnded]);
-  function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together)); }
+  function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together, level ?? undefined)); }
   // Every save of a round's result passes through `saveRound`, and `credited` lets it save each round at most once.
   // It answers true when the round's result is saved, by this call or an earlier one. When the save fails, it says so
   // on the Pause sheet and keeps the round open, so the child can try again or choose to return to the map.
@@ -354,7 +357,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const nextOpen = nextId && levelOpen(p, nextId);
   const goal = level ? play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]) : "";
   const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); if (startAfterTeach.current) start(); else setSheet(null); };
-  const onHear = () => sound.say(play.speech(isLearning, together));
+  const onHear = () => sound.say(play.speech(isLearning, together, level ?? undefined));
   // Crab and Lagoon draw under a translucent header and place their HUDs below its measured height.
   // Header and start-dock text stop growing at 2x: at the largest sizes they otherwise fill the screen and leave the
   // start card, with its Helper and Dare choices, only a sliver to scroll in.
@@ -968,7 +971,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>
 
-    <Sheet overGame visible={sheet === "teach"} title="Show me" onClose={() => { startAfterTeach.current = false; setSheet(null); }}>{play.Teach ? <PlayTeaching goal={goal} detail={play.teachingDetail?.(isLearning, together, level ?? undefined) ?? ""} onHear={onHear} onPlay={onTeachPlay}><play.Teach learning={isLearning} together={together} goal={goal} onTone={sound.tone} outfit={p.outfit} active={foreground && sheet === "teach"} level={level ?? undefined}/></PlayTeaching> : <Teaching game={game} learning={isLearning} onHear={onHear} onPlay={onTeachPlay}/>}</Sheet>
+    <Sheet overGame visible={sheet === "teach"} title="Show me" onClose={() => { startAfterTeach.current = false; setSheet(null); }}>{play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level))) ? <PlayTeaching goal={goal} detail={play.teachingDetail?.(isLearning, together, level ?? undefined) ?? ""} onHear={onHear} onPlay={onTeachPlay}><play.Teach learning={isLearning} together={together} goal={goal} onTone={sound.tone} outfit={p.outfit} active={foreground && sheet === "teach"} level={level ?? undefined}/></PlayTeaching> : <Teaching game={game} learning={isLearning} onHear={onHear} onPlay={onTeachPlay}/>}</Sheet>
     <Sheet visible={sheet === "book"} title="Sticker book" onClose={() => setSheet(null)}><StickerBook person={person}/></Sheet>
     <Sheet visible={sheet === "outfits"} title={closetTitle(game)} onClose={() => setSheet(null)}><OutfitCloset game={game} person={person} onSelect={outfit => arcade({ type: "outfit", game: game.id, outfit }, expected)}/></Sheet>
     <Sheet visible={sheet === "chest"} title="A little treasure" onClose={closeChest}>{chestOffer?.game === game.id && <TreasureChest key={chestOffer.round} offer={chestOffer} game={game} expected={expected} active={foreground && sheet === "chest"} onClose={closeChest}/>}</Sheet>

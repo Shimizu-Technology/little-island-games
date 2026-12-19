@@ -8,6 +8,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { FlightView as RulesView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import type { FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import type { FlightSurfaceProps } from '../src/arcade/games/fruit-bat-flight/play/touchSurface';
@@ -23,6 +24,7 @@ const runtime = vi.hoisted(() => ({
   options: null as null | Record<string, unknown>,
   disposed: 0,
   clear: [] as number[],
+  meter: false,
   surface: [] as FlightSurfaceProps[],
 }));
 vi.mock('react-native', () => {
@@ -45,7 +47,7 @@ vi.mock('react-native', () => {
     },
   };
 });
-vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: false } } } }));
+vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => 'look' }));
@@ -79,9 +81,11 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
   },
 }));
 
+const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICKS } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
 const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
 const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
@@ -93,7 +97,7 @@ const QS = canopyQuestions(L1.index, SEED, L1.target);
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, clear: [], surface: [] });
+  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, meter: false, clear: [], surface: [] });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -142,6 +146,25 @@ const activate = (i: number) => act(async () => ringButton(i).props.onAccessibil
 const tapAway = () => act(async () => runtime.surface.at(-1)!.tap());
 
 describe('the board', () => {
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    runtime.meter = true;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetFlightTally();
+    await mount();
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(flightTally()).toMatchObject({ slow: 0, screen: true });
+    const before = flightTally().frames;
+    await play(10, 6);
+    expect(flightTally().slow).toBe(1);
+    expect(flightTally().frames).toBe(before + 10);
+  });
+
+  it('gives the Islander the glider their saved outfit opens, as the flying worlds do (#193)', async () => {
+    await mount({ outfit: 'starlight' });
+    expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.starlight);
+  });
+
   it('shows the sum and answers against the target, and no hearts anywhere', async () => {
     await mount({ overlayTop: 70 });
     await frame();
@@ -155,6 +178,8 @@ describe('the board', () => {
     // The scene: Sunset Forest, with the rings slot and the numbers of the first question.
     expect(runtime.options!.world).toBe('w1');
     expect(runtime.options!.rings).toBe(createRingsSlot);
+    // With no outfit given, the Islander flies the woven leaf glider (#193).
+    expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.island);
     expect(runtime.rings!.numbers).toEqual(QS[0].choices);
     expect(runtime.rings!.heights).toEqual(RING_Y);
     expect(runtime.view!.hovering).toBe(true);

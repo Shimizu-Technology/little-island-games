@@ -8,10 +8,13 @@ import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
+import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { LagoonInsets } from '../../scrolling/Board';
 import type { FlightResult } from '../flight/engine';
 import type { FlightLevel } from '../flight/levels';
+import { flightGlider } from '../three/gliders';
 import { FlightRun } from './controller';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
@@ -27,6 +30,10 @@ export type FlightBoardProps = {
   helper: boolean;
   active: boolean;
   atmosphere?: Atmosphere;
+  /** The saved outfit: the Islander flies the glider it opens (three/gliders.ts). Their own look never changes. */
+  outfit?: OutfitId;
+  /** Endless only: the best on the family board for the name on the card, or null for a name with none. */
+  best?: number | null;
   /** `helped` is the engine's own: Helper was on at some point in this flight. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
   /** The engine has a result: called before the result's beat, so a later Helper switch can't change it. */
@@ -50,15 +57,17 @@ const RESULT_BEAT: Record<NonNullable<ArcadeResult['outcome']>, number> = { clea
  * glider. The flight lives outside React (controller.ts); React draws the HUD, "Tap to fly", the
  * 3, 2, 1 count and Finish from what the flight publishes.
  */
-export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
+export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', best = null, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
   const reduced = useReducedMotion();
   // The pilot is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
-  const [run] = useState(() => new FlightRun(level, seed, helper));
+  // A round keeps the glider and the best it started with.
+  const [glider] = useState(() => flightGlider(outfit));
+  const [run] = useState(() => new FlightRun(level, seed, helper, best));
   const stage = useMemo(
-    // Endless keeps Sunset Forest's scenery in this build.
-    () => new FlightStage({ world: level === 'endless' ? 'w1' : level.world, look, atmosphere }),
+    // Endless keeps Sunset Forest's scenery in this build. Tavi flies alongside (three/tavi.ts).
+    () => new FlightStage({ world: level === 'endless' ? 'w1' : level.world, look, atmosphere, gliderDesign: glider }),
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -72,6 +81,8 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
       active, helper, onHud: setHud, onEnd: setEnding,
       // Every cue, each on its own: two on one frame both play.
       onSound: (cue, moment) => { const t = flightTone(cue, moment.inLine); if (t) onTone(t.tone, t.haptic); },
+      // Tavi's cheer plays through the same sound path.
+      onCheer: () => { const t = flightTone('cheer'); if (t) onTone(t.tone, t.haptic); },
     });
   }, [run, active, helper, onTone]);
 
@@ -89,11 +100,11 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, onResul
 
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
-  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
-    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments);
+    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments, run.cheers);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.moving, flightTally());
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed as soon as the engine reports it, before the result's beat.

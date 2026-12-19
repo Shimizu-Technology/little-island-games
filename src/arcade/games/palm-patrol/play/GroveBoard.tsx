@@ -8,6 +8,7 @@ import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import { HOVER_Y, PICK_BOTTOM, PICK_SPLITS, PICK_TOP, SLOT_X, type GroveLevel, type Slot } from '../patrol/numberGrove';
@@ -17,6 +18,7 @@ import { GROVE_ACTORS } from '../three/look';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { stageInsets } from './framing';
+import { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, PROMPT_Y } from './groveLayout';
 import {
   COLUMN_GAP, DOT_TEXT_MAX, dotRows, dotsPerRow, groveHelpPlace, HELP_LINE, HELP_LINES, HELP_TEXT_MAX, HELP_Y, HINT_FONT, HINT_GAP, HINT_LINE, HINT_LINES, HINT_MAX_W, HINT_PAD, hintWidth,
   HINT_TEXT_MAX, NOTICE_LINE, NOTICE_Y, SIDE_STATS_TOP, STAT_GAP, STAT_LINE, STAT_TEXT_MAX,
@@ -52,14 +54,12 @@ export type NumberGroveBoardProps = {
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Room the "controls" bar keeps for Back and Pause at either end. */
 const BAR_SIDE = 66;
-/** Where things sit in the playfield (logical units): the prompt near the top; the notice and Help (groveFit.ts) under the beetles. */
-export const PROMPT_Y = 20;
+/**
+ * Where things sit in the playfield (logical units): the prompt and the number badges (groveLayout.ts, shared with
+ * the "Show me" lesson so it draws them the same way), and the notice and Help (groveFit.ts) under the beetles.
+ */
+export { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, PROMPT_Y } from './groveLayout';
 export { HELP_Y, NOTICE_Y };
-/** The number badge each beetle wears: a disc this wide (u), centred this far above the beetle's middle. */
-export const BADGE_U = 40;
-export const BADGE_LIFT = 6;
-/** Badges are never smaller than this on screen (pt), however small the grove is drawn. */
-export const BADGE_MIN_PT = 34;
 
 /** Each beetle's tap column, left to right, in logical x: halfway between neighbours, edge to edge. */
 const COLUMNS: readonly [number, number][] = [[0, PICK_SPLITS[0]], [PICK_SPLITS[0], PICK_SPLITS[1]], [PICK_SPLITS[1], 360]];
@@ -126,7 +126,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
 
   const framing = useMemo(() => groveFraming(width, height, stageInsets(overlayTop)), [width, height, overlayTop]);
 
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     if (dt > 0) clock.current += dt;
     const t = clock.current;
@@ -138,7 +138,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
       bursts: bursts.current.map(b => ({ kind: b.kind, x: b.x, y: b.y, t: t - b.at, seed: b.seed })),
     });
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.state.phase === 'play');
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.state.phase === 'play');
   }, [run, stage, reduced, meter, width, height, overlayTop, atmosphere, launcher]);
 
   const told = useRef(false);

@@ -21,7 +21,7 @@
     "src/arcade/kit3d/paint.ts": "e98cce058faca28f71012feb41575621c6fb1720362df6111fc2a770bc42a9ba",
     "src/arcade/lives.ts": "fd8e24564cd8afe022acc1ac6003fe43a2f41151a0003d4883a9a9f223a5ce26",
     "src/arcade/types.ts": "d9646528a03475642f03283cd96b7e9f81088cdda2cdee4ef6395e17ed6a7246",
-    "tests/crossing-access-sweeps.ts": "100d5266730933b5d8349abc9e633a379fef181441303b6283a95869a0cb57d6"
+    "tests/crossing-access-sweeps.ts": "6e93434d247338f8ab55b75e260c354fb3784d080ade65c3cd12dcdf767a1b60"
   },
   "result": {
     "cases": {
@@ -294,19 +294,19 @@
       "lane w1-5 3926429283": {
         "asked": 128
       },
-      "lane w4-1 2459894360": {
-        "asked": 0
+      "lane w3-5 249897956": {
+        "asked": 512
       },
-      "lane w4-1 2724222282": {
-        "asked": 0
+      "lane w3-5 3416432115": {
+        "asked": 256
       },
-      "lane w4-4 3043649839": {
-        "asked": 0
+      "lane w5-3 1542434426": {
+        "asked": 384
       },
-      "lane w4-4 508953794": {
-        "asked": 0
+      "lane w5-3 3622324203": {
+        "asked": 384
       }
     },
-    "cpuSeconds": 64
+    "cpuSeconds": 62
   }
 }

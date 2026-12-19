@@ -10,6 +10,7 @@ import { commands, step, start } from '../src/learn/games/crab-commands/engine';
 import { decodeProgram, encodeProgram, type PackedProgram } from '../src/learn/program/codec';
 import { nodeCost, type Program } from '../src/learn/program/model';
 import { programOperations } from '../src/learn/program/operations';
+import { exportedTree } from './helpers/exported-tree';
 vi.mock('../src/challenge/registry.generated', () => ({ challengeEntries: [] }));
 
 type Entry = { role: string; descriptor: Descriptor; witness: unknown; cards: number };
@@ -139,7 +140,8 @@ describe('C1d difficulty: a flat greedy player with no loops fails the top rungs
       if (['twist', 'short'].includes(e.role) || idea === 'songs' || idea === 'fog') expect(fails, `${idea} ${e.role}`).toBe(true);
     }
   });
-  it('documents how a child who finds Level 3 too easy steps up', () => {
+  // docs/ is left out of the public export.
+  it.skipIf(exportedTree)('documents how a child who finds Level 3 too easy steps up', () => {
     const doc = readFileSync('docs/CRAB_DEPTH.md', 'utf8');
     for (const phrase of ['Level 3', 'Level 4', 'Level 5', 'Deep Water', 'greedy']) expect(doc).toContain(phrase);
   });

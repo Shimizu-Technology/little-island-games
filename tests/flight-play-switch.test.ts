@@ -82,13 +82,16 @@ const title = (m: Loaded, level: Loaded['play']['levels'][number] | 'endless') =
 /** What the shared screen asks the entry for under Helper on the card and the Pause sheet (helperDetail, #310). */
 const helper = (m: Loaded, learning: boolean, level: Loaded['play']['levels'][number] | 'endless') =>
   typeof m.play.helperDetail === 'function' ? m.play.helperDetail(learning, level) : m.play.helperDetail;
+const everyMode = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const;
 const flightDares = (m: Loaded) => m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight').map((d) => [d.level, d.title, d.detail]);
 
 describe('with the switch empty, as it ships', () => {
   it('ships with no world switched on', async () => {
     const mod = await import('../src/arcade/games/fruit-bat-flight/play/choose');
     expect([...mod.FLIGHT_3D]).toEqual([]);
-    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/choose.ts', 'utf8')).toMatch(/new Set<WorldId \| 'endless'>\(\[\]\)/);
+    // The set itself lives in play/switch.ts (it imports nothing, so shared tables can read it); choose.ts re-exports it.
+    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/switch.ts', 'utf8')).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\);/);
+    expect(mod.FLIGHT_3D).toBe((await import('../src/arcade/games/fruit-bat-flight/play/switch')).FLIGHT_3D);
   });
 
   it('keeps every level, name, card goal, goal line and world note as today', async () => {
@@ -126,7 +129,8 @@ describe('with the switch empty, as it ships', () => {
     expect(m.play.speech(true)).toBe('arcade-flight-math');
     expect(m.play.startSpeech).toBeUndefined();
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
-    expect(m.play.heroWithIslander).toBeUndefined();
+    // Today's pictures: the bat alone on the map, card, Pause sheet and result, in every world.
+    for (const world of everyMode) expect(m.play.heroWithIslander?.(world) ?? false, world).toBe(false);
     expect(m.play.islanderAlone).toBeUndefined();
     const teach = (m.play.Teach as (p: object) => El)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'island', active: true });
     expect(teach.type).toBe(m.Rehearsal);
@@ -198,8 +202,14 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
         level: level === 'endless' ? 'endless' : m.rules.flightLevel(level.id), seed: 12345, helper: false, active: true,
         atmosphere: { timeOfDay: 'night', weather: 'rain' }, onResult: p.onResult, onEnd: p.onEnd, onTone: p.onTone, overlayTop: 92,
         overlayInsets: { left: 0, right: 0, bottom: 34 }, width: 390, height: 700,
+        // The saved outfit opens its glider (#193); no name on the card has an Endless best here.
+        outfit: 'sunhat', best: null,
       });
     }
+    // Endless gets the best on the family board for the first name on the card, for Tavi's cheer.
+    const scores = [{ game: 'fruit-bat-flight', name: 'Wren', score: 31 }, { game: 'fruit-bat-flight', name: 'Juniper', score: 50 }, { game: 'lagoon-run', name: 'Wren', score: 90 }];
+    expect((m.play.Board(props('endless', { scores }) as never) as unknown as El).props.best).toBe(31);
+    expect((m.play.Board(props(m.play.level('w1-2'), { scores }) as never) as unknown as El).props.best).toBeNull();
     for (const id of ['w2-1', 'w4-4', 'w6-8', 'learn-3'] as const) oldBoard(m, m.play.level(id));
   });
 
@@ -220,7 +230,8 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     expect(m.play.speech(false)).toBe('arcade-flight-intro');
     expect(m.play.speech(true)).toBe('arcade-flight-math');
     expect(m.play.teachingDetail!(false, false)).toBe(TODAY_TEACH);
-    expect(m.play.heroWithIslander).toBeUndefined();
+    // The pictures on the map, card, Pause sheet and result follow the switch, world by world (#193).
+    for (const world of everyMode) expect(m.play.heroWithIslander!(world), world).toBe(world === 'w1' || world === 'endless');
   });
 
   it('keeps a dare\'s meaning, and so its saved mark, whichever words it shows', async () => {
@@ -239,16 +250,23 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     oldBoard(m, m.play.level('w1-1'));
   });
 
-  it('keeps a world the new rules don\'t yet describe on the old flight and its note, even when listed', async () => {
+  it('keeps Worlds 2 to 6 on the old flight and their notes while the set leaves them out, and plays the new rules once listed', async () => {
     const worlds = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
+    for (const on of [[], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
+      const m = await withWorlds(...on);
+      for (const world of worlds) {
+        const level = m.play.level(`${world}-5`);
+        expect(m.choose.playsFlight3D(level), `${world} with [${on}]`).toBe(false);
+        expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
+        expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
+        expect(m.play.edgeToEdge!(level), world).toBe(false);
+      }
+    }
+    // The new rules describe every world now (#189), so listing one is what turns it on.
     const m = await withWorlds(...worlds);
-    // Until #189 describes them all, at least one of these has no level in flight/levels.ts.
-    for (const world of worlds.filter((w) => !m.rules.flightLevel(`${w}-1`))) {
-      const level = m.play.level(`${world}-5`);
-      expect(m.choose.playsFlight3D(level), world).toBe(false);
-      expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
-      expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
-      expect(m.play.edgeToEdge!(level), world).toBe(false);
+    for (const world of worlds) {
+      expect(m.rules.flightLevel(`${world}-1`), world).toBeDefined();
+      expect(m.choose.playsFlight3D(m.play.level(`${world}-5`)), world).toBe(true);
     }
   });
 });

@@ -28,6 +28,22 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 
 **On an SDK upgrade.** The version check fails first. Read the new `AudioPlayer.swift` and `AudioPlaylist.swift`. If upstream no longer delivers status on the main queue, delete the patch, this section, both tests and the fixtures. Otherwise port the patch, regenerate it with `npx patch-package expo-audio`, change the target version in the tests, and repeat the iOS 18.5 replay measurement before shipping.
 
+## expo-gl+57.0.5.patch
+
+**Targets:** expo-gl 57.0.5 (Expo SDK 57). It changes `ios/GLView.swift` and `ios/ExpoGLModule.swift` and adds `ios/PresentationLog.swift`. It only adds lines. Android, web and what is drawn are unchanged.
+
+**Problem.** The test-build frame meters timed JavaScript callbacks. `endFrameEXP()` only queues a frame, so those callbacks stay fast while the picture stands still, and a GPU stall could read 0.0% slow. expo-gl gives JavaScript no signal that a frame was shown: its fence calls are stubs, and a query blocks JavaScript.
+
+**Patch.** `drawGL`, GLView's display-link callback, already decides when a finished frame is handed over to be shown. The patch notes the count and the display link's `targetTimestamp` there. `getPresentedFrames(contextId)` returns that count and the last eight times, synchronously. The notes sit behind a short lock in `PresentationLog`. There is no new GL context, fence, wait or queue. `src/arcade/kit3d/shownFrames.ts` reads them, starting the first time a frame meter asks. Family builds have no meter, so they never call it.
+
+**Lifetime.** A view opens its notes just before JavaScript gets the GL context, and closes them in `removeFromSuperview()`. That open runs on the JavaScript thread, so a view removed early can open them after that close. `deinit` closes them again, using a saved context ID, so no notes outlive their view.
+
+**What it can't see.** When iOS puts the frame on the glass. The GPU can finish a frame after it is handed over. A GPU that stays behind should block the GL queue, which delays the next frame and is counted, but one late frame that the system's buffers absorb is not.
+
+**Guards.** `tests/expo-gl-presented-patch.test.ts` fails if the installed expo-gl is not 57.0.5, if the notes move out of the display link, if `deinit` stops closing them, or if the patch removes a line or touches a GL context, fence or queue. Without the patch the meters still work and say "(JS timing)".
+
+**On an SDK upgrade.** The version check fails first. If `drawGL` still presents from a display link, port the patch, regenerate it with `npx patch-package expo-gl`, and change the version in the test. Then check on a device that a Pause sheet frame meter says "(screen)" and that its seconds go up with play.
+
 ## three+0.187.0.patch
 
 **Targets:** three 0.187.0. It changes `build/three.core.js` (what Metro bundles) and `src/math/Color.js`.

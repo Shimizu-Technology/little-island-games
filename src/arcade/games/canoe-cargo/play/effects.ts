@@ -25,7 +25,7 @@
  * rescue rock and settle, the sea-foam drop column and every spray burst.
  */
 import type { CargoState } from '../cargo/engine';
-import { isVoyage } from '../cargo/pace';
+import { isVoyage, voyageSum } from '../cargo/pace';
 import { CEILING, CLEAR_MS, COLLAPSE_MS, COLS, END_MS, FLASH_MS, RESCUE_MS, RESCUE_ROWS } from '../cargo/tuning';
 import type { HarborCell, HarborGridPoint, HarborSceneFrame } from '../three/frame';
 import { sailCallout } from './words';
@@ -34,6 +34,8 @@ import { sailCallout } from './words';
 export const WAKE_SECONDS = 0.26;
 /** How long a canoe takes to sail across the lagoon (s). */
 export const SAIL_SECONDS = 1.6;
+/** A Number Voyage row that makes the sum sails its second canoe this long after its first (s). */
+export const PAIR_SECONDS = 0.3;
 /** Canoes sail from just left of the hold to well past its right edge (columns). */
 const SAIL_FROM = -2.5;
 const SAIL_TO = 12;
@@ -174,8 +176,13 @@ export class CargoEffects {
       }
       const rows = next.lastRows;
       if (rows.length) {
-        for (const row of rows) this.sails.push({ row, at: time });
         this.collapse = collapseOf(was, next);
+        const sum = voyageSum(next.level), full = this.collapse.full;
+        for (const row of rows) {
+          this.sails.push({ row, at: time });
+          // A Number Voyage row that made the sum sends two canoes by the rules, so a second one sails just behind the first.
+          if (sum > 0 && full.filter((c) => c.row === row).reduce((n, c) => n + (c.value ?? 0), 0) === sum) this.sails.push({ row, at: time + PAIR_SECONDS });
+        }
         this.celebration = { rows: rows.length, combo: next.lastCombo, at: time };
         this.waveAt = time;
         if (rows.length >= 3) this.glowAt = time;

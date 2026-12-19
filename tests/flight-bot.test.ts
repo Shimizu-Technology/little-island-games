@@ -4,7 +4,7 @@
  * moves each tap up to 0.05 s either way, in ten fixed patterns per seed.
  */
 import { describe, expect, it } from "vitest";
-import { EXPECTED_DRIFT, EXPECTED_DRIFT_SPEED, fly, shakeOf, SHAKY_PATTERNS, SIGHT_AHEAD, type Engine } from "../src/arcade/games/fruit-bat-flight/flight/bot";
+import { EXPECTED_DRIFT, EXPECTED_DRIFT_SPEED, expectationFor, fly, shakeOf, SHAKY_PATTERNS, SIGHT_AHEAD, type Engine } from "../src/arcade/games/fruit-bat-flight/flight/bot";
 import { courseFor, type Course } from "../src/arcade/games/fruit-bat-flight/flight/course";
 import type { FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
 import { edgeSpeed, endlessRecipe, flightLevel, flightLevels } from "../src/arcade/games/fruit-bat-flight/flight/levels";
@@ -103,10 +103,16 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
   });
 
   it("expects a moving opening to swing and move as far as the forest's own table lets any (not a number of its own)", () => {
-    const recipes = [...flightLevels.map((l) => l.recipe), endlessRecipe(60), endlessRecipe(1000)];
+    const recipes = [...flightLevels().map((l) => l.recipe), endlessRecipe(60), endlessRecipe(1000)];
     for (const r of recipes) {
-      expect(EXPECTED_DRIFT).toBeGreaterThanOrEqual((r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2);
-      expect(EXPECTED_DRIFT_SPEED).toBeGreaterThan(edgeSpeed(r));
+      const e = expectationFor(r);
+      expect(e.drift).toBeGreaterThanOrEqual((r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2);
+      expect(e.speed).toBeGreaterThan(edgeSpeed(r));
+      expect(e.steady).toBe(r.heights !== undefined);
+    }
+    // World 1 and Endless keep the expectation they were proved with.
+    for (const r of [...flightLevels().filter((l) => l.world === "w1").map((l) => l.recipe), endlessRecipe(60), endlessRecipe(1000)]) {
+      expect(expectationFor(r)).toEqual({ drift: EXPECTED_DRIFT, speed: EXPECTED_DRIFT_SPEED, steady: false });
     }
     // Today that is Endless from tree 20: 0.03 H each way, at 0.06 H/s.
     expect(EXPECTED_DRIFT).toBeCloseTo(0.03, 12);
@@ -114,7 +120,7 @@ describe("the bot sees only the smallest screen, 0.35 s late", () => {
   });
 
   it("taps the same, with other winds to come, until a gust's streaks show, then reacts (Endless past tree 40)", () => {
-    const seed = provedFlight.endlessSeeds[0],
+    const seed = provedFlight().endlessSeeds[0],
       course = courseFor("endless", seed),
       // The same trees, with every gust laid 0.3 H later and blowing the other way.
       other: Course = {
@@ -162,7 +168,7 @@ describe("after a pause", () => {
 
 describe("the bot taps at most four times a second", () => {
   it("in the first, middle and last World 1 levels, Helper off and on, with a steady hand and a shaky one (the saved runs of every level are checked too)", () => {
-    for (const level of [flightLevels[0], flightLevels[4], flightLevels[7]])
+    for (const level of [flightLevels()[0], flightLevels()[4], flightLevels()[7]])
       for (const helper of [false, true]) {
         const seed = level.seeds[0],
           e = engineOn(courseFor(level, seed), level);
@@ -177,7 +183,7 @@ describe("the bot taps at most four times a second", () => {
 
 describe("a shaky hand", () => {
   it("has ten fixed patterns per seed, each moving taps up to 0.05 s early or late", () => {
-    for (const seed of [flightLevels[0].seeds[0], provedFlight.endlessSeeds[0], 7]) {
+    for (const seed of [flightLevels()[0].seeds[0], provedFlight().endlessSeeds[0], 7]) {
       const patterns = Array.from({ length: SHAKY_PATTERNS }, (_, p) => {
         const next = shakeOf(seed, p);
         return Array.from({ length: 40 }, next);

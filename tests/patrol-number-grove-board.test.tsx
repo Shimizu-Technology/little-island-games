@@ -9,6 +9,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { GroveView } from '../src/arcade/games/palm-patrol/patrol/numberGrove';
 import type { GroveStageView } from '../src/arcade/games/palm-patrol/play/groveScene';
 import type { PatrolSurfaceProps } from '../src/arcade/games/palm-patrol/play/touchSurface';
@@ -490,6 +491,19 @@ describe('the round', () => {
     await mount();
     await frames(0.5);
     expect(palmTally().frames).toBeGreaterThan(20);
+  });
+
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetPalmTally();
+    await mount();
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(palmTally()).toMatchObject({ slow: 0, screen: true });
+    const before = palmTally().frames;
+    await play(10, 6);
+    expect(palmTally().slow).toBe(1);
+    expect(palmTally().frames).toBe(before + 10);
   });
 
   it('frees its grove when the round goes away', async () => {

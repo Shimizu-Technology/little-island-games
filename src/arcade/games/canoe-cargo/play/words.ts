@@ -6,14 +6,46 @@ import { isVoyage, voyageSum } from '../cargo/pace';
 import type { CargoRowPreview } from '../cargo/voyage';
 import { CARGO_3D, playsCargo3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
 
-/** Helper on the start card and Pause sheet for the 3D worlds and Free Play. */
+/** Helper on the start card and Pause sheet for the 3D worlds. */
 export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. Same stars.';
+/**
+ * Helper on Free Play's card and Pause sheet while Free Play plays in 3D. It does the same as in the
+ * worlds, but Free Play has no level stars, so it never promises the same ones.
+ */
+export const CARGO_FREE_PLAY_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. No level stars in free play.';
 /** Helper on the start card and Pause sheet for Number Voyage in 3D: the golden shimmer on a helpful spot. */
 export const VOYAGE_HELPER = 'Highlights a helpful spot. Same stars.';
 /** The words over the hold when a full hold in Number Voyage washes its top rows away. */
 export const TIDE_ROOM = 'Tide makes room!';
 /** A Deck or Next card names its bundle, and in Number Voyage the value every one of its parcels carries. */
 export const cardBundle = (name: string, value: number | null) => (value === null ? name : `${name}, parcels of ${value}`);
+
+/**
+ * The words under "Show me" for a 3D arcade level or Free Play, matching the lesson above them (play/lesson.ts):
+ * a tap anywhere turns the bundle, a drag anywhere slides it while the lantern light shows where it will land,
+ * and a flick drops it. They also say what Deck does, and that a full hold costs a heart and brings a Big Wave
+ * Rescue rather than ending the round. They replace the interim line CC1.10 left for this ticket.
+ */
+export const CARGO_TEACHING =
+  'Tap anywhere to turn the bundle. Drag anywhere to slide it, and the lantern light glows where it will land. ' +
+  'Flick down to drop it, or pull down slowly to lower it. A full row flashes gold and sends a canoe sailing. ' +
+  'Tap Deck to keep a bundle for later. If the hold fills, a Big Wave Rescue clears the top for one heart.';
+/**
+ * The words under "Show me" for a 3D Number Voyage level, matching its lesson: nothing falls on its own, the
+ * live row totals change as the bundle slides, and a row that makes the sum sails two canoes.
+ */
+export const VOYAGE_TEACHING =
+  'Nothing falls until you drop it. Slide the bundle and watch the row totals change. ' +
+  'When a row makes the sum, it turns gold: flick down there, and two canoes sail. Tap anywhere to turn. No timer and no hearts.';
+/**
+ * The spoken lines for the 3D game, keys in scripts/arcade-speech.json. They have keys of their own, so today's
+ * 2D intros keep their words and their recorded clips; src/arcade/unrecorded.ts lists them until the lead records
+ * both voices.
+ */
+export const CARGO_SPEECH = 'arcade-cargo-intro-3d';
+export const CARGO_START_SPEECH = 'arcade-cargo-goal-3d';
+export const VOYAGE_SPEECH = 'arcade-cargo-sum-3d';
+export const VOYAGE_START_SPEECH = 'arcade-cargo-sum-goal-3d';
 
 /** The quiet hint under the hold, until the first bundle lands. */
 export const CARGO_HINT = 'Tap to turn · drag to slide · flick down to land';
@@ -92,5 +124,6 @@ export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.'
 /** Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D, today's words otherwise. */
 export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
   if (!playsCargo3D(level, on)) return CARGO_HELPER_2D;
-  return level !== 'endless' && isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
+  if (level === 'endless') return CARGO_FREE_PLAY_HELPER;
+  return isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
 }

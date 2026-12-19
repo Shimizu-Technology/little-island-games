@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { courseFor } from "../src/arcade/games/fruit-bat-flight/flight/course";
 import { createFlight, flightEngine, flightView, type FlightState } from "../src/arcade/games/fruit-bat-flight/flight/engine";
-import { flightLevels } from "../src/arcade/games/fruit-bat-flight/flight/levels";
+import { flightLevels, type FlightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { BODY_RX, BODY_RY, BOTTOM, HELPER_PACE, LIFT, TOP } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
 import { onCourse, real, row, run, tap, tick, ticksUntil, W11 } from "./helpers/flight";
 
@@ -116,7 +116,7 @@ describe("the hover before the first tap", () => {
   });
 
   /** Seconds from the first tap until the body could first touch the first tree, and until it reaches its centre. */
-  function firstTree(level: (typeof flightLevels)[number] | "endless", seed: number, helper: boolean) {
+  function firstTree(level: FlightLevel | "endless", seed: number, helper: boolean) {
     const tree = courseFor(level, seed).tree(0);
     let s = press(createFlight(level, seed, helper)),
       front = 0;
@@ -130,7 +130,7 @@ describe("the hover before the first tap", () => {
   }
   for (const helper of [false, true])
     it(`brings the first tree 3 to ${helper ? 4 : 3.5} s after the first tap, Helper ${helper ? "on" : "off"}`, () => {
-      for (const level of [...flightLevels, "endless" as const])
+      for (const level of [...flightLevels(), "endless" as const])
         for (const seed of [1, 2, 3]) {
           const { front, centre } = firstTree(level, seed, helper);
           for (const t of [front, centre]) {
@@ -159,7 +159,7 @@ describe("the body and the trees", () => {
   });
 
   it("makes every trunk 6 to 9% of H across, with every opening's middle between 25% and 75% of H, at every moment", () => {
-    for (const level of [...flightLevels, "endless" as const])
+    for (const level of [...flightLevels(), "endless" as const])
       for (let seed = 1; seed <= 20; seed++) {
         const course = courseFor(level, seed),
           n = course.total ?? 120;
