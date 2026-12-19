@@ -67,7 +67,11 @@ describe('spoken lines and their recordings', () => {
     }
     await act(async () => { tree = create(<Probe/>); });
     for (const key of UNRECORDED) expect(say(key), key).toBe(false);
+    // The list is usually empty, so list a line for a moment: it must go quiet, and speak again once it is off the list.
     expect(UNRECORDED.has('arcade-crab-learn')).toBe(false);
+    (UNRECORDED as Set<string>).add('arcade-crab-learn');
+    try { expect(say('arcade-crab-learn')).toBe(false); } finally { (UNRECORDED as Set<string>).delete('arcade-crab-learn'); }
+    expect(spoken).toEqual([]);
     expect(say('arcade-crab-learn')).toBe(true);
     expect(spoken).toEqual(['arcade-crab-learn']);
   });
