@@ -71,6 +71,7 @@ import {
   type PaddleDesignId,
 } from '../src/arcade/games/beach-ball/three';
 import { contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
+import { topTones } from './helpers/beach-tones';
 import { BEACH_DEVICES } from './helpers/beach-devices';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -143,26 +144,6 @@ function facing(g: BufferGeometry, only: (face: number, colour: string | null) =
     worst = Math.min(worst, y);
   }
   return { up, down, worst };
-}
-
-/** The tones of a geometry the straight-down camera sees most of: upward faces weighted by their area from above. */
-function topTones(g: BufferGeometry): { hex: string; share: number; rgb: Rgb }[] {
-  const p = g.getAttribute('position'), c = g.getAttribute('color'), idx = g.getIndex();
-  const area = new Map<string, number>();
-  const n = idx ? idx.count : p.count;
-  let total = 0;
-  for (let k = 0; k < n; k += 3) {
-    const [a, b, d] = idx ? [idx.getX(k), idx.getX(k + 1), idx.getX(k + 2)] : [k, k + 1, k + 2];
-    const ax = p.getX(b) - p.getX(a), az = p.getZ(b) - p.getZ(a), bx = p.getX(d) - p.getX(a), bz = p.getZ(d) - p.getZ(a);
-    const s = Math.abs(ax * bz - az * bx) / 2;
-    const e1 = new Vector3().fromBufferAttribute(p, b).sub(new Vector3().fromBufferAttribute(p, a));
-    const e2 = new Vector3().fromBufferAttribute(p, d).sub(new Vector3().fromBufferAttribute(p, a));
-    if (e1.cross(e2).normalize().y < 0.3) continue;
-    const hex = hexOf([c.getX(a), c.getY(a), c.getZ(a)]);
-    area.set(hex, (area.get(hex) ?? 0) + s);
-    total += s;
-  }
-  return [...area.entries()].sort((x, y) => y[1] - x[1]).map(([hex, s]) => ({ hex, share: s / total, rgb: rgb(hex) }));
 }
 
 /** The sample points from `from` to `to` at `step`, built by the same repeated addition as a `for (v += step)` loop. */

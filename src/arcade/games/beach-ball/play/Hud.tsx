@@ -29,9 +29,9 @@ export type BeachHudProps = {
 
 /** Seat 0 is the circle and Seat 1 the diamond, as on their paddles. */
 const MARK: readonly [string, string] = ['●', '◆'];
-/** The light marks sit on the dark pills and over the surf, and the deep ones straight on the sand, which is pale under every sky. */
+/** The light marks sit on the dark pills and over the surf, and the deep ones straight on the side sand, at 3:1 or more under every sky. */
 const TINT: readonly [string, string] = ['#8CE8DC', '#FFB3A0'];
-const DEEP: readonly [string, string] = ['#08717A', '#B2361F'];
+export const DEEP: readonly [string, string] = ['#044C54', '#8A2210'];
 const CREAM = '#FFF8E8';
 const INK = '#173D4A';
 

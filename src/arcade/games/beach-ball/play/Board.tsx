@@ -238,6 +238,9 @@ export function BeachBoard3D({
   const freePlay = level === 'endless' && solo;
   const court = framing.court, scale = framing.scale;
   const tipAt = (y: number, turned: boolean): ViewStyle => ({ position: 'absolute', left: court.x, width: court.width, top: court.y + y * scale - 16, alignItems: 'center', transform: turned ? [{ rotate: '180deg' }] : undefined });
+  // The resume notice and the count keep to the court's width too, so at the largest text the words wrap over the
+  // sand and never run under Pause or the scores on the two-player rail.
+  const onCourt = (y: number): ViewStyle => ({ position: 'absolute', left: court.x, width: court.width, top: court.y + y * scale, alignItems: 'center' });
   const countScale = reduced || hud.count === null ? 1 : 1 + 0.25 * (1 - hud.countAt);
   return <View style={styles.fill} testID="beach-board">
     <GLStage onFrame={frame} active={active} testID="beach-gl"/>
@@ -250,10 +253,10 @@ export function BeachBoard3D({
         <Text maxFontSizeMultiplier={1.4} style={styles.tip}>{DRAG_TIP}</Text>
       </View> : null}
     </> : null}
-    {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="beach-tap" style={[styles.center, { top: court.y + 260 * scale }]}>
+    {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="beach-tap" style={onCourt(260)}>
       <Text maxFontSizeMultiplier={1.6} style={styles.notice}>{TAP_TO_CONTINUE}</Text>
     </View> : null}
-    {hud.count !== null ? <View pointerEvents="none" testID="beach-count" style={[styles.center, { top: court.y + 250 * scale }]} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
+    {hud.count !== null ? <View pointerEvents="none" testID="beach-count" style={onCourt(250)} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={1.2} style={[styles.count, { transform: [{ scale: countScale }] }]}>{hud.count}</Text>
     </View> : null}
     <BeachHud framing={framing} drawn={hud.drawn} mode={mode} names={run.names} freePlay={freePlay} ownPause={ownPause} active={active} over={hud.over}
@@ -264,7 +267,6 @@ export function BeachBoard3D({
 const shadow: TextStyle = { textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } };
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
-  center: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   tip: { color: '#173D4A', fontSize: 15, fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, overflow: 'hidden' },
   notice: { color: '#173D4A', fontSize: 22, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.88)', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', ...shadow, textShadowRadius: 8 },
