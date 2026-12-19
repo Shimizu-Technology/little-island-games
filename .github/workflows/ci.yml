@@ -81,7 +81,7 @@ jobs:
         run: |
           echo "changes=$CHANGES full=$FULL tests=$TESTS"
           test "$CHANGES" = success
-          if [ "$FULL" = false ]; then exit 0; fi
+          if [ "$FULL" = false ] && [ "$TESTS" = skipped ]; then exit 0; fi
           test "$TESTS" = success
   export:
     needs: changes

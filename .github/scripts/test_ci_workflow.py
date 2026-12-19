@@ -52,9 +52,14 @@ class WorkflowTests(unittest.TestCase):
         job = JOBS['check']
         self.assertIn('    needs: [changes, tests]\n', job)
         self.assertIn('    if: ${{ !cancelled() }}\n', job)
-        self.assertIn('test "$CHANGES" = success', job)
-        self.assertIn('if [ "$FULL" = false ]; then exit 0; fi', job)
-        self.assertTrue(job.rstrip().endswith('test "$TESTS" = success'))
+        self.assertIn('    timeout-minutes: 5\n', job)
+        for line in ['CHANGES: ${{ needs.changes.result }}', 'FULL: ${{ needs.changes.outputs.full }}', 'TESTS: ${{ needs.tests.result }}']:
+            self.assertIn(line, job)
+        # Order matters: a failed classification fails even if it wrote full=false first.
+        steps = ['test "$CHANGES" = success', 'if [ "$FULL" = false ] && [ "$TESTS" = skipped ]; then exit 0; fi', 'test "$TESTS" = success']
+        positions = [job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(job.count('exit 0'), 1)
         self.assertNotIn('npm', job)
 
     def test_local_gate_contract_is_unchanged(self):
