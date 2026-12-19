@@ -59,7 +59,13 @@ export function fixtureSpec(model: ByteModelRow): FamilySpec<Pad> {
     },
   };
 }
-const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * p))];
+/** Nearest-rank percentile: the smallest sample that at least `p` of the samples do not exceed. */
+export const percentile = (values: readonly number[], p: number) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * p) - 1)];
+/**
+ * Runs behind each launch and Continue p95. Below 20, p95 is the slowest run, so one GC pause or
+ * preemption decides it. At 60 the three slowest runs fall outside it and a fourth slow run counts.
+ */
+export const LAUNCH_SAMPLES = 60;
 
 /** Same structural parser used at startup, plus the single-session work deferred to Continue. */
 async function measurePausedLaunch(dirs:CatalogDirs,root:import('../../src/puzzles/bank').RootIndex,banks:ReturnType<typeof saveCatalogBanks>,metadata:string) {
@@ -89,18 +95,18 @@ async function measurePausedLaunch(dirs:CatalogDirs,root:import('../../src/puzzl
     }
     const raw=encodeSave(save),timings:number[]=[];let peak=0,retained=0;
     const reads=assetReads;
-    for(let i=0;i<12;i++){
+    for(let i=0;i<LAUNCH_SAMPLES;i++){
       gc?.();const baseline=process.memoryUsage().heapUsed,start=performance.now();
       JSON.parse(metadata);JSON.parse(rootText);parseSave(raw);
       timings.push(performance.now()-start);peak=Math.max(peak,process.memoryUsage().heapUsed-baseline);
       gc?.();retained=Math.max(retained,process.memoryUsage().heapUsed-baseline);
     }
-    paused.push({sessions:count,envelopeBytes:Buffer.byteLength(raw),structureP50Ms:percentile(timings,0.5),structureP95Ms:percentile(timings,0.95),assetReads:assetReads-reads,peakBeforeCollection:gc?peak:null,retainedHeapBytes:gc?retained:null,samples:12});
+    paused.push({sessions:count,envelopeBytes:Buffer.byteLength(raw),structureP50Ms:percentile(timings,0.5),structureP95Ms:percentile(timings,0.95),assetReads:assetReads-reads,peakBeforeCollection:gc?peak:null,retainedHeapBytes:gc?retained:null,samples:timings.length});
   }
   // Use the largest pack's exact row, including manifest load, row hashing and codec validation.
   const largest=[...banks].sort(bySize)[0],i=chosen.findIndex(b=>b.slot===largest.slot);
   const ref=session('family',i>=0?i:0,0),cold:number[]=[],warm:number[]=[];let peak=0,retained=0;
-  for(let n=0;n<12;n++){
+  for(let n=0;n<LAUNCH_SAMPLES;n++){
     const local={...catalog},loader=createBankLoader({root,transport});
     gc?.();const baseline=process.memoryUsage().heapUsed,start=performance.now();
     await prepareSessionContent(ref,local,{loader});
@@ -111,7 +117,7 @@ async function measurePausedLaunch(dirs:CatalogDirs,root:import('../../src/puzzl
     if(!validChallengeSession(ref,'family',local))throw new Error('Scale warm Continue failed.');
     warm.push(performance.now()-warmStart);loader.release();
   }
-  return {paused,registrationMs,continue:{refsPerOpen:1,coldP50Ms:percentile(cold,0.5),coldP95Ms:percentile(cold,0.95),warmP95Ms:percentile(warm,0.95),peakBeforeCollection:gc?peak:null,retainedHeapBytes:gc?retained:null,samples:12},budgets:{structureP95Ms:150,continueColdP95Ms:250,continueWarmP95Ms:100,decodedBytes:BANK_CAPS.decodedBytes}};
+  return {paused,registrationMs,continue:{refsPerOpen:1,coldP50Ms:percentile(cold,0.5),coldP95Ms:percentile(cold,0.95),warmP95Ms:percentile(warm,0.95),peakBeforeCollection:gc?peak:null,retainedHeapBytes:gc?retained:null,samples:cold.length},budgets:{structureP95Ms:150,continueColdP95Ms:250,continueWarmP95Ms:100,decodedBytes:BANK_CAPS.decodedBytes}};
 }
 
 export async function measureScale(options: { dirs?: CatalogDirs; keep?: boolean; samples?: number; models?: readonly ByteModelRow[]; verify?: boolean } = {}) {

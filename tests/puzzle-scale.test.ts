@@ -1,16 +1,47 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BANK_CAPS } from '../src/puzzles/bank';
-import { measureScale } from '../scripts/puzzles/scale';
+import { LAUNCH_SAMPLES, measureScale, percentile } from '../scripts/puzzles/scale';
 // The scale model occupies synthetic global ordinals, independent of shipped game banks.
 vi.mock('../src/challenge/registry.generated',()=>({challengeEntries:[]}));
 
 vi.mock('../src/challenge/registry.generated', () => ({ challengeEntries: [] }));
+
+describe('timing percentile', () => {
+  const BUDGET_MS = 150;
+  /** A steady 10 ms run with `slow` runs at 500 ms, spread through the sequence. */
+  const runs = (count: number, slow: number) => Array.from({ length: count }, (_, i) => ((i * 7) % count < slow ? 500 : 10));
+
+  it('keeps one slow run, and the three slowest, out of p95', () => {
+    for (const slow of [0, 1, 3]) {
+      const timings = runs(LAUNCH_SAMPLES, slow);
+      expect(timings.filter(t => t === 500)).toHaveLength(slow);
+      expect(percentile(timings, 0.95)).toBe(10);
+    }
+  });
+  it('still fails the budget once more than 5% of runs are slow', () => {
+    for (const slow of [4, LAUNCH_SAMPLES / 2, LAUNCH_SAMPLES - 1, LAUNCH_SAMPLES]) {
+      const timings = runs(LAUNCH_SAMPLES, slow);
+      expect(timings.filter(t => t === 500)).toHaveLength(slow);
+      expect(percentile(timings, 0.95)).toBeGreaterThan(BUDGET_MS);
+    }
+  });
+  it('reads the nearest rank whatever the order', () => {
+    const descending = Array.from({ length: 100 }, (_, i) => 100 - i);
+    expect(percentile(descending, 0.5)).toBe(50);
+    expect(percentile(descending, 0.95)).toBe(95);
+    expect(percentile(descending, 1)).toBe(100);
+    expect(percentile([7], 0.95)).toBe(7);
+    // Twelve runs cannot leave an outlier out, which is why the launch loops take more.
+    expect(percentile(runs(12, 1), 0.95)).toBe(500);
+  });
+});
 
 describe('format at full catalog scale', () => {
   it('holds every boot and manifest limit at 65,083 entries', async () => {
     const r = await measureScale({ samples: 20 });
     expect(r.launch.paused.map(p=>p.sessions)).toEqual([1,8,56]);
     for(const paused of r.launch.paused){
+      expect(paused.samples).toBe(LAUNCH_SAMPLES);
       expect(paused.assetReads).toBe(0);
       expect(paused.structureP95Ms).toBeGreaterThanOrEqual(0);
       expect(paused.structureP95Ms).toBeLessThan(r.launch.budgets.structureP95Ms);
@@ -18,6 +49,7 @@ describe('format at full catalog scale', () => {
     expect(r.launch.continue.coldP95Ms).toBeLessThan(r.launch.budgets.continueColdP95Ms);
     expect(r.launch.continue.warmP95Ms).toBeLessThan(r.launch.budgets.continueWarmP95Ms);
     expect(r.launch.continue.refsPerOpen).toBe(1);
+    expect(r.launch.continue.samples).toBe(LAUNCH_SAMPLES);
     if(r.launch.continue.retainedHeapBytes!==null)expect(r.launch.continue.retainedHeapBytes).toBeLessThanOrEqual(r.launch.budgets.decodedBytes);
     expect(r.saveFragmentBytes).toBeLessThan(100_000);
     expect(r.launch.aggregateEagerBytes).toBeLessThan(120_000);
