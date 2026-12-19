@@ -404,12 +404,14 @@ export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNot
     // A note at a level belongs to the version both it and the level before it play.
     keeps = (n: EasingNote, version: boolean) => isOn(n.level) === version && (before(n.level) === null || isOn(before(n.level)!) === version),
     flight = (t: GameTable) => t.game === "fruit-bat-flight";
-  // Endless has no rows, so with no world on this is today's table; the new table is built only when a world needs it.
+  // Endless has no rows, so with no world on this is today's table.
   if (![...on].some((mode) => mode !== "endless")) return { tables: [...tables], notes: [...notes] };
-  const next = fresh ?? flightWorldTable();
+  // The new table has rows only for the flying worlds, so with none of them on (Number Canopy alone) it is not built;
+  // the old table still gives up the rows of every mode that is on.
+  const next = [...on].some((mode) => mode !== "endless" && mode !== "learn") ? (fresh ?? flightWorldTable()) : null;
   const old = tables.map((t) => (flight(t) ? { ...t, rows: t.rows.filter((r) => !isOn(r.level)), helper: t.helper.filter((h) => !isOn(h.level)) } : t));
   return {
-    tables: [...old, { ...next, rows: next.rows.filter((r) => isOn(r.level)), helper: next.helper.filter((h) => isOn(h.level)) }].filter((t) => !flight(t) || t.rows.length > 0),
+    tables: [...old, ...(next ? [{ ...next, rows: next.rows.filter((r) => isOn(r.level)), helper: next.helper.filter((h) => isOn(h.level)) }] : [])].filter((t) => !flight(t) || t.rows.length > 0),
     notes: [...notes.filter((n) => n.game !== "fruit-bat-flight" || keeps(n, false)), ...flightNotes.filter((n) => keeps(n, true))],
   };
 }
