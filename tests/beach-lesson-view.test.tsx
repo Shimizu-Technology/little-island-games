@@ -103,7 +103,7 @@ vi.mock('../src/arcade/games/beach-ball/play/scene', async importOriginal => {
 });
 
 const { BeachLesson, LESSON_FADE } = await import('../src/arcade/games/beach-ball/play/ShowMe');
-const { BeachLessonRound, COUNT_LESSON, COUNT_TOGETHER_LESSON, lessonFor, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
+const { BeachLessonRound, COUNT_LESSON, lessonFor, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
 const { BeachWorld } = await import('../src/arcade/games/beach-ball/three/BeachWorld');
 const { gpuResourcesOf } = await import('../src/arcade/games/beach-ball/three/dispose');
 const { beachFraming, courtToScreen } = await import('../src/arcade/games/beach-ball/play/framing');
