@@ -19,20 +19,20 @@ import { MID_X, PADDLE_Y, TICKS_PER_SECOND, ticksOf } from './constants';
 import type { Seat } from './controls';
 import { beachPlayStep, createBeachPlay, type BeachEvent, type BeachPlayInput, type BeachPlayState } from './engine';
 
-/** One scripted input: the rules tick it is made on, and the input itself. */
+/** Each scripted input is the rules tick it is made on, with the input itself. */
 export type LessonInput = readonly [tick: number, input: BeachPlayInput];
 
 export type BeachLessonScript = {
-  /** A real World 1 level, played with this seed, as a match of this mode (a solo one against Gentle Bibi). */
+  /** The lesson plays this real World 1 level with this seed, as a match of this mode (a solo one is against Gentle Bibi). */
   readonly level: 'w1-1';
   readonly seed: number;
   readonly mode: 'solo' | 'together';
   readonly inputs: readonly LessonInput[];
-  /** The lesson has played out on this tick, and then starts again. */
+  /** The lesson has played out on this tick, and then it starts again. */
   readonly end: number;
 };
 
-/** The finger at each end: Seat 0's thumb is finger 1, and Seat 1's thumb is finger 2. */
+/** Each end has its own finger: Seat 0's thumb is finger 1, and Seat 1's thumb is finger 2. */
 export const LESSON_FINGER: readonly [number, number] = [1, 2];
 /**
  * Where each end's thumb touches the sand, in court y: below Seat 0's Islander near the bottom end, and above
@@ -42,11 +42,11 @@ export const THUMB_Y: readonly [number, number] = [PADDLE_Y[0] + 40, PADDLE_Y[1]
 /** A sliding thumb reports a move every 8 ticks (62.5 a second), about the rate a phone reports a moving finger. */
 export const MOVE_EVERY = 8;
 
-/** A thumb touching down at court x on its end's sand. */
+/** This puts a thumb down at court x on the sand at its own end. */
 const press = (tick: number, seat: Seat, x: number): LessonInput => [tick, { type: 'down', id: LESSON_FINGER[seat], x, y: THUMB_Y[seat] }];
-/** A thumb lifting. */
+/** This lifts a thumb off the sand. */
 const lift = (tick: number, seat: Seat): LessonInput => [tick, { type: 'up', id: LESSON_FINGER[seat] }];
-/** A thumb sliding in a straight line from x0 to x1 between two ticks, reporting a move every `MOVE_EVERY` ticks and at the end. */
+/** This slides a thumb in a straight line from x0 to x1 between two ticks, reporting a move every `MOVE_EVERY` ticks and at the end. */
 function slide(from: number, to: number, seat: Seat, x0: number, x1: number): LessonInput[] {
   const moves: LessonInput[] = [];
   for (let t = from + MOVE_EVERY; t < to; t += MOVE_EVERY) moves.push([t, { type: 'move', id: LESSON_FINGER[seat], x: x0 + ((x1 - x0) * (t - from)) / (to - from), y: THUMB_Y[seat] }]);
@@ -55,12 +55,12 @@ function slide(from: number, to: number, seat: Seat, x0: number, x1: number): Le
 }
 const byTick = (inputs: LessonInput[]) => inputs.sort((a, b) => a[0] - b[0]);
 
-/** When the solo thumb touches down (0.4 s), under the Islander in the middle of the beach. */
+/** The solo thumb touches down at 0.4 s, under the Islander in the middle of the beach. */
 export const SOLO_PRESS = ticksOf(0.4);
-/** The solo slide: from the middle to the left of where the ball will come, from 0.4 s to 1.2 s. */
+/** The solo slide runs from the middle to the left of where the ball will come, from 0.4 s to 1.2 s. */
 export const SOLO_SLIDE_END = ticksOf(1.2);
 export const SOLO_WAIT_X = 61;
-/** The solo flick: a quick 0.14 s slide to the right, straight through the ball as it arrives at about 1.72 s. */
+/** The solo flick is a quick 0.14 s slide to the right, straight through the ball as it arrives at about 1.72 s. */
 export const SOLO_FLICK_FROM = ticksOf(1.63);
 export const SOLO_FLICK_TO = ticksOf(1.77);
 export const SOLO_FLICK_X = 148.5;
@@ -118,10 +118,10 @@ export const TOGETHER_LESSON: BeachLessonScript = {
  */
 export class BeachLessonRound {
   state: BeachPlayState;
-  /** The cues raised since the last `advance`, emptied in place at the start of each one. */
+  /** These are the cues raised since the last `advance`, emptied in place at the start of each one. */
   readonly heard: BeachEvent[] = [];
   private next = 0;
-  /** Ticks received but not yet taken, always under one. */
+  /** These are the ticks received but not yet taken, always under one. */
   private carry = 0;
   constructor(readonly lesson: BeachLessonScript) {
     this.state = createBeachPlay(lesson.level, lesson.seed, false, lesson.mode, 'gentle', 0);
@@ -130,11 +130,11 @@ export class BeachLessonRound {
   get tick() {
     return this.state.tick;
   }
-  /** The lesson has played out. */
+  /** This is true once the lesson has played out. */
   get done() {
     return this.state.tick >= this.lesson.end;
   }
-  /** Plays `dt` more seconds of the lesson, never past its end. */
+  /** This plays `dt` more seconds of the lesson, never past its end. */
   advance(dt: number) {
     this.heard.length = 0;
     if (!(dt > 0) || this.done) return;
@@ -143,7 +143,7 @@ export class BeachLessonRound {
     this.carry = Math.max(0, this.carry - whole);
     this.run(Math.min(whole, this.lesson.end - this.state.tick));
   }
-  /** Where each end's thumb is on its rail (court x), or null while that thumb is lifted. */
+  /** This gives where an end's thumb is on its rail (court x), or null while that thumb is lifted. */
   thumb(seat: Seat): number | null {
     const finger = this.state.paddles[seat].finger;
     return finger && finger.id === LESSON_FINGER[seat] ? finger.x : null;
@@ -152,7 +152,7 @@ export class BeachLessonRound {
     const inputs = this.lesson.inputs;
     while (ticks > 0) {
       const due = this.next < inputs.length ? inputs[this.next][0] - this.state.tick : Infinity,
-        // At least one tick, so a script out of order can never stall the lesson.
+        // The step takes at least one tick, so a script out of order can never stall the lesson.
         take = Math.max(1, Math.min(ticks, due)),
         before = this.state.tick;
       this.state = beachPlayStep(this.state, { type: 'tick' }, take / TICKS_PER_SECOND, this.heard);
@@ -162,7 +162,7 @@ export class BeachLessonRound {
       this.apply();
     }
   }
-  /** Makes every input due on this tick, through the rules' own input step. */
+  /** This makes every input due on this tick, through the rules' own input step. */
   private apply() {
     const inputs = this.lesson.inputs;
     while (this.next < inputs.length && inputs[this.next][0] <= this.state.tick) {

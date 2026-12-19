@@ -14,27 +14,27 @@ import { beachFraming, courtToScreen } from './framing';
 import { BeachLessonRound, SOLO_LESSON, THUMB_Y, TOGETHER_LESSON } from './lesson';
 import { beachScene } from './scene';
 
-/** Seconds the finished lesson rests on its last moment before it starts again. */
+/** The finished lesson rests on its last moment for this many seconds before it starts again. */
 export const LESSON_REST = 1.2;
-/** Seconds of each fade between one showing and the next. With Reduce Motion the next showing starts with no fade. */
+/** Each fade between one showing and the next lasts this many seconds. With Reduce Motion the next showing starts with no fade. */
 export const LESSON_FADE = 0.3;
 const PAPER = '#FFFDF8';
 /** The lesson draws no header and no safe areas: the court frames inside the picture's own edges. */
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
-/** Where each end's thumb is drawn (pt from the picture's top left), or null while that thumb is lifted. */
+/** This says where each end's thumb is drawn (pt from the picture's top left), or null while that thumb is lifted. */
 export type LessonThumbs = readonly [{ x: number; y: number } | null, { x: number; y: number } | null];
 const NO_THUMBS: LessonThumbs = [null, null];
 const sameThumbs = (a: LessonThumbs, b: LessonThumbs) => a.every((t, i) => (t === null ? b[i] === null : b[i] !== null && b[i]!.x === t.x && b[i]!.y === t.y));
 
-/** One showing of the lesson: its real round, the effects tracker that reads it, and its own clock. */
+/** Each showing of the lesson has its real round, the effects tracker that reads it, and its own clock. */
 type Showing = { round: BeachLessonRound; fx: BeachEffects; clock: number; rest: number; covered: boolean };
 const show = (together: boolean): Showing => ({ round: new BeachLessonRound(together ? TOGETHER_LESSON : SOLO_LESSON), fx: new BeachEffects(), clock: 0, rest: 0, covered: false });
 
 export type BeachLessonProps = {
-  /** The two-player lesson: both Islanders rally from opposite ends. Otherwise the solo lesson against Bibi. */
+  /** When this is set, both Islanders rally from opposite ends; otherwise the solo lesson plays against Bibi. */
   together?: boolean;
-  /** Seat 0's paddle design, from the child's saved unlock. */
+  /** This is Seat 0's paddle design, from the child's saved unlock. */
   outfit?: OutfitId;
   active?: boolean;
 };
@@ -137,7 +137,7 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
   </View>;
 }
 
-/** The thumb's touch-point ring (pt). */
+/** This is the size of the thumb's touch-point ring, in points. */
 const THUMB_PT = 26;
 /**
  * A thumb pressing the sand at (x, y): a ripple ring round the touch, and the thumb reaching in from that player's
