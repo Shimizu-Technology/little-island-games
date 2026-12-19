@@ -168,6 +168,8 @@ describe('with the switch empty, set in each test', () => {
     }
     expect(m.play.level('w1-3').name).toBe('Follow Mama');
     expect(m.play.goal!('endless', false)).toBe(TODAY_GOAL);
+    // The shelf, Home and closet pictures wait for the whole game.
+    expect(m.choose.railWholeGame()).toBe(false);
     expect(m.play.goal!(m.play.level('learn-5'), false)).toMatch(/^Spell /);
     expect(m.play.goal!(m.play.level('learn-2'), false)).toBe('Collect the numbers in order.');
     // Today's speeds: World 1 at 240 ms a square, the old curve to the end.
@@ -260,6 +262,7 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(m.play.level('w1-3').name).toBe('Follow the leader');
     expect(m.play.level('w2-3').name).toBe('Follow Mama');
     expect(m.play.level('w1-1').goals).toEqual(['Bring 6 chicks to the nest', 'At most 1 bump', 'No bumps']);
+    expect(m.choose.railWholeGame()).toBe(false);
   });
 
   it('gives each level the board of its own version, the 3D one reporting helped itself', async () => {
