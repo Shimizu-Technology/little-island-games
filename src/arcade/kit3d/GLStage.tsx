@@ -13,11 +13,11 @@ const RESIZE_STILLS = 12;
 
 /**
  * `shown` reads the frames that reached the screen since it was last called (shownFrames.ts says what that
- * can't see). It is missing where the native side can't tell; time the callback itself then.
+ * can't see). It is missing, or returns undefined, where the native side can't tell; time the callback itself then.
  */
 export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number, shown?: ShownFrames) => void;
 
-/** Our expo-gl patch adds this on iOS. Read only when a frame meter asks, so family builds never call it per frame. */
+/** Our expo-gl patch adds this on iOS. Called only when a frame meter asks, so family builds never call it. */
 const presented = Platform.OS === 'ios' ? requireOptionalNativeModule<{ getPresentedFrames?: ReadPresented }>('ExpoGL') : null;
 
 /**

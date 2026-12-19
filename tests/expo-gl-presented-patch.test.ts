@@ -18,8 +18,16 @@ describe('expo-gl presented-frame patch', () => {
   it('counts a frame where the display link presents it, and opens the log before JS gets the context', () => {
     const view = read(`${ios}/GLView.swift`);
     expect(between(view, 'func drawGL()', '\n  }\n')).toMatch(/presentRenderbuffer[\s\S]*isRenderbufferPresented = true[\s\S]*PresentationLog\.shared\.presented\(glContext\.contextId, at: displayLink\.targetTimestamp\)/);
-    expect(between(view, 'func maybeCallSurfaceCreated()', '\n  }\n')).toMatch(/PresentationLog\.shared\.open\(glContext\.contextId\)\s*onSurfaceCreate\?\(/);
+    expect(between(view, 'func maybeCallSurfaceCreated()', '\n  }\n')).toMatch(/loggedContextId = glContext\.contextId\s*PresentationLog\.shared\.open\(glContext\.contextId\)\s*onSurfaceCreate\?\(/);
     expect(between(view, 'func removeFromSuperview()', '\n  }\n')).toMatch(/PresentationLog\.shared\.close\(glContext\.contextId\)/);
+  });
+  it('closes the log again when the view is freed, so one opened after an early removal never stays behind', () => {
+    const view = read(`${ios}/GLView.swift`), freed = between(view, '  deinit {', '\n  }\n');
+    expect(freed).toMatch(/if let loggedContextId \{\s*PresentationLog\.shared\.close\(loggedContextId\)/);
+    // `glContext` is lazy: touching it here would make a GL context for a view that never had one.
+    expect(freed).not.toMatch(/glContext|eaglContext/);
+    // The one open, so the saved ID covers every entry.
+    expect(view.match(/PresentationLog\.shared\.open\(/g)).toHaveLength(1);
   });
   it('answers JS synchronously from the log alone', () => {
     const getter = between(read(`${ios}/ExpoGLModule.swift`), 'Function("getPresentedFrames")', '\n    }\n');

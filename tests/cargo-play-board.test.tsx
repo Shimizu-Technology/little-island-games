@@ -81,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -219,7 +220,6 @@ describe('the test build\'s frame meter', () => {
     frames(10);
     expect(cargoTally().frames).toBeGreaterThan(played);
     expect(cargoTally().frames).toBeLessThan(played + 15);
-    vi.restoreAllMocks();
   });
 });
 

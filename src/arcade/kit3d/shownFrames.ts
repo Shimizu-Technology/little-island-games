@@ -13,23 +13,30 @@
 export type PresentedFrames = {
   /** Frames handed over to be shown since the surface was made. */
   presented: number;
-  /** Finished frames never shown, because a newer one was ready before the display link came round. */
-  replaced: number;
   /** When the last few presented frames were due on screen, oldest first, in seconds. */
   times: number[];
 };
 export type ReadPresented = (contextId: number) => PresentedFrames | null;
 
-/** Reads the frames shown since the last read, in ms, oldest first. */
-export type ShownFrames = () => number[];
+/** The frames shown since the last call, in ms, oldest first. Undefined if expo-gl keeps no log for this surface. */
+export type ShownFrames = () => number[] | undefined;
 
-/** A reader for one GL surface, or undefined where expo-gl has nothing to say (web, Android, an older build). */
+/**
+ * A reader for one GL surface, or undefined where expo-gl has no getter (web, Android, an older build).
+ * The getter is first called by the first `shown()`, so a build with no frame meter never calls it. That
+ * first call only marks the start, and settles for good whether this surface has a log.
+ */
 export function shownFrames(contextId: number, read: ReadPresented | null | undefined): ShownFrames | undefined {
-  const first = read?.(contextId);
-  if (!read || !first) return undefined;
-  let seen = first.presented;
+  if (!read) return undefined;
+  // Undefined until first asked, then the count last seen, or null if there is no log.
+  let seen: number | null | undefined;
   return () => {
+    if (seen === null) return undefined;
     const now = read(contextId);
+    if (seen === undefined) {
+      seen = now ? now.presented : null;
+      return now ? [] : undefined;
+    }
     if (!now) return [];
     const fresh = Math.min(now.presented - seen, now.times.length);
     seen = now.presented;

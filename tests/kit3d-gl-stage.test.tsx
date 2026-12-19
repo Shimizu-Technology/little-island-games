@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShownFrames } from '../src/arcade/kit3d/shownFrames';
 
-const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; replaced: number; times: number[] }, reads: 0 }));
+const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => Math.round(n * 2) } }));
 vi.mock('expo-gl', () => ({ GLView: (p: { onContextCreate: (gl: unknown) => void }) => { runtime.create = p.onContextCreate; return null; } }));
 vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: number, h: number) { runtime.sizes.push([w, h]); } dispose() {} } }));
@@ -85,23 +85,34 @@ describe('GLStage', () => {
     tick();
     expect(drawn.at(-1)).toEqual([1688, 780, 1]);
   });
-  it('hands the frame callback a reader of the frames the display link presented, and reads only when asked', async () => {
-    runtime.presented = { presented: 3, replaced: 0, times: [9.95, 9.97, 9.98] };
+  it('hands the frame callback a reader of the frames the display link presented, and reads once each time it is asked', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
     await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
     tick(5);
-    const reads = runtime.reads;
-    // Frames shown before the stage started are not this stage's.
+    expect(runtime.reads).toBe(0);
+    // Frames shown before the first ask are not the meter's.
     expect(shown!()).toEqual([]);
+    expect(runtime.reads).toBe(1);
     // The GPU falls behind: the stage keeps drawing on every tick, and nothing new is shown.
     const before = drawn.length;
     tick(6);
     expect(drawn).toHaveLength(before + 6);
     expect(shown!()).toEqual([]);
-    runtime.presented = { presented: 5, replaced: 4, times: [9.97, 9.98, 10.1, 10.125] };
+    runtime.presented = { presented: 5, times: [9.97, 9.98, 10.1, 10.125] };
     tick();
     expect(shown!()).toEqual([10100, 10125]);
     expect(shown!()).toEqual([]);
-    expect(runtime.reads).toBe(reads + 4);
+    expect(runtime.reads).toBe(4);
+  });
+  it('never calls the native getter when no frame meter asks, as in a family build', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
+    await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
+    tick(60);
+    await act(async () => tree.update(stage(false)));
+    tick(5);
+    expect(drawn).toHaveLength(61);
+    expect(shown).toBeTypeOf('function');
+    expect(runtime.reads).toBe(0);
   });
   it('hands over no reader where the native side can\'t tell', async () => {
     await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
