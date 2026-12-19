@@ -5,10 +5,12 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const file = createRequire(import.meta.url).resolve('@expo-google-fonts/nunito/600SemiBold/Nunito_600SemiBold.ttf');
+/** The weights the app ships that tests measure: SemiBold for body text, ExtraBold for headings. */
+export type NunitoWeight = '600SemiBold' | '800ExtraBold';
+const fileOf = (weight: NunitoWeight) => createRequire(import.meta.url).resolve(`@expo-google-fonts/nunito/${weight}/Nunito_${weight}.ttf`);
 
-function readFont() {
-  const b = readFileSync(file), tables: Record<string, number> = {};
+function readFont(weight: NunitoWeight) {
+  const b = readFileSync(fileOf(weight)), tables: Record<string, number> = {};
   for (let i = 0; i < b.readUInt16BE(4); i++) tables[b.toString('latin1', 12 + i * 16, 16 + i * 16)] = b.readUInt32BE(20 + i * 16);
   const unitsPerEm = b.readUInt16BE(tables.head + 18), metrics = b.readUInt16BE(tables.hhea + 34);
   // The character map's format 4 table: runs of characters, each with the glyphs they draw.
@@ -29,11 +31,11 @@ function readFont() {
   return (code: number) => b.readUInt16BE(tables.hmtx + Math.min(glyph(code), metrics - 1) * 4) / unitsPerEm;
 }
 
-let advance: ReturnType<typeof readFont> | undefined;
+const advances = new Map<NunitoWeight, ReturnType<typeof readFont>>();
 
-/** The width of `text` on one line at `size` points. */
-export function nunitoWidth(text: string, size: number): number {
-  const read = (advance ??= readFont());
+/** The width of `text` on one line at `size` points (SemiBold unless another weight is named). */
+export function nunitoWidth(text: string, size: number, weight: NunitoWeight = '600SemiBold'): number {
+  const read = advances.get(weight) ?? advances.set(weight, readFont(weight)).get(weight)!;
   return [...text].reduce((width, ch) => width + read(ch.codePointAt(0)!) * size, 0);
 }
 
