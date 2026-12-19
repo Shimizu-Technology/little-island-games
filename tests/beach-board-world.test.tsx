@@ -3,7 +3,9 @@
  * as the board places them (Seat 0's saved Islander at y = 535 facing -z, Bibi's driftwood paddle at y = 65
  * in solo, Player 2's Islander at y = 65 facing +z), the spec's framing table and a full-bleed beach with no
  * margin or seam on every listed viewport, the ball and its trail clipped at both goal lines, BB1.09's height
- * cues used as they are, and every three.js object freed over ten matches in a row through the real board.
+ * cues used as they are, and every three.js object freed over ten matches in a row through the real board,
+ * with BB1.15's effects (every pool full, Bibi dimmed and outlined, the cheer and clap, gusts and the ring) drawn
+ * in each match before it ends.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -11,10 +13,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Raycaster, Vector2, Vector3, type BufferGeometry, type Material, type Mesh, type MeshBasicMaterial, type Object3D, type Texture } from 'three';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { defaultLook } from '../src/islander/look';
+import type { BeachEffectKind, BeachSceneFrame } from '../src/arcade/games/beach-ball/three/frame';
 import { BEACH_DEVICES } from './helpers/beach-devices';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: [] as unknown[], clock: 0 }));
+const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: [] as unknown[], clock: 0, last: null as unknown }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
@@ -35,6 +38,10 @@ vi.mock('../src/arcade/games/beach-ball/three/BeachWorld', async importOriginal 
     constructor(...args: ConstructorParameters<typeof actual.BeachWorld>) {
       super(...args);
       runtime.worlds.push(this);
+    }
+    update(frame: Parameters<typeof actual.BeachWorld.prototype.update>[0]) {
+      runtime.last = frame;
+      super.update(frame);
     }
   }
   return { ...actual, BeachWorld: Kept };
@@ -60,7 +67,7 @@ const sceneFor = (s: ReturnType<typeof createBeachPlay>, width: number, height: 
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { gl: null, worlds: [], clock: 0 });
+  Object.assign(runtime, { gl: null, worlds: [], clock: 0, last: null });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetTip();
 });
@@ -219,6 +226,16 @@ describe('memory over ten matches in a row', () => {
       await act(async () => { tree = create(<BeachBoard3D {...props}/>); });
       for (let i = 0; i < 30; i++) await act(async () => runtime.gl!.onFrame({ render() {}, localClippingEnabled: false } as never, 0, 0, FRAME));
       const world = runtime.worlds[match] as World;
+      // BB1.15: every effect the match can show is drawn before it ends: each pool filled, Bibi resting and
+      // then tired under Reduce Motion, the win's cheer and clap, a gust and the moving ring. The resources this
+      // leaves on the beach are then counted and freed with the rest.
+      const last = runtime.last as BeachSceneFrame;
+      const effects = (Object.entries(world.effectPools) as [BeachEffectKind, { capacity: number }][])
+        .flatMap(([kind, pool]) => Array.from({ length: pool.capacity }, (_, i) => ({ kind, x: 20 + (i * 37) % 320, y: 40 + (i * 53) % 520, opacity: 0.5 })));
+      const seats = (flags: Partial<BeachSceneFrame['seats'][number]>) => last.seats.map(seat => ({ ...seat, ...flags })) as unknown as BeachSceneFrame['seats'];
+      world.update({ ...last, effects, ring: { x: 150 }, gust: 0.8, seats: seats({ dim: true, rebound: { t: 0.05, flick: true, dir: 1 } }) });
+      world.update({ ...last, effects, ring: { x: 210 }, gust: -0.8, seats: seats({ outline: true, celebrate: { kind: together ? 'clap' : 'cheer', t: 0.4 } }) });
+      expect(world.measureFrameStats().drawCalls, `match ${match + 1}`).toBeLessThanOrEqual(120);
       const { geometries, materials, textures } = gpuResourcesOf(world.scene);
       const owned = world.ownedResources();
       for (const g of owned.geometries) geometries.add(g);

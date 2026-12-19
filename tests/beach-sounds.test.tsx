@@ -42,7 +42,6 @@ const sounds = await import('../src/arcade/games/beach-ball/play/sounds');
 const { beachClips, beachFeels, beachTone, BEACH_CLIPS, BEACH_CUES, BOING, CUSHION, FANFARE, FLICK, KNOCK, MATCH_POINT, POP, PUFF, RISING, SCORE } = sounds;
 const { beachPlayStep, createBeachPlay } = await import('../src/arcade/games/beach-ball/play/engine');
 const { ballAt } = await import('../src/arcade/games/beach-ball/play/shape');
-const { SERVE_WAIT_TICKS } = await import('../src/arcade/games/beach-ball/play/constants');
 const { feel } = await import('../src/components/feel');
 type State = ReturnType<typeof createBeachPlay>;
 type Event = Parameters<typeof beachClips>[2][number];
@@ -199,7 +198,6 @@ describe('the arcade player', () => {
   afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); for (const w of shipped) world.add(w); vi.unstubAllGlobals(); });
   const on: Settings = { sound: true, help: true };
   function Host({ settings, game }: { settings: Settings; game: 'beach-ball' }) {
-    // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
     audio = useArcadeAudio(game, settings, false, true, false);
     return null;
   }

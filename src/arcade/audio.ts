@@ -145,9 +145,9 @@ const cargo3DTones: Record<string, () => AudioSource> = {
   "cargo-cheer": () => require("../../assets/arcade/kit/cargo-cheer.wav"),
 };
 /**
- * Beach Ball's 3D beach sounds (scripts/art/beach-premium-sounds.mjs), offline PCM data URIs loaded only while
- * a world plays the 3D beach (BEACH_3D), so today's 2D board loads nothing new. One voice each: a repeat that
- * comes while its clip still plays waits for it and is never dropped.
+ * Beach Ball's 3D beach sounds (scripts/art/beach-premium-sounds.mjs) are offline PCM data URIs bundled as Lagoon
+ * Run's are, and they are handed to the player only while a world plays the 3D beach (BEACH_3D), so today's 2D
+ * board starts no new voice. Each clip has one voice: a repeat that comes while it still plays waits and is never dropped.
  */
 const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(beachClips.map((uri, clip) => [beachTone(clip), () => uri]));
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
