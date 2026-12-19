@@ -870,10 +870,10 @@ describe('Reduce Motion: the still gust arrow and tailwind chevron, below the pl
         if ([...modes].join() !== WHERE[`${width}x${height}`]) fail('where', `${label}: ${[...modes]}`);
       }
     }
+    expect(fails).toEqual(Object.fromEntries(KINDS.map(k => [k, []])));
     // The sizes themselves: never under 24 pt for the arrow's body, 20 pt for the chevron, at any step.
     expect(STILL_ARROW_PT.coming).toBeGreaterThanOrEqual(24);
     expect(Math.min(...STILL_CHEVRON_PT)).toBeGreaterThanOrEqual(20);
-    expect(fails).toEqual(Object.fromEntries(KINDS.map(k => [k, []])));
     expect(seen).toBeGreaterThan(3000);
     expect(resting).toBeGreaterThan(300);
     console.log('frames checked with a still cue:', seen, 'and with the Islander resting on the leaves:', resting);
