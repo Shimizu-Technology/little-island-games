@@ -1,4 +1,5 @@
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import { PADDLE_EMBLEM } from './paddleLook';
 
 /**
  * Sunny Sands, the 3D beach's own look: warm coral sand between two driftwood rails, with the lagoon's
@@ -55,9 +56,9 @@ export const BEACH_ACTORS = {
   /** The ribbon trail behind a fast ball: a warm cream ribbon. */
   trail: '#FFF3D6',
   /** Seat 0's Lagoon teal circle emblem and Seat 1's Coral diamond emblem, each on a cream ring. */
-  emblemTeal: '#159CA4',
-  emblemCoral: '#F0614E',
-  emblemRing: '#FFF4DE',
+  emblemTeal: PADDLE_EMBLEM.teal,
+  emblemCoral: PADDLE_EMBLEM.coral,
+  emblemRing: PADDLE_EMBLEM.ring,
   /** Weathered driftwood side rails, their grain, lashings and posts. */
   rail: '#6C5642',
   railGrain: '#56432F',
