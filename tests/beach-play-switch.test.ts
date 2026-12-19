@@ -74,6 +74,8 @@ describe("with BEACH_3D empty, as it ships", () => {
   it("keeps today's words, scene and lesson", () => {
     expect(play.helperDetail).toBe("A bigger paddle and a slower ball. Same stars.");
     expect(play.clearedTitle).toBe("What a splash!");
+    // The level map keeps the registry's own line under every world's name.
+    for (const world of worldIds) expect(play.worldNote?.(world), world).toBeUndefined();
     expect(play.familyMatch).toBe(true);
     expect([play.speech(false, false), play.speech(true, false), play.speech(false, true)]).toEqual(["arcade-beach-intro", "arcade-beach-count", "arcade-beach-together"]);
     expect(play.goal!(beachLevel("w3-1"), false)).toBe("goal false false false");

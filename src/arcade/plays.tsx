@@ -37,7 +37,7 @@ import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { BEACH_3D, playsBeach3D } from "./games/beach-ball/play/choose";
-import { beachFreePlayHelper, beachGoal, beachHelper, beachTeaching } from "./games/beach-ball/play/cardWords";
+import { beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
 import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
@@ -378,7 +378,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // A 3D level shows only Back and Pause (48 pt) for solo play, and no header for two players or a short landscape phone,
     // the same short-landscape rule as the court's framing (`beachFraming`). Every 2D level keeps today's header.
     headerMode: (level, view) => !playsBeach3D(level) ? undefined : view.players === 2 || (view.width > view.height && view.height <= 450) ? "hidden" : "controls",
-    // World 1, Counting Coast and Free Play have their own words while they play in 3D; every other level keeps today's.
+    // Worlds 1 to 6, Counting Coast and Free Play have their own words while they play in 3D; every other level keeps today's.
+    worldNote: world => beachWorldNote(world),
     goal: (level, together) => beachGoal(level, together) ?? actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
     Teach: p => <Demo palm={false} learning={p.learning}/>,

@@ -1,6 +1,7 @@
 export * from './view';
 export * from './cues';
 export * from './look';
+export * from './worldLooks';
 export * from './frame';
 export * from './paddle';
 export * from './pieces';
