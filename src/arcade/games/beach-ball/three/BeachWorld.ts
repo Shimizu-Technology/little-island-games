@@ -11,6 +11,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   OrthographicCamera,
+  Plane,
   Scene,
   Vector3,
   type InstancedMesh,
@@ -96,6 +97,16 @@ export const BEACH_POOLS = {
   confetti: 60,
   windStreak: 16,
 } as const;
+
+/**
+ * The drawn ball and its trail stop at both goal lines (z = 0 and z = 600 in scene space), so a ball
+ * leaving through a goal never draws past the court's end, under the HUD or anywhere else. A plane keeps
+ * what lies on its positive side: the first keeps z >= 0 and the second keeps z <= 600. The ball's
+ * shadow on the sand is not clipped.
+ */
+export function goalClipPlanes(): [Plane, Plane] {
+  return [new Plane(new Vector3(0, 0, 1), 0), new Plane(new Vector3(0, 0, -1), COURT_H)];
+}
 
 /** Nothing scenic is drawn inside this box around the court, so fronds never cover the ball or rails. */
 export const COURT_CLEAR = { minX: -12, maxX: COURT_W + 12, minY: -40, maxY: COURT_H + 40 } as const;
@@ -185,6 +196,8 @@ export class BeachWorld {
   private readonly trailMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide });
   private readonly fadeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
   private readonly extraMaterials: Material[] = [this.ballLit, this.ballInk, this.trailMat, this.fadeMat];
+  /** The goal-line planes the ball, its ink and its trail are clipped at. */
+  readonly goalClip = goalClipPlanes();
 
   private readonly hemi = new HemisphereLight('#FFFFFF', '#FFFFFF', 1);
   private readonly ambient = new AmbientLight('#FFFFFF', 0.1);
@@ -225,6 +238,7 @@ export class BeachWorld {
 
   constructor(seat0: IslanderLook, seat1: IslanderLook | null, options: BeachWorldOptions = {}) {
     this.look = resolveBeachLook(options.atmosphere ?? defaultAtmosphere);
+    for (const mat of [this.ballLit, this.ballInk, this.trailMat]) mat.clippingPlanes = this.goalClip;
     const m = this.materials;
     this.scene.add(this.hemi, this.ambient, this.sun);
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
@@ -579,6 +593,8 @@ export class BeachWorld {
   }
 
   render(renderer: WebGLRenderer): void {
+    // The goal-line clip is set on the ball's own materials, which three draws only with local clipping on.
+    renderer.localClippingEnabled = true;
     renderer.render(this.scene, this.camera);
   }
 
