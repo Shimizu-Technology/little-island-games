@@ -28,7 +28,7 @@ import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleR
 import { Settings } from "../components/Settings";
 import { LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
 import { roundHeaderText } from "./roundHeaderFit";
-import { underSheet } from "./underSheet";
+import { useUnderSheet } from "./underSheet";
 import { Text, TextFit, entryRegion } from "../components/Text";
 import { SaveStatus } from "../components/SaveStatus";
 import { Icon } from "../components/Icon";
@@ -102,7 +102,7 @@ function LearnerSentence({ name, stickers, large }: { name: string; stickers: nu
 
 export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }) {
   const store = useStore(), learner = activeLearner(store.save.learning), person = arcadeLearner(store.save.arcade, learner.id);
-  const [sheet, setSheet] = useState<"book" | "settings" | null>(null);
+  const [sheet, setSheet] = useState<"book" | "settings" | null>(null), underSheet = useUnderSheet(!!sheet);
   const lobbyHeading = nunitoLoaded
     ? { fontFamily: theme.fontFamily["800"], fontWeight: "normal", color: lobbyInk } as const
     : { fontWeight: "800", color: lobbyInk } as const;
@@ -111,7 +111,7 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
   // On a narrow row the title starts below the favorite button, retaining the full width beside the art.
   const compactRow = !large && line < 380;
   return <TextFit.Provider value={entryRegion(fontScale, line)}>
-    <View {...underSheet(!!sheet)} style={{ flex: 1, backgroundColor: "#FFF4DE" }}>
+    <View {...underSheet} style={{ flex: 1, backgroundColor: "#FFF4DE" }}>
       <View pointerEvents="none" style={{ position: "absolute", inset: 0, opacity: 0.28 }}>
         <ArcadeScene game="reef-builder" active={!sheet}/>
       </View>
@@ -407,6 +407,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const pauseOpen = playing && paused && !sheet;
   const covered = pauseOpen || sheet === "leave" || sheet === "teach";
+  // On the web every sheet here, not only the round's own, is a browser modal over the screen (underSheet.web.ts).
+  const underSheet = useUnderSheet(pauseOpen || !!sheet);
   // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
   // where a swipe is also how the child plays.
   const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
@@ -478,8 +480,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // Never collapsed: hiding it from screen readers would otherwise make it a real native view each time a sheet opens,
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
-  // On the web every sheet here, not only the round's own, is a browser modal over this view (underSheet.web.ts).
-  return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} {...underSheet(pauseOpen || !!sheet)} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
+  return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} {...underSheet} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
   }, edgeToEdge && {
     marginTop: -insets.top, marginBottom: -insets.bottom, marginLeft: -insets.left, marginRight: -insets.right,

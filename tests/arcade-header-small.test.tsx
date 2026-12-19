@@ -25,11 +25,13 @@ import { nunitoWidth } from './helpers/nunito';
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
 const platform = vi.hoisted(() => ({ OS: 'ios' as string }));
+// The page's focus, for the web: whether it is inside an open sheet (the browser modal, aria-modal), and who listens.
+const page = vi.hoisted(() => ({ inSheet: true, listeners: [] as (() => void)[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const choice = vi.hoisted(() => ({ level: 'w1-1' as string }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
 // Metro takes underSheet.web.ts for the web and underSheet.ts for iOS and Android; this file picks one per test.
-vi.mock('../src/arcade/underSheet', async () => { const web = await import('../src/arcade/underSheet.web'), native = await vi.importActual<typeof import('../src/arcade/underSheet')>('../src/arcade/underSheet'); return { underSheet: (open: boolean) => (platform.OS === 'web' ? web : native).underSheet(open) }; });
+vi.mock('../src/arcade/underSheet', async () => { const web = await import('../src/arcade/underSheet.web'), native = await vi.importActual<typeof import('../src/arcade/underSheet')>('../src/arcade/underSheet'); return { useUnderSheet: (open: boolean) => (platform.OS === 'web' ? web : native).useUnderSheet(open) }; });
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => viewport, AppState: { addEventListener: () => ({ remove() {} }) } }));
@@ -125,11 +127,16 @@ const sheets = (r: TestRenderer.ReactTestRenderer) => r.root.findAll(n => String
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
+  vi.stubGlobal('document', {
+    get activeElement() { return { closest: (selector: string) => selector === '[aria-modal="true"]' && page.inSheet ? {} : null }; },
+    addEventListener: (type: string, fn: () => void) => { if (type === 'focusin') page.listeners.push(fn); },
+    removeEventListener: (type: string, fn: () => void) => { page.listeners = page.listeners.filter(l => l !== fn); },
+  });
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; platform.OS = 'ios'; choice.level = 'w1-1';
+  root = undefined; platform.OS = 'ios'; choice.level = 'w1-1'; page.inSheet = true; page.listeners = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
@@ -258,6 +265,20 @@ describe('the screen under an open sheet', () => {
     expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
     // The view keeps its native shape: never collapsed.
     expect(under(r).props.collapsable).toBe(false);
+  });
+
+  it('web: waits for the sheet to hold the focus, so the button that opened it keeps its focus to be given back', async () => {
+    platform.OS = 'web'; page.inSheet = false;
+    const r = await play(reef(), 'w1-1');
+    await act(async () => { labelled(r, 'Pause').props.onPress(); });
+    expect(sheets(r)).toEqual(['Your game is paused']);
+    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
+    page.inSheet = true;
+    await act(async () => { for (const l of page.listeners) l(); });
+    expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
+    await act(async () => { button(r, 'Resume play').props.onPress(); });
+    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
+    expect(page.listeners).toEqual([]);
   });
 
   it('web: closing each sheet gives everything back', async () => {
