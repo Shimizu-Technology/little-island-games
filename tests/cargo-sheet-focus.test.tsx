@@ -5,7 +5,7 @@
  * and Continue must keep it.
  *
  * Everything the child touches is the app's own: the arcade screen, its real Pause sheet (drawn in the
- * screen, with its own open and close animations on real timers), its header, the level map, the play
+ * screen, with its own open and close animations on timers, real except in the one test that holds them), its header, the level map, the play
  * table with Canoe Cargo's 3D entry, the board, and the round on a proved seed. Only the GL surface, the
  * 3D stage and the native touch surface are stand-ins. The reader-focus call is the real one; only the
  * native accessibility event under it is recorded. World 1 and Free Play play in 3D through a switch
@@ -61,7 +61,7 @@ vi.mock('react-native', () => {
     },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
-    // Animations take their real time on real timers and arrive at the end; a new one, or setValue, stops the one before.
+    // Animations take their time on the test's timers (real ones, except where a test holds them) and arrive at the end; a new one, or setValue, stops the one before.
     Animated: {
       createAnimatedComponent: (c: unknown) => c,
       View: 'AnimatedView',
@@ -325,9 +325,21 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     await wait(SHEET_MS);
     reader.sent = [];
     // Resume, then Pause again in the same moment: the board's move is called off with the round it was for.
-    await act(async () => { button(/^Resume play$/).props.onPress(); });
-    await tap(labelled('Pause'));
-    await wait(SHEET_MS);
+    // "The same moment" is held still: timers wait for the test, so a slow host cannot run the board's move
+    // between the two taps (on real timers it could, and the test then failed under load). Advancing past the
+    // sheet afterwards runs every timer still pending. A move that was not called off would find Continue already
+    // gone and send the reader nowhere, so this checks where the reader ends up, not the call-off itself.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => { button(/^Resume play$/).props.onPress(); });
+      // The moment under test: Continue is back and only the shared call has gone; the board's move still waits.
+      expect(byTestID('cargo3d-continue')).toHaveLength(1);
+      expect(sent().map(n => n.label)).toEqual(['Pause']);
+      await tap(labelled('Pause'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(SHEET_MS); });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(sent().map(n => n.label)).not.toContain('Continue. Then 3, 2, 1.');
     expect(sent().at(-1)).toMatchObject({ type: 'Text', label: 'Your game is paused' });
   });

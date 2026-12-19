@@ -63,6 +63,16 @@ function arcadeCourt(rank: number, index: number): Court {
 export const FREE_TIERS = 6;
 export const freeTierStep = (tier: number) => Math.round((tier * 47) / (FREE_TIERS - 1));
 
+/** Free Play steps up one tier every four qualifying points. */
+export const FREE_STEP = 4;
+/**
+ * The points that count toward Free Play's next tier: the child's own in a solo match, so conceding
+ * to Bibi never makes it harder, and both players' points together in a two-player match.
+ */
+export const qualifyingPoints = (mode: Mode, points: readonly [number, number]) => (mode === "solo" ? points[0] : points[0] + points[1]);
+/** The Free Play tier these qualifying points reach. */
+export const freeTierAt = (qualifying: number) => Math.min(FREE_TIERS - 1, Math.floor(qualifying / FREE_STEP));
+
 /**
  * The court a match plays on. A level has one tier, 0. Free Play's tier picks a level from the
  * arcade chain and plays it with no ramp, since stepping up a tier is what makes it harder.

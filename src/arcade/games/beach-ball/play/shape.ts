@@ -6,7 +6,7 @@
 import type { LevelId } from "../../../types";
 import { MID_X } from "./constants";
 import type { Finger, Mode, Paddle, Seat } from "./controls";
-import type { Ball, BallPoint, BeachPlayState, Strength } from "./state";
+import type { Ball, BallPoint, BeachPlayState, Bibi, Strength } from "./state";
 
 /** A paddle standing still at `x` with no finger on it. */
 export function idlePaddle(x: number): Paddle {
@@ -25,9 +25,14 @@ export function pointAt(seat: Seat, x: number): BallPoint {
   return { seat, x };
 }
 
-/** A ball at (x, y) moving at (vx, vy) with no spin, waiting `wait` ticks on its serve spot first. */
+/** A ball at (x, y) moving at (vx, vy) with no spin, waiting `wait` ticks on its serve spot first, and not held. */
 export function ballAt(x: number, y: number, vx: number, vy: number, wait: number, serve: number, goals: number, point: BallPoint | null): Ball {
-  return { x, y, vx, vy, spin: 0, wait, serve, rally: 0, goals, point };
+  return { x, y, vx, vy, spin: 0, wait, serve, rally: 0, goals, point, held: false };
+}
+
+/** Bibi before the first tick: in the middle, watching no ball, with no returns yet. */
+export function idleBibi(): Bibi {
+  return { aim: MID_X, scripted: false, tracked: null, reaction: 0, returns: 0 };
 }
 
 /** A match before its first tick, with no balls yet. A solo match always opens toward the child. */
@@ -40,6 +45,7 @@ export function blankState(level: LevelId | "endless", seed: number, helper: boo
     mode,
     strength,
     tier: 0,
+    pendingTier: null,
     helper,
     helped: helper,
     opening: mode === "solo" ? 0 : opening === 1 ? 1 : 0,
@@ -51,7 +57,7 @@ export function blankState(level: LevelId | "endless", seed: number, helper: boo
     tick: 0,
     tideClock: 0,
     paddles: [idlePaddle(MID_X), idlePaddle(MID_X)],
-    bibi: { aim: MID_X },
+    bibi: idleBibi(),
     balls: [],
     points: [0, 0],
     hits: 0,

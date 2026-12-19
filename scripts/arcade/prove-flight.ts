@@ -188,13 +188,16 @@ function workers() {
 type Pool = ReturnType<typeof workers>;
 
 /**
- * The rules' fingerprint: SHA-256 of every flight rule source (flight/*.ts but the proved data it writes) and of
- * this script, first 12 hex characters. Every cache key starts with it.
+ * The rules' fingerprint: SHA-256 of every flight rule source (flight/*.ts but the proved data it writes), of
+ * the shared arcade files those rules read (the old levels' tree counts, hearts, and the seeded random its
+ * gusts draw), and of this script, first 12 hex characters. Every cache key starts with it.
  */
 const FLIGHT_DIR = new URL("../../src/arcade/games/fruit-bat-flight/flight/", import.meta.url);
+const SHARED_RULES = ["games/scrolling/content.ts", "lives.ts", "types.ts"].map((name) => [name, new URL(`../../src/arcade/${name}`, import.meta.url)] as const);
 export const RULES = (() => {
   const hash = createHash("sha256");
   for (const name of readdirSync(FLIGHT_DIR).filter((f) => f.endsWith(".ts") && f !== "proved.ts").sort()) hash.update(`${name}\0`).update(readFileSync(new URL(name, FLIGHT_DIR)));
+  for (const [name, file] of SHARED_RULES) hash.update(`${name}\0`).update(readFileSync(file));
   return hash.update("prove-flight.ts\0").update(readFileSync(new URL(import.meta.url))).digest("hex").slice(0, 12);
 })();
 /** Candidates already proved by these rules, by task: read from FLIGHT_PROVE_CACHE, and added to it as they are proved. Only the main thread keeps it. */
