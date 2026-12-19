@@ -2,7 +2,7 @@
  * CC1.21 (#395): the fixes from the 3D Canoe Cargo's first run on a real screen. A press on the Deck card or a
  * button counts once however short or long it is, and leaves the keyboard to the round; the first-bundle hint never
  * covers the hold with the buttons on; Finish keeps off the canoe; the next bundles are easy to see held sideways;
- * the lesson leaves its sheet room for the start button; the lantern light is a soft glow; and the hold's planks have
+ * the lesson leaves its sheet room for its words and buttons; the lantern light is a soft glow; and the hold's planks have
  * even dark grooves. The Drag feel choice is in tests/cargo-pause-controls.test.tsx.
  */
 import React from 'react';
@@ -280,9 +280,11 @@ describe('the Next card held sideways', () => {
   });
 });
 
-describe('the lesson leaves room for the start button', () => {
-  /** What the shared sheet draws round the picture at a phone's width, measured in the browser: 12 over the sheet, 67 of title, 32 of padding, four 16 pt gaps, a two-line goal and two 48 pt buttons. */
-  const ROUND = 12 + 67 + 32 + 4 * 16 + 63 + 2 * 48;
+describe('the lesson leaves room for its words and buttons', () => {
+  /** What scrolls round the picture and its words at a phone's width, down to "Hear how to play": 12 over the sheet, 67 of title, 32 of padding, three 16 pt gaps, a two-line goal and that 48 pt button. */
+  const HEAR = 48, ROUND = 12 + 67 + 32 + 3 * 16 + 63 + HEAR;
+  /** The sheet's pinned footer: its line, 12 of padding, the 48 pt start button, and the safe area or 14 under it. */
+  const footer = (bottom: number) => 1 + 12 + 48 + Math.max(bottom, 14);
   const screen = (width: number, height: number, insets: { top: number; bottom: number }, learning: boolean, fontScale = 1) =>
     ({ width, height, insets, fontScale, goal: 'Pack full rows. Send 4 canoes sailing.', words: learning ? VOYAGE_TEACHING : CARGO_TEACHING });
   /** The height of the lesson's words under its picture, in the app's own font (a 16 pt size on 25 pt lines). */
@@ -292,19 +294,22 @@ describe('the lesson leaves room for the start button', () => {
     const words = 'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. Flick down to drop, or pull slowly. Tap Deck to save one. A full row';
     expect(nunitoLines(words, 16, 299)).toEqual(['Tap anywhere to turn. Drag to slide: a', 'lantern light glows where it lands. Flick', 'down to drop, or pull slowly. Tap Deck', 'to save one. A full row']);
   });
-  it('shows it without scrolling on a 390×844 phone, with and without its safe areas', () => {
+  it('shows them all without scrolling on a 390×844 phone, with and without its safe areas', () => {
     for (const insets of [{ top: 0, bottom: 0 }, { top: 47, bottom: 34 }]) for (const learning of [false, true]) {
       const box = lessonBox(screen(390, 844, insets, learning), learning);
       expect(box.width).toBe(314);
-      expect(insets.top + ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(844 - insets.bottom);
+      expect(insets.top + ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(844 - footer(insets.bottom));
       expect(box.height - box.band).toBeGreaterThanOrEqual(190);
     }
   });
-  it('gives a 375×667 phone the shortest picture that stays readable, and shows the whole button there', () => {
+  it('gives a 375×667 phone the shortest picture that stays readable, with every word and most of "Hear how to play" above the start button', () => {
     for (const learning of [false, true]) {
       const box = lessonBox(screen(375, 667, { top: 0, bottom: 0 }, learning), learning);
       expect(box.height).toBe(LESSON_MIN_H);
-      expect(ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(667);
+      const hear = ROUND + wordsHeight(learning, box.width) + box.height;
+      expect(hear - HEAR).toBeLessThanOrEqual(667 - footer(0));
+      // Enough of the button shows to read its words: 20 pt text in the middle of 48.
+      expect(hear - 14).toBeLessThanOrEqual(667 - footer(0));
     }
   });
   it('keeps the tall picture where there is room, and never grows past it', () => {
