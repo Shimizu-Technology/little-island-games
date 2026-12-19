@@ -6,10 +6,10 @@
  * with CC1.09's effects at their peak, frees everything it builds, and draws every opening stack and
  * tide row where the rules put them on the proved seeds of every level. Free Play's harbor cycles
  * every 15 rows with no pause, jump or change of rules. Worlds are switched on with this test's own
- * set; the exported CARGO_3D stays empty.
+ * set; this file empties the exported CARGO_3D as it loads.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { type BufferGeometry, type InstancedMesh, type Material, type Mesh, type MeshBasicMaterial, type Texture } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
@@ -44,9 +44,12 @@ import {
 } from '../src/arcade/games/canoe-cargo/three';
 import { apart, contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 import { DEVICES, drawnBox, drawnCentre, frame, fullHold, heaviestKind, heaviestLook, maxLoad, visibleTones } from './helpers/cargo-harbor';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
 const LATER = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;

@@ -1,6 +1,6 @@
 /**
  * CC1.20 (#262): the 3D Number Voyage board as React mounts it, with a test-supplied CARGO_3D set
- * holding "learn" (the exported set stays empty). The GL surface, the harbor and the touch surface are
+ * holding "learn" (this file empties the exported set as it loads). The GL surface, the harbor and the touch surface are
  * stand-ins that record what the board asks of them; the round itself is real, on a proved seed.
  *
  * Covers: the harbor framed in Number Voyage mode, no hearts and the level's sum in their place, the
@@ -10,12 +10,13 @@
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import type { CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, LevelId } from '../src/arcade/types';
+import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
 
 type Touch = { begin(): void; slide(c: number): void; pull(on: boolean): void; flick(): void; tap(): void; lift(): void; active: boolean; label: string };
 const runtime = vi.hoisted(() => ({
@@ -57,6 +58,8 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
   },
 }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
 const { cargo3DLevel, cargoScoredSeed, voyageGoals, CARGO_3D } = await import('../src/arcade/games/canoe-cargo/play/choose');
@@ -421,7 +424,9 @@ describe('Number Voyage\'s card, Helper words and result line, behind the off sw
   } as unknown as ArcadePlay;
 
   it('ships with "learn" off, so the 2D game and its words are unchanged', () => {
-    expect(CARGO_3D.has('learn')).toBe(false);
+    expect(cargoShipped.worlds).not.toBeNull();
+    expect(cargoShipped.worlds).not.toContain('learn');
+    expect(CARGO_3D.size).toBe(0);
     expect(withCargo3D(today)).toBe(today);
   });
 

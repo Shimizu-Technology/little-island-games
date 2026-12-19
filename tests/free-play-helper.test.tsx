@@ -23,6 +23,7 @@ import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/wo
 import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import type { ArcadeGame, ArcadeId, WorldId } from '../src/arcade/types';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -89,6 +90,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   palmShipped.worlds = [...served]; served.clear();
   return actual;
 });
+// Canoe Cargo's switch is emptied the same way, so the tests below switch today's 2D entry.
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   // Every real entry as it is, except that its board is a stand-in that records what the screen gives it.
@@ -105,6 +108,7 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Wren', 'wren'), 'wren') });
 });
 // The worlds this file emptied go back once it is done.
+afterAll(restoreCargoSwitch);
 afterAll(() => { const palm = PALM_3D as Set<string>; palm.clear(); for (const w of palmShipped.worlds) palm.add(w); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -233,7 +237,7 @@ describe('Palm Patrol with a test\'s own switch (PP1.14; the set this file empti
   }
 });
 
-describe('Canoe Cargo with a test\'s own switch (CC1.15; the exported set stays empty)', () => {
+describe('Canoe Cargo with a test\'s own switch (CC1.15; the set this file emptied stays empty)', () => {
   const id: ArcadeId = 'canoe-cargo';
   const original: ArcadePlay = arcadePlays[id];
   afterEach(() => { arcadePlays[id] = original; });

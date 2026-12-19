@@ -7,7 +7,8 @@
  * imported until a 3D round asks for its board.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const loaded: string[] = [];
 function refuse(name: string): never {
@@ -42,6 +43,9 @@ vi.mock('../src/arcade/games/canoe-cargo/cargo/engine', () => refuse('3D rules e
 vi.mock('../src/arcade/games/canoe-cargo/cargo/touch', () => refuse('touch tokens'));
 vi.mock('../src/arcade/games/canoe-cargo/play/ShowMe', () => refuse('Show me lesson'));
 vi.mock('../src/arcade/games/canoe-cargo/play/lesson', () => refuse('lesson round'));
+// The switch itself is real, and emptied as it loads, so the entry's default is today's game whatever the app ships.
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 describe('(c) the entry has no load-time side effects', () => {
   it('loads and wraps today\'s entry without loading any of the 3D game', async () => {

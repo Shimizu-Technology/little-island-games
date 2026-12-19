@@ -2,13 +2,13 @@
  * CC1.06: Canoe Cargo's off switch (spec: "Off switch"). With CARGO_3D empty, as it ships, every
  * world, Number Voyage and Free Play play today's 2D Canoe Cargo: today's levels, cards, goal lines,
  * Helper words, board and header, from today's own entry object. The tests switch worlds on by handing
- * withCargo3D a set of their own (the exported set stays empty): World 1 and Free Play then play the 3D
+ * withCargo3D a set of their own (this file empties the exported set as it loads): World 1 and Free Play then play the 3D
  * hold with their own cards, goal lines, header and served seeds, and every field decides level by
  * level, so a world left off keeps all of today's.
  */
 import { readFileSync } from 'node:fs';
 import { Suspense } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays, type ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 import * as old from '../src/arcade/games/canoe-cargo/engine';
@@ -37,6 +37,7 @@ import {
   VOYAGE_START_SPEECH,
   VOYAGE_TEACHING,
 } from '../src/arcade/games/canoe-cargo/play/words';
+import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -58,6 +59,10 @@ vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+// Today's 2D entry is what these tests compare against, so the switch is emptied before the play entries are built. The
+// worlds it shipped with are kept in `cargoShipped` for the test that pins them.
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 type El = { type: unknown; props: Record<string, unknown> };
 type On = ReadonlySet<WorldId | 'endless'>;
@@ -118,7 +123,7 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
 
 describe('(a) with CARGO_3D empty, as it ships', () => {
   it('ships with no world switched on', () => {
-    expect([...CARGO_3D]).toEqual([]);
+    expect(cargoShipped.worlds).toEqual([]);
     // The set lives in play/switch.ts (CC1.09 review) and choose.ts re-exports that same set.
     expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
     expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export \{ CARGO_3D, type Cargo3DSwitch \};/);
