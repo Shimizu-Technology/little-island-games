@@ -63,3 +63,11 @@ export function lessonBox(s: LessonScreen, shape: LessonShape = TALL_LESSON): Le
   const own = Math.min(shape.maxHeight, width / shape.aspect);
   return { width, height: Math.floor(Math.max(LESSON_MIN_H, Math.min(own, room))) };
 }
+
+/** The shortest a tall picture is on a phone held upright (320 pt wide), where the drawn thumb stands clear of the Islander. */
+const THUMB_FULL_H = 325;
+/**
+ * How much of its full size a lesson's thumb is drawn at. In a shorter picture the whole scene is smaller, so the
+ * thumb shrinks with it and never covers the Islander or paddle it is moving.
+ */
+export const lessonThumbScale = (pictureHeight: number) => Math.min(1, pictureHeight / THUMB_FULL_H);

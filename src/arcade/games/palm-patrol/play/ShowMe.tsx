@@ -5,7 +5,7 @@ import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
-import { TALL_LESSON } from '../../../lessonBox';
+import { lessonThumbScale, TALL_LESSON } from '../../../lessonBox';
 import { useLessonBox } from '../../../useLessonBox';
 import type { OutfitId } from '../../../progress';
 import { groveView } from '../patrol/numberGrove';
@@ -197,16 +197,16 @@ export function PalmLesson({ learning = false, outfit = 'island', active = true 
       style={[styles.badge, { width: b, height: b, borderRadius: b / 2, left: badge.x - b / 2, top: badge.y - b / 2 }]}>
       <Text maxFontSizeMultiplier={1} style={[styles.badgeText, { fontSize: Math.round(b * 0.56) }]}>{badge.value}</Text>
     </View> : null) : null}
-    {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y} fade={hud.thumb.fade}/> : null}
+    {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y} fade={hud.thumb.fade} scale={lessonThumbScale(pictureHeight)}/> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }
 
 /** The thumb's touch-point ring (pt) and the thumb itself, a soft rounded shape reaching up from below the picture. */
 const THUMB_PT = 30;
-/** A thumb pressing at (x, y): a ripple ring in the sand round the touch, and the thumb's tip on it. */
-function Thumb({ x, y, fade }: { x: number; y: number; fade: number }) {
-  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 4, opacity: fade, alignItems: 'center' }}>
+/** A thumb pressing at (x, y), the middle of its box: a ripple ring in the sand round the touch, and the thumb's tip on it. */
+function Thumb({ x, y, fade, scale }: { x: number; y: number; fade: number; scale: number }) {
+  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, opacity: fade, alignItems: 'center', transform: [{ scale }] }}>
     <View style={styles.ring}/>
     <View style={styles.thumb}/>
   </View>;

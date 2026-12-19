@@ -3,7 +3,7 @@
  * sizes measured in the web build for the tall picture; this covers the wide one, and the rule both follow.
  */
 import { describe, expect, it } from 'vitest';
-import { LESSON_MIN_H, lessonBox, TALL_LESSON, WIDE_LESSON } from '../src/arcade/lessonBox';
+import { LESSON_MIN_H, lessonBox, lessonThumbScale, TALL_LESSON, WIDE_LESSON } from '../src/arcade/lessonBox';
 
 const NONE = { top: 0, bottom: 0 };
 
@@ -22,5 +22,10 @@ describe('the Show me picture', () => {
     expect(lessonBox(sideways, WIDE_LESSON)).toEqual({ width: 484, height: 176 });
     expect(lessonBox(sideways, TALL_LESSON)).toEqual({ width: 484, height: 176 });
     expect(lessonBox({ ...sideways, height: 200 }, WIDE_LESSON).height).toBe(LESSON_MIN_H);
+  });
+
+  it('draws a lesson thumb full size on every upright phone, and smaller with the scene in a short picture', () => {
+    for (const height of [325, 398, 420]) expect(lessonThumbScale(height)).toBe(1);
+    expect(lessonThumbScale(176)).toBeCloseTo(0.54, 2);
   });
 });

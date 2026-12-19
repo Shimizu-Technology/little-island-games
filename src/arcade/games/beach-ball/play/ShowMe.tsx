@@ -7,6 +7,7 @@ import type { IslanderLook } from '../../../../islander/look';
 import { coralIslander } from '../../../familyLearners';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
+import { lessonThumbScale } from '../../../lessonBox';
 import { useLessonBox } from '../../../useLessonBox';
 import { BeachWorld } from '../three/BeachWorld';
 import type { Seat } from './controls';
@@ -165,8 +166,8 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
       : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
   return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={label} style={[styles.frame, { height: box.height }]}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="beach-lesson-gl"/>}
-    {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y}/> : null}
-    {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y}/> : null}
+    {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y} scale={lessonThumbScale(box.height)}/> : null}
+    {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y} scale={lessonThumbScale(box.height)}/> : null}
     <Animated.View pointerEvents="none" style={[styles.fill, { backgroundColor: PAPER, opacity: cover }]}/>
   </View>;
 }
@@ -177,9 +178,9 @@ const THUMB_PT = 26;
  * A thumb pressing the sand at (x, y): a ripple ring round the touch, and the thumb reaching in from that player's
  * own end of the picture, from below for Player 1 and from above for Player 2.
  */
-function Thumb({ seat, x, y }: { seat: Seat; x: number; y: number }) {
+function Thumb({ seat, x, y, scale }: { seat: Seat; x: number; y: number; scale: number }) {
   return <View pointerEvents="none" testID={`beach-lesson-thumb-${seat + 1}`}
-    style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, alignItems: 'center', transform: seat === 1 ? [{ rotate: '180deg' }] : undefined }}>
+    style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, alignItems: 'center', transform: [...(scale < 1 ? [{ scale }] : []), ...(seat === 1 ? [{ rotate: '180deg' }] : [])] }}>
     <View style={styles.ring}/>
     <View style={styles.thumb}/>
   </View>;
