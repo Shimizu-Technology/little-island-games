@@ -120,7 +120,7 @@ const RUNS = [0, -8, 8];
 const SIDE_SLANTS = spread(7);
 const PRACTICE_SLANTS = spread(24);
 /** A real shot goes up to about this much to either side of where it is meant to. */
-const NUDGE = 0.008;
+const NUDGE = 0.003;
 /** It may be up to about this many u wrong about where Bibi is. */
 const SWAY = 6;
 /** When neither side will do, it tries changing sides after each of these many seconds: Bibi runs for the other corner from then on. */
@@ -160,8 +160,8 @@ const SERVE_FEAR = 100000;
 /** How far it can get in this long: by dragging, or by lifting its finger and landing it further on, if that is quicker. */
 const reach = (seconds: number) => Math.max(seconds * (DRAG_STEP / FRAME), (seconds - LIFT_FRAMES * FRAME) * GLIDE_SPEED + LOCK);
 
-/** Hand speed as the paddle smooths it: what one frame leaves of it, and what one u of movement adds. */
-const FADE = Math.exp(-PVX_DECAY * FRAME);
+/** Hand speed as the paddle smooths it: what this many ticks leave of it, and what one u of movement adds. */
+const fade = (ticks: number) => Math.exp(-PVX_DECAY * TICK * ticks);
 const JUMP = (1 - Math.exp(-PVX_DECAY * TICK)) / TICK;
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -239,9 +239,14 @@ export class SkilledBot {
       this.hand = 0;
       return [{ type: "up", id: 1 }];
     }
-    this.hand = clamp(this.hand * FADE + (to - this.at) * JUMP, -PVX_MAX, PVX_MAX);
+    this.hand = clamp(this.hand * fade(this.tick(0) - this.tick(-1)) + (to - this.at) * JUMP, -PVX_MAX, PVX_MAX);
     this.at = to;
     return [{ type: "move", id: 1, x: to, y: PADDLE_Y[0] }];
+  }
+
+  /** The clock, in whole ticks, at the start of the frame this many frames from now. A frame is 8 or 9 ticks long. */
+  private tick(frames: number) {
+    return Math.floor((Math.round((this.last!.now + REACTION) / FRAME) + frames) * (FRAME / TICK) + 0.001);
   }
 
   /** Waits with its finger up, and lands it when the moment comes. */
@@ -887,7 +892,7 @@ export class SkilledBot {
           hand = this.hand;
         for (let f = frames; f >= 0; f--) {
           const to = this.sweep(at, p, run, f);
-          hand = clamp(hand * FADE + (to - at) * JUMP, -PVX_MAX, PVX_MAX);
+          hand = clamp(hand * fade(this.tick(frames - f) - this.tick(frames - f - 1)) + (to - at) * JUMP, -PVX_MAX, PVX_MAX);
           at = to;
         }
         const wait = this.delay(ball, at),
@@ -895,7 +900,8 @@ export class SkilledBot {
           rest = ball.time - frames * FRAME + (missed ? 0 : wait),
           x = inside(ball.x + (missed ? 0 : ball.vx * wait)),
           off = (x - at) / half;
-        hand *= Math.exp(-PVX_DECAY * rest);
+        // The paddle makes its move on a frame's first tick, and its speed fades only on the ticks after that.
+        hand *= fade(Math.max(0, Math.ceil((this.last!.now + REACTION + frames * FRAME + rest) / TICK - 0.01) - this.tick(frames) - 1));
         const strike = missed
           ? null
           : {
@@ -904,6 +910,8 @@ export class SkilledBot {
               sine: returnSine(clamp(off, -1, 1), Math.abs(hand) < FLICK_DEADZONE ? 0 : flickOf(hand)),
               rest,
             };
+        // Beside a wall many of these come out as the same shot, and it looks at each shot once.
+        if (strike !== null && tried.some((c) => c.strike !== null && Math.abs(c.at - at) < 0.01 && Math.abs(c.strike.sine - strike.sine) < 0.001 && Math.abs(c.strike.speed - strike.speed) < 1)) continue;
         // The very end of the paddle is for emergencies.
         let cost = 0.1 * Math.abs(offset) + (missed ? 5000 + Math.abs(ball.x - at) : 2000 * Math.max(0, Math.abs(off) - 0.75));
         if (next) {
