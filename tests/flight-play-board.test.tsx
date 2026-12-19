@@ -266,6 +266,35 @@ describe('the board', () => {
     expect(Object.keys(result)).not.toContain('end');
   });
 
+  // p2.11 (#195): Helper switched on the Pause sheet in the middle of a flight, then off again.
+  it('reports a round helped for good once Helper was on for a moment mid-flight, with Helper\'s hearts from that moment', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    await mount({ onResult });
+    await tap();
+    await frames(1);
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    // Pause, Helper on, back.
+    await update({ onResult, active: false });
+    await update({ onResult, active: false, helper: true });
+    await update({ onResult, active: true, helper: true });
+    await frame();
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('5 of 5 hearts');
+    await tap();
+    await frames(1);
+    // Pause, Helper off, back: three hearts again, and the round still helped.
+    await update({ onResult, active: false, helper: true });
+    await update({ onResult, active: false, helper: false });
+    await update({ onResult, active: true, helper: false });
+    await frame();
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    await tap();
+    await crashOut();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect((onResult.mock.calls[0] as unknown as [unknown, boolean])[1]).toBe(true);
+  });
+
   it('gives Endless hearts and a Finish button that keeps the score', async () => {
     vi.useFakeTimers();
     const onResult = vi.fn();
