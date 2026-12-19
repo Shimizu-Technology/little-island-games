@@ -394,7 +394,7 @@ export function boundaryIssues(notes: readonly EasingNote[], tables = boundaryTa
  * on. A Fruit Bat table left with no rows is dropped, so `on` can be the switch itself (Endless has
  * no rows). With nothing on, this is exactly today's table and reasons.
  */
-export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNotes: readonly EasingNote[], tables = boundaryTables(), notes: readonly EasingNote[] = [], fresh: GameTable = flightWorldTable()): { tables: GameTable[]; notes: EasingNote[] } {
+export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNotes: readonly EasingNote[], tables = boundaryTables(), notes: readonly EasingNote[] = [], fresh?: GameTable): { tables: GameTable[]; notes: EasingNote[] } {
   const isOn = (level: LevelId) => on.has(worldOf(level)),
     before = (level: LevelId): LevelId | null => {
       const [w, n] = level.split("-");
@@ -404,10 +404,12 @@ export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNot
     // A note at a level belongs to the version both it and the level before it play.
     keeps = (n: EasingNote, version: boolean) => isOn(n.level) === version && (before(n.level) === null || isOn(before(n.level)!) === version),
     flight = (t: GameTable) => t.game === "fruit-bat-flight";
-  if (!on.size) return { tables: [...tables], notes: [...notes] };
+  // Endless has no rows, so with no world on this is today's table; the new table is built only when a world needs it.
+  if (![...on].some((mode) => mode !== "endless")) return { tables: [...tables], notes: [...notes] };
+  const next = fresh ?? flightWorldTable();
   const old = tables.map((t) => (flight(t) ? { ...t, rows: t.rows.filter((r) => !isOn(r.level)), helper: t.helper.filter((h) => !isOn(h.level)) } : t));
   return {
-    tables: [...old, { ...fresh, rows: fresh.rows.filter((r) => isOn(r.level)), helper: fresh.helper.filter((h) => isOn(h.level)) }].filter((t) => !flight(t) || t.rows.length > 0),
+    tables: [...old, { ...next, rows: next.rows.filter((r) => isOn(r.level)), helper: next.helper.filter((h) => isOn(h.level)) }].filter((t) => !flight(t) || t.rows.length > 0),
     notes: [...notes.filter((n) => n.game !== "fruit-bat-flight" || keeps(n, false)), ...flightNotes.filter((n) => keeps(n, true))],
   };
 }
