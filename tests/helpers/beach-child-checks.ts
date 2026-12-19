@@ -26,11 +26,15 @@ export function gentleIsKind(now: Series, today: Series): string[] {
   );
 }
 
-/** Target 2: with Helper on the bot beats Gentle in at least 36 of 40, and lets in strictly fewer points at every strength. */
+/**
+ * Target 2: with Helper on the bot beats Gentle in at least 36 of 40, and lets in strictly fewer points at every strength.
+ * A match that ran out of time would stop early and let in fewer points, so no Helper match may time out.
+ */
 export function helperHelps(off: Trio, on: Trio): string[] {
   return list(
     on[0].wins < 36 && `won ${on[0].wins} of 40 with Helper on, under 36`,
-    ...on.map((r, k) => r.conceded >= off[k].conceded && `${NAME[k]}: conceded ${r.conceded} with Helper on, not fewer than ${off[k].conceded} with it off`)
+    ...on.map((r, k) => r.conceded >= off[k].conceded && `${NAME[k]}: conceded ${r.conceded} with Helper on, not fewer than ${off[k].conceded} with it off`),
+    ...on.map((r, k) => noTimeouts(`${NAME[k]} with Helper`, r))
   );
 }
 

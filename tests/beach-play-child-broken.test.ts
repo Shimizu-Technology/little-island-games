@@ -84,6 +84,8 @@ describe("negative test 5: a Bibi who never recovers or never truly rests fails 
 
   it("when her resting paddle still returns the ball", async () => {
     patchPlay("engine", "seat === 1 && thinking(s) && bibiResting(s.bibi) ? null : sweptCapsule(", "sweptCapsule(");
-    failsFor((await load()).bibiTiresAndRests("steady"), /Bibi returned \d+ balls while resting|no ball passed through her resting paddle/);
+    const found = (await load()).bibiTiresAndRests("steady");
+    failsFor(found, /Bibi returned \d+ balls while resting|no ball passed through her resting paddle/);
+    expect(found.join()).toMatch(/Bibi returned \d+ balls while resting/);
   });
 });
