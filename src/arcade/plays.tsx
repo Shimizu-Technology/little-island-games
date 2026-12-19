@@ -37,6 +37,7 @@ import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { playsBeach3D } from "./games/beach-ball/play/choose";
+import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
@@ -380,6 +381,10 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     teachingDetail: (_, together) => together ? "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!" : "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.",
     // Shared counting is not evidence of an independently answered fact. The chest records actual practice.
     learningSkill: () => null,
-    Board: p => <BeachBoard initial={createBeach(p.level === "endless" ? p.level : beachLevel(p.level.id), p.seed, p.helper, p.family.mode, p.family.strength)} {...p} names={p.family.names} onResult={(result, winner) => p.onResult(result, undefined, winner)}/>,
+    // A 3D level's Pause sheet shows Beach Ball's own frame meter in test builds, and the level map starts its tally again.
+    PauseExtra: BeachPauseExtra,
+    onMap: resetBeachTally,
+    // A level the 3D switch plays draws the 3D board; every other level, as every level today, draws today's 2D board.
+    Board: p => beach3DBoard(p) ?? <BeachBoard initial={createBeach(p.level === "endless" ? p.level : beachLevel(p.level.id), p.seed, p.helper, p.family.mode, p.family.strength)} {...p} names={p.family.names} onResult={(result, winner) => p.onResult(result, undefined, winner)}/>,
   },
 };

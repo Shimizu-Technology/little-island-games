@@ -13,6 +13,8 @@ import { BeachBoard } from "../src/arcade/action/Playfield";
 import { Scene } from "../src/arcade/action/Art";
 import { Demo } from "../src/arcade/action/Teaching";
 import { arcadePlays } from "../src/arcade/plays";
+import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "../src/arcade/games/beach-ball/play/entry";
+import { beachTally, tallyFrame } from "../src/arcade/games/beach-ball/play/meter";
 import { allLevelIds, worldIds, type ArcadeResult, type WorldId } from "../src/arcade/types";
 
 vi.mock("react-native", () => ({ View: () => null }));
@@ -107,6 +109,43 @@ describe("with BEACH_3D empty, as it ships", () => {
     const result: ArcadeResult = { cleared: true, stars: 3, score: 500, detail: "" };
     (board.props.onResult as (r: ArcadeResult, w: 0 | 1) => void)(result, 1);
     expect(p.onResult).toHaveBeenCalledWith(result, undefined, 1);
+  });
+});
+
+describe("the 3D board's entry fields, with BEACH_3D empty", () => {
+  it("draws no 3D board, no Pause-sheet meter and no header change for any level or Free Play, solo or together", () => {
+    expect(play.PauseExtra).toBe(BeachPauseExtra);
+    for (const mode of ["solo", "together"] as const)
+      for (const level of [...beachLevels, "endless" as const]) {
+        const name = `${level === "endless" ? level : level.id} ${mode}`;
+        expect(beach3DBoard(props(level, { family: family(mode, "gentle") }) as never), name).toBeNull();
+        expect(BeachPauseExtra({ level }), name).toBeNull();
+        expect(play.headerMode!(level, { width: 390, height: 844, players: mode === "solo" ? 1 : 2 }), name).toBeUndefined();
+        expect(play.familyLearners!(level), name).toBe(false);
+      }
+  });
+
+  it("falls back from the 3D entry to today's 2D BeachBoard, built by today's engine, for a World level and Free Play, solo and together", () => {
+    for (const mode of ["solo", "together"] as const)
+      for (const level of [beachLevel("w1-1"), beachLevel("w4-2"), "endless" as const]) {
+        const name = `${level === "endless" ? level : level.id} ${mode}`;
+        const p = props(level, { family: family(mode, "steady") });
+        // The entry's 3D board is off, so the Board field draws the element after its fallback.
+        expect(beach3DBoard(p as never), name).toBeNull();
+        const board = play.Board(p as never) as unknown as El;
+        expect(board.type, name).toBe(BeachBoard);
+        expect(board.props.initial, name).toEqual(createBeach(level, 4321, false, mode, "steady"));
+        expect(board.props.level, name).toBe(level);
+        expect(board.props.active, name).toBe(true);
+      }
+  });
+
+  it("starts the frame meter's tally again from the level map, which nothing 2D ever counts into", () => {
+    tallyFrame(beachTally(), 16);
+    expect(beachTally().frames).toBe(1);
+    expect(play.onMap).toBe(resetBeachTally);
+    play.onMap!();
+    expect(beachTally().frames).toBe(0);
   });
 });
 

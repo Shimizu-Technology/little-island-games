@@ -2,9 +2,9 @@
  * p1.03: Rail Parade's off switch (spec: Off switch). With RAIL_3D empty, Rail Parade plays exactly
  * as it does at 47f3405e: today's levels, names, goals with steps, speeds and 10×10 board, its intro
  * and teaching text, the old board with its arrow pad, `helped` guessed from the stars, and no
- * orientation code. p1.11 ships the set holding World 1 and Endless (the checkpoint): those play the
- * 3D parade with their own cards, goals and rules while every other world keeps all of today's.
- * Each test sets the set it needs and puts the shipped worlds back afterwards.
+ * orientation code. p1.12 ships the set holding every world, Clever Chicks and Endless, switched on
+ * together; a mixed set (the checkpoint's World 1 and Endless) plays each level by its own version's
+ * rules. Each test sets the set it needs and puts the shipped worlds back afterwards.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -84,47 +84,80 @@ function oldBoard(m: Loaded, level: unknown, over: Record<string, unknown> = {})
 const TODAY_GOAL = 'Lead the chicks home. Watch for the tree snake!';
 const TODAY_TEACH = 'Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.';
 
-describe('as it ships at the checkpoint', () => {
-  it('ships with World 1 and Endless switched on, and nothing else', async () => {
+/** Every mode of Rail Parade: the six worlds, Clever Chicks and Endless (p1.12 switches them on together). */
+const EVERY_MODE = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
+/** Words that make Mama or Rilla the player, or promise a step limit (spec: Everything around the game). */
+const OLD_PLAYER = /\bMama\b|\bRilla (walks|leads|turns|steps|runs)\b|\bsteps? or fewer\b|\bsteps?\b.*\blimit|\bmoves?\b/i;
+
+describe('as it ships, every world switched on', () => {
+  it('ships with every world, Clever Chicks and Endless switched on together', async () => {
     const mod = await import('../src/arcade/games/rail-parade/play/choose');
-    expect([...mod.RAIL_3D]).toEqual(['w1', 'endless']);
-    const src = readFileSync('src/arcade/games/rail-parade/play/choose.ts', 'utf8');
-    expect(src).toMatch(/new Set<WorldId \| 'endless'>\(\['w1', 'endless'\]\)/);
-    // The switch still reads only level data.
-    expect(src.match(/^import .*$/gm)).toEqual([
+    const own = await import('../src/arcade/games/rail-parade/play/switch');
+    const { worldIds } = await import('../src/arcade/types');
+    expect([...mod.RAIL_3D]).toEqual(EVERY_MODE);
+    expect(EVERY_MODE).toEqual([...worldIds, 'endless']);
+    // One Set: choose.ts hands on the switch file's own.
+    expect(mod.RAIL_3D).toBe(own.RAIL_3D);
+    expect(readFileSync('src/arcade/games/rail-parade/play/switch.ts', 'utf8')).toMatch(/new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\)/);
+    expect(mod.railWholeGame()).toBe(true);
+    // The whole-game pictures wait for every mode: leaving out any one of them keeps today's.
+    const set = mod.RAIL_3D as Set<string>, shipped = [...set];
+    for (const mode of EVERY_MODE) {
+      try {
+        set.delete(mode);
+        expect(mod.railWholeGame(), `without ${mode}`).toBe(false);
+      } finally { set.clear(); for (const m of shipped) set.add(m); }
+    }
+    expect([...set]).toEqual(EVERY_MODE);
+    // The switch file imports nothing; choose.ts reads only level data and the switch.
+    expect(readFileSync('src/arcade/games/rail-parade/play/switch.ts', 'utf8')).not.toMatch(/^import /m);
+    expect(readFileSync('src/arcade/games/rail-parade/play/choose.ts', 'utf8').match(/^import .*$/gm)).toEqual([
       "import type { ArcadeLevel, WorldId } from '../../../types';",
       "import { paradeLevel, type ParadeLevel } from '../parade/levels';",
+      "import { RAIL_3D as SWITCH, railWholeGame } from './switch';",
     ]);
   });
 
-  it('plays World 1 and Endless in 3D, and every level of Worlds 2 to 6 and Clever Chicks on the old board by the old rules', async () => {
+  it('plays every level of every world, Clever Chicks and Endless in 3D, by the new rules', async () => {
     const m = await asShipped();
+    expect(m.play.levels.map(l => l.id)).toEqual(m.old.railLevels.map(l => l.id));
     for (const level of m.play.levels) {
-      const on = level.world === 'w1';
-      expect(m.choose.playsRail3D(level), level.id).toBe(on);
-      expect((level as unknown as { rulesVersion: number }).rulesVersion, level.id).toBe(on ? 3 : 2);
-      if (on) {
-        expect(level, level.id).toBe(m.parade.paradeLevel(level.id));
-        expect((m.play.Board(props(level) as never) as unknown as El).type, level.id).toBe(m.ParadeBoard);
-        continue;
-      }
-      expect(level, level.id).toEqual(m.old.railLevel(level.id));
-      expect(m.play.level(level.id), level.id).toBe(m.old.railLevel(level.id));
-      oldBoard(m, level);
-      if (level.world !== 'learn') {
-        expect(level.goals[1], level.id).toMatch(/steps or fewer/);
-        expect(m.play.goal!(level, false), level.id).toBe(TODAY_GOAL);
-      }
-      expect(m.play.teachingDetail!(level.world === 'learn', false, level), level.id).toBe(level.world === 'learn' ? 'The world waits for your next swipe. Take all the time you need.' : TODAY_TEACH);
-      expect(m.play.heroWithIslander!(level.world), level.id).toBe(false);
+      expect(m.choose.playsRail3D(level), level.id).toBe(true);
+      expect((level as unknown as { rulesVersion: number }).rulesVersion, level.id).toBe(3);
+      expect(level, level.id).toBe(m.parade.paradeLevel(level.id));
+      expect(m.play.level(level.id), level.id).toBe(m.parade.paradeLevel(level.id));
+      expect((m.play.Board(props(level) as never) as unknown as El).type, level.id).toBe(m.ParadeBoard);
+      expect(m.play.heroWithIslander!(level.world), level.id).toBe(true);
     }
     expect(m.choose.playsRail3D('endless')).toBe(true);
     expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.ParadeBoard);
-    expect(m.play.level('w2-3').name).toBe('Follow Mama');
+    expect(m.play.heroWithIslander!('endless')).toBe(true);
+    expect(m.play.level('w2-3').name).toBe('Follow the leader');
     expect(m.play.level('w1-3').name).toBe('Follow the leader');
-    // One spoken intro serves every world, as before.
+    // One spoken intro serves every world, as before; new words wait in src/arcade/unrecorded.ts for recording.
     expect(m.play.speech(false)).toBe('arcade-rail-intro');
     expect(m.play.speech(true)).toBe('arcade-rail-learn');
+  });
+
+  it('never calls Mama or Rilla the player, and promises no step limit, in any line of Worlds 2 to 6', async () => {
+    const m = await asShipped();
+    const { railWorlds } = await import('../src/arcade/registry');
+    const helper = m.play.helperDetail as (learning: boolean, level?: unknown) => string;
+    let checked = 0;
+    for (const level of m.play.levels.filter(l => /^w[2-6]$/.test(l.world))) {
+      const world = railWorlds.find(w => w.id === level.world)!;
+      const lines = [
+        level.name, ...level.goals, m.play.goal!(level, false), m.play.teachingDetail!(false, false, level), helper(false, level),
+        world.name, world.detail, m.words.paradeDetail(level.index * 2, 1), m.words.surfaceLabel(false),
+      ];
+      for (const line of lines) {
+        expect(line, `${level.id}: ${line}`).not.toMatch(OLD_PLAYER);
+        checked++;
+      }
+    }
+    expect(checked).toBe(40 * 11);
+    // Today's 2D lines, which do say them, are still there for a world switched off.
+    expect(m.old.railLevel('w2-3').name).toMatch(OLD_PLAYER);
   });
 });
 
@@ -144,6 +177,8 @@ describe('with the switch empty, set in each test', () => {
     }
     expect(m.play.level('w1-3').name).toBe('Follow Mama');
     expect(m.play.goal!('endless', false)).toBe(TODAY_GOAL);
+    // The shelf, Home and closet pictures wait for the whole game.
+    expect(m.choose.railWholeGame()).toBe(false);
     expect(m.play.goal!(m.play.level('learn-5'), false)).toMatch(/^Spell /);
     expect(m.play.goal!(m.play.level('learn-2'), false)).toBe('Collect the numbers in order.');
     // Today's speeds: World 1 at 240 ms a square, the old curve to the end.
@@ -236,6 +271,7 @@ describe('with World 1 and Endless switched on in a test', () => {
     expect(m.play.level('w1-3').name).toBe('Follow the leader');
     expect(m.play.level('w2-3').name).toBe('Follow Mama');
     expect(m.play.level('w1-1').goals).toEqual(['Bring 6 chicks to the nest', 'At most 1 bump', 'No bumps']);
+    expect(m.choose.railWholeGame()).toBe(false);
   });
 
   it('gives each level the board of its own version, the 3D one reporting helped itself', async () => {
