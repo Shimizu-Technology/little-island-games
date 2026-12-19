@@ -27,7 +27,7 @@ const runtime = vi.hoisted(() => ({
   /** The size each frame hands the forest, in points. */
   size: [] as [number, number][],
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }), Platform: { get OS() { return runtime.os; } } }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: runtime.meter } }; } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
@@ -66,7 +66,9 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
   },
 }));
 
-const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
+const { FlightBoard3D, FINISH_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
+const { flightKeepBoxes } = await import('../src/arcade/games/fruit-bat-flight/play/layout');
+const { flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { StillCue } = await import('../src/arcade/games/fruit-bat-flight/play/StillCue');
 const { STILL_ARROW_BOX, STILL_ARROW_PT, STILL_CHEVRON_PT, STILL_CHEVRON_WIDTH, STILL_CUE_PILL, STILL_CUE_SLOTS } = await import('../src/arcade/games/fruit-bat-flight/play/stillCueLook');
 const { GUST_EDGE, GUST_INK } = await import('../src/arcade/games/fruit-bat-flight/three');
@@ -197,6 +199,30 @@ describe('the board', () => {
     expect(v.x).toBeGreaterThan(frozen.x);
   });
 
+  // p2.11 (#195): Reduce Motion's count changes number without moving.
+  it.each([false, true])('the 3, 2, 1 count changes number in one place, never moving or growing (Reduce Motion %s)', async (reduced) => {
+    runtime.reduced = reduced;
+    await mount();
+    await tap();
+    await frames(0.4);
+    await update({ active: false });
+    await frame();
+    await update({ active: true });
+    await tap();
+    const shown: string[] = [], places = new Set<string>();
+    for (let i = 0; i < 120 && (i === 0 || has('flight3d-count')); i++) {
+      await frame();
+      if (!has('flight3d-count')) continue;
+      const n = byId('flight3d-count');
+      if (shown.at(-1) !== text(n)) shown.push(text(n));
+      places.add(JSON.stringify([n.props.style, n.children.map((c) => (typeof c === 'string' ? c : c.props.style))]));
+      expect(JSON.stringify(n.props.style)).not.toMatch(/transform|opacity|scale/);
+    }
+    expect(shown).toEqual(['3', '2', '1']);
+    // One place, one style: only the number changes.
+    expect(places.size).toBe(1);
+  });
+
   it('freezes a moving flight when the device turns, as Pause does', async () => {
     await mount();
     await tap();
@@ -242,6 +268,35 @@ describe('the board', () => {
     expect(Object.keys(result)).not.toContain('end');
   });
 
+  // p2.11 (#195): Helper switched on the Pause sheet in the middle of a flight, then off again.
+  it('reports a round helped for good once Helper was on for a moment mid-flight, with Helper\'s hearts from that moment', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    await mount({ onResult });
+    await tap();
+    await frames(1);
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    // Pause, Helper on, back.
+    await update({ onResult, active: false });
+    await update({ onResult, active: false, helper: true });
+    await update({ onResult, active: true, helper: true });
+    await frame();
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('5 of 5 hearts');
+    await tap();
+    await frames(1);
+    // Pause, Helper off, back: three hearts again, and the round still helped.
+    await update({ onResult, active: false, helper: true });
+    await update({ onResult, active: false, helper: false });
+    await update({ onResult, active: true, helper: false });
+    await frame();
+    expect(byId('flight3d-hearts').props.accessibilityLabel).toBe('3 of 3 hearts');
+    await tap();
+    await crashOut();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect((onResult.mock.calls[0] as unknown as [unknown, boolean])[1]).toBe(true);
+  });
+
   it('gives Endless hearts and a Finish button that keeps the score', async () => {
     vi.useFakeTimers();
     const onResult = vi.fn();
@@ -257,6 +312,114 @@ describe('the board', () => {
     await frame();
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', score });
+  });
+
+  // p2.11 (#195) review B-1: Finish is reachable the whole Endless flight, mid-air too, and a press on it is never a lift.
+  it('keeps Finish in the Endless HUD the whole flight, mid-air too: it ends the flight there and keeps the score, never lifting', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    const tones: string[] = [];
+    await mount({ level: 'endless', onResult, onTone: (t) => tones.push(t) });
+    const finish = () => byId('flight3d-finish');
+    // In the HUD, after the pills: a real button for a screen reader, labelled with what it does.
+    expect(byId('flight3d-hud').findAll((n: ReactTestInstance) => n.props.testID === 'flight3d-finish')).toHaveLength(1);
+    expect(buttons()).toHaveLength(1);
+    expect(buttons()[0].props.label).toBe(FINISH_LABEL);
+    expect(text(buttons()[0])).toBe('Finish');
+    // Touches on the HUD's pills reach the forest; only Finish takes its own.
+    expect(byId('flight3d-hud').props.pointerEvents).toBe('box-none');
+    for (const id of ['flight3d-score', 'flight3d-hearts']) expect(byId(id).props.pointerEvents).toBe('none');
+    expect(finish().props.pointerEvents).toBe('box-none');
+    // Keep the glider up, tapping every half second: in the air the whole time, Finish there and enabled on every frame.
+    await tap();
+    let flying = 0;
+    for (let i = 0; i < 60 * 2.5; i++) {
+      if (i % 30 === 29) await tap();
+      const v = await frame();
+      expect(has('flight3d-finish'), `frame ${i}`).toBe(true);
+      expect(buttons()[0].props.disabled, `frame ${i}`).toBe(false);
+      if (v.phase === 'fly') flying++;
+    }
+    expect(runtime.view!.phase).toBe('fly');
+    expect(has('flight3d-tap-to-fly')).toBe(false);
+    expect(flying).toBe(60 * 2.5);
+    const { score, vy, y } = runtime.view!;
+    const lifts = tones.filter((t) => t === 'flight3d-lift').length;
+    // Finish mid-air: the flight stops where it is, with its score, and the press is no lift.
+    await act(async () => (buttons()[0].props.onPress as () => void)());
+    const ended = await frame();
+    expect(ended.phase).toBe('stopped');
+    expect(ended.vy).toBeLessThanOrEqual(vy);
+    expect(ended.y).toBeLessThanOrEqual(y + 1e-9);
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(lifts);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', score });
+    // Ended, Finish goes.
+    expect(has('flight3d-finish')).toBe(false);
+  });
+
+  it('keeps Finish disabled while paused, and on the web Space on a focused Finish never lifts', async () => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    const tones: string[] = [];
+    await mount({ level: 'endless', onTone: (t) => tones.push(t) });
+    await tap();
+    await frames(0.3);
+    // Focus on Finish: Space belongs to the button.
+    const onFinish = { closest: (sel: string) => (sel.includes('button') ? {} : null) };
+    const lifts = tones.filter((t) => t === 'flight3d-lift').length;
+    await act(async () => listeners.at(-1)!({ code: 'Space', repeat: false, preventDefault: () => {}, target: onFinish }));
+    await frame();
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(lifts);
+    await update({ level: 'endless', active: false });
+    expect(buttons()[0].props.disabled).toBe(true);
+  });
+
+  // p2.11 (#195) review S-3: "Tap to fly" is in its place on the first frame it shows: at mount, after a resume and after a turn.
+  it('shows "Tap to fly" in its clear spot from the first rendered frame: at mount, after a resume and after a turn, never in the middle or moving', async () => {
+    const spot = () => byId('flight3d-tap-to-fly').props.style as { left?: number; top?: number; width?: number; height?: number; right?: number };
+    const placed = (w: number, h: number) => {
+      const s = spot();
+      // A spot of its own (the middle-of-the-board fallback has no width), inside the board.
+      expect(s.width).toBeGreaterThan(0);
+      expect(s.left! + s.width!).toBeLessThanOrEqual(w);
+      expect(s.top! + s.height!).toBeLessThanOrEqual(h);
+      return JSON.stringify(s);
+    };
+    /** The Islander's box on the screen as the stage frames the still forest (play/layout.ts's own measure). */
+    const clearOfIslander = (w: number, h: number) => {
+      const s = spot(), v = runtime.view!;
+      const sv = flightView(w, h, undefined, runtime.stages[0].clear.at(-1)!);
+      const rider = flightKeepBoxes(sv, { x: v.x, y: v.y, openings: [] }, w, h)[0];
+      expect(s.left! + s.width! <= rider.x0 || s.left! >= rider.x1 || s.top! + s.height! <= rider.y0 || s.top! >= rider.y1).toBe(true);
+    };
+    for (const level of [W11, 'endless' as const]) {
+      if (tree) await act(async () => tree!.unmount());
+      runtime.stages = [];
+      // Mount: before any frame is drawn.
+      await mount({ level, overlayTop: 120 });
+      const first = placed(390, 844);
+      await frames(0.2);
+      expect(placed(390, 844)).toBe(first);
+      clearOfIslander(390, 844);
+      // A flight, a pause and back: placed for where the flight stopped, before the next frame.
+      await tap();
+      await frames(0.6);
+      await update({ level, overlayTop: 120, active: false });
+      await frame();
+      await update({ level, overlayTop: 120, active: true });
+      const resumed = placed(390, 844);
+      await frame();
+      expect(placed(390, 844)).toBe(resumed);
+      clearOfIslander(390, 844);
+      // Turned while "Tap to fly" shows: placed for the new shape, before the next frame.
+      await update({ level, overlayTop: 58, width: 844, height: 390 });
+      const turned = placed(844, 390);
+      await frame(844, 390);
+      expect(placed(844, 390)).toBe(turned);
+      clearOfIslander(844, 390);
+    }
   });
 
   it('lifts with Space, Up and W on the web, not on a key repeat, and not while typing', async () => {
@@ -277,6 +440,31 @@ describe('the board', () => {
     await key('KeyS');
     await frame();
     expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
+  });
+
+  // p2.11 (#195): touch and keys on the web in every world and in Endless.
+  it.each(['w1-1', 'w2-4', 'w3-8', 'w4-1', 'w5-6', 'w6-8', 'endless'] as const)('on the web, %s lifts by touch and with Space, Up and W', async (id) => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    const level = id === 'endless' ? 'endless' : flightLevel(id)!;
+    const tones: string[] = [];
+    await mount({ level, onTone: (t) => tones.push(t) });
+    // A touch (or a click) lifts from "Tap to fly".
+    await frame();
+    expect(runtime.view!.phase).toBe('start');
+    await tap();
+    await frame();
+    expect(runtime.view!.phase).toBe('fly');
+    const key = (code: string) => act(async () => listeners.at(-1)!({ code, repeat: false, preventDefault: () => {}, target: null }));
+    for (const code of ['Space', 'ArrowUp', 'KeyW']) {
+      await frames(0.25);
+      const vy = runtime.view!.vy;
+      await key(code);
+      const v = await frame();
+      expect(v.vy, code).toBeGreaterThan(vy);
+    }
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(4);
   });
 
   it('keeps the playfield below the header and HUD row in portrait, and below the header alone in landscape', async () => {

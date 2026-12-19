@@ -352,7 +352,6 @@ export class FlightWorld {
   private tailwindOffset = 0;
   private tailwindPresence = 0;
   private tailwindDrawn: number | null = null;
-  // The still cues' spot under Reduce Motion.
 
   constructor(worldId: WorldId, islanderLook: IslanderLook, options: FlightWorldOptions = {}) {
     this.worldId = worldId;

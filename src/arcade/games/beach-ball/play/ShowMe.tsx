@@ -1,6 +1,5 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, PixelRatio, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Animated, PixelRatio, View, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -8,6 +7,8 @@ import type { IslanderLook } from '../../../../islander/look';
 import { coralIslander } from '../../../familyLearners';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
+import { lessonThumbScale } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import { BeachWorld } from '../three/BeachWorld';
 import type { Seat } from './controls';
 import type { Court } from './court';
@@ -17,7 +18,7 @@ import { BeachHud } from './Hud';
 import { drawnHud, sameDrawn, type DrawnHud } from './hudView';
 import { TICKS_PER_SECOND } from './constants';
 import { BeachLessonRound, lessonFor, THUMB_Y, type BeachLessonScript } from './lesson';
-import { lessonBox, lessonFraming, lessonInsets, lessonPop } from './lessonLayout';
+import { lessonFraming, lessonInsets, lessonPop } from './lessonLayout';
 import { beachScene } from './scene';
 import type { SpokenNames } from './voice';
 
@@ -103,9 +104,8 @@ export function BeachLesson({ together = false, countBy = 1, outfit = 'island', 
   const counted = useRef<Count | null>(null);
   const showing = useRef<Showing | null>(null);
   const world = useRef<BeachWorld | null>(null);
-  // The picture is sized so the whole court shows above the sheet's pinned start button (lessonLayout.ts).
-  const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
-  const box = lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale });
+  // The picture is sized so the whole court shows above the sheet's pinned start button.
+  const box = useLessonBox();
 
   // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame. This and the next are
   // layout effects, so they run before that frame: an inactive stage draws its still only once, and must not draw it
@@ -193,8 +193,8 @@ export function BeachLesson({ together = false, countBy = 1, outfit = 'island', 
     {active && <GLStage onFrame={frame} active={!reduced} testID="beach-lesson-gl"/>}
     {active && count ? <BeachHud framing={count.framing} drawn={count.drawn} mode={script.mode} names={NAMES[script.mode]} freePlay={false} ownPause={false}
       active={active} over={false} reduced={reduced} onFinish={noFinish}/> : null}
-    {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y}/> : null}
-    {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y}/> : null}
+    {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y} scale={lessonThumbScale(box.height)}/> : null}
+    {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y} scale={lessonThumbScale(box.height)}/> : null}
     <Animated.View pointerEvents="none" style={[styles.fill, { backgroundColor: PAPER, opacity: cover }]}/>
   </View>;
 }
@@ -223,9 +223,9 @@ const THUMB_PT = 26;
  * A thumb pressing the sand at (x, y): a ripple ring round the touch, and the thumb reaching in from that player's
  * own end of the picture, from below for Player 1 and from above for Player 2.
  */
-function Thumb({ seat, x, y }: { seat: Seat; x: number; y: number }) {
+function Thumb({ seat, x, y, scale }: { seat: Seat; x: number; y: number; scale: number }) {
   return <View pointerEvents="none" testID={`beach-lesson-thumb-${seat + 1}`}
-    style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, alignItems: 'center', transform: seat === 1 ? [{ rotate: '180deg' }] : undefined }}>
+    style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, alignItems: 'center', transform: [...(scale < 1 ? [{ scale }] : []), ...(seat === 1 ? [{ rotate: '180deg' }] : [])] }}>
     <View style={styles.ring}/>
     <View style={styles.thumb}/>
   </View>;

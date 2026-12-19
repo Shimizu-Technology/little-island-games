@@ -19,6 +19,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   stages: [] as Stage[],
   reduced: false,
+  screen: { width: 402, height: 874, fontScale: 1 },
   fades: [] as number[],
   cover: null as null | { value: number; stops: number },
   ratio: 2,
@@ -32,6 +33,7 @@ vi.mock('react-native', () => {
   }
   return {
     View: 'View',
+    useWindowDimensions: () => runtime.screen,
     PixelRatio: { get: () => runtime.ratio },
     Animated: {
       View: 'AnimatedView',
@@ -40,6 +42,7 @@ vi.mock('react-native', () => {
     },
   };
 });
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
@@ -80,6 +83,7 @@ const PT = { w: 330, h: 440 };
 const framing = () => groveFraming(PT.w, PT.h, { top: 0, bottom: 0 });
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.screen = { width: 402, height: 874, fontScale: 1 };
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], cover: null, ratio: 2 });
 });
@@ -346,5 +350,43 @@ describe('both lessons in a landscape box', () => {
     expect(Math.abs(t.x - on.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(t.y - on.y)).toBeLessThanOrEqual(1);
     expect(inside(t.x, t.y)).toBe(true);
+  });
+});
+
+describe('the size of the picture', () => {
+  const heightOn = async (width: number, height: number) => {
+    runtime.screen = { width, height, fontScale: 1 };
+    await act(async () => { tree = create(<PalmLesson/>); });
+    const { style } = tree!.root.findByProps({ testID: 'palm-lesson' }).props;
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    runtime.screen = { width: 402, height: 874, fontScale: 1 };
+    expect(style).toMatchObject({ width: '100%' });
+    return style.height;
+  };
+  it('keeps its own shape upright, and fits above the pinned start button on a short, wide screen', async () => {
+    expect(await heightOn(320, 568)).toBe(325);
+    expect(await heightOn(744, 1133)).toBe(420);
+    // The sheet has 176 pt between the picture's top and the footer here.
+    expect(await heightOn(667, 375)).toBe(176);
+  });
+  it('shrinks the thumb toward its touch point in a short picture, and draws it full size in an upright one', async () => {
+    const thumbStyle = async (width: number, height: number) => {
+      runtime.screen = { width, height, fontScale: 1 };
+      await mount();
+      await frames(1);
+      const { style } = host('palm-lesson-thumb')[0].props;
+      await act(async () => tree!.unmount());
+      tree = undefined;
+      return style as { height: number; transform?: [{ translateY: number }, { scale: number }] };
+    };
+    expect((await thumbStyle(402, 874)).transform).toBeUndefined();
+    const short = await thumbStyle(667, 375), [{ translateY }, { scale }] = short.transform!;
+    expect(scale).toBeCloseTo(176 / 325, 5);
+    // The touch point is 30 pt down the box, and the box shrinks about its middle: the two moves cancel there.
+    const middle = short.height / 2;
+    expect(middle + translateY + scale * (30 - middle)).toBeCloseTo(30, 5);
+    // The whole drawn thumb (its top at 16.5 pt, 90 pt long) is inside the box, so a fade never cuts it.
+    expect(short.height).toBeGreaterThanOrEqual(16.5 + 90);
   });
 });

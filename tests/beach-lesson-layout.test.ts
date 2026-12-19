@@ -5,13 +5,14 @@
  * the sheet open: a 244 x 325 picture upright, and 176 pt of room between the picture's top and the footer sideways.
  *
  * BB1.23 (issue #291): Counting Coast's lesson also draws the board's scores, its "Count +2" or "Count +5" and its "+2" or
- * "+5". They are read here for every moment of all four lessons, at those two sizes, a tall phone's and an iPad's.
+ * "+5". They are read here for every moment of all four lessons, at those two sizes, a tall phone's, an iPad's and a split iPad window's.
  */
 import { describe, expect, it } from 'vitest';
 import { beachFraming, clearOfBall, courtToScreen, PADDLE_Y, rectsOverlap, type BeachMode, type Rect } from '../src/arcade/games/beach-ball/play/framing';
 import { drawnHud } from '../src/arcade/games/beach-ball/play/hudView';
 import { BeachLessonRound, lessonFor, THUMB_Y } from '../src/arcade/games/beach-ball/play/lesson';
-import { LESSON_END_PAD, LESSON_MAX_H, LESSON_MIN_H, LESSON_POP, lessonBox, lessonFraming, lessonInsets, lessonPop } from '../src/arcade/games/beach-ball/play/lessonLayout';
+import { LESSON_END_PAD, LESSON_POP, lessonFraming, lessonInsets, lessonPop } from '../src/arcade/games/beach-ball/play/lessonLayout';
+import { LESSON_MAX_H, LESSON_MIN_H, lessonBox } from '../src/arcade/lessonBox';
 
 const NONE = { top: 0, bottom: 0 };
 const UPRIGHT = { width: 320, height: 568, insets: NONE, fontScale: 1 };
@@ -89,11 +90,13 @@ describe('the Show me beach with the start button pinned under it', () => {
   });
 });
 
-describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
+describe("Counting Coast's scores, its \"Count +2\" or \"Count +5\" and its \"+2\" or \"+5\" all fit in the picture", () => {
   const SCREENS = {
     'a 320 x 568 phone held upright': UPRIGHT,
     'a 667 x 375 phone held sideways': SIDEWAYS,
     'a 402 x 874 phone held upright': { width: 402, height: 874, insets: { top: 59, bottom: 34 }, fontScale: 1 },
+    // This window's two-player picture is only a little wider than it is tall, at 431 x 420.
+    'a 507 x 1024 window on a split iPad': { width: 507, height: 1024, insets: { top: 24, bottom: 20 }, fontScale: 1 },
     'an 820 x 1180 iPad': { width: 820, height: 1180, insets: { top: 24, bottom: 20 }, fontScale: 1 },
   };
   const inside = (r: Rect, box: { width: number; height: number }) => r.x >= 0 && r.y >= 0 && r.x + r.width <= box.width && r.y + r.height <= box.height;
@@ -108,7 +111,7 @@ describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
         expect(rectsOverlap(r, framing.court), `${i}`).toBe(false);
         for (const other of words.slice(i + 1)) expect(rectsOverlap(r, other), `${i}`).toBe(false);
       });
-      // "Count +2" has the room for text of at least 11 pt, along its line and across it.
+      // The "Count +2" or "Count +5" line has the room for text of at least 11 pt, along its line and across it.
       const [along, across] = count.rotation === 90 ? [count.height, count.width] : [count.width, count.height];
       expect(along).toBeGreaterThanOrEqual(80);
       expect(across).toBeGreaterThanOrEqual(18);
@@ -133,8 +136,8 @@ describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
 
   for (const countBy of [2, 5] as const) it(`together, by ${countBy}: the "+${countBy}" stays clear of the score rail in a short upright picture`, () => {
     // Large insets and the largest text leave a picture so short that the pop's own place would reach into the rail.
-    const box = lessonBox({ width: 320, height: 568, insets: { top: 59, bottom: 34 }, fontScale: 2 });
-    expect(box).toEqual({ width: 244, height: 283 });
+    const box = lessonBox({ width: 320, height: 568, insets: { top: 40, bottom: 20 }, fontScale: 2 });
+    expect(box).toEqual({ width: 244, height: 276 });
     const framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), 'together')), rail = framing.hud.rail!;
     expect(framing.layout).toBe('end-pad');
     const round = new BeachLessonRound(lessonFor(countBy, true));

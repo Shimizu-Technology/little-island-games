@@ -537,4 +537,19 @@ describe('the picture with the start button pinned under it', () => {
       expect(frame).toMatchObject({ width: 484, height: 176, insets: { top: 16, bottom: 16 } });
     });
   }
+
+  it('shrinks both thumbs with the short picture, and keeps Player 2\'s turned to face them', async () => {
+    runtime.screen = { width: 667, height: 375, fontScale: 1 };
+    await mount({ together: true });
+    const seen = new Map<number, unknown>();
+    for (let i = 0; i < LESSON_FRAMES(TOGETHER_LESSON) && seen.size < 2; i++) {
+      await frames(1, FRAME, { w: 484 * 2, h: 176 * 2 });
+      for (const n of [1, 2]) {
+        const [t] = byTestID(`beach-lesson-thumb-${n}`);
+        if (t) seen.set(n, t.props.style.transform);
+      }
+    }
+    expect(seen.get(1)).toEqual([{ scale: 176 / 325 }]);
+    expect(seen.get(2)).toEqual([{ scale: 176 / 325 }, { rotate: '180deg' }]);
+  });
 });
