@@ -76,7 +76,7 @@ function draw(s: Showing, width: number, height: number, mode: HarborMode, reduc
  */
 export function CargoLesson({ learning = false, outfit = 'island', active = true, goal = '' }: { learning?: boolean; outfit?: OutfitId; active?: boolean; goal?: string }) {
   const reduced = useReducedMotion();
-  // The picture leaves the sheet room for its words and its start button (lessonLayout.ts).
+  // The picture leaves the sheet room for its words and its buttons (lessonLayout.ts).
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
   const box = useMemo(() => lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale, goal, words: learning ? VOYAGE_TEACHING : CARGO_TEACHING }, learning),
     [screenW, screenH, insetTop, insetBottom, fontScale, goal, learning]);

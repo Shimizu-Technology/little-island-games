@@ -2,7 +2,7 @@
  * CC1.21 (#395): the fixes from the 3D Canoe Cargo's first run on a real screen. A press on the Deck card or a
  * button counts once however short or long it is, and leaves the keyboard to the round; the first-bundle hint never
  * covers the hold with the buttons on; Finish keeps off the canoe; the next bundles are easy to see held sideways;
- * the lesson leaves its sheet room for the start button; the lantern light is a soft glow; and the hold's planks have
+ * the lesson leaves its sheet room for its words and buttons; the lantern light is a soft glow; and the hold's planks have
  * even dark grooves. The Drag feel choice is in tests/cargo-pause-controls.test.tsx.
  */
 import React from 'react';
@@ -280,11 +280,13 @@ describe('the Next card held sideways', () => {
   });
 });
 
-describe('the lesson leaves room for the start button', () => {
-  /** What the shared sheet draws round the picture at a phone's width, measured in the browser: 12 over the sheet, 67 of title, 32 of padding, four 16 pt gaps, a two-line goal and two 48 pt buttons. */
-  const ROUND = 12 + 67 + 32 + 4 * 16 + 63 + 2 * 48;
+describe('the lesson leaves room for its words and buttons', () => {
+  /** What stands over, between and under the picture and its words at a phone's width, down to "Hear how to play": 12 over the sheet, 67 of title, 32 of padding, three 16 pt gaps, a two-line goal and that 48 pt button. */
+  const HEAR = 48, ROUND = 12 + 67 + 32 + 3 * 16 + 63 + HEAR;
+  /** The sheet's pinned footer: its line, 12 of padding, the 48 pt start button, and the safe area or 14 under it. */
+  const footer = (bottom: number) => 1 + 12 + 48 + Math.max(bottom, 14);
   const screen = (width: number, height: number, insets: { top: number; bottom: number }, learning: boolean, fontScale = 1) =>
-    ({ width, height, insets, fontScale, goal: 'Pack full rows. Send 4 canoes sailing.', words: learning ? VOYAGE_TEACHING : CARGO_TEACHING });
+    ({ width, height, insets, fontScale, goal: learning ? 'Pack rows that add up to 10. Send 4 canoes sailing.' : 'Pack full rows. Send 4 canoes sailing.', words: learning ? VOYAGE_TEACHING : CARGO_TEACHING });
   /** The height of the lesson's words under its picture, in the app's own font (a 16 pt size on 25 pt lines). */
   const wordsHeight = (learning: boolean, width: number) => nunitoLines(learning ? VOYAGE_TEACHING : CARGO_TEACHING, 16, width).length * 25;
   it('measures words as the browser draws them', () => {
@@ -292,19 +294,21 @@ describe('the lesson leaves room for the start button', () => {
     const words = 'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. Flick down to drop, or pull slowly. Tap Deck to save one. A full row';
     expect(nunitoLines(words, 16, 299)).toEqual(['Tap anywhere to turn. Drag to slide: a', 'lantern light glows where it lands. Flick', 'down to drop, or pull slowly. Tap Deck', 'to save one. A full row']);
   });
-  it('shows it without scrolling on a 390×844 phone, with and without its safe areas', () => {
+  it('shows them all without scrolling on a 390×844 phone, with and without its safe areas', () => {
     for (const insets of [{ top: 0, bottom: 0 }, { top: 47, bottom: 34 }]) for (const learning of [false, true]) {
       const box = lessonBox(screen(390, 844, insets, learning), learning);
       expect(box.width).toBe(314);
-      expect(insets.top + ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(844 - insets.bottom);
+      expect(insets.top + ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(844 - footer(insets.bottom));
       expect(box.height - box.band).toBeGreaterThanOrEqual(190);
     }
   });
-  it('gives a 375×667 phone the shortest picture that stays readable, and shows the whole button there', () => {
+  it('gives a 375×667 phone the shortest picture that stays readable, with every word and most of "Hear how to play" above the start button', () => {
     for (const learning of [false, true]) {
       const box = lessonBox(screen(375, 667, { top: 0, bottom: 0 }, learning), learning);
       expect(box.height).toBe(LESSON_MIN_H);
-      expect(ROUND + wordsHeight(learning, box.width) + box.height).toBeLessThanOrEqual(667);
+      const hear = ROUND + wordsHeight(learning, box.width) + box.height;
+      // Every word is above that button, and enough of it shows to read its own: 20 pt text in the middle of 48.
+      expect(hear - 14).toBeLessThanOrEqual(667 - footer(0));
     }
   });
   it('keeps the tall picture where there is room, and never grows past it', () => {
@@ -318,6 +322,27 @@ describe('the lesson leaves room for the start button', () => {
       // Never nearly square, where the harbor would be framed sideways with a tall picture's room.
       expect(box.height / box.width < 0.63 || box.height / box.width > 1.19, `${w}×${h}`).toBe(true);
     }
+  });
+  it('fits it all on a tablet\'s centred sheet, whose footer stands clear of the safe area', () => {
+    for (const bottom of [0, 20]) for (const learning of [false, true]) {
+      const box = lessonBox(screen(1133, 744, { top: 24, bottom }, learning), learning), name = `${bottom} ${learning}`;
+      expect(box.width, name).toBe(484);
+      // 24 over the sheet, 12 more, 64 of title, 32 of padding, three gaps, the goal's lines and the words, and "Hear how to play".
+      const goal = nunitoLines(learning ? 'Pack rows that add up to 10. Send 4 canoes sailing.' : 'Pack full rows. Send 4 canoes sailing.', 23, 484).length * 32;
+      const hear = 24 + 12 + 64 + 32 + box.height + 3 * 16 + goal + wordsHeight(learning, 484) + HEAR;
+      // The footer's line and padding, the start button and 18 under it, then 12 and the safe area under the sheet.
+      expect(hear, name).toBeLessThanOrEqual(744 - (1 + 12 + 48 + 18 + 12 + bottom));
+    }
+    // The safe area comes out of the picture where there is no room to spare.
+    const height = (bottom: number) => lessonBox(screen(1133, 744, { top: 24, bottom }, false), false).height;
+    expect(height(20) - height(40)).toBe(20);
+  });
+  it('counts the start button at no more than twice its size, as it is drawn', () => {
+    // With no words over it, only the two buttons, the paddings and the picture share the screen.
+    const height = (fontScale: number) => lessonBox({ width: 1133, height: 620, insets: { top: 0, bottom: 0 }, fontScale, goal: '', words: '' }, false).height;
+    // Between 2 and 2.5 times, "Hear how to play" grows by 10 pt and the start button not at all.
+    expect(height(2) - height(2.5)).toBe(10);
+    expect(height(1.5) - height(2)).toBe(20);
   });
   it('gives larger text the room the picture can spare', () => {
     expect(lessonBox(screen(390, 844, { top: 47, bottom: 34 }, false, 1.35), false).height).toBe(LESSON_MIN_H);
