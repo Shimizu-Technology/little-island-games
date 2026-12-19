@@ -378,7 +378,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // A 3D level shows only Back and Pause (48 pt) for solo play, and no header for two players or a short landscape phone,
     // the same short-landscape rule as the court's framing (`beachFraming`). Every 2D level keeps today's header.
     headerMode: (level, view) => !playsBeach3D(level) ? undefined : view.players === 2 || (view.width > view.height && view.height <= 450) ? "hidden" : "controls",
-    // World 1 and Free Play have their own words while they play in 3D; every other level keeps today's.
+    // World 1, Counting Coast and Free Play have their own words while they play in 3D; every other level keeps today's.
     goal: (level, together) => beachGoal(level, together) ?? actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
     Teach: p => <Demo palm={false} learning={p.learning}/>,

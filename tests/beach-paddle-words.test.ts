@@ -1,15 +1,18 @@
 /**
  * BB1.16 (issue #284): Beach Ball's goal, "Show me" and Helper words, its closet title and its hero text, in three
  * states of its 3D switch: empty, World 1 with Free Play, and all eight entries. World 1 and Free Play have their own
- * interim words while they play in 3D. Worlds 2 to 6 and Counting Coast keep today's words in every state, and with
+ * interim words while they play in 3D. Worlds 2 to 6 keep today's words in every state, and with
  * the switch empty every word is today's. Today's words are written out here, never read back from the code.
+ *
+ * BB1.21 (issue #289): Counting Coast has its own goal, "Show me" and Helper words while "learn" plays in 3D, also
+ * written out here, and still records no practice credit.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching } from "../src/arcade/games/beach-ball/play/cardWords";
+import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching } from "../src/arcade/games/beach-ball/play/cardWords";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { worldIds, type ArcadeLevel, type WorldId } from "../src/arcade/types";
 
@@ -46,6 +49,18 @@ const modeOf = (level: ArcadeLevel | "endless"): Mode => (level === "endless" ? 
 const TODAY_SOLO = "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.";
 const TODAY_TOGETHER = "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!";
 const TODAY_HELPER = "A bigger paddle and a slower ball. Same stars.";
+/** Counting Coast in 3D, by its count: the goal line alone and together, and the sentences that open "Show me". */
+const COUNT = {
+  twos: {
+    goal: ["Send the ball past Bibi. Count each splash by twos, up to 10!", "Rally from opposite ends. Count each splash by twos, up to 10!"],
+    opens: "Every splash is worth 2 points. Count along by twos, with no clock to beat.",
+  },
+  fives: {
+    goal: ["Send the ball past Bibi. Count each splash by fives, up to 25!", "Rally from opposite ends. Count each splash by fives, up to 25!"],
+    opens: "Every splash is worth 5 points. Count along by fives, with no clock to beat.",
+  },
+};
+const countOf = (level: ArcadeLevel | "endless") => (level === "endless" || level.world !== "learn" ? undefined : level.index <= 4 ? COUNT.twos : COUNT.fives);
 /** The Helper words the shared screen shows for a level, worked out as ArcadeScreen.tsx does. */
 function helperOnScreen(level: ArcadeLevel | "endless") {
   const own = play.helperDetail!;
@@ -60,18 +75,22 @@ it("ships with the switch empty", () => expect([...BEACH_3D]).toEqual([]));
 describe.each(STATES)("with the switch holding %s", (_, modes) => {
   beforeEach(() => { served.clear(); for (const m of modes) served.add(m); });
 
-  it("gives World 1 and Free Play their 3D words where it holds them, and every other level today's", () => {
+  it("gives World 1, Counting Coast and Free Play their 3D words where it holds them, and every other level today's", () => {
     let own = 0;
     for (const level of levels) for (const together of [false, true]) {
       const mode = modeOf(level), where = `${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
-      const in3D = modes.includes(mode) && (mode === "w1" || mode === "endless");
+      const in3D = modes.includes(mode) && (mode === "w1" || mode === "learn" || mode === "endless"), count = countOf(level), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
       if (in3D) own++;
-      expect(play.goal!(level, together), where).toBe(in3D ? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : `goal false ${mode === "learn"} ${together}`);
-      expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(in3D ? (together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING) : together ? TODAY_TOGETHER : TODAY_SOLO);
-      expect(helperOnScreen(level), where).toBe(in3D ? (level === "endless" ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : level === "endless" ? "the screen's own line" : TODAY_HELPER);
+      expect(play.goal!(level, together), where).toBe(in3D ? (count ? count.goal[together ? 1 : 0] : together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : `goal false ${mode === "learn"} ${together}`);
+      expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(in3D ? (count ? `${count.opens} ${plain}` : plain) : together ? TODAY_TOGETHER : TODAY_SOLO);
+      expect(helperOnScreen(level), where).toBe(in3D ? (level === "endless" ? BEACH_FREE_PLAY_HELPER : count ? BEACH_COUNT_HELPER : BEACH_HELPER) : level === "endless" ? "the screen's own line" : TODAY_HELPER);
     }
-    // Eight World 1 levels and Free Play, alone and together, in both states that hold them.
-    expect(own).toBe(modes.length ? 18 : 0);
+    // Alone and together: eight World 1 levels and Free Play, and Counting Coast's eight as well with everything on.
+    expect(own).toBe(modes.length === 0 ? 0 : modes.length === 2 ? 18 : 34);
+  });
+
+  it("records no practice credit for any Counting Coast level", () => {
+    for (const level of beachLevels.filter(l => l.world === "learn")) expect(play.learningSkill(level), level.id).toBeNull();
   });
 
   it("gives today's words when the screen has no level yet", () => {
@@ -111,6 +130,14 @@ describe("the words themselves", () => {
     expect(BEACH_TEACHING).toMatch(/hold still to send it back softly/);
     expect(BEACH_TEACHING_TOGETHER).toMatch(/Held upright, Pause is on the right edge/);
     expect(BEACH_TEACHING).not.toMatch(/Pause/);
+  });
+
+  it("say Counting Coast's in full sentences, and keep its Helper line true to the stars", () => {
+    expect(BEACH_COUNT_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. Same counting and same stars.");
+    for (const line of [BEACH_COUNT_HELPER, ...Object.values(COUNT).flatMap(c => [...c.goal, c.opens])]) expect(line).toMatch(/^[A-Z].*[.!]$/);
+    const l1 = beachLevels.find(l => l.id === "learn-1")!, only = new Set<Mode>(["learn"]);
+    expect([beachGoal(l1, false, only), beachGoal(l1, false), beachGoal(l1, false, new Set<Mode>(["w1", "endless"]))]).toEqual([COUNT.twos.goal[0], undefined, undefined]);
+    expect((beachHelper("today", only) as (learning: boolean, level?: ArcadeLevel) => string)(true, l1)).toBe(BEACH_COUNT_HELPER);
   });
 
   it("follow a set handed to them, one world at a time, without reading the shipped one", () => {
