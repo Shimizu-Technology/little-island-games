@@ -39,7 +39,7 @@ const TWISTS: Partial<Record<WorldId, Twist>> = {
   w2: {
     goal: 'The breeze bends the ball.',
     teaching: 'A sea breeze pushes the ball sideways, and the ball bounces off the float ring where the turtle naps.',
-    note: 'A sea breeze, and a float ring around the napping turtle.',
+    note: 'A sea breeze blows, and a float ring circles the napping turtle.',
     two: false,
   },
   w3: {

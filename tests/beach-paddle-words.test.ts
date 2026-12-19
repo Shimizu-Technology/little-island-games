@@ -55,7 +55,7 @@ const LATER: Partial<Record<Mode, { goal: readonly [string, string]; twist: stri
   w2: {
     goal: ["The breeze bends the ball. Send it past Bibi!", "The breeze bends the ball. Rally from opposite ends!"],
     twist: "A sea breeze pushes the ball sideways, and the ball bounces off the float ring where the turtle naps.",
-    helper: BEACH_HELPER, note: "A sea breeze, and a float ring around the napping turtle.",
+    helper: BEACH_HELPER, note: "A sea breeze blows, and a float ring circles the napping turtle.",
   },
   w3: {
     goal: ["Watch two balls at once. Send both balls past Bibi!", "Watch two balls at once. Rally from opposite ends!"],

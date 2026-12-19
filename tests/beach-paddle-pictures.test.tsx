@@ -103,6 +103,8 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: () => 0,
 }));
 vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
+// A release build: Free Play reads this before it draws, and then it is the 3D board itself.
+vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
 vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => true }));
 vi.mock("../src/components/Settings", () => ({ Settings: () => null }));
@@ -239,8 +241,10 @@ async function startRound() {
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
   const lesson = root!.root.findAll(n => n.props.testID === "teach-play" && typeof n.props.onTouchEnd === "function");
   if (lesson.length) await act(async () => { lesson[0].props.onTouchEnd(); });
-  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
-  return root!.root.findAll(n => ["mock-beach-3d", "mock-beach-2d"].includes(String(n.type)))[0];
+  // A 3D board's lazy parts arrive a few turns later, so the round is given the time it needs on a busy machine.
+  const boards = () => root!.root.findAll(n => ["mock-beach-3d", "mock-beach-2d"].includes(String(n.type)));
+  for (let turn = 0; turn < 400 && (turn === 0 || !boards().length); turn++) await act(async () => { await new Promise(r => setTimeout(r, turn ? 5 : 0)); });
+  return boards()[0];
 }
 
 beforeEach(() => {

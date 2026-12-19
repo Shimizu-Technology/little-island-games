@@ -189,6 +189,28 @@ describe('which beach a round is drawn on', () => {
 });
 
 describe('the scenery through a whole Free Play match', () => {
+  it('is rebuilt once for a frame that changes the sky, the weather and the world together, straight to the new look', () => {
+    const world = new BeachWorld(defaultLook, null, { atmosphere: { timeOfDay: 'day', weather: 'snow' } });
+    const inside = world as unknown as { applyLook(scenery?: boolean, weather?: boolean): void; sceneryGeometries: BufferGeometry[] };
+    const rebuilds = vi.spyOn(inside, 'applyLook');
+    const old = inside.sceneryGeometries;
+    let freed = 0;
+    for (const g of old) g.addEventListener('dispose', () => { freed++; });
+    const atmosphere: Atmosphere = { timeOfDay: 'night', weather: 'rain' };
+    world.update(still({ atmosphere, world: 'w4' }));
+    expect(rebuilds).toHaveBeenCalledTimes(1);
+    expect(freed).toBe(old.length);
+    expect(world.currentLook.sky).toBe(resolveBeachLook(atmosphere, beachLookOf('w4')).sky);
+    // The same frame again changes nothing, and a new weather alone keeps the scenery.
+    world.update(still({ atmosphere, world: 'w4' }));
+    expect(rebuilds).toHaveBeenCalledTimes(1);
+    const now = inside.sceneryGeometries;
+    world.update(still({ atmosphere: { ...atmosphere, weather: 'snow' }, world: 'w4' }));
+    expect(rebuilds).toHaveBeenCalledTimes(2);
+    expect(inside.sceneryGeometries).toBe(now);
+    world.dispose();
+  });
+
   it('changes only with the engine\'s tier, on a frame with no live ball, frees just what it replaces, and grows nothing', () => {
     const atmosphere: Atmosphere = { timeOfDay: 'sunset', weather: 'rain' };
     const world = new BeachWorld(defaultLook, null, { atmosphere });

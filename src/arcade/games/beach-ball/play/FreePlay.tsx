@@ -1,113 +1,83 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
-import type { WebGLRenderer } from 'three';
-import Constants from 'expo-constants';
-import { useReducedMotion } from '../../../../components/motion';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
-import { useActiveIslanderLook } from '../../../../islander/active';
-import { GLStage } from '../../../kit3d/GLStage';
-import type { ShownFrames } from '../../../kit3d/shownFrames';
+import { Button } from '../../../../components/ui';
 import { allLevelIds } from '../../../types';
-import { BeachWorld } from '../three/BeachWorld';
-import { BeachBoard3D, fixedOf, plainResult, type BeachBoard3DProps } from './Board';
+import { BeachBoard3D, type BeachBoard3DProps } from './Board';
 import { FREE_TIERS, freeTierStep } from './court';
-import { BeachEffects } from './effects';
-import type { BeachFixed, BeachPlayResult, BeachPlayState } from './engine';
-import { offerFixture } from './fixture';
+import { offerFixture, type FixtureOffer } from './fixture';
 import { beachFraming } from './framing';
-import { BeachHud } from './Hud';
+import { emsOf, fitted } from './Hud';
 import { LADDER_START, LadderPlayer } from './ladder';
-import { FrameClock, showFrameMeter } from './meter';
-import { BeachRun, type BoardHud } from './run';
-import { beachScene, boardInsets } from './scene';
-import { beachClips, beachHaptics, beachTone } from './sounds';
-import { spokenNames } from './voice';
+import type { BeachRun } from './run';
+import { boardInsets } from './scene';
 
 /**
- * Solo Free Play in 3D. It is the board itself, and in a test build it also offers the watchable 20-point match
- * to the Pause sheet. Choosing that there puts the fixture's match in this round's place; Play Again starts an
- * ordinary round. A release build offers nothing, so it can only ever draw the board.
+ * Solo Free Play in a test build. It is the board itself, and it offers the watchable 20-point match to the Pause
+ * sheet. Choosing that there puts the fixture's match in this round's place. A release build never loads this
+ * file (entry.tsx): its Free Play is the board alone.
  */
 export function BeachFreePlay(p: BeachBoard3DProps) {
-  const [started, setStarted] = useState(false);
-  const testBuild = showFrameMeter(Constants.expoConfig);
-  useEffect(() => (testBuild ? offerFixture({ started, start: () => setStarted(true) }) : undefined), [testBuild, started]);
-  return started ? <FixtureMatch {...p}/> : <BeachBoard3D {...p}/>;
+  const [stage, setStage] = useState<FixtureOffer['stage']>('offered');
+  useEffect(() => offerFixture({ stage, start: () => setStage('playing') }), [stage]);
+  return stage === 'offered' ? <BeachBoard3D key="round" {...p}/> : <TestMatch key="test" {...p} onOver={() => setStage('over')}/>;
 }
 
-const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-/** The test label under play: the tier, the level it plays, and the score. */
-export const fixtureLabel = (s: Pick<BeachPlayState, 'tier' | 'points'>) =>
-  `Test match · tier ${s.tier + 1} of ${FREE_TIERS} · ${allLevelIds[freeTierStep(s.tier)]} · ${s.points[0]} : ${s.points[1]}`;
+/** The fixture's player, with the run it plays and a word to the label when the tier moves on. */
+class TestDriver {
+  run: BeachRun | null = null;
+  private readonly player = new LadderPlayer();
+  private tier = 0;
+  constructor(private readonly onTier: (tier: number) => void) {}
+  play(run: BeachRun) {
+    this.run = run;
+    this.player.play(run);
+    if (run.state.tier === this.tier) return;
+    this.tier = run.state.tier;
+    this.onTier(this.tier);
+  }
+}
+
+/** Where the test match is: its tier, and the level that tier plays. The score is in the HUD already. */
+export const tierLabel = (tier: number) => `Tier ${tier + 1} of ${FREE_TIERS} · ${allLevelIds[freeTierStep(tier)]}`;
+/** What the test match ends on. */
+export const testSummary = (points: readonly [number, number], tier: number) =>
+  `Test match finished: ${points[0]} to ${points[1]}, ${tier === FREE_TIERS - 1 ? 'all six beaches' : `${tier + 1} of ${FREE_TIERS} beaches`}. Nothing was saved.`;
 
 /**
- * The known 20-point match, drawn and heard through the same parts as the board: the match (run.ts), the beach
- * (three/BeachWorld.ts), its scene, effects, sounds and HUD. Its finger is the ladder player's, so there is no
- * touch surface; Pause, Finish and turning the device work as they do in any round.
+ * The known 20-point match on the real board, from the fixture's own start, with its finger as the board's driver.
+ * The shared screen is never told that the match ended, so nothing reaches the family's saved progress. The match
+ * ends on its own summary here, and the Pause sheet is the way back to the map.
  */
-function FixtureMatch({ active, outfit, atmosphere, scenery, names, onResult, onEnd, onTone, onPause, overlayTop = 0, width, height }: BeachBoard3DProps) {
-  const reduced = useReducedMotion();
-  const islander = useActiveIslanderLook();
-  const [seat0] = useState(islander);
-  const [run] = useState(() => new BeachRun({ ...LADDER_START, names: spokenNames(LADDER_START.mode, names) }));
-  const [player] = useState(() => new LadderPlayer());
-  const [fx] = useState(() => new BeachEffects());
-  const [meter] = useState(() => new FrameClock());
-  const [scratch] = useState(() => ({ clips: [] as number[], haptics: [] as boolean[] }));
-  const [hud, setHud] = useState<BoardHud>(() => run.currentHud);
-  const [label, setLabel] = useState(() => fixtureLabel(run.state));
-  // One beach for the match, as on the board: a new tier or sky is drawn on it in place.
-  const world = useMemo(() => new BeachWorld(seat0, null, { atmosphere, world: scenery?.[0], designs: [outfit] }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, seat0]);
-  useEffect(() => () => world.dispose(), [world]);
-
-  const latest = useRef({ onResult, onEnd, onTone });
-  useLayoutEffect(() => { latest.current = { onResult, onEnd, onTone }; }, [onResult, onEnd, onTone]);
-  const ended = useCallback((fixed: BeachFixed) => latest.current.onEnd?.(fixedOf(fixed)), []);
-  const done = useCallback((r: BeachPlayResult) => latest.current.onResult(plainResult(r), r.helped, r.winner), []);
-  const insets = useMemo(() => boardInsets(overlayTop), [overlayTop]);
-  const framing = useMemo(() => beachFraming(width, height, insets, LADDER_START.mode), [width, height, insets]);
-  useLayoutEffect(() => {
-    run.configure({ active, helper: LADDER_START.helper, framing, onHud: setHud, onEnd: ended, onDone: done });
-  }, [run, active, framing, ended, done]);
-  useEffect(() => () => run.release(), [run]);
-  const size = useRef({ width, height });
-  useEffect(() => {
-    if (size.current.width === width && size.current.height === height) return;
-    size.current = { width, height };
-    run.hold();
-  }, [run, width, height]);
-
-  const clock = useRef(0);
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
-    const before = run.state;
-    if (dt > 0) player.play(run);
-    run.step(dt);
-    const s = run.state, moving = dt > 0 && s.hold === 'none';
-    if (moving) clock.current += dt;
-    const t = clock.current;
-    fx.step(s, run.heard, t);
-    if (s !== before) {
-      setLabel(fixtureLabel(s));
-      const tone = latest.current.onTone;
-      if (tone) {
-        const clips = beachClips(before, s, run.heard, scratch.clips), haptics = beachHaptics(clips, scratch.haptics);
-        for (let k = 0; k < clips.length; k++) tone(beachTone(clips[k]), haptics[k]);
-      }
-    }
-    world.update(beachScene(s, { width, height, insets, clock: t, reducedMotion: reduced, atmosphere, scenery, design: outfit, celebrate: [null, null], fx: fx.frame(s, reduced) }));
-    world.render(renderer);
-    meter.frame(shown?.() ?? now(), moving && s.phase === 'play');
-  }, [run, player, world, fx, scratch, reduced, meter, width, height, insets, atmosphere, scenery, outfit]);
-
-  const finish = useCallback(() => run.finish(), [run]);
-  return <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' }} testID="beach-fixture-match">
-    <GLStage onFrame={frame} active={active} testID="beach-gl"/>
-    <BeachHud framing={framing} drawn={hud.drawn} mode={LADDER_START.mode} names={run.names} freePlay ownPause={overlayTop === 0} active={active} over={hud.over}
-      reduced={reduced} onPause={onPause} onFinish={finish}/>
-    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 2, alignItems: 'center' }}>
-      <Text testID="beach-fixture-label" maxFontSizeMultiplier={1} style={{ color: '#173D4A', fontSize: 12, fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 10, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' }}>{label}</Text>
+function TestMatch({ onOver, ...p }: BeachBoard3DProps & { onOver: () => void }) {
+  const [tier, setTier] = useState(0);
+  const [driver] = useState(() => new TestDriver(setTier));
+  const [summary, setSummary] = useState<string | null>(null);
+  const over = useCallback(() => {
+    const s = driver.run!.state;
+    setSummary(testSummary(s.points, s.tier));
+    onOver();
+  }, [driver, onOver]);
+  // Solo Free Play has no match point, so the place its banner would take is always free. It is inside the safe
+  // area, outside the court, and clear of every other part of the HUD.
+  const { width, height, overlayTop = 0 } = p;
+  const place = useMemo(() => beachFraming(width, height, boardInsets(overlayTop), LADDER_START.mode).hud.matchPoint[0], [width, height, overlayTop]);
+  const label = tierLabel(tier), fit = fitted(emsOf(label), place.width - 12, place.height, 14);
+  return <>
+    <BeachBoard3D {...p} {...LADDER_START} driver={driver} onEnd={undefined} onResult={over}/>
+    <View pointerEvents="none" testID="beach-test-tier" style={[styles.label, { left: place.x, top: place.y, width: place.width, height: place.height }]}>
+      <Text maxFontSizeMultiplier={1} numberOfLines={1} style={[styles.labelText, fit.style]}>{label}</Text>
     </View>
-  </View>;
+    {summary ? <View testID="beach-test-summary" accessibilityLiveRegion="polite" style={styles.summary}>
+      <Text maxFontSizeMultiplier={1.6} style={styles.summaryText}>{summary}</Text>
+      <Button compact onPress={() => p.onPause?.()}>Open Pause to go back to the map</Button>
+    </View> : null}
+  </>;
 }
+
+const styles: Record<string, ViewStyle & TextStyle> = {
+  label: { position: 'absolute', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  labelText: { color: '#173D4A', fontWeight: '800', backgroundColor: 'rgba(255,248,232,.85)', paddingHorizontal: 6, borderRadius: 8, overflow: 'hidden', includeFontPadding: false },
+  summary: { position: 'absolute', left: 24, right: 24, top: '35%', padding: 18, gap: 14, borderRadius: 20, alignItems: 'center', backgroundColor: '#FFF8E8' },
+  summaryText: { color: '#173D4A', fontSize: 18, fontWeight: '800', textAlign: 'center' },
+};

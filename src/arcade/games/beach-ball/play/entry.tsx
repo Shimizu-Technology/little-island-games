@@ -3,6 +3,7 @@ import type { ArcadeBoardProps } from '../../../plays';
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { freePlayBest } from './best';
 import { BEACH_3D, playsBeach3D } from './choose';
+import { showFrameMeter } from './meter';
 import { beachScenery } from './scenery';
 
 export { resetBeachTally } from './meter';
@@ -12,10 +13,25 @@ export { resetBeachTally } from './meter';
  * arcade: with the switch empty, as it ships, the beach, three and the GL surface are not even loaded.
  */
 export const BeachBoard3DLazy = React.lazy(() => import('./Board').then(m => ({ default: m.BeachBoard3D })));
-/** Solo Free Play's board, which in a test build can also play the watchable 20-point match (FreePlay.tsx). */
-export const BeachFreePlayLazy = React.lazy(() => import('./FreePlay').then(m => ({ default: m.BeachFreePlay })));
+
+/**
+ * True only in Little Island Dev, by the frame meter's own switch. The app's config is read when a 3D round first
+ * asks for it, never with the arcade, and once only.
+ */
+let asked: Promise<boolean> | undefined;
+const testBuild = () => (asked ??= import('expo-constants').then(m => showFrameMeter(m.default.expoConfig)));
+/**
+ * Solo Free Play. In a release build this is the 3D board itself, and the watchable 20-point match is never loaded.
+ * A test build gets the board with that match to offer (FreePlay.tsx).
+ */
+export const BeachFreePlayLazy = React.lazy(async () => ({
+  default: (await testBuild()) ? (await import('./FreePlay')).BeachFreePlay : (await import('./Board')).BeachBoard3D,
+}));
 export const BeachPauseMeterLazy = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.BeachPauseMeter })));
-export const BeachPauseFixtureLazy = React.lazy(() => import('./PauseFixture').then(m => ({ default: m.BeachPauseFixture })));
+/** The Pause sheet's control for that match. A release build draws nothing here and never loads it. */
+export const BeachPauseFixtureLazy = React.lazy(async (): Promise<{ default: React.ComponentType }> => ({
+  default: (await testBuild()) ? (await import('./PauseFixture')).BeachPauseFixture : () => null,
+}));
 
 type Switch = ReadonlySet<WorldId | 'endless'>;
 

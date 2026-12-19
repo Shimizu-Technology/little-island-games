@@ -431,18 +431,17 @@ export class BeachWorld {
   }
 
   setAtmosphere(next: Atmosphere): void {
-    const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
-    const weatherChanged = next.weather !== this.look.atmosphere.weather;
-    if (!skyChanged && !weatherChanged) return;
-    this.look = resolveBeachLook(next, beachLookOf(this.look.id));
-    this.applyLook(skyChanged, weatherChanged);
+    this.relook(next, this.look.id);
   }
 
-  /** Draw another world's beach from the next frame on. The same world again changes and builds nothing. */
-  setWorld(next: BeachWorldId): void {
-    if (next === this.look.id) return;
-    this.look = resolveBeachLook(this.look.atmosphere, beachLookOf(next));
-    this.applyLook(true, false);
+  /** Draw this world under this sky. The same look again changes nothing, and any change rebuilds the scenery at most once. */
+  private relook(next: Atmosphere, world: BeachWorldId): void {
+    const was = this.look;
+    const sceneryChanged = next.timeOfDay !== was.atmosphere.timeOfDay || world !== was.id;
+    const weatherChanged = next.weather !== was.atmosphere.weather;
+    if (!sceneryChanged && !weatherChanged) return;
+    this.look = resolveBeachLook(next, beachLookOf(world));
+    this.applyLook(sceneryChanged, weatherChanged);
   }
 
   /** Lights, background and scenery colours for the current world, sky and weather. */
@@ -482,8 +481,7 @@ export class BeachWorld {
 
   /** Draw one frame of the beach from the rules' plain data. */
   update(frame: BeachSceneFrame): void {
-    if (frame.atmosphere) this.setAtmosphere(frame.atmosphere);
-    if (frame.world) this.setWorld(frame.world);
+    this.relook(frame.atmosphere ?? this.look.atmosphere, frame.world ?? this.look.id);
     const mode: BeachMode = frame.mode ?? (this.seatRigs[1] ? 'together' : 'solo');
     const f = (this.framingNow = beachFraming(frame.width, frame.height, frame.insets ?? { top: 0, bottom: 0 }, mode));
     applyBeachCamera(this.camera, beachCameraPose(f));

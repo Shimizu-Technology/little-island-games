@@ -1,9 +1,9 @@
 /**
- * The link between the Pause sheet's fixture control and the solo Free Play round under it. The round offers
- * the fixture while it is on screen in a test build, and the control shows only while something is offered, so
- * a release build, a level and a two-player match never show it.
+ * The link between the Pause sheet's fixture control and the solo Free Play round under it. The round offers the
+ * fixture while it is on screen, and the control shows only while something is offered, so a level and a
+ * two-player match never show it. Only a test build loads either side (entry.tsx).
  */
-export type FixtureOffer = { readonly start: () => void; readonly started: boolean };
+export type FixtureOffer = { readonly stage: 'offered' | 'playing' | 'over'; readonly start: () => void };
 
 let offered: FixtureOffer | null = null;
 const listeners = new Set<() => void>();

@@ -67,6 +67,11 @@ export type BeachBoard3DProps = {
   height: number;
   /** Solo Free Play's saved best for the chosen name, or null when that name has none (no cheer then). */
   best?: number | null;
+  /**
+   * Plays the match through the board's own run, once before each frame that moves play. Only the test build's
+   * 20-point match gives one (FreePlay.tsx); without it the board is the child's alone.
+   */
+  driver?: { play(run: BeachRun): void };
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -85,7 +90,7 @@ export const fixedOf = (f: BeachFixed): ArcadeFixedResult => ({ result: plainRes
  */
 export function BeachBoard3D({
   level, seed, helper, active, outfit, atmosphere, scenery, mode, strength, names, partner, opening,
-  onResult, onEnd, onTone, onPause, overlayTop = 0, width, height, best = null,
+  onResult, onEnd, onTone, onPause, overlayTop = 0, width, height, best = null, driver,
 }: BeachBoard3DProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
@@ -103,7 +108,7 @@ export function BeachBoard3D({
   useEffect(() => { world.setAtmosphere(atmosphere ?? defaultAtmosphere); }, [world, atmosphere]);
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [hud, setHud] = useState<BoardHud>(() => run.currentHud);
-  const [tip, setTip] = useState(() => (tipGone() ? 0 : 1));
+  const [tip, setTip] = useState(() => (tipGone() || driver ? 0 : 1));
 
   // The latest callbacks, so the match calls the shared screen's current ones.
   const latest = useRef({ onResult, onEnd, onTone });
@@ -134,6 +139,7 @@ export function BeachBoard3D({
   const tipFade = useRef<number | null>(null);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     const before: BeachPlayState = run.state;
+    if (dt > 0) driver?.play(run);
     run.step(dt);
     const s = run.state;
     const moving = dt > 0 && s.hold === 'none';
@@ -162,7 +168,7 @@ export function BeachBoard3D({
     }));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), moving && s.phase === 'play');
-  }, [run, world, fx, scratch, reduced, meter, best, width, height, insets, atmosphere, scenery, outfit]);
+  }, [run, world, fx, scratch, reduced, meter, best, width, height, insets, atmosphere, scenery, outfit, driver]);
 
   // The hint fades for good after the first touch or key.
   const firstTouch = useCallback(() => {
