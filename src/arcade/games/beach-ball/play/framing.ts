@@ -44,6 +44,9 @@ export const SHORT_LANDSCAPE_MAX_H = 450;
 /** The reserved phone rail adds the 8 pt left pad to 44 + 4 + 4 pt of rail. */
 export const RAIL_FIXED_PT = SIDE_PAD_PT + CONTROL_PT + 2 * CLEAR_PT;
 
+/** Counting Coast's subtitle is 26 pt tall in a solo side margin, and at most 88 pt long in the two-player rail. */
+const COUNT_H_PT = 26;
+const COUNT_LEN_PT = 88;
 /** The compact Solo Endless Finish button is 88 x 44 pt. */
 const FINISH_W_PT = 88;
 /** Each rotated score keeps at least 32 pt of length so its digits stay readable. */
@@ -112,6 +115,11 @@ export type BeachHud = {
   /** The Solo Endless Finish button's place, or null in two-player mode. */
   readonly finish: HudPlacement | null;
   readonly scores: { readonly seat0: HudPlacement; readonly seat1: HudPlacement };
+  /**
+   * Counting Coast's "Count +2" or "Count +5" subtitle, always strictly outside the court. In the solo top bar it
+   * shares the row under the scores with Match point, and the two take turns there. No other level draws it.
+   */
+  readonly count: HudPlacement;
   /** Every place the Match point banner is drawn, always strictly outside the court. */
   readonly matchPoint: readonly HudPlacement[];
 };
@@ -265,6 +273,7 @@ function layoutHud(f: FramingBase): BeachHud {
     const midW = Math.max(0, finish.x - SIDE_PAD_PT - midX);
     // The score line fills the top 26 pt of the bar's middle and Match point the 18 pt under it.
     const scoreH = 26;
+    const under = place(rect(midX, y + scoreH, midW, CONTROL_PT - scoreH));
     return {
       topBar: bar,
       sideMargins: null,
@@ -276,7 +285,8 @@ function layoutHud(f: FramingBase): BeachHud {
         seat0: place(rect(midX, y, midW / 2, scoreH)),
         seat1: place(rect(midX + midW / 2, y, midW / 2, scoreH)),
       },
-      matchPoint: [place(rect(midX, y + scoreH, midW, CONTROL_PT - scoreH))],
+      count: under,
+      matchPoint: [under],
     };
   }
 
@@ -309,6 +319,7 @@ function layoutHud(f: FramingBase): BeachHud {
         seat0: place(rect(margins.left.x, scoreY, leftW, CONTROL_PT)),
         seat1: place(rect(margins.left.x, scoreY + CONTROL_PT + CLEAR_PT, leftW, CONTROL_PT)),
       },
+      count: place(rect(margins.left.x, scoreY + 2 * (CONTROL_PT + CLEAR_PT), leftW, COUNT_H_PT)),
       matchPoint: [place(rect(innerRight - rightW, finish.y + CONTROL_PT + SIDE_PAD_PT, rightW, BANNER_H_PT))],
     };
   }
@@ -322,6 +333,10 @@ function layoutHud(f: FramingBase): BeachHud {
   const scoreLen = Math.max(SCORE_MIN_LEN_PT, (0.2 * h - CONTROL_PT - 2 * CLEAR_PT) / 2);
   const seat1Score = rect(railX, pause.y - CLEAR_PT - scoreLen, CONTROL_PT, scoreLen);
   const seat0Score = rect(railX, pause.y + CONTROL_PT + CLEAR_PT, CONTROL_PT, scoreLen);
+
+  // Counting Coast's subtitle turns with the scores, just past Seat 1's score in the same column.
+  const countLen = Math.max(0, Math.min(COUNT_LEN_PT, seat1Score.y - 2 * CLEAR_PT - safe.top));
+  const count = place(rect(railX, seat1Score.y - CLEAR_PT - countLen, CONTROL_PT, countLen), 90);
 
   let matchPoint: HudPlacement[];
   const bandNeed = BANNER_H_PT + 2 * CLEAR_PT;
@@ -355,6 +370,7 @@ function layoutHud(f: FramingBase): BeachHud {
     back: null,
     finish: null,
     scores: { seat0: place(seat0Score, 90), seat1: place(seat1Score, 90) },
+    count,
     matchPoint,
   };
 }

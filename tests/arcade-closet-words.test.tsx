@@ -88,11 +88,12 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
 
 // These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
 const world = PALM_3D as Set<string>, shipped = [...world];
-const hold = CARGO_3D as Set<string>;
+// Canoe Cargo's switch is held the same way.
+const hold = CARGO_3D as Set<string>, holdShipped = [...hold];
 // Rail Parade ships with every mode on (p1.12, issue #221); a test that empties it puts it back.
 const parade = RAIL_3D as Set<string>, paradeShipped = [...parade];
-beforeEach(() => world.clear());
-afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
+beforeEach(() => { world.clear(); hold.clear(); });
+afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); for (const w of holdShipped) hold.add(w); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
 /** Runs `body` with Rail Parade's switch empty, as program/4.0 drew it, then puts it back. */
 async function paradeOff<T>(body: () => Promise<T>): Promise<T> {
   parade.clear();
@@ -165,7 +166,7 @@ describe("with PALM_3D empty", () => {
   });
 
   it("has a row only for games with their own words, and Palm Patrol's, Fruit Bat Flight's and Canoe Cargo's rows are empty", async () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
+    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
     // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla once every mode is on; empty before.
     expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
     expect(await paradeOff(async () => closetWords["rail-parade"]!())).toBeUndefined();
@@ -174,6 +175,9 @@ describe("with PALM_3D empty", () => {
     expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
     expect(closetWords["canoe-cargo"]!()).toBeUndefined();
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
+    // Beach Ball's row speaks of paddles only with a world on (tests/beach-paddle-pictures.test.tsx); empty, it is today's outfit closet.
+    expect(closetWords["beach-ball"]!()).toMatchObject({ title: "Dress Bibi", verb: "wear", choose: "Wear it" });
+    expect(closetWords["beach-ball"]!()!.picture).toBeUndefined();
   });
 });
 
@@ -224,7 +228,7 @@ describe("with a world switched on in the test's own set, starting from an empty
   });
 });
 
-describe("with a Canoe Cargo world switched on in the test's own set (CARGO_3D stays empty in the app)", () => {
+describe("with a Canoe Cargo world switched on in the test's own set, starting from an empty set", () => {
   it("keeps \"Dress Poko\" and today's outfit words, and draws Poko himself in each outfit in place of the canoe and its badge", async () => {
     for (const on of ["w1", "endless", "learn"]) {
       hold.clear();

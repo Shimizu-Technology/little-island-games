@@ -50,4 +50,8 @@ export const arcadeFeel: Record<string, Feel> = {
   // on a row sent that grows stronger for two, three and four rows, and a gentle splash pulse on a Big Wave Rescue.
   'cargo-slide': 'select', 'cargo-turn': 'select', 'cargo-drop': 'medium', 'cargo-lock': 'medium',
   'cargo-clear-1': 'soft', 'cargo-clear-2': 'medium', 'cargo-clear-3': 'heavy', 'cargo-clear-4': 'success', 'cargo-rescue': 'soft',
+  // Beach Ball's 3D beach plays clip N as beach-N (play/sounds.ts): a light tap on a paddle hit, a subtle tick on a wall or
+  // float ring bounce, and a warm pulse on a point and a match win. Its other clips are sent without a haptic.
+  'beach-0': 'tap', 'beach-1': 'tap', 'beach-2': 'select', 'beach-3': 'select', 'beach-4': 'success', 'beach-8': 'success',
+  'beach-9': 'success', 'beach-10': 'success', 'beach-11': 'success', 'beach-12': 'success', 'beach-13': 'success',
 };
