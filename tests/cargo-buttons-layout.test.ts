@@ -10,7 +10,8 @@
 import { describe, expect, it } from 'vitest';
 import { FRAME_CELLS, harborFraming, type HarborFraming, type HarborInsets, type HarborMode, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { BUTTON_COUNT, BUTTON_MIN, buttonArea, buttonRects } from '../src/arcade/games/canoe-cargo/play/buttonLayout';
-import { finishPlace, HINT_ROOM, hintPlace } from '../src/arcade/games/canoe-cargo/play/layout';
+import { finishPlace, hintHeight, hintPlace } from '../src/arcade/games/canoe-cargo/play/layout';
+import { CARGO_HINT } from '../src/arcade/games/canoe-cargo/play/words';
 
 /** The framing table's buttons-ON Normal and Endless rows, with the devices' safe insets and header as tests/cargo-harbor-view.test.ts has them. */
 type Row = {
@@ -36,11 +37,11 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width - EPS && b.x < a.x + 
 const inside = (a: Rect, b: Rect) => a.x >= b.x - EPS && a.y >= b.y - EPS && a.x + a.width <= b.x + b.width + EPS && a.y + a.height <= b.y + b.height + EPS;
 const fmt = (r: Rect) => `${r.x.toFixed(1)},${r.y.toFixed(1)} ${r.width.toFixed(1)}×${r.height.toFixed(1)}`;
 
-/** The first-bundle hint's box: its place, as tall as the room it is given. */
+/** The first-bundle hint's box: its place, as tall as its words are at the largest text it allows. */
 function hintBox(f: HarborFraming): Rect {
-  const p = hintPlace(f);
-  const y = p.top !== undefined ? p.top : f.height - p.bottom! - HINT_ROOM;
-  return { x: p.left, y, width: p.width, height: HINT_ROOM };
+  const p = hintPlace(f), height = hintHeight(CARGO_HINT, p.width, p.scale);
+  const y = p.top !== undefined ? p.top : f.height - p.bottom! - height;
+  return { x: p.left, y, width: p.width, height };
 }
 
 /** Everything the buttons must stay clear of. */

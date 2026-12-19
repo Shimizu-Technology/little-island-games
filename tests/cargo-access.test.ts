@@ -3,12 +3,12 @@
  * pure layout. What VoiceOver hears in Number Voyage, the six worlds and Free Play, and that it never
  * floods; Helper's words; every screen in the issue, both ways up, with "Show buttons" off and on;
  * larger text up to 2×; Reduce Motion's keep and remove lists; and no way to reach the network.
- * Worlds are switched on with this test's own set; the exported CARGO_3D stays empty.
+ * Worlds are switched on with this test's own set; this file empties the exported CARGO_3D as it loads.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { cargoLevel, cargoLevels } from '../src/arcade/games/canoe-cargo/engine';
 import { cargoDone, highWater, spawnRow, type CargoParcel, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { planBundle, sightOf } from '../src/arcade/games/canoe-cargo/cargo/bot';
 import { bundles } from '../src/arcade/games/canoe-cargo/cargo/bundles';
@@ -39,13 +39,16 @@ import {
   type HudPill,
 } from '../src/arcade/games/canoe-cargo/play/layout';
 import { harborFrame, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
-import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
+import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import { bundleWords, CARGO_ACTIONS, columnOf, HIGH_WORDS, REPEAT_SECONDS, SETTLE_SECONDS } from '../src/arcade/games/canoe-cargo/play/voice';
 import { harborFraming, type HarborFraming, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { holdOf, idx } from './helpers/cargo';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
 const ALL_ON = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const);
@@ -349,8 +352,9 @@ describe('Helper\'s words on the start card and the Pause sheet', () => {
     for (let n = 1; n <= 8; n++) expect(cargoHelperFor(cargoLevel(`learn-${n}` as never), ALL_ON)).toBe(VOYAGE_HELPER);
     expect(cargoHelperFor('endless', ALL_ON)).toBe(CARGO_FREE_PLAY_HELPER);
     expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
-    // The shipped switch is empty, so every level keeps today's words.
+    // With the switch empty, every level keeps today's words.
     expect(CARGO_3D.size).toBe(0);
+    for (const level of [...cargoLevels, 'endless' as const]) expect(cargoHelperFor(level)).toBe(CARGO_HELPER_2D);
   });
 });
 
@@ -465,7 +469,9 @@ describe('larger text, up to 2×', () => {
 
   it('keeps the first-bundle hint in its room and clear of Finish, or inside the hold\'s empty bottom', () => {
     for (const f of framings()) {
-      const hint = hintPlace(f), h = hintHeight(CARGO_HINT, hint.width);
+      const hint = hintPlace(f), h = hintHeight(CARGO_HINT, hint.width, hint.scale);
+      // Under the button bar, beside Finish and in the side dock: tests/cargo-on-screen.test.tsx.
+      if (f.showButtons || f.orientation === 'landscape' || hint.width < f.width / 1.5) continue;
       if (hint.top !== undefined) {
         expect(h, label(f)).toBeLessThanOrEqual(HINT_ROOM);
         expect(hint.top + h, label(f)).toBeLessThanOrEqual(f.height - EDGE);

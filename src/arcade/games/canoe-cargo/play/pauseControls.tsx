@@ -1,6 +1,6 @@
 import React from 'react';
-import { View } from 'react-native';
-import { C, Chip, Copy, ToggleRow } from '../../../../components/ui';
+import { Platform, View, type ViewStyle } from 'react-native';
+import { C, Copy, PressableScale, ToggleRow } from '../../../../components/ui';
 import { useStore } from '../../../../state/Store';
 import { cargoDragFeels, cargoSettings, type CargoDragFeel } from '../../../../state/validation';
 import type { ArcadeLevel } from '../../../types';
@@ -33,10 +33,35 @@ export function CargoPauseControls({ level, on = CARGO_3D }: { level: ArcadeLeve
       <Copy style={{ fontSize: 17, fontWeight: '700', color: C.ink }}>Drag feel</Copy>
       <Copy style={{ fontSize: 13, lineHeight: 18 }}>{DRAG_FEEL_DETAIL}</Copy>
       <View accessibilityRole="radiogroup" accessibilityLabel="Drag feel" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {cargoDragFeels.map((feel) => <Chip key={feel} label={dragFeelLabel(feel)} selected={feel === saved.cargoDragFeel}
-          onPress={() => choose(feel)}>{dragFeelLabel(feel)}</Chip>)}
+        {cargoDragFeels.map((feel) => <DragFeelChoice key={feel} label={dragFeelLabel(feel)} selected={feel === saved.cargoDragFeel} onChoose={() => choose(feel)}/>)}
       </View>
     </View>
     <CargoPauseMeter level={level} on={on}/>
   </>;
 }
+
+/**
+ * One stop of the Drag feel choice, drawn as the app's chips are. It is a radio, so a screen reader hears which
+ * stop is chosen on a phone and in a browser, where the shared chip says only that it is a button. A browser
+ * presses a radio with Enter alone, so Space is added here.
+ */
+function DragFeelChoice({ label, selected, onChoose }: { label: string; selected: boolean; onChoose: () => void }) {
+  const web = Platform.OS === 'web' ? {
+    'aria-checked': selected,
+    onKeyDown: (e: { key?: string; nativeEvent?: { key?: string }; preventDefault?: () => void }) => {
+      if ((e.key ?? e.nativeEvent?.key) !== ' ') return;
+      e.preventDefault?.();
+      onChoose();
+    },
+  } : {};
+  return <PressableScale accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: selected }} onPress={onChoose} {...web}
+    style={[chip.box, selected && chip.selected]}>
+    <Copy style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: selected ? C.paper : C.ink }}>{label}</Copy>
+  </PressableScale>;
+}
+
+/** The shared chip's look (components/ui.tsx `Chip`). */
+const chip: Record<'box' | 'selected', ViewStyle> = {
+  box: { minHeight: 44, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 24, borderWidth: 1, borderBottomWidth: 2, borderColor: C.line, backgroundColor: C.paper, alignItems: 'center', justifyContent: 'center' },
+  selected: { backgroundColor: C.teal, borderColor: '#144F4B' },
+};

@@ -18,14 +18,17 @@ import { CELEBRATE_SECONDS } from '../three/stance';
 import { announce, useScreenReader } from './announce';
 import { passedBest } from './best';
 import type { Mode, Seat } from './controls';
-import type { BeachFixed, BeachPlayResult, Strength } from './engine';
+import { BeachEffects } from './effects';
+import type { BeachFixed, BeachPlayResult, BeachPlayState, Strength } from './engine';
 import { beachFraming, screenToCourt } from './framing';
 import { BeachHud } from './Hud';
 import { beachKey, beachKeyUp } from './keys';
 import { FrameClock, showFrameMeter } from './meter';
 import { nextOpening } from './opening';
-import { BeachRun, type BoardHud } from './run';
+import { BeachRun, type BeachDriverRun, type BoardHud } from './run';
 import { beachScene, boardInsets } from './scene';
+import type { BeachWorldId } from './scenery';
+import { beachClips, beachHaptics, beachTone } from './sounds';
 import { BeachSurface } from './Surface';
 import { dismissTip, TIP_FADE, tipGone } from './tip';
 import { spokenNames } from './voice';
@@ -39,6 +42,8 @@ export type BeachBoard3DProps = {
   /** Seat 0's paddle design for the match, from the child's saved unlock. */
   outfit: OutfitId;
   atmosphere?: Atmosphere;
+  /** The round's beaches by the engine's tier (play/scenery.ts): one for a level, six for Free Play. */
+  scenery?: readonly BeachWorldId[];
   mode: Mode;
   strength: Strength;
   /** The shown names, Seat 0 first. In a solo match Seat 1's is Bibi's. */
@@ -50,6 +55,11 @@ export type BeachBoard3DProps = {
   onResult: (result: ArcadeResult, helped?: boolean, winner?: 0 | 1 | null) => void;
   /** The shared screen's `onEnd`: the board passes the result it fixed when the celebration began. */
   onEnd?: (fixed?: ArcadeFixedResult) => void;
+  /**
+   * The shared screen's sound player. The board plays its own beach clips through it, and the player gives
+   * each clip's haptic, so the haptics follow the same settings as the sounds.
+   */
+  onTone?: (tone: string, haptic?: boolean) => void;
   /** Opens the Pause sheet; the board draws its own Pause only when the shared header is hidden. */
   onPause?: () => void;
   overlayTop?: number;
@@ -57,6 +67,11 @@ export type BeachBoard3DProps = {
   height: number;
   /** Solo Free Play's saved best for the chosen name, or null when that name has none (no cheer then). */
   best?: number | null;
+  /**
+   * Plays the match through the board's own run, once before each frame that moves play. Only the test build's
+   * 20-point match gives one (FreePlay.tsx); without it the board is the child's alone.
+   */
+  driver?: { play(run: BeachDriverRun): void };
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -67,14 +82,15 @@ export function plainResult(r: BeachPlayResult): ArcadeResult {
 export const fixedOf = (f: BeachFixed): ArcadeFixedResult => ({ result: plainResult(f.result), helped: f.helped, winner: f.winner });
 
 /**
- * World 1 and Free Play in 3D (spec-beach-ball). The match lives outside React (run.ts) and the beach is
- * drawn each frame from the engine's state (scene.ts). React draws the drag hint, "Tap to continue" and
+ * A Beach Ball match in 3D (spec-beach-ball). The match lives outside React (run.ts) and the beach is
+ * drawn each frame from the engine's state (scene.ts), with its living effects (effects.ts), sounds and
+ * haptics (sounds.ts) read from the engine's own cues. React draws the drag hint, "Tap to continue" and
  * the 3, 2, 1 count here, and the drawn HUD (Hud.tsx) over them: the scores, pops, the Match point ribbon,
  * "Phew!", the banners, Finish in solo Free Play, and Pause when the shared header is hidden.
  */
 export function BeachBoard3D({
-  level, seed, helper, active, outfit, atmosphere, mode, strength, names, partner, opening,
-  onResult, onEnd, onPause, overlayTop = 0, width, height, best = null,
+  level, seed, helper, active, outfit, atmosphere, scenery, mode, strength, names, partner, opening,
+  onResult, onEnd, onTone, onPause, overlayTop = 0, width, height, best = null, driver,
 }: BeachBoard3DProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
@@ -85,18 +101,18 @@ export function BeachBoard3D({
     level: level === 'endless' ? level : level.id, seed, helper, mode, strength, opening: opening ?? nextOpening(mode), names: spokenNames(mode, names),
   }));
   // One beach per match: the board is keyed by round. A new sky is lit in place, never rebuilt.
-  const world = useMemo(() => new BeachWorld(looks.seat0, looks.seat1, { atmosphere, designs: [outfit] }),
+  const world = useMemo(() => new BeachWorld(looks.seat0, looks.seat1, { atmosphere, world: scenery?.[0], designs: [outfit] }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, looks]);
   useEffect(() => () => world.dispose(), [world]);
   useEffect(() => { world.setAtmosphere(atmosphere ?? defaultAtmosphere); }, [world, atmosphere]);
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [hud, setHud] = useState<BoardHud>(() => run.currentHud);
-  const [tip, setTip] = useState(() => (tipGone() ? 0 : 1));
+  const [tip, setTip] = useState(() => (tipGone() || driver ? 0 : 1));
 
   // The latest callbacks, so the match calls the shared screen's current ones.
-  const latest = useRef({ onResult, onEnd });
-  useLayoutEffect(() => { latest.current = { onResult, onEnd }; }, [onResult, onEnd]);
+  const latest = useRef({ onResult, onEnd, onTone });
+  useLayoutEffect(() => { latest.current = { onResult, onEnd, onTone }; }, [onResult, onEnd, onTone]);
   const ended = useCallback((fixed: BeachFixed) => latest.current.onEnd?.(fixedOf(fixed)), []);
   const done = useCallback((r: BeachPlayResult) => latest.current.onResult(plainResult(r), r.helped, r.winner), []);
   const insets = useMemo(() => boardInsets(overlayTop), [overlayTop]);
@@ -114,16 +130,30 @@ export function BeachBoard3D({
     run.hold();
   }, [run, width, height]);
 
+  // The living effects, sounds and haptics read each frame's cues and state; one tracker serves one match.
+  const [fx] = useState(() => new BeachEffects());
+  const [scratch] = useState(() => ({ clips: [] as number[], haptics: [] as boolean[] }));
   // Scene time and the Free Play best cheer run only on frames that move play.
   const clock = useRef(0);
   const cheer = useRef<number | null>(null);
   const tipFade = useRef<number | null>(null);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
+    const before: BeachPlayState = run.state;
+    if (dt > 0) driver?.play(run);
     run.step(dt);
     const s = run.state;
     const moving = dt > 0 && s.hold === 'none';
     if (moving) clock.current += dt;
     const t = clock.current;
+    fx.step(s, run.heard, t);
+    if (s !== before) {
+      // Every cue plays, even two in one frame, and each kind of haptic is felt once at most in a frame.
+      const tone = latest.current.onTone;
+      if (tone) {
+        const clips = beachClips(before, s, run.heard, scratch.clips), haptics = beachHaptics(clips, scratch.haptics);
+        for (let k = 0; k < clips.length; k++) tone(beachTone(clips[k]), haptics[k]);
+      }
+    }
     if (cheer.current === null && s.phase === 'play' && passedBest(best, s.score)) cheer.current = t;
     if (tipFade.current !== null) {
       const left = Math.max(0, 1 - (t - tipFade.current) / TIP_FADE);
@@ -132,12 +162,13 @@ export function BeachBoard3D({
     }
     const since = cheer.current === null ? Infinity : t - cheer.current;
     world.update(beachScene(s, {
-      width, height, insets, clock: t, reducedMotion: reduced, atmosphere, design: outfit,
+      width, height, insets, clock: t, reducedMotion: reduced, atmosphere, scenery, design: outfit,
       celebrate: [since <= CELEBRATE_SECONDS ? { kind: 'cheer', t: since } : null, null],
+      fx: fx.frame(s, reduced),
     }));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), moving && s.phase === 'play');
-  }, [run, world, reduced, meter, best, width, height, insets, atmosphere, outfit]);
+  }, [run, world, fx, scratch, reduced, meter, best, width, height, insets, atmosphere, scenery, outfit, driver]);
 
   // The hint fades for good after the first touch or key.
   const firstTouch = useCallback(() => {

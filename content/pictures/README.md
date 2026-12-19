@@ -29,7 +29,7 @@ node scripts/art/pictures/sheets.mjs <new dir> --blind <seed> --key <new key pat
 node scripts/art/pictures/allowlist.mjs <W1 queues dir> <new private receipt>                  # rewrite allowlist.json
 ```
 
-`render-check.mjs` and `sheets.mjs` need `rsvg-convert` and ImageMagick on the host. `allowlist.mjs` needs W1's private queues (`tiers.queue.json`, `local.queue.json`, `safety-policy.private.json`) and writes its receipt outside the repository.
+`render-check.mjs` and `sheets.mjs` need `rsvg-convert` and ImageMagick on the host. `allowlist.mjs` needs W1's private queues (`tiers.queue.json`, `local.queue.json`, `safety-policy.private.json`) and writes its receipt outside the repository. The public source export leaves out `check.mjs`, `render-check.mjs` and `allowlist.mjs`, which need the private word tools; `build.mjs` and `sheets.mjs` run there.
 
 ### What the checks prove
 

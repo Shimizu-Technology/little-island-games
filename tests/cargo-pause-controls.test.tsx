@@ -2,11 +2,11 @@
  * CC1.19 (#257): the Pause sheet's "Show buttons" switch and "Drag feel" choice in a 3D Canoe Cargo
  * round, saved through the real Store's existing settings path (CC1.01's `showCargoButtons` and
  * `cargoDragFeel`), and the board reading them back. World 1 and Free Play are switched on with a set
- * of this test's own; the exported CARGO_3D stays empty, and with it no Pause sheet changes.
+ * of this test's own; this file empties the exported CARGO_3D as it loads, and with it empty no Pause sheet changes.
  */
 import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cargoLevel, cargoLevels } from '../src/arcade/games/canoe-cargo/engine';
 import { CARGO_3D, cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
@@ -18,6 +18,7 @@ import type { ArcadeLevel } from '../src/arcade/types';
 import { encodeSave, migrateProfiles } from '../src/state/profiles';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { emptySave } from '../src/state/validation';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const db = vi.hoisted(() => ({ raw: null as string | null, writes: 0 }));
 const boards = vi.hoisted(() => [] as Record<string, unknown>[]);
@@ -31,9 +32,11 @@ vi.mock('../src/state/storage', () => ({
     discardSession: async () => { db.writes++; },
   },
 }));
-vi.mock('react-native', () => ({ View: 'View', AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'web' }, AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
-vi.mock('../src/components/ui', () => ({ C: { paper: '#FFF', line: '#EEE', ink: '#111' }, Chip: 'Chip', Copy: 'Copy', ToggleRow: 'ToggleRow' }));
+vi.mock('../src/components/ui', () => ({ C: { paper: '#FFF', line: '#EEE', ink: '#111' }, PressableScale: 'PressableScale', Copy: 'Copy', ToggleRow: 'ToggleRow' }));
 vi.mock('../src/arcade/games/canoe-cargo/play/PauseMeter', () => ({ CargoPauseMeter: 'CargoPauseMeter' }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Board', () => ({
   CargoBoard3D: (p: Record<string, unknown>) => {
@@ -59,8 +62,13 @@ async function open(children: React.ReactNode, raw = db.raw ?? encodeSave(migrat
 async function close() { await act(async () => { root?.unmount(); root = undefined; }); }
 const settings = () => JSON.parse(db.raw!).settings as Record<string, unknown>;
 const byType = (type: string): ReactTestInstance[] => root!.root.findAll((n) => n.type === type);
-const chips = () => byType('Chip');
-const chosen = () => chips().filter((c) => c.props.selected).map((c) => c.props.label);
+const chips = () => byType('PressableScale');
+/** The stops a screen reader hears as chosen, on a phone (the accessibility state) and in a browser (aria-checked, which alone reaches the page). */
+const chosen = () => chips().filter((c) => {
+  expect(c.props.accessibilityRole).toBe('radio');
+  expect(c.props['aria-checked']).toBe(c.props.accessibilityState.checked);
+  return c.props['aria-checked'] === true;
+}).map((c) => c.props.accessibilityLabel);
 
 beforeEach(() => {
   Object.assign(db, { raw: null, writes: 0 });
@@ -72,8 +80,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('the exported switch', () => {
-  it('ships empty, so no level\'s Pause sheet shows the 3D controls', async () => {
+describe('the default switch, emptied for this file', () => {
+  it('shows the 3D controls on no level\'s Pause sheet while it is empty', async () => {
     expect(CARGO_3D.size).toBe(0);
     await open(<>{[...cargoLevels, 'endless' as const].map((l, i) => <CargoPauseControls key={i} level={l as ArcadeLevel | 'endless'}/>)}</>);
     expect(byType('ToggleRow')).toEqual([]);
@@ -93,7 +101,7 @@ describe('the Pause sheet of a 3D round', () => {
     const [toggle] = byType('ToggleRow');
     expect(toggle.props.label).toBe('Show buttons');
     expect(toggle.props.value).toBe(false);
-    expect(chips().map((c) => c.props.label)).toEqual(['Gentle 0.80×', 'Standard 1.00×', 'Snappy 1.25×']);
+    expect(chips().map((c) => c.props.accessibilityLabel)).toEqual(['Gentle 0.80×', 'Standard 1.00×', 'Snappy 1.25×']);
     expect(chosen()).toEqual(['Standard 1.00×']);
     const group = root!.root.findAll((n) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'Drag feel');
     expect(group).toHaveLength(1);
@@ -124,12 +132,23 @@ describe('the Pause sheet of a 3D round', () => {
     for (const [i, feel] of [[0, 'gentle'], [2, 'snappy'], [1, 'standard']] as const) {
       await act(async () => chips()[i].props.onPress());
       expect(settings().cargoDragFeel).toBe(feel);
-      expect(chosen()).toEqual([chips()[i].props.label]);
+      expect(chosen()).toEqual([chips()[i].props.accessibilityLabel]);
     }
     await act(async () => chips()[2].props.onPress());
     await close();
     await open(<CargoPauseControls level={W1} on={ON}/>);
     expect(chosen()).toEqual(['Snappy 1.25×']);
+  });
+
+  it('chooses a Drag feel stop with Space, which a browser leaves a radio without', async () => {
+    await open(<CargoPauseControls level={W1} on={ON}/>);
+    const preventDefault = vi.fn();
+    await act(async () => chips()[0].props.onKeyDown({ key: 'a', preventDefault }));
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(chosen()).toEqual(['Standard 1.00×']);
+    await act(async () => chips()[0].props.onKeyDown({ key: ' ', preventDefault }));
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(chosen()).toEqual(['Gentle 0.80×']);
   });
 
   it('shows nothing for a level that still plays in 2D', async () => {

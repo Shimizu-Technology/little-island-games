@@ -7,11 +7,12 @@
  * it before it moves time, so the lift starts on that frame. Taps are never dropped while the board
  * is active, including any made before the first frame is drawn.
  */
-import { flightIn, hearing, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
+import { flightIn, hearing, seconds, speedAt, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
 import { courseFor } from '../flight/course';
-import { flightSeed, type FlightLevel } from '../flight/levels';
+import { flightSeed, type FlightLevel, type FlightRecipe } from '../flight/levels';
 import { DT } from '../flight/tuning';
 import type { FlightCheerReason } from '../three/companion';
+import type { FlightTailwindData } from '../three/frame';
 import { cheerFor } from './cheers';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
 import { momentsOf, type FlightMoment } from './moments';
@@ -71,11 +72,32 @@ export class FlightRun {
     this.state = this.rules.create(this.seed, helper);
     this.helper = helper;
     this.goals = hudGoals(level);
-    this.hud = hudOf(this.state, this.goals);
+    this.hud = hudOf(this.state, this.goals, this.tailwind());
   }
   get currentHud() {
     return this.hud;
   }
+  /**
+   * Dawn Canopy's tailwind pulse while flying, from the engine's own speed (speedAt) at this moment:
+   * how much faster or slower than its plain speed the glider flies. A flight held by a pause, by "Tap
+   * to fly" or by its 3, 2, 1 count keeps its pulse (the clock is stopped, so it is the same), and the
+   * scene freezes it in place with everything else. Null when the world has none or nothing is flying.
+   * The scene draws it; the rules never read it.
+   */
+  tailwind(): FlightTailwindData | null {
+    const s = this.state;
+    const under = s.phase === 'paused' ? s.back : s.phase;
+    if (under !== 'fly' && under !== 'ready' && under !== 'count') return null;
+    const r = this.course.recipe(s.first);
+    if (!r.tailwind) return null;
+    const t = seconds(s.time);
+    const plain = this.plain?.from === r ? this.plain.recipe : (this.plain = { from: r, recipe: { ...r, tailwind: null } }).recipe;
+    this.pulse.share = speedAt(r, s.helper, t) / speedAt(plain, s.helper, t) - 1;
+    this.pulse.amp = r.tailwind.amp;
+    return this.pulse;
+  }
+  private plain: { from: FlightRecipe; recipe: FlightRecipe } | null = null;
+  private readonly pulse = { share: 0, amp: 0 };
   /** What the scene draws: the engine's own view of the flight. */
   view() {
     return this.rules.view(this.state);
@@ -177,8 +199,9 @@ export class FlightRun {
   }
   private publish() {
     const s = this.state;
-    if (hudChanged(this.hud, s)) {
-      this.hud = hudOf(s, this.goals);
+    const tailwind = this.tailwind();
+    if (hudChanged(this.hud, s, tailwind)) {
+      this.hud = hudOf(s, this.goals, tailwind);
       this.onHud(this.hud);
     }
     const end = this.rules.result(s);

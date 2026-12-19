@@ -270,3 +270,68 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     }
   });
 });
+
+describe('with every mode switched on in a test (p2.07, issue #191)', () => {
+  const flying = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const;
+
+  it("gives all six worlds the new game's cards, goals, finish title, Helper text and result words, with today's ids, names and tree counts", async () => {
+    const m = await withWorlds(...m0Modes());
+    const registry = await import('../src/arcade/registry');
+    expect(m.play.levels.map((l) => [l.id, l.world, l.index, l.name])).toEqual(m.old.flightLevels.map((l) => [l.id, l.world, l.index, l.name]));
+    for (const world of flying) {
+      for (let i = 1; i <= 8; i += 1) {
+        const id = `${world}-${i}` as const, level = m.play.level(id), own = m.rules.flightLevel(id)!;
+        expect(m.choose.playsFlight3D(level), id).toBe(true);
+        expect(level, id).toBe(own);
+        // The tree count is today's: a child's map and medals count the same palms.
+        expect(own.target, id).toBe(m.old.flightLevel(id).target);
+        expect(level.goals, id).toEqual([`Pass ${own.target} palms`, 'Clear with at most one hit', `No hits · collect ${own.fruitGoal} golden fruit`]);
+        expect(level.goals.join(' '), id).not.toMatch(/\bfruit\b(?<!golden fruit)|flap|wings/i);
+        expect(m.play.goal!(level, false), id).toBe('Tap to lift. Fly through the openings.');
+        expect(title(m, level), id).toBe('What a glide!');
+        for (const learning of [false, true]) expect(helper(m, learning, level), id).toBe(m.words.FLIGHT_HELPER);
+      }
+      // No world keeps a note about today's storm trails; the map keeps its world names and words.
+      expect(m.play.worldNote!(world), world).toBeUndefined();
+      expect(m.play.heroWithIslander!(world), world).toBe(true);
+    }
+    expect(registry.flightWorlds.map((w) => [w.id, w.name])).toEqual([
+      ['w1', 'Sunset Forest'], ['w2', 'Moonlit Palms'], ['w3', 'Firefly Grove'], ['w4', 'Trade Wind Ridge'], ['w5', 'Rainforest Falls'], ['w6', 'Dawn Canopy'], ['learn', 'Number Canopy'],
+    ]);
+    for (const w of registry.flightWorlds) expect(w.detail, w.id).not.toMatch(/flap|wings|one heart/i);
+    expect(m.play.goal!('endless', false)).toBe('Tap to lift. How far can you fly?');
+    expect(title(m, 'endless')).toBe('What a glide!');
+    expect(helper(m, false, 'endless')).toBe(m.words.FLIGHT_ENDLESS_HELPER);
+    // Both dares in the new words; the whole game's tagline too.
+    expect(flightDares(m)).toEqual([['w1-6', ...m.words.FLIGHT_DARE_WORDS['w1-6']], ['w4-4', ...m.words.FLIGHT_DARE_WORDS['w4-4']]]);
+    expect(m.choose.flightWholeGame()).toBe(true);
+  });
+
+  it("gives every flying world the same result line, read from the engine: palms passed, golden fruit and hits", async () => {
+    const m = await withWorlds(...m0Modes());
+    const engine = await import('../src/arcade/games/fruit-bat-flight/flight/engine');
+    for (const world of flying) {
+      const own = m.rules.flightLevel(`${world}-1`)!;
+      // One tap after each hit only: the glider falls to the leaves until the hearts are gone, and the engine writes its result.
+      let s = engine.createFlight(own, own.seeds[0]);
+      for (let i = 0; i < 20000 && !engine.flightResult(s); i += 1) {
+        s = s.phase === 'start' || s.phase === 'hover' ? engine.flightReduce(s, { type: 'tap' }) : engine.flightStep(s, { type: 'tick' }, 1 / 60);
+      }
+      const result = engine.flightResult(s)!;
+      expect(result, world).not.toBeNull();
+      expect(m.words.flightTerminal(result).detail, world).toMatch(/^\d+ palms passed · \d+ golden fruit · \d+ hits$/);
+    }
+  });
+
+  it('turns Firefly Grove\'s storm note off only with Firefly Grove itself', async () => {
+    for (const on of [[], ['w1', 'endless'], ['w1', 'w2', 'w4', 'w5', 'w6', 'learn', 'endless'], ['w3']] as (WorldId | 'endless')[][]) {
+      const m = await withWorlds(...on);
+      expect(m.play.worldNote!('w3'), `[${on}]`).toBe(on.includes('w3') ? undefined : 'Storm trails from level 5');
+    }
+  });
+});
+
+/** Every mode the switch can list: the six worlds, Number Canopy and Endless. */
+function m0Modes(): (WorldId | 'endless')[] {
+  return ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
+}

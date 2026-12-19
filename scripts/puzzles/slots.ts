@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { BANK_CAPS, type FamilyManifest } from '../../src/puzzles/bank';
 import { asciiId, exactKeys, plain, uint } from '../../src/state/saveBits';
-import { publishedFile, publishedJson, publishedRefs } from '../published-refs.mjs';
+import { publishedFile, publishedJson, publishedRefsAt } from '../published-refs.mjs';
 import type { CatalogDirs } from './pipeline';
 
 export type SlotRange = { first: number; last: number };
@@ -98,7 +98,7 @@ const bankUses = (catalog: unknown, where: string, into: Map<number, string>, in
  * nothing could then be shown to be unpublished.
  */
 export function usedSlots(dirs: CatalogDirs, manifests: Manifests, sources: ClaimSources = {}): Map<number, string> {
-  const { cwd = process.cwd(), refs = publishedRefs, saveCatalog = saveCatalogPath } = sources, used = new Map<number, string>();
+  const { cwd = process.cwd(), refs = publishedRefsAt(cwd), saveCatalog = saveCatalogPath } = sources, used = new Map<number, string>();
   packUses(manifests, '', used);
   const saveFile = resolve(cwd, saveCatalog);
   if (existsSync(saveFile)) bankUses(JSON.parse(readFileSync(saveFile, 'utf8')), '', used, true);

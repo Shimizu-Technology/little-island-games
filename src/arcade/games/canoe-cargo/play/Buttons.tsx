@@ -1,9 +1,10 @@
-import React, { memo, useRef } from 'react';
+import React, { memo, useEffect } from 'react';
 import { Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import type { Rect } from '../three/view';
 import { buttonAction, buttonGlyph, buttonLabel } from './buttonLayout';
 import type { PressAction } from './held';
+import { usePressGuard } from './pressGuard';
 
 export type CargoButtonsProps = {
   /** The five buttons' rectangles in the board's frame (buttonLayout.ts). */
@@ -33,30 +34,33 @@ const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y,
  * does nothing with it, so a thumb landing between two buttons never turns the bundle.
  */
 export const CargoButtons = memo(function CargoButtons({ rects, area, disabled, down, up, step }: CargoButtonsProps) {
-  // Buttons pressed in by a finger: the onPress that follows the lift in the same release is that press,
-  // already handled. The mark clears a moment after the lift, so a cancelled press never eats a later activation.
-  const pressedIn = useRef(new Set<string>());
-  const lifted = (id: string) => {
-    up(id);
-    setTimeout(() => pressedIn.current.delete(id), 0);
-  };
   return <>
     <View testID="cargo3d-buttons" style={[at(area), styles.area]} onStartShouldSetResponder={() => true} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/>
-    {rects.map((r, i) => {
-      const id = `button-${i}`, action = buttonAction(i);
-      return <Pressable key={id} testID={`cargo3d-button-${i}`} accessibilityRole="button" accessibilityLabel={buttonLabel(i)} accessibilityState={{ disabled }}
-        disabled={disabled} {...TIMING}
-        onPressIn={() => { pressedIn.current.add(id); down(id, action); }}
-        onPressOut={() => lifted(id)}
-        onPress={() => { if (!pressedIn.current.delete(id)) step(id, action); }}
-        onBlur={() => { pressedIn.current.delete(id); up(id); }}
-        onAccessibilityTap={() => step(id, action)}
-        style={({ pressed }) => [at(r), styles.button, pressed && styles.pressed, disabled && styles.off]}>
-        <Text maxFontSizeMultiplier={1.2} style={styles.glyph}>{buttonGlyph(i)}</Text>
-      </Pressable>;
-    })}
+    {rects.map((r, i) => <CargoButton key={i} index={i} rect={r} disabled={disabled} down={down} up={up} step={step}/>)}
   </>;
 });
+
+function CargoButton({ index, rect, disabled, down, up, step }: { index: number; rect: Rect } & Pick<CargoButtonsProps, 'disabled' | 'down' | 'up' | 'step'>) {
+  // The activation that ends a finger's press is that press, already handled on the touch-down (pressGuard.ts).
+  const guard = usePressGuard(disabled);
+  const id = `button-${index}`, action = buttonAction(index);
+  // The bar can leave the board under a finger (the round ending), and no lift follows then.
+  useEffect(() => () => up(id), [up, id]);
+  const lifted = () => {
+    up(id);
+    guard.lift();
+  };
+  return <Pressable testID={`cargo3d-button-${index}`} accessibilityRole="button" accessibilityLabel={buttonLabel(index)} accessibilityState={{ disabled }}
+    disabled={disabled} {...TIMING}
+    onPressIn={() => { guard.begin(); down(id, action); }}
+    onPressOut={lifted}
+    onPress={(e) => { if (guard.activates(e)) step(id, action); }}
+    onBlur={lifted}
+    onAccessibilityTap={() => step(id, action)}
+    style={({ pressed }) => [at(rect), styles.button, pressed && styles.pressed, disabled && styles.off]}>
+    <Text maxFontSizeMultiplier={1.2} style={styles.glyph}>{buttonGlyph(index)}</Text>
+  </Pressable>;
+}
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   area: { borderRadius: 18, backgroundColor: 'rgba(16,47,57,.42)' },

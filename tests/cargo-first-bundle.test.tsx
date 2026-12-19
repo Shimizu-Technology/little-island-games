@@ -233,10 +233,13 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it('is this file\'s own: the exported CARGO_3D stays empty', async () => {
+  it('is this file\'s own, with World 1 on and nothing else', () => {
+    expect([...CARGO_3D]).toEqual(['w1']);
+  });
+
+  it('ships empty', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
     expect(actual.CARGO_3D.size).toBe(0);
-    expect([...CARGO_3D]).toEqual(['w1']);
   });
 });
 
@@ -305,7 +308,7 @@ describe('condition (c), Canoe\'s part: a mixed switch on the real screen', () =
     expect(shown.builtIn).toHaveLength(0);
     expect(shown.cargo2D).toHaveLength(0);
     expect(shown.cargo3D).toHaveLength(1);
-    expect(shown.cargo3D[0].props).toEqual({ learning: false, outfit: 'island', active: true });
+    expect(shown.cargo3D[0].props).toEqual({ learning: false, outfit: 'island', active: true, goal: shown.frames[0].props.goal });
     expect(shown.frames[0].props.detail).toBe(CARGO_TEACHING);
     expect(byTestID('cargo-demo')).toHaveLength(0);
   });

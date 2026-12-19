@@ -19,5 +19,10 @@ export function bannerWords(mode: Mode, seat: Seat, winner: Seat, names: SpokenN
 /** A score pop's words. */
 export const popWords = (value: number) => `+${value}`;
 
+/** Counting Coast's subtitle, in the words today's 2D badge uses. Every other court counts by ones and shows none. */
+export const countWords = (countBy: number): string | null => (countBy > 1 ? `Count +${countBy}` : null);
+/** What a screen reader reads on that subtitle. */
+export const countLabel = (countBy: number) => `Count by ${countBy}.`;
+
 /** What a screen reader reads on one player's score. */
 export const scoreLabel = (name: string, points: number) => `${name} has ${points} ${points === 1 ? 'point' : 'points'}.`;

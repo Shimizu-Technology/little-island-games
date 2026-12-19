@@ -13,6 +13,7 @@ import { flightWorldTable } from "../src/arcade/games/fruit-bat-flight/flight/di
 import { FLYING_WORLDS, flightLevels } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { flightWorldBeats, restBeats } from "../src/arcade/restBeats";
 import type { WorldId } from "../src/arcade/types";
+import { exportedTree } from "./helpers/exported-tree";
 
 const file = "docs/FLIGHT_BOUNDARIES.md";
 const HEAD = [
@@ -60,7 +61,8 @@ describe("the new flight's difficulty table", () => {
     expect(boundaryIssues(flightWorldBeats, harder)).toContain("Helper makes fruit-bat-flight w6-8 narrowest harder: 0.27 → 0.26");
   });
 
-  it("keeps the committed generated table current", () => {
+  // docs/ is left out of the public export.
+  it.skipIf(exportedTree)("keeps the committed generated table current", () => {
     const text = boundaryMarkdown(flightWorldBeats, [table], HEAD);
     if (process.env.LITTLE_ISLAND_WRITE_FLIGHT_TABLE === "1") writeFileSync(file, text);
     expect(readFileSync(file, "utf8")).toBe(text);

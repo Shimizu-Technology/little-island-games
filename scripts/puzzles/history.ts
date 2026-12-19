@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path';
 import { assertFamilyAppendOnly, assertRootAppendOnly, validFamily, validRoot, type RootIndex } from '../../src/puzzles/bank';
 import { productionDirs, readCatalog, type CatalogDirs } from './pipeline';
 
-import { publishedFile, publishedJson, publishedRefs } from '../published-refs.mjs';
+import { publishedFile, publishedJson, publishedRefs, publishedRefsAt } from '../published-refs.mjs';
 export { publishedRefs };
 /**
  * `checked`: published root snapshots compared (one per ref whose tip has a root). `published`: the
@@ -20,7 +20,7 @@ export type HistoryResult = { generations: number; checked: number; unpublished:
  * published family there is irrelevant. A family no published root lists may still be re-baked.
  */
 export function verifyHistory(options: { cwd?: string; dirs?: CatalogDirs; refs?: readonly string[] } = {}): HistoryResult {
-  const { cwd = process.cwd(), dirs = productionDirs, refs: wanted = publishedRefs } = options;
+  const { cwd = process.cwd(), dirs = productionDirs, refs: wanted = publishedRefsAt(cwd) } = options;
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
   if (git('rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('Catalog immutability needs full Git history. Fetch with --unshallow before checking.');
   const { root, families: current } = readCatalog(dirs), content = relative(cwd, resolve(cwd, dirs.content)), file = `${content}/root.json`;
