@@ -100,7 +100,7 @@ type World = { balls: Ball[]; bibi: number; tracked: number | null; reaction: nu
 /** A ball on its way to the bot's contact line: where and when it gets there, and how fast. */
 type Arrival = { i: number; x: number; time: number; vx: number; vy: number };
 /** A shot: strike ball `i` this far off the paddle's middle (in half-widths), sweeping for `run` frames to one side. */
-type Shot = { i: number; offset: number; run: number; value: number };
+type Shot = { i: number; offset: number; run: number; value: number; rough?: boolean };
 /** A shot as it leaves the paddle: from where, how fast, at what angle, and how long after the last whole frame. */
 type Strike = { x: number; speed: number; sine: number; rest: number };
 /** Where it means to wait: at `side`, and from the moment `turn` on the other side of the middle. */
@@ -129,11 +129,11 @@ const SIDES = [MID_X - 10, MID_X + 10];
 /** It starts for a coming ball this long before the ball comes home. */
 const START = 0.6;
 /** A ball may still be met this far past the contact line, on a paddle's rounded end. */
-const LATE = 23;
+const LATE = 23.8;
 /** It counts a ball as struck only when the touch is this many u clear of a miss, and otherwise keeps after it. */
 const SURE = 3;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
-const ENDS = [1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1, 0.95, 0.9, 0.85, 0.8, 0.6, 0.3, 0];
+const ENDS = [...Array.from({ length: 18 }, (_, k) => 1.6 - 0.05 * k), 0.6, 0.3, 0];
 /** It likes to have this many u to spare when it goes from one ball to the next: two frames of dragging. */
 const EASE = 2 * DRAG_STEP;
 /** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
@@ -250,7 +250,7 @@ export class SkilledBot {
       const plan = this.both(one, two, Math.max(0, hand.frames), true);
       if (plan.frames > 0) return [];
       hand.to = plan.to;
-    } else if (hand.double && one) hand.to = this.under(one);
+    } else if (one) hand.to = this.landings(this.at, this.under(one), one, hand.frames)[0];
     if (hand.frames > 0) return [];
     this.lifted = null;
     return [{ type: "down", id: 1, x: hand.to, y: PADDLE_Y[0] }];
@@ -286,7 +286,10 @@ export class SkilledBot {
     // A ball past the paddle's face may still meet a rounded end: it holds still for that, or else chases the ball.
     if (ball.time < 0) return this.delay(ball, this.at, SURE) === Infinity ? toward(this.at, this.under(ball), DRAG_STEP) : this.at;
     const frames = Math.floor(ball.time / FRAME);
-    if ((frames <= 24 && this.shot?.i !== ball.i) || frames === 24 || frames === 11 || (fresh && frames > 1)) this.shot = this.choose(ball, next, frames > 14);
+    // It picks roughly while the ball is far, properly once it is near, and again whenever anything new happens.
+    const rough = frames > 14,
+      mine = this.shot?.i === ball.i;
+    if ((frames <= 24 && !mine) || frames === 24 || (frames <= 11 && this.shot?.rough) || (fresh && frames > 1)) this.shot = { ...this.choose(ball, next, rough), rough };
     if (this.shot?.i !== ball.i) return toward(this.at, clampRail(ball.x, this.width), DRAG_STEP);
     return this.sweep(this.at, ball.x - (this.shot.offset * this.width) / 2, this.shot.run, frames);
   }
@@ -303,7 +306,7 @@ export class SkilledBot {
       gap = Math.abs(x - this.at) - (this.width / 2 + CAP_R),
       frames = Math.floor((ball.time + late) / FRAME);
     if (Math.abs(x - this.at) <= NEAR_TOUCH || frames * DRAG_STEP >= gap || reach(frames * FRAME) <= frames * DRAG_STEP) return;
-    this.lifted = { frames: LIFT_FRAMES, to: this.under(ball), double: false };
+    this.lifted = { frames: LIFT_FRAMES, to: this.landings(this.at, this.under(ball), ball, LIFT_FRAMES)[0], double: false };
   }
 
   /** Follows or makes a plan for two balls that come home too close together and too far apart to drag between. False when it has none. */
