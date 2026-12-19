@@ -83,6 +83,7 @@ const PT = { w: 330, h: 440 };
 const framing = () => groveFraming(PT.w, PT.h, { top: 0, bottom: 0 });
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.screen = { width: 402, height: 874, fontScale: 1 };
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], cover: null, ratio: 2 });
 });
@@ -368,5 +369,24 @@ describe('the size of the picture', () => {
     expect(await heightOn(744, 1133)).toBe(420);
     // The sheet has 176 pt between the picture's top and the footer here.
     expect(await heightOn(667, 375)).toBe(176);
+  });
+  it('shrinks the thumb toward its touch point in a short picture, and draws it full size in an upright one', async () => {
+    const thumbStyle = async (width: number, height: number) => {
+      runtime.screen = { width, height, fontScale: 1 };
+      await mount();
+      await frames(1);
+      const { style } = host('palm-lesson-thumb')[0].props;
+      await act(async () => tree!.unmount());
+      tree = undefined;
+      return style as { height: number; transform?: [{ translateY: number }, { scale: number }] };
+    };
+    expect((await thumbStyle(402, 874)).transform).toBeUndefined();
+    const short = await thumbStyle(667, 375), [{ translateY }, { scale }] = short.transform!;
+    expect(scale).toBeCloseTo(176 / 325, 5);
+    // The touch point is 30 pt down the box, and the box shrinks about its middle: the two moves cancel there.
+    const middle = short.height / 2;
+    expect(middle + translateY + scale * (30 - middle)).toBeCloseTo(30, 5);
+    // The whole drawn thumb (its top at 16.5 pt, 90 pt long) is inside the box, so a fade never cuts it.
+    expect(short.height).toBeGreaterThanOrEqual(16.5 + 90);
   });
 });

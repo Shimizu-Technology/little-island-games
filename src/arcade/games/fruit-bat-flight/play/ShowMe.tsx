@@ -53,7 +53,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   // The picture is sized so all of it shows above the sheet's pinned start button.
   const { width: pictureWidth, height: pictureHeight } = useLessonBox(WIDE_LESSON);
   // In a short, wide picture the rings reach up beside a centred sum, so the sum goes in the clear sky on the left.
-  const sumOnLeft = pictureWidth > pictureHeight * 2;
+  const sumOnLeft = pictureWidth > pictureHeight * 1.5;
   // The look is kept as the sheet opened with it, as on the board.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);

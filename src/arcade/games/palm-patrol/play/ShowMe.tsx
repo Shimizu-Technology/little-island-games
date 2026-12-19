@@ -204,9 +204,9 @@ export function PalmLesson({ learning = false, outfit = 'island', active = true 
 
 /** The thumb's touch-point ring (pt) and the thumb itself, a soft rounded shape reaching up from below the picture. */
 const THUMB_PT = 30;
-/** A thumb pressing at (x, y), the middle of its box: a ripple ring in the sand round the touch, and the thumb's tip on it. */
+/** A thumb pressing at (x, y): a ripple ring in the sand round the touch, and the thumb's tip on it. It shrinks toward the touch, which is above the middle of its box. */
 function Thumb({ x, y, fade, scale }: { x: number; y: number; fade: number; scale: number }) {
-  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 2, opacity: fade, alignItems: 'center', transform: [{ scale }] }}>
+  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 4, opacity: fade, alignItems: 'center', transform: scale < 1 ? [{ translateY: -THUMB_PT * (1 - scale) }, { scale }] : undefined }}>
     <View style={styles.ring}/>
     <View style={styles.thumb}/>
   </View>;

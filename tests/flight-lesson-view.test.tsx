@@ -48,6 +48,7 @@ let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   rt.reduced = false;
+  rt.screen = { width: 402, height: 874, fontScale: 1 };
   rt.gl = [];
   rt.stages = [];
 });
@@ -187,7 +188,15 @@ describe('the size of the picture', () => {
       rt.screen = { width: 402, height: 874, fontScale: 1 };
       return style;
     };
-    expect(await sumStyle(667, 375)).toMatchObject({ left: 12 });
-    expect(await sumStyle(402, 874)).toMatchObject({ alignSelf: 'center' });
+    for (const [w, h] of [[667, 375], [667, 450]] as const) {
+      const style = await sumStyle(w, h);
+      expect(style.left, `${w}x${h}`).toBe(12);
+      expect(style).not.toHaveProperty('alignSelf');
+    }
+    for (const [w, h] of [[402, 874], [744, 1133], [1133, 744]] as const) {
+      const style = await sumStyle(w, h);
+      expect(style.alignSelf, `${w}x${h}`).toBe('center');
+      expect(style).not.toHaveProperty('left');
+    }
   });
 });

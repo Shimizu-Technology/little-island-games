@@ -76,6 +76,7 @@ const renderer = {} as never;
 const frame = (dt = FRAME) => runtime.gl!.onFrame(renderer, 360, 480, dt);
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.screen = { width: 402, height: 874, fontScale: 1 };
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], cover: null });
 });

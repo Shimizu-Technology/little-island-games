@@ -37,8 +37,11 @@ const SHEET = {
   above: 16 + 16,
   /** The pinned footer's top padding and line, and its bottom padding (at least this on a phone). */
   footer: { top: 12 + 1, wide: 18, phone: 14 },
-  /** The start button's height: its text stops growing at 2x (TeachStart.tsx). */
-  button: { text: 20, padding: 28, min: 48, maxScale: 2 },
+  /**
+   * The start button: its text stops growing at 2x (TeachStart.tsx). `label` is its words on one line at the usual size,
+   * a little over the 143 pt they measure, and `sides` is everything either side of them, in the footer and the button.
+   */
+  button: { text: 20, padding: 28, min: 48, maxScale: 2, label: 150, sides: 2 * (22 + 20 + 1) },
 } as const;
 
 export type LessonScreen = {
@@ -56,7 +59,9 @@ export function lessonBox(s: LessonScreen, shape: LessonShape = TALL_LESSON): Le
   const sheetW = wide ? Math.min(SHEET.wideMax, s.width - 2 * SHEET.wideMargin) : s.width;
   const width = Math.max(1, sheetW - 2 * SHEET.gutter);
   const scale = Math.min(SHEET.button.maxScale, Math.max(1, s.fontScale));
-  const button = Math.max(SHEET.button.min, SHEET.button.text * scale + SHEET.button.padding);
+  // On a narrow phone at the largest text the button's words take two lines.
+  const lines = Math.ceil((SHEET.button.label * scale) / Math.max(1, sheetW - SHEET.button.sides));
+  const button = Math.max(SHEET.button.min, SHEET.button.text * scale * lines + SHEET.button.padding);
   const top = s.insets.top + SHEET.outside + (wide ? SHEET.head.wide : SHEET.head.phone) + SHEET.row + SHEET.above;
   const bottom = wide ? s.insets.bottom + SHEET.outside + SHEET.footer.wide : Math.max(s.insets.bottom, SHEET.footer.phone);
   const room = s.height - top - (SHEET.footer.top + button + bottom);
