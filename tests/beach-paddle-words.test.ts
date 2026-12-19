@@ -1,7 +1,7 @@
 /**
  * BB1.16 (issue #284): Beach Ball's goal, "Show me" and Helper words, its closet title and its hero text, in three
  * states of its 3D switch: empty, World 1 with Free Play, and all eight entries. World 1 and Free Play have their own
- * interim words while they play in 3D, and with the switch empty every word is today's. Today's words are written
+ * words while they play in 3D (BB1.23, issue #291, has the final ones), and with the switch empty every word is today's. Today's words are written
  * out here, never read back from the code.
  *
  * BB1.20 (issue #288): Worlds 2 to 6 have their own words while they play in 3D, also written out here, and the
@@ -16,7 +16,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames, beachWorlds } from "../src/arcade/registry";
 import { beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_HELPER_TWO_BALLS, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "../src/arcade/games/beach-ball/play/cardWords";
+import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_HELPER_LATER, BEACH_HELPER_TWO_BALLS, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, BEACH_FREE_PLAY_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "../src/arcade/games/beach-ball/play/cardWords";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { allLevelIds, worldIds, type ArcadeLevel, type WorldId } from "../src/arcade/types";
 
@@ -58,7 +58,7 @@ const LATER: Partial<Record<Mode, { goal: readonly [string, string]; twist: stri
   w2: {
     goal: ["The breeze bends the ball. Send it past Bibi!", "The breeze bends the ball. Rally from opposite ends!"],
     twist: "A sea breeze pushes the ball sideways, and the ball bounces off the float ring where the turtle naps.",
-    helper: BEACH_HELPER, note: "A sea breeze blows, and a float ring circles the napping turtle.",
+    helper: BEACH_HELPER_LATER, note: "A sea breeze blows, and a float ring circles the napping turtle.",
   },
   w3: {
     goal: ["Watch two balls at once. Send both balls past Bibi!", "Watch two balls at once. Rally from opposite ends!"],
@@ -113,7 +113,7 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
       const mode = modeOf(level), where = `${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
       const in3D = modes.includes(mode), later = LATER[mode], count = countOf(level), seat = together ? 1 : 0;
       if (in3D) own++;
-      const plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING, opens = count?.opens ?? later?.twist;
+      const plain = together ? (mode === "endless" ? BEACH_FREE_PLAY_TEACHING_TOGETHER : BEACH_TEACHING_TOGETHER) : BEACH_TEACHING, opens = count?.opens ?? later?.twist;
       expect(play.goal!(level, together), where).toBe(!in3D ? `goal false ${mode === "learn"} ${together}` : (count ?? later)?.goal[seat] ?? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL));
       expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(!in3D ? (together ? TODAY_TOGETHER : TODAY_SOLO) : opens ? `${opens} ${plain}` : plain);
       expect(helperOnScreen(level), where).toBe(in3D ? (level === "endless" ? BEACH_FREE_PLAY_HELPER : count ? BEACH_COUNT_HELPER : later?.helper ?? BEACH_HELPER) : level === "endless" ? "the screen's own line" : TODAY_HELPER);
@@ -156,17 +156,20 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
 });
 
 describe("the words themselves", () => {
-  it("say what the spec asks for", () => {
-    expect(BEACH_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. Same stars.");
+  it("say World 1's and Free Play's final words, with the Islander on the sand, the flick and the two-player Pause", () => {
+    expect([BEACH_GOAL, BEACH_GOAL_TOGETHER]).toEqual(["Slide your Islander’s paddle. Flick to angle the ball past Bibi!", "Slide your Islander’s paddle. Flick to angle the ball to the other end!"]);
+    expect(BEACH_HELPER).toBe("Your Islander holds a bigger paddle, the ball is slower and Bibi is easier to beat. Same stars.");
     // Free Play gives no level stars, so its Helper line never promises them.
-    expect(BEACH_FREE_PLAY_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.");
-    for (const text of [BEACH_TEACHING, BEACH_TEACHING_TOGETHER]) {
-      expect(text).toMatch(/Islanders? stands? on the sand/);
-      expect(text).toMatch(/Keep sliding as you hit to bend the ball and speed it up/);
-    }
-    expect(BEACH_TEACHING).toMatch(/hold still to send it back softly/);
-    expect(BEACH_TEACHING_TOGETHER).toMatch(/Held upright, Pause is on the right edge/);
-    expect(BEACH_TEACHING).not.toMatch(/Pause/);
+    expect(BEACH_FREE_PLAY_HELPER).toBe("Your Islander holds a bigger paddle, the ball is slower and Bibi is easier to beat. No level stars in free play.");
+    expect(BEACH_TEACHING).toBe("You are ● at the bottom. Your Islander stands on the sand and holds your paddle. Drag to slide it in front of the ball. Flick sideways as you hit, and the ball flies off faster and at an angle. Hold still to send it back softly.");
+    const together = "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Your Islanders stand on the sand, one at each end. Drag in your own half. Flick sideways as you hit, and the ball flies off faster and at an angle. Held upright, Pause is on the right edge, halfway between you.";
+    expect(BEACH_TEACHING_TOGETHER).toBe(`${together} First to the star goal wins!`);
+    // Two-player Free Play has no star goal, so it names the points it is played to.
+    expect(BEACH_FREE_PLAY_TEACHING_TOGETHER).toBe(`${together} First to 7 points wins!`);
+  });
+
+  it("keep the Helper lines of Worlds 2 to 6 as they were", () => {
+    expect([BEACH_HELPER_LATER, BEACH_HELPER_TWO_BALLS]).toEqual(["A bigger paddle, a slower ball and an easier Bibi. Same stars.", "A bigger paddle, slower balls and an easier Bibi. Same stars."]);
   });
 
   it("say Counting Coast's in full sentences, and keep its Helper line true to the stars", () => {
@@ -182,7 +185,7 @@ describe("the words themselves", () => {
     const onlyW1 = new Set<Mode>(["w1"]), onlyFree = new Set<Mode>(["endless"]);
     expect(beachGoal(w1, false, onlyW1)).toBe(BEACH_GOAL);
     expect(beachGoal("endless", false, onlyW1)).toBeUndefined();
-    expect(beachTeaching("endless", true, onlyFree)).toBe(BEACH_TEACHING_TOGETHER);
+    expect(beachTeaching("endless", true, onlyFree)).toBe(BEACH_FREE_PLAY_TEACHING_TOGETHER);
     expect(beachTeaching(w1, true, onlyFree)).toBeUndefined();
     expect(beachTeaching(w2, false, new Set<Mode>(["w2"]))).toBe(`${LATER.w2!.twist} ${BEACH_TEACHING}`);
     expect(beachTeaching(w2, false, onlyW1)).toBeUndefined();
