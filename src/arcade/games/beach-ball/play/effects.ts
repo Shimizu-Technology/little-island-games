@@ -75,7 +75,7 @@ type Track = { samples: { x: number; y: number; at: number }[]; flick: boolean; 
 export type EffectsBall = {
   /** The ball's last centres, newest first, while it draws a ribbon or spin trail, and null otherwise. */
   readonly trail: readonly { readonly x: number; readonly y: number }[] | null;
-  /** The ball's rolling spin in radians, or undefined under Reduce Motion. */
+  /** The ball's rolling spin in radians while it rolls, and undefined on its serve spot or under Reduce Motion. */
   readonly spin?: number;
 };
 export type EffectsSeat = {
@@ -146,7 +146,10 @@ export class BeachEffects {
     for (const e of heard) {
       if (e.cue === 'paddle' && e.seat !== null) {
         this.hits[e.seat] = { at: clock, dir: e.vx < 0 ? -1 : 1, flick: e.flick };
-        this.track(e.ball).flick = e.flick;
+        // A return starts the ball's trail afresh, so a ribbon or spin trail shows only the new shot.
+        const t = this.track(e.ball);
+        t.flick = e.flick;
+        t.samples.length = 0;
       } else if (e.cue === 'wall' || e.cue === 'ring') {
         this.bursts.push({ wall: e.cue === 'wall', x: e.x, y: e.y, at: clock });
       }
@@ -283,7 +286,7 @@ export class BeachEffects {
     for (let i = 0; i < s.balls.length; i++) {
       const t = this.track(i), b = s.balls[i];
       const shown = !rm && live(b) && (t.flick || (court.spin > 0 && Math.abs(b.spin) >= SPIN_TRAIL));
-      balls.push({ trail: shown ? t.samples.slice(1).map(p => ({ x: p.x, y: p.y })) : null, spin: rm ? undefined : t.roll });
+      balls.push({ trail: shown ? t.samples.slice(1).map(p => ({ x: p.x, y: p.y })) : null, spin: rm || !live(b) ? undefined : t.roll });
     }
     return {
       pieces,

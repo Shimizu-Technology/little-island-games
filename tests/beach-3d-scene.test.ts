@@ -577,7 +577,8 @@ describe('Beach Ball 3D: drawn where the rules count', () => {
     const world = new BeachWorld(defaultLook, null);
     const pools = world.effectPools;
     const kinds = Object.keys(pools) as BeachEffectKind[];
-    expect(kinds.length).toBe(5);
+    // BB1.15 added the spark and float ring ripple pools to BB1.09's five.
+    expect(kinds.length).toBe(7);
     world.update(frame(BEACH_DEVICES[1]));
     for (const k of kinds) {
       expect(pools[k].mesh.visible, k).toBe(false);

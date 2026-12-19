@@ -18,6 +18,7 @@ const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; activ
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/feel', () => ({ feel: () => {} }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
