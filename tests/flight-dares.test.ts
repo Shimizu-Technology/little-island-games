@@ -114,7 +114,7 @@ describe('what the Challenge catalogue freezes for the two dares', () => {
     const dares = await import('../src/arcade/dares'), { catalogManifest: manifest } = await import('../src/state/catalogManifest');
     const own = dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight');
     const frozen = (d: ArcadeDare) => {
-      const ref = dares.dareRef(d), bank = dares.arcadeDareCatalog().banks.get(ref.bank) as { engine: string; rules: number; entries: { ordinal: number; hash: string }[] };
+      const ref = dares.dareRef(d), bank = dares.arcadeDareCatalog().banks.get(ref.bank) as unknown as { engine: string; rules: number; entries: { ordinal: number; hash: string }[] };
       return { slot: d.slot, bank: ref.bank, puzzle: ref.puzzle, rules: ref.rules, engine: ref.engine, game: d.game, level: d.level, fact: d.fact, at: d.at, value: d.value, hash: ref.hash, ordinal: bank.entries[ref.puzzle].ordinal };
     };
     expect(own.map(frozen)).toEqual(FROZEN);
