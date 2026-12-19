@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { assertFrozenCatalog } from '../src/state/catalogManifest.ts';
-import { publishedJson } from './published-refs.mjs';
+import { publishedJson, publishedRefsAt } from './published-refs.mjs';
 if (execFileSync('git',['rev-parse','--is-shallow-repository'],{encoding:'utf8'}).trim() === 'true') throw new Error('Save catalog validation needs full Git history. Fetch with --unshallow before checking.');
 const file='src/state/save-catalog.json', current=JSON.parse(readFileSync(file,'utf8'));
 // The catalog at the tip of every published ref is a constraint, however its commits got there
 // (merge, squash or rebase). A bank no published tip holds may still be replaced by its branch.
 // A missing ref or an unreadable published catalog stops the check (scripts/published-refs.mjs).
-const published=publishedJson(file);
+const refs=publishedRefsAt(), published=publishedJson(file,process.cwd(),refs);
 const sha=text=>createHash('sha256').update(text).digest('hex');
 const entries=bank=>{
  if('entries' in bank)return bank.entries;
@@ -34,4 +34,5 @@ for (const {ref,commit,value} of published){
  for(const bank of value.banks)slots.add(bank.slot);
 }
 const own=current.banks.filter(b=>!slots.has(b.slot)).length;
-console.log(`Save catalog immutable: ${published.length} published catalog${published.length===1?"":"s"} checked (${published.map(p=>p.ref).join(', ')}; ${slots.size} published banks)${own?`; ${own} unpublished banks may still be replaced`:''}.`);
+const checked=published.length?`${published.map(p=>p.ref).join(', ')}; ${slots.size} published banks`:`${refs.join(', ')}: no save catalog yet`;
+console.log(`Save catalog immutable: ${published.length} published catalog${published.length===1?"":"s"} checked (${checked})${own?`; ${own} unpublished banks may still be replaced`:''}.`);

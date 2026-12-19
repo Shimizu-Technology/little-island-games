@@ -442,3 +442,22 @@ describe('the web keyboard', () => {
     expect(run().state.loads).toBe(0);
   });
 });
+
+describe('a mouse press on a card or button on the web', () => {
+  it('leaves the keyboard to the round while the board is active, and to the sheet while it is not', () => {
+    runtime.os = 'web';
+    const blur = vi.fn(), control = { blur, closest: () => ({}) };
+    vi.stubGlobal('document', { activeElement: control });
+    const { update } = mount({ showButtons: true });
+    const press = () => {
+      const preventDefault = vi.fn();
+      for (const f of [...(runtime.listeners.get('mousedown') ?? [])]) f({ target: control, preventDefault } as never);
+      return preventDefault.mock.calls.length;
+    };
+    // The browser never moves its focus to the pressed control, and one focused before gives it up.
+    expect(press()).toBe(1);
+    expect(blur).toHaveBeenCalledTimes(1);
+    update({ active: false });
+    expect(press()).toBe(0);
+  });
+});
