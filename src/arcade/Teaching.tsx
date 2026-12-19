@@ -4,6 +4,7 @@ import { Button, C, Copy, Heading } from "../board/WarmUI";
 import { nativeDriver, useReducedMotion } from "../components/motion";
 import { ReefFish, Shell } from "./Art";
 import { CargoTeaching } from "./games/canoe-cargo/Teaching";
+import { TeachStart } from "./TeachStart";
 import type { ArcadeGame } from "./types";
 export function Teaching({ game, learning, onPlay, onHear }: { game: ArcadeGame; learning: boolean; onPlay: () => void; onHear: () => void }) {
   const reduced = useReducedMotion(), [replay, setReplay] = useState(0), [phase, setPhase] = useState(0), [move] = useState(() => new Animated.Value(0));
@@ -33,6 +34,6 @@ export function Teaching({ game, learning, onPlay, onHear }: { game: ArcadeGame;
       <Copy style={{ textAlign: "center", color: C.teal }}>Take your time to answer. Listen again whenever you like.</Copy>
     </>}
     <Button quiet onPress={() => { setPhase(0); setReplay(n => n + 1); onHear(); }}>Show & tell me again</Button>
-    <Button onPress={onPlay}>I’m ready · let’s play</Button>
+    <TeachStart onPlay={onPlay}/>
   </View>;
 }
