@@ -8,6 +8,7 @@ import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { LagoonInsets } from '../../scrolling/Board';
@@ -99,11 +100,11 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
 
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
-  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments, run.cheers);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.moving, flightTally());
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed as soon as the engine reports it, before the result's beat.

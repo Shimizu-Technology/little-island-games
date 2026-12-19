@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { derivedSpeechKeys, heldLibrary } from '../scripts/export-public.mjs';
+import { UNCHECKED_IN_EXPORT, derivedSpeechKeys, heldLibrary, isPrivateWordFile, publicPaths } from '../scripts/export-public.mjs';
 
 // Opt in on heavily loaded shared hosts; keep normal CI's hang guard unchanged.
 // This fixture copies and validates complete trees, not interactive latency.
@@ -80,6 +80,28 @@ describe('public source export boundary', () => {
     // In the family source this removes real recordings; inside an exported tree nothing is held to remove.
     const present = new Set((json('content/library/items.json') as { id: string }[]).map(item => item.id));
     if ([...ids].some(id => present.has(id))) expect(heldDerived.length).toBeGreaterThan(0);
+  });
+
+  it('ships every local config plugin app.json names', () => {
+    const plugins = (json(join(snapshot, 'app.json')).expo.plugins as (string | [string, unknown])[]).map(plugin => Array.isArray(plugin) ? plugin[0] : plugin);
+    const local = plugins.filter(plugin => plugin.startsWith('.'));
+    expect(local).toContain('./plugins/withIslandSplash.cjs');
+    expect(local.filter(plugin => !existsSync(join(snapshot, plugin)))).toEqual([]);
+  });
+
+  it('type-checks every exported TypeScript file except those whose private import is guarded', () => {
+    // tsc cannot resolve a private module in the export, so a new import of one must be guarded and listed, or left out.
+    const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path)).filter(path =>
+      [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)]
+        .some(([, target]) => {
+        // An import may leave out its extension, and exact-path rules only match the full file name.
+        const resolved = posix.join(posix.dirname(path), target);
+        return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
+      }));
+    expect(importsPrivate.sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
+    const { exclude } = json(join(snapshot, 'tsconfig.json')) as { exclude: string[] };
+    expect(exclude.filter(path => /\.tsx?$/.test(path)).sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
+    expect(exclude).toContain('node_modules');
   });
 
   it('the exported tool exports again without the private README or documentation', { timeout: slow }, () => {

@@ -250,16 +250,23 @@ describe('with Sunset Forest and Endless switched on in a test', () => {
     oldBoard(m, m.play.level('w1-1'));
   });
 
-  it('keeps a world the new rules don\'t yet describe on the old flight and its note, even when listed', async () => {
+  it('keeps Worlds 2 to 6 on the old flight and their notes while the set leaves them out, and plays the new rules once listed', async () => {
     const worlds = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
+    for (const on of [[], ['w1', 'endless']] as (WorldId | 'endless')[][]) {
+      const m = await withWorlds(...on);
+      for (const world of worlds) {
+        const level = m.play.level(`${world}-5`);
+        expect(m.choose.playsFlight3D(level), `${world} with [${on}]`).toBe(false);
+        expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
+        expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
+        expect(m.play.edgeToEdge!(level), world).toBe(false);
+      }
+    }
+    // The new rules describe every world now (#189), so listing one is what turns it on.
     const m = await withWorlds(...worlds);
-    // Until #189 describes them all, at least one of these has no level in flight/levels.ts.
-    for (const world of worlds.filter((w) => !m.rules.flightLevel(`${w}-1`))) {
-      const level = m.play.level(`${world}-5`);
-      expect(m.choose.playsFlight3D(level), world).toBe(false);
-      expect(level, world).toBe(m.old.flightLevel(`${world}-5`));
-      expect(m.play.worldNote!(world), world).toBe(world === 'w3' ? 'Storm trails from level 5' : undefined);
-      expect(m.play.edgeToEdge!(level), world).toBe(false);
+    for (const world of worlds) {
+      expect(m.rules.flightLevel(`${world}-1`), world).toBeDefined();
+      expect(m.choose.playsFlight3D(m.play.level(`${world}-5`)), world).toBe(true);
     }
   });
 });

@@ -5,7 +5,8 @@
  * (the family checkpoint) adds 'w1' and 'endless' to it (play/switch.ts), a one-line change. Tests
  * switch worlds on through the set itself, as Crab Crossing's and Rail Parade's do.
  *
- * A world the new rules don't yet describe (flight/levels.ts) keeps the old game even when listed.
+ * The new rules describe every world (flight/levels.ts, #189), so listing a world is what turns it on. Its
+ * levels and proved data load on the first 3D level asked for, never while the set leaves the world out.
  *
  * The whole game (the closet and its gliders, the shelf and Home icon, the tagline and the hero line)
  * follows the same set: it changes only at step 2 (the gate build), when every world, Number Canopy

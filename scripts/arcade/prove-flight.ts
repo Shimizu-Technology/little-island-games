@@ -1,6 +1,6 @@
 /**
  * Finds and saves what the flight engine may serve (spec-fruit-bat: Fairness, Endless, Fruit).
- *   npm run flight:prove -- levels [w1-1 ...]   World 1 level seeds: a clean clear with three stars, every trail whole,
+ *   npm run flight:prove -- levels [w1-1 ...]   level seeds, W1-1 to W6-8: a clean clear with three stars, every trail whole,
  *                                               ten shaky patterns, a hover in every tree, Helper switched at 12 places,
  *                                               Helper off and on
  *   npm run flight:prove -- stretches [step ...] Endless stretches for each of the seven steps: every entry, a hover in every
@@ -14,14 +14,18 @@
  * every core (worker threads, FLIGHT_PROVE_THREADS to choose how many); the files depend only on the code, never on
  * the number of threads, so running it again gives the same files.
  * The fixture keeps every run the tests replay; tests/flight-proofs.test.ts replays them through the real engine.
+ * FLIGHT_PROVE_CACHE names a file where each level and stretch candidate's result is kept as it is proved, so a run
+ * stopped part way (a machine restart) goes on from there; the results are the same with it or without. Each result
+ * is kept under a fingerprint of the rules (`RULES`), so a cache made before a rule changed is never reused.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { encodeTrails, STRETCH_STEPS } from "../../src/arcade/games/fruit-bat-flight/flight/course";
-import { flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
-import { provedFlight } from "../../src/arcade/games/fruit-bat-flight/flight/proved";
+import { flightLevel, flightLevels } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
+import { provedFlight, type ProvedFlight } from "../../src/arcade/games/fruit-bat-flight/flight/proved";
 import {
   ENDLESS_PROOF_TREES,
   ENDLESS_SWITCH_TREES,
@@ -48,7 +52,11 @@ const ENDLESS_TRIES = 240;
 export const ENDLESS_SAMPLE = 12;
 /** Endless seeds whose Helper switches the fixture keeps (the script proves them for every served seed). */
 export const SWITCH_SAMPLE = 2;
-const TRIES = 80;
+/**
+ * Candidates tried at most per level or step: the harder worlds reject most of them (Dawn Canopy's
+ * last levels keep about one in twenty). The seeds kept are the first that pass, whatever this is.
+ */
+const TRIES = 800;
 /** Plain comparison of keys, the same on every machine and locale: numbers by value, the rest by code unit. */
 export function byKey(a: string, b: string): number {
   const na = Number(a),
@@ -100,7 +108,7 @@ type StretchDone = { ok: boolean; reason: string; entry: string; cases: number; 
 
 function runTask(task: Task): unknown {
   if (task.kind === "level") {
-    const level = flightLevels.find((l) => l.id === task.id)!,
+    const level = flightLevels().find((l) => l.id === task.id)!,
       p = proveLevelSeed(level, task.seed);
     if (!p.ok) return { ok: false, reason: p.reason };
     return {
@@ -133,7 +141,7 @@ function runTask(task: Task): unknown {
     } satisfies StretchDone;
   }
   // Endless reads the stretch library this run proved.
-  (provedFlight as { endless: readonly (readonly string[])[] }).endless = task.library;
+  (provedFlight() as { endless: readonly (readonly string[])[] }).endless = task.library;
   const [off, on] = HELPERS.map((h) => proveEndlessSeed(task.seed, h)),
     pair = { off: off.steps, on: on.steps };
   if (!off.ok || !on.ok) return { ok: false, reason: `${task.seed}: ${off.reason || "ok"} / ${on.reason || "ok"}`, seed: task.seed, pair, trails: { off: 0, on: 0 }, switches: null } satisfies EndlessDone;
@@ -179,15 +187,61 @@ function workers() {
 }
 type Pool = ReturnType<typeof workers>;
 
-/** The first `want` candidates that pass, in candidate order, proving a batch at a time on every core. */
-async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number, want: number, make: (seed: number) => Task, label: string) {
+/**
+ * The rules' fingerprint: SHA-256 of every flight rule source (flight/*.ts but the proved data it writes) and of
+ * this script, first 12 hex characters. Every cache key starts with it.
+ */
+const FLIGHT_DIR = new URL("../../src/arcade/games/fruit-bat-flight/flight/", import.meta.url);
+export const RULES = (() => {
+  const hash = createHash("sha256");
+  for (const name of readdirSync(FLIGHT_DIR).filter((f) => f.endsWith(".ts") && f !== "proved.ts").sort()) hash.update(`${name}\0`).update(readFileSync(new URL(name, FLIGHT_DIR)));
+  return hash.update("prove-flight.ts\0").update(readFileSync(new URL(import.meta.url))).digest("hex").slice(0, 12);
+})();
+/** Candidates already proved by these rules, by task: read from FLIGHT_PROVE_CACHE, and added to it as they are proved. Only the main thread keeps it. */
+const cachePath = process.env.FLIGHT_PROVE_CACHE;
+const cache = new Map<string, unknown>(
+  isMainThread && cachePath && existsSync(cachePath)
+    ? readFileSync(cachePath, "utf8")
+        .split("\n")
+        .flatMap((line) => {
+          // A line cut short by a stop is left out: that candidate is proved again.
+          try {
+            const { k, r } = JSON.parse(line) as { k: string; r: unknown };
+            return [[k, r] as const];
+          } catch {
+            return [];
+          }
+        })
+    : [],
+);
+const keyOf = (task: Task) => (task.kind === "level" ? `${RULES}:level:${task.id}:${task.seed}` : task.kind === "stretch" ? `${RULES}:stretch:${task.step}:${task.seed}` : null);
+/** `pool.run`, reusing cached results and caching new ones. */
+async function cachedRun<T>(pool: Pool, tasks: Task[]): Promise<T[]> {
+  const todo = tasks.filter((t) => !cache.has(keyOf(t) ?? "")),
+    fresh = await pool.run<T>(todo);
+  todo.forEach((t, k) => {
+    const key = keyOf(t);
+    if (!key) return;
+    cache.set(key, fresh[k]);
+    if (cachePath) appendFileSync(cachePath, `${JSON.stringify({ k: key, r: fresh[k] })}\n`);
+  });
+  return tasks.map((t) => (cache.get(keyOf(t) ?? "") ?? fresh[todo.indexOf(t)]) as T);
+}
+
+/**
+ * The first `want` candidates that pass, in candidate order, proving a batch at a time on every core.
+ * `lean` proves only as many as are still wanted in each batch, for searches run side by side that
+ * keep the cores busy together; the candidates kept are the same either way.
+ */
+async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number, want: number, make: (seed: number) => Task, label: string, lean = false) {
   const order = candidates(start),
     kept: T[] = [];
   let tried = 0;
   while (kept.length < want) {
     if (tried >= TRIES) throw new Error(`${label}: only ${kept.length} proved in ${tried} tries`);
-    const batch = Array.from({ length: Math.min(TRIES - tried, Math.max(pool.size, 2 * (want - kept.length))) }, () => order.next().value as number),
-      results = await pool.run<T>(batch.map(make));
+    const size = lean ? want - kept.length : Math.max(pool.size, 2 * (want - kept.length)),
+      batch = Array.from({ length: Math.min(TRIES - tried, size) }, () => order.next().value as number),
+      results = await cachedRun<T>(pool, batch.map(make));
     for (const r of results) {
       tried++;
       if (r.ok) kept.push(r);
@@ -198,12 +252,24 @@ async function firstPassing<T extends { ok: boolean }>(pool: Pool, start: number
   return { kept, tried };
 }
 
+/**
+ * proved.ts as written: the data as one literal inside a function that builds it on the first call and keeps it,
+ * so the app reads none of it until a 3D Fruit Bat level or seed is asked for.
+ */
+export function provedSource(data: ProvedFlight): string {
+  return [
+    "/** Generated by `npm run flight:prove` (scripts/arcade/prove-flight.ts). Do not edit by hand. */",
+    "export type ProvedFlight = { version: 1; levels: Record<string, readonly string[]>; endless: readonly (readonly string[])[]; endlessSeeds: readonly number[] };",
+    "let proved: ProvedFlight | undefined;",
+    "/** What the flight engine may serve: built on the first call and kept, so nothing reads it until a 3D Fruit Bat level or seed is asked for. */",
+    `export const provedFlight = (): ProvedFlight => (proved ??= ${JSON.stringify(data)});`,
+    "",
+  ].join("\n");
+}
+
 function save(table: { levels: Record<string, string[]>; endless: string[][]; endlessSeeds: number[] }, proofs: FlightProofs) {
-  const sorted = { version: 1, levels: Object.fromEntries(Object.entries(table.levels).sort(([a], [b]) => byKey(a, b))), endless: table.endless, endlessSeeds: table.endlessSeeds };
-  writeFileSync(
-    PROVED,
-    `/** Generated by \`npm run flight:prove\` (scripts/arcade/prove-flight.ts). Do not edit by hand. */\nexport const provedFlight: { version: 1; levels: Record<string, readonly string[]>; endless: readonly (readonly string[])[]; endlessSeeds: readonly number[] } = ${JSON.stringify(sorted)};\n`,
-  );
+  const sorted = { version: 1 as const, levels: Object.fromEntries(Object.entries(table.levels).sort(([a], [b]) => byKey(a, b))), endless: table.endless, endlessSeeds: table.endlessSeeds };
+  writeFileSync(PROVED, provedSource(sorted));
   const order = <V>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => byKey(a, b)));
   writeFileSync(PROOFS, `${JSON.stringify({ ...proofs, levels: order(proofs.levels), samples: order(proofs.samples), stretches: order(proofs.stretches) })}\n`);
 }
@@ -213,9 +279,9 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
     read = existsSync(PROOFS) ? (JSON.parse(readFileSync(PROOFS, "utf8")) as FlightProofs) : null,
     proofs = read?.version === 1 ? read : blank(),
     table = {
-      levels: Object.fromEntries(Object.entries(provedFlight.levels).map(([k, v]) => [k, [...v]])),
-      endless: provedFlight.endless.map((t) => [...t]),
-      endlessSeeds: [...(provedFlight.endlessSeeds ?? [])],
+      levels: Object.fromEntries(Object.entries(provedFlight().levels).map(([k, v]) => [k, [...v]])),
+      endless: provedFlight().endless.map((t) => [...t]),
+      endlessSeeds: [...(provedFlight().endlessSeeds ?? [])],
     };
   const stages = stage === "all" ? ["levels", "stretches", "endless"] : [stage];
   if (!stages.every((st) => ["levels", "stretches", "endless"].includes(st))) {
@@ -225,16 +291,28 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
   const pool = workers();
   for (const st of stages) {
     if (st === "levels") {
-      const ids = flightLevels.map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id));
-      for (const id of ids) {
-        const n = flightLevels.findIndex((l) => l.id === id),
-          { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id);
-        table.levels[id] = kept.map((r) => r.entry);
-        proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
-        proofs.samples[id] = kept[0].sample;
-        save(table, proofs);
-        console.log(`${id}: proved ${kept.length} of ${tried}`);
-      }
+      const ids = flightLevels().map((l) => l.id).filter((id) => stage === "all" || !filter.length || filter.includes(id)),
+        // Every level's search at once, the longest levels queued first, so the cores stay busy to the end.
+        longest = [...ids].sort((a, b) => flightLevel(b)!.target - flightLevel(a)!.target || byKey(a, b));
+      // A level that cannot be proved is reported once every other level has finished; nothing of it is saved.
+      const failed: string[] = [];
+      await Promise.all(
+        longest.map(async (id) => {
+          const n = flightLevels().findIndex((l) => l.id === id);
+          try {
+            const { kept, tried } = await firstPassing<LevelResult>(pool, levelStart(n), POOL, (seed) => ({ kind: "level", id, seed }), id, true);
+            table.levels[id] = kept.map((r) => r.entry);
+            proofs.levels[id] = Object.fromEntries(kept.map((r) => [r.sample.seed, r.proof]));
+            proofs.samples[id] = kept[0].sample;
+            save(table, proofs);
+            console.log(`${id}: proved ${kept.length} of ${tried} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+          } catch (e) {
+            failed.push(`${(e as Error).message}`);
+            console.log(`${id}: ${(e as Error).message}`);
+          }
+        }),
+      );
+      if (failed.length) throw new Error(`levels not proved: ${failed.join("; ")}`);
     } else if (st === "stretches") {
       const steps = Array.from({ length: STRETCH_STEPS }, (_, s) => s).filter((s) => stage === "all" || !filter.length || filter.includes(String(s)));
       for (const step of steps) {
@@ -287,7 +365,7 @@ export async function proveFlight(stage: string, filter: readonly string[] = [])
       console.log(`endless: ${served.length} seeds served of ${tried} tried, each past tree ${ENDLESS_PROOF_TREES} and with ${switchesEach} switches`);
     }
     save(table, proofs);
-    (provedFlight as { endless: readonly (readonly string[])[] }).endless = table.endless;
+    (provedFlight() as { endless: readonly (readonly string[])[] }).endless = table.endless;
   }
   await pool.close();
   console.log(`${stage} done in ${((Date.now() - started) / 1000).toFixed(1)} s`);

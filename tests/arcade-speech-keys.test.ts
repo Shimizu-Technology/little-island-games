@@ -1,3 +1,9 @@
+/*
+ * This file pins every game's resolved intro key by value, with each game's switch as shipped. If
+ * another game's PR turns it red: when that game deliberately changed what it resolves with its switch
+ * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
+ * adds a vi.mock line for that module.
+ */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
  * give a switched-on world its own intro. Every other game must resolve exactly the keys it did before,

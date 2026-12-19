@@ -89,12 +89,20 @@ const TRAIL_ROOM = 0.05;
 /** A wave that moves at most `speed` (H/s) at its fastest, with amplitude `amp`. */
 const waveOf = (amp: number, speed: number, phase: number): Wave => ({ amp, period: (2 * Math.PI * amp) / speed, phase });
 
-/** Where a trail's fruit sit across the gap from tree a to tree b: evenly, clear of both trunks. */
-export function trailXs(a: CourseTree, b: CourseTree, count: number): number[] | null {
+/**
+ * How far Worlds 2 to 6 move a trail toward the next tree, in spaces between its fruit: there the
+ * last fruit sits on the clear line before the next trunk, so the line leads into the opening.
+ */
+export const TRAIL_LEAD = 1;
+/**
+ * Where a trail's fruit sit across the gap from tree a to tree b: evenly, clear of both trunks,
+ * moved `lead` spaces toward b (World 1 and Endless: none).
+ */
+export function trailXs(a: CourseTree, b: CourseTree, count: number, lead = 0): number[] | null {
   const x0 = a.x + a.width / 2 + TRAIL_CLEAR,
     x1 = b.x - b.width / 2 - TRAIL_CLEAR;
   if (x1 - x0 < TRAIL_ROOM) return null;
-  return Array.from({ length: count }, (_, j) => x0 + ((x1 - x0) * (j + 1)) / (count + 1));
+  return Array.from({ length: count }, (_, j) => x0 + ((x1 - x0) * (j + 1 + lead)) / (count + 1));
 }
 /** Which gaps would carry a trail, and how many fruit: the same seeded draw for plain and proved trails. */
 export function trailPlan(seed: number) {
@@ -125,6 +133,74 @@ function drawTree(r: FlightRecipe, prev: CourseTree | undefined, next: () => num
 }
 
 /**
+ * The sizes of a seed's `n` changes in height for a recipe with `heights` (levels.ts): every size
+ * from none to twice the typical change once, evenly spaced, in an order shuffled from the seed.
+ * Their mean is the typical change, so every seed has it, not just the average of many.
+ */
+export function evenSizes(r: FlightRecipe, n: number, seed: number): number[] {
+  const next = rng((seed >>> 0) ^ 0x5e7e),
+    sizes = Array.from({ length: n }, (_, k) => Math.min(r.biggest, (2 * r.typical * (k + 0.5)) / n));
+  for (let k = n - 1; k > 0; k--) {
+    const j = Math.floor(next() * (k + 1));
+    [sizes[k], sizes[j]] = [sizes[j], sizes[k]];
+  }
+  return sizes;
+}
+/**
+ * One tree for a recipe with `heights`: its change in height is `size`. "turns" goes the other way
+ * from the change before; "even" picks a way at random. Either turns back from an edge, and where
+ * neither way fits, it goes toward the side with more room, as far as that side's edge.
+ */
+function drawWorldTree(r: FlightRecipe, prev: CourseTree | undefined, before: CourseTree | undefined, next: () => number, x: number, size: number): CourseTree {
+  const width = TRUNK_MIN + next() * (TRUNK_MAX - TRUNK_MIN),
+    driftAmp = r.drift ? r.drift.amp[0] + next() * (r.drift.amp[1] - r.drift.amp[0]) : 0,
+    drift = r.drift ? waveOf(driftAmp, r.drift.speed, next() * 2 * Math.PI) : null,
+    breathe = r.breathe ? waveOf(r.breathe.amp, r.breathe.speed, next() * 2 * Math.PI) : null,
+    lo = MID_LO + driftAmp,
+    hi = MID_HI - driftAmp,
+    from = prev ? prev.mid : 0.5,
+    was = prev ? prev.mid - (before ? before.mid : 0.5) : 0,
+    coin = next() < 0.5 ? -1 : 1;
+  let sign = r.heights === "turns" && was !== 0 ? (was > 0 ? -1 : 1) : coin;
+  const fits = (to: number) => to >= lo && to <= hi;
+  if (!fits(from + sign * size)) sign = -sign;
+  // Neither way fits (a big change, or the last opening just outside this one's band): toward the side with more room, kept inside the band.
+  if (!fits(from + sign * size)) sign = hi - from > from - lo ? 1 : -1;
+  const mid = Math.max(lo, Math.min(hi, from + sign * size));
+  // Openings move by the Islander's place, not the clock, so a level plays the same wherever and however it is flown.
+  return { x, width, mid, open: r.open, drift, breathe, ...(drift || breathe ? { pace: r.speed } : {}) };
+}
+
+/**
+ * A level's gusts, laid along it by distance from the start (Worlds 4 to 6), like an Endless
+ * stretch's: calm, streaks, wind, again and again, past `to`. Times are seconds at the level's speed
+ * with Helper off; with Helper the same places take longer to reach, so a gust starts at most
+ * calm + streaks + wind after the one before (8.7 s; 9.9 s with Helper), and the streaks always
+ * show for at least 1.2 s (1.16 s at the top of Dawn Canopy's tailwind pulse).
+ */
+export function levelWind(r: FlightRecipe, seed: number, to: number): WindSpan[] {
+  const plan = r.gust;
+  if (!plan) return [];
+  const next = rng((seed >>> 0) ^ 0x9058),
+    within = ([least, most]: readonly [number, number]) => least + next() * (most - least),
+    spans: WindSpan[] = [];
+  for (let at = 0; at <= to; ) {
+    const calm = within(plan.calm) * r.speed,
+      dir: 1 | -1 = next() < 0.5 ? -1 : 1,
+      blow = within(plan.blow) * r.speed;
+    for (const [length, mode, d] of [
+      [calm, "calm", 1],
+      [plan.warn * r.speed, "coming", dir],
+      [blow, "blowing", dir],
+    ] as const) {
+      spans.push({ from: at, to: at + length, mode, dir: d });
+      at += length;
+    }
+  }
+  return spans;
+}
+
+/**
  * A course laid out lazily from a recipe per tree. Trees are drawn from one seeded stream in order
  * and trails from another, so the trails never change a tree. `trailYs`, when given, places each
  * trail's fruit at those heights (a path the bot flew); otherwise trails run straight between middles.
@@ -133,17 +209,24 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
   const trees: CourseTree[] = [],
     trails: (readonly TrailPoint[] | null)[] = [],
     nextTree = rng(seed ^ 0x7ee5),
-    plan = trailPlan(seed);
+    plan = trailPlan(seed),
+    // A level whose heights are drawn evenly knows its sizes from the start (World 1 and Endless draw each at random).
+    even = total !== null && recipeAt(0).heights ? evenSizes(recipeAt(0), total, seed) : null;
   const grow = (i: number) => {
     if (!Number.isInteger(i) || i < 0 || (total !== null && i >= total)) throw new Error(`no tree ${i} in this course`);
     while (trees.length <= i) {
       const k = trees.length,
         r = recipeAt(k),
-        prev = trees[k - 1];
-      trees.push(drawTree(r, prev, nextTree, prev ? prev.x + r.spacing : FIRST_TREE_SECONDS * r.speed));
+        prev = trees[k - 1],
+        x = prev ? prev.x + r.spacing : FIRST_TREE_SECONDS * r.speed;
+      trees.push(even && r.heights ? drawWorldTree(r, prev, trees[k - 2], nextTree, x, even[k]) : drawTree(r, prev, nextTree, x));
     }
     return trees[i];
   };
+  // Worlds 4 to 6 lay their gusts along the level, past its last tree (World 1 and Endless keep their own).
+  const first = recipeAt(0),
+    spans = even && first.heights && first.gust ? levelWind(first, seed, grow(total! - 1).x + first.spacing) : null,
+    lead = even && first.heights ? TRAIL_LEAD : 0;
   const course: Course = {
     total,
     tree: grow,
@@ -157,15 +240,16 @@ export function generateCourse(recipeAt: (i: number) => FlightRecipe, total: num
           { has, count } = plan();
         if (trailYs) {
           const ys = trailYs(k),
-            xs = ys && trailXs(a, b, ys.length);
+            xs = ys && trailXs(a, b, ys.length, lead);
           trails.push(ys && xs ? ys.map((y, j) => ({ x: xs[j], y })) : null);
           continue;
         }
-        const xs = trailXs(a, b, count);
+        const xs = trailXs(a, b, count, lead);
         trails.push(has && xs ? xs.map((x, j) => ({ x, y: a.mid + ((b.mid - a.mid) * (j + 1)) / (count + 1) })) : null);
       }
       return trails[i];
     },
+    ...(spans ? { wind: (x: number) => windIn(spans, x) } : {}),
   };
   return course;
 }
@@ -316,7 +400,7 @@ export function windIn(spans: readonly WindSpan[], x: number): WindSpan | null {
 
 /** The proved stretch library of a step. Endless refuses to run past a step that has none. */
 export function stretchLibrary(step: number) {
-  return (provedFlight.endless[step] ?? []).map(provedEntry);
+  return (provedFlight().endless[step] ?? []).map(provedEntry);
 }
 
 /**
@@ -389,7 +473,7 @@ export function fixedCourse(trees: readonly CourseTree[], recipe: FlightRecipe, 
 const courses = new Map<string, Course>();
 /** The proved trails of a level seed, if the bot proved it. */
 export function provedTrails(levelId: string, seed: number) {
-  for (const entry of provedFlight.levels[levelId] ?? []) {
+  for (const entry of provedFlight().levels[levelId] ?? []) {
     const proved = provedEntry(entry);
     if (proved.seed === seed >>> 0) return proved.trails;
   }

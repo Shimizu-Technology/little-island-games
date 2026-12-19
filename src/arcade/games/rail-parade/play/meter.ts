@@ -3,6 +3,7 @@
  * parade actually drew while playing, adds up over restarts and starts again on return to the map.
  * Paused and background time never count. A frame slower than 33 ms is slow, Lagoon Run's limit.
  */
+import { FrameGaps, sourceLabel, type FrameTimes } from '../../../kit3d/shownFrames';
 import { GAP_LIMITS } from '../../lagoon-run/frameMeter';
 import { lagoonMeasurement } from '../../lagoon-run/measurement';
 
@@ -10,7 +11,8 @@ export const SLOW_MS = GAP_LIMITS[GAP_LIMITS.length - 1];
 /** A gap longer than this is the app coming back, not a frame: it is not counted. */
 export const RESUME_MS = 1000;
 
-export type FrameTally = { frames: number; slow: number; ms: number };
+/** `screen` is set once the gaps come from frames shown on screen, not from JS callbacks. */
+export type FrameTally = { frames: number; slow: number; ms: number; screen?: true };
 export const emptyTally = (): FrameTally => ({ frames: 0, slow: 0, ms: 0 });
 /** Adds one drawn frame `gap` ms after the last one that was also drawn while playing. */
 export function tallyFrame(t: FrameTally, gap: number): FrameTally {
@@ -27,7 +29,7 @@ export function describeTally(t: FrameTally) {
   return {
     seconds,
     share,
-    text: `${whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`} measured · ${share.toFixed(1)}% of frames slower than ${SLOW_MS} ms`,
+    text: `${whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`} measured · ${share.toFixed(1)}% of frames slower than ${SLOW_MS} ms${sourceLabel(t)}`,
   };
 }
 
@@ -41,15 +43,12 @@ export const resetRailTally = () => {
   shared = emptyTally();
 };
 
-/** Measures gaps between frames drawn while playing; a pause or the background breaks the chain. */
+/** Measures gaps between frames shown while playing; a pause or the background breaks the chain. */
 export class FrameClock {
-  private last = -1;
-  frame(now: number, playing: boolean, tally: FrameTally = shared) {
-    if (!playing) {
-      this.last = -1;
-      return;
-    }
-    if (this.last >= 0) tallyFrame(tally, now - this.last);
-    this.last = now;
+  private gaps = new FrameGaps();
+  /** `at` is the frames shown since the last tick, or this callback's own time where the screen can't be read. */
+  frame(at: FrameTimes, playing: boolean, tally: FrameTally = shared) {
+    if (typeof at !== 'number') tally.screen = true;
+    for (const gap of this.gaps.next(at, playing)) tallyFrame(tally, gap);
   }
 }

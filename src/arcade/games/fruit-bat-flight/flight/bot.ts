@@ -17,7 +17,7 @@
  */
 import { fall, type FlightInput, type FlightPhase, type FlightState, type FlightView, type TreeMark } from "./engine";
 import { rng } from "./course";
-import { edgeSpeed, endlessRecipe, flightLevels, type FlightRecipe } from "./levels";
+import { edgeSpeed, endlessRecipe, LEVELS_PER_WORLD, sunsetForest, type FlightRecipe } from "./levels";
 import { BODY_RX, BODY_RY, BOTTOM, COUNT_TICKS, DT, GOLDEN_SHARE, HELPER_PACE, LIFT, RISE_PULL, TICKS_PER_SECOND, TOP, TRAIL_REACH, TRUNK_MAX } from "./tuning";
 
 /** What the bot reacts to is this old: 0.35 s. */
@@ -45,6 +45,8 @@ export type Engine = {
   step: (s: FlightState, input: FlightInput, dt: number) => FlightState;
   reduce: (s: FlightState, input: FlightInput) => FlightState;
   view: (s: FlightState) => FlightView;
+  /** What the world flown teaches a child about its moving openings; World 1's and Endless's when absent. */
+  expect?: Expectation;
 };
 
 export type SeenTree = {
@@ -60,20 +62,46 @@ export type SeenTree = {
   /** For an opening seen moving: where it was last seen, and how many ticks before the plan starts. */
   last?: { mid: number; ago: number };
 };
-/** Every recipe the forest flies: the levels, and Endless at its top step (later steps only add moving parts). */
-const RECIPES: readonly FlightRecipe[] = [...flightLevels.map((l) => l.recipe), endlessRecipe(Number.MAX_SAFE_INTEGER)];
-/** How far a child expects a moving opening to swing each way: the most the forest does, drift and breathing together. */
-export const EXPECTED_DRIFT = Math.max(...RECIPES.map((r) => (r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2));
-/** How fast a child expects a moving opening may go, in H/s: a little more than the forest's fastest. */
+/**
+ * Every recipe World 1 and Endless fly: World 1 (steps 0 to 7, as its levels are built), and Endless at its top step
+ * (later steps only add moving parts). Read from the recipes, not the levels, so loading the bot reads no proved data.
+ */
+const RECIPES: readonly FlightRecipe[] = [...Array.from({ length: LEVELS_PER_WORLD }, (_, step) => sunsetForest(step)), endlessRecipe(Number.MAX_SAFE_INTEGER)];
+const swingOfRecipe = (r: FlightRecipe) => (r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2;
+/** How far a child expects a moving opening to swing each way in World 1 and Endless: the most they do, drift and breathing together. */
+export const EXPECTED_DRIFT = Math.max(...RECIPES.map(swingOfRecipe));
+/** How fast a child expects a moving opening may go there, in H/s: a little more than their fastest. */
 export const EXPECTED_DRIFT_SPEED = Math.max(...RECIPES.map(edgeSpeed)) + 0.005;
+/**
+ * What a child expects of a world: how far each way its moving openings swing, and how fast, in H
+ * and H/s; and whether it flies the way Worlds 2 to 6 ask (`steady`). There, besides tapping at one
+ * of the next moments, it weighs not tapping now and flying steadily after, which a long drop to a
+ * low opening needs; it keeps a moving opening's whole swing in mind once, around the middle it has
+ * seen, not twice while it has seen little of it; and it steers by the trees. With Helper off and
+ * no tree hit it flies the same line with the fruit there or not, the line its trails were laid on;
+ * with Helper on, or after a hit, it flies its own line and takes the fruit its plan passes.
+ */
+export type Expectation = { readonly drift: number; readonly speed: number; readonly steady: boolean };
+/** World 1 and Endless: the expectation they were proved with. */
+export const BASE_EXPECTATION: Expectation = { drift: EXPECTED_DRIFT, speed: EXPECTED_DRIFT_SPEED, steady: false };
+/**
+ * What a child expects in the world a recipe belongs to: as in World 1 and Endless, or more where
+ * that world's openings swing further or faster (Rainforest Falls and Dawn Canopy). A world's idea
+ * is a rule a child learns, like the lift; the bot still sees no opening before the screen shows it.
+ * Worlds 2 to 6 (their recipes draw heights evenly) also weigh flying steadily. For World 1 and
+ * Endless this is exactly the expectation they were proved with, so their proofs never change.
+ */
+export function expectationFor(r: FlightRecipe): Expectation {
+  return { drift: Math.max(EXPECTED_DRIFT, swingOfRecipe(r)), speed: Math.max(EXPECTED_DRIFT_SPEED, edgeSpeed(r) + 0.005), steady: r.heights !== undefined };
+}
 /**
  * Where a moving opening may be `ticks` after the plan starts: inside its swing, and no further
  * from where it was last seen than it can move since. Its middle and how far it may be from there.
  */
-function openingAt(t: SeenTree, ticks: number) {
+function openingAt(t: SeenTree, ticks: number, expect: Expectation) {
   const wobble = t.wobble ?? 0;
   if (!t.last) return { mid: t.mid, wobble };
-  const reach = EXPECTED_DRIFT_SPEED * (t.last.ago + ticks) * DT,
+  const reach = expect.speed * (t.last.ago + ticks) * DT,
     lo = Math.max(t.mid - wobble, t.last.mid - reach),
     hi = Math.min(t.mid + wobble, t.last.mid + reach);
   return lo <= hi ? { mid: (lo + hi) / 2, wobble: (hi - lo) / 2 } : { mid: t.mid, wobble };
@@ -83,10 +111,10 @@ function openingAt(t: SeenTree, ticks: number) {
  * may be from there at any moment. An opening seen only part of the way swings about a middle that
  * is less certain, so it may be further off.
  */
-function swingOf(lo: number, hi: number) {
+function swingOf(lo: number, hi: number, expect: Expectation) {
   const seen = hi - lo,
-    unsure = Math.max(0, EXPECTED_DRIFT - seen / 2);
-  return { centre: (lo + hi) / 2, wobble: Math.max(EXPECTED_DRIFT, seen / 2) + unsure };
+    unsure = expect.steady ? 0 : Math.max(0, expect.drift - seen / 2);
+  return { centre: (lo + hi) / 2, wobble: Math.max(expect.drift, seen / 2) + unsure };
 }
 export type SeenFruit = { x: number; y: number };
 /** Everything the bot can know of one moment: what that moment's view draws on the smallest screen. */
@@ -139,12 +167,15 @@ export class Pilot {
   private speed: number | null = null;
   /** What the bot has seen each opening do: the lowest and highest middle, and how fast it last moved. */
   private moves = new Map<number, { lo: number; hi: number }>();
+  /** Worlds 2 to 6: once Helper has been on or a tree hit, the bot is off the line its trails were laid on. */
+  private offLine = false;
   /** Read accesses, for tests: the newest moment ever read for a decision, relative to its due tick. */
   newestRead = -Infinity;
   constructor(
     private readonly engine: Engine,
     private readonly crash: number | null = null,
     private readonly trace?: (note: { due: number; model: Model; trees: SeenTree[]; costs: number[] }) => void,
+    private readonly expect: Expectation = BASE_EXPECTATION,
   ) {}
 
   see(wall: number, s: FlightState) {
@@ -279,11 +310,12 @@ export class Pilot {
 
   /** Tap now, or wait: the best of a few next-tap moments, each followed by a plain steady flight. */
   private choose(m: Model, seen: Sight, seenAt: number): boolean {
+    if (seen.helper || seen.phase === "hover" || seen.trees.some((t) => t.mark === "hit")) this.offLine = true;
     // A moving opening: where it should be when the glider gets there, kept inside what has been seen of it.
     const all = seen.trees.map((t): SeenTree => {
         const mv = this.moves.get(t.index);
         if (!mv || mv.hi - mv.lo < 1e-6) return t;
-        const { centre, wobble } = swingOf(mv.lo, mv.hi);
+        const { centre, wobble } = swingOf(mv.lo, mv.hi, this.expect);
         return { ...t, mid: centre, wobble, last: { mid: t.mid, ago: this.due - seenAt } };
       }),
       trees = all.filter((t) => t.mark === "ahead"),
@@ -294,15 +326,19 @@ export class Pilot {
       // reaches down past the leaves below its opening, so the glider meets it there.
       if (!before || m.x >= before.x + zoneOf(before)) return false;
     }
-    const aim = targetFor(all, seen.trail),
+    // Worlds 2 to 6 steer by the trees. On the line their trails were laid on (Helper off, no tree
+    // hit) they fly it, fruit there or not; off it (Helper on, slower and through wider openings, or
+    // after a hit) they go for the fruit they see.
+    const fruit = this.expect.steady && !this.offLine ? [] : seen.trail,
+      aim = targetFor(all, this.expect.steady ? [] : seen.trail),
       horizon = Math.max(0.9, Math.min(1.8, (Math.max(m.x, ...trees.map((t) => t.x + zoneOf(t))) - m.x) / m.speed + 0.3));
     let best = Infinity,
       pick = -1;
     const costs: number[] = [];
-    for (const delay of DELAYS) {
+    for (const delay of this.expect.steady ? STEADY_DELAYS : DELAYS) {
       // With streaks showing, plan for the gust blowing and for it stopping: the worse of the two.
-      let cost = rollout(m, trees, seen.trail, aim, delay, horizon, best);
-      if (seen.wind && cost < best) cost = Math.max(cost, rollout({ ...m, gust: m.gust ? 0 : -seen.wind.dir * SEEN_GUST }, trees, seen.trail, aim, delay, horizon, best));
+      let cost = rollout(m, trees, fruit, aim, delay, horizon, best, this.expect);
+      if (seen.wind && cost < best) cost = Math.max(cost, rollout({ ...m, gust: m.gust ? 0 : -seen.wind.dir * SEEN_GUST }, trees, fruit, aim, delay, horizon, best, this.expect));
       costs.push(cost);
       if (cost < best - 1e-9) {
         best = cost;
@@ -328,6 +364,8 @@ const LATER_MOST = 1e5;
  * best moment never slides later between one decision and the next; -1 is "no tap at all".
  */
 const DELAYS = [...Array.from({ length: 45 }, (_, k) => k * DECIDE_TICKS), -1];
+/** Worlds 2 to 6 also weigh -2: no tap now, then the steady flight's own taps (`Expectation.steady`). */
+const STEADY_DELAYS = [...DELAYS, -2];
 
 function advance(m: Model, ticks: number) {
   [m.y, m.vy] = fall(m.y, m.vy, m.helper, m.gust, ticks * DT);
@@ -382,8 +420,8 @@ function targetFor(trees: readonly SeenTree[], trail: readonly SeenFruit[]) {
   };
 }
 
-/** The cost of tapping first after `delay` ticks (or never), then flying steadily, over `horizon` seconds. */
-function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFruit[], aim: (x: number) => number, delay: number, horizon: number, bound: number): number {
+/** The cost of tapping first after `delay` ticks (-1: never; -2: whenever the steady flight would), then flying steadily, over `horizon` seconds. */
+function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFruit[], aim: (x: number) => number, delay: number, horizon: number, bound: number, expect: Expectation): number {
   const m = { ...m0 },
     near = trees.find((t) => m0.x < t.x + zoneOf(t)),
     steps = Math.ceil((horizon * TICKS_PER_SECOND) / DECIDE_TICKS),
@@ -394,7 +432,7 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
     t = 0;
   for (let k = 0; k < steps; k++, t += DECIDE_TICKS) {
     const target = aim(m.x);
-    const tap = delay >= 0 && (t === delay || (t > delay && t - last >= TAP_GAP && ((m.vy <= 0 && m.y <= target - HALF_LIFT) || m.y < target - 3 * HALF_LIFT)));
+    const tap = delay !== -1 && (t === delay || (t > delay && t - last >= TAP_GAP && ((m.vy <= 0 && m.y <= target - HALF_LIFT) || m.y < target - 3 * HALF_LIFT)));
     if (tap) {
       if (t - last < TAP_GAP) return Infinity;
       m.vy = LIFT;
@@ -408,7 +446,7 @@ function rollout(m0: Model, trees: readonly SeenTree[], trail: readonly SeenFrui
         inside = Math.abs(m.x - tree.x) < zoneOf(tree);
       if (!crossing && !inside) continue;
       // A moving opening may be anywhere it can reach by the time the glider gets there.
-      const { mid, wobble } = openingAt(tree, t + DECIDE_TICKS);
+      const { mid, wobble } = openingAt(tree, t + DECIDE_TICKS, expect);
       let here = 0;
       if (crossing && tree.golden && Math.abs(m.y - mid) > GOLDEN_SHARE * tree.open * 0.7) here += 300;
       if (inside) {
@@ -467,7 +505,7 @@ const ENDED: readonly FlightPhase[] = ["cleared", "over", "stopped"];
 
 /** Flies the engine from `start` with the bot. */
 export function fly(engine: Engine, start: FlightState, opts: FlyOptions = {}): Flight {
-  const pilot = new Pilot(engine, opts.crash ?? null, opts.trace),
+  const pilot = new Pilot(engine, opts.crash ?? null, opts.trace, engine.expect),
     shake = opts.shake ? shakeOf(opts.shake.seed, opts.shake.pattern) : () => 0,
     steps: Step[] = [],
     decided: number[] = [],

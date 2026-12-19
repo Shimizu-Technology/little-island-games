@@ -380,7 +380,7 @@ describe('the frame meter', () => {
     expect(t).toEqual({ frames: 3, slow: 1, ms: 72 });
     expect(SLOW_MS).toBe(33);
     expect(tallyFrame(emptyTally(), 2000)).toEqual(emptyTally());
-    expect(describeTally({ frames: 100, slow: 1, ms: 59600 }).text).toBe('1 min 0 s measured · 1.0% of frames slower than 33 ms');
+    expect(describeTally({ frames: 100, slow: 1, ms: 59600 }).text).toBe('1 min 0 s measured · 1.0% of frames slower than 33 ms (JS timing)');
     expect(showFrameMeter({ extra: { lagoonMeasurement: true } })).toBe(true);
     expect(showFrameMeter({ extra: {} })).toBe(false);
   });

@@ -7,6 +7,7 @@ import { Text } from '../../../../components/Text';
 import { Button, PressableScale } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeTone } from '../../../audio';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
@@ -76,11 +77,11 @@ export function CrossingBoard({ level, seed, helper, active, bestRow, outfit, on
     run.configure({ active: running, helper, onHud: setHud, onSound: sound => playCrossing(onTone, sound), onEnd: end => { hushTraffic(onTone); setResult({ result: end, helped: end.helped }); }, onSay: reader ? announce : null });
   }, [run, running, helper, onTone, reader]);
 
-  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     stage.update(run, dt, w, h, reduced);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
+    meter?.frame(shown?.() ?? now(), dt > 0 && (run.state.phase === 'play' || run.state.phase === 'ending'));
   }, [run, stage, reduced, meter]);
 
   useEffect(() => { if (result) onEnd?.(result); }, [result, onEnd]);
