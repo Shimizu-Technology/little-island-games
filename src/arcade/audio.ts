@@ -14,6 +14,7 @@ import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
 import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { beachTone } from "./games/beach-ball/play/sounds";
+import { beachClips } from "./games/beach-ball/play/effects.generated";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -148,10 +149,7 @@ const cargo3DTones: Record<string, () => AudioSource> = {
  * a world plays the 3D beach (BEACH_3D), so today's 2D board loads nothing new. One voice each: a repeat that
  * comes while its clip still plays waits for it and is never dropped.
  */
-function beach3DTones(): Record<string, () => AudioSource> {
-  const { beachClips } = require("./games/beach-ball/play/effects.generated") as typeof import("./games/beach-ball/play/effects.generated");
-  return Object.fromEntries(beachClips.map((uri, clip) => [beachTone(clip), () => uri]));
-}
+const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(beachClips.map((uri, clip) => [beachTone(clip), () => uri]));
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -176,8 +174,8 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const gameTones = game === 'fruit-bat-flight' ? (FLIGHT_3D.size > 0 ? { ...flightTones, ...flight3DTones } : flightTones) : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? (RAIL_3D.size > 0 ? { ...railTones, ...rail3DTones } : railTones)
       : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones
-      : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones
-      : game === 'beach-ball' && BEACH_3D.size > 0 ? beach3DTones() : {};
+      : game === 'beach-ball' && BEACH_3D.size > 0 ? beach3DTones
+      : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
