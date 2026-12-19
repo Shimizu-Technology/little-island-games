@@ -486,12 +486,12 @@ describe('the match-end banners', () => {
 const FIXED = ['beach-pause', 'beach-scores', 'beach-score-0', 'beach-score-1', 'beach-finish', 'beach-ribbon'] as const;
 
 describe('live balls', () => {
-  it('keeps Pause, the scores, Finish and Match point 4 pt clear of a ball sweeping either side wall, on every viewport', async () => {
+  it('keeps Pause, the scores, Finish and Match point 4 pt clear of a ball sweeping either side wall or the middle, on every viewport', async () => {
     for (const v of HUD_VIEWS) for (const level of v.mode === 'solo' ? [W1, 'endless'] as const : [W1]) {
       await show(v, { level });
       const f = framing();
       let gap = Infinity, reach = Infinity;
-      for (const x of [346, 14]) for (let y = -12; y <= 612; y += 8) {
+      for (const x of [346, 180, 14]) for (let y = -12; y <= 612; y += 8) {
         place({ phase: 'play', points: [4, 3], balls: [breathing(0, 1.2), rolling(x, y, 6)], bibi: { ...state().bibi, returns: 0 } });
         await frame();
         const ball = runtime.frame!.balls.at(-1)!;
