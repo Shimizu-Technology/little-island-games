@@ -7,8 +7,9 @@
  * Reduce Motion it stops on one still frame from the real run, as every other 3D lesson does, and the GL surface stops
  * drawing. While not active there is no GL surface, the beach is freed
  * and the lesson holds where it was. Closing the sheet frees every GPU resource, with no growth over repeated opens,
- * and every frame stays within 120 draw calls and 120,000 triangles. The GL surface is a stand-in that hands the lesson
- * frames; the beach, the scene, the effects and the rounds are real.
+ * and every frame stays within 120 draw calls and 120,000 triangles. The picture fits above the sheet's pinned start
+ * button on a small phone held sideways, with each thumb's ring inside it. The GL surface is a stand-in that hands the
+ * lesson frames; the beach, the scene, the effects and the rounds are real.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -30,6 +31,7 @@ const runtime = vi.hoisted(() => ({
   cover: null as null | { value: number },
   ratio: 2,
   measure: false,
+  screen: { width: 320, height: 568, fontScale: 1 },
 }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('react-native', () => {
@@ -41,9 +43,11 @@ vi.mock('react-native', () => {
   return {
     View: 'View',
     PixelRatio: { get: () => runtime.ratio },
+    useWindowDimensions: () => runtime.screen,
     Animated: { View: 'AnimatedView', Value, timing: (v: { value: number }, o: { toValue: number }) => ({ start: () => { runtime.fades.push(o.toValue); v.value = o.toValue; } }) },
   };
 });
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ ...(runtime.look as object) }) }));
@@ -108,8 +112,8 @@ async function mount(props: React.ComponentProps<typeof BeachLesson> = {}) {
   await act(async () => { root = create(<BeachLesson {...props}/>); });
   return root!;
 }
-async function frames(n: number, dt = FRAME) {
-  for (let i = 0; i < n; i++) await act(async () => { runtime.gl!.onFrame(renderer(), PX.w, PX.h, dt); });
+async function frames(n: number, dt = FRAME, px = PX) {
+  for (let i = 0; i < n; i++) await act(async () => { runtime.gl!.onFrame(renderer(), px.w, px.h, dt); });
 }
 const byTestID = (id: string) => root!.root.findAll(n => n.props.testID === id && typeof n.type === 'string') as ReactTestInstance[];
 const thumbAt = (seat: 0 | 1) => {
@@ -121,7 +125,7 @@ const thumbAt = (seat: 0 | 1) => {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false });
+  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false, screen: { width: 320, height: 568, fontScale: 1 } });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -405,4 +409,40 @@ describe('the budget', () => {
     }
     console.info(`beach lesson peak: ${JSON.stringify(peak)}`);
   });
+});
+
+describe('the picture with the start button pinned under it', () => {
+  const height = () => {
+    const style = [byTestID('beach-lesson')[0].props.style].flat(2) as { height?: number }[];
+    return Object.assign({}, ...style).height as number | undefined;
+  };
+
+  it('keeps the 3:4 picture on a 320 x 568 phone held upright', async () => {
+    await mount();
+    expect(height()).toBe(325);
+  });
+
+  for (const together of [false, true]) {
+    it(`fits the ${together ? 'two-player' : 'solo'} beach above the button on a 667 x 375 phone held sideways, with each thumb's ring inside the picture`, async () => {
+      runtime.screen = { width: 667, height: 375, fontScale: 1 };
+      await mount({ together });
+      expect(height()).toBe(176);
+      // The sheet's picture is 484 pt wide there, so the surface hands the lesson a 484 x 176 pt frame.
+      const box = { w: 484 * 2, h: 176 * 2 }, ring = 26 * 0.75;
+      const seen = new Set<number>();
+      for (let i = 0; i < LESSON_FRAMES(together ? TOGETHER_LESSON : SOLO_LESSON); i++) {
+        await frames(1, FRAME, box);
+        for (const seat of [0, 1] as const) {
+          const t = thumbAt(seat);
+          if (!t) continue;
+          seen.add(seat);
+          expect(t.y - ring).toBeGreaterThanOrEqual(0);
+          expect(t.y + ring).toBeLessThanOrEqual(176);
+        }
+      }
+      expect([...seen].sort()).toEqual(together ? [0, 1] : [0]);
+      const frame = runtime.worlds[0].frames[0];
+      expect(frame).toMatchObject({ width: 484, height: 176, insets: { top: 16, bottom: 16 } });
+    });
+  }
 });

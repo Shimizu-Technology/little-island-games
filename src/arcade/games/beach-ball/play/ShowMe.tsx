@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, PixelRatio, View, type ViewStyle } from 'react-native';
+import { Animated, PixelRatio, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -13,6 +14,7 @@ import { BeachEffects } from './effects';
 import { beachFraming, courtToScreen } from './framing';
 import { TICKS_PER_SECOND } from './constants';
 import { BeachLessonRound, SOLO_LESSON, THUMB_Y, TOGETHER_LESSON } from './lesson';
+import { lessonBox, lessonInsets } from './lessonLayout';
 import { beachScene } from './scene';
 
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
@@ -25,12 +27,6 @@ export const LESSON_FADE = 0.3;
  */
 const STILL_TICKS = 5;
 const PAPER = '#FFFDF8';
-/**
- * The lesson draws no header and has no safe areas, so its insets are all 0. The court is framed by the board's own
- * rule (`beachFraming`), which still keeps the 48 pt top bar in a solo match and the right rail in a two-player one,
- * so the beach sits exactly as it does in a match and the thumbs, placed by the same framing, line up with it.
- */
-const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 /** This says where each end's thumb is drawn (pt from the picture's top left), or null while that thumb is lifted. */
 export type LessonThumbs = readonly [{ x: number; y: number } | null, { x: number; y: number } | null];
@@ -87,6 +83,9 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
   const shown = useRef<LessonThumbs>(NO_THUMBS);
   const showing = useRef<Showing | null>(null);
   const world = useRef<BeachWorld | null>(null);
+  // The picture is sized so the whole court shows above the sheet's pinned start button (lessonLayout.ts).
+  const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
+  const box = lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale });
 
   // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame.
   useEffect(() => () => {
@@ -135,11 +134,16 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
       } else s.round.advance(0);
       s.fx.step(s.round.state, s.round.heard, s.clock);
     }
+    // The lesson draws no header and has no safe areas. The court is framed by the board's own rule (`beachFraming`),
+    // which in a picture at least as tall as it is wide keeps the 48 pt top bar in a solo match and the right rail in a
+    // two-player one, so the beach sits as it does in a match. A wider picture keeps a little sand at each end for
+    // the thumbs (lessonLayout.ts). The thumbs are placed by the same framing, so they line up with the beach.
+    const insets = lessonInsets(width, height);
     const state = s.round.state;
-    beach.update(beachScene(state, { width, height, insets: NO_INSETS, clock: s.clock, reducedMotion: reduced, design: outfit, fx: s.fx.frame(state, reduced) }));
+    beach.update(beachScene(state, { width, height, insets, clock: s.clock, reducedMotion: reduced, design: outfit, fx: s.fx.frame(state, reduced) }));
     beach.render(renderer);
 
-    const framing = beachFraming(width, height, NO_INSETS, state.mode);
+    const framing = beachFraming(width, height, insets, state.mode);
     const at = (seat: Seat) => {
       const x = s!.round.thumb(seat);
       if (x === null) return null;
@@ -160,7 +164,7 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     : together
       ? 'Two Islanders rally from opposite ends of the beach. Each player slides their own paddle in front of the ball, and the ball goes back and forth.'
       : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
-  return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={label} style={styles.frame}>
+  return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={label} style={[styles.frame, { height: box.height }]}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="beach-lesson-gl"/>}
     {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y}/> : null}
     {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y}/> : null}
@@ -183,7 +187,7 @@ function Thumb({ seat, x, y }: { seat: Seat; x: number; y: number }) {
 }
 
 const styles: Record<string, ViewStyle> = {
-  frame: { width: '100%', aspectRatio: 3 / 4, maxHeight: 420, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F3DDA8' },
+  frame: { width: '100%', borderRadius: 20, overflow: 'hidden', backgroundColor: '#F3DDA8' },
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
   ring: { position: 'absolute', top: THUMB_PT * 0.25, width: THUMB_PT * 1.5, height: THUMB_PT * 1.5, borderRadius: THUMB_PT * 0.75, borderWidth: 3, borderColor: 'rgba(255,255,255,.85)' },
   thumb: { position: 'absolute', top: THUMB_PT * 0.55, width: THUMB_PT * 0.9, height: THUMB_PT * 1.6, borderRadius: THUMB_PT * 0.45, backgroundColor: 'rgba(255,248,232,.95)', borderWidth: 2, borderColor: '#173D4A' },
