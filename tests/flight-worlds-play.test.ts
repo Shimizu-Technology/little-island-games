@@ -22,7 +22,7 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { FLIGHT_LOOKS, tailwindLength, tailwindStrength, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three';
-import { ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H, MIN_LOOKAHEAD_SECONDS } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -353,6 +353,8 @@ describe('the next tree is on screen at least 1.5 s before it arrives, in every 
     [844, 390], [568, 320], // phones, landscape
     [820, 1180], [1180, 820], [1024, 1366], [1366, 1024], // iPads, both ways
   ] as const;
+  /** The spec's look-ahead, written here and not read from the view it checks. */
+  const AHEAD_SECONDS = 1.5;
   /** The fastest a level flies: its speed at the top of its tailwind's pulse. */
   const topSpeed = (level: FlightLevel) => level.recipe.speed * (1 + (level.recipe.tailwind?.amp ?? 0));
   const fastest = FLYING_WORLDS.map((world) => flightLevels().filter((l) => l.world === world).reduce((a, b) => (topSpeed(b) > topSpeed(a) ? b : a)));
@@ -393,7 +395,7 @@ describe('the next tree is on screen at least 1.5 s before it arrives, in every 
           const arrives = frames.find((f) => f.x + ISLANDER_OVAL_W / 2 >= tree.x - tree.width / 2);
           if (!arrives || arrives === last) continue;
           // The last frame drawn at or before 1.5 s earlier.
-          const before = frames.filter((f) => f.t <= arrives.t - MIN_LOOKAHEAD_SECONDS).at(-1);
+          const before = frames.filter((f) => f.t <= arrives.t - AHEAD_SECONDS).at(-1);
           if (!before) continue;
           const reach = before.shown.get(i);
           expect(reach, `${label}: tree ${i} not drawn 1.5 s before it arrives`).toBeDefined();
