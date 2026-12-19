@@ -60,7 +60,7 @@ export function fixtureSpec(model: ByteModelRow): FamilySpec<Pad> {
   };
 }
 /** Nearest-rank percentile: the smallest sample that at least `p` of the samples do not exceed. */
-export const percentile = (values: readonly number[], p: number) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * p) - 1)];
+export const percentile = (values: readonly number[], p: number) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.max(0, Math.ceil(values.length * p) - 1))];
 /**
  * Runs behind each launch and Continue p95. Below 20, p95 is the slowest run, so one GC pause or
  * preemption decides it. At 60 the three slowest runs fall outside it and a fourth slow run counts.
