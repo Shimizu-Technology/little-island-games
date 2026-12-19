@@ -80,7 +80,7 @@ vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/Teaching", () => ({ Teaching: () => null }));
 vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
-vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say(line: string) { seen.said.push(line); }, tone() {} }) }));
 vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 // The app stays in front for the whole test.
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
@@ -108,7 +108,7 @@ vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({ LagoonWorld
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const nameOf = (level?: ArcadeLevel | "endless") => level === undefined ? "no level" : level === "endless" ? level : level.id;
-const seen = { lesson: [] as string[], helper: [] as string[] };
+const seen = { lesson: [] as string[], helper: [] as string[], said: [] as string[] };
 /** The test entry's lesson records the level it is drawn for and draws nothing. */
 function LevelLesson(p: ArcadeTeachProps) { seen.lesson.push(nameOf(p.level)); return null; }
 const game = arcadeGames.find(g => g.id === "shell-song")!;
@@ -119,7 +119,7 @@ const wait = (ms: number) => act(async () => { await new Promise(done => setTime
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  seen.lesson = []; seen.helper = [];
+  seen.lesson = []; seen.helper = []; seen.said = [];
   // The test entry is the game's own entry with lesson and Helper words that name the level they are given.
   arcadePlays[game.id] = {
     ...original,
@@ -203,6 +203,11 @@ it("starts the round from the level card's lesson, but goes back to the card whe
   expect(pressables(/How to play · show me/).length).toBeGreaterThan(0);
 
   await press(/How to play · show me/);
-  await press(/I’m ready · let’s play/);
+  // A quick double tap, before the closing sheet has been drawn, starts one round: its opening line is said once.
+  const [button] = pressables(/I’m ready · let’s play/);
+  seen.said = [];
+  await act(async () => { button.props.onPress(); button.props.onPress(); });
+  await wait(400);
   expect(started()).toBe(true);
+  expect(seen.said).toHaveLength(1);
 });

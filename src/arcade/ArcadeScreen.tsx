@@ -356,7 +356,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const nextId = level && level !== "endless" ? allLevelIds[allLevelIds.indexOf(level.id) + 1] : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);
   const goal = level ? play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]) : "";
-  const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); if (startAfterTeach.current) start(); else setSheet(null); };
+  const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); const andStart = startAfterTeach.current; startAfterTeach.current = false; if (andStart) start(); else setSheet(null); };
   const onHear = () => sound.say(play.speech(isLearning, together, level ?? undefined));
   // Crab and Lagoon draw under a translucent header and place their HUDs below its measured height.
   // Header and start-dock text stop growing at 2x: at the largest sizes they otherwise fill the screen and leave the
