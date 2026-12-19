@@ -21,7 +21,10 @@ export type FlightNextOpening = { readonly x: number; readonly width: number; re
  * p2.09 supplies it through `FlightWorldOptions.companion` (three/tavi.ts) without editing FlightWorld; this
  * empty slot stays for a world built without him.
  */
-export type FlightCompanionSlot = FlightSlot<FlightCompanionExtra>;
+export type FlightCompanionSlot = FlightSlot<FlightCompanionExtra> & {
+  /** Where the companion is drawn this frame (world units, its centre), or null when it isn't: the still cues keep clear of it. */
+  drawnAt?(): { readonly x: number; readonly y: number } | null;
+};
 
 export function createEmptyCompanionSlot(_materials: SceneMaterials): FlightCompanionSlot {
   const root = new Group();

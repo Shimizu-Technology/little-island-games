@@ -163,7 +163,7 @@ describe('the spoken intros', () => {
 });
 
 describe('the words under Show me', () => {
-  it('keep today\'s for every level and for no level with the switch empty, as it ships', async () => {
+  it('keep today\'s for every level and for no level with the switch empty', async () => {
     const { play } = await withWorlds();
     for (const level of [undefined, ...play.levels, 'endless' as const]) for (const together of [false, true]) {
       expect(play.teachingDetail!(learningOf(level), together, level), name(level)).toBe(learningOf(level) ? TODAY_LEARN : TODAY_TEACH);

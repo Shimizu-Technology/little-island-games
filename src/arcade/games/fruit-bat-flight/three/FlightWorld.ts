@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -29,8 +30,10 @@ import type {
   FlightSceneFrame,
   FlightSlot,
   FlightSlotContext,
+  FlightTailwindData,
   FlightWindData,
 } from './frame';
+import { tailwindStrength } from './frame';
 import {
   buildFlightRider,
   DEFAULT_GLIDER_DESIGN,
@@ -46,6 +49,7 @@ import {
   goldenFruitGeometry,
   nightStarGeometry,
   skyGradientPlane,
+  tailwindDashGeometry,
   trailFruitGeometry,
   TRUNK_VARIANTS,
   weatherFireflyGeometry,
@@ -53,7 +57,6 @@ import {
   weatherRainGeometry,
   weatherSnowGeometry,
   windRibbonGeometry,
-  windStillArrowGeometry,
 } from './pieces';
 import { createEmptyRingsSlot, type FlightRingsExtra, type FlightRingsSlot } from './rings';
 import {
@@ -62,6 +65,7 @@ import {
   CAMERA_NEAR,
   CAMERA_Z,
   cameraWorldXForFlight,
+  FLOOR_FRONT_Z,
   createFlightViewScratch,
   flightNoseAngleDeg,
   flightView,
@@ -114,7 +118,10 @@ export const FLIGHT_POOL_CAPACITIES = {
   ridgesPerLayer: 16,
   stars: 24,
   windStreaks: 18,
-  windStillArrows: 4,
+  /** Forward breeze dashes that show Dawn Canopy's tailwind pulse. */
+  tailwindStreaks: 10,
+  /** A world's own far-off decoration (fireflies, glints, seed fluff, spray, petals). */
+  decor: 40,
   weatherParticles: 36,
   /** Broken-trail fruit being faded at once. */
   fadingFruit: 64,
@@ -134,6 +141,22 @@ export const WIND_KEEP_OUT_BEHIND = 1.75;
 export const WIND_KEEP_OUT_AHEAD = 1.55;
 /** Wind streaks sit behind the rider plane (the glider reaches z = +-0.66). */
 export const WIND_STREAK_Z = -1.4;
+/** Tailwind dashes run in two bands, near the leaves and near the clouds (H), behind the trees. */
+export const TAILWIND_BANDS: readonly (readonly [number, number])[] = [
+  [0.05, 0.17],
+  [0.83, 0.95],
+];
+export const TAILWIND_Z = -2.2;
+/** Tailwind dash length (x scale) and speed (world units a second) at a strength. */
+export const tailwindLength = (u: number) => 0.55 + 1.05 * u;
+export const tailwindSpeed = (u: number) => 1.2 + 5.2 * u;
+/**
+ * The tailwind's own quiet tint for a sky: the sky's middle, half way to its lit cloud. Never a gust's
+ * bright streak colour; drawn see-through (TAILWIND_OPACITY), so it reads as a soft breeze, not a warning.
+ */
+export const tailwindTint = (sky: { readonly skyMid: string; readonly cloudLit: string }) =>
+  `#${new Color(sky.skyMid).lerp(new Color(sky.cloudLit), 0.5).getHexString()}`;
+export const TAILWIND_OPACITY = 0.55;
 
 const IS_DEV =
   (typeof __DEV__ !== 'undefined' && __DEV__) ||
@@ -154,7 +177,6 @@ const FAR_TREE_FAR_Z = -48;
 const FAR_TREE_NEAR_Z = -34;
 const CLOUD_FRONT_Z = -3.2;
 const CLOUD_BACK_Z = -10.5;
-const FLOOR_FRONT_Z = 0.65;
 const FLOOR_BACK_Z = -4.2;
 const CROWN_Z = -0.9;
 
@@ -209,6 +231,15 @@ function pushOutlined(batch: OutlinedBatch, x: number, y: number, z: number, rx 
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
+/** A world's scenery being built ahead of a change: the builders and what they have made so far. */
+type Pending = {
+  readonly id: WorldId;
+  readonly world: Map<string, BufferGeometry>;
+  readonly sky: Map<string, BufferGeometry>;
+  readonly steps: readonly (() => void)[];
+  next: number;
+};
+
 /**
  * Fruit Bat Flight's 3D scene on the shared kit: a flat side view (`curved: false`), instanced scenery
  * chosen by the world's look, the child's Islander on a swappable woven leaf glider, every Home sky and
@@ -247,7 +278,10 @@ export class FlightWorld {
   private readonly goldenFruit: OutlinedBatch;
   private readonly trailFruit: OutlinedBatch;
   private readonly windStreaks: InstancedBatch;
-  private readonly windStillArrows: InstancedBatch;
+  private readonly tailwindStreaks: InstancedBatch;
+  /** The tailwind's own see-through material: nothing a gust draws uses it. */
+  private readonly tailwindMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: TAILWIND_OPACITY, depthWrite: false, fog: false });
+  private readonly decor: InstancedBatch;
   private readonly weatherLeaves: InstancedBatch;
   private readonly weatherSnow: InstancedBatch;
   private readonly weatherRain: InstancedBatch;
@@ -259,6 +293,8 @@ export class FlightWorld {
   private readonly worldGeometries: BufferGeometry[] = [];
   /** Geometry tinted by the Home sky (sky, orb, hills, far trees, clouds). */
   private readonly skyGeometries: BufferGeometry[] = [];
+  /** The next world's scenery, built a piece a frame ahead of a change (Endless), so the change itself builds nothing. */
+  private pending: Pending | null = null;
   private readonly allBatches: InstancedBatch[] = [];
 
   private readonly viewScratch: MutableFlightView = createFlightViewScratch();
@@ -312,6 +348,11 @@ export class FlightWorld {
   private windPresence = 0;
   private windExtraPresence = 0;
   private windShownDirection: 1 | -1 = 1;
+  // Tailwind lines: running offset, eased presence, and the pulse drawn on the last update.
+  private tailwindOffset = 0;
+  private tailwindPresence = 0;
+  private tailwindDrawn: number | null = null;
+  // The still cues' spot under Reduce Motion.
 
   constructor(worldId: WorldId, islanderLook: IslanderLook, options: FlightWorldOptions = {}) {
     this.worldId = worldId;
@@ -377,9 +418,12 @@ export class FlightWorld {
     this.setFixedOutlined(this.goldenFruit, goldenFruitGeometry(), 0.01);
     this.setFixedOutlined(this.trailFruit, trailFruitGeometry(), 0.02);
 
-    // Wind ribbons and the Reduce Motion still arrow.
+    // Wind ribbons. Under Reduce Motion the board's HUD shows a still cue instead (play/StillCue.tsx).
     this.windStreaks = track(makeBatch('windStreaks', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.windStreaks, 5));
-    this.windStillArrows = track(makeBatch('windStillArrows', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.windStillArrows, 6));
+    // The tailwind's own dashes: its own shape and see-through material, quieter than any gust.
+    this.tailwindStreaks = track(makeBatch('tailwindStreaks', this.scene, placeholder(), this.tailwindMaterial, FLIGHT_POOL_CAPACITIES.tailwindStreaks, 3));
+    // The world's own decoration, far behind the playfield.
+    this.decor = track(makeBatch('decor', this.scene, placeholder(), mats.glowFlat, FLIGHT_POOL_CAPACITIES.decor, -6));
 
     // Home weather.
     const weather = [weatherLeafGeometry(), weatherSnowGeometry(), weatherRainGeometry(), weatherFireflyGeometry()];
@@ -433,14 +477,46 @@ export class FlightWorld {
     this.rider.setGliderDesign(design);
   }
 
-  /** Change world during a flight: scenery shapes and colours come from the new look; the old are freed. */
+  /**
+   * Change world during a flight: scenery shapes and colours come from the new look; the old are freed.
+   * A world prepared ahead (`prepareWorld`) is swapped in whole, building nothing on this frame.
+   */
   setWorld(worldId: WorldId): void {
     if (worldId === this.worldId) return;
+    const ready = this.pending;
+    if (ready && ready.id === worldId && ready.next === ready.steps.length) {
+      this.pending = null;
+      this.worldId = worldId;
+      this.look = resolveFlightLook(worldId, this.atmosphere);
+      this.swapIn(ready);
+      return;
+    }
+    this.discardPending();
     this.worldId = worldId;
     this.look = resolveFlightLook(worldId, this.atmosphere);
     this.buildWorldGeometry();
     this.buildSkyGeometry();
     this.applyLights();
+  }
+
+  /**
+   * Start building a world's scenery ahead of a change, one piece each update, so the frame that changes
+   * world only swaps what is ready. Nothing shows until `setWorld`.
+   */
+  prepareWorld(worldId: WorldId): void {
+    if (worldId === this.worldId || this.pending?.id === worldId) return;
+    this.discardPending();
+    const look = resolveFlightLook(worldId, this.atmosphere);
+    const world = new Map<string, BufferGeometry>();
+    const sky = new Map<string, BufferGeometry>();
+    const steps = [...this.worldSteps(look, (k, g) => world.set(k, g)), ...this.skySteps(look, (k, g) => sky.set(k, g))];
+    this.pending = { id: worldId, world, sky, steps, next: 0 };
+  }
+
+  /** The world prepared ahead and ready to swap in, or null. */
+  get preparedWorld(): WorldId | null {
+    const p = this.pending;
+    return p && p.next === p.steps.length ? p.id : null;
   }
 
   /** Change Home sky and weather; sky-tinted geometry is rebuilt only when the time of day changes. */
@@ -449,7 +525,37 @@ export class FlightWorld {
     this.atmosphere = next;
     this.look = resolveFlightLook(this.worldId, next);
     if (!timeChanged) return;
+    // A world being prepared was tinted for the old sky: start it again.
+    const preparing = this.pending?.id;
+    this.discardPending();
+    if (preparing) this.prepareWorld(preparing);
     this.buildSkyGeometry();
+    this.applyLights();
+  }
+
+  private discardPending(): void {
+    const p = this.pending;
+    if (!p) return;
+    for (const g of p.world.values()) g.dispose();
+    for (const g of p.sky.values()) g.dispose();
+    this.pending = null;
+  }
+
+  /** One piece of the world being prepared. */
+  private advancePending(): void {
+    const p = this.pending;
+    if (p && p.next < p.steps.length) p.steps[p.next++]();
+  }
+
+  private swapIn(p: Pending): void {
+    for (const g of this.worldGeometries) g.dispose();
+    for (const g of this.skyGeometries) g.dispose();
+    this.worldGeometries.length = 0;
+    this.skyGeometries.length = 0;
+    this.applyWorldParts(p.world);
+    this.applySkyParts(p.sky);
+    this.worldGeometries.push(...p.world.values());
+    this.skyGeometries.push(...p.sky.values());
     this.applyLights();
   }
 
@@ -460,44 +566,85 @@ export class FlightWorld {
     batch.ink.mesh.geometry = inkGeo;
   }
 
+  /** The world's own shapes, one builder a step: trunks and their outline, crown, floor, wind and decoration. */
+  private worldSteps(L: ResolvedFlightLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
+    const sc = L.scenery;
+    const steps: (() => void)[] = [];
+    if (sc.trunkInk) steps.push(() => put('ink', sc.trunkInk!()));
+    for (let v = 0; v < this.trunks.length; v++) {
+      steps.push(() => {
+        const geo = sc.trunk(L, v);
+        put(`trunk${v}`, geo);
+        if (!sc.trunkInk) put(`ink${v}`, inflate(geo, FLIGHT_INK_THICKNESS));
+      });
+    }
+    steps.push(() => put('crown', sc.crown ? sc.crown(L) : new BufferGeometry()));
+    steps.push(() => put('floorA', sc.floor(L, 0)));
+    steps.push(() => put('floorB', sc.floor(L, 1)));
+    steps.push(() => put('wind', windRibbonGeometry()));
+    steps.push(() => put('decor', sc.decor ? sc.decor.geometry() : new BufferGeometry()));
+    return steps;
+  }
+
+  /** Shapes tinted by the Home sky, one builder a step. */
+  private skySteps(L: ResolvedFlightLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
+    const S = L.sky;
+    const sc = L.scenery;
+    return [
+      () => put('sky', skyGradientPlane(S)),
+      () => put('orb', celestialOrbGeometry(S)),
+      () => put('ridgeFar', sc.farHill(S)),
+      () => put('ridgeNear', sc.nearHill(S)),
+      () => put('farA', sc.farTree(S, 0)),
+      () => put('farB', sc.farTree(S, 1)),
+      () => put('cloudA', sc.cloud(S, 0)),
+      () => put('cloudB', sc.cloud(S, 1)),
+      () => put('tailwind', tailwindDashGeometry(tailwindTint(S))),
+    ];
+  }
+
+  private applyWorldParts(parts: ReadonlyMap<string, BufferGeometry>): void {
+    const get = (k: string) => parts.get(k)!;
+    for (let v = 0; v < this.trunks.length; v++) {
+      this.trunks[v].lit.mesh.geometry = get(`trunk${v}`);
+      this.trunks[v].ink.mesh.geometry = parts.get('ink') ?? get(`ink${v}`);
+    }
+    this.crowns.mesh.geometry = get('crown');
+    this.floorA.mesh.geometry = get('floorA');
+    this.floorB.mesh.geometry = get('floorB');
+    this.windStreaks.mesh.geometry = get('wind');
+    this.decor.mesh.geometry = get('decor');
+  }
+
+  private applySkyParts(parts: ReadonlyMap<string, BufferGeometry>): void {
+    const get = (k: string) => parts.get(k)!;
+    this.skyMesh.geometry = get('sky');
+    this.orbMesh.geometry = get('orb');
+    this.ridgeFar.mesh.geometry = get('ridgeFar');
+    this.ridgeNear.mesh.geometry = get('ridgeNear');
+    this.farTreesA.mesh.geometry = get('farA');
+    this.farTreesB.mesh.geometry = get('farB');
+    this.cloudsA.mesh.geometry = get('cloudA');
+    this.cloudsB.mesh.geometry = get('cloudB');
+    this.tailwindStreaks.mesh.geometry = get('tailwind');
+  }
+
   private buildWorldGeometry(): void {
     for (const g of this.worldGeometries) g.dispose();
     this.worldGeometries.length = 0;
-    const L = this.look;
-    const own = (g: BufferGeometry) => {
-      this.worldGeometries.push(g);
-      return g;
-    };
-    const sharedInk = L.scenery.trunkInk ? own(L.scenery.trunkInk()) : null;
-    for (let v = 0; v < this.trunks.length; v++) {
-      const geo = own(L.scenery.trunk(L, v));
-      this.trunks[v].lit.mesh.geometry = geo;
-      this.trunks[v].ink.mesh.geometry = sharedInk ?? own(inflate(geo, FLIGHT_INK_THICKNESS));
-    }
-    this.crowns.mesh.geometry = own(L.scenery.crown ? L.scenery.crown(L) : new BufferGeometry());
-    this.floorA.mesh.geometry = own(L.scenery.floor(L, 0));
-    this.floorB.mesh.geometry = own(L.scenery.floor(L, 1));
-    this.windStreaks.mesh.geometry = own(windRibbonGeometry(L, 0));
-    this.windStillArrows.mesh.geometry = own(windStillArrowGeometry(L));
+    const parts = new Map<string, BufferGeometry>();
+    for (const step of this.worldSteps(this.look, (k, g) => parts.set(k, g))) step();
+    this.applyWorldParts(parts);
+    this.worldGeometries.push(...parts.values());
   }
 
   private buildSkyGeometry(): void {
     for (const g of this.skyGeometries) g.dispose();
     this.skyGeometries.length = 0;
-    const S = this.look.sky;
-    const sc = this.look.scenery;
-    const own = (g: BufferGeometry) => {
-      this.skyGeometries.push(g);
-      return g;
-    };
-    this.skyMesh.geometry = own(skyGradientPlane(S));
-    this.orbMesh.geometry = own(celestialOrbGeometry(S));
-    this.ridgeFar.mesh.geometry = own(sc.farHill(S));
-    this.ridgeNear.mesh.geometry = own(sc.nearHill(S));
-    this.farTreesA.mesh.geometry = own(sc.farTree(S, 0));
-    this.farTreesB.mesh.geometry = own(sc.farTree(S, 1));
-    this.cloudsA.mesh.geometry = own(sc.cloud(S, 0));
-    this.cloudsB.mesh.geometry = own(sc.cloud(S, 1));
+    const parts = new Map<string, BufferGeometry>();
+    for (const step of this.skySteps(this.look, (k, g) => parts.set(k, g))) step();
+    this.applySkyParts(parts);
+    this.skyGeometries.push(...parts.values());
   }
 
   private applyLights(): void {
@@ -570,6 +717,8 @@ export class FlightWorld {
     placement.protected = frame.islander.protected ?? false;
 
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
+    this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
+    this.placeDecor(camX, view, clock, frame.reducedMotion);
     if (this.atmosphere.weather !== 'clear') this.placeWeather(this.atmosphere.weather, camX, view.visibleWorldWidth, clock, frame.reducedMotion);
 
     for (let i = 0; i < this.allBatches.length; i++) {
@@ -588,6 +737,8 @@ export class FlightWorld {
     this.prevClock = clock;
     this.hasUpdated = true;
     this.scene.updateMatrixWorld(true);
+    // A world being prepared ahead gets one more piece built, after this frame's own work.
+    this.advancePending();
   }
 
   private stepSlot<E>(slot: FlightSlot<E>, ctx: Mutable<FlightSlotContext<E>>, frame: FlightSceneFrame, step: number, extra: E | undefined): void {
@@ -606,6 +757,8 @@ export class FlightWorld {
     this.windOffset = 0;
     this.windPresence = 0;
     this.windExtraPresence = 0;
+    this.tailwindOffset = 0;
+    this.tailwindPresence = 0;
     this.transitionClock = -1e9;
   }
 
@@ -822,10 +975,8 @@ export class FlightWorld {
     if (reducedMotion) {
       this.windPresence = 0;
       this.windExtraPresence = 0;
-      if (!wind) return;
-      // Spec: under Reduce Motion, wind streaks become a still arrow, behind the Islander.
-      const scale = wind.state === 'blowing' ? 1.1 : 0.92;
-      pushMatrix(this.windStillArrows, camX - view.visibleWorldWidth * 0.36, WORLD_H * 0.76, WIND_STREAK_Z, 0, 0, wind.direction > 0 ? 0 : Math.PI, scale, scale, 1);
+      // Spec: under Reduce Motion, wind streaks become a still arrow. The forest draws none: the board's HUD
+      // shows it in its own reserved place (play/StillCue.tsx), the same at every size.
       return;
     }
 
@@ -869,6 +1020,77 @@ export class FlightWorld {
       const s = (0.9 + 0.35 * this.windExtraPresence) * presence;
       const flip = (h >>> 14) & 1 ? -1 : 1;
       pushMatrix(this.windStreaks, wx, wy, WIND_STREAK_Z - ((h >>> 15) & 1) * 0.9, 0, 0, rotZ, s * flip, s, 1);
+    }
+  }
+
+  /** The pulse of the tailwind drawn on the last update (its share of the speed), or null for none. */
+  get tailwindShown(): number | null {
+    return this.tailwindDrawn;
+  }
+
+  /**
+   * Dawn Canopy's tailwind pulse: soft see-through breeze dashes near the leaves and the clouds, behind the
+   * trees, longer and faster as the pulse speeds the glider up and shorter and slower as it eases. Its own
+   * shape, tint and material: never a gust's bright curled streak. Under Reduce Motion the forest draws none:
+   * the board's HUD shows a still chevron in one of three sizes beside the gust's still arrow (play/StillCue.tsx).
+   */
+  private placeTailwind(tailwind: FlightTailwindData | null, camX: number, view: FlightView, reducedMotion: boolean, step: number): void {
+    this.tailwindDrawn = tailwind ? tailwind.share : null;
+    if (!tailwind) {
+      this.tailwindPresence = 0;
+      return;
+    }
+    const u = tailwindStrength(tailwind);
+    if (reducedMotion) {
+      this.tailwindPresence = 0;
+      return;
+    }
+    this.tailwindPresence += (1 - this.tailwindPresence) * (1 - Math.exp(-step / 0.2));
+    this.tailwindOffset += tailwindSpeed(u) * step;
+    const span = view.visibleWorldWidth * 1.05;
+    const left = camX - span / 2;
+    const count = FLIGHT_POOL_CAPACITIES.tailwindStreaks;
+    const len = tailwindLength(u) * this.tailwindPresence;
+    for (let i = 0; i < count; i++) {
+      const h = hashInt(i * 37 + 401);
+      const [lo, hi] = TAILWIND_BANDS[i & 1];
+      const y = (lo + ((h & 0xff) / 255) * (hi - lo)) * WORLD_H;
+      const x = left + positiveMod(((h >>> 8) & 0xff) / 255 * span + this.tailwindOffset, span);
+      pushMatrix(this.tailwindStreaks, x, y, TAILWIND_Z - ((h >>> 16) & 1) * 0.6, 0, 0, 0, len, 1, 1);
+    }
+  }
+
+  /**
+   * The world's own decoration, far behind the playfield. A twinkle stays in its place in the world and
+   * keeps still under Reduce Motion; drifting and falling decoration moves on the scene clock and is
+   * removed under Reduce Motion.
+   */
+  private placeDecor(camX: number, view: FlightView, clock: number, reducedMotion: boolean): void {
+    const d = this.look.scenery.decor;
+    if (!d || (reducedMotion && d.motion !== 'twinkle')) return;
+    const depth = (CAMERA_Z - d.z) / CAMERA_Z;
+    const span = view.visibleWorldWidth * depth * 1.1;
+    const spacing = span / d.count;
+    const lo = d.band[0] * WORLD_H;
+    const height = (d.band[1] - d.band[0]) * WORLD_H;
+    // Drifting decoration blows back past the glider; falling decoration falls straight down.
+    const shift = d.motion === 'drift' ? -clock * 0.9 : 0;
+    const first = Math.floor((camX - span / 2 - shift) / spacing);
+    const last = Math.ceil((camX + span / 2 - shift) / spacing);
+    for (let slot = first; slot <= last; slot++) {
+      const h = hashInt(slot * 67 + 7);
+      const x = slot * spacing + shift + (((h >>> 4) & 0x3f) / 63 - 0.5) * spacing * 0.8;
+      const frac = ((h >>> 12) & 0xff) / 255;
+      if (d.motion === 'twinkle') {
+        const sc = reducedMotion ? 0.9 : 0.55 + 0.5 * Math.abs(Math.sin(clock * 1.7 + (h & 0xff)));
+        pushMatrix(this.decor, x, lo + frac * height, d.z, 0, 0, 0, sc, sc, 1);
+      } else if (d.motion === 'drift') {
+        const y = lo + positiveMod(frac * height - clock * 0.35 + Math.sin(clock * 1.3 + slot) * 0.25, height);
+        pushMatrix(this.decor, x, y, d.z, 0, 0, clock * 1.6 + slot, 1, 1, 1);
+      } else {
+        const y = lo + height - positiveMod(frac * height + clock * 3.4, height);
+        pushMatrix(this.decor, x, y, d.z);
+      }
     }
   }
 
@@ -934,12 +1156,14 @@ export class FlightWorld {
 
   /** Free every geometry, instance buffer, the rider, the slots and the scene's materials. */
   dispose(): void {
+    this.discardPending();
     this.rider.dispose();
     this.companion.dispose();
     this.effects.dispose();
     this.rings.dispose();
     disposeScene(this.scene, [...this.fixedGeometries, ...this.worldGeometries, ...this.skyGeometries]);
     this.materials.dispose();
+    this.tailwindMaterial.dispose();
     this.fixedGeometries.length = 0;
     this.worldGeometries.length = 0;
     this.skyGeometries.length = 0;

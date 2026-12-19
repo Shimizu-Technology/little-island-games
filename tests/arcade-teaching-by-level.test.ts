@@ -7,10 +7,11 @@
  * The "before" values come from the unchanged short calls on the same entries.
  */
 import type React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
+import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
@@ -34,21 +35,41 @@ vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+// Palm Patrol builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
+// switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
+const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
+  const served = actual.PALM_3D as Set<string>;
+  palmPrior.worlds = [...served]; served.clear();
+  return actual;
+});
+afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
 
 const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
     // Rail Parade gives its switched-on levels their own words (tests/rail-lesson-text.test.ts), so its switch is
-    // emptied here, as it was when these words were recorded, and its worlds are put back afterwards.
+    // emptied here, as it was when these words were recorded, and its worlds are put back afterwards. Palm Patrol's
+    // was emptied before the play entries were built (above), so its entry is today's own.
+    expect(palmPrior.worlds).toEqual(["w1", "endless"]);
+    expect(PALM_3D.size).toBe(0);
+    expect(arcadePlays["palm-patrol"].helperDetailInFreePlay).toBeUndefined();
     const served = RAIL_3D as Set<string>, prior = [...served];
     served.clear();
-    try { checkEveryGame(); } finally { served.clear(); for (const w of prior) served.add(w); }
+    let helped: Set<string>;
+    try { helped = checkEveryGame(); } finally { served.clear(); for (const w of prior) served.add(w); }
+    // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
+    expect(helped.has("palm-patrol endless alone")).toBe(true);
+    expect(helped.has("palm-patrol endless together")).toBe(true);
   });
 });
 
+/** Checks every game, and gives back each place whose Helper words were compared. */
 function checkEveryGame() {
   let checked = 0;
+  const helped = new Set<string>();
   for (const game of arcadeGames) {
     const play = arcadePlays[game.id];
     const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
@@ -65,7 +86,7 @@ function checkEveryGame() {
         const helperAfter = typeof play.helperDetail === "function" ? play.helperDetail(learning, level) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
         // A game that gives its own Free Play line (helperDetailInFreePlay) answers "endless" differently on purpose;
         // tests/free-play-helper.test.tsx holds every game's Free Play line.
-        if (!(level === "endless" && play.helperDetailInFreePlay)) expect(helperAfter, where).toBe(helperBefore);
+        if (!(level === "endless" && play.helperDetailInFreePlay)) { expect(helperAfter, where).toBe(helperBefore); helped.add(where); }
         // The lesson hands its own drawing exactly the same inputs whether or not it is told the level.
         if (play.Teach) {
           expect(typeof play.Teach, where).toBe("function");
@@ -80,4 +101,5 @@ function checkEveryGame() {
   }
   // Every game, its 56 levels and Free Play, alone and together.
   expect(checked).toBe(arcadeGames.length * 57 * 2);
+  return helped;
 }

@@ -1,15 +1,19 @@
 /**
  * PP1.10 (issue #233): the closet's words come from a small per-game table in presentation.ts
  * (`closetWords`), one row a game, in place of the old hard-coded Lagoon Run branch. With `PALM_3D`
- * empty, as it ships, every arcade game's closet heading, button and copy is byte-identical to
+ * empty, every arcade game's closet heading, button and copy is byte-identical to
  * `program/4.0`: each game's whole closet is hashed here and checked against the hash recorded on
  * `program/4.0` before the table existed. With a world switched on in a test's own set, Palm Patrol's
- * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes.
+ * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes. PP1.11
+ * ships the set holding World 1 and Endless (the checkpoint), so the app shows the Launchers closet; each
+ * test here starts from an empty set and the shipped worlds are put back afterwards.
+ * Rail Parade ships with every mode on (p1.12): its closet keeps program/4.0's words and pictures the child's Islander
+ * leading Rilla; with its switch emptied in a test, it is program/4.0's byte for byte.
  */
 import { createHash } from "node:crypto";
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
@@ -19,6 +23,7 @@ import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { RAIL_3D } from "../src/arcade/games/rail-parade/play/switch";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -81,9 +86,18 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
 };
 
-const world = PALM_3D as Set<string>;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const world = PALM_3D as Set<string>, shipped = [...world];
 const hold = CARGO_3D as Set<string>;
-afterEach(() => { world.clear(); hold.clear(); });
+// Rail Parade ships with every mode on (p1.12, issue #221); a test that empties it puts it back.
+const parade = RAIL_3D as Set<string>, paradeShipped = [...parade];
+beforeEach(() => world.clear());
+afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); parade.clear(); for (const mode of paradeShipped) parade.add(mode); });
+/** Runs `body` with Rail Parade's switch empty, as program/4.0 drew it, then puts it back. */
+async function paradeOff<T>(body: () => Promise<T>): Promise<T> {
+  parade.clear();
+  try { return await body(); } finally { for (const mode of paradeShipped) parade.add(mode); }
+}
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -108,29 +122,53 @@ async function closet(id: ArcadeId) {
   const tree = root!.root, text = textOf(tree), hash = createHash("sha256").update(drawing(tree)).digest("hex");
   const labels = tree.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function").map(n => n.props.label as string);
   const host = (prefix: string) => tree.findAll(n => typeof n.props.testID === "string" && n.props.testID.startsWith(prefix) && typeof n.type === "string").map(n => n.props.testID as string);
-  const launchers = host("palm-launcher-art-"), pairs = host("palm-hero-pair");
+  const launchers = host("palm-launcher-art-"), pairs = host("palm-hero-pair"), railPairs = host("rail-hero-pair"), rillas = host("rilla-art-");
   const pokos = host("cargo-poko-art-"), alone = host("cargo-hero-alone"), badges = host("outfit-badge-");
   const islanders = tree.findAll(n => String(n.type) === "Islander").length, pictures = tree.findAll(n => String(n.type) === "Image").length;
   await act(async () => root!.unmount());
-  return { text, hash, labels, launchers, pairs, pokos, alone, badges, islanders, pictures };
+  return { text, hash, labels, launchers, pairs, railPairs, rillas, pokos, alone, badges, islanders, pictures };
 }
 /** program/4.0's own closetTitle, written out here so the table is checked against it and not against itself. */
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`);
 
-describe("with PALM_3D empty, as it ships", () => {
-  it("draws every arcade game's closet byte for byte as program/4.0 did", async () => {
+describe("as it ships at the checkpoint", () => {
+  it("ships World 1 and Endless on, so Palm Patrol's closet is titled Launchers in the app", () => {
+    expect(shipped).toEqual(["w1", "endless"]);
+    for (const w of shipped) world.add(w);
+    expect(closetTitle(arcadeGames.find(g => g.id === "palm-patrol")!)).toBe("Launchers");
+  });
+});
+
+describe("with PALM_3D empty", () => {
+  it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's with its switch empty", async () => {
     expect(arcadeGames.map(g => g.id).sort()).toEqual([...arcadeIds].sort());
     const now: Record<string, string> = {};
     for (const id of arcadeIds) now[id] = (await closet(id)).hash;
+    now["rail-parade"] = (await paradeOff(() => closet("rail-parade"))).hash;
     expect(now).toEqual(PROGRAM_4_0);
+  });
+
+  it("keeps Rail Parade's closet words, now picturing the child's Islander leading Rilla in each outfit, with every mode on", async () => {
+    const before = await paradeOff(() => closet("rail-parade")), shipped = await closet("rail-parade");
+    expect(shipped.hash).not.toBe(PROGRAM_4_0["rail-parade"]);
+    expect(shipped.text).toBe(before.text);
+    expect(shipped.text).toContain("Dress Rilla");
+    expect(shipped.labels).toEqual(before.labels);
+    expect(shipped.railPairs).toHaveLength(4);
+    expect(shipped.rillas).toEqual(outfitIds.map(id => `rilla-art-${id}`));
+    expect(shipped.islanders).toBe(4);
+    expect([before.railPairs.length, before.islanders]).toEqual([0, 0]);
   });
 
   it("gives every game program/4.0's closet title on the map button and the sheet", () => {
     for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(oldTitle(game));
   });
 
-  it("has a row only for games with their own words, and Palm Patrol's, Fruit Bat Flight's and Canoe Cargo's rows are empty", () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol"]);
+  it("has a row only for games with their own words, and Palm Patrol's, Fruit Bat Flight's and Canoe Cargo's rows are empty", async () => {
+    expect(Object.keys(closetWords).sort()).toEqual(["canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
+    // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla once every mode is on; empty before.
+    expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
+    expect(await paradeOff(async () => closetWords["rail-parade"]!())).toBeUndefined();
     expect(closetWords["palm-patrol"]!()).toBeUndefined();
     // Fruit Bat Flight's Gliders words come only at its step 2 (tests/flight-gliders.test.tsx).
     expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
@@ -139,7 +177,7 @@ describe("with PALM_3D empty, as it ships", () => {
   });
 });
 
-describe("with a world switched on in the test's own set (the exported set stays empty in the app)", () => {
+describe("with a world switched on in the test's own set, starting from an empty set", () => {
   it("titles Palm Patrol's closet Launchers and speaks of using one, for any switched-on world", async () => {
     for (const on of ["w1", "endless", "w4"]) {
       world.clear();
@@ -171,6 +209,7 @@ describe("with a world switched on in the test's own set (the exported set stays
   });
 
   it("changes no other game's closet: only Palm Patrol's words and pictures switch on", async () => {
+    const rail = (await closet("rail-parade")).hash;
     world.add("w1");
     for (const id of arcadeIds) {
       const game = arcadeGames.find(g => g.id === id)!;
@@ -178,7 +217,8 @@ describe("with a world switched on in the test's own set (the exported set stays
         expect((await closet(id)).hash).not.toBe(PROGRAM_4_0[id]);
         continue;
       }
-      expect((await closet(id)).hash, id).toBe(PROGRAM_4_0[id]);
+      // Rail Parade's closet stays as it ships (every mode on); every other is program/4.0's.
+      expect((await closet(id)).hash, id).toBe(id === "rail-parade" ? rail : PROGRAM_4_0[id]);
       expect(closetTitle(game), id).toBe(oldTitle(game));
     }
   });
@@ -207,11 +247,12 @@ describe("with a Canoe Cargo world switched on in the test's own set (CARGO_3D s
   });
 
   it("changes no other game's closet: only Canoe Cargo's pictures switch on", async () => {
+    const rail = (await closet("rail-parade")).hash;
     hold.add("w1");
     hold.add("endless");
     for (const id of arcadeIds.filter(id => id !== "canoe-cargo")) {
       const game = arcadeGames.find(g => g.id === id)!;
-      expect((await closet(id)).hash, id).toBe(PROGRAM_4_0[id]);
+      expect((await closet(id)).hash, id).toBe(id === "rail-parade" ? rail : PROGRAM_4_0[id]);
       expect(closetTitle(game), id).toBe(oldTitle(game));
     }
   });
@@ -228,6 +269,9 @@ describe("the shelf and Home icon, and the stickers", () => {
   }
 
   it("keeps today's shelf and Home picture for Palm Patrol until a world is switched on, and every other game's always", () => {
+    // Rail Parade ships with every mode on, so it draws its own (tests/rail-rilla-pictures.test.tsx); with its switch empty, today's.
+    expect(arcadeShelfArt("rail-parade", 74)).toBeDefined();
+    parade.clear();
     for (const id of arcadeIds) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
     world.add("w1");
     expect(arcadeShelfArt("palm-patrol", 74)).toBeDefined();

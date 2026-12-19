@@ -76,6 +76,8 @@ export const ISLANDER_X_FLOOR = 0.22;
  * Islander's depth while preserving lush multi-layer 3D depth parallax behind z = 0.
  */
 export const CAMERA_Z = 56;
+/** The front row of the leaf floor (world units in front of the playfield). */
+export const FLOOR_FRONT_Z = 0.65;
 export const CAMERA_NEAR = 1;
 export const CAMERA_FAR = 260;
 

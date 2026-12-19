@@ -3,15 +3,25 @@
  * 3D. Each world turned on shows its 3D level cards (three star goals, no time limit), the 3D goal line, the
  * 3D result words, its own world note and its own scenery, decided level by level; every world left off
  * keeps today's. The 48 level ids, level and world names and wave counts, the tagline and the word games'
- * word list stay as they are. The exported set stays empty.
+ * word list stay as they are. PP1.11 ships the exported set holding World 1 and Endless (the checkpoint);
+ * this file empties it as it loads, so the entry it reads is today's own.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Suspense } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
+// Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
+// entries are built, and keeps the worlds it shipped with (PP1.11: World 1 and Endless) for the checkpoint test.
+const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  const served = real.PALM_3D as Set<string>;
+  palmShipped.worlds = [...served]; served.clear();
+  return real;
+});
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
 vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
@@ -41,6 +51,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/PauseMeter', () => ({ PalmPauseMet
 const { arcadePlays } = await import('../src/arcade/plays');
 const { arcadeGames, palmWorlds } = await import('../src/arcade/registry');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
+// The worlds this file emptied go back once it is done.
+afterAll(() => { const served = choose.PALM_3D as Set<string>; served.clear(); for (const w of palmShipped.worlds) served.add(w); });
 const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D } = await import('../src/arcade/games/palm-patrol/play/entry');
 const { palmWorldNote } = await import('../src/arcade/games/palm-patrol/play/notes');
 const { sceneryCycle } = await import('../src/arcade/games/palm-patrol/play/scenery');
@@ -98,8 +110,9 @@ function expect3D(entry: typeof today, level: Level, on: Set<WorldId | 'endless'
 describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
   const on = withPalm3D(today, ALL_ON);
 
-  it('leaves the exported set empty', () => {
+  it('leaves the set this file emptied at load empty, and the checkpoint shipped exactly World 1 and Endless', () => {
     expect(choose.PALM_3D.size).toBe(0);
+    expect(palmShipped.worlds).toEqual(['w1', 'endless']);
   });
 
   it('shows every later world\'s 3D level cards: three star goals, none with a time limit, and the 3D goal line', () => {
@@ -163,7 +176,14 @@ describe('with a mixed set (Worlds 1, 3 and 5 and Endless): every swapped field 
     expect(sceneryCycle('endless', MIXED)).toEqual(['w1', 'w3', 'w5']);
   });
 
-  it('shows no 3D note and keeps Endless in Coconut Cove with the switch empty, as it ships', () => {
+  it('shows no 3D note and keeps Endless in Coconut Cove as it ships at the checkpoint (World 1 and Endless)', () => {
+    const shipped = new Set(palmShipped.worlds as (WorldId | 'endless')[]);
+    for (const w of [...WORLDS, 'learn'] as const) expect(palmWorldNote(w, shipped), w).toBeUndefined();
+    expect(sceneryCycle('endless', shipped)).toEqual(['w1']);
+    expect(board3D(withPalm3D(today, shipped), 'endless').props.scenery).toEqual(['w1']);
+  });
+
+  it('shows no 3D note and keeps Endless in Coconut Cove with the switch empty', () => {
     for (const w of [...WORLDS, 'learn'] as const) expect(palmWorldNote(w), w).toBeUndefined();
     expect(sceneryCycle('endless')).toEqual(['w1']);
     expect(withPalm3D(today)).toBe(today);
