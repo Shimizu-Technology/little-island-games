@@ -11,7 +11,9 @@
  *   - It never reads Bibi's state. Like a player who knows her well, it works out which ball she is
  *     after and how tired she is from what it has seen, and pictures where she will run from where
  *     her paddle stands.
- *   - It cannot know where a serve will go until that serve moves.
+ *   - It cannot know where a serve will go until that serve moves. It does practise: for each kind of
+ *     court it has played many pairs of serves in its head, so it knows which gaps between two serves
+ *     tend to bring both balls home together, and times its points to avoid them.
  *
  * It aims for the open corner, with or without a flick: the shot Bibi falls furthest short of. With
  * two balls in play it also keeps them from coming home to opposite corners at the same moment, by

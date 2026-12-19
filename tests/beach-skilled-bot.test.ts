@@ -43,8 +43,8 @@ describe("the skilled bot is a player", () => {
 
   it("only drags within its speed, lifts for at least 0.05 s, and moves its paddle by touch alone", () => {
     let lifts = 0;
-    // It seldom needs to lift its finger, so one of these is a match where it does.
-    for (const [level, seed] of [["w6-8", SEEDS[0]], ["w6-8", SEEDS[1]], ["w4-1", 32677]] as const) {
+    // It seldom needs to lift its finger, so this plays enough matches for one where it does.
+    for (const [level, seed] of [["w6-8", SEEDS[0]] as const, ...SEEDS.slice(0, 8).map((s) => ["w3-8", s] as const)]) {
       let up = -1,
         frame = 0,
         glided = false,

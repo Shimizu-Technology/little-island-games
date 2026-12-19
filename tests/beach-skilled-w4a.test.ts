@@ -1,14 +1,14 @@
 /**
- * The skilled bot wins every World 4 match cleanly: 8 levels, 3 strengths, Helper off and on, 40 seeds
+ * The skilled bot wins every match of World 4's levels 1 to 4 cleanly: 4 levels, 3 strengths, Helper off and on, 40 seeds
  * (spec-beach-ball: "Skilled bot check"). tests/helpers/beach-skilled-sweep.ts says what clean means.
- * Each world has its own file so that no file holds a CI worker for long.
+ * Each half of this world has its own file so that no file holds a CI worker for long.
  */
 import { describe, expect, it } from "vitest";
 import type { LevelId } from "../src/arcade/types";
 import { fault, sweepLevel, sweepSeeds } from "./helpers/beach-skilled-sweep";
 
-describe("the skilled bot in World 4", () => {
-  for (let n = 1; n <= 8; n++)
+describe("the skilled bot in World 4, levels 1 to 4", () => {
+  for (let n = 1; n <= 4; n++)
     it(`wins every match of level ${n} with 3 stars and no stuck ball`, () => {
       const matches = sweepLevel(`w4-${n}` as LevelId);
       expect(matches).toHaveLength(6 * sweepSeeds().length);
