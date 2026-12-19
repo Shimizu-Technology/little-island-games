@@ -71,11 +71,12 @@ describe('spoken lines and their recordings', () => {
     expect(spoken).toEqual(['arcade-rail-learn']);
   });
 
-  it('keeps Rail Parade\'s new intro quiet until both voices speak its words', () => {
+  it('speaks Rail Parade\'s new intro, recorded word for word', () => {
     // One spoken intro serves every Rail Parade world, so its words hold for the 3D parade and the old board alike.
     expect(lines['arcade-rail-intro']).toBe('Lead the chicks home. Swipe to turn. Watch for the edge, your parade, and the tree snake when he comes.');
     expect(lines['arcade-rail-intro']).not.toMatch(/arrow|tap|brown/i);
-    expect(UNRECORDED.has('arcade-rail-intro')).toBe(true);
+    expect(UNRECORDED.has('arcade-rail-intro')).toBe(false);
+    expect(clips['arcade-rail-intro']).toBe(lines['arcade-rail-intro']);
     // Clever Chicks is still the old version at the checkpoint, so its line and recording stay as they are.
     expect(UNRECORDED.has('arcade-rail-learn')).toBe(false);
   });

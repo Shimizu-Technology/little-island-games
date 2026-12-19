@@ -122,7 +122,7 @@ describe('as it ships at the checkpoint', () => {
     expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.ParadeBoard);
     expect(m.play.level('w2-3').name).toBe('Follow Mama');
     expect(m.play.level('w1-3').name).toBe('Follow the leader');
-    // One spoken intro serves every world, as before; its new words wait in src/arcade/unrecorded.ts for recording.
+    // One spoken intro serves every world, as before.
     expect(m.play.speech(false)).toBe('arcade-rail-intro');
     expect(m.play.speech(true)).toBe('arcade-rail-learn');
   });
