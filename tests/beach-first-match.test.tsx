@@ -271,7 +271,7 @@ describe('Journey 1: from opening Beach Ball on a fresh profile, the fourth tap 
     taps += 2;
     expect(shown.lesson).toHaveLength(1);
     expect(shown.demo).toHaveLength(0);
-    expect(shown.lesson[0].props).toEqual({ together: false, outfit: 'island', active: true });
+    expect(shown.lesson[0].props).toEqual({ together: false, counting: false, outfit: 'island', active: true });
     expect(byTestID('beach-lesson')).toHaveLength(1);
     expect(surfaces()).toEqual(['beach-lesson-gl']);
     // The lesson plays on the real rules: by 2 s the thumb has slid the child's paddle across and flicked the ball back.
@@ -324,7 +324,7 @@ describe("a mixed switch on the real screen: each level's Show me", () => {
     const shown = await showMe('w1-2', undefined, true);
     expect(shown.frames).toHaveLength(1);
     expect(shown.lesson).toHaveLength(1);
-    expect(shown.lesson[0].props).toEqual({ together: true, outfit: 'island', active: true });
+    expect(shown.lesson[0].props).toEqual({ together: true, counting: false, outfit: 'island', active: true });
     const states = await draw('beach-lesson-gl', 230);
     expect(gl.worlds[0].looks).toEqual(['look', coralIslander]);
     expect(states.at(-1)!.mode).toBe('together');

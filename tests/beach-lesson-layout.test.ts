@@ -3,11 +3,15 @@
  * pinned "I'm ready · let's play" button. The two screen sizes are the program's smallest phone held upright
  * (320 x 568) and a small phone held sideways (667 x 375). The expected sizes are what the web build measured with
  * the sheet open: a 244 x 325 picture upright, and 176 pt of room between the picture's top and the footer sideways.
+ *
+ * BB1.23 (issue #291): Counting Coast's lesson also draws the board's scores, its "Count +2" and its "+2". They are read
+ * here for every moment of both lessons, at those two sizes, a tall phone's and an iPad's.
  */
 import { describe, expect, it } from 'vitest';
-import { beachFraming, courtToScreen, PADDLE_Y, type BeachMode } from '../src/arcade/games/beach-ball/play/framing';
-import { THUMB_Y } from '../src/arcade/games/beach-ball/play/lesson';
-import { LESSON_END_PAD, LESSON_MAX_H, LESSON_MIN_H, lessonBox, lessonInsets } from '../src/arcade/games/beach-ball/play/lessonLayout';
+import { beachFraming, clearOfBall, courtToScreen, PADDLE_Y, rectsOverlap, type BeachMode, type Rect } from '../src/arcade/games/beach-ball/play/framing';
+import { drawnHud } from '../src/arcade/games/beach-ball/play/hudView';
+import { BeachLessonRound, lessonFor, THUMB_Y } from '../src/arcade/games/beach-ball/play/lesson';
+import { LESSON_END_PAD, LESSON_MAX_H, LESSON_MIN_H, LESSON_POP, lessonBox, lessonFraming, lessonInsets, lessonPop } from '../src/arcade/games/beach-ball/play/lessonLayout';
 
 const NONE = { top: 0, bottom: 0 };
 const UPRIGHT = { width: 320, height: 568, insets: NONE, fontScale: 1 };
@@ -82,5 +86,57 @@ describe('the Show me beach with the start button pinned under it', () => {
     const box = lessonBox(SIDEWAYS);
     const f = beachFraming(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 'solo');
     expect(courtToScreen(f, 180, THUMB_Y[0]).y + RING).toBeGreaterThan(box.height);
+  });
+});
+
+describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
+  const SCREENS = {
+    'a 320 x 568 phone held upright': UPRIGHT,
+    'a 667 x 375 phone held sideways': SIDEWAYS,
+    'a 402 x 874 phone held upright': { width: 402, height: 874, insets: { top: 59, bottom: 34 }, fontScale: 1 },
+    'an 820 x 1180 iPad': { width: 820, height: 1180, insets: { top: 24, bottom: 20 }, fontScale: 1 },
+  };
+  const inside = (r: Rect, box: { width: number; height: number }) => r.x >= 0 && r.y >= 0 && r.x + r.width <= box.width && r.y + r.height <= box.height;
+
+  for (const [name, screen] of Object.entries(SCREENS)) for (const mode of ['solo', 'together'] as const) {
+    it(`${mode}, on ${name}: everything is whole, readable, apart from the rest and never over a live ball`, () => {
+      const box = lessonBox(screen), framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), mode));
+      const { scores, count } = framing.hud, words = [scores.seat0, scores.seat1, count];
+      // Each stands whole in the picture and clear of the others and of the whole court.
+      words.forEach((r, i) => {
+        expect(inside(r, box), `${i}`).toBe(true);
+        expect(rectsOverlap(r, framing.court), `${i}`).toBe(false);
+        for (const other of words.slice(i + 1)) expect(rectsOverlap(r, other), `${i}`).toBe(false);
+      });
+      // "Count +2" has the room for text of at least 11 pt, along its line and across it.
+      const [along, across] = count.rotation === 90 ? [count.height, count.width] : [count.width, count.height];
+      expect(along).toBeGreaterThanOrEqual(80);
+      expect(across).toBeGreaterThanOrEqual(18);
+      const round = new BeachLessonRound(lessonFor(true, mode === 'together'));
+      let pops = 0;
+      while (!round.done) {
+        round.advance(1 / 60);
+        const s = round.state;
+        for (const pop of drawnHud(s, framing).pops.map(p => lessonPop(framing, p))) {
+          pops++;
+          expect(pop.place.rotation).toBe(0);
+          expect(pop.place.width).toBeGreaterThanOrEqual(LESSON_POP.width);
+          expect(pop.place.height).toBeGreaterThanOrEqual(LESSON_POP.height);
+          expect(inside(pop.place, box)).toBe(true);
+          for (const r of words) expect(rectsOverlap(pop.place, r)).toBe(false);
+          for (const b of s.balls.filter(b => b.wait === 0)) expect(clearOfBall(framing, pop.place, b)).toBe(true);
+        }
+      }
+      expect(pops).toBeGreaterThan(40);
+    });
+  }
+
+  it('a "+2" on the side where the scores stand goes to the other side of a wide picture\'s court', () => {
+    const box = lessonBox(SIDEWAYS), framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), 'solo'));
+    const pop = { id: '0-1', value: 2, scorer: 0 as const, opacity: 1, scale: 1 };
+    const place = (x: number) => lessonPop(framing, { ...pop, place: { ...courtToScreen(framing, x, 24), width: 17, height: 9, rotation: 0 as const } }).place;
+    expect(place(300).x).toBeGreaterThan(framing.court.x + framing.court.width);
+    const moved = place(20);
+    for (const r of [framing.hud.scores.seat0, framing.hud.scores.seat1, framing.hud.count]) expect(rectsOverlap(moved, r)).toBe(false);
   });
 });

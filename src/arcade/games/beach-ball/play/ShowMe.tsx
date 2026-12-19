@@ -11,11 +11,14 @@ import type { OutfitId } from '../../../progress';
 import { BeachWorld } from '../three/BeachWorld';
 import type { Seat } from './controls';
 import { BeachEffects } from './effects';
-import { beachFraming, courtToScreen } from './framing';
+import { beachFraming, courtToScreen, type BeachFraming } from './framing';
+import { BeachHud } from './Hud';
+import { drawnHud, sameDrawn, type DrawnHud } from './hudView';
 import { TICKS_PER_SECOND } from './constants';
-import { BeachLessonRound, SOLO_LESSON, THUMB_Y, TOGETHER_LESSON } from './lesson';
-import { lessonBox, lessonInsets } from './lessonLayout';
+import { BeachLessonRound, lessonFor, THUMB_Y, type BeachLessonScript } from './lesson';
+import { lessonBox, lessonFraming, lessonInsets, lessonPop } from './lessonLayout';
 import { beachScene } from './scene';
+import type { SpokenNames } from './voice';
 
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
 export const LESSON_REST = 1.2;
@@ -33,9 +36,16 @@ export type LessonThumbs = readonly [{ x: number; y: number } | null, { x: numbe
 const NO_THUMBS: LessonThumbs = [null, null];
 const sameThumbs = (a: LessonThumbs, b: LessonThumbs) => a.every((t, i) => (t === null ? b[i] === null : b[i] !== null && b[i]!.x === t.x && b[i]!.y === t.y));
 
+/** This is Counting Coast's score line in the lesson: the board's own HUD for this moment, and where it stands. */
+type Count = { readonly framing: BeachFraming; readonly drawn: DrawnHud };
+/** The lesson has no Family Setup names, so its score line names the child "You" against Bibi, or the two players by number. */
+const NAMES: Record<'solo' | 'together', SpokenNames> = { solo: ['You', 'Bibi'], together: ['Player 1', 'Player 2'] };
+/** A lesson's HUD has no Finish to press. */
+const noFinish = () => {};
+
 /** Each showing of the lesson has its real round, the effects tracker that reads it, and its own clock. */
 type Showing = { round: BeachLessonRound; fx: BeachEffects; clock: number; rest: number; covered: boolean };
-const show = (together: boolean): Showing => ({ round: new BeachLessonRound(together ? TOGETHER_LESSON : SOLO_LESSON), fx: new BeachEffects(), clock: 0, rest: 0, covered: false });
+const show = (script: BeachLessonScript): Showing => ({ round: new BeachLessonRound(script), fx: new BeachEffects(), clock: 0, rest: 0, covered: false });
 
 /** This runs a new showing's real round, and its effects, straight on to the script's still, a few ticks at a time. */
 function runToStill(s: Showing) {
@@ -52,6 +62,8 @@ function runToStill(s: Showing) {
 export type BeachLessonProps = {
   /** When this is set, both Islanders rally from opposite ends; otherwise the solo lesson plays against Bibi. */
   together?: boolean;
+  /** When this is set, the lesson is Counting Coast's own, where each splash counts 2 and the score shows over the beach. */
+  counting?: boolean;
   /** This is Seat 0's paddle design, from the child's saved unlock. */
   outfit?: OutfitId;
   active?: boolean;
@@ -64,7 +76,8 @@ export type BeachLessonProps = {
  * paddle design. Solo, a thumb on the sand slides the paddle in front of the ball and keeps sliding as it hits, the
  * angled shot gets past Bibi's driftwood paddle, and the ball comes back on its shrinking drop-in ring. With two
  * players, Player 2's Islander follows the board's rule for a match with no saved learner given, the neutral coral
- * Islander, and both Islanders rally from opposite ends.
+ * Islander, and both Islanders rally from opposite ends. Counting Coast's lesson also draws the board's own score line,
+ * its "Count +2" and the "+2" of each splash (Hud.tsx), worked out from the round as a match's are.
  *
  * It loops with a soft fade and makes no sounds. With Reduce Motion it is one still frame of the real run, as every
  * other 3D lesson is: the round is run up to the script's still and drawn once, with the board's Reduce Motion look,
@@ -73,14 +86,17 @@ export type BeachLessonProps = {
  * freed; the lesson holds where it was and goes on from there when it is active again, except that a showing already
  * fading out starts again from the beginning. Everything goes when the sheet closes.
  */
-export function BeachLesson({ together = false, outfit = 'island', active = true }: BeachLessonProps) {
+export function BeachLesson({ together = false, counting = false, outfit = 'island', active = true }: BeachLessonProps) {
   const reduced = useReducedMotion();
+  const script = lessonFor(counting, together);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState<IslanderLook>(islander);
   const [cover] = useState(() => new Animated.Value(0));
   const [thumbs, setThumbs] = useState<LessonThumbs>(NO_THUMBS);
   const shown = useRef<LessonThumbs>(NO_THUMBS);
+  const [count, setCount] = useState<Count | null>(null);
+  const counted = useRef<Count | null>(null);
   const showing = useRef<Showing | null>(null);
   const world = useRef<BeachWorld | null>(null);
   // The picture is sized so the whole court shows above the sheet's pinned start button (lessonLayout.ts).
@@ -90,7 +106,7 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
   // A new lesson, paddle design or motion setting starts a new showing on the next drawn frame.
   useEffect(() => () => {
     showing.current = null;
-  }, [together, outfit, reduced]);
+  }, [script, outfit, reduced]);
   // The beach is freed whenever its surface goes: on becoming inactive, on any change that builds a new one, and
   // when the sheet closes. The veil is lifted too, so a fade cut short never hides what comes next, and a showing that
   // was already fading out is dropped, so coming back starts the next showing instead of an uncovered last moment.
@@ -100,9 +116,11 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     world.current = null;
     shown.current = NO_THUMBS;
     setThumbs(NO_THUMBS);
+    counted.current = null;
+    setCount(null);
     cover.stopAnimation();
     cover.setValue(0);
-  }, [look, together, outfit, reduced, active, cover]);
+  }, [look, script, outfit, reduced, active, cover]);
 
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
@@ -113,7 +131,7 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
     const beach = (world.current ??= new BeachWorld(look, together ? coralIslander : null, { designs: [outfit] }));
     let s = showing.current;
     if (!s) {
-      s = showing.current = show(together);
+      s = showing.current = show(script);
       // With Reduce Motion the real run goes straight on to its still, which every frame after this draws again.
       if (reduced) runToStill(s);
     } else if (!reduced && s.round.done) {
@@ -122,7 +140,7 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
         s.covered = true;
         fade(1);
       } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
-        s = showing.current = show(together);
+        s = showing.current = show(script);
         fade(0);
       }
     }
@@ -155,21 +173,42 @@ export function BeachLesson({ together = false, outfit = 'island', active = true
       shown.current = next;
       setThumbs(next);
     }
-  }, [look, together, outfit, reduced, fade]);
+    if (counting) {
+      const own = lessonFraming(framing), drawn = drawnHud(state, own);
+      const now: Count = { framing: own, drawn: { ...drawn, pops: drawn.pops.map(pop => lessonPop(own, pop)) } };
+      if (!sameDrawn(counted.current, now)) {
+        counted.current = now;
+        setCount(now);
+      }
+    }
+  }, [look, together, counting, script, outfit, reduced, fade]);
 
-  const label = reduced
-    ? together
-      ? 'Two Islanders rally from opposite ends of the beach. Player 2 has just slid their paddle in front of the ball and sent it back down to Player 1.'
-      : 'Your Islander has just slid the paddle through the ball as it hit, so the ball flies off at an angle, up the beach toward Bibi’s end.'
-    : together
-      ? 'Two Islanders rally from opposite ends of the beach. Each player slides their own paddle in front of the ball, and the ball goes back and forth.'
-      : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
-  return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={label} style={[styles.frame, { height: box.height }]}>
+  return <View testID="beach-lesson" accessible accessibilityRole="image" accessibilityLabel={lessonLabel(counting, together, reduced)} style={[styles.frame, { height: box.height }]}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="beach-lesson-gl"/>}
+    {active && count ? <BeachHud framing={count.framing} drawn={count.drawn} mode={script.mode} names={NAMES[script.mode]} freePlay={false} ownPause={false}
+      active={active} over={false} reduced={reduced} onFinish={noFinish}/> : null}
     {active && thumbs[0] ? <Thumb seat={0} x={thumbs[0].x} y={thumbs[0].y}/> : null}
     {active && thumbs[1] ? <Thumb seat={1} x={thumbs[1].x} y={thumbs[1].y}/> : null}
     <Animated.View pointerEvents="none" style={[styles.fill, { backgroundColor: PAPER, opacity: cover }]}/>
   </View>;
+}
+
+/** This says what the lesson shows, for a screen reader: the whole lesson, or the one still under Reduce Motion. */
+function lessonLabel(counting: boolean, together: boolean, reduced: boolean): string {
+  if (counting) {
+    if (reduced) return together
+      ? 'The ball has just splashed past Player 2’s paddle. The splash counts 2, so Player 1’s score is 2.'
+      : 'The ball has just splashed past Bibi’s paddle. The splash counts 2, so your score is 2.';
+    return together
+      ? 'Player 1 slides their paddle through the ball as it hits, so the ball flies off at an angle, past Player 2’s paddle. The splash counts 2, so Player 1’s score is 2. Then Player 2 sends the next ball back.'
+      : 'Your Islander slides the paddle through the ball as it hits, so the ball flies off at an angle, past Bibi’s paddle. The splash counts 2, so your score is 2. Then the ball drops back in on its shrinking ring.';
+  }
+  if (reduced) return together
+    ? 'Two Islanders rally from opposite ends of the beach. Player 2 has just slid their paddle in front of the ball and sent it back down to Player 1.'
+    : 'Your Islander has just slid the paddle through the ball as it hit, so the ball flies off at an angle, up the beach toward Bibi’s end.';
+  return together
+    ? 'Two Islanders rally from opposite ends of the beach. Each player slides their own paddle in front of the ball, and the ball goes back and forth.'
+    : 'Your Islander slides the paddle in front of the ball and keeps sliding as it hits, so the ball flies off at an angle, past Bibi’s paddle. Then the ball drops back in on its shrinking ring.';
 }
 
 /** This is the size of the thumb's touch-point ring, in points. */

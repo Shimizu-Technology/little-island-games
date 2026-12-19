@@ -5,10 +5,14 @@
  * empty, so this file passes its own `{ "w1", "endless" }` switch, the Stage 2 checkpoint. The lesson, its script,
  * the beach and its effects, the GL surface and three.js load only the first time the sheet draws the lesson, never
  * with the game list.
+ *
+ * BB1.23 (issue #291): with all eight entries every level gets the 3D lesson, and Counting Coast gets its own, where each
+ * splash counts 2. A mixed set leaves the levels it doesn't hold on the 2D `Demo`.
  */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { worldIds, type WorldId } from '../src/arcade/types';
 
 // The same mocks tests/rail-lesson-lazy.test.tsx uses for the other games, and nothing for Beach Ball's lesson.
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -74,7 +78,7 @@ describe("Beach Ball's lesson under the Stage 2 switch", () => {
       expect(el.type, name).toBe(React.Suspense);
       const lesson = el.props.children as El;
       expect(lesson.type, name).toBe(BeachLessonLazy);
-      expect(lesson.props, name).toEqual({ together, outfit: 'starlight', active });
+      expect(lesson.props, name).toEqual({ together, counting: false, outfit: 'starlight', active });
     }
   });
 
@@ -85,6 +89,53 @@ describe("Beach Ball's lesson under the Stage 2 switch", () => {
     expect(off).toHaveLength(48);
     for (const level of off) for (const together of [false, true]) expect(beach3DLesson(teach(level, { together }) as never, STAGE_2), level.id).toBeNull();
     expect(beach3DLesson(teach(undefined) as never, STAGE_2)).toBeNull();
+  });
+});
+
+describe("Beach Ball's lesson with every world on, and with a mixed set", () => {
+  const ALL: ReadonlySet<WorldId | 'endless'> = new Set([...worldIds, 'endless' as const]);
+  const MIXED: ReadonlySet<WorldId | 'endless'> = new Set(['w3', 'learn'] as const);
+
+  it('draws the 3D lesson for exactly the levels the set holds, with Counting Coast counting', async () => {
+    const { beach3DLesson, BeachLessonLazy } = await import('../src/arcade/games/beach-ball/play/entry');
+    const { beachLevels } = await import('../src/arcade/games/beach-ball/engine');
+    expect(ALL.size).toBe(8);
+    for (const [on, want] of [[ALL, 57], [MIXED, 16]] as const) {
+      let drawn = 0;
+      for (const level of [...beachLevels, 'endless' as const]) for (const together of [false, true]) {
+        const world = level === 'endless' ? level : level.world, name = `${level === 'endless' ? level : level.id} ${together}`;
+        const el = beach3DLesson(teach(level, { together, learning: world === 'learn' }) as never, on) as unknown as El | null;
+        if (!on.has(world)) { expect(el, name).toBeNull(); continue; }
+        drawn++;
+        const lesson = el!.props.children as El;
+        expect(lesson.type, name).toBe(BeachLessonLazy);
+        expect(lesson.props, name).toEqual({ together, counting: world === 'learn', outfit: 'sunhat', active: true });
+      }
+      expect(drawn).toBe(want * 2);
+      expect(beach3DLesson(teach(undefined) as never, on)).toBeNull();
+    }
+  });
+
+  it("keeps the 2D Demo, through the game's own Teach, for the levels a mixed set leaves off", async () => {
+    vi.resetModules();
+    const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
+    const { arcadePlays } = await import('../src/arcade/plays');
+    const { Demo } = await import('../src/arcade/action/Teaching');
+    const { beachLevels } = await import('../src/arcade/games/beach-ball/engine');
+    const served = BEACH_3D as Set<string>, Teach = arcadePlays['beach-ball'].Teach as (p: object) => El;
+    for (const world of MIXED) served.add(world);
+    try {
+      for (const level of [...beachLevels, 'endless' as const, undefined]) {
+        const world = level === 'endless' ? level : level?.world, learning = world === 'learn', el = Teach(teach(level, { learning }));
+        if (world && MIXED.has(world)) expect(el.type, world).toBe(React.Suspense);
+        else {
+          expect(el.type, world).toBe(Demo);
+          expect(el.props, world).toEqual({ palm: false, learning });
+        }
+      }
+    } finally {
+      served.clear();
+    }
   });
 });
 
@@ -126,7 +177,7 @@ describe("Beach Ball's lesson and the game list", () => {
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => { tree = TestRenderer.create(el); });
     expect(loaded).toEqual(['ShowMe']);
-    expect(seen.at(-1)).toEqual({ together: true, outfit: 'explorer', active: false });
+    expect(seen.at(-1)).toEqual({ together: true, counting: false, outfit: 'explorer', active: false });
     act(() => tree.unmount());
     unwatch();
   });

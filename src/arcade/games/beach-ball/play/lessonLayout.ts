@@ -1,3 +1,6 @@
+import { CLEAR_PT, COURT_W, rectsOverlap, SIDE_PAD_PT, type BeachFraming, type BeachHud, type HudPlacement, type Rect } from './framing';
+import type { DrawnPop } from './hudView';
+
 /**
  * How big the "Show me" beach is, so the whole court shows above the sheet's pinned start button (TeachStart.tsx)
  * without scrolling. The picture keeps the shape every 3D lesson has (3:4, at most 420 pt tall) where the screen has
@@ -67,3 +70,59 @@ export function lessonInsets(width: number, height: number) {
   const pad = width > height ? LESSON_END_PAD : 0;
   return { top: pad, bottom: pad, left: 0, right: 0 } as const;
 }
+
+/** Counting Coast's lesson draws each "+2" at least this big (pt), so it can be read in the small picture. */
+export const LESSON_POP = { width: 56, height: 28 } as const;
+/** In a wide picture the solo scores and the subtitle are rows this tall (pt) beside the court. */
+const ROW_H = 36;
+/** In a wide two-player picture the turned subtitle is this long (pt). */
+const COUNT_LEN = 88;
+
+const placed = (x: number, y: number, width: number, height: number, rotation: HudPlacement['rotation'] = 0): HudPlacement => ({ x, y, width, height, rotation });
+
+/**
+ * Where Counting Coast's lesson draws its scores and its "Count +2". The board's HUD keeps room for Back, Pause and
+ * Finish, which a lesson never draws, and in the small picture that room is needed. So the solo scores take the whole
+ * top bar, or start at the top of the left margin in a wide picture. With two players the turned scores stay in the
+ * right rail as in a match, and in a wide picture, where the rail is too short for it, the turned subtitle stands in
+ * a second column beside them.
+ */
+export function lessonFraming(f: BeachFraming): BeachFraming {
+  const { hud, width: w, height: h } = f;
+  if (f.layout === 'top-bar') {
+    const { y, height } = hud.scores.seat0, half = (w - 2 * SIDE_PAD_PT) / 2, under = { ...hud.count, x: SIDE_PAD_PT, width: 2 * half };
+    return withHud(f, { scores: { seat0: placed(SIDE_PAD_PT, y, half, height), seat1: placed(SIDE_PAD_PT + half, y, half, height) }, count: under, matchPoint: [under] });
+  }
+  if (f.layout === 'end-pad') return f;
+  if (f.mode === 'solo') {
+    const { x, width } = hud.scores.seat0, top = (h - 3 * ROW_H - 2 * CLEAR_PT) / 2, row = (k: number) => placed(x, top + k * (ROW_H + CLEAR_PT), width, ROW_H);
+    return withHud(f, { scores: { seat0: row(0), seat1: row(1) }, count: row(2) });
+  }
+  const rail = hud.scores.seat0;
+  return withHud(f, { count: placed(rail.x + rail.width + CLEAR_PT, (h - COUNT_LEN) / 2, rail.width, COUNT_LEN, 90) });
+}
+const withHud = (f: BeachFraming, hud: Partial<BeachHud>): BeachFraming => ({ ...f, hud: { ...f.hud, back: null, finish: null, ...hud } });
+
+/**
+ * A "+2" as the lesson draws it: upright, since one child is watching, and big enough to read. It keeps the middle the
+ * board gave it, moved only as far as the picture's edges and the top bar ask. A wide picture's court is too small
+ * for it, so there it stands beside the court at the same end, on the splash's side unless the scores are there.
+ */
+export function lessonPop(f: BeachFraming, pop: DrawnPop): DrawnPop {
+  const at = pop.place,
+    width = Math.max(LESSON_POP.width, at.width),
+    height = Math.max(LESSON_POP.height, at.height),
+    top = f.layout === 'top-bar' ? f.topReserved : CLEAR_PT,
+    midX = at.x + at.width / 2,
+    y = clamp(at.y + at.height / 2 - height / 2, top, f.height - CLEAR_PT - height);
+  const put = (x: number): HudPlacement => placed(clamp(x, CLEAR_PT, f.width - CLEAR_PT - width), y, width, height);
+  if (f.layout !== 'side-hud') return { ...pop, place: put(midX - width / 2) };
+  const left = put(f.court.x - f.overhang - CLEAR_PT - width),
+    right = put(f.court.x + f.court.width + f.overhang + CLEAR_PT),
+    onLeft = midX < f.court.x + (COURT_W / 2) * f.scale,
+    words: readonly Rect[] = [f.hud.scores.seat0, f.hud.scores.seat1, f.hud.count],
+    free = (r: Rect) => words.every(word => !rectsOverlap(word, r)),
+    [near, far] = onLeft ? [left, right] : [right, left];
+  return { ...pop, place: free(near) ? near : far };
+}
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

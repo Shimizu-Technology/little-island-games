@@ -1,7 +1,7 @@
 /**
  * The 3D Beach Ball "Show me" lessons as rounds of the real game (spec-beach-ball: "Real-engine Show me
- * lesson"). Each lesson is a real World 1 match, created by the real rules with a fixed seed and played by a
- * scripted list of touches, each made on an exact rules tick (1/500 s), as a child's finger would make it.
+ * lesson"). Each lesson is a real match on World 1's or Counting Coast's first level, created by the real rules with
+ * a fixed seed and played by a scripted list of touches, each made on an exact rules tick (1/500 s), as a child's finger would make it.
  * Nothing is hand-animated: every serve, bounce, paddle hit and point comes from `beachPlayStep`, and the beach
  * draws whatever the rules do with these touches. Bibi makes her own moves, as she does in a real match.
  * tests/beach-lesson.test.ts proves what each lesson shows. The lessons make no sounds of their own.
@@ -14,7 +14,12 @@
  *
  * The two-player lesson: both Islanders rally from opposite ends. A thumb at each end slides that end's paddle in
  * front of the ball and holds it still for a soft return, and the ball goes back and forth.
+ *
+ * Worlds 1 to 6 and Free Play show those two lessons, always on World 1's court. Counting Coast has its own two, on
+ * its own first level, whose points count by twos: a flicked shot gets past the paddle at the far end, the splash
+ * adds 2 to the score, and the ball comes back on its drop-in ring.
  */
+import type { LevelId } from '../../../types';
 import { MID_X, PADDLE_Y, TICKS_PER_SECOND, ticksOf } from './constants';
 import type { Seat } from './controls';
 import { beachPlayStep, createBeachPlay, type BeachEvent, type BeachPlayInput, type BeachPlayState } from './engine';
@@ -23,8 +28,8 @@ import { beachPlayStep, createBeachPlay, type BeachEvent, type BeachPlayInput, t
 export type LessonInput = readonly [tick: number, input: BeachPlayInput];
 
 export type BeachLessonScript = {
-  /** The lesson plays this real World 1 level with this seed, as a match of this mode (a solo one is against Gentle Bibi). */
-  readonly level: 'w1-1';
+  /** The lesson plays this real level with this seed, as a match of this mode (a solo one is against Gentle Bibi). */
+  readonly level: LevelId;
   readonly seed: number;
   readonly mode: 'solo' | 'together';
   readonly inputs: readonly LessonInput[];
@@ -116,6 +121,57 @@ export const TOGETHER_LESSON: BeachLessonScript = {
   end: ticksOf(5.9),
   still: ticksOf(3.6),
 };
+
+/**
+ * Player 1's thumb in both of Counting Coast's lessons. Its ball is calmer than World 1's, so it reaches the child's
+ * end at about 1.85 s, and the slide and the flick are timed to it: the paddle slides to the left of the ball's path
+ * (0.4 s to 1.2 s), then flicks right through the ball (1.72 s to 1.88 s), so the return flies off to the right.
+ */
+const COUNT_FLICK: readonly LessonInput[] = [
+  press(ticksOf(0.4), 0, MID_X),
+  ...slide(ticksOf(0.4), ticksOf(1.2), 0, MID_X, 52),
+  ...slide(ticksOf(1.72), ticksOf(1.88), 0, 52, 130),
+];
+
+/**
+ * Counting Coast's solo lesson on learn-1, as tests/beach-lesson.test.ts proves it. The flicked shot goes wide of
+ * Bibi's paddle at about 4.21 s, and that splash counts 2. The ball comes back on its drop-in ring and is served
+ * toward Bibi at about 6.01 s, and the lesson ends at 6.4 s. The Reduce Motion still is the moment at 4.6 s, with the
+ * "+2" showing, the score at 2 and the thumb still down.
+ */
+export const COUNT_LESSON: BeachLessonScript = {
+  level: 'learn-1',
+  seed: 0,
+  mode: 'solo',
+  inputs: byTick([...COUNT_FLICK, lift(ticksOf(5), 0)]),
+  end: ticksOf(6.4),
+  still: ticksOf(4.6),
+};
+
+/**
+ * Counting Coast's two-player lesson on learn-1, as tests/beach-lesson.test.ts proves it. Player 1 makes the same
+ * flicked shot. Player 2 slides across after it (2.9 s to 3.5 s) but not far enough, so it splashes in the corner at
+ * about 4.21 s and counts 2. Then Player 2 slides back in front of the next ball (6.1 s to 6.6 s) and holds still, and
+ * sends it back softly at about 7.03 s. The lesson ends at 7.5 s. The Reduce Motion still is the moment at 4.6 s,
+ * with the "+2" showing, Player 1's score at 2 and both thumbs down.
+ */
+export const COUNT_TOGETHER_LESSON: BeachLessonScript = {
+  level: 'learn-1',
+  seed: 0,
+  mode: 'together',
+  inputs: byTick([
+    ...COUNT_FLICK,
+    press(ticksOf(0.5), 1, MID_X),
+    ...slide(ticksOf(2.9), ticksOf(3.5), 1, MID_X, 225),
+    ...slide(ticksOf(6.1), ticksOf(6.6), 1, 225, 130),
+  ]),
+  end: ticksOf(7.5),
+  still: ticksOf(4.6),
+};
+
+/** This gives the lesson a sheet shows: Counting Coast's own for its levels, and World 1's for every other level and Free Play. */
+export const lessonFor = (counting: boolean, together: boolean): BeachLessonScript =>
+  counting ? (together ? COUNT_TOGETHER_LESSON : COUNT_LESSON) : together ? TOGETHER_LESSON : SOLO_LESSON;
 
 /**
  * One lesson round: real rules state, moved in whole ticks, with each scripted input made on its own tick before

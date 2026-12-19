@@ -1,6 +1,6 @@
 /**
  * Beach Ball's card words for the levels that play the 3D beach (spec-beach-ball: "Everything around the game").
- * World 1 and Free Play have interim words, which BB1.23 replaces with the final ones. Worlds 2 to 6 have their
+ * World 1 and Free Play have the plain game's words. Worlds 2 to 6 have their
  * own, each with the one new thing its beach brings, and Counting Coast has its own, with how it counts. Each
  * function gives nothing where today's words stay, so the arcade entry (src/arcade/plays.tsx) falls back to them.
  */
@@ -11,18 +11,21 @@ import { courtFor } from './court';
 type Level = ArcadeLevel | 'endless';
 type Switch = ReadonlySet<WorldId | 'endless'>;
 
-/** The goal line on the level card and over the lesson: the Islander slides a paddle to get the ball past Bibi. */
-export const BEACH_GOAL = 'Slide your Islander’s paddle. Send the ball past Bibi!';
-export const BEACH_GOAL_TOGETHER = 'Slide your Islander’s paddle. Rally from opposite ends!';
+/** The goal line on the level card and over the lesson: the Islander's paddle slides, and a flick sends the ball off at an angle. */
+export const BEACH_GOAL = 'Slide your Islander’s paddle. Flick to angle the ball past Bibi!';
+export const BEACH_GOAL_TOGETHER = 'Slide your Islander’s paddle. Flick to angle the ball to the other end!';
 
-/** The words under "Show me" for one player: where the Islander stands, and what sliding or holding still does to a shot. */
+/** What a flick does to a shot, said the same for one player and for two. */
+const FLICK = 'Flick sideways as you hit, and the ball flies off faster and at an angle.';
+/** The words under "Show me" for one player: where the Islander stands, and what a flick or holding still does to a shot. */
 export const BEACH_TEACHING =
-  'You are ● at the bottom. Your Islander stands on the sand and holds your paddle. Drag to slide it in front of the ball. ' +
-  'Keep sliding as you hit to bend the ball and speed it up, or hold still to send it back softly.';
+  `You are ● at the bottom. Your Islander stands on the sand and holds your paddle. Drag to slide it in front of the ball. ${FLICK} Hold still to send it back softly.`;
 /** The same for two players, with each end's own half and where Pause sits when the phone is held upright. */
-export const BEACH_TEACHING_TOGETHER =
-  'Player 1 is ● at the bottom. Player 2 is ◆ at the top. Your Islanders stand on the sand, one at each end. Drag in your own half. ' +
-  'Keep sliding as you hit to bend the ball and speed it up. Held upright, Pause is on the right edge, halfway between you. First to the star goal wins!';
+const TOGETHER =
+  `Player 1 is ● at the bottom. Player 2 is ◆ at the top. Your Islanders stand on the sand, one at each end. Drag in your own half. ${FLICK} Held upright, Pause is on the right edge, halfway between you.`;
+export const BEACH_TEACHING_TOGETHER = `${TOGETHER} First to the star goal wins!`;
+/** Two-player Free Play has no star goal, so its words say the points it is played to. */
+export const BEACH_FREE_PLAY_TEACHING_TOGETHER = `${TOGETHER} First to ${courtFor('endless', 'together').target} points wins!`;
 
 /** What is new in each world after the first. World 1 is the plain game, so it has nothing here. */
 type Twist = {
@@ -70,12 +73,14 @@ const TWISTS: Partial<Record<WorldId, Twist>> = {
 /** The last half of a later world's goal line, as World 1's says it for one player and for two. */
 const goalEnd = (two: boolean, together: boolean) => (together ? 'Rally from opposite ends!' : two ? 'Send both balls past Bibi!' : 'Send it past Bibi!');
 
-/** What Helper does, on the level card and the Pause sheet. */
-export const BEACH_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same stars.';
+/** What Helper does, on World 1's level card and Pause sheet. */
+export const BEACH_HELPER = 'Your Islander holds a bigger paddle, the ball is slower and Bibi is easier to beat. Same stars.';
+/** The same on World 2's beach. */
+export const BEACH_HELPER_LATER = 'A bigger paddle, a slower ball and an easier Bibi. Same stars.';
 /** The same on the beaches with two balls. */
 export const BEACH_HELPER_TWO_BALLS = 'A bigger paddle, slower balls and an easier Bibi. Same stars.';
 /** The same in Free Play, which gives no level stars, as the other games' Free Play Helper lines say. */
-export const BEACH_FREE_PLAY_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.';
+export const BEACH_FREE_PLAY_HELPER = 'Your Islander holds a bigger paddle, the ball is slower and Bibi is easier to beat. No level stars in free play.';
 
 /** Helper's line in Counting Coast: the same help, and it never changes the counting or the star goals. */
 export const BEACH_COUNT_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same counting and same stars.';
@@ -105,6 +110,7 @@ export function beachTeaching(level: Level | undefined, together: boolean, on: S
   const count = counting(level, on), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
   if (count) return `Every splash is worth ${count.step} points. Count along by ${count.by}, with no clock to beat. ${plain}`;
   if (!worded(level, on)) return undefined;
+  if (level === 'endless' && together) return BEACH_FREE_PLAY_TEACHING_TOGETHER;
   const twist = twistOf(level);
   return twist ? `${twist.teaching} ${plain}` : plain;
 }
@@ -118,7 +124,8 @@ export const beachHelper = (today: string, on: Switch = BEACH_3D) =>
     if (counting(level, on)) return BEACH_COUNT_HELPER;
     if (!worded(level, on)) return today;
     if (level === 'endless') return BEACH_FREE_PLAY_HELPER;
-    return twistOf(level)?.two ? BEACH_HELPER_TWO_BALLS : BEACH_HELPER;
+    const twist = twistOf(level);
+    return !twist ? BEACH_HELPER : twist.two ? BEACH_HELPER_TWO_BALLS : BEACH_HELPER_LATER;
   } : today;
 
 /** The level map's note under a later world the switch plays in 3D, or nothing to keep today's. */
@@ -126,3 +133,16 @@ export const beachWorldNote = (world: WorldId, on: Switch = BEACH_3D): string | 
 
 /** Free Play shows Beach Ball's own Helper line only while it plays in 3D; otherwise the screen keeps its own. */
 export const beachFreePlayHelper = (on: Switch = BEACH_3D): true | undefined => (on.has('endless') ? true : undefined);
+
+/**
+ * Beach Ball's spoken intro while the switch plays it in 3D, or nothing to keep today's. The 3D intros have their own
+ * keys, so the 2D game keeps its words and its recorded clips. Counting Coast's is the 3D one only while Counting
+ * Coast is on, and the other two only while an arcade world or Free Play is on. It asks the switch and not the level,
+ * as Palm Patrol's does, so while only some worlds are on, the worlds still in 2D hear the 3D intro too. That ends
+ * when every world is on.
+ */
+export function beachSpeech(learning: boolean, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  if (learning && !together) return on.has('learn') ? 'arcade-beach-count-3d' : undefined;
+  if (![...on].some(world => world !== 'learn')) return undefined;
+  return together ? 'arcade-beach-together-3d' : 'arcade-beach-intro-3d';
+}

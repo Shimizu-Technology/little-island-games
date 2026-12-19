@@ -10,6 +10,9 @@
  * and every frame stays within 120 draw calls and 120,000 triangles. The picture fits above the sheet's pinned start
  * button on a small phone held sideways, with each thumb's ring inside it. The GL surface is a stand-in that hands the
  * lesson frames; the beach, the scene, the effects and the rounds are real.
+ *
+ * BB1.23 (issue #291): Counting Coast's lesson also draws the board's own HUD (Hud.tsx) over the beach: the score, the
+ * "Count +2" and the "+2" of its splash. No other lesson draws it.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -41,13 +44,16 @@ vi.mock('react-native', () => {
     stopAnimation() {}
   }
   return {
-    View: 'View',
+    View: 'View', Platform: { OS: 'ios' },
     PixelRatio: { get: () => runtime.ratio },
     useWindowDimensions: () => runtime.screen,
     Animated: { View: 'AnimatedView', Value, timing: (v: { value: number }, o: { toValue: number }) => ({ start: () => { runtime.fades.push(o.toValue); v.value = o.toValue; } }) },
   };
 });
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ ...(runtime.look as object) }) }));
@@ -94,7 +100,7 @@ vi.mock('../src/arcade/games/beach-ball/play/scene', async importOriginal => {
 });
 
 const { BeachLesson, LESSON_FADE } = await import('../src/arcade/games/beach-ball/play/ShowMe');
-const { BeachLessonRound, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
+const { BeachLessonRound, COUNT_LESSON, COUNT_TOGETHER_LESSON, lessonFor, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
 const { BeachWorld } = await import('../src/arcade/games/beach-ball/three/BeachWorld');
 const { gpuResourcesOf } = await import('../src/arcade/games/beach-ball/three/dispose');
 const { beachFraming, courtToScreen } = await import('../src/arcade/games/beach-ball/play/framing');
@@ -303,6 +309,72 @@ describe('Reduce Motion', () => {
   });
 });
 
+describe("Counting Coast's lesson", () => {
+  const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
+  const words = (id: string) => byTestID(id).map(textOf);
+
+  for (const together of [false, true]) {
+    const script = together ? COUNT_TOGETHER_LESSON : COUNT_LESSON;
+    it(`${together ? 'two players' : 'solo'}: draws the real learn-1 round, with "Count +2" all along and the score going from 0 to 2 as "+2" pops`, async () => {
+      await mount({ together, counting: true });
+      const truth = new BeachLessonRound(script), scores = new Set<string>();
+      let pops = 0;
+      for (let i = 0; i < LESSON_FRAMES(script); i++) {
+        await frames(1);
+        if (!truth.done) truth.advance(FRAME);
+        expect(runtime.states.at(-1)).toEqual(truth.state);
+        expect(words('beach-count-by')).toEqual(['Count +2']);
+        const points = truth.state.points[0] * 2, score = together ? words('beach-score-0')[0] : words('beach-scores')[0];
+        expect(score).toBe(together ? `● ${points}` : `●You${points} · 0Bibi◆`);
+        scores.add(score);
+        const shown = words('beach-pop');
+        pops += shown.length;
+        if (shown.length) expect([points, ...shown]).toEqual([2, '+2']);
+      }
+      expect(scores.size).toBe(2);
+      expect(pops).toBeGreaterThan(40);
+      // A lesson has nothing to press.
+      expect(root!.root.findAll(n => typeof n.props.onPress === 'function')).toHaveLength(0);
+      expect(String(byTestID('beach-lesson')[0].props.accessibilityLabel)).toMatch(/The splash counts 2/);
+    });
+
+    it(`${together ? 'two players' : 'solo'}: under Reduce Motion is the one still with the "+2" showing and the score at 2`, async () => {
+      runtime.reduced = true;
+      await mount({ together, counting: true });
+      expect(runtime.gl!.active).toBe(false);
+      await frames(3, 0);
+      expect(runtime.states.at(-1)!.tick).toBe(script.still);
+      expect(words('beach-pop')).toEqual(['+2']);
+      expect(words('beach-count-by')).toEqual(['Count +2']);
+      expect(together ? words('beach-score-0') : words('beach-scores')).toEqual([together ? '● 2' : '●You2 · 0Bibi◆']);
+      expect(String(byTestID('beach-lesson')[0].props.accessibilityLabel)).toMatch(/has just splashed past/);
+    });
+  }
+
+  it('starts the next showing with the score back at 0, and shows no score while not active', async () => {
+    await mount({ counting: true });
+    await frames(LESSON_FRAMES(COUNT_LESSON));
+    expect(words('beach-scores')).toEqual(['●You2 · 0Bibi◆']);
+    let n = 0;
+    while (runtime.fades.length < 2 && n++ < 200) await frames(1);
+    expect(runtime.fades).toEqual([1, 0]);
+    expect(words('beach-scores')).toEqual(['●You0 · 0Bibi◆']);
+    await act(async () => { root!.update(<BeachLesson counting active={false}/>); });
+    expect(byTestID('beach-hud')).toHaveLength(0);
+    expect(runtime.worlds[0].disposed).toBe(1);
+  });
+
+  it("draws no score over World 1's lessons", async () => {
+    for (const together of [false, true]) {
+      await mount({ together });
+      await frames(240);
+      expect(byTestID('beach-hud')).toHaveLength(0);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+});
+
 describe('while not active, and when the sheet closes', () => {
   it('has no GL surface, frees the beach and holds the lesson where it was; active again, it goes on from there on a new beach', async () => {
     await mount();
@@ -345,7 +417,7 @@ describe('while not active, and when the sheet closes', () => {
   it('frees every geometry, material and texture the beach made when the sheet closes, with no growth over ten opens', async () => {
     const live = new Set<object>();
     for (let open = 0; open < 10; open++) {
-      await mount({ together: open % 2 === 1, outfit: open % 3 === 0 ? 'starlight' : 'island' });
+      await mount({ together: open % 2 === 1, counting: open % 4 > 1, outfit: open % 3 === 0 ? 'starlight' : 'island' });
       await frames(90);
       const w = runtime.worlds.at(-1)!, world = w.world as InstanceType<typeof BeachWorld>;
       const { geometries, materials, textures } = gpuResourcesOf(world.scene);
@@ -388,14 +460,14 @@ function heaviestLook(): IslanderLook {
 }
 
 describe('the budget', () => {
-  it('stays within 120 draw calls and 120,000 triangles on every frame of both lessons, with the heaviest Islander', async () => {
+  it('stays within 120 draw calls and 120,000 triangles on every frame of every lesson, with the heaviest Islander', async () => {
     runtime.look = heaviestLook();
     runtime.measure = true;
     const peak = { drawCalls: 0, triangles: 0 };
-    for (const together of [false, true]) for (const reduced of [false, true]) {
+    for (const counting of [false, true]) for (const together of [false, true]) for (const reduced of [false, true]) {
       runtime.reduced = reduced;
-      await mount({ together, outfit: 'starlight' });
-      await frames(LESSON_FRAMES(together ? TOGETHER_LESSON : SOLO_LESSON));
+      await mount({ together, counting, outfit: 'starlight' });
+      await frames(LESSON_FRAMES(lessonFor(counting, together)));
       const stats = runtime.worlds.at(-1)!.stats;
       expect(stats.length).toBeGreaterThan(300);
       for (const s of stats) {
