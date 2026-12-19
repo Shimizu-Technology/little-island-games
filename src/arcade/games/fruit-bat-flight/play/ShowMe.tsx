@@ -90,16 +90,20 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   const sumShown = useRef<string | null>(null);
   // The forest goes with the surface: when the sheet closes, the app leaves the foreground, or the lesson goes. A change of
   // lesson or motion setting is handled by the next frame instead (`frame`), so it can never undo a still already drawn:
-  // Reduce Motion's answer can arrive after the surface has drawn its one still frame with it.
-  useEffect(() => () => {
-    showing.current?.stage.dispose();
-    showing.current = null;
-    cover.stopAnimation();
-    cover.setValue(0);
-    tapGrow.stopAnimation();
-    tapGrow.setValue(0);
-    tapX.setValue(-999);
-    tapY.setValue(-999);
+  // Reduce Motion's answer can arrive after the surface has drawn its one still frame with it. Only a live surface leaves
+  // anything to let go: with no surface there is no cleanup, so coming back never undoes the still the new surface draws.
+  useEffect(() => {
+    if (!active) return;
+    return () => {
+      showing.current?.stage.dispose();
+      showing.current = null;
+      cover.stopAnimation();
+      cover.setValue(0);
+      tapGrow.stopAnimation();
+      tapGrow.setValue(0);
+      tapX.setValue(-999);
+      tapY.setValue(-999);
+    };
   }, [active, cover, tapGrow, tapX, tapY]);
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();

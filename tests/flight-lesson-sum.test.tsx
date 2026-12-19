@@ -321,4 +321,32 @@ describe("Number Canopy's Show me sum", () => {
       tree = undefined;
     }
   });
+  // Recheck 2 S-1: coming back (the app to the foreground, or the sheet shown again) mounts a new surface that draws its one
+  // still at once; nothing left over from the time without a surface may take it away.
+  it('keeps the Reduce Motion still and its tap when the lesson comes back after being inactive', async () => {
+    rt.reduced = true;
+    for (const learning of [true, false]) {
+      rt.screen = { width: 320, height: 568, fontScale: 1 };
+      const pic = lessonBox({ width: 320, height: 568, insets: { top: 0, bottom: 0 }, fontScale: 1 }, WIDE_LESSON);
+      await act(async () => { tree = create(<FlightShowMe learning={learning}/>); });
+      await act(async () => byId('flight-lesson').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: pic.width, height: pic.height } } }));
+      await act(async () => rt.gl[rt.gl.length - 1].onFrame({} as never, pic.width, pic.height, 0));
+      const surfaces = rt.gl.length;
+      // Into the background: the surface goes and the forest with it.
+      await act(async () => tree!.update(<FlightShowMe learning={learning} active={false}/>));
+      expect(rt.stages[rt.stages.length - 1].disposed).toBe(true);
+      // Back: the new surface draws its still as it mounts, before the lesson's passive effects run.
+      rt.drawOnLayout = { width: pic.width, height: pic.height };
+      await act(async () => tree!.update(<FlightShowMe learning={learning} active/>));
+      expect(rt.drawOnLayout, 'the still frame was drawn').toBeNull();
+      expect(rt.gl.length).toBeGreaterThan(surfaces);
+      const still = rt.stages[rt.stages.length - 1];
+      expect(still.disposed, `learning ${learning}`).toBe(false);
+      const tap = byId('flight-lesson-tap').props.style as { opacity: { value: number }; transform: { translateX?: { value: number } }[] };
+      expect(tap.opacity.value, `learning ${learning}`).toBe(learning ? STILL_RING_TAP : STILL_TAP);
+      expect(tap.transform[0].translateX!.value).toBeGreaterThan(-999);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
 });
