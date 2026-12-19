@@ -325,9 +325,20 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     await wait(SHEET_MS);
     reader.sent = [];
     // Resume, then Pause again in the same moment: the board's move is called off with the round it was for.
-    await act(async () => { button(/^Resume play$/).props.onPress(); });
-    await tap(labelled('Pause'));
-    await wait(SHEET_MS);
+    // "The same moment" is held still: timers wait for the test, so a slow host cannot run the board's move
+    // between the two taps (on real timers it could, and the test then failed under load). Advancing past the
+    // sheet afterwards runs every timer still pending, so a move that was not called off would still be caught.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => { button(/^Resume play$/).props.onPress(); });
+      // The moment under test: Continue is back and only the shared call has gone; the board's move still waits.
+      expect(byTestID('cargo3d-continue')).toHaveLength(1);
+      expect(sent().map(n => n.label)).toEqual(['Pause']);
+      await tap(labelled('Pause'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(SHEET_MS); });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(sent().map(n => n.label)).not.toContain('Continue. Then 3, 2, 1.');
     expect(sent().at(-1)).toMatchObject({ type: 'Text', label: 'Your game is paused' });
   });
