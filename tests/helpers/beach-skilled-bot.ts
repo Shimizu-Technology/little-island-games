@@ -116,6 +116,8 @@ const TELLINGS = [
   [12, 12],
   [4, 32],
 ] as const;
+/** It tells the last of them this many more ways in steps this much finer, since Bibi may only just meet a ball or only just miss it. */
+const CLOSER = 4;
 /** The places on its paddle it tries a shot off, and the sweeps it tries it with. */
 const OFFSETS = Array.from({ length: 19 }, (_, i) => 0.13 * (i - 9));
 const RUNS = [0, -4, 4, -8, 8];
@@ -137,6 +139,8 @@ const LATE = 23.8;
 const SURE = 3;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
 const ENDS = [...Array.from({ length: 18 }, (_, k) => 1.6 - 0.05 * k), 0.6, 0.3, 0];
+/** How many u to either side of a good place to stand it looks for a better one. */
+const FINER = [-2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2];
 /** It likes to have this many u to spare when it goes from one ball to the next: two frames of dragging. */
 const EASE = 2 * DRAG_STEP;
 /** When one ball is sure, it goes for the other as well even when its picture falls this many u short, since the picture is not exact. */
@@ -368,12 +372,13 @@ export class SkilledBot {
       // The frames it takes to drag to a place and lift there.
       ready = (at: number) => Math.ceil(Math.abs(at - this.at) / DRAG_STEP - 1e-6) + LIFT_FRAMES;
     let best: Double = { at: this.at, to: MID_X, frames: soonest, margin: -Infinity, sure: false },
-      score = -Infinity;
+      score = -Infinity,
+      order = [one, two];
     const weigh = (a: Arrival, b: Arrival, at: number, to: number, frames: number, bonus: number) => {
       let first = -Infinity,
         second = -Infinity;
       for (let t = Math.max(0, one.time); t < end; t += TICK) {
-        const me = this.glided(at, to, t - frames * FRAME);
+        const me = this.glided(at, to, this.ticksFrom(frames, t));
         first = Math.max(first, this.spare(a, t, me));
         second = Math.max(second, this.spare(b, t, me));
       }
@@ -384,6 +389,7 @@ export class SkilledBot {
       if (worth <= score) return;
       score = worth;
       best = { at, to, frames, margin, sure };
+      order = [a, b];
     };
     for (const [a, b] of [
       [one, two],
@@ -405,6 +411,15 @@ export class SkilledBot {
         if (kept !== null && kept.frames - 1 === n && ready(kept.at) <= n) for (const to of this.landings(kept.at, far, b, n)) weigh(a, b, kept.at, to, n, 1);
       }
     }
+    // With little to spare it looks for the best place to stand more finely.
+    if (!up && best.margin > HOPE && best.margin < SURE) {
+      const { at: near, frames } = best,
+        [a, b] = order;
+      for (const aside of FINER) {
+        const at = clampRail(near + aside, this.width);
+        if (ready(at) <= frames) for (const to of this.landings(at, this.under(b), b, frames)) weigh(a, b, at, to, frames, 0);
+      }
+    }
     return (this.plan = best);
   }
 
@@ -413,14 +428,20 @@ export class SkilledBot {
    * as far as it does get. A paddle closer than 18 u to the finger locks onto it at once, so landing short gains those 18 u.
    */
   private landings(at: number, far: number, b: Arrival, frames: number) {
-    const reach = Math.max(0, b.time + LATE / b.vy - frames * FRAME - 2 * TICK) * GLIDE_SPEED + LOCK;
-    return Math.abs(far - at) <= reach || reach <= NEAR_TOUCH ? [far] : [toward(at, far, reach), far];
+    const last = this.ticksFrom(frames, b.time + LATE / b.vy),
+      reach = (ticks: number) => Math.max(0, ticks) * TICK * GLIDE_SPEED + LOCK - 0.01;
+    return Math.abs(far - at) <= reach(last - 1) || reach(last) <= NEAR_TOUCH ? [far] : [toward(at, far, reach(last - 1)), toward(at, far, reach(last)), far];
   }
 
-  /** Where a paddle is `seconds` after a finger lands at `to`: there at once when that is near, and otherwise gliding until it locks on. */
-  private glided(at: number, to: number, seconds: number) {
-    if (seconds <= 0) return at;
-    const me = toward(at, to, GLIDE_SPEED * seconds);
+  /** How many ticks a paddle has moved for by the time `t` from now, when its finger lands in this many frames. It moves on the first tick too. */
+  private ticksFrom(frames: number, t: number) {
+    return Math.ceil((this.last!.now + REACTION + t) / TICK - 0.01) - this.tick(frames);
+  }
+
+  /** Where a paddle is this many ticks after a finger lands at `to`: there at once when that is near, and otherwise gliding until it locks on. */
+  private glided(at: number, to: number, ticks: number) {
+    if (ticks <= 0) return at;
+    const me = toward(at, to, GLIDE_SPEED * TICK * ticks);
     return Math.abs(to - at) <= NEAR_TOUCH || Math.abs(to - me) <= LOCK ? to : me;
   }
 
@@ -823,7 +844,7 @@ export class SkilledBot {
    * do not. Each telling turns the shot a little, as a real one never goes exactly where it is meant to, and serves the
    * next ball at a slant of its own.
    */
-  private peril(from: World, i: number, strike: Strike, at: number, telling: number): number {
+  private peril(from: World, i: number, strike: Strike, at: number, telling: number, finer = 1): number {
     const w = copy(from),
       mine = w.balls[i],
       other = w.balls[1 - i],
@@ -834,8 +855,8 @@ export class SkilledBot {
     this.send(mine, { ...strike, sine: clamp(strike.sine + NUDGE * (2 * even(telling, 0.5698) - 1), -MAX_SIN, MAX_SIN) });
     let me = at;
     const served = [false, false];
-    for (let k = 0; k < LONG; k++) {
-      me = this.follow(w, me, { side, turn: Infinity }, 2 * FRAME);
+    for (let k = 0; k < LONG * finer; k++) {
+      me = this.follow(w, me, { side, turn: Infinity }, (2 * FRAME) / finer);
       for (const b of w.balls) {
         const j = w.balls.indexOf(b);
         if (b.end !== SCORED || served[j]) continue;
@@ -933,6 +954,13 @@ export class SkilledBot {
       told = tellings;
       sort();
     }
+    for (const c of tried) {
+      if (c.strike === null) continue;
+      let sum = 0;
+      for (let k = 0; k < CLOSER; k++) sum += this.peril(worlds[k], ball.i, c.strike, c.at, k, CLOSER);
+      c.shot.value -= (SERVE_FEAR * sum) / CLOSER;
+    }
+    sort();
     return tried[0].shot;
   }
 }

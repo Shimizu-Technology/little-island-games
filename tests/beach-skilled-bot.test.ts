@@ -6,9 +6,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { GLIDE_SPEED, NEAR_TOUCH, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
-import type { BeachPlayInput, BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
+import { createBeachPlay, type BeachPlayInput, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
 import { DRAG_STEP, FRAME, LIFT_FRAMES, look, REACTION_FRAMES, SkilledBot } from "./helpers/beach-skilled-bot";
-import { fault, isPinned, isStuck, playSkilled, SEEDS, sweepSeeds, type Player } from "./helpers/beach-skilled-sweep";
+import { DOUBLE_LANDINGS_ALLOWED, fault, isPinned, isStuck, landingShortfall, playSkilled, SEEDS, shortfall, sweepSeeds, tooMany, verdict, type Match, type Player } from "./helpers/beach-skilled-sweep";
 
 /** Runs `change` on the state the bot is shown, while the match itself plays on untouched. */
 const shown = (change: (s: BeachPlayState) => BeachPlayState) => (s: BeachPlayState): Player => {
@@ -174,5 +174,62 @@ describe("the sweep can fail", () => {
     const idle = playSkilled("w1-1", "steady", false, 1001, { player: () => ({ act: () => [] }) });
     expect(idle.conceded).toBeGreaterThan(0);
     expect(fault(idle)).toContain("it conceded");
+  });
+});
+
+describe("the allowance for double landings no hand can save", () => {
+  const clean = playSkilled("w5-1", "steady", true, SEEDS[0]),
+    miss = (more: Partial<Match> = {}): Match => ({ ...clean, conceded: 1, stars: 2, ...more }),
+    unsavable = () => 5;
+
+  it("is off until the family has answered", () => {
+    expect(DOUBLE_LANDINGS_ALLOWED).toBe(false);
+    expect(fault(clean)).toBeNull();
+    expect(verdict([clean, miss()])).toHaveLength(1);
+    expect(tooMany([clean, miss()])).toHaveLength(1);
+    expect(tooMany([clean])).toEqual([]);
+  });
+
+  it("forgives one unsavable point, and nothing else", () => {
+    const judged = (m: Match, short = unsavable) => verdict([m], true, short);
+    expect(judged(miss())).toEqual([]);
+    expect(judged(miss(), () => 0)).toHaveLength(1);
+    expect(judged(miss(), () => -Infinity)).toHaveLength(1);
+    expect(judged(miss({ conceded: 2, stars: 1 }))).toHaveLength(1);
+    expect(judged(miss({ won: false, stars: 0 }))).toHaveLength(1);
+    expect(judged(miss({ timeout: true }))).toHaveLength(1);
+    expect(judged(miss({ rally: 37 }))).toHaveLength(1);
+    expect(judged(miss({ still: 1.5 }))).toHaveLength(1);
+    expect(judged(miss({ wall: 0.25 }))).toHaveLength(1);
+  });
+
+  it("never forgives a one-ball level", () => {
+    for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(verdict([miss({ level })], true, unsavable)).toHaveLength(1);
+  });
+
+  it("forgives one miss for each setting, and two in each file", () => {
+    const [a, b, c] = [miss(), miss({ seed: SEEDS[1] }), miss({ helper: false })];
+    expect(verdict([a, c], true, unsavable)).toEqual([]);
+    expect(verdict([a, b, c], true, unsavable)).toHaveLength(1);
+    expect(tooMany([a, c, clean], true)).toEqual([]);
+    expect(tooMany([a, b, c], true)).toHaveLength(1);
+  });
+
+  it("tells a pair that cannot be saved from one that can", () => {
+    const start = createBeachPlay("w3-1", 1001, false, "solo", "steady"),
+      pair = (x: number, behind: number): BeachPlayState => ({
+        ...start,
+        balls: start.balls.map((b, i) => ({ ...b, wait: 0, spin: 0, vx: 0, vy: 260, x: i === 0 ? 40 : x, y: i === 0 ? 480 : 480 - behind })),
+      });
+    // Balls 290 u apart that land together are lost. Closer ones, or one that comes 0.2 s later, can be met.
+    expect(shortfall(pair(330, 0))).toBeGreaterThan(30);
+    expect(shortfall(pair(200, 0))).toBeLessThan(0);
+    expect(shortfall(pair(330, 52))).toBeLessThan(0);
+  });
+
+  it("never excuses a point lost from a single ball, or a match with no point lost", () => {
+    const idle = () => ({ act: () => [] });
+    expect(landingShortfall({ level: "w1-1", strength: "steady", helper: false, seed: 1001 }, idle)).toBe(-Infinity);
+    expect(landingShortfall(clean)).toBe(-Infinity);
   });
 });
