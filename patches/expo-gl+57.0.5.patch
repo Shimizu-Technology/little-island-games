@@ -1,0 +1,129 @@
+diff --git a/node_modules/expo-gl/ios/ExpoGLModule.swift b/node_modules/expo-gl/ios/ExpoGLModule.swift
+index 5260ccc..ac8ab90 100644
+--- a/node_modules/expo-gl/ios/ExpoGLModule.swift
++++ b/node_modules/expo-gl/ios/ExpoGLModule.swift
+@@ -76,6 +76,12 @@ public final class ExpoGLModule: Module {
+     }
+     .runOnQueue(.main)
+ 
++    // Little Island patch: synchronous on the JS thread. It reads a few numbers under a short lock and
++    // never touches the GL queue or a GL context. Null when the context has no view on screen.
++    Function("getPresentedFrames") { (contextId: UInt32) -> [String: Any]? in
++      PresentationLog.shared.read(contextId)
++    }
++
+     View(GLView.self) {
+       Events("onSurfaceCreate")
+ 
+diff --git a/node_modules/expo-gl/ios/GLView.swift b/node_modules/expo-gl/ios/GLView.swift
+index 7197e3c..36f3508 100644
+--- a/node_modules/expo-gl/ios/GLView.swift
++++ b/node_modules/expo-gl/ios/GLView.swift
+@@ -85,6 +85,7 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+   }
+ 
+   override func removeFromSuperview() {
++    PresentationLog.shared.close(glContext.contextId)
+     glContext.destroy()
+     displayLink?.invalidate()
+     displayLink = nil
+@@ -210,6 +211,8 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+     // we need to be sure that they all are done before we pass GL object to JS.
+ 
+     if onSurfaceCreate != nil && glContext.isInitialized() && isAfterLayout {
++      // Little Island patch: opened before JS gets the context, so JS finds the log when it first asks.
++      PresentationLog.shared.open(glContext.contextId)
+       onSurfaceCreate?([
+         "exglCtxId": glContext.contextId
+       ])
+@@ -241,6 +244,11 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+ 
+         // mark renderbuffer as presented
+         isRenderbufferPresented = true
++
++        // Little Island patch: only counts; what is drawn and presented is unchanged.
++        if let displayLink {
++          PresentationLog.shared.presented(glContext.contextId, at: displayLink.targetTimestamp)
++        }
+       }
+     }
+   }
+@@ -283,6 +291,11 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+         glBindFramebuffer(GLenum(GL_FRAMEBUFFER), prevFramebuffer)
+       }
+ 
++      // Little Island patch: the last finished frame was still waiting for the display link, so this one replaces it.
++      if !isRenderbufferPresented {
++        PresentationLog.shared.replaced(glContext.contextId)
++      }
++
+       // mark renderbuffer as not presented
+       isRenderbufferPresented = false
+     }
+diff --git a/node_modules/expo-gl/ios/PresentationLog.swift b/node_modules/expo-gl/ios/PresentationLog.swift
+new file mode 100644
+index 0000000..f1bfbf4
+--- /dev/null
++++ b/node_modules/expo-gl/ios/PresentationLog.swift
+@@ -0,0 +1,61 @@
++// Little Island patch (patches/README.md): when GLView's display link handed frames over to be shown.
++
++import Foundation
++
++/// Written by GLView on the main thread (presented) and the GL queue (replaced), read by JavaScript.
++/// The lock is held only to copy a few numbers, so no side ever waits for GL work.
++internal final class PresentationLog: @unchecked Sendable {
++  static let shared = PresentationLog()
++
++  /// Enough for JavaScript to miss several display frames and still see every gap between them.
++  static let kept = 8
++
++  private struct Entry {
++    var presented = 0
++    var replaced = 0
++    var times: [Double] = []
++  }
++
++  private let lock = NSLock()
++  private var entries: [UInt32: Entry] = [:]
++
++  func open(_ contextId: UInt32) {
++    lock.lock()
++    defer { lock.unlock() }
++    entries[contextId] = Entry()
++  }
++
++  func close(_ contextId: UInt32) {
++    lock.lock()
++    defer { lock.unlock() }
++    entries[contextId] = nil
++  }
++
++  /// `time` is the display link's target timestamp, in seconds.
++  func presented(_ contextId: UInt32, at time: Double) {
++    lock.lock()
++    defer { lock.unlock() }
++    guard var entry = entries.removeValue(forKey: contextId) else {
++      return
++    }
++    entry.presented += 1
++    if entry.times.count == Self.kept {
++      entry.times.removeFirst()
++    }
++    entry.times.append(time)
++    entries[contextId] = entry
++  }
++
++  func replaced(_ contextId: UInt32) {
++    lock.lock()
++    defer { lock.unlock() }
++    entries[contextId]?.replaced += 1
++  }
++
++  func read(_ contextId: UInt32) -> [String: Any]? {
++    lock.lock()
++    let entry = entries[contextId]
++    lock.unlock()
++    return entry.map { ["presented": $0.presented, "replaced": $0.replaced, "times": $0.times] }
++  }
++}

@@ -9,6 +9,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import type { CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -181,6 +182,20 @@ describe('the first layout', () => {
 });
 
 describe('the test build\'s frame meter', () => {
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    runtime.meter = true;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetCargoTally();
+    mount();
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(cargoTally()).toMatchObject({ slow: 0, screen: true });
+    const before = cargoTally().frames;
+    await play(10, 6);
+    expect(cargoTally().slow).toBe(1);
+    expect(cargoTally().frames).toBe(before + 10);
+  });
+
   it('counts frames of play, never frames held on Continue or the count', () => {
     runtime.meter = true;
     let clock = 0;

@@ -8,6 +8,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
 import type { ParadeSurfaceProps } from '../src/arcade/games/rail-parade/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -344,6 +345,20 @@ describe('the board', () => {
 });
 
 describe('the frame meter', () => {
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetRailTally();
+    await mount();
+    swipe(0, -18);
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(railTally()).toMatchObject({ slow: 0, screen: true });
+    const before = railTally().frames;
+    await play(10, 6);
+    expect(railTally().slow).toBe(1);
+    expect(railTally().frames).toBe(before + 10);
+  });
+
   it('counts playing frames over restarts until the map, and shows only on the Pause sheet of a 3D level in a test build', async () => {
     const sheet = async (level: React.ComponentProps<typeof RailPauseMeter>['level']) => {
       let r!: ReactTestRenderer;

@@ -8,6 +8,7 @@ import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import { HOVER_Y, PICK_BOTTOM, PICK_SPLITS, PICK_TOP, SLOT_X, type GroveLevel, type Slot } from '../patrol/numberGrove';
@@ -125,7 +126,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
 
   const framing = useMemo(() => groveFraming(width, height, stageInsets(overlayTop)), [width, height, overlayTop]);
 
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     if (dt > 0) clock.current += dt;
     const t = clock.current;
@@ -137,7 +138,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
       bursts: bursts.current.map(b => ({ kind: b.kind, x: b.x, y: b.y, t: t - b.at, seed: b.seed })),
     });
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.state.phase === 'play');
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.state.phase === 'play');
   }, [run, stage, reduced, meter, width, height, overlayTop, atmosphere, launcher]);
 
   const told = useRef(false);
