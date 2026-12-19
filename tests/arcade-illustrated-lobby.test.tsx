@@ -151,6 +151,11 @@ it('shows Palm Patrol\'s own shelf picture with the switch as it ships at the ch
       if (id === 'palm-patrol') {
         expect(icon.findAllByType(PalmShelfArt)).toHaveLength(1);
         expect(icon.findAllByType(Image)).toHaveLength(0);
+      } else if (id === 'rail-parade') {
+        // Rail Parade ships with every mode on (p1.12, issue #221), so it draws its own picture, not a painted one.
+        expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
+        expect(icon.findAll(n => n.props.testID === 'rail-shelf-art' && typeof n.type === 'string'), id).toHaveLength(1);
+        expect(icon.findAllByType(Image), id).toHaveLength(0);
       } else {
         expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
         expect(icon.findByType(Image).props.source, id).toBe(artPath(id));
