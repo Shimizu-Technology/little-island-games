@@ -9,6 +9,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { FlightView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import type { FlightSurfaceProps } from '../src/arcade/games/fruit-bat-flight/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -317,6 +318,20 @@ describe('the frame meter on the Pause sheet (test builds)', () => {
     expect(FlightPauseMeter({ level: 'endless' })).toBeNull();
     runtime.meter = false;
     expect(FlightPauseMeter({ level: W11 })).toBeNull();
+  });
+
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetFlightTally();
+    await mount();
+    await tap();
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(flightTally()).toMatchObject({ slow: 0, screen: true });
+    const before = flightTally().frames;
+    await play(10, 6);
+    expect(flightTally().slow).toBe(1);
+    expect(flightTally().frames).toBe(before + 10);
   });
 
   it('shows nothing with the switch empty, as it ships', () => {

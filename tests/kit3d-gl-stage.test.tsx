@@ -5,18 +5,23 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ShownFrames } from '../src/arcade/kit3d/shownFrames';
 
-const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), raf: [] as ((t: number) => void)[], sizes: [] as number[][] }));
+const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => Math.round(n * 2) } }));
 vi.mock('expo-gl', () => ({ GLView: (p: { onContextCreate: (gl: unknown) => void }) => { runtime.create = p.onContextCreate; return null; } }));
 vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: number, h: number) { runtime.sizes.push([w, h]); } dispose() {} } }));
+// An expo-gl without our patch has no getPresentedFrames; with it, the log is null once the view is gone.
+// GLStage reads the JSI module table (globalThis.expo.modules) when it loads, so set it up first.
+(globalThis as { expo?: unknown }).expo = { modules: { ExpoGL: { get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.presented; }); } } } };
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 
 let tree: ReactTestRenderer, clock = 0;
 const drawn: number[][] = [];
+let shown: ShownFrames | undefined;
 const tick = (n = 1) => { for (let i = 0; i < n; i++) { const run = runtime.raf.splice(0); clock += 16; for (const f of run) f(clock); } };
 const layout = (width: number, height: number) => act(async () => tree.root.find(n => (n.type as unknown) === 'View' && n.props.testID === 'gl').props.onLayout({ nativeEvent: { layout: { width, height } } }));
-const stage = (active: boolean) => <GLStage testID="gl" active={active} onFrame={(_r, w, h, dt) => { drawn.push([w, h, dt > 0 ? 1 : 0]); }}/>;
+const stage = (active: boolean) => <GLStage testID="gl" active={active} onFrame={(_r, w, h, dt, read) => { shown = read; drawn.push([w, h, dt > 0 ? 1 : 0]); }}/>;
 async function mount(active: boolean, gl: object) {
   await act(async () => { tree = create(stage(active)); });
   await act(async () => runtime.create!(gl));
@@ -25,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => runtime.raf.push(f));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  runtime.os = 'ios'; runtime.raf = []; runtime.sizes = []; drawn.length = 0;
+  runtime.os = 'ios'; runtime.raf = []; runtime.sizes = []; runtime.presented = null; runtime.reads = 0; shown = undefined; drawn.length = 0;
 });
 afterEach(async () => { await act(async () => tree.unmount()); vi.unstubAllGlobals(); });
 
@@ -80,5 +85,40 @@ describe('GLStage', () => {
     gl.drawingBufferWidth = 1688; gl.drawingBufferHeight = 780;
     tick();
     expect(drawn.at(-1)).toEqual([1688, 780, 1]);
+  });
+  it('hands the frame callback a reader of the frames the display link presented, and reads once each time it is asked', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
+    await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
+    tick(5);
+    expect(runtime.reads).toBe(0);
+    // Frames shown before the first ask are not the meter's.
+    expect(shown!()).toEqual([]);
+    expect(runtime.reads).toBe(1);
+    // The GPU falls behind: the stage keeps drawing on every tick, and nothing new is shown.
+    const before = drawn.length;
+    tick(6);
+    expect(drawn).toHaveLength(before + 6);
+    expect(shown!()).toEqual([]);
+    runtime.presented = { presented: 5, times: [9.97, 9.98, 10.1, 10.125] };
+    tick();
+    expect(shown!()).toEqual([10100, 10125]);
+    expect(shown!()).toEqual([]);
+    expect(runtime.reads).toBe(4);
+  });
+  it('never calls the native getter when no frame meter asks, as in a family build', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
+    await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
+    tick(60);
+    await act(async () => tree.update(stage(false)));
+    tick(5);
+    expect(drawn).toHaveLength(61);
+    expect(shown).toBeTypeOf('function');
+    expect(runtime.reads).toBe(0);
+  });
+  it('hands over no reader where the native side can\'t tell', async () => {
+    await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
+    tick(3);
+    expect(drawn).toHaveLength(3);
+    expect(shown).toBeUndefined();
   });
 });

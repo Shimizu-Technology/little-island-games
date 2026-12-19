@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { PixelRatio, Platform, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import './hermes';
+import { shownFrames, type ReadPresented, type ShownFrames } from './shownFrames';
 import { WebGLRenderer } from 'three';
 
 const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
@@ -9,7 +10,20 @@ const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, botto
 /** Frames still drawn while paused after a turn or resize: the native buffer may follow the layout a few frames late. */
 const RESIZE_STILLS = 12;
 
-export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number) => void;
+/**
+ * `shown` reads the frames that reached the screen since it was last called (shownFrames.ts says what that
+ * can't see). It is missing, or returns undefined, where the native side can't tell; time the callback itself then.
+ */
+export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number, shown?: ShownFrames) => void;
+
+/**
+ * Our expo-gl patch adds this on iOS. Called only when a frame meter asks, so family builds never call it.
+ * Read from the JSI module table that `requireOptionalNativeModule` itself checks first, so this file imports
+ * no Expo runtime (tests that load a board without mocking expo-gl stay importable).
+ */
+const presented = Platform.OS === 'ios'
+  ? ((globalThis as { expo?: { modules?: Record<string, { getPresentedFrames?: ReadPresented } | undefined> } }).expo?.modules?.ExpoGL ?? null)
+  : null;
 
 /**
  * One expo-gl surface driven by three.js. The frame callback runs on the JS thread once per
@@ -37,6 +51,7 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
     const renderer = new WebGLRenderer({ canvas, context: gl as unknown as WebGL2RenderingContext, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
+    const shown = shownFrames(gl.contextId, presented?.getPresentedFrames);
     let raf = 0, last = 0, running = true, stills = 1;
     const tick = (now: number) => {
       if (!running) return;
@@ -51,7 +66,7 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
       if (w !== width || h !== height) { width = w; height = h; canvas.width = w; canvas.height = h; canvas.clientWidth = w; canvas.clientHeight = h; renderer.setSize(w, h, false); stills = RESIZE_STILLS; }
       // Paused or in the background: draw one still frame (a few after a resize), then stop drawing until play resumes.
       if (!live.current) { if (stills <= 0) return; stills--; } else stills = Math.max(1, stills - 1);
-      frame.current(renderer, width, height, live.current ? dt : 0);
+      frame.current(renderer, width, height, live.current ? dt : 0, shown);
       gl.endFrameEXP();
     };
     raf = requestAnimationFrame(tick);

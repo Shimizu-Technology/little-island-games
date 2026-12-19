@@ -10,6 +10,7 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { PictureObject } from '../../../../learn/art/Objects';
 import { useStore } from '../../../../state/Store';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { Direction } from '../../grid/rules';
@@ -114,13 +115,13 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
 
   // The GL surface reports its buffer in pixels; the garden's framing (the pad's band, the top bar)
   // is in points, as the pad and everything else React draws is.
-  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     const s = run.state;
     const p = framePoints(w, h, width, height);
     stage.update(s, dt, p.width, p.height, reduced, run.cheers, arrows);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && live(s) && !s.hold);
+    meter?.frame(shown?.() ?? now(), dt > 0 && live(s) && !s.hold);
   }, [run, stage, reduced, meter, arrows, width, height]);
 
   // The round's result is fixed as soon as the engine reports it, before the ending's beat.
