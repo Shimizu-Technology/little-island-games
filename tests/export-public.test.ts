@@ -93,7 +93,11 @@ describe('public source export boundary', () => {
     // tsc cannot resolve a private module in the export, so a new import of one must be guarded and listed, or left out.
     const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path)).filter(path =>
       [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)]
-        .some(([, target]) => isPrivateWordFile(posix.join(posix.dirname(path), target))));
+        .some(([, target]) => {
+        // An import may leave out its extension, and exact-path rules only match the full file name.
+        const resolved = posix.join(posix.dirname(path), target);
+        return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
+      }));
     expect(importsPrivate.sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
     const { exclude } = json(join(snapshot, 'tsconfig.json')) as { exclude: string[] };
     expect(exclude.filter(path => /\.tsx?$/.test(path)).sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
