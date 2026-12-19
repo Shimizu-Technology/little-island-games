@@ -395,38 +395,3 @@ export function flightNoseAngleRad(
 
 /** How long the nose takes to settle level when a hover starts (a few frames, never a snap). */
 export const HOVER_SETTLE_SECONDS = 0.16;
-
-/**
- * Reduce Motion's still cues, by their size on the screen (points): the gust arrow's body, tip to tail, while
- * the gust is coming and while it blows (its deep outline reaches a little further, STILL_ARROW_DRAWN), and the
- * tailwind chevron's long side, outline included, at its three steps. They are signs, so they keep these
- * sizes on every screen; the room kept round them in the leaves is STILL_CUE_PAD_PT a side.
- */
-export const STILL_ARROW_PT = { coming: 24, blowing: 25 } as const;
-export const STILL_CHEVRON_PT = [20, 22, 24] as const;
-export const STILL_CUE_PAD_PT = 1.5;
-/** The still arrow as drawn, outline included, over its body's length (three/pieces.ts windStillArrowGeometry). */
-export const STILL_ARROW_DRAWN = 1.087;
-
-/** The still cues' depth: in front of the whole front leaf floor (placed at FLOOR_FRONT_Z, reaching 1.85 with its earth) and every trunk. */
-export const STILL_CUE_Z = 2.2;
-
-/**
- * The band of leaves the screen shows below the playfield, in points from the top of the board: from where the
- * front leaves' top edge shows (below it nothing of the playfield is ever drawn) down to the bottom edge.
- */
-export function leafBandPt(view: FlightView, height: number): { top: number; bottom: number } {
-  const span = (view.visibleWorldHeight * (CAMERA_Z - FLOOR_FRONT_Z)) / CAMERA_Z;
-  return { top: (0.5 + view.cameraY / span) * height, bottom: height };
-}
-
-/**
- * Where Reduce Motion's still cues go on this screen: in the leaves below the playfield when the band there holds
- * the biggest cue with room round it (every portrait screen, under the real header), otherwise in Fruit Bat's own
- * HUD (play/StillCue.tsx), as on a phone or iPad on its side, where the header leaves only a sliver of leaves.
- * The forest decides as it lays out each frame, with the view it draws; the board follows (FlightStage.stillCuesInLeaves).
- */
-export function stillCuesFit(view: FlightView, height: number): boolean {
-  const band = leafBandPt(view, height);
-  return band.bottom - band.top >= Math.max(STILL_ARROW_PT.blowing * STILL_ARROW_DRAWN, ...STILL_CHEVRON_PT) + 2 * STILL_CUE_PAD_PT;
-}

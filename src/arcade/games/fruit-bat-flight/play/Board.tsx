@@ -56,6 +56,16 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 const RESULT_BEAT: Record<NonNullable<ArcadeResult['outcome']>, number> = { cleared: 450, 'game-over': 200, stopped: 0 };
 
 /**
+ * The GL buffer's size in points. GLStage reports pixels (2x on an iPad, 3x on most phones), while `width` and
+ * `height` are the board's points. The ratio comes from the areas, so a buffer that has not caught up with a turn
+ * yet (still the old way round) keeps its own shape and is framed for it (as Rail Parade's board does).
+ */
+export function framePoints(w: number, h: number, width: number, height: number): { width: number; height: number } {
+  const scale = width > 0 && height > 0 && w > 0 && h > 0 ? Math.sqrt((w * h) / (width * height)) : 1;
+  return { width: w / scale, height: h / scale };
+}
+
+/**
  * World 1 and Endless in 3D (spec: "The off switch"): the child's own Islander flies the woven leaf
  * glider. The flight lives outside React (controller.ts); React draws the HUD, "Tap to fly", the
  * 3, 2, 1 count and Finish from what the flight publishes.
@@ -108,18 +118,12 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
 
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
-  // Reduce Motion's still cues stand in the leaf band below the playfield where they fit; where the band is
-  // too slim (a phone or iPad on its side) the forest draws neither and they stand in the HUD instead.
-  // The forest decides as it lays out each frame, so the two never both show nor both go missing.
-  const [cueInHud, setCueInHud] = useState(false);
-  const cueInHudNow = useRef(false);
+  // The size, sky and clock for each frame. GLStage reports its buffer in pixels; the forest is framed in points.
+  const points = useRef({ width, height });
+  useLayoutEffect(() => { points.current = { width, height }; }, [width, height]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
-    drawFlightFrame(run, stage, dt, w, h, reduced, sky.current);
-    const inHud = reduced && !stage.stillCuesInLeaves;
-    if (inHud !== cueInHudNow.current) {
-      cueInHudNow.current = inHud;
-      setCueInHud(inHud);
-    }
+    const size = framePoints(w, h, points.current.width, points.current.height);
+    drawFlightFrame(run, stage, dt, size.width, size.height, reduced, sky.current);
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);
@@ -163,25 +167,32 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   }, [stage, wide, height]);
 
   const hearts = <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
+  const pills = <>
+    {hud.target !== null ? <View style={styles.pill} testID="flight3d-trees" accessible accessibilityLabel={`${hud.passed} of ${hud.target} trees`}>
+      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.passed}/${hud.target}`}</Text>
+      <Text maxFontSizeMultiplier={1.3} style={styles.small}>TREES</Text>
+    </View> : null}
+    {hud.fruitGoal !== null ? <View style={styles.pill} testID="flight3d-golden" accessible accessibilityLabel={`${hud.golden} of ${hud.fruitGoal} golden fruit`}>
+      <View style={styles.gold}/>
+      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.golden}/${hud.fruitGoal}`}</Text>
+    </View> : null}
+    <View style={styles.pill} testID="flight3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
+      <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
+      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
+    </View>
+    <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
+  </>;
   return <View style={styles.fill} testID="flight3d-board">
     <GLStage onFrame={frame} active={active} testID="flight3d-gl"/>
     <FlightSurface active={running} label={label} tap={tap}/>
     <View pointerEvents="none" testID="flight3d-hud" onLayout={onHudLayout}
-      style={[wide ? styles.column : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
-      {hud.target !== null ? <View style={styles.pill} testID="flight3d-trees" accessible accessibilityLabel={`${hud.passed} of ${hud.target} trees`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.passed}/${hud.target}`}</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>TREES</Text>
-      </View> : null}
-      {hud.fruitGoal !== null ? <View style={styles.pill} testID="flight3d-golden" accessible accessibilityLabel={`${hud.golden} of ${hud.fruitGoal} golden fruit`}>
-        <View style={styles.gold}/>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.golden}/${hud.fruitGoal}`}</Text>
-      </View> : null}
-      <View style={styles.pill} testID="flight3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
-      </View>
-      <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
-      {cueInHud && reduced ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
+      style={[wide ? styles.column : reduced ? styles.rowWithCue : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
+      {/* Reduce Motion's still gust arrow and tailwind chevron: one slot, always laid out, empty while neither shows. In portrait it
+          stands first in the row and the pills wrap in their own box beside it, so a cue never wraps or moves them; in landscape it
+          ends the column. Either way it stays at the left, where the Islander has already flown, never over an opening still to come. */}
+      {reduced && !wide ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
+      {!wide && reduced ? <View style={styles.pills} testID="flight3d-hud-pills">{pills}</View> : pills}
+      {reduced && wide ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
     </View>
     {hud.tapToFly && !hud.over ? <View pointerEvents="none" style={styles.center} testID="flight3d-tap-to-fly" accessibilityLiveRegion="polite">
       <Text maxFontSizeMultiplier={1.6} style={styles.callout}>Tap to fly</Text>
@@ -199,6 +210,9 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   // Portrait: one row under the header; it wraps rather than running off the edge at the largest text with Helper's five hearts.
   row: { position: 'absolute', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
+  // Portrait under Reduce Motion: the still cue's slot at the top left, never wrapped, and the same wrapping pills beside it.
+  rowWithCue: { position: 'absolute', flexDirection: 'row', alignItems: 'flex-start', columnGap: 8 },
+  pills: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 6 },
   // Landscape: a column at the left, behind the Islander, so the playfield needs only the header's height.
   column: { position: 'absolute', alignItems: 'flex-start', gap: 6 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 18, backgroundColor: 'rgba(30,24,52,.72)' },

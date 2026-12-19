@@ -31,7 +31,6 @@ type Internals = {
   goldenFruit: { lit: Batch };
   trailFruit: { lit: Batch };
   windStreaks: Batch;
-  windStillArrows: Batch;
   weatherLeaves: Batch;
   weatherSnow: Batch;
   weatherRain: Batch;
@@ -185,7 +184,7 @@ describe('FlightWorld motion', () => {
     world.dispose();
   });
 
-  it('turns wind into one still arrow and removes drifting leaves, rain and snow under Reduce Motion (fireflies stay still in the forest)', () => {
+  it('draws no wind in the forest under Reduce Motion (the HUD shows its still arrow, play/StillCue.tsx) and removes drifting leaves, rain and snow (fireflies stay still in the forest)', () => {
     const wind: FlightWindData = { direction: -1, state: 'blowing', secondsRemaining: 2 };
     for (const weather of ['leaves', 'rain', 'snow'] as const) {
       const world = new FlightWorld('w1', defaultLook, { atmosphere: { timeOfDay: 'day', weather } });
@@ -197,7 +196,8 @@ describe('FlightWorld motion', () => {
       expect(batch.mesh.count, `${weather} under Reduce Motion`).toBe(0);
       expect(batch.mesh.visible).toBe(false);
       expect(w.windStreaks.mesh.count).toBe(0);
-      expect(w.windStillArrows.mesh.count).toBe(1);
+      // No still arrow or any other wind shape anywhere in the forest.
+      world.scene.traverse((o) => { if (/^wind|^tailwind/.test(o.name)) expect((o as unknown as { count?: number }).count ?? 0, o.name).toBe(0); });
       world.dispose();
     }
     const world = new FlightWorld('w1', defaultLook, { atmosphere: { timeOfDay: 'night', weather: 'fireflies' } });

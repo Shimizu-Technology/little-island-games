@@ -24,7 +24,8 @@ const runtime = vi.hoisted(() => ({
   clock: 0,
   meter: true,
   reduced: false,
-  inLeaves: true,
+  /** The size each frame hands the forest, in points. */
+  size: [] as [number, number][],
 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } } }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -48,9 +49,9 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', () => ({
       runtime.stages.push(this.record);
     }
     setClearTop(v: number) { this.record.clear.push(v); }
-    get stillCuesInLeaves() { return runtime.inLeaves; }
-    update(v: FlightView, dt: number, _w: number, _h: number, _r: boolean, _a: unknown, moments: readonly { cue: string }[] = []) {
+    update(v: FlightView, dt: number, w: number, h: number, _r: boolean, _a: unknown, moments: readonly { cue: string }[] = []) {
       runtime.view = v;
+      runtime.size.push([w, h]);
       runtime.moments.push(moments.map((m) => m.cue));
       this.record.dt.push(dt);
     }
@@ -67,8 +68,8 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
 
 const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
 const { StillCue } = await import('../src/arcade/games/fruit-bat-flight/play/StillCue');
-const { STILL_CUE_PILL } = await import('../src/arcade/games/fruit-bat-flight/play/stillCueLook');
-const { GUST_EDGE, GUST_INK, STILL_ARROW_PT, STILL_CHEVRON_PT } = await import('../src/arcade/games/fruit-bat-flight/three');
+const { STILL_ARROW_BOX, STILL_ARROW_PT, STILL_CHEVRON_PT, STILL_CHEVRON_WIDTH, STILL_CUE_PILL, STILL_CUE_SLOTS } = await import('../src/arcade/games/fruit-bat-flight/play/stillCueLook');
+const { GUST_EDGE, GUST_INK } = await import('../src/arcade/games/fruit-bat-flight/three');
 const { FlightPauseMeter } = await import('../src/arcade/games/fruit-bat-flight/play/PauseMeter');
 const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
@@ -80,7 +81,7 @@ const W11 = flightLevel('w1-1')!;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], moments: [], clock: 0, meter: true, reduced: false, inLeaves: true });
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], moments: [], clock: 0, meter: true, reduced: false, size: [] });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetFlightTally();
 });
@@ -103,9 +104,9 @@ async function update(p: Props = {}) {
   await act(async () => tree!.update(board(p)));
 }
 /** One drawn frame from the GL surface: dt while active, 0 while paused. */
-async function frame() {
+async function frame(w = 390, h = 844) {
   const gl = runtime.gl!;
-  await act(async () => gl.onFrame({} as never, 390, 844, gl.active ? FRAME : 0));
+  await act(async () => gl.onFrame({} as never, w, h, gl.active ? FRAME : 0));
   return runtime.view!;
 }
 async function frames(seconds: number) {
@@ -296,52 +297,104 @@ describe('the board', () => {
     expect(runtime.stages[0].clear.at(-1)).toBeCloseTo(170 / 900, 12);
   });
 
-  it("under Reduce Motion shows the still cues in the HUD's column after the hearts only when the forest can't hold them in the leaves (p2.07)", async () => {
-    // Dawn Canopy flies its tailwind from the first tap, so its still chevron shows as the flight starts.
-    runtime.reduced = true;
-    runtime.inLeaves = false;
-    await mount({ level: flightLevel('w6-1')!, overlayTop: 58, width: 844, height: 390 });
-    await frame();
-    await tap();
-    await frames(0.2);
-    const hud = byId('flight3d-hud');
-    const cue = byId('flight3d-still-cue');
-    expect(hud.findAll((n: ReactTestInstance) => n === cue)).toHaveLength(1);
-    // After the hearts, the last thing in the column, at its fixed size.
-    const kids = hud.children.filter((c): c is ReactTestInstance => typeof c !== 'string');
-    expect(kids.at(-1)!.type).toBe(StillCue);
-    expect(cue.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: STILL_CUE_PILL.width, height: STILL_CUE_PILL.height })]));
-    expect(has('flight3d-still-tailwind')).toBe(true);
-    expect(has('flight3d-still-gust')).toBe(false);
-    // Where the leaves hold them the forest draws them, and the HUD shows none.
-    runtime.inLeaves = true;
-    await frame();
-    expect(has('flight3d-still-cue')).toBe(false);
-    // Nor without Reduce Motion.
-    await act(async () => tree!.unmount());
-    runtime.reduced = false;
-    runtime.inLeaves = false;
-    await mount({ level: flightLevel('w6-1')!, overlayTop: 58, width: 844, height: 390 });
-    await frame();
-    expect(has('flight3d-still-cue')).toBe(false);
+  it("passes the forest its size in points, whatever the GL buffer's pixels, as Rail Parade's board does", async () => {
+    await mount();
+    await frame(1170, 2532);
+    expect(runtime.size.at(-1)).toEqual([390, 844]);
+    await update({ width: 1180, height: 820 });
+    await frame(2360, 1640);
+    expect(runtime.size.at(-1)).toEqual([1180, 820]);
+    // A buffer that has not caught up with a turn keeps its own shape, framed at the board's scale.
+    await update({ width: 844, height: 390 });
+    await frame(1170, 2532);
+    const [w, h] = runtime.size.at(-1)!;
+    expect(w).toBeCloseTo(390, 9);
+    expect(h).toBeCloseTo(844, 9);
   });
 
-  it('draws the HUD arrow at its size the gust\'s way in its own ink, and the chevron at its step, never under the minimum', async () => {
+  it("under Reduce Motion lays out the still cue's slot always, once, empty before any cue: first in the portrait row beside the wrapping pills, last in the landscape column (p2.07)", async () => {
+    const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(9).filter(Boolean) as object[]);
+    const cues = () => tree!.root.findAll((n: ReactTestInstance) => n.props.testID === 'flight3d-still-cue' && typeof n.type === 'string');
+    const kids = () => byId('flight3d-hud').children.filter((c): c is ReactTestInstance => typeof c !== 'string');
+    const pills = ['flight3d-trees', 'flight3d-golden', 'flight3d-score', 'flight3d-hearts'];
+    const portrait = () => {
+      // The row itself never wraps: the slot first, then the pills wrapping in their own box.
+      expect(flat(byId('flight3d-hud').props.style)).toMatchObject({ flexDirection: 'row' });
+      expect(flat(byId('flight3d-hud').props.style).flexWrap).toBeUndefined();
+      expect(kids().map(k => k.type === StillCue ? 'cue' : k.props.testID)).toEqual(['cue', 'flight3d-hud-pills']);
+      expect(flat(byId('flight3d-hud-pills').props.style)).toMatchObject({ flex: 1, flexWrap: 'wrap' });
+      expect(byId('flight3d-hud-pills').children.map(c => (c as ReactTestInstance).props.testID)).toEqual(pills);
+      expect(cues()).toHaveLength(1);
+    };
+    const landscape = () => {
+      expect(kids().map(k => k.type === StillCue ? 'cue' : k.props.testID)).toEqual([...pills, 'cue']);
+      expect(has('flight3d-hud-pills')).toBe(false);
+      expect(cues()).toHaveLength(1);
+    };
+    // Dawn Canopy flies its tailwind from the first tap, so its still chevron shows as the flight starts.
+    runtime.reduced = true;
+    await mount({ level: flightLevel('w6-1')!, overlayTop: 150 });
+    await frame();
+    // Before any cue the slot is there, unseen, at its full size.
+    portrait();
+    expect(flat(byId('flight3d-still-cue').props.style)).toMatchObject({ width: STILL_CUE_PILL.width, height: STILL_CUE_PILL.height, backgroundColor: 'transparent' });
+    expect(has('flight3d-still-tailwind') || has('flight3d-still-gust')).toBe(false);
+    await tap();
+    await frames(0.2);
+    // The chevron shows in the same slot: nothing moves.
+    portrait();
+    expect(has('flight3d-still-tailwind')).toBe(true);
+    expect(flat(byId('flight3d-still-cue').props.style)).toMatchObject({ width: STILL_CUE_PILL.width, height: STILL_CUE_PILL.height, backgroundColor: STILL_CUE_PILL.background });
+    // Turned on its side: the slot moves to the column's end, still once; and back again.
+    await update({ level: flightLevel('w6-1')!, overlayTop: 58, width: 844, height: 390, overlayInsets: { bottom: 21, left: 59, right: 59 } });
+    await frame(844, 390);
+    landscape();
+    await update({ level: flightLevel('w6-1')!, overlayTop: 150, width: 390, height: 844 });
+    await frame();
+    portrait();
+    // Without Reduce Motion there is no slot, and the HUD row is today's.
+    await act(async () => tree!.unmount());
+    runtime.reduced = false;
+    await mount({ level: flightLevel('w6-1')!, overlayTop: 150 });
+    await frame();
+    expect(cues()).toHaveLength(0);
+    expect(has('flight3d-hud-pills')).toBe(false);
+    expect(flat(byId('flight3d-hud').props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+  });
+
+  it('draws the HUD arrow the gust\'s way in its own ink and the chevron at its step, in points, never under 24 and 20 pt, always inside the slot', async () => {
     const sizeOf = (id: string) => byId(id).props.style as { width: number; height: number };
     const path = (id: string) => byId(id).findAll((n: ReactTestInstance) => n.type === ('path' as never))[0].props;
+    const fits = () => {
+      if (has('flight3d-still-gust')) {
+        const a = sizeOf('flight3d-still-gust');
+        // The arrow's body, tip to tail, is its size in points; its rim adds a little around it.
+        expect(a.height / STILL_ARROW_BOX.height).toBeGreaterThanOrEqual(24);
+        expect(a.width).toBeLessThanOrEqual(STILL_CUE_SLOTS.arrow.width);
+        expect(a.height).toBeLessThanOrEqual(STILL_CUE_SLOTS.arrow.height);
+      }
+      if (has('flight3d-still-tailwind')) {
+        const c = sizeOf('flight3d-still-tailwind');
+        expect(c.height).toBeGreaterThanOrEqual(20);
+        expect(c.width).toBeLessThanOrEqual(STILL_CUE_SLOTS.chevron.width);
+        expect(c.height).toBeLessThanOrEqual(STILL_CUE_SLOTS.chevron.height);
+      }
+    };
     await act(async () => { tree = create(<StillCue gust={1} blowing={false} tailwind={0}/>); });
-    expect(sizeOf('flight3d-still-gust')).toEqual({ width: STILL_ARROW_PT.coming, height: STILL_ARROW_PT.coming });
-    expect(sizeOf('flight3d-still-tailwind')).toEqual({ width: STILL_CHEVRON_PT[0], height: STILL_CHEVRON_PT[0] });
-    expect(Math.min(STILL_ARROW_PT.coming, STILL_ARROW_PT.blowing)).toBeGreaterThanOrEqual(24);
-    expect(Math.min(...STILL_CHEVRON_PT)).toBeGreaterThanOrEqual(20);
+    expect(sizeOf('flight3d-still-gust')).toEqual({ width: STILL_ARROW_PT.coming * STILL_ARROW_BOX.width, height: STILL_ARROW_PT.coming * STILL_ARROW_BOX.height });
+    expect(sizeOf('flight3d-still-tailwind')).toEqual({ width: STILL_CHEVRON_PT[0] * STILL_CHEVRON_WIDTH, height: STILL_CHEVRON_PT[0] });
+    fits();
     const up = path('flight3d-still-gust');
     expect([up.fill, up.stroke]).toEqual([GUST_INK, GUST_EDGE]);
     // Its tip is at the top for a gust that lifts, at the bottom for one that pushes down.
     expect(up.d.startsWith('M0.5 0 ')).toBe(true);
-    await act(async () => tree!.update(<StillCue gust={-1} blowing tailwind={2}/>));
-    expect(path('flight3d-still-gust').d.startsWith('M0.5 1 ')).toBe(true);
-    expect(sizeOf('flight3d-still-gust')).toEqual({ width: STILL_ARROW_PT.blowing, height: STILL_ARROW_PT.blowing });
-    expect(sizeOf('flight3d-still-tailwind')).toEqual({ width: STILL_CHEVRON_PT[2], height: STILL_CHEVRON_PT[2] });
+    for (const step of [1, 2] as const) {
+      await act(async () => tree!.update(<StillCue gust={-1} blowing tailwind={step}/>));
+      expect(path('flight3d-still-gust').d.startsWith('M0.5 1 ')).toBe(true);
+      expect(sizeOf('flight3d-still-gust')).toEqual({ width: STILL_ARROW_PT.blowing * STILL_ARROW_BOX.width, height: STILL_ARROW_PT.blowing * STILL_ARROW_BOX.height });
+      expect(sizeOf('flight3d-still-tailwind')).toEqual({ width: STILL_CHEVRON_PT[step] * STILL_CHEVRON_WIDTH, height: STILL_CHEVRON_PT[step] });
+      fits();
+    }
     // With neither, the pill keeps its place unseen.
     await act(async () => tree!.update(<StillCue gust={null} blowing={false} tailwind={null}/>));
     expect(has('flight3d-still-gust') || has('flight3d-still-tailwind')).toBe(false);
