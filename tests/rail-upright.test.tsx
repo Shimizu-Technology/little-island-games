@@ -144,12 +144,12 @@ async function leave() {
   await settle();
 }
 
-describe('Rail Parade on an iPhone, as it ships with World 1 and Endless on', () => {
+describe('Rail Parade on an iPhone, as it ships with every mode on', () => {
   it('locks upright as soon as the screen opens, before any round, and holds it through the map, the card, the rounds and Pause', async () => {
-    expect([...RAIL_3D]).toEqual(['w1', 'endless']);
+    expect([...RAIL_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     await open();
     expect(orient.calls).toEqual([PORTRAIT_UP]);
-    // The old 2D World 2 stays upright too, so the phone never flips between levels.
+    // World 2 stays upright too, so the phone never flips between levels.
     await play('w2-1');
     await act(async () => { labelled('Pause')!.props.onPress(); });
     expect(root!.root.findAll((n) => String(n.type) === 'sheet').length).toBeGreaterThan(0);

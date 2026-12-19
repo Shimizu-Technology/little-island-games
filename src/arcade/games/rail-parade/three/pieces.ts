@@ -8,7 +8,7 @@ import { Box3, PlaneGeometry, Vector3, type BufferGeometry } from 'three';
 import type { OutfitId } from '../../../progress';
 import { ball, box, capsule, cone, cyl, merge, paint, rbox } from '../../../kit3d/paint';
 import { COS_EL, SIN_EL, BOTTOM_REACH } from './camera';
-import { ACTOR_COLOURS as C, WEAR, type GardenLook } from './look';
+import { ACTOR_COLOURS as C, FOLIAGE_TRIM, WEAR, type FoliageTrim, type GardenLook } from './look';
 
 /** Ground footprints, in squares (spec: Character and pickup scale). */
 export const FOOTPRINT = {
@@ -258,8 +258,11 @@ export const TILE_TOP = 0.106;
 // ---------------------------------------------------------------------------------------------
 // Garden
 
-/** A trimmed hedge filling one square, never past its edges. */
-export function hedgeModel(look: GardenLook): BufferGeometry {
+/** Bark for the grove's short trunks. */
+const TRUNK = '#8B6038';
+
+/** A clipped hedge: a box with a leafy top. */
+function clippedHedge(look: GardenLook): BufferGeometry[] {
   const parts: BufferGeometry[] = [box(0.86, 0.42, 0.86, [0, 0.21, 0], look.hedge)];
   for (const [x, z] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]] as const) {
     parts.push(ball(0.24, [x, 0.42, z], look.hedgeTop, 6, [1, 0.66, 1]));
@@ -267,7 +270,74 @@ export function hedgeModel(look: GardenLook): BufferGeometry {
   parts.push(ball(0.22, [0, 0.5, 0], look.hedgeTop, 6, [1, 0.6, 1]));
   parts.push(ball(0.07, [-0.12, 0.6, -0.16], look.hedgeLight, 4));
   parts.push(ball(0.06, [0.18, 0.57, 0.05], look.hedgeLight, 4));
-  return fit(merge(parts), FOOTPRINT.hedge);
+  return parts;
+}
+
+/** A fern island: a low leafy mound with fronds fanning out to the square's edges. */
+function fernIsland(look: GardenLook): BufferGeometry[] {
+  const parts: BufferGeometry[] = [box(0.76, 0.22, 0.76, [0, 0.11, 0], look.hedge)];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * PI * 2 + PI / 6;
+    // Each frond is built along +z, tilted up, turned to its angle and set on the mound.
+    parts.push(ball(0.14, [0, 0, 0.22], i % 2 ? look.hedgeTop : look.hedge, 4, [0.6, 0.3, 1.55]).rotateX(-0.3).rotateY(a).translate(0, 0.28, 0));
+  }
+  parts.push(ball(0.17, [0, 0.38, 0], look.hedgeTop, 5, [1, 0.75, 1]));
+  parts.push(ball(0.06, [0.05, 0.5, -0.04], look.hedgeLight, 4));
+  return parts;
+}
+
+/** A bamboo clump: a mossy base and four canes with their nodes and leaf tufts, no taller than a hedge. */
+function bambooClump(look: GardenLook): BufferGeometry[] {
+  const parts: BufferGeometry[] = [box(0.84, 0.14, 0.84, [0, 0.07, 0], look.hedge)];
+  for (const [x, z, h] of [[-0.2, -0.2, 0.46], [0.2, -0.16, 0.4], [-0.16, 0.2, 0.36], [0.21, 0.2, 0.43]] as const) {
+    parts.push(cyl(0.075, 0.08, h, [x, h / 2 + 0.1, z], look.bambooNode, 5));
+    parts.push(cyl(0.088, 0.088, 0.035, [x, 0.1 + h * 0.55, z], look.bamboo, 5));
+    parts.push(ball(0.16, [x, h + 0.1, z], look.hedgeTop, 4, [1.3, 0.4, 0.8]));
+  }
+  return parts;
+}
+
+/** A mango grove block: a round tree crown on a short trunk, over a leafy skirt. */
+function groveBlock(look: GardenLook): BufferGeometry[] {
+  return [
+    box(0.84, 0.12, 0.84, [0, 0.06, 0], look.hedge),
+    cyl(0.07, 0.09, 0.22, [0, 0.18, 0], TRUNK, 5),
+    ball(0.42, [0, 0.4, 0], look.hedge, 6, [1, 0.55, 1]),
+    ball(0.22, [-0.14, 0.52, -0.12], look.hedgeTop, 5, [1, 0.55, 1]),
+    ball(0.2, [0.16, 0.5, 0.1], look.hedgeTop, 5, [1, 0.55, 1]),
+    ball(0.06, [-0.04, 0.6, 0.08], look.hedgeLight, 4),
+    ball(0.05, [0.2, 0.56, -0.14], look.hedgeLight, 4),
+  ];
+}
+
+/** A stepped sunrise terrace: a low clipped tier, a higher one stepped back on it, and a little flower bed. */
+function sunriseTerrace(look: GardenLook): BufferGeometry[] {
+  return [
+    box(0.86, 0.2, 0.86, [0, 0.1, 0], look.hedge),
+    box(0.82, 0.04, 0.82, [0, 0.215, 0], look.hedgeTop),
+    box(0.52, 0.22, 0.52, [0.12, 0.33, -0.12], look.hedge),
+    box(0.48, 0.04, 0.48, [0.12, 0.455, -0.12], look.hedgeTop),
+    ball(0.055, [-0.24, 0.26, 0.2], look.flowers[0], 4),
+    ball(0.055, [-0.1, 0.26, 0.28], look.flowers[1], 4),
+    ball(0.055, [0.18, 0.5, -0.18], look.flowers[2 % look.flowers.length], 4),
+  ];
+}
+
+const TRIMS: Record<FoliageTrim, (look: GardenLook) => BufferGeometry[]> = {
+  hedge: clippedHedge,
+  fern: fernIsland,
+  bamboo: bambooClump,
+  grove: groveBlock,
+  terrace: sunriseTerrace,
+};
+
+/**
+ * One square the parade walks around, in its world's own trim (`FOLIAGE_TRIM`): a clipped hedge, a fern
+ * island, a bamboo clump, a mango grove block or a sunrise terrace. It fills its square and never
+ * reaches past its edges.
+ */
+export function hedgeModel(look: GardenLook): BufferGeometry {
+  return fit(merge(TRIMS[FOLIAGE_TRIM[look.id]](look)), FOOTPRINT.hedge);
 }
 
 /** The lawn's checkerboard of squares, as one flat mesh. */

@@ -1,15 +1,17 @@
 /**
- * Rilla in the pictures (p1.07, issue #216). With World 1 and Endless switched on (here, inside the
- * test only), the level card, map, Pause sheet and result show the child's own Islander leading
- * Rilla, who wears the saved outfit, with a chick behind her; on the result card, where the
- * Islander already stands, Rilla and her chick stand beside them. A world still switched off keeps
- * today's Rail Parade picture. The closet ("Dress Rilla") and the shelf and Home icon stay as today
- * until every world is on.
+ * Rilla in the pictures (p1.07, issue #216; p1.12, issue #221). With the checkpoint's World 1 and
+ * Endless switched on (set here for this file, put back after), the level card, map, Pause sheet and
+ * result show the child's own Islander leading Rilla, who wears the saved outfit, with a chick behind
+ * her; on the result card, where the Islander already stands, Rilla and her chick stand beside them.
+ * A world still switched off keeps today's Rail Parade picture. The closet ("Dress Rilla") and the
+ * shelf and Home icon stay as today until every world is on; with every mode on, as the app ships,
+ * the closet shows the Islander leading Rilla in each outfit and the shelf and Home icon the Islander
+ * leading Rilla and her chicks.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -32,10 +34,14 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// The checkpoint's worlds, switched on for this file, as the app ships them from p1.11.
+// The checkpoint's worlds (World 1 and Endless), switched on for this file before anything reads them;
+// afterAll puts back the set as the app ships it.
+const shipped = vi.hoisted(() => ({ modes: [] as string[] }));
 vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
   const on = real.RAIL_3D as Set<string>;
+  shipped.modes = [...on];
+  on.clear();
   on.add("w1");
   on.add("endless");
   return real;
@@ -204,6 +210,18 @@ afterEach(async () => {
   root = undefined;
   vi.unstubAllGlobals();
 });
+afterAll(() => {
+  const on = RAIL_3D as Set<string>;
+  on.clear();
+  for (const mode of shipped.modes) on.add(mode);
+});
+/** Runs `body` with every mode switched on, as the app ships, then puts this file's checkpoint back. */
+async function everyModeOn(body: () => Promise<void>) {
+  const on = RAIL_3D as Set<string>, before = [...on];
+  on.clear();
+  for (const mode of shipped.modes) on.add(mode);
+  try { await body(); } finally { on.clear(); for (const mode of before) on.add(mode); }
+}
 
 describe("Rilla in Rail Parade's pictures", () => {
   it("is switched on here for World 1 and Endless only", () => {
@@ -377,14 +395,15 @@ describe("Rilla in Rail Parade's pictures", () => {
 });
 
 describe("the pictures that wait until every world is on", () => {
-  it("the closet still says Dress Rilla, with today's picture in each outfit under today's names and star counts", async () => {
+  it("ships with every mode on, so these pictures are the new ones in the app", () => {
+    expect(shipped.modes).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
+  });
+
+  const closet = async () => {
     const person = emptyArcadeLearner();
     person.games["rail-parade"] = { ...emptyGameProgress(), unlockedOutfits: ["island", "sunhat"], outfit: "sunhat" };
     await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><View><OutfitCloset game={rail} person={person} onSelect={() => {}} /></View></IslanderLookContext.Provider>); });
     expect(textOf(root!.root)).toContain("Dress Rilla");
-    expect(rillas(root!.root)).toHaveLength(0);
-    expect(count(root!.root, "Islander")).toBe(0);
-    expect(root!.root.findAllByType(Image).map(i => i.props.source)).toEqual(outfitIds.map(() => TODAY));
     for (const id of outfitIds) {
       expect(textOf(root!.root)).toContain(outfitNames[id]);
       if (id === "explorer" || id === "starlight") expect(root!.root.findAll(n => n.props.accessibilityLabel === `${outfitNames[id]}, opens at ${outfitStars[id]} stars`).length).toBeGreaterThan(0);
@@ -392,17 +411,60 @@ describe("the pictures that wait until every world is on", () => {
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
     expect(outfitIds.map(id => outfitNames[id])).toEqual(["Island friend", "Sun hat", "Ocean explorer", "Starlight"]);
     expect(root!.root.findAll(n => n.props.accessibilityLabel === "Sun hat, wearing").length).toBeGreaterThan(0);
+  };
+
+  it("before then, the closet still says Dress Rilla, with today's picture in each outfit under today's names and star counts", async () => {
+    await closet();
+    expect(rillas(root!.root)).toHaveLength(0);
+    expect(count(root!.root, "Islander")).toBe(0);
+    expect(root!.root.findAllByType(Image).map(i => i.props.source)).toEqual(outfitIds.map(() => TODAY));
   });
 
-  it("the shelf and Home icon keep today's Rail Parade picture", async () => {
+  it("with every mode on, the closet still dresses Rilla: the child's Islander leads her in each outfit, a chick behind", async () => {
+    await everyModeOn(async () => {
+      await closet();
+      expect(root!.root.findAllByType(Image)).toHaveLength(0);
+      expect(root!.root.findAll(x => x.props.testID === "rail-hero-pair" && typeof x.type === "string")).toHaveLength(outfitIds.length);
+      // Rilla is the one dressed: one Rilla in each outfit, the child's own Islander never in it.
+      expect(rillas(root!.root).map(k => k.props.testID)).toEqual(outfitIds.map(id => `rilla-art-${id}`));
+      expect(count(root!.root, "Islander")).toBe(outfitIds.length);
+      for (const islander of root!.root.findAll(x => String(x.type) === "Islander")) expect(islander.props.look).toBe(childLook);
+      expect(chicks(root!.root)).toHaveLength(outfitIds.length);
+      for (const id of outfitIds) expect(root!.root.findAll(x => x.props.testID === `outfit-badge-${id}`)).toHaveLength(0);
+    });
+  });
+
+  const shelf = async (check: () => void) => {
     for (const bare of [false, true]) {
       await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><GameIcon id="rail-parade" size={74} bare={bare} /></IslanderLookContext.Provider>); });
+      check();
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  };
+
+  it("before then, the shelf and Home icon keep today's Rail Parade picture", async () => {
+    await shelf(() => {
       expect(rillas(root!.root)).toHaveLength(0);
       expect(chicks(root!.root)).toHaveLength(0);
       expect(count(root!.root, "Islander")).toBe(0);
       expect(root!.root.findAllByType(Image).length + root!.root.findAll(n => String(n.type) === "Svg").length).toBeGreaterThan(0);
-      await act(async () => { root!.unmount(); });
-      root = undefined;
-    }
+    });
+  });
+
+  it("with every mode on, the shelf and Home icon show the child's Islander leading Rilla and her chicks", async () => {
+    await everyModeOn(() => shelf(() => {
+      const art = root!.root.find(x => x.props.testID === "rail-shelf-art" && typeof x.type === "string");
+      expect(art.findAllByType(Image)).toHaveLength(0);
+      const [islander] = art.findAll(x => String(x.type) === "Islander");
+      expect(islander.props.look).toBe(childLook);
+      expect(count(art, "Islander")).toBe(1);
+      expect(rillas(art)).toHaveLength(1);
+      expect(chicks(art).length).toBeGreaterThanOrEqual(2);
+      // The Islander leads: left of Rilla, and Rilla left of every chick, in the order the parade walks.
+      const left = (n: ReactTestInstance) => { let p: ReactTestInstance | null = n; while (p && !(p.props.style && typeof p.props.style.left === "number" && p.props.style.position === "absolute")) p = p.parent; return p!.props.style.left as number; };
+      const order = [left(islander), left(rillas(art)[0]), ...chicks(art).map(left)];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    }));
   });
 });
