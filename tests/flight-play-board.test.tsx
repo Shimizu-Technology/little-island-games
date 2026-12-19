@@ -197,6 +197,30 @@ describe('the board', () => {
     expect(v.x).toBeGreaterThan(frozen.x);
   });
 
+  // p2.11 (#195): Reduce Motion's count changes number without moving.
+  it.each([false, true])('the 3, 2, 1 count changes number in one place, never moving or growing (Reduce Motion %s)', async (reduced) => {
+    runtime.reduced = reduced;
+    await mount();
+    await tap();
+    await frames(0.4);
+    await update({ active: false });
+    await frame();
+    await update({ active: true });
+    await tap();
+    const shown: string[] = [], places = new Set<string>();
+    for (let i = 0; i < 120 && (i === 0 || has('flight3d-count')); i++) {
+      await frame();
+      if (!has('flight3d-count')) continue;
+      const n = byId('flight3d-count');
+      if (shown.at(-1) !== text(n)) shown.push(text(n));
+      places.add(JSON.stringify([n.props.style, n.children.map((c) => (typeof c === 'string' ? c : c.props.style))]));
+      expect(JSON.stringify(n.props.style)).not.toMatch(/transform|opacity|scale/);
+    }
+    expect(shown).toEqual(['3', '2', '1']);
+    // One place, one style: only the number changes.
+    expect(places.size).toBe(1);
+  });
+
   it('freezes a moving flight when the device turns, as Pause does', async () => {
     await mount();
     await tap();
