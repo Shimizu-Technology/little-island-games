@@ -71,7 +71,7 @@ export function lessonInsets(width: number, height: number) {
   return { top: pad, bottom: pad, left: 0, right: 0 } as const;
 }
 
-/** Counting Coast's lesson draws each "+2" at least this big (pt), so it can be read in the small picture. */
+/** Counting Coast's lesson draws each "+2" or "+5" at least this big (pt), so it can be read in the small picture. */
 export const LESSON_POP = { width: 56, height: 28 } as const;
 /** In a wide picture the solo scores and the subtitle are rows this tall (pt) beside the court. */
 const ROW_H = 36;
@@ -81,7 +81,7 @@ const COUNT_LEN = 88;
 const placed = (x: number, y: number, width: number, height: number, rotation: HudPlacement['rotation'] = 0): HudPlacement => ({ x, y, width, height, rotation });
 
 /**
- * Where Counting Coast's lesson draws its scores and its "Count +2". The board's HUD keeps room for Back, Pause and
+ * Where Counting Coast's lesson draws its scores and its "Count +2" or "Count +5". The board's HUD keeps room for Back, Pause and
  * Finish, which a lesson never draws, and in the small picture that room is needed. So the solo scores take the whole
  * top bar, or start at the top of the left margin in a wide picture. With two players the turned scores stay in the
  * right rail as in a match, and in a wide picture, where the rail is too short for it, the turned subtitle stands in
@@ -104,8 +104,8 @@ export function lessonFraming(f: BeachFraming): BeachFraming {
 const withHud = (f: BeachFraming, hud: Partial<BeachHud>): BeachFraming => ({ ...f, hud: { ...f.hud, back: null, finish: null, ...hud } });
 
 /**
- * A "+2" as the lesson draws it: upright, since one child is watching, and big enough to read. It keeps the middle the
- * board gave it, moved only as far as the picture's edges and the top bar ask. A wide picture's court is too small
+ * A "+2" or "+5" as the lesson draws it: upright, since one child is watching, and big enough to read. It keeps the middle the
+ * board gave it, moved only as far as the picture's edges, the top bar and the two-player score rail ask. A wide picture's court is too small
  * for it, so there it stands beside the court at the same end, on the splash's side unless the scores are there.
  */
 export function lessonPop(f: BeachFraming, pop: DrawnPop): DrawnPop {
@@ -115,8 +115,9 @@ export function lessonPop(f: BeachFraming, pop: DrawnPop): DrawnPop {
     top = f.layout === 'top-bar' ? f.topReserved : CLEAR_PT,
     midX = at.x + at.width / 2,
     y = clamp(at.y + at.height / 2 - height / 2, top, f.height - CLEAR_PT - height);
-  const put = (x: number): HudPlacement => placed(clamp(x, CLEAR_PT, f.width - CLEAR_PT - width), y, width, height);
-  if (f.layout !== 'side-hud') return { ...pop, place: put(midX - width / 2) };
+  const put = (x: number, end = f.width): HudPlacement => placed(clamp(x, CLEAR_PT, end - CLEAR_PT - width), y, width, height);
+  // An upright two-player picture has its score rail down the right edge, so the pop ends short of that.
+  if (f.layout !== 'side-hud') return { ...pop, place: put(midX - width / 2, f.hud.rail?.x) };
   const left = put(f.court.x - f.overhang - CLEAR_PT - width),
     right = put(f.court.x + f.court.width + f.overhang + CLEAR_PT),
     onLeft = midX < f.court.x + (COURT_W / 2) * f.scale,

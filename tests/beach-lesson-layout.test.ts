@@ -4,8 +4,8 @@
  * (320 x 568) and a small phone held sideways (667 x 375). The expected sizes are what the web build measured with
  * the sheet open: a 244 x 325 picture upright, and 176 pt of room between the picture's top and the footer sideways.
  *
- * BB1.23 (issue #291): Counting Coast's lesson also draws the board's scores, its "Count +2" and its "+2". They are read
- * here for every moment of both lessons, at those two sizes, a tall phone's and an iPad's.
+ * BB1.23 (issue #291): Counting Coast's lesson also draws the board's scores, its "Count +2" or "Count +5" and its "+2" or
+ * "+5". They are read here for every moment of all four lessons, at those two sizes, a tall phone's and an iPad's.
  */
 import { describe, expect, it } from 'vitest';
 import { beachFraming, clearOfBall, courtToScreen, PADDLE_Y, rectsOverlap, type BeachMode, type Rect } from '../src/arcade/games/beach-ball/play/framing';
@@ -98,8 +98,8 @@ describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
   };
   const inside = (r: Rect, box: { width: number; height: number }) => r.x >= 0 && r.y >= 0 && r.x + r.width <= box.width && r.y + r.height <= box.height;
 
-  for (const [name, screen] of Object.entries(SCREENS)) for (const mode of ['solo', 'together'] as const) {
-    it(`${mode}, on ${name}: everything is whole, readable, apart from the rest and never over a live ball`, () => {
+  for (const [name, screen] of Object.entries(SCREENS)) for (const mode of ['solo', 'together'] as const) for (const countBy of [2, 5] as const) {
+    it(`${mode}, by ${countBy}, on ${name}: everything is whole, readable, apart from the rest and never over a live ball`, () => {
       const box = lessonBox(screen), framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), mode));
       const { scores, count } = framing.hud, words = [scores.seat0, scores.seat1, count];
       // Each stands whole in the picture and clear of the others and of the whole court.
@@ -112,7 +112,7 @@ describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
       const [along, across] = count.rotation === 90 ? [count.height, count.width] : [count.width, count.height];
       expect(along).toBeGreaterThanOrEqual(80);
       expect(across).toBeGreaterThanOrEqual(18);
-      const round = new BeachLessonRound(lessonFor(true, mode === 'together'));
+      const round = new BeachLessonRound(lessonFor(countBy, mode === 'together'));
       let pops = 0;
       while (!round.done) {
         round.advance(1 / 60);
@@ -130,6 +130,28 @@ describe("Counting Coast's scores, subtitle and \"+2\" in the picture", () => {
       expect(pops).toBeGreaterThan(40);
     });
   }
+
+  for (const countBy of [2, 5] as const) it(`together, by ${countBy}: the "+${countBy}" stays clear of the score rail in a short upright picture`, () => {
+    // Large insets and the largest text leave a picture so short that the pop's own place would reach into the rail.
+    const box = lessonBox({ width: 320, height: 568, insets: { top: 59, bottom: 34 }, fontScale: 2 });
+    expect(box).toEqual({ width: 244, height: 283 });
+    const framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), 'together')), rail = framing.hud.rail!;
+    expect(framing.layout).toBe('end-pad');
+    const round = new BeachLessonRound(lessonFor(countBy, true));
+    let pops = 0;
+    while (!round.done) {
+      round.advance(1 / 60);
+      for (const pop of drawnHud(round.state, framing).pops) {
+        pops++;
+        expect(pop.place.x + pop.place.width / 2 + LESSON_POP.width / 2).toBeGreaterThan(rail.x);
+        const { place } = lessonPop(framing, pop);
+        expect(inside(place, box)).toBe(true);
+        expect(rail.x - (place.x + place.width)).toBeGreaterThanOrEqual(3.99);
+        for (const b of round.state.balls.filter(b => b.wait === 0)) expect(clearOfBall(framing, place, b)).toBe(true);
+      }
+    }
+    expect(pops).toBeGreaterThan(40);
+  });
 
   it('a "+2" on the side where the scores stand goes to the other side of a wide picture\'s court', () => {
     const box = lessonBox(SIDEWAYS), framing = lessonFraming(beachFraming(box.width, box.height, lessonInsets(box.width, box.height), 'solo'));

@@ -6,8 +6,8 @@
  * the beach and its effects, the GL surface and three.js load only the first time the sheet draws the lesson, never
  * with the game list.
  *
- * BB1.23 (issue #291): with all eight entries every level gets the 3D lesson, and Counting Coast gets its own, where each
- * splash counts 2. A mixed set leaves the levels it doesn't hold on the 2D `Demo`.
+ * BB1.23 (issue #291): with all eight entries every level gets the 3D lesson, and Counting Coast gets its own, by twos
+ * on levels 1 to 4 and by fives on levels 5 to 8. A mixed set leaves the levels it doesn't hold on the 2D `Demo`.
  */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -78,7 +78,7 @@ describe("Beach Ball's lesson under the Stage 2 switch", () => {
       expect(el.type, name).toBe(React.Suspense);
       const lesson = el.props.children as El;
       expect(lesson.type, name).toBe(BeachLessonLazy);
-      expect(lesson.props, name).toEqual({ together, counting: false, outfit: 'starlight', active });
+      expect(lesson.props, name).toEqual({ together, countBy: 1, outfit: 'starlight', active });
     }
   });
 
@@ -96,7 +96,10 @@ describe("Beach Ball's lesson with every world on, and with a mixed set", () => 
   const ALL: ReadonlySet<WorldId | 'endless'> = new Set([...worldIds, 'endless' as const]);
   const MIXED: ReadonlySet<WorldId | 'endless'> = new Set(['w3', 'learn'] as const);
 
-  it('draws the 3D lesson for exactly the levels the set holds, with Counting Coast counting', async () => {
+  /** Counting Coast's first four levels count by twos and its last four by fives, and everything else counts by ones. */
+  const countOf = (level: string) => (/^learn-[1-4]$/.test(level) ? 2 : /^learn-[5-8]$/.test(level) ? 5 : 1);
+
+  it('draws the 3D lesson for exactly the levels the set holds, with Counting Coast by twos on levels 1 to 4 and by fives on 5 to 8', async () => {
     const { beach3DLesson, BeachLessonLazy } = await import('../src/arcade/games/beach-ball/play/entry');
     const { beachLevels } = await import('../src/arcade/games/beach-ball/engine');
     expect(ALL.size).toBe(8);
@@ -109,7 +112,7 @@ describe("Beach Ball's lesson with every world on, and with a mixed set", () => 
         drawn++;
         const lesson = el!.props.children as El;
         expect(lesson.type, name).toBe(BeachLessonLazy);
-        expect(lesson.props, name).toEqual({ together, counting: world === 'learn', outfit: 'sunhat', active: true });
+        expect(lesson.props, name).toEqual({ together, countBy: countOf(level === 'endless' ? level : level.id), outfit: 'sunhat', active: true });
       }
       expect(drawn).toBe(want * 2);
       expect(beach3DLesson(teach(undefined) as never, on)).toBeNull();
@@ -177,7 +180,7 @@ describe("Beach Ball's lesson and the game list", () => {
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => { tree = TestRenderer.create(el); });
     expect(loaded).toEqual(['ShowMe']);
-    expect(seen.at(-1)).toEqual({ together: true, counting: false, outfit: 'explorer', active: false });
+    expect(seen.at(-1)).toEqual({ together: true, countBy: 1, outfit: 'explorer', active: false });
     act(() => tree.unmount());
     unwatch();
   });
