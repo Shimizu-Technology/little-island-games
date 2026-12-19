@@ -1,16 +1,17 @@
 # Fruit Bat Flight saves from earlier versions
 
-Produced once on 19 December 2026. Each save was played by an unmodified `git archive` of that version: its own 2D Fruit Bat Flight engine played every round, and its own reducer and encoder saved it. Two of the three learners have made-up names, Nova and Pip; the third is the built-in Family profile. Tala is a made-up name on the free-play board. No family data.
+Produced on 19 December 2026, and again the same day with a fourth learner (the first pair held no learner with a single outfit open). Each save was played by an unmodified `git archive` of that version: its own 2D Fruit Bat Flight engine played every round, and its own reducer and encoder saved it. Three of the four learners have made-up names, Nova, Pip and Wren; the fourth is the built-in Family profile. Tala is a made-up name on the free-play board. No family data.
 
 | File | Version | Bytes | SHA-256 |
 |---|---|---:|---|
-| `test-4.0.0-21.json` | 4.0.0 (21) test build, `d6385dc2`: the last one before the new 3D flight. Envelope 3, with both Fruit Bat dares | 25,380 | `6601a26ea158fbc816a28d13a31114fbf352997e504499cd9571356abd844fa3` |
-| `family-3.0.0-28.json` | 3.0.0 (28) family build, `0f428c2f`. Envelope 2, from before dares existed | 20,374 | `af308f35225388587489e7d2eff67ec550b10b670b248021313366f60e4b6eab` |
+| `test-4.0.0-21.json` | 4.0.0 (21) test build, `d6385dc2`: the last one before the new 3D flight. Envelope 3, with both Fruit Bat dares | 31,869 | `4efa8ba3cd59b2b253a71285eba15a543ea756ed49982c5004e7e51c40a62dde` |
+| `family-3.0.0-28.json` | 3.0.0 (28) family build, `0f428c2f`. Envelope 2, from before dares existed | 25,795 | `77ddd0f99cd50c900cef335a5dab0d8fd8a0622685dacaacd37127bab107726a` |
 
 What they hold:
 
 - Nova clears Worlds 1 to 3 with three stars (and, in 4.0.0 (21), W4-1 to W4-4 too), earns both dares in 4.0.0 (21) ("Collect 15 fruit" on W1-6, "Collect 28 fruit" on W4-4), unlocks all four outfits and chooses Ocean explorer, opens all 16 sticker chests of Worlds 1 and 2, leaves a World 3 chest waiting, and sets an Endless best of 37.
 - Pip clears World 1 and W2-1 to W2-3 with Helper on (three outfits open), earns "Collect 15 fruit" with Helper on in 4.0.0 (21), opens one sticker chest and chooses the Sun hat. No Endless score.
+- Wren clears W1-1 only: Island friend is the one outfit open, and chosen. No Endless score.
 - Family clears four levels (two outfits open) and keeps Island friend. In 4.0.0 (21) it also posts a small Endless score under the name Tala; 3.0.0's own rules refuse that one, so its save has none.
 
 So between them the saves hold one, two, three and four outfits open, three chosen outfits, stickers, a waiting chest, Endless bests and earned dare marks.

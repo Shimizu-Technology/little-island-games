@@ -25,20 +25,19 @@ import { parseSave } from '../src/state/validation';
 
 const DARES = [['w1-6', 15], ['w4-4', 28]] as const;
 /** A learner with no Fruit Bat dare yet, from a save the 4.0.0 (21) test build wrote. */
-const blank = projectProfile(parseSave(readFileSync('tests/fixtures/flight-saves/test-4.0.0-21.json', 'utf8')), selectLearner(parseSave(readFileSync('tests/fixtures/flight-saves/test-4.0.0-21.json', 'utf8')).learning!, 'family'));
+const old = parseSave(readFileSync('tests/fixtures/flight-saves/test-4.0.0-21.json', 'utf8'));
+const blank = projectProfile(old, selectLearner(old.learning!, 'family'));
 
 /** Golden fruit and hits, counted from the trees' own marks as the flight goes, apart from the engine's counters. */
 function marks() {
-  const golden = new Set<number>(), hit = new Set<number>(), spent = new Set<number>();
+  const golden = new Set<number>(), hit = new Set<number>();
   return {
     golden,
     hit,
-    spent,
     watch: (s: FlightState) =>
       s.trees.forEach((p, k) => {
         if (p.mark === 'passed' && p.golden === 'taken') golden.add(s.first + k);
         if (p.mark === 'hit') hit.add(s.first + k);
-        if (p.mark === 'hit' || p.mark === 'brushed') spent.add(s.first + k);
       }),
   };
 }
@@ -71,7 +70,7 @@ describe('both dares can be done in the new forest', () => {
         // Saved the way the Arcade screen saves it, the mark is set.
         const t = flightTerminal(r);
         expect(validTerminalResult(t), where).toBe(true);
-        const saved = applyArcadeAction(blank, { type: 'finish', game: 'fruit-bat-flight', level: id, stars: t.stars, score: t.score, round: 'dare', name: 'Family', facts: t.facts, dare: dare.slot, helped: r.helped } as never, { epoch: 1, learner: 'family' }, 1);
+        const saved = applyArcadeAction(blank, { type: 'finish', game: 'fruit-bat-flight', level: id, stars: t.stars, score: t.score, round: 'dare', name: 'Family', facts: t.facts, dare: dare.slot, helped: r.helped }, { epoch: 1, learner: 'family' }, 1);
         expect(dareMarked(blank, 'family', dare.slot), where).toBe(false);
         expect(dareMarked(saved, 'family', dare.slot), where).toBe(true);
       }

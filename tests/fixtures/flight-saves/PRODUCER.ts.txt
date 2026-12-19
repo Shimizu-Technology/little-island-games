@@ -65,7 +65,7 @@ function finish(id: LevelId | 'endless', { name, helper = false, palms = 20, dar
     : flown(flight.flightLevel(id), helper, (r) => r.cleared && fruitOf(r) >= fruit);
   act({ type: 'finish', game: 'fruit-bat-flight', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `flight-${++round}`, name, ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
   const chest = arcadeLearner(save.arcade, owner()).chest;
-  // Nova opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; Pip opens one; Family closes theirs.
+  // Nova opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; Pip opens one; Wren and Family close theirs.
   const open = owner() === 'nova' ? /^w[12]-/.test(id) : owner() === 'pip' && id === 'w1-8';
   if (chest && open) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
   else if (chest && owner() !== 'nova') act({ type: 'skip-chest', round: chest.round });
@@ -77,7 +77,7 @@ const worlds = (...w: number[]) => allLevelIds.filter((id) => w.some((n) => id.s
 
 it('plays Fruit Bat Flight and saves it with this version', () => {
   vi.spyOn(Date, 'now').mockReturnValue(1797700000000);
-  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip') });
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(addLearner(undefined, 'Nova', 'nova'), 'Pip', 'pip'), 'Wren', 'wren') });
   // Nova: Worlds 1 to 3 (and, in 4.0.0 (21), W4-1 to W4-4), both dares, all four outfits (wearing the third), an Endless best and a waiting chest.
   as('nova');
   act({ type: 'coached', game: 'fruit-bat-flight' });
@@ -90,6 +90,9 @@ it('plays Fruit Bat Flight and saves it with this version', () => {
   act({ type: 'helper', value: true });
   for (const id of [...worlds(1), ...worlds(2).slice(0, 3)]) finish(id, { name: 'Pip', helper: true, dare: id === 'w1-6' ? FIFTEEN : undefined, fruit: id === 'w1-6' ? 15 : 0 });
   act({ type: 'outfit', game: 'fruit-bat-flight', outfit: 'sunhat' });
+  // Wren: one level, so only the first outfit is open, and no other choice.
+  as('wren');
+  finish('w1-1', { name: 'Wren' });
   // Family practice: four levels (two outfits open), no outfit chosen, and (where this version's own rules allow it) a small Endless score under a second name.
   as('family');
   for (const id of worlds(1).slice(0, 4)) finish(id, { name: 'Family' });

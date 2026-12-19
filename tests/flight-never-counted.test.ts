@@ -10,13 +10,13 @@ import { describe, expect, it } from 'vitest';
 import { dareMet, daresFor } from '../src/arcade/dares';
 import { decodeSteps, fly, replay } from '../src/arcade/games/fruit-bat-flight/flight/bot';
 import { courseFor, type Course } from '../src/arcade/games/fruit-bat-flight/flight/course';
-import { type FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
+import { type FlightResult, type FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import { flightLevel, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { engineOn, levelCourse } from '../src/arcade/games/fruit-bat-flight/flight/prove';
 import { flightTerminal } from '../src/arcade/games/fruit-bat-flight/play/words';
 import { arcadeLearner, gameProgress } from '../src/arcade/progress';
 import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
-import type { ArcadeResult, LevelId } from '../src/arcade/types';
+import type { LevelId } from '../src/arcade/types';
 import { selectLearner } from '../src/learn/learners';
 import { projectProfile } from '../src/state/profiles';
 import { parseSave } from '../src/state/validation';
@@ -53,9 +53,9 @@ function marks() {
   };
 }
 /** The result saved the way the Arcade screen saves it, with the level's dare: its stars, best and mark. */
-function saved(id: LevelId, r: ArcadeResult & { helped: boolean }) {
-  const dare = daresFor('fruit-bat-flight', id)[0], t = flightTerminal(r as never);
-  const save = applyArcadeAction(blank, { type: 'finish', game: 'fruit-bat-flight', level: id, stars: t.stars, score: t.score, round: 'r', name: 'Family', facts: t.facts, dare: dare.slot, helped: r.helped } as never, { epoch: 1, learner: 'family' }, 1);
+function saved(id: LevelId, r: FlightResult) {
+  const dare = daresFor('fruit-bat-flight', id)[0], t = flightTerminal(r);
+  const save = applyArcadeAction(blank, { type: 'finish', game: 'fruit-bat-flight', level: id, stars: t.stars, score: t.score, round: 'r', name: 'Family', facts: t.facts, dare: dare.slot, helped: r.helped }, { epoch: 1, learner: 'family' }, 1);
   const g = gameProgress(arcadeLearner(save.arcade, 'family'), 'fruit-bat-flight');
   return { stars: g.stars[id] ?? 0, mark: dareMarked(save, 'family', dare.slot), met: dareMet(dare, t.cleared, t.facts), facts: t.facts };
 }
@@ -81,7 +81,7 @@ describe('trail fruit', () => {
       expect(s.golden, where).toBe(a.golden.size);
       expect(s.score - t.score, where).toBe(s.trails);
       // The result and what is saved from it: the same stars, facts and mark; only the score differs.
-      expect({ ...r, score: 0 }, where).toEqual({ ...q, score: 0, detail: r.detail });
+      expect({ ...r, score: 0 }, where).toEqual({ ...q, score: 0 });
       expect(r.detail, where).toBe(q.detail);
       expect(saved(id, r), where).toEqual(saved(id, q));
       expect(saved(id, r).facts, where).toEqual({ fruit: a.golden.size });

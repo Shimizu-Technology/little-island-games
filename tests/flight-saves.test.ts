@@ -108,20 +108,23 @@ function seen(app: App, save: Save, id: string) {
 const flightScores = (save: Save) => save.arcade!.scores.filter((s) => s.game === 'fruit-bat-flight');
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 /** The 3.0.0 save after 4.0's one envelope upgrade, less its new save revision id (made at random for each upgrade). */
-const SETTLED_3_0_0 = 'd03e95980fd7263462118a13b55476d5654d2c74ff61149251f3d23eb69f0300';
+const SETTLED_3_0_0 = '86c262cf02dbdcfe09e6e5da52265a805b2e713565a56279db3155e0b288a0f5';
 const lessRevision = (raw: string) => raw.replace(JSON.parse(raw).saveRevision, '');
 
 /** What each earlier save holds, the same in every switch state. */
 const FROM_TEST_BUILD = {
   nova: { stars: 84, levels: 28, best: 37, outfit: 'explorer', outfits: ALL_OUTFITS, stickers: 16, chest: 'w3-1', dares: [FIFTEEN, TWENTY_EIGHT] },
   pip: { stars: 33, levels: 11, best: 20, outfit: 'sunhat', outfits: ['island', 'sunhat', 'explorer'], stickers: 1, chest: null, dares: [FIFTEEN] },
+  wren: { stars: 3, levels: 1, best: 12, outfit: 'island', outfits: ['island'], stickers: 0, chest: null, dares: [] },
   family: { stars: 12, levels: 4, best: 15, outfit: 'island', outfits: ['island', 'sunhat'], stickers: 0, chest: null, dares: [] },
 };
 const FROM_FAMILY_BUILD = {
   nova: { ...FROM_TEST_BUILD.nova, stars: 72, levels: 24, dares: [] },
   pip: { ...FROM_TEST_BUILD.pip, dares: [] },
+  wren: FROM_TEST_BUILD.wren,
   family: FROM_TEST_BUILD.family,
 };
+const LEARNERS = ['nova', 'pip', 'wren', 'family'];
 
 /**
  * The closet, as the child sees each learner's unlocks and choice: today's outfits while the whole game
@@ -131,7 +134,7 @@ function closet(app: App, save: Save) {
   const game = app.registry.arcadeGames.find((g) => g.id === 'fruit-bat-flight')!, words = app.presentation.closetCopy(game);
   return {
     title: words.title,
-    people: Object.fromEntries(['nova', 'pip', 'family'].map((id) => {
+    people: Object.fromEntries(LEARNERS.map((id) => {
       const g = app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, id), 'fruit-bat-flight');
       return [id, { chosen: words.name(g.outfit), open: g.unlockedOutfits.map((o) => words.name(o)) }];
     })),
@@ -151,8 +154,16 @@ const GLIDER_CLOSET = (byId: Record<string, { outfit: string; outfits: string[] 
 
 describe('saves from earlier versions', () => {
   it('keep the frozen files byte for byte', () => {
-    expect(sha(testBuild)).toBe('6601a26ea158fbc816a28d13a31114fbf352997e504499cd9571356abd844fa3');
-    expect(sha(familyBuild)).toBe('af308f35225388587489e7d2eff67ec550b10b670b248021313366f60e4b6eab');
+    expect(sha(testBuild)).toBe('4efa8ba3cd59b2b253a71285eba15a543ea756ed49982c5004e7e51c40a62dde');
+    expect(sha(familyBuild)).toBe('77ddd0f99cd50c900cef335a5dab0d8fd8a0622685dacaacd37127bab107726a');
+  });
+
+  it('hold every outfit unlock state between them, in both saves: one, two, three and all four open', () => {
+    for (const saved of [FROM_TEST_BUILD, FROM_FAMILY_BUILD]) expect(Object.values(saved).map((p) => p.outfits.length).sort()).toEqual([1, 2, 3, 4]);
+    for (const raw of [testBuild, familyBuild]) {
+      const people = JSON.parse(raw).arcade.people as Record<string, { games: Record<string, { unlockedOutfits: string[] }> }>;
+      expect(LEARNERS.map((id) => people[id].games['fruit-bat-flight'].unlockedOutfits)).toEqual([ALL_OUTFITS, ALL_OUTFITS.slice(0, 3), ALL_OUTFITS.slice(0, 1), ALL_OUTFITS.slice(0, 2)]);
+    }
   });
 
   it.each(Object.keys(STATES) as State[])('switch %s: the 4.0.0 (21) save opens with every star, best, outfit, sticker and dare mark, and nothing is written', async (state) => {
@@ -221,7 +232,7 @@ function handed(app: App, r: NonNullable<ReturnType<ReturnType<App['prove']['eng
 /** A finished flight, saved the way the Arcade screen saves it. */
 function finish(app: App, save: Save, id: string, level: LevelId | 'endless', r: ArcadeResult & { helped: boolean }, round: string, name: string, dare?: number): Save {
   const as = app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, id));
-  const next = app.saveAction.applyArcadeAction(as, { type: 'finish', game: 'fruit-bat-flight', level, stars: r.cleared ? r.stars : 0, score: r.score, round, name, ...(r.facts ? { facts: r.facts } : {}), ...(dare !== undefined ? { dare, helped: r.helped } : {}) } as never, { epoch: 1, learner: id }, 1);
+  const next = app.saveAction.applyArcadeAction(as, { type: 'finish', game: 'fruit-bat-flight', level, stars: r.cleared ? r.stars : 0, score: r.score, round, name, ...(r.facts ? { facts: r.facts } : {}), ...(dare !== undefined ? { dare, helped: r.helped } : {}) }, { epoch: 1, learner: id }, 1);
   expect(next.arcade, `${round} was saved`).not.toBe(save.arcade);
   return next;
 }
@@ -258,7 +269,7 @@ describe('a save from this build, with every mode on, read by the previous versi
 
     // Only ever adds: Nova's W1-1 keeps its three stars, W4-5 adds three, and Endless sets a new best.
     const nova = seen(app, before, 'nova'), pip = seen(app, before, 'pip'), family = seen(app, before, 'family');
-    expect(seen(app, save, 'nova')).toEqual({ ...nova, stars: nova.stars + 3, levels: nova.levels + 1, best: r.run.score, chest: seen(app, save, 'nova').chest });
+    expect(seen(app, save, 'nova')).toEqual({ ...nova, stars: nova.stars + 3, levels: nova.levels + 1, best: r.run.score });
     expect(flightScores(save)).toEqual([{ game: 'fruit-bat-flight', name: 'Nova', score: r.run.score }, ...flightScores(before).filter((s) => s.name !== 'Nova')]);
     expect(seen(app, save, 'pip')).toMatchObject({ stars: pip.stars + 3, levels: pip.levels + 1, outfit: 'sunhat', dares: [...pip.dares, TWENTY_EIGHT] });
     expect(seen(app, save, 'family')).toMatchObject({ stars: family.stars + 3 + 2, levels: family.levels + 2, outfit: 'island', dares: [FIFTEEN, TWENTY_EIGHT] });
@@ -268,7 +279,7 @@ describe('a save from this build, with every mode on, read by the previous versi
     expect(Object.keys(whole).sort()).toEqual(Object.keys(JSON.parse(testBuild)).sort());
     expect(whole.settings).toEqual(JSON.parse(raw).settings);
     expect(Object.keys(save.arcade!)).toEqual(Object.keys(before.arcade!));
-    for (const id of ['nova', 'pip', 'family']) {
+    for (const id of LEARNERS) {
       expect(Object.keys(app.progress.arcadeLearner(save.arcade, id))).toEqual(Object.keys(app.progress.arcadeLearner(before.arcade, id)));
       expect(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, id), 'fruit-bat-flight'))).toEqual(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(before.arcade, id), 'fruit-bat-flight')));
       expect(Object.keys(save.profiles!.people[id].challenge!)).toEqual(Object.keys(before.profiles!.people[id].challenge!));
