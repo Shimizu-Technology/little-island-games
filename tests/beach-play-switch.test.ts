@@ -125,6 +125,21 @@ describe("the 3D board's entry fields, with BEACH_3D empty", () => {
       }
   });
 
+  it("falls back from the 3D entry to today's 2D BeachBoard, built by today's engine, for a World level and Free Play, solo and together", () => {
+    for (const mode of ["solo", "together"] as const)
+      for (const level of [beachLevel("w1-1"), beachLevel("w4-2"), "endless" as const]) {
+        const name = `${level === "endless" ? level : level.id} ${mode}`;
+        const p = props(level, { family: family(mode, "steady") });
+        // The entry's 3D board is off, so the Board field draws the element after its fallback.
+        expect(beach3DBoard(p as never), name).toBeNull();
+        const board = play.Board(p as never) as unknown as El;
+        expect(board.type, name).toBe(BeachBoard);
+        expect(board.props.initial, name).toEqual(createBeach(level, 4321, false, mode, "steady"));
+        expect(board.props.level, name).toBe(level);
+        expect(board.props.active, name).toBe(true);
+      }
+  });
+
   it("starts the frame meter's tally again from the level map, which nothing 2D ever counts into", () => {
     tallyFrame(beachTally(), 16);
     expect(beachTally().frames).toBe(1);

@@ -27,6 +27,7 @@ const runtime = vi.hoisted(() => ({
   reader: [] as unknown[],
   said: [] as string[],
   readerOn: false,
+  readerGate: null as null | Promise<boolean>,
   listeners: {} as Record<string, ((e: unknown) => void)[]>,
   clock: 0,
 }));
@@ -34,7 +35,7 @@ vi.mock('react-native', () => ({
   View: 'View',
   Platform: { get OS() { return runtime.os; } },
   AccessibilityInfo: {
-    isScreenReaderEnabled: () => Promise.resolve(runtime.readerOn),
+    isScreenReaderEnabled: () => runtime.readerGate ?? Promise.resolve(runtime.readerOn),
     addEventListener: () => ({ remove() {} }),
     announceForAccessibility: (w: string) => { runtime.said.push(w); },
   },
@@ -95,7 +96,7 @@ const W1 = beachLevel('w1-1');
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', reduced: false, meter: true, gl: null, worlds: [], states: [], surface: [], reader: [], said: [], readerOn: false, listeners: {}, clock: 0 });
+  Object.assign(runtime, { os: 'ios', reduced: false, meter: true, gl: null, worlds: [], states: [], surface: [], reader: [], said: [], readerOn: false, readerGate: null, listeners: {}, clock: 0 });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetBeachTally();
   resetTip();
@@ -342,6 +343,13 @@ describe('Pause, the background and turning the device', () => {
     await mount({ width: 844, height: 390, overlayTop: 0 });
     await frame();
     expect(has('beach-pause')).toBe(true);
+    // A landscape window taller than 450 pt keeps the shared header (and its Pause) even when the arena under
+    // it is short enough for the side layout: the board draws no second Pause.
+    await act(async () => tree!.unmount());
+    await mount({ width: 960, height: 439, overlayTop: 48 });
+    await frame();
+    expect(beachFraming(960, 439, boardInsets(48), 'solo').layout).toBe('side-hud');
+    expect(has('beach-pause')).toBe(false);
   });
 
   for (const [way, freeze] of [
@@ -557,6 +565,17 @@ async function sheet(el: React.ReactElement) {
 }
 
 describe('VoiceOver', () => {
+  it('still says the match start when the screen reader answers after the first frames', async () => {
+    let answer: (on: boolean) => void = () => {};
+    runtime.readerGate = new Promise<boolean>(r => { answer = r; });
+    await mount();
+    await frames(0.1);
+    expect(runtime.said).toEqual([]);
+    await act(async () => { answer(true); await runtime.readerGate; });
+    await frame();
+    expect(runtime.said).toEqual(['Solo match. Wren Atoll against Bibi, Gentle. First to 5 points.']);
+  });
+
   it('speaks the match through the screen reader only while one is on', async () => {
     runtime.readerOn = true;
     await mount({ mode: 'together', names: ['Wren Atoll', 'Juno Reef'], overlayTop: 0 });

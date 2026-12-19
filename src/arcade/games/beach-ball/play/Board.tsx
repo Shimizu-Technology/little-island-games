@@ -200,9 +200,11 @@ export function BeachBoard3D({
   }), [run, framing, firstTouch]);
   const label = useMemo(() => surfaceLabel(mode), [mode]);
 
-  // With the shared header hidden (two players, or a short landscape phone) the board draws its own Pause,
-  // and sends a screen reader there when play comes back from a sheet.
-  const ownPause = framing.layout !== 'top-bar';
+  // With the shared header hidden (two players, or a short landscape window) the board draws its own Pause,
+  // and sends a screen reader there when play comes back from a sheet. The header picks its mode from the
+  // window, and gives the board an overlay top of 0 only when it is hidden; a header that is there keeps its
+  // own Pause, even over a short arena that uses the side layout, so the board never draws a second one.
+  const ownPause = overlayTop === 0;
   const pauseRef = useRef(null);
   const wasActive = useRef(active);
   useEffect(() => {

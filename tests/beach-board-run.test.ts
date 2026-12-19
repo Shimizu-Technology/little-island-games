@@ -149,6 +149,29 @@ describe('what a screen reader hears', () => {
     expect(freeTwo.said.at(-1)).toBe('Wren Atoll scores! 7 to 5 Wren Atoll wins the match, 7 to 5! Great match!');
   });
 
+  it('greets the match once a screen reader turns out to be on after the first frames, but never once a point is played', () => {
+    const { run, said, configure } = make();
+    const late = (onSay: ((w: string) => void) | null) => run.configure({ active: true, helper: false, onHud: () => {}, onEnd: () => {}, onDone: () => {}, onSay });
+    late(null);
+    frames(run, 0.1);
+    expect(said).toEqual([]);
+    configure(true);
+    run.step(FRAME);
+    expect(said).toEqual([startWords(run.state, run.names)]);
+    run.step(FRAME);
+    expect(said).toHaveLength(1);
+    // A screen reader switched on after the first point hears the next point, never a late match start.
+    const mid = make();
+    mid.run.configure({ active: true, helper: false, onHud: () => {}, onEnd: () => {}, onDone: () => {}, onSay: null });
+    frames(mid.run, 0.1);
+    place(mid.run, { balls: [goalBall(0)] });
+    frames(mid.run, 0.1);
+    expect(mid.run.state.points).toEqual([1, 0]);
+    mid.configure(true);
+    frames(mid.run, 0.1);
+    expect(mid.said.some(w => w.startsWith('Solo match'))).toBe(false);
+  });
+
   it('says nothing at all while no screen reader is on', () => {
     const run = new BeachRun({ level: 'w1-1', seed: 7, helper: false, mode: 'solo', strength: 'gentle', opening: 0, names: spokenNames('solo', NAMES) });
     run.configure({ active: true, helper: false, onHud: () => {}, onEnd: () => {}, onDone: () => {}, onSay: null });
@@ -397,6 +420,49 @@ describe('touches and keys go through the engine\'s own touch rules', () => {
     solo.run.key({ kind: 'slide', seat: 1, dir: 1 }, true);
     frames(solo.run, 0.1);
     expect(solo.run.state.bibi.scripted).toBe(false);
+  });
+
+  it('a touch put down while a key is held takes that half from the key at once, and its moves count', () => {
+    const { run } = make({ mode: 'together' });
+    run.step(FRAME);
+    run.key({ kind: 'slide', seat: 0, dir: 1 }, true);
+    frames(run, 0.1);
+    expect(run.state.paddles[0].finger?.id).toBe(KEY_FINGER[0]);
+    const x = run.state.paddles[0].x;
+    run.touchDown(5, x - 20, 560);
+    run.step(FRAME);
+    expect(run.state.paddles[0].finger?.id).toBe(5);
+    expect(run.state.paddles[0].x).toBe(x - 20);
+    run.touchMove(5, x - 40, 560);
+    run.step(FRAME);
+    expect(run.state.paddles[0].x).toBe(x - 40);
+    // The other half's key is untouched.
+    run.key({ kind: 'slide', seat: 1, dir: 1 }, true);
+    run.step(FRAME);
+    run.touchDown(6, 100, 560);
+    run.step(FRAME);
+    expect(run.state.paddles.map(p => p.finger?.id)).toEqual([5, KEY_FINGER[1]]);
+  });
+
+  it('a touch on the frame right after a key tap or a screen reader slide is not lost', () => {
+    for (const before of [
+      (run: BeachRun) => { run.key({ kind: 'slide', seat: 0, dir: -1 }, true); run.key({ kind: 'slide', seat: 0, dir: -1 }, false); },
+      (run: BeachRun) => run.readerSlide(1),
+    ]) {
+      const { run } = make();
+      run.step(FRAME);
+      before(run);
+      run.step(FRAME);
+      expect(run.state.paddles[0].finger?.id).toBe(KEY_FINGER[0]);
+      const x = run.state.paddles[0].x;
+      run.touchDown(7, x + 30, 560);
+      run.step(FRAME);
+      expect(run.state.paddles[0].finger?.id).toBe(7);
+      expect(run.state.paddles[0].x).toBe(x + 30);
+      run.touchMove(7, x + 10, 560);
+      run.step(FRAME);
+      expect(run.state.paddles[0].x).toBe(x + 10);
+    }
   });
 
   it('Space or Enter is "Tap to continue", and never claims a paddle', () => {

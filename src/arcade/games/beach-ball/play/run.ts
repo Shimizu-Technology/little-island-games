@@ -11,7 +11,7 @@
  * finishes at once and the result card opens.
  */
 import { COUNT_TICKS, PADDLE_Y, TICKS_PER_SECOND } from './constants';
-import { clampRail, type Mode, type Seat } from './controls';
+import { clampRail, seatAt, type Mode, type Seat } from './controls';
 import {
   beachPlayFixed,
   beachPlayReduce,
@@ -211,12 +211,9 @@ export class BeachRun {
    */
   step(dt: number) {
     if (!(dt > 0)) return;
-    if (!this.greeted) {
-      this.greeted = true;
-      this.say(startWords(this.state, this.names));
-    }
+    this.greet();
     const waiting = this.waiting;
-    for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
+    for (let i = 0; i < waiting.length; i++) this.applyTouch(waiting[i]);
     waiting.length = 0;
     this.keyboard(dt);
     this.moved(beachPlayStep(this.state, TICK, dt));
@@ -249,6 +246,33 @@ export class BeachRun {
       if (!p.finger) this.apply({ type: 'down', id, x: p.x, y: PADDLE_Y[seat] });
       this.apply({ type: 'move', id, x: clampRail(from + shift, paddleWidth(this.state, seat)), y: PADDLE_Y[seat] });
     }
+  }
+  /**
+   * Says the match start once a screen reader is known to be on. The reader's state arrives after the first
+   * frames, so the greeting waits for it, but only while the match is still at 0 to 0 in play: a reader turned
+   * on later hears the next point, never a late match start.
+   */
+  private greet() {
+    if (this.greeted) return;
+    const s = this.state;
+    if (s.phase !== 'play' || s.points[0] + s.points[1] > 0) {
+      this.greeted = true;
+    } else if (this.onSay) {
+      this.greeted = true;
+      this.say(startWords(s, this.names));
+    }
+  }
+  /**
+   * Applies one waiting input. A real finger put down on a half the keyboard's finger holds takes it over: the
+   * key finger lifts first, so the touch wins even while a key is held or on the frame after a key tap.
+   */
+  private applyTouch(input: BeachPlayInput) {
+    if (input.type === 'down' && !KEY_FINGER.includes(input.id)) {
+      const seat = seatAt(input.y, this.state.mode),
+        key = KEY_FINGER[seat];
+      if (this.state.paddles[seat].finger?.id === key) this.apply({ type: 'up', id: key });
+    }
+    this.apply(input);
   }
   private say(words: string) {
     if (words && this.onSay) this.onSay(words);
