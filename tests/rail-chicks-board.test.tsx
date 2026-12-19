@@ -234,7 +234,7 @@ describe("Clever Chicks' top bar and feel", () => {
   it('reads the spelling word once: the picture\'s own name and the letter slots are hidden from screen readers (#392)', async () => {
     await mount(SPELL);
     await frame();
-    const word = SPELL.learn.word;
+    const word = SPELL.learn.word!;
     const [box] = find('parade-word');
     expect(box.props.accessible).toBe(true);
     expect(box.props.accessibilityLabel).toBe(`Spelling ${word}: ${SPELL.learn.sequence.map(() => 'blank').join(', ')}`);
