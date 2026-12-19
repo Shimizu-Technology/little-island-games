@@ -100,8 +100,6 @@ export const MOONLIT_PALMS_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#FF8FB3',
   floorFlowerCore: '#FFF0A8',
-  windStreak: '#F4FFFB',
-  windCurl: '#C8F2EC',
   skies: {
     day: day({
       skyTop: '#2E9FB0', skyMid: '#8FD6D0', skyHorizon: '#FFE3C2',
@@ -171,8 +169,6 @@ export const FIREFLY_GROVE_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#B9FF8A',
   floorFlowerCore: '#F4FFD0',
-  windStreak: '#F0F4FF',
-  windCurl: '#D9D0FF',
   skies: {
     day: day({
       skyTop: '#2F5FB8', skyMid: '#8FB0EC', skyHorizon: '#E4E6FF',
@@ -243,8 +239,6 @@ export const TRADE_WIND_RIDGE_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#FFE06A',
   floorFlowerCore: '#FFFFFF',
-  windStreak: '#FFFFFF',
-  windCurl: '#E6F7D0',
   skies: {
     day: day({
       skyTop: '#6A9FC4', skyMid: '#C6DFE4', skyHorizon: '#F6ECCD',
@@ -315,8 +309,6 @@ export const RAINFOREST_FALLS_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#FF9AD8',
   floorFlowerCore: '#FFF4B0',
-  windStreak: '#FFF4FF',
-  windCurl: '#F4D2EE',
   skies: {
     day: day({
       skyTop: '#8C76B4', skyMid: '#D4C2E2', skyHorizon: '#F8E8EE',
@@ -388,8 +380,6 @@ export const DAWN_CANOPY_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#FF5A36',
   floorFlowerCore: '#FFD860',
-  windStreak: '#FFFDF2',
-  windCurl: '#FFE4B8',
   skies: {
     day: day({
       skyTop: '#7FB8E0', skyMid: '#F2D2C0', skyHorizon: '#FFE8B8',

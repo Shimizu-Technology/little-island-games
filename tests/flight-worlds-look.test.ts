@@ -92,13 +92,15 @@ const rimOnBark = (look: FlightWorldLook) => Math.min(...look.bark.map(b => delt
 
 /** How far apart two worlds must be in at least one large part of the picture (CIE76). */
 const GLANCE_BAR = 18;
-/** A world's colour at a glance under one sky: the sky, the land behind, the floor and the trees, averaged by area. */
+/**
+ * A world's colour at a glance under one sky: the sky, the land behind and the floor, averaged by area. The
+ * crowns are left out: they sit above the playfield, off the screen in landscape.
+ */
 function glance(look: FlightWorldLook, sky: SkyMoodLook) {
   return {
     sky: mean([sky.skyTop, sky.skyMid, sky.skyHorizon]),
     land: mean([sky.ridgeFar, sky.ridgeNear, sky.farTree]),
     floor: mean(look.floor.flat()),
-    crowns: mean(look.crown),
   };
 }
 
@@ -206,7 +208,7 @@ describe('each world has its own look', () => {
     }
   });
 
-  it('can be told apart at a glance: under every Home sky, any two worlds differ clearly in a large part of the picture (sky, far land, floor or crowns)', () => {
+  it('can be told apart at a glance: under every Home sky, any two worlds differ clearly in a large part of the picture on every screen (sky, far land or floor)', () => {
     const report: Record<string, string> = {};
     const close: string[] = [];
     for (const t of timesOfDay)
@@ -215,8 +217,8 @@ describe('each world has its own look', () => {
           const [a, b] = [looks()[i], looks()[j]];
           const [ga, gb] = [glance(a, a.skies[t]), glance(b, b.skies[t])];
           // Only parts that fill a large area count: thin trunks can't tell two worlds apart at a glance.
-          // The biggest of the four differences: one whole large part of the picture is clearly another colour.
-          const parts = (['sky', 'land', 'floor', 'crowns'] as const).map(k => [k, deltaE(ga[k], gb[k])] as const);
+          // The biggest of the three differences: one whole large part of the picture is clearly another colour.
+          const parts = (['sky', 'land', 'floor'] as const).map(k => [k, deltaE(ga[k], gb[k])] as const);
           const apart = Math.max(...parts.map(([, d]) => d));
           report[`${t} ${a.id}/${b.id}`] = parts.map(([k, d]) => `${k} ${Math.round(d)}`).join(' ');
           if (apart < GLANCE_BAR) close.push(`${t}: ${a.name} and ${b.name}: ${report[`${t} ${a.id}/${b.id}`]}`);

@@ -108,9 +108,6 @@ export type FlightWorldLook = {
   readonly floor: readonly (readonly [string, string])[];
   readonly floorFlower: string;
   readonly floorFlowerCore: string;
-  /** Wind ribbon body and its curl. */
-  readonly windStreak: string;
-  readonly windCurl: string;
   /** Per Home sky colours so day, sunset and night all look authored and readable. */
   readonly skies: Record<Atmosphere['timeOfDay'], SkyMoodLook>;
 };
@@ -166,8 +163,6 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
   ],
   floorFlower: '#FF6F7D',
   floorFlowerCore: '#FFE27A',
-  windStreak: '#FFF8E2',
-  windCurl: '#FFE9A8',
   skies: {
     day: {
       skyTop: '#45B4DA',

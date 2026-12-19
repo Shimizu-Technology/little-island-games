@@ -168,15 +168,15 @@ export const tailwindStillSize = (u: number) => (u < 1 / 3 ? 0.85 : u < 2 / 3 ? 
 
 /**
  * Under Reduce Motion the gust's still arrow and the tailwind's still chevron share one spot that never moves
- * on the screen: just ahead of the Islander and glider's whole box, in the playfield's upper part below the sun
- * and moon (ORB_CENTRE_Y_H), behind the trees.
- * Nothing of the Islander or glider reaches past the box, and Tavi always flies at or behind the Islander
- * (tavi.ts), so neither ever covers it, at any height and on any screen.
+ * on the screen: outside the playfield, half way down the band of leaves the screen shows below it (y < 0),
+ * drawn in front of the leaves, and just ahead of the Islander and glider's whole box. No tree, opening or
+ * fruit is ever drawn there. Nothing of the Islander or glider reaches past the box, and Tavi always flies at
+ * or behind the Islander (tavi.ts), so neither ever covers it, at any height and on any screen.
  */
-export const STILL_CUE_HEIGHT_H = 0.72;
-export const STILL_CUE_Z = WIND_STREAK_Z;
+/** In front of the whole front leaf floor (placed at FLOOR_FRONT_Z, reaching 1.85 with its earth) and every trunk. */
+export const STILL_CUE_Z = 2.2;
 /** The spot's reach from its centre (world units): the gust arrow at the centre, the chevron ahead of it. */
-export const STILL_CUE_BOX = { back: 0.36, front: 1.06, below: 0.7, above: 0.7 } as const;
+export const STILL_CUE_BOX = { back: 0.36, front: 1.06, below: 0.6, above: 0.6 } as const;
 /** From the gust arrow to the chevron (world units). */
 export const TAILWIND_CUE_AHEAD = 0.75;
 /** Room kept between the spot and the front of the Islander's box (world units). */
@@ -201,7 +201,7 @@ const FAR_TREE_FAR_Z = -48;
 const FAR_TREE_NEAR_Z = -34;
 const CLOUD_FRONT_Z = -3.2;
 const CLOUD_BACK_Z = -10.5;
-const FLOOR_FRONT_Z = 0.65;
+export const FLOOR_FRONT_Z = 0.65;
 const FLOOR_BACK_Z = -4.2;
 const CROWN_Z = -0.9;
 
@@ -611,8 +611,8 @@ export class FlightWorld {
     steps.push(() => put('crown', sc.crown ? sc.crown(L) : new BufferGeometry()));
     steps.push(() => put('floorA', sc.floor(L, 0)));
     steps.push(() => put('floorB', sc.floor(L, 1)));
-    steps.push(() => put('wind', windRibbonGeometry(L, 0)));
-    steps.push(() => put('arrow', windStillArrowGeometry(L)));
+    steps.push(() => put('wind', windRibbonGeometry()));
+    steps.push(() => put('arrow', windStillArrowGeometry()));
     steps.push(() => put('decor', sc.decor ? sc.decor.geometry() : new BufferGeometry()));
     return steps;
   }
@@ -752,7 +752,7 @@ export class FlightWorld {
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
 
-    if (frame.reducedMotion && (frame.wind || frame.tailwind)) this.placeStillCueSpot(placement.worldX);
+    if (frame.reducedMotion && (frame.wind || frame.tailwind)) this.placeStillCueSpot(placement.worldX, view);
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
     this.placeDecor(camX, view, clock, frame.reducedMotion);
@@ -1013,7 +1013,7 @@ export class FlightWorld {
       this.windPresence = 0;
       this.windExtraPresence = 0;
       if (!wind) return;
-      // Spec: under Reduce Motion, wind streaks become a still arrow, at the still cues' spot (STILL_CUE_HEIGHT_H).
+      // Spec: under Reduce Motion, wind streaks become a still arrow, at the still cues' spot below the playfield.
       const scale = wind.state === 'blowing' ? 1.1 : 0.92;
       const at = this.stillCue;
       pushMatrix(this.windStillArrows, at.x, at.y, STILL_CUE_Z, 0, 0, wind.direction > 0 ? 0 : Math.PI, scale, scale, 1);
@@ -1068,15 +1068,21 @@ export class FlightWorld {
     return this.tailwindDrawn;
   }
 
-  /** Where the still cues go this frame (see STILL_CUE_HEIGHTS_H). */
+  /** Where the still cues go this frame (see STILL_CUE_Z). */
   get stillCueSpot(): { readonly x: number; readonly y: number } {
     return this.stillCue;
   }
 
-  /** The still cues' spot: a fixed distance ahead of the Islander (the camera keeps them on one place on screen). */
-  private placeStillCueSpot(riderX: number): void {
+  /**
+   * The still cues' spot: a fixed distance ahead of the Islander (the camera keeps them on one place on
+   * screen), half way down the leaves the screen shows below the playfield, at the cues' depth.
+   */
+  private placeStillCueSpot(riderX: number, view: FlightView): void {
     this.stillCue.x = riderX + RIDER_BOX.front + STILL_CUE_CLEARANCE + STILL_CUE_BOX.back;
-    this.stillCue.y = STILL_CUE_HEIGHT_H * WORLD_H;
+    // The screen's height in world units at a depth, and where (0 top, 1 bottom) the front leaves' top shows.
+    const span = (z: number) => (view.visibleWorldHeight * (CAMERA_Z - z)) / CAMERA_Z;
+    const leafTop = 0.5 + view.cameraY / span(FLOOR_FRONT_Z);
+    this.stillCue.y = view.cameraY + (0.5 - (leafTop + 1) / 2) * span(STILL_CUE_Z);
   }
 
   /**

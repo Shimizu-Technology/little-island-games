@@ -663,61 +663,89 @@ export function trailFruitGeometry(): BufferGeometry {
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * Wind streak: a curled ribbon of wind rising along +y, tapering in from a thin tail and ending in a
- * loose curl. Turned by PI around z for a downward gust. Both sides drawn, unlit.
+ * The gust's ink, the same in every world and under every sky: a warm amber body with a deep outline, like
+ * the ink round the trees. The amber stands clear of every sky, far land, cloud and leaf floor the six worlds
+ * draw (CIE76 at least 30), and the outline keeps the shape crisp over snow, rain, fireflies and the palest
+ * clouds. The tailwind never uses either.
  */
-export function windRibbonGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
-  const s = new Sheet();
-  const pts: [number, number][] = [];
-  const bend = variant ? -1 : 1;
-  const rise = 1.05;
-  for (let k = 0; k <= 16; k++) {
-    const t = k / 16;
-    pts.push([bend * 0.07 * Math.sin(Math.PI * t * 1.2), -0.62 + rise * t]);
-  }
-  const [ex, ey] = pts[pts.length - 1];
-  const r0 = 0.14;
-  const cx = ex - bend * r0;
-  const turns = Math.PI * 2 * 1.05;
-  for (let k = 1; k <= 14; k++) {
-    const phi = (k / 14) * turns;
-    const r = r0 * (1 - phi / (Math.PI * 2 * 1.55));
-    pts.push([cx + bend * r * Math.cos(phi), ey + r * Math.sin(phi)]);
-  }
-  const total = pts.length - 1;
-  const widthAt = (i: number) => {
-    const t = i / total;
-    const tail = Math.min(1, t / 0.4);
-    return 0.05 * Math.pow(Math.sin((Math.PI / 2) * tail), 0.7) * (1 - 0.65 * Math.max(0, (t - 0.55) / 0.45)) + 0.004;
+export const GUST_INK = '#E89E38';
+export const GUST_EDGE = '#3A2230';
+/** The gust ribbon's body width and the outline on each side of it (world units, before an instance's scale). */
+export const GUST_STROKE = 0.09;
+export const GUST_OUTLINE = 0.022;
+/** The outline sits just behind the body. */
+const GUST_EDGE_Z = -0.012;
+
+/** A flat stroke along a polyline, `width(i)` wide at point i, both sides drawn; `cap` lengthens both ends. */
+function strokePath(s: Sheet, pts: readonly (readonly [number, number])[], width: (i: number) => number, colour: string, z: number, cap = 0): void {
+  const n = pts.length;
+  const at = (i: number): [number, number] => {
+    if (cap === 0 || (i > 0 && i < n - 1)) return [pts[i][0], pts[i][1]];
+    const [a, b] = i === 0 ? [pts[1], pts[0]] : [pts[n - 2], pts[n - 1]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [b[0] + ((b[0] - a[0]) / l) * cap, b[1] + ((b[1] - a[1]) / l) * cap];
   };
   const side = (i: number, sgn: number): P3 => {
     const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(total, i + 1)];
-    let nx = -(b[1] - a[1]);
-    let ny = b[0] - a[0];
-    const l = Math.hypot(nx, ny) || 1;
-    nx /= l;
-    ny /= l;
-    const w = widthAt(i) * 0.5 * sgn;
-    return [pts[i][0] + nx * w, pts[i][1] + ny * w, 0];
+    const b = pts[Math.min(n - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [nx, ny] = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    const [x, y] = at(i);
+    const w = width(i) * 0.5 * sgn;
+    return [x + nx * w, y + ny * w, z];
   };
-  for (let i = 0; i < total; i++) {
-    const col = i / total < 0.6 ? look.windStreak : look.windCurl;
-    s.twoSided(side(i, -1), side(i + 1, -1), side(i + 1, 1), col);
-    s.twoSided(side(i, -1), side(i + 1, 1), side(i, 1), col);
+  for (let i = 0; i < n - 1; i++) {
+    s.twoSided(side(i, -1), side(i + 1, -1), side(i + 1, 1), colour);
+    s.twoSided(side(i, -1), side(i + 1, 1), side(i, 1), colour);
+  }
+}
+
+/**
+ * Gust streak: a gently waving stroke of wind rising along +y from a thin tail to an open arrowhead, so a
+ * single still frame shows which way the gust will push. Turned by PI around z for a downward gust. Amber
+ * with a deep outline (GUST_INK, GUST_EDGE), both sides drawn, unlit.
+ */
+export function windRibbonGeometry(variant = 0): BufferGeometry {
+  const s = new Sheet();
+  const bend = variant ? -1 : 1;
+  const stem: [number, number][] = [];
+  for (let k = 0; k <= 16; k++) {
+    const t = k / 16;
+    stem.push([bend * 0.07 * Math.sin(Math.PI * t * 1.2), -0.62 + 0.98 * t]);
+  }
+  const [ex, ey] = stem[stem.length - 1];
+  const tip: [number, number] = [ex, ey + 0.1];
+  stem.push(tip);
+  const arms: [number, number][][] = [
+    [[ex - 0.17, ey - 0.1], tip],
+    [[ex + 0.17, ey - 0.1], tip],
+  ];
+  const last = stem.length - 1;
+  // Full width from a third of the way up; the tail starts at a third of it.
+  const stemWidth = (i: number) => GUST_STROKE * (0.32 + 0.68 * Math.min(1, i / last / 0.34));
+  const armWidth = () => GUST_STROKE * 0.92;
+  for (const [colour, grow, z, cap] of [[GUST_EDGE, 2 * GUST_OUTLINE, GUST_EDGE_Z, GUST_OUTLINE], [GUST_INK, 0, 0, 0]] as const) {
+    strokePath(s, stem, i => stemWidth(i) + grow, colour, z, cap);
+    for (const arm of arms) strokePath(s, arm, () => armWidth() + grow, colour, z, cap || GUST_STROKE * 0.3);
   }
   return s.geometry();
 }
 
 /**
- * Still directional arrow cue for Reduce Motion gusts (pointing +y; turned by PI for -1).
- * Spec: "wind streaks become a still arrow".
+ * Still arrow for Reduce Motion gusts (pointing +y; turned by PI for -1): a flat amber shaft and head on a
+ * deep outline, so it reads over any leaf floor. Spec: "wind streaks become a still arrow".
  */
-export function windStillArrowGeometry(look: FlightWorldLook): BufferGeometry {
-  return merge([
-    rbox(0.14, 0.72, 0.05, [0, -0.14, 0], look.windStreak, 0.035),
-    cone(0.28, 0.44, [0, 0.38, 0], look.windCurl, 4),
-  ]);
+export function windStillArrowGeometry(): BufferGeometry {
+  const s = new Sheet();
+  const shape = (grow: number, colour: string, z: number) => {
+    const hw = 0.08 + grow;
+    s.twoSided([-hw, -0.45 - grow, z], [hw, -0.45 - grow, z], [hw, 0.06, z], colour);
+    s.twoSided([-hw, -0.45 - grow, z], [hw, 0.06, z], [-hw, 0.06, z], colour);
+    s.twoSided([-0.24 - grow * 1.7, 0.02 - grow, z], [0.24 + grow * 1.7, 0.02 - grow, z], [0, 0.45 + grow * 2, z], colour);
+  };
+  shape(GUST_OUTLINE * 1.6, GUST_EDGE, -0.02);
+  shape(0, GUST_INK, 0);
+  return s.geometry();
 }
 
 /**
@@ -742,8 +770,8 @@ export function tailwindChevronGeometry(tint: string): BufferGeometry {
   const s = new Sheet();
   const stroke = 0.075;
   for (const sy of [1, -1]) {
-    // One arm, from the back corner (-0.2, +-0.24) to the point (0.2, 0).
-    const [ax, ay, bx, by] = [-0.2, 0.24 * sy, 0.2, 0];
+    // One arm, from the back corner (-0.18, +-0.2) to the point (0.18, 0).
+    const [ax, ay, bx, by] = [-0.18, 0.2 * sy, 0.18, 0];
     const l = Math.hypot(bx - ax, by - ay);
     const [nx, ny] = [(-(by - ay) / l) * stroke, ((bx - ax) / l) * stroke];
     s.twoSided([ax - nx, ay - ny, 0], [bx - nx, by - ny, 0], [bx + nx, by + ny, 0], tint);
