@@ -146,7 +146,7 @@ describe('as it ships, every world switched on', () => {
         checked++;
       }
     }
-    expect(checked).toBe(40 * 9);
+    expect(checked).toBe(40 * 11);
     // Today's 2D lines, which do say them, are still there for a world switched off.
     expect(m.old.railLevel('w2-3').name).toMatch(OLD_PLAYER);
   });
