@@ -595,3 +595,99 @@ describe('on an iPad, turned mid-parade', () => {
     expect(runtime.state!.collected).toBe(ENDLESS_CHICKS);
   });
 });
+
+describe('#392 on the web, and under the Pause sheet', () => {
+  /** The Pause sheet's "Show arrows" switch, turned to `on`, as the store saves it. */
+  async function showArrows(on: boolean) {
+    let sheet!: ReactTestRenderer;
+    await act(async () => { sheet = create(<RailPauseExtra level={W1} />); });
+    await act(async () => sheet.root.findByType('ToggleRow' as never).props.onChange(on));
+    await act(async () => sheet.unmount());
+    runtime.settings = { ...runtime.settings, ...runtime.written.at(-1) };
+    await update();
+    await frame();
+  }
+
+  it('hides the pad on the web by default, though React Native Web says a screen reader is on, and the switch turns it on and off', async () => {
+    (choose.RAIL_3D as Set<string>).add('w1');
+    webPage();
+    // React Native Web 0.21 answers isScreenReaderEnabled() with true for every visitor.
+    runtime.reader = true;
+    await mount();
+    await frame();
+    expect(find('parade-arrows')).toHaveLength(0);
+    expect(runtime.arrows.at(-1)).toBe(false);
+    // Nothing listens for a screen reader on the web.
+    expect(runtime.readerListeners).toEqual([]);
+    await showArrows(true);
+    expect(runtime.written).toEqual([{ railArrows: true }]);
+    expect(find('parade-arrows')).toHaveLength(1);
+    expect(runtime.arrows.at(-1)).toBe(true);
+    await showArrows(false);
+    expect(runtime.written).toEqual([{ railArrows: true }, { railArrows: false }]);
+    expect(find('parade-arrows')).toHaveLength(0);
+    expect(runtime.arrows.at(-1)).toBe(false);
+    // The keys still play, and nothing is sent to the web's do-nothing announcement.
+    key('ArrowUp');
+    expect((await frame()).phase).toBe('step');
+    expect(runtime.said).toEqual([]);
+  });
+
+  it('still shows the pad and speaks the round on native while a screen reader is on, and the switch can\'t hide it', async () => {
+    runtime.reader = true;
+    await mount();
+    await frame();
+    expect(find('parade-arrows')).toHaveLength(1);
+    expect(runtime.arrows.at(-1)).toBe(true);
+    expect(runtime.readerListeners).toHaveLength(1);
+    await send('actions', 'up');
+    expect((await frame()).phase).toBe('step');
+    expect(runtime.said.length).toBeGreaterThan(0);
+    runtime.settings = { railArrows: false };
+    await update();
+    await frame();
+    expect(find('parade-arrows')).toHaveLength(1);
+    expect(runtime.written).toEqual([]);
+  });
+
+  for (const os of ['ios', 'web'] as const) {
+    it(`hides the whole board from screen readers while the Pause sheet is open, on ${os}`, async () => {
+      if (os === 'web') webPage();
+      runtime.settings = { railArrows: true };
+      await mount();
+      await frame();
+      const boardView = () => find('parade-board')[0];
+      const open = boardView().props;
+      expect(open.accessibilityElementsHidden).toBe(false);
+      expect(open.importantForAccessibility).toBe('auto');
+      expect(open['aria-hidden']).toBeUndefined();
+      expect(open.inert).toBeUndefined();
+      // Never flattened away on Android, so hiding it never moves the GL surface to a new parent.
+      expect(open.collapsable).toBe(false);
+      expect(find('parade-arrows')).toHaveLength(1);
+      // Pause: the screen makes the board inactive while its sheet is open.
+      await update({ active: false });
+      const paused = boardView().props;
+      expect(paused.accessibilityElementsHidden).toBe(true);
+      expect(paused.importantForAccessibility).toBe('no-hide-descendants');
+      if (os === 'web') {
+        expect(paused['aria-hidden']).toBe(true);
+        expect(paused.inert).toBe(true);
+      } else {
+        expect(paused['aria-hidden']).toBeUndefined();
+        expect(paused.inert).toBeUndefined();
+      }
+      // The surface, the HUD and the pad are all inside the hidden board.
+      for (const id of ['parade-hud', 'parade-arrows']) {
+        let n: ReactTestInstance | null = find(id)[0];
+        while (n && n.props.testID !== 'parade-board') n = n.parent;
+        expect(n, id).not.toBeNull();
+      }
+      // Resume: readable again.
+      await update({ active: true });
+      expect(boardView().props.accessibilityElementsHidden).toBe(false);
+      expect(boardView().props.importantForAccessibility).toBe('auto');
+      expect(boardView().props.inert).toBeUndefined();
+    });
+  }
+});
