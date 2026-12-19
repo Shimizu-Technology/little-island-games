@@ -166,7 +166,7 @@ describe("with PALM_3D empty", () => {
   });
 
   it("has a row only for games with their own words, and Palm Patrol's, Fruit Bat Flight's and Canoe Cargo's rows are empty", async () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
+    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
     // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla once every mode is on; empty before.
     expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
     expect(await paradeOff(async () => closetWords["rail-parade"]!())).toBeUndefined();
@@ -175,6 +175,9 @@ describe("with PALM_3D empty", () => {
     expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
     expect(closetWords["canoe-cargo"]!()).toBeUndefined();
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
+    // Beach Ball's row speaks of paddles only with a world on (tests/beach-paddle-pictures.test.tsx); empty, it is today's outfit closet.
+    expect(closetWords["beach-ball"]!()).toMatchObject({ title: "Dress Bibi", verb: "wear", choose: "Wear it" });
+    expect(closetWords["beach-ball"]!()!.picture).toBeUndefined();
   });
 });
 

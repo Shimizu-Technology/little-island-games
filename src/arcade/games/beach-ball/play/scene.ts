@@ -3,15 +3,17 @@
  * of measurements, straight-down 3D camera, and full-bleed framing"). It is pure, so the board never
  * runs rules of its own: every paddle, ball and seat comes straight from the state.
  *
- * Later tickets add to this frame in their own modules: the effects (`effects`), the tide-pool float
- * ring and the other Free Play twists (`ring`), the paddle swing and the match-end cheer and clap
- * (`celebrate`). The board passes them through and draws none of them itself.
+ * The living effects come from their own module (play/effects.ts): the trails and rolling spin, the paddle
+ * swing, dip and tilt, the drop-in ring, splash, flares, ripples and sparks, Bibi's tiring and rest, the
+ * match-end cheer, clap and confetti, the tide-pool float ring and the gust. The board passes them through
+ * as `fx` and draws none of them itself.
  */
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { BeachBallFrame, BeachEffectPiece, BeachSceneFrame, BeachSeatFrame } from '../three/frame';
 import type { PaddleDesignId } from '../three/paddle';
 import type { CelebrateKind } from '../three/stance';
 import { breathView } from './breath';
+import type { EffectsFrame } from './effects';
 import { TOP_BAR_PT, type BeachInsets } from './framing';
 import { live, paddleWidth, type BeachPlayState } from './state';
 import { HELPER_PADDLE_W } from './constants';
@@ -39,10 +41,12 @@ export type SceneOptions = {
   readonly atmosphere?: Atmosphere;
   /** Seat 0's chosen paddle design, from the child's saved unlock. */
   readonly design: PaddleDesignId;
-  /** Each seat's running cheer or clap, if any. */
+  /** This gives each seat's running cheer or clap, if any. The match-end celebration in `fx` takes their place while it runs. */
   readonly celebrate?: readonly [SeatCelebration, SeatCelebration];
-  /** Later tickets' effect pieces, drawn exactly where they are placed. */
+  /** These extra effect pieces are drawn exactly where they are placed, after those in `fx`. */
   readonly effects?: readonly BeachEffectPiece[];
+  /** These are the living effects for this state (play/effects.ts). Without them the beach draws the bare court. */
+  readonly fx?: EffectsFrame;
 };
 
 /**
@@ -58,20 +62,32 @@ export function ballShown(s: BeachPlayState, index: number): boolean {
 
 /** The beach's frame for this state. */
 export function beachScene(s: BeachPlayState, o: SceneOptions): BeachSceneFrame {
-  const seat = (i: 0 | 1): BeachSeatFrame => ({
-    x: s.paddles[i].x,
-    helper: paddleWidth(s, i) === HELPER_PADDLE_W,
-    // Player 2 plays the plain driftwood design until the closet ticket gives Seat 1 a choice; Bibi always does.
-    design: i === 0 ? o.design : 'island',
-    celebrate: o.celebrate?.[i] ?? null,
-  });
+  const fx = o.fx;
+  const seat = (i: 0 | 1): BeachSeatFrame => {
+    const base: BeachSeatFrame = {
+      x: s.paddles[i].x,
+      helper: paddleWidth(s, i) === HELPER_PADDLE_W,
+      // The star unlocks are the child's own, so only Seat 0 plays a chosen design. Player 2 and Bibi play plain driftwood.
+      design: i === 0 ? o.design : 'island',
+      celebrate: (fx?.celebrating ? fx.seats[i].celebrate : null) ?? o.celebrate?.[i] ?? null,
+    };
+    if (!fx) return base;
+    const f = fx.seats[i];
+    return { ...base, swing: f.swing, rebound: f.rebound, dim: f.dim, outline: f.outline };
+  };
   const balls: BeachBallFrame[] = [];
-  for (let i = 0; i < s.balls.length; i++) if (ballShown(s, i)) balls.push({ x: s.balls[i].x, y: s.balls[i].y });
+  for (let i = 0; i < s.balls.length; i++) {
+    if (!ballShown(s, i)) continue;
+    const b = s.balls[i], f = fx?.balls[i];
+    if (!f) balls.push({ x: b.x, y: b.y });
+    else balls.push({ x: b.x, y: b.y, ...(f.spin !== undefined ? { spin: f.spin } : {}), ...(f.trail ? { trail: f.trail } : {}) });
+  }
   return {
     seats: [seat(0), seat(1)],
     balls,
-    ring: null,
-    effects: o.effects ?? [],
+    ring: fx?.ring ?? null,
+    effects: fx ? (o.effects ? [...fx.pieces, ...o.effects] : fx.pieces) : o.effects ?? [],
+    ...(fx ? { gust: fx.gust } : {}),
     width: o.width,
     height: o.height,
     insets: o.insets,
