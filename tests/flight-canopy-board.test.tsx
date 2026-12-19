@@ -88,7 +88,7 @@ const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICK
 const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
-const { describeQuestion, CANOPY_SURFACE_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
+const { describeQuestion, CANOPY_SURFACE_LABEL, ringLabel, sayRight, sayWrong } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
 const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 
 const FRAME = 1 / 60;
@@ -279,6 +279,41 @@ describe('the board', () => {
     expect(onResult).toHaveBeenCalledWith({ cleared: true, outcome: 'cleared', stars: 2, score: L1.target, detail: `${L1.target} answers · 1 wrong ring`, facts: { fruit: L1.target } }, true);
     // The rings' buttons go with the round.
     expect(all((n) => /canopy3d-ring/.test(String(n.props.testID ?? '')))).toHaveLength(0);
+  });
+
+  // p2.11 (#195): the whole world, every level, by ear, through the real board.
+  it.each(Array.from({ length: 8 }, (_, i) => [`learn-${i + 1}` as const]))('%s can be finished by ear: each ring a button, right or wrong said, the question read again', async (id) => {
+    const level = canopyLevel(id)!;
+    const qs = canopyQuestions(level.index, SEED, level.target);
+    runtime.reader = true;
+    const onEnd = vi.fn();
+    await mount({ level, onEnd });
+    await frame();
+    expect(runtime.said[0]).toBe(describeQuestion(qs[0]));
+    for (let q = 0; q < level.target; q++) {
+      await toHover();
+      // On the screen reader's list: the HUD's three items and the three rings, each a button with its place and number.
+      // Tavi is drawn in the forest and is never an element on the list, so it can't stand in front of a ring there.
+      const listed = all((n) => n.props.accessible === true || n.props.accessibilityRole === 'button').map((n) => n.props.testID);
+      expect(listed).toEqual(['canopy3d-ring-0', 'canopy3d-ring-1', 'canopy3d-ring-2', 'canopy3d-answers', 'canopy3d-sum', 'canopy3d-score']);
+      for (const i of [0, 1, 2] as const) {
+        expect(ringButton(i).props.accessibilityRole).toBe('button');
+        expect(ringButton(i).props.accessibilityLabel).toBe(ringLabel(i, qs[q].choices[i]));
+      }
+      const right = answerRing(qs[q]);
+      if (q % 3 === 1) {
+        const wrong = ((right + 1) % 3) as 0 | 1 | 2;
+        await activate(wrong);
+        await frames(3);
+        expect(runtime.said.at(-1)).toBe(sayWrong(qs[q], qs[q].choices[wrong]));
+        await toHover();
+      }
+      await activate(right);
+      await frames(3);
+      expect(runtime.said.at(-1)).toBe(sayRight(qs[q], qs[q + 1] ?? null));
+    }
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(runtime.said.at(-1)).toMatch(/All answers found\.$/);
   });
 
   it('steps up with Space, Up and W and down with Down on the web, wrapping, and not on a repeat or while typing', async () => {
