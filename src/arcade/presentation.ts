@@ -7,6 +7,7 @@ import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { CARGO_3D } from "./games/canoe-cargo/play/switch";
+import { railWholeGame } from "./games/rail-parade/play/switch";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
@@ -49,7 +50,9 @@ export type ClosetWords = {
  * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and, wherever a world plays the 3D canoe hold, pictures Poko himself in each outfit in place of the canoe
- * picture and its outfit badge; with the switch empty its closet is today's.
+ * picture and its outfit badge; with the switch empty its closet is today's. Rail Parade's closet keeps
+ * today's words ("Dress Rilla") and, once every mode plays the 3D parade, pictures the child's Islander
+ * leading Rilla in each outfit, with her chicks behind; until then its closet is today's.
  */
 export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -65,6 +68,7 @@ export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
   "canoe-cargo": () => CARGO_3D.size ? { ...outfitWords(arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" } : undefined,
+  "rail-parade": () => railWholeGame() ? { ...outfitWords(arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" } : undefined,
 };
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
