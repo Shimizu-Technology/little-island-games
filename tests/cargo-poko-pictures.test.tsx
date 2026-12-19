@@ -1,6 +1,6 @@
 /**
  * CC1.10 (issue #256): Poko's pictures. With World 1, Number Voyage and Endless switched on (here, inside
- * the test only; the exported CARGO_3D stays empty), every Canoe Cargo picture shows Poko's own art: the
+ * the test only, whatever the app ships), every Canoe Cargo picture shows Poko's own art: the
  * level card, map and Pause sheet show the child's own Islander with Poko on his piling, the closet shows
  * Poko alone in each of the four outfits, and the result card shows Poko alone beside the shared Islander.
  * Every screen that shows an Islander shows exactly one, the child's own, and no screen ever shows Kiko. A
@@ -10,7 +10,7 @@
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -27,20 +27,22 @@ import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import type { LevelId } from "../src/arcade/types";
+import { restoreCargoSwitch } from "./helpers/cargo-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// The checkpoint's worlds and Number Voyage, switched on for this file only: the app ships with the set empty.
+// The checkpoint's worlds and Number Voyage, switched on for this file only, whatever the app ships.
 vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/canoe-cargo/play/switch")>();
-  const on = real.CARGO_3D as Set<string>;
+  const on = (await import("./helpers/cargo-switch")).emptyCargoSwitch(real).CARGO_3D as Set<string>;
   on.add("w1");
   on.add("learn");
   on.add("endless");
   return real;
 });
+afterAll(restoreCargoSwitch);
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
