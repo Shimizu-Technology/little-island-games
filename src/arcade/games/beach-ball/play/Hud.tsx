@@ -29,7 +29,9 @@ export type BeachHudProps = {
 
 /** Seat 0 is the circle and Seat 1 the diamond, as on their paddles. */
 const MARK: readonly [string, string] = ['●', '◆'];
+/** The light marks sit on the dark pills and over the surf, and the deep ones straight on the sand, which is pale under every sky. */
 const TINT: readonly [string, string] = ['#8CE8DC', '#FFB3A0'];
+const DEEP: readonly [string, string] = ['#08717A', '#B2361F'];
 const CREAM = '#FFF8E8';
 const INK = '#173D4A';
 
@@ -75,8 +77,8 @@ function ScoreLine({ place, names, points }: { place: Rect; names: SpokenNames; 
     <View style={[styles.pill, styles.row]}>
       <Text maxFontSizeMultiplier={1.15} style={[text, { color: TINT[0] }]}>{MARK[0]}</Text>
       <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={[text, styles.name]}>{names[0]}</Text>
-      <Text maxFontSizeMultiplier={1.15} style={text}>{`${points[0]} · ${points[1]}`}</Text>
-      <Text maxFontSizeMultiplier={1.15} style={text}>{names[1]}</Text>
+      <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={text}>{`${points[0]} · ${points[1]}`}</Text>
+      <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={text}>{names[1]}</Text>
       <Text maxFontSizeMultiplier={1.15} style={[text, { color: TINT[1] }]}>{MARK[1]}</Text>
     </View>
   </Piece>;
@@ -86,11 +88,11 @@ function ScoreLine({ place, names, points }: { place: Rect; names: SpokenNames; 
 function SeatScore({ place, seat, name, points, named }: { place: HudPlacement; seat: Seat; name: string; points: number; named: boolean }) {
   const score = `${points}`,
     length = place.rotation === 90 ? place.height : place.width,
-    fit = fitted(emsOf(`${MARK[seat]} ${score}`), length - 2, 40, 20);
+    fit = fitted(emsOf(`${MARK[seat]} ${score}`), length - 2, 40, 28);
   const testID = `beach-score-${seat}`, label = scoreLabel(name, points);
   if (!named) return <Piece place={place} testID={testID} label={label}>
-    <Text maxFontSizeMultiplier={fit.maxFontSizeMultiplier} numberOfLines={1} style={[styles.text, styles.shadow, fit.style]}>
-      <Text style={{ color: TINT[seat] }}>{MARK[seat]}</Text>{` ${score}`}
+    <Text maxFontSizeMultiplier={fit.maxFontSizeMultiplier} style={[styles.text, styles.halo, fit.style]}>
+      <Text style={{ color: DEEP[seat] }}>{MARK[seat]}</Text>{` ${score}`}
     </Text>
   </Piece>;
   return <Piece place={place} testID={testID} label={label}>
@@ -146,11 +148,11 @@ export const BeachHud = memo(function BeachHud({ framing, drawn, mode, names, fr
     {pops.map((p) => {
       const words = popWords(p.value), fit = fitted(emsOf(words), p.place.width, p.place.height, 60);
       return <Piece key={p.id} place={p.place} testID="beach-pop" show={p} reduced={reduced}>
-        <Text maxFontSizeMultiplier={1} numberOfLines={1} style={[styles.text, styles.shadow, fit.style, { color: TINT[p.scorer] }]}>{words}</Text>
+        <Text maxFontSizeMultiplier={1} style={[styles.text, styles.shadow, fit.style, { color: TINT[p.scorer] }]}>{words}</Text>
       </Piece>;
     })}
     {phew ? <Piece place={{ ...phew, rotation: 0 }} testID="beach-phew">
-      <Text maxFontSizeMultiplier={1} numberOfLines={1} style={[styles.text, styles.shadow, fitted(emsOf(PHEW), phew.width, phew.height, 30).style]}>{PHEW}</Text>
+      <Text maxFontSizeMultiplier={1} style={[styles.text, styles.shadow, fitted(emsOf(PHEW), phew.width, phew.height, 30).style]}>{PHEW}</Text>
     </Piece> : null}
     {ribbon ? ribbons.map((r, i) => {
       const long = r.rotation === 90 ? r.height : r.width, tall = r.rotation === 90 ? r.width : r.height,
@@ -176,9 +178,11 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   piece: { overflow: 'hidden' },
   inner: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  text: { color: CREAM, fontSize: 16, fontWeight: '900', includeFontPadding: false },
+  text: { color: CREAM, fontSize: 16, fontWeight: '900', flexShrink: 0, includeFontPadding: false },
   name: { flexShrink: 1 },
+  // Text with a shadow sets no line limit, because on the web a limit clips the shadow to the text's own box.
   shadow: { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
+  halo: { color: INK, textShadowColor: CREAM, textShadowRadius: 5, textShadowOffset: { width: 0, height: 0 } },
   pill: { maxWidth: '100%', backgroundColor: 'rgba(23,61,74,.72)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 13 },
   ribbon: { maxWidth: '100%', maxHeight: '100%', backgroundColor: '#FFD98A', paddingHorizontal: 6, borderRadius: 12 },
   ribbonText: { color: INK, fontWeight: '900', textAlign: 'center', includeFontPadding: false },
