@@ -1,4 +1,5 @@
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import type { BeachWorldId } from '../play/scenery';
 import { PADDLE_EMBLEM } from './paddleLook';
 
 /**
@@ -93,13 +94,14 @@ export const BEACH_ACTORS = {
 } as const;
 
 export type BeachLook = {
-  readonly id: 'sunny-sands';
+  /** The world this look belongs to. World 1's is Sunny Sands; Worlds 2 to 6 are in worldLooks.ts. */
+  readonly id: BeachWorldId;
   readonly name: string;
   readonly skies: Record<Atmosphere['timeOfDay'], BeachSky>;
 };
 
 export const SUNNY_SANDS: BeachLook = {
-  id: 'sunny-sands',
+  id: 'w1',
   name: 'Sunny Sands',
   skies: {
     day: {

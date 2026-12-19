@@ -23,6 +23,7 @@ import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { beachFraming, type BeachFraming, type BeachMode } from '../play/framing';
+import type { BeachWorldId } from '../play/scenery';
 import { fadeEachInstance, finish, makeBatch, push, reset, type Batch } from './batches';
 import { ballCues, bounceAltitude, type BallCues } from './cues';
 import { disposeBeach } from './dispose';
@@ -61,6 +62,7 @@ import {
   writeTrail,
 } from './pieces';
 import { ISLANDER_SCALE, poseBeachIslander } from './stance';
+import { beachLookOf } from './worldLooks';
 import {
   applyBeachCamera,
   BALL_R,
@@ -159,6 +161,8 @@ export function beachPalms(): Palm[] {
 
 export type BeachWorldOptions = {
   readonly atmosphere?: Atmosphere;
+  /** The world whose beach is drawn first (World 1's when absent). A frame's own `world` changes it. */
+  readonly world?: BeachWorldId;
   /** Each seat's paddle design at the start. Bibi's seat always shows the plain driftwood paddle. */
   readonly designs?: readonly [PaddleDesignId?, PaddleDesignId?];
 };
@@ -196,7 +200,7 @@ type SeatRig = {
 };
 
 /**
- * The 3D beach: the fixed straight-down camera, full-bleed Sunny Sands, the Islanders at their paddles,
+ * The 3D beach: the fixed straight-down camera, the world's full-bleed beach, the Islanders at their paddles,
  * and every Beach Ball model, drawn from a plain frame each update. It owns no rules.
  */
 export class BeachWorld {
@@ -230,7 +234,7 @@ export class BeachWorld {
   private readonly empty = new BufferGeometry();
   /** Geometries built once for this world's life. */
   private readonly fixedGeometries: BufferGeometry[] = [this.empty];
-  /** Scenery geometries, rebuilt when the sky changes. */
+  /** Scenery geometries, rebuilt when the sky or the world changes. */
   private sceneryGeometries: BufferGeometry[] = [];
   /** The current weather piece, rebuilt when the weather changes. */
   private weatherGeometry: BufferGeometry | null = null;
@@ -262,7 +266,7 @@ export class BeachWorld {
   private readonly tiredOutline: Mesh;
 
   constructor(seat0: IslanderLook, seat1: IslanderLook | null, options: BeachWorldOptions = {}) {
-    this.look = resolveBeachLook(options.atmosphere ?? defaultAtmosphere);
+    this.look = resolveBeachLook(options.atmosphere ?? defaultAtmosphere, beachLookOf(options.world ?? 'w1'));
     for (const mat of [this.ballLit, this.ballInk, this.trailMat]) mat.clippingPlanes = this.goalClip;
     const m = this.materials;
     this.dimLit = m.lit.clone();
@@ -430,12 +434,19 @@ export class BeachWorld {
     const skyChanged = next.timeOfDay !== this.look.atmosphere.timeOfDay;
     const weatherChanged = next.weather !== this.look.atmosphere.weather;
     if (!skyChanged && !weatherChanged) return;
-    this.look = resolveBeachLook(next);
-    this.applyLook(skyChanged);
+    this.look = resolveBeachLook(next, beachLookOf(this.look.id));
+    this.applyLook(skyChanged, weatherChanged);
   }
 
-  /** Lights, background and scenery colours for the current sky and weather. */
-  private applyLook(rebuildScenery = true): void {
+  /** Draw another world's beach from the next frame on. The same world again changes and builds nothing. */
+  setWorld(next: BeachWorldId): void {
+    if (next === this.look.id) return;
+    this.look = resolveBeachLook(this.look.atmosphere, beachLookOf(next));
+    this.applyLook(true, false);
+  }
+
+  /** Lights, background and scenery colours for the current world, sky and weather. */
+  private applyLook(rebuildScenery = true, rebuildWeather = true): void {
     const L = this.look, S = L.sky;
     this.scene.background = new Color(S.background);
     this.hemi.color.set(S.hemiSky);
@@ -459,7 +470,7 @@ export class BeachWorld {
       for (const g of old) g.dispose();
     }
     const w = L.atmosphere.weather;
-    if (w !== 'clear') {
+    if (w !== 'clear' && rebuildWeather) {
       const colour = BEACH_WEATHER_COLOURS[w];
       const g = w === 'rain' ? rainGeometry(colour) : w === 'snow' ? snowGeometry(colour) : w === 'leaves' ? leafGeometry(colour) : fireflyGeometry(colour);
       this.weatherGeometry?.dispose();
@@ -472,6 +483,7 @@ export class BeachWorld {
   /** Draw one frame of the beach from the rules' plain data. */
   update(frame: BeachSceneFrame): void {
     if (frame.atmosphere) this.setAtmosphere(frame.atmosphere);
+    if (frame.world) this.setWorld(frame.world);
     const mode: BeachMode = frame.mode ?? (this.seatRigs[1] ? 'together' : 'solo');
     const f = (this.framingNow = beachFraming(frame.width, frame.height, frame.insets ?? { top: 0, bottom: 0 }, mode));
     applyBeachCamera(this.camera, beachCameraPose(f));

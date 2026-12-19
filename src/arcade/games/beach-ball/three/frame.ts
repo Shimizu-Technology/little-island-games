@@ -1,5 +1,6 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { BeachInsets, BeachMode } from '../play/framing';
+import type { BeachWorldId } from '../play/scenery';
 import type { PaddleDesignId } from './paddle';
 import type { CelebrateKind } from './stance';
 
@@ -89,4 +90,6 @@ export type BeachSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /** The world whose beach is drawn. When absent the beach stays as it is. */
+  readonly world?: BeachWorldId;
 };

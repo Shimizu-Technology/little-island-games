@@ -15,6 +15,7 @@ import type { CelebrateKind } from '../three/stance';
 import { breathView } from './breath';
 import type { EffectsFrame } from './effects';
 import { TOP_BAR_PT, type BeachInsets } from './framing';
+import { sceneryAt, type BeachWorldId } from './scenery';
 import { live, paddleWidth, type BeachPlayState } from './state';
 import { HELPER_PADDLE_W } from './constants';
 
@@ -39,6 +40,8 @@ export type SceneOptions = {
   readonly clock: number;
   readonly reducedMotion: boolean;
   readonly atmosphere?: Atmosphere;
+  /** The round's beaches by the engine's tier (play/scenery.ts). Without them the beach stays as it is. */
+  readonly scenery?: readonly BeachWorldId[];
   /** Seat 0's chosen paddle design, from the child's saved unlock. */
   readonly design: PaddleDesignId;
   /** This gives each seat's running cheer or clap, if any. The match-end celebration in `fx` takes their place while it runs. */
@@ -95,5 +98,7 @@ export function beachScene(s: BeachPlayState, o: SceneOptions): BeachSceneFrame 
     clock: o.clock,
     reducedMotion: o.reducedMotion,
     atmosphere: o.atmosphere,
+    // The scenery follows the tier being played, which the engine moves on only while no ball is live.
+    ...(o.scenery ? { world: sceneryAt(o.scenery, s.tier) } : {}),
   };
 }
