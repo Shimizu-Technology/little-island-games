@@ -9,6 +9,7 @@ import type { HafaAdaiState, IslandState } from "../src/learn/games/hafa-adai/en
 import type { BoardProps } from "../src/learn/types";
 import { TopicPage } from "../src/library/Topics";
 import type { CatalogItem } from "../src/library/catalog";
+import type { LibraryItem } from "../src/library/schema";
 import items from "../content/library/items.json";
 import { libraryHeldOut } from "./helpers/library-export";
 const f=vi.hoisted(()=>({height:844,fontScale:3.2,person:{} as any,personalize:vi.fn(),close:vi.fn()}));
@@ -77,7 +78,7 @@ it("Q2 the completion card retains the sixth picture's CHamoru word",async()=>{
 });
 // The public export holds back records awaiting family re-approval (tests/helpers/library-export.ts).
 it.skipIf(libraryHeldOut).each(["history-colonization","history-war-survival"])("History %s has an initially collapsed, expandable unchanged co-reading note",async id=>{
-  const item=items.find(i=>i.id===id)!;expect(item).toBeDefined();
+  const item=(items as Pick<LibraryItem,"id"|"title"|"category"|"grownUpNote">[]).find(i=>i.id===id)!;expect(item).toBeDefined();
   const record={id,title:item.title,category:item.category,item} as unknown as CatalogItem;
   await act(async()=>{tree=create(<TopicPage record={record} layer="tell" onLayer={vi.fn()} saved={false} toggleSaved={vi.fn()} collections={[item.category]} selected="" speak={vi.fn()} go={vi.fn()} make={vi.fn()}/>);});
   const note=()=>tree.root.findAll(n=>String(n.type)==="Text").filter(n=>n.children.includes(item.grownUpNote!));
