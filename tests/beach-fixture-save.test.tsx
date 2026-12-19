@@ -181,10 +181,10 @@ it("plays the whole fixture and goes back to the map with the save byte for byte
 
   await press(/Watch the 20-point match/);
   await press(/Resume play/);
-  for (let second = 0; second < 400 && !has("beach-test-summary"); second++) await draw(60);
-  expect(has("beach-test-summary")).toBe(true);
+  for (let second = 0; second < 400 && !has("beach-test-summary") && !has("arcade-result-card"); second++) await draw(60);
   await settle();
   unchanged("at the end of the match");
+  expect(has("beach-test-summary")).toBe(true);
   expect(has("arcade-result-card")).toBe(false);
 
   await act(async () => { app.foreground!(false); });
