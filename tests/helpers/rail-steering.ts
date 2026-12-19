@@ -41,8 +41,14 @@ export const SPEEDS: readonly SteeringSpeed[] = [
   { name: 'Endless start', level: 'endless', helper: false },
   { name: 'Helper W1-1', level: paradeLevel('w1-1')!, helper: true },
 ];
-/** Where in the step the swipe is recognised: 0%, 5%, ... 95%. */
-export const SHARES: readonly number[] = Array.from({ length: 20 }, (_, i) => i / 20);
+/**
+ * Where in the step the swipe is recognised: every 30th of it, 0%, 3.3%, ... 96.7% (10%, 20%, ...
+ * 90% among them). A thirtieth of none of the four steps is close to a whole number of frames
+ * (8.8, 5.7, 7.9 and 11.0 ms against 16.7), so at every speed the swipes land all across the wait
+ * for the next frame, not in one slice of it (20ths of Helper's 329 ms step, 16.45 ms, sampled
+ * only 4 ms of it).
+ */
+export const SHARES: readonly number[] = Array.from({ length: 30 }, (_, i) => i / 30);
 
 export type SteeringSample = {
   speed: string;

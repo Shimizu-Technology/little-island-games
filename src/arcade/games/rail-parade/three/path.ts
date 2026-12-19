@@ -216,7 +216,19 @@ export class EarlyTurn {
       if (Math.abs(this.offset.col) + Math.abs(this.offset.row) < 1e-5) { this.offset.col = 0; this.offset.row = 0; }
     }
     const from = body[0] ?? null;
-    if (!head || !from) { this.stepping = false; this.ahead = null; this.radius = 0; this.held = 0; return; }
+    if (!head || !from) {
+      // The step into a corner drawn early ended in a stop (Pause's count chose a way into a grace
+      // or the snake, all in one frame): the Islander stands on that square's centre now, but was
+      // drawn round its corner. Where the old path had it at the step's end, [ahead, from, ...body],
+      // less the centre, glides away as above.
+      if (this.stepping && this.ahead && from && sameSquare(this.last, from)) {
+        this.scratch.set(this.ahead, body, 0, trail, null, 0, this.radius).sample(1, this.a);
+        this.offset.col += this.a.col - from.col;
+        this.offset.row += this.a.row - from.row;
+      }
+      this.stepping = false; this.ahead = null; this.radius = 0; this.held = 0;
+      return;
+    }
     // A copy: `to` is rewritten below, and the old answer is needed to place the Islander.
     let drawn: RailSquare | null = null;
     if (this.ahead) { this.was.col = this.ahead.col; this.was.row = this.ahead.row; drawn = this.was; }

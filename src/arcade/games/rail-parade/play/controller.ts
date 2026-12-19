@@ -16,6 +16,7 @@
  */
 import type { Direction } from '../../grid/rules';
 import { paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import { DELTA } from '../parade/garden';
 import type { ParadeLevel } from '../parade/levels';
 import { paradeAhead } from './ahead';
 import { SwipeGesture } from './gesture';
@@ -171,20 +172,38 @@ export class ParadeRun {
       if (this.beat <= 0) this.finishBeat();
     }
   }
-  /** A turn just became certain: its swoosh and haptic now, once. */
+  /**
+   * A turn just became certain: its swoosh and haptic now, once. A turn heard for the square ahead
+   * that is no longer certain there (a swipe in Pause's count chose straight on, or the other way)
+   * is forgotten, so swiping it again sounds again.
+   */
   private hear() {
     const s = this.state;
     if (this.heard && !(s.move && (this.at(s.move.next) || this.at(s.body[0])))) this.heard = null;
     const way = paradeAhead(s);
-    if (!way || !s.move) return;
-    if (this.heard && this.at(s.move.next) && this.heard.way === way) return;
+    if (!s.move) return;
+    if (this.at(s.move.next)) {
+      if (this.heard!.way === way) return;
+      this.heard = null;
+    }
+    if (!way) return;
     this.heard = { col: s.move.next.col, row: s.move.next.row, way };
     this.onSound('turn', way);
   }
-  /** The engine's turn cue is the one already heard. */
+  /**
+   * The engine's turn cue is the one already heard: the parade now heads the heard way, and the
+   * heard square is where it turned, straight behind the Islander. Usually the Islander stands on
+   * it; after a frame long enough to take the turn and step on (a hitch), it is further back on the
+   * same line. No other turn the heard way can come in that frame: the second queued turn is never
+   * the first's way, and a turn the heard way made anywhere else leaves the heard square off the line.
+   */
   private heardHere() {
     const s = this.state, h = this.heard;
-    if (s.cue !== 'turn' || !h || !this.at(s.body[0]) || h.way !== s.direction) return false;
+    if (s.cue !== 'turn' || !h || h.way !== s.direction) return false;
+    const at = s.body[0], d = DELTA[h.way];
+    // Squares from the heard square up to the Islander along the heard way; negative if not on that line behind it.
+    const back = d.col !== 0 ? (at.row === h.row ? (at.col - h.col) * d.col : -1) : at.col === h.col ? (at.row - h.row) * d.row : -1;
+    if (back < 0) return false;
     this.heard = null;
     return true;
   }
