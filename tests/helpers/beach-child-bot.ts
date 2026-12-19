@@ -11,7 +11,7 @@
 import { PADDLE_CONTACT } from "../../src/arcade/action/arena";
 import { beachFrameStep } from "../../src/arcade/action/controls";
 import { beachLevel, beachResult, createBeach, paddleWidth as width2D, type BeachState } from "../../src/arcade/games/beach-ball/engine";
-import { CONTACT_Y } from "../../src/arcade/games/beach-ball/play/constants";
+import { CONTACT_Y, TICK } from "../../src/arcade/games/beach-ball/play/constants";
 import { beachPlayReduce, beachPlayStep, createBeachPlay, paddleWidth as width3D, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
 import { nextRandom, type LevelId } from "../../src/arcade/types";
 
@@ -20,14 +20,18 @@ export const SEEDS = Array.from({ length: 40 }, (_, k) => (1001 + k * 7919) >>> 
 /** The bot's own random state for a match, so its aim errors are the same in both engines. */
 export const botSeed = (matchSeed: number) => (matchSeed ^ 0x9e3779b9) >>> 0;
 
-/** Both engines are stepped at 60 Hz, and a match still going after 180 s has timed out. */
+/**
+ * Both engines are stepped at 60 Hz, and a match still going after 240 s has timed out. The product
+ * owner's decision on issue #274 set this and the 0.70 s between looks below, in place of the
+ * spec's 180 s and 0.35 s.
+ */
 export const FRAME = 1 / 60;
-export const TIMEOUT_FRAMES = 10_800;
+export const TIMEOUT_FRAMES = 14_400;
 
 /** The bot drags at up to 200 u/s, so a 60 Hz frame moves its finger at most 3.33 u. */
 export const DRAG_SPEED = 200;
-/** It looks again at where its ball is heading every 0.35 s, which is 21 frames. */
-export const AIM_FRAMES = 21;
+/** It looks again at where its ball is heading every 0.70 s, which is 42 frames. */
+export const AIM_FRAMES = 42;
 /** Each look is wrong by up to this much either way, evenly spread. */
 export const AIM_ERROR = 24;
 /** It holds completely still once its ball is this close in time to the contact line. */
@@ -47,7 +51,7 @@ export type Look = {
   contactY: number;
 };
 
-/** The bot between frames: its random state, where it is dragging to, and its 0.35 s clock. */
+/** The bot between frames: its random state, where it is dragging to, and its 0.70 s clock. */
 export type Child = { rng: number; target: number; frame: number };
 export const newChild = (matchSeed: number): Child => ({ rng: botSeed(matchSeed), target: 180, frame: 0 });
 
@@ -81,7 +85,7 @@ export function straightAim(look: Look, index: number, error: number) {
 }
 
 /**
- * One frame of the bot: where its finger is now. The 0.35 s clock runs from the match's start
+ * One frame of the bot: where its finger is now. The 0.70 s clock runs from the match's start
  * whatever happens, and a look that falls due with no ball to go for, or inside the final hold, is
  * skipped. With no ball to go for it stays where it is.
  */
@@ -112,15 +116,36 @@ export type MatchRun = {
   /** The longest rally of one ball. */
   rally: number;
   seconds: number;
+  /** How fast the child's paddle was moving at each of its touches, in u/s, for the 3D engine only. */
+  touches: number[];
 };
 export type MatchSetup = { level?: LevelId; strength: Strength; helper?: boolean };
 
 /** Watches a 3D match: every state before a frame, and the state after it. */
 export type Watch = (before: BeachPlayState, after: BeachPlayState) => void;
 
+/**
+ * How fast the child's paddle was moving on the tick it struck a ball, when it did this frame. The
+ * frame is played again a tick at a time from its start, since the speed fades within a frame.
+ */
+function touchSpeeds(moved: BeachPlayState, after: BeachPlayState): number[] {
+  if (after.hits === moved.hits) return [];
+  const speeds: number[] = [];
+  for (let s = moved; s.tick < after.tick; ) {
+    const next = beachPlayStep(s, { type: "tick" }, TICK);
+    // A child's return turns a ball that was coming down back up the court, and adds to its rally.
+    next.balls.forEach((b, i) => {
+      if (b.rally > s.balls[i].rally && s.balls[i].vy > 0) speeds.push(Math.abs(next.paddles[0].pvx));
+    });
+    s = next;
+  }
+  return speeds;
+}
+
 /** One whole match against the new Bibi, played by touch. */
 export function play3D(seed: number, o: MatchSetup, watch?: Watch, hold = FINAL_HOLD): MatchRun {
   const child = newChild(seed);
+  const touches: number[] = [];
   let s = createBeachPlay(o.level ?? "w1-1", seed, o.helper ?? false, "solo", o.strength),
     frames = 0;
   const look = (): Look => ({ balls: s.balls, paddle: s.paddles[0].x, width: width3D(s, 0), contactY: CONTACT_Y[0] });
@@ -129,11 +154,13 @@ export function play3D(seed: number, o: MatchSetup, watch?: Watch, hold = FINAL_
     const before = s,
       x = childFrame(child, look(), hold);
     if (x !== s.paddles[0].x) s = beachPlayReduce(s, { type: "move", id: 1, x, y: FINGER_Y });
+    const moved = s;
     s = beachPlayStep(s, { type: "tick" }, FRAME);
     frames++;
+    touches.push(...touchSpeeds(moved, s));
     watch?.(before, s);
   }
-  return { seed, won: s.winner === 0, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME };
+  return { seed, won: s.winner === 0, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME, touches };
 }
 
 /**
@@ -151,11 +178,11 @@ export function play2D(seed: number, o: MatchSetup): MatchRun {
     s = beachFrameStep(s, { x: [childFrame(child, look()), null], helper, finish: false }, FRAME);
     frames++;
   }
-  return { seed, won: beachResult(s)?.cleared === true, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME };
+  return { seed, won: beachResult(s)?.cleared === true, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME, touches: [] };
 }
 
 /** The 40 matches of one setup, added up. */
-export type Series = { runs: MatchRun[]; wins: number; timeouts: number; scored: number; conceded: number; longestRally: number };
+export type Series = { runs: MatchRun[]; wins: number; timeouts: number; scored: number; conceded: number; longestRally: number; longestMatch: number };
 export function series(play: (seed: number) => MatchRun, seeds: readonly number[] = SEEDS): Series {
   const runs = seeds.map(play),
     sum = (of: (r: MatchRun) => number) => runs.reduce((n, r) => n + of(r), 0);
@@ -166,5 +193,6 @@ export function series(play: (seed: number) => MatchRun, seeds: readonly number[
     scored: sum((r) => r.scored),
     conceded: sum((r) => r.conceded),
     longestRally: Math.max(...runs.map((r) => r.rally)),
+    longestMatch: Math.max(...runs.map((r) => r.seconds)),
   };
 }
