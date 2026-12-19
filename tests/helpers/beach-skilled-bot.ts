@@ -110,17 +110,17 @@ type Double = { at: number; to: number; frames: number; margin: number; sure: bo
 
 /** `n` slants spread over every serve there is, each the sideways share of its speed. A serve's is at most 0.525. */
 const spread = (n: number) => Array.from({ length: n }, (_, i) => (0.52 * (2 * i + 1 - n)) / n);
-/** It tells this many of its best shots this many ways, and then this many of those this many ways. */
+/** It tells every shot the first few ways, this many of the best as far as the second number, and then this many of those as far as the third. */
 const TELLINGS = [
-  [12, 8],
+  [Infinity, 4],
+  [12, 12],
   [4, 32],
 ] as const;
 /** The places on its paddle it tries a shot off, and the sweeps it tries it with. */
 const OFFSETS = Array.from({ length: 19 }, (_, i) => 0.13 * (i - 9));
-const RUNS = [0, -8, 8];
-/** The slants a coming serve is pictured at when it picks a side to wait on, and when it practises. */
+const RUNS = [0, -4, 4, -8, 8];
+/** The slants a coming serve is pictured at when it picks a side to wait on. */
 const SIDE_SLANTS = spread(7);
-const PRACTICE_SLANTS = spread(24);
 /** A real shot goes up to about this much to either side of where it is meant to. */
 const NUDGE = 0.003;
 /** It may be up to about this many u wrong about where Bibi is. */
@@ -141,20 +141,19 @@ const ENDS = [...Array.from({ length: 18 }, (_, k) => 1.6 - 0.05 * k), 0.6, 0.3,
 const EASE = 2 * DRAG_STEP;
 /** When one ball is sure, it goes for the other as well even when its picture falls this many u short, since the picture is not exact. */
 const HOPE = -25;
-/** In what it remembers of its practice, the wind's swing and the tide's are split into this many parts, and a match's speeding up into this many. */
-const PARTS = 8;
-const PACES = 3;
 /** It practises pairs of serves at time gaps this many seconds apart, up to this many steps, at speeds this share apart, with the tide in this many parts, and this many pairs of each kind. */
 const GAP_STEP = 0.1;
 const GAP_MOST = 20;
 const PACE_STEP = 0.05;
 const SWINGS = 4;
-const PAIRS = 800;
+const PAIRS = 500;
 /** Winds and spins this many u/s² apart count as the same for that. */
 const ROUGHLY = 5;
 /** Every this many u to spare make two balls that come home together this much (a factor of e) less of a worry. */
 const WORRY = 20;
 const BREATH = BREATH_TICKS * TICK;
+/** It pictures play for at most this many double frames, 8 s: longer than a ball needs to come home even when the ring keeps it for a while. */
+const LONG = 240;
 /** Two balls that leave it this many u to spare are no trouble, and two that leave it this many short are lost. */
 const ROOM = 40;
 /** What it costs, against 100 for a clean winner, when two balls come home together in its picture, and after serves it cannot see yet. */
@@ -168,6 +167,9 @@ const reach = (seconds: number) => Math.max(seconds * (DRAG_STEP / FRAME), (seco
 const fade = (ticks: number) => Math.exp(-PVX_DECAY * TICK * ticks);
 const JUMP = (1 - Math.exp(-PVX_DECAY * TICK)) / TICK;
 
+/** What a double frame, the step it pictures most play by, leaves of a ball's spin. */
+const STEP_SPIN = Math.exp(-SPIN_DECAY * 2 * FRAME);
+
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const toward = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
 /** The `k`th of any number of shares from 0 to 1 that stay evenly spread. Steps that never line up give shares that do not either. */
@@ -175,8 +177,6 @@ const even = (k: number, step: number) => ((k + 0.5) * step) % 1;
 const inside = (x: number) => clamp(x, WALL_LO, WALL_HI);
 const copy = (w: World): World => ({ ...w, balls: w.balls.map((b) => ({ ...b })) });
 
-/** Where practised serves came home, learned once for each kind of serve. */
-const practised = new Map<string, readonly Ball[]>();
 /** How likely practised pairs of serves were to come home out of its reach, learned once for each kind of pair. */
 const dreaded = new Map<string, number>();
 
@@ -462,6 +462,8 @@ export class SkilledBot {
     const coming: Arrival[] = [];
     v.balls.forEach((b, i) => {
       if (b.wait > 0 || b.y > CONTACT_Y[0] || b.y < CONTACT_Y[1]) return;
+      // A ball going up only comes back by itself when the ring is still ahead of it.
+      if (b.vy < 0 && (!this.court.pool || b.y < RING_Y - RING_REACH)) return;
       // It follows this ball alone, as if every other were out of play.
       const w = copy(this.belief),
         f = w.balls[i];
@@ -523,6 +525,9 @@ export class SkilledBot {
       w.reaction = Math.max(0, w.reaction - dt);
     }
     w.bibi = clampRail(toward(from, aim, run), PADDLE_W);
+    // A gust pushes every ball the same way, so it is worked out once.
+    const middle = w.now + dt / 2,
+      gust = c.gust ? Math.sin(middle * GUST_RATE) : 0;
     for (let i = 0; i < w.balls.length; i++) {
       const b = w.balls[i];
       if (b.end !== FLYING) continue;
@@ -533,13 +538,12 @@ export class SkilledBot {
         if (left <= 0) continue;
       }
       if (c.wind > 0 || b.spin !== 0) {
-        const t = w.now + dt / 2,
-          push = (c.wind === 0 ? 0 : c.wind * Math.sin(c.gust ? t * GUST_RATE : t * BREEZE_RATE + i)) + b.spin,
+        const push = (c.wind === 0 ? 0 : c.wind * (c.gust ? gust : Math.sin(middle * BREEZE_RATE + i))) + b.spin,
           speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy),
           limit = sidewaysLimit(speed, this.helper);
         b.vx = clamp(b.vx + push * left, -limit, limit);
         b.vy = Math.sign(b.vy) * Math.sqrt(Math.max(1, speed * speed - b.vx * b.vx));
-        if (b.spin !== 0) b.spin *= Math.exp(-SPIN_DECAY * left);
+        if (b.spin !== 0) b.spin *= left === 2 * FRAME ? STEP_SPIN : Math.exp(-SPIN_DECAY * left);
       }
       for (let k = 0; k < 6 && left > 1e-9; k++) {
         let t = left,
@@ -668,11 +672,17 @@ export class SkilledBot {
   /** Plays the picture on until every ball is home or has scored. Its own paddle starts at `at` and waits where `wait` says, except to go to a ball that is nearly home. `mine` is the ball it has just struck, and with `both` it only matters how both come home. */
   private playOut(w: World, at: number, mine: Ball | null, wait: Wait, both = false) {
     let me = at;
-    for (let k = 0; k < 135; k++) {
+    for (let k = 0; k < LONG; k++) {
       // With one ball there is nothing more to learn once Bibi has met it.
       if (w.balls.length === 1 && mine !== null && mine.met > 0) return;
+      let flying = false,
+        scored = false;
+      for (const b of w.balls) {
+        if (b.end === FLYING) flying = true;
+        else if (b.end === SCORED) scored = true;
+      }
       // Once either ball has scored, no two can come home together.
-      if (!w.balls.some((b) => b.end === FLYING) || (both && (w.balls.some((b) => b.end === SCORED) || this.easy(w)))) return;
+      if (!flying || (both && (scored || this.easy(w)))) return;
       me = this.follow(w, me, wait, 2 * FRAME);
     }
   }
@@ -698,7 +708,9 @@ export class SkilledBot {
 
   /** True when one of two balls is home and the other is still such a long way off that there is time for both. */
   private easy(w: World) {
-    const [a, b] = w.balls[0].end === HOME ? w.balls : [w.balls[1], w.balls[0]];
+    const first = w.balls[0].end === HOME ? 0 : 1,
+      a = w.balls[first],
+      b = w.balls[1 - first];
     return a.end === HOME && b.end === FLYING && (b.vy < 0 || b.wait > 0 || (CONTACT_Y[0] - b.y) / b.vy + w.now - a.t > 0.35);
   }
 
@@ -713,52 +725,6 @@ export class SkilledBot {
     const [one, two] = a.t <= b.t ? [a, b] : [b, a],
       late = LATE / two.vy;
     return (two.t - one.t + late - 2 * FRAME) * GLIDE_SPEED + LOCK + this.width + CAP_R - Math.abs(inside(two.x + two.vx * late) - one.x);
-  }
-
-  /**
-   * Where and when a fresh serve of ball `i` comes home while the child waits on one side, for every slant it may have.
-   * It practises each kind of serve once: at the speed the scoreboard calls for, and with the wind and the tide as they
-   * will be. Its times count from the serve.
-   */
-  private serves(i: number, now: number, tide: number, side: number): readonly Ball[] {
-    const c = this.court,
-      part = (clock: number, rate: number) => Math.floor((((clock * rate) / (2 * Math.PI)) % 1) * PARTS),
-      rate = c.gust ? GUST_RATE : BREEZE_RATE,
-      wind = c.wind === 0 ? 0 : part(now, rate),
-      swing = c.tide ? part(tide, TIDE_RATE) : 0,
-      pace = Math.min(PACES - 1, Math.floor((PACES * (this.last?.played ?? 0)) / (1.4 * c.target!))),
-      key = [c.serve, this.strength, this.helper, i, wind, swing, pace, side].join(),
-      known = practised.get(key);
-    if (known !== undefined) return known;
-    const at = ((wind + 0.5) / PARTS) * ((2 * Math.PI) / rate),
-      serve = serveSpeed(c, this.helper, ((pace + 0.5) / PACES) * 1.4 * c.target!),
-      [x, y] = serveSpot(c, i),
-      back: Ball[] = [];
-    for (const slant of PRACTICE_SLANTS) {
-      const ball: Ball = { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait: 0, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
-      this.playOut({ court: c, balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: at, tide: ((swing + 0.5) / PARTS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity });
-      if (ball.end === HOME) back.push({ ...ball, t: ball.t - at });
-    }
-    practised.set(key, back);
-    return back;
-  }
-
-  /** The sides it may wait on: on Gentle they are all the same. */
-  private sides() {
-    return this.strength === "gentle" ? SIDES.slice(1) : SIDES;
-  }
-
-  /** How likely a serve of ball `i` at time `at` is to leave it short as it meets `home` too, a ball that comes home after that serve. */
-  private serveRisk(i: number, at: number, home: Ball, shift: number): number {
-    if (home.end !== HOME || home.t - at < 0.2) return 0;
-    const there = { ...home, t: home.t - at };
-    let least = 1;
-    for (const side of this.sides()) {
-      let sum = 0;
-      for (const b of this.serves(i, at, at + shift, side)) sum += this.dread(b, there);
-      least = Math.min(least, sum / PRACTICE_SLANTS.length);
-    }
-    return least;
   }
 
   /** How likely two fresh serves are to come home out of its reach, Ball 1 served at `one` and Ball 2 at `two`. */
@@ -832,8 +798,6 @@ export class SkilledBot {
     const serve = mine.end === SCORED ? mine.t + BREATH : Infinity,
       next = waiting < Infinity ? waiting : other.end === SCORED ? other.t + BREATH : Infinity;
     if (serve < Infinity && next < Infinity) value -= SERVE_FEAR * (i === 0 ? this.pairRisk(serve, next, shift) : this.pairRisk(next, serve, shift));
-    else if (serve < Infinity) value -= SERVE_FEAR * this.serveRisk(i, serve, other, shift);
-    else if (next < Infinity) value -= SERVE_FEAR * this.serveRisk(1 - i, next, mine, shift);
     else value -= FEAR * this.clash(mine, other);
     if (waiting === Infinity && other.end === HOME && other.t > start) {
       // The other ball must be within reach from where this shot leaves the paddle.
@@ -870,7 +834,7 @@ export class SkilledBot {
     this.send(mine, { ...strike, sine: clamp(strike.sine + NUDGE * (2 * even(telling, 0.5698) - 1), -MAX_SIN, MAX_SIN) });
     let me = at;
     const served = [false, false];
-    for (let k = 0; k < 150; k++) {
+    for (let k = 0; k < LONG; k++) {
       me = this.follow(w, me, { side, turn: Infinity }, 2 * FRAME);
       for (const b of w.balls) {
         const j = w.balls.indexOf(b);
@@ -953,16 +917,20 @@ export class SkilledBot {
     const sort = () => tried.sort((a, b) => b.shot.value - a.shot.value);
     sort();
     if (rough || this.belief.balls.length === 1) return tried[0].shot;
-    // The likeliest shots are told a few ways each, and the best of those many ways.
-    const worlds: World[] = [];
+    // Every shot is told a few ways, and the better it does the more ways it is told.
+    const worlds: World[] = [],
+      sums = new Map(tried.map((c) => [c, 0]));
+    let told = 0;
     for (const [keep, tellings] of TELLINGS) {
       tried.length = Math.min(tried.length, keep);
       for (const c of tried) {
         if (c.strike === null) continue;
-        let sum = 0;
-        for (let k = 0; k < tellings; k++) sum += this.peril((worlds[k] ??= ahead((even(k, 0.618) - 0.5) * SERVE_SPREAD)), ball.i, c.strike, c.at, k);
+        let sum = sums.get(c)!;
+        for (let k = told; k < tellings; k++) sum += this.peril((worlds[k] ??= ahead((even(k, 0.618) - 0.5) * SERVE_SPREAD)), ball.i, c.strike, c.at, k);
+        sums.set(c, sum);
         c.shot.value = c.seen - c.cost - (SERVE_FEAR * sum) / tellings;
       }
+      told = tellings;
       sort();
     }
     return tried[0].shot;
