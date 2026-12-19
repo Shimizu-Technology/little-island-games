@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { UNCHECKED_IN_EXPORT, derivedSpeechKeys, heldLibrary, isPrivateWordFile, publicPaths } from '../scripts/export-public.mjs';
+import { GUARDED_IN_EXPORT, UNCHECKED_IN_EXPORT, derivedSpeechKeys, heldLibrary, isPrivateWordFile, publicPaths } from '../scripts/export-public.mjs';
+import { exportedTree } from './helpers/exported-tree';
 
 // Opt in on heavily loaded shared hosts; keep normal CI's hang guard unchanged.
 // This fixture copies and validates complete trees, not interactive latency.
@@ -89,19 +90,41 @@ describe('public source export boundary', () => {
     expect(local.filter(plugin => !existsSync(join(snapshot, plugin)))).toEqual([]);
   });
 
+  /** The private modules an exported file imports, as it writes them. */
+  const privateImports = (path: string) =>
+    [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)].map(([, target]) => target).filter(target => {
+      // An import may leave out its extension, and exact-path rules only match the full file name.
+      const resolved = posix.join(posix.dirname(path), target);
+      return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
+    });
+
   it('type-checks every exported TypeScript file except those whose private import is guarded', () => {
     // tsc cannot resolve a private module in the export, so a new import of one must be guarded and listed, or left out.
-    const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path)).filter(path =>
-      [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)]
-        .some(([, target]) => {
-        // An import may leave out its extension, and exact-path rules only match the full file name.
-        const resolved = posix.join(posix.dirname(path), target);
-        return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
-      }));
+    const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path) && privateImports(path).length > 0);
     expect(importsPrivate.sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
     const { exclude } = json(join(snapshot, 'tsconfig.json')) as { exclude: string[] };
     expect(exclude.filter(path => /\.tsx?$/.test(path)).sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
     expect(exclude).toContain('node_modules');
+  });
+
+  it('lints every exported file, and lets only guarded private imports go unresolved', () => {
+    const guarded = (publicPaths() as string[]).filter(path => /\.[cm]?[jt]sx?$/.test(path) && privateImports(path).length > 0);
+    expect(guarded.sort()).toEqual([...GUARDED_IN_EXPORT].sort());
+    // The export's config is this one plus a single override, for those files and that rule only.
+    const config = readFileSync(join(snapshot, 'eslint.config.js'), 'utf8');
+    const override = /^    files: (\[.*\]),\n    rules: \{ "import\/no-unresolved": \["error", \{ ignore: (\[.*\]) \}\] \},$/m.exec(config)!;
+    expect(JSON.parse(override[1]).sort()).toEqual([...GUARDED_IN_EXPORT].sort());
+    expect(config.match(/no-unresolved/g)).toHaveLength(1);
+    const ignored = (JSON.parse(override[2]) as string[]).map(pattern => new RegExp(pattern));
+    for (const path of guarded) for (const target of privateImports(path)) expect(ignored.some(pattern => pattern.test(target)), `${path}: ${target}`).toBe(true);
+    expect(ignored.some(pattern => pattern.test('./admission.mjs') || pattern.test('../scripts/art/pictures/style.mjs'))).toBe(false);
+    if (!exportedTree) expect(readFileSync('eslint.config.js', 'utf8')).not.toContain('no-unresolved');
+  });
+
+  it('compares the public catalogs with main, the only branch the public repository has', () => {
+    expect(json(join(snapshot, 'package.json')).littleIsland.publishedRefs).toEqual(['origin/main']);
+    // Here the default stands: both published refs, read from scripts/published-refs.mjs.
+    if (!exportedTree) expect(json('package.json').littleIsland).toBeUndefined();
   });
 
   it('the exported tool exports again without the private README or documentation', { timeout: slow }, () => {

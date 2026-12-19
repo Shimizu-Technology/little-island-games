@@ -85,7 +85,7 @@ const heldOut = path => {
 };
 
 export function isPrivateWordFile(name) {
-  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts','tests/beep-artifact.test.ts','tests/reading-parity.test.ts','tests/solitaire-qa-alias.test.ts','tests/word-review-prompt-version.test.ts','tests/word-search-adoption.test.ts','tests/word-search-bake.test.ts','scripts/puzzles/words/install.ts'].includes(name) || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
+  return name === 'scripts/qa' || name.startsWith('scripts/qa/') || name === 'tests/qa-matrix.test.ts' || ['scripts/ios-preview-bundle.mjs','tests/ios-preview-bundle.test.ts','tests/beep-artifact.test.ts','tests/reading-parity.test.ts','tests/solitaire-qa-alias.test.ts','tests/word-review-prompt-version.test.ts','tests/word-search-adoption.test.ts','tests/word-search-bake.test.ts','scripts/art/pictures/allowlist.mjs','scripts/art/pictures/check.mjs','scripts/art/pictures/render-check.mjs'].includes(name) || name === 'scripts/puzzles/words' || name.startsWith('scripts/puzzles/words/') || name.startsWith('scripts/words/') || name === 'scripts/words' || /(?:^|\/)words\/.*(?:\.draft\.|sources\.lock)/i.test(name) || /^tests\/(?:word-pipeline|helpers\/word-)/.test(name);
 }
 export function hasEmail(text) {
   for (const [, domain] of text.matchAll(email)) if (!reservedMailDomain.test(domain) && !imageDensity.test(domain)) return true;
@@ -122,7 +122,20 @@ export function publicPaths() {
 
 /** Exported files that load a private module only where it exists (a guarded import). They ship and run, but the
  * module's types stay behind, so only the export's tsconfig.json leaves them out of its type check. */
-export const UNCHECKED_IN_EXPORT = ['scripts/export-growth-audio.ts', 'tests/library-discovery-labs-engines.test.ts', 'tests/word-search-starter.test.ts'];
+export const UNCHECKED_IN_EXPORT = ['scripts/export-growth-audio.ts', 'tests/library-discovery-labs-engines.test.ts',
+  'tests/pictures-integrity.test.ts', 'tests/pictures.test.ts', 'tests/word-search-pictures.test.ts', 'tests/word-search-starter.test.ts'];
+/** The same files, and the JavaScript ones tsc does not check. The export still lints them: only its eslint.config.js
+ * lets these files name the private modules below. Any other unresolved import there is still an error. */
+export const GUARDED_IN_EXPORT = [...UNCHECKED_IN_EXPORT, 'scripts/art/pictures/build.mjs', 'scripts/library/build-index.mjs'];
+const PRIVATE_IMPORTS = ['/words/[\\w-]+\\.mjs$', '/art/pictures/(?:check|render-check)\\.mjs$'];
+const LINT_OVERRIDE = `  // These files load a private module only where it exists, and the public repository leaves those modules out.
+  {
+    files: ${JSON.stringify(GUARDED_IN_EXPORT)},
+    rules: { "import/no-unresolved": ["error", { ignore: ${JSON.stringify(PRIVATE_IMPORTS)} }] },
+  },
+`;
+/** The public repository has only `main`, so its catalog checks (scripts/published-refs.mjs) compare with that. */
+export const PUBLIC_REFS = ['origin/main'];
 // A project's own "exclude" replaces expo/tsconfig.base.json's, so the export repeats that list.
 const BASE_EXCLUDE = ['node_modules', 'babel.config.js', 'metro.config.js', 'jest.config.js', 'android', 'ios'];
 
@@ -145,6 +158,7 @@ export function publicBytes(path) {
     const config=JSON.parse(bytes);
     for(const key of Object.keys(config.scripts)) if(key.startsWith('qa:') || key.startsWith('check:words') || key.startsWith('deliver:') || ['ios:preview-bundle-prep','ios:preview-build','ios:restore-generated'].includes(key)) delete config.scripts[key];
     config.scripts.check=config.scripts.check.replace(' && npm run check:words:export','');
+    config.littleIsland={...config.littleIsland,publishedRefs:PUBLIC_REFS};
     bytes=Buffer.from(JSON.stringify(config,null,2)+'\n');
   } else if (LIBRARY_ITEM_FILES.includes(path) && heldLibrary().ids.size) {
     // Leave held items out, with the links and collection memberships that point at them.
@@ -169,6 +183,13 @@ export function publicBytes(path) {
     const config = JSON.parse(bytes);
     config.exclude = [...new Set([...(config.exclude ?? BASE_EXCLUDE), ...UNCHECKED_IN_EXPORT])];
     bytes = Buffer.from(JSON.stringify(config, null, 2) + '\n');
+  } else if (path === 'eslint.config.js') {
+    const text = bytes.toString('utf8'), end = ']);\n';
+    // An exported tree that exports again already has the override.
+    if (!text.includes(LINT_OVERRIDE)) {
+      if (!text.endsWith(end)) throw new Error('eslint.config.js no longer ends its defineConfig list as the export expects.');
+      bytes = Buffer.from(text.slice(0, -end.length) + LINT_OVERRIDE + end);
+    }
   } else if (path === 'eas.json') {
     const config = JSON.parse(bytes);
     delete config.submit; // Contributors supply their own account, team and store app.
