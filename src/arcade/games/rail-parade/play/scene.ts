@@ -22,8 +22,19 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const near = (a: Square, b: Square) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row) <= 1;
 
+/** Endless wears the next world's scenery every this many chicks (spec: "What makes each world different", Endless). */
+export const ENDLESS_SCENERY_EVERY = 15;
+const SCENERY_ORDER: readonly WorldId[] = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'];
+/**
+ * The scenery an Endless garden wears with this many chicks gathered: Garden Parade's first, then each
+ * world's in turn every 15 chicks, round again after Sunrise Nest. Only the drawing changes: the
+ * garden's hedges, snake and rules stay Endless's own.
+ */
+export const endlessScenery = (collected: number): WorldId =>
+  SCENERY_ORDER[Math.floor(Math.max(0, collected) / ENDLESS_SCENERY_EVERY) % SCENERY_ORDER.length];
+
 export type ParadeStageSetup = {
-  /** Whose scenery the garden wears: Endless keeps Garden Parade's for now. */
+  /** Whose scenery the garden wears first: Endless starts in Garden Parade's and moves on every 15 chicks. */
   readonly world: WorldId;
   readonly look: IslanderLook;
   readonly outfit: OutfitId;
@@ -89,6 +100,8 @@ export class ParadeStage {
     f.height = Math.max(1, height);
     if (cheers > this.cheers) this.rilla.cheer();
     this.cheers = cheers;
+    // Endless moves on to the next world's scenery every 15 chicks; the frame drawn is the same.
+    if (s.level === 'endless') this.garden.setWorld(endlessScenery(s.collected));
     // The moments' clocks and the line's hops first, so the garden walks everyone with them; then
     // what the moments do to the Islander and Rilla, and Rilla's cheer, over the walk.
     this.reactions.update(s, v, still, reduced);
