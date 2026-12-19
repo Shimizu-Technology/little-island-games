@@ -1,9 +1,10 @@
 /**
- * p1.03: Rail Parade's off switch (spec: Off switch). With RAIL_3D empty, as it ships, Rail Parade
- * plays exactly as it does at 47f3405e: today's levels, names, goals with steps, speeds and 10×10
- * board, its intro and teaching text, the old board with its arrow pad, and `helped` guessed from
- * the stars. Switched on in a test, World 1 and Endless play the 3D parade with their own cards,
- * goals and rules while every other world keeps all of today's.
+ * p1.03: Rail Parade's off switch (spec: Off switch). With RAIL_3D empty, Rail Parade plays exactly
+ * as it does at 47f3405e: today's levels, names, goals with steps, speeds and 10×10 board, its intro
+ * and teaching text, the old board with its arrow pad, `helped` guessed from the stars, and no
+ * orientation code. p1.11 ships the set holding World 1 and Endless (the checkpoint): those play the
+ * 3D parade with their own cards, goals and rules while every other world keeps all of today's.
+ * Each test sets the set it needs and puts the shipped worlds back afterwards.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,15 +31,26 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 
-afterEach(() => vi.resetModules());
+/** The set a test changed and what it held before, put back after the test. */
+let restore: (() => void) | undefined;
+afterEach(() => { restore?.(); restore = undefined; vi.resetModules(); });
 
 /** The app's modules as they load when exactly these Rail Parade worlds play the 3D parade. */
 async function withWorlds(...on: (WorldId | 'endless')[]) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/rail-parade/play/choose');
-  const served = choose.RAIL_3D as Set<WorldId | 'endless'>;
+  const served = choose.RAIL_3D as Set<WorldId | 'endless'>, prior = [...served];
+  restore = () => { served.clear(); for (const w of prior) served.add(w); };
   served.clear();
   for (const w of on) served.add(w);
+  return loaded(choose);
+}
+/** The app's modules as they load with the set exactly as it ships. */
+async function asShipped() {
+  vi.resetModules();
+  return loaded(await import('../src/arcade/games/rail-parade/play/choose'));
+}
+async function loaded(choose: typeof import('../src/arcade/games/rail-parade/play/choose')) {
   const { arcadePlays } = await import('../src/arcade/plays');
   return {
     choose,
@@ -72,13 +84,51 @@ function oldBoard(m: Loaded, level: unknown, over: Record<string, unknown> = {})
 const TODAY_GOAL = 'Lead the chicks home. Watch for the tree snake!';
 const TODAY_TEACH = 'Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.';
 
-describe('with the switch empty, as it ships', () => {
-  it('ships with no world switched on', async () => {
+describe('as it ships at the checkpoint', () => {
+  it('ships with World 1 and Endless switched on, and nothing else', async () => {
     const mod = await import('../src/arcade/games/rail-parade/play/choose');
-    expect([...mod.RAIL_3D]).toEqual([]);
+    expect([...mod.RAIL_3D]).toEqual(['w1', 'endless']);
     const src = readFileSync('src/arcade/games/rail-parade/play/choose.ts', 'utf8');
-    expect(src).toMatch(/new Set<WorldId \| 'endless'>\(\[\]\)/);
+    expect(src).toMatch(/new Set<WorldId \| 'endless'>\(\['w1', 'endless'\]\)/);
+    // The switch still reads only level data.
+    expect(src.match(/^import .*$/gm)).toEqual([
+      "import type { ArcadeLevel, WorldId } from '../../../types';",
+      "import { paradeLevel, type ParadeLevel } from '../parade/levels';",
+    ]);
   });
+
+  it('plays World 1 and Endless in 3D, and every level of Worlds 2 to 6 and Clever Chicks on the old board by the old rules', async () => {
+    const m = await asShipped();
+    for (const level of m.play.levels) {
+      const on = level.world === 'w1';
+      expect(m.choose.playsRail3D(level), level.id).toBe(on);
+      expect((level as unknown as { rulesVersion: number }).rulesVersion, level.id).toBe(on ? 3 : 2);
+      if (on) {
+        expect(level, level.id).toBe(m.parade.paradeLevel(level.id));
+        expect((m.play.Board(props(level) as never) as unknown as El).type, level.id).toBe(m.ParadeBoard);
+        continue;
+      }
+      expect(level, level.id).toEqual(m.old.railLevel(level.id));
+      expect(m.play.level(level.id), level.id).toBe(m.old.railLevel(level.id));
+      oldBoard(m, level);
+      if (level.world !== 'learn') {
+        expect(level.goals[1], level.id).toMatch(/steps or fewer/);
+        expect(m.play.goal!(level, false), level.id).toBe(TODAY_GOAL);
+      }
+      expect(m.play.teachingDetail!(level.world === 'learn', false, level), level.id).toBe(level.world === 'learn' ? 'The world waits for your next swipe. Take all the time you need.' : TODAY_TEACH);
+      expect(m.play.heroWithIslander!(level.world), level.id).toBe(false);
+    }
+    expect(m.choose.playsRail3D('endless')).toBe(true);
+    expect((m.play.Board(props('endless') as never) as unknown as El).type).toBe(m.ParadeBoard);
+    expect(m.play.level('w2-3').name).toBe('Follow Mama');
+    expect(m.play.level('w1-3').name).toBe('Follow the leader');
+    // One spoken intro serves every world, as before.
+    expect(m.play.speech(false)).toBe('arcade-rail-intro');
+    expect(m.play.speech(true)).toBe('arcade-rail-learn');
+  });
+});
+
+describe('with the switch empty, set in each test', () => {
 
   it('keeps every level, name, goal, speed and board as today', async () => {
     const m = await withWorlds();
@@ -153,10 +203,16 @@ describe('with the switch empty, as it ships', () => {
     expect(m.choose.playsRail3D('endless')).toBe(false);
   });
 
-  it('runs no orientation code', () => {
+  it('runs no orientation code', async () => {
+    const m = await withWorlds();
+    // The lock is the one file that names the orientation module, and it never reaches it with the set empty
+    // (tests/rail-upright.test.tsx runs it on a phone, with the module standing in).
     const dir = 'src/arcade/games/rail-parade/play';
-    for (const f of readdirSync(dir)) expect(readFileSync(`${dir}/${f}`, 'utf8'), f).not.toMatch(/screen-orientation|ScreenOrientation|lockAsync/);
-    expect(readFileSync('package.json', 'utf8')).not.toContain('expo-screen-orientation');
+    const naming = readdirSync(dir).filter(f => /screen-orientation|ScreenOrientation|lockAsync/.test(readFileSync(`${dir}/${f}`, 'utf8')));
+    expect(naming).toEqual(['upright.ts']);
+    // This file's react-native stand-in has no Platform, so calling the lock here could not fail on its own;
+    // tests/rail-upright.test.tsx calls it on an iPhone with the set empty and proves it loads and locks nothing.
+    expect(m.play.lockUpright).toBeDefined();
   });
 });
 

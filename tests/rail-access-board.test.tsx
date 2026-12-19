@@ -109,8 +109,12 @@ const W1 = paradeLevel('w1-1')!;
 let size = { width: 390, height: 844 };
 /** The screen's pixels per point: the GL surface reports its buffer in pixels, as a real device's does. */
 let dpr = 3;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const served = choose.RAIL_3D as Set<string>, shipped = [...served];
+const restoreRail = () => { served.clear(); for (const w of shipped) served.add(w); };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  served.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { os: 'ios', gl: null, state: null, arrows: [], framing: null, reduced: [], surface: [], keys: [], reader: false, readerListeners: [], said: [], settings: {}, written: [], reduceMotion: false, clock: 0 });
   size = { width: 390, height: 844 };
@@ -120,7 +124,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  (choose.RAIL_3D as Set<string>).clear();
+  restoreRail();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

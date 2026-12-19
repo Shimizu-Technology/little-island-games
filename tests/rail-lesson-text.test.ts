@@ -29,7 +29,9 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 
-afterEach(() => vi.resetModules());
+/** Puts back the worlds the set held before a test changed it. */
+let restore: (() => void) | undefined;
+afterEach(() => { restore?.(); restore = undefined; vi.resetModules(); });
 
 type Level = ArcadeLevel | 'endless';
 type El = { type: { name?: string }; props: Record<string, unknown> };
@@ -37,7 +39,8 @@ type El = { type: { name?: string }; props: Record<string, unknown> };
 async function withWorlds(...on: (WorldId | 'endless')[]) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/rail-parade/play/choose');
-  const served = choose.RAIL_3D as Set<WorldId | 'endless'>;
+  const served = choose.RAIL_3D as Set<WorldId | 'endless'>, prior = [...served];
+  restore = () => { served.clear(); for (const w of prior) served.add(w); };
   served.clear();
   for (const w of on) served.add(w);
   const { arcadePlays } = await import('../src/arcade/plays');
@@ -87,7 +90,7 @@ function surfaceOf(play: Play) {
 }
 const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'rail-parade').map(g => [g.id, surfaceOf(m.plays[g.id])]));
 
-describe('with the switch empty, as it ships', () => {
+describe('with the switch empty', () => {
   it("keeps today's lesson, words and Helper line for every level and for no level", async () => {
     const { play } = await withWorlds();
     for (const level of [undefined, ...play.levels, 'endless' as const]) {
