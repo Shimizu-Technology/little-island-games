@@ -48,13 +48,14 @@ export type ClosetWords = {
  * child's Islander uses, wherever a world plays the 3D grove (spec decision Q1); with the switch empty
  * its closet is today's. Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
  * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
+ * A row is handed the game the closet is for, when there is one.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and, wherever a world plays the 3D canoe hold, pictures Poko himself in each outfit in place of the canoe
  * picture and its outfit badge; with the switch empty its closet is today's. Rail Parade's closet keeps
  * today's words ("Dress Rilla") and, once every mode plays the 3D parade, pictures the child's Islander
  * leading Rilla in each outfit, with her chicks behind; until then its closet is today's.
  */
-export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined>> = {
+export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
     title: "Kites", verb: "fly", intro: "Kites open with your stars. Your Islander flies one in Kite Glide.", name: id => KITES[id].name,
     choose: "Fly it", chosen: "Flying", chooseLabel: "choose kite", chosenLabel: "flying",
@@ -68,7 +69,7 @@ export const closetWords: Partial<Record<ArcadeId, () => ClosetWords | undefined
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
   "canoe-cargo": () => CARGO_3D.size ? { ...outfitWords(arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" } : undefined,
-  "rail-parade": () => railWholeGame() ? { ...outfitWords(arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" } : undefined,
+  "rail-parade": game => railWholeGame() ? { ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" } : undefined,
 };
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
@@ -81,7 +82,7 @@ function outfitWords(game: { hero: string }): ClosetWords {
 
 /** The closet's words for a game: its own row's, or the outfit closet's. */
 export function closetCopy(game: { id: string; hero: string }): ClosetWords {
-  return closetWords[game.id as ArcadeId]?.() ?? outfitWords(game);
+  return closetWords[game.id as ArcadeId]?.(game) ?? outfitWords(game);
 }
 
 /** The closet button and heading. */
