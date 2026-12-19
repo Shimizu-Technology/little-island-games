@@ -122,6 +122,31 @@ describe('every cue reaches the effects', () => {
     expect(point).toEqual([{ cue: 'point', ball: 0, x: 90, y: 0, seat: 0, flick: false, vx: 0 }]);
   });
 
+  it('puts the outer listener back after a step inside another one, so neither step loses or borrows a cue', () => {
+    const start = freeAt(2, [live(30, 300, -300, 160), live(180, 180, 0, 300)], [8, 0]);
+    const inner = solo();
+    inner.balls = [goalBall(0, 90)];
+    const nested: BeachEvent[] = [];
+    let steps = 0;
+    // This listener runs two more steps while the outer step is still running: one listened and one not.
+    class Nesting extends Array<BeachEvent> {
+      push(...events: BeachEvent[]): number {
+        if (steps === 0) {
+          steps++;
+          beachPlayStep(inner, { type: 'tick' }, FRAME, nested);
+          beachPlayStep(inner, { type: 'tick' }, FRAME);
+        }
+        return super.push(...events);
+      }
+    }
+    const outer = new Nesting();
+    const listened = beachPlayStep(start, { type: 'tick' }, 0.4, outer);
+    expect(outer.length).toBe(listened.event - start.event);
+    expect(outer.length).toBeGreaterThan(1);
+    expect(outer.every(e => e.cue !== 'point')).toBe(true);
+    expect(nested.map(e => e.cue)).toEqual(['point']);
+  });
+
   it('tells a still block from an active flick, and Bibi never flicks', () => {
     const block = solo();
     block.balls = [live(180, 495, 0, 400)];

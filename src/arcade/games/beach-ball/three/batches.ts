@@ -10,11 +10,11 @@ export type Batch = {
   readonly mesh: InstancedMesh;
   readonly capacity: number;
   count: number;
-  /** Each piece's own opacity, for a pool made to fade, and null otherwise. */
+  /** This holds each piece's own opacity in a pool made to fade, and it is null otherwise. */
   readonly opacity: InstancedBufferAttribute | null;
 };
 
-/** The geometry attribute that carries each piece's own opacity. */
+/** This names the geometry attribute that carries each piece's own opacity. */
 export const INSTANCE_OPACITY = 'instanceOpacity';
 
 /**

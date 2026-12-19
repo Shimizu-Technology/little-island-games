@@ -123,7 +123,7 @@ export type BeachEvent = {
   readonly vx: number;
 };
 
-/** The list the running step hands each cue to, or null while no one listens. Only `run` sets it. */
+/** This is the list the running step hands each cue to, and it is null while no one listens. Only `run` sets it. */
 let heard: BeachEvent[] | null = null;
 
 function emit(s: BeachPlayState, cue: BeachCue, ball = -1, x = 0, y = 0, seat: Seat | null = null, flick = false, vx = 0) {
@@ -300,7 +300,7 @@ function steered(b: Ball, index: number, court: Court, now: number, helper: bool
   return { ...b, vx: v.vx, vy: v.vy, spin: b.spin * SPIN_KEEP };
 }
 
-/** The cue a leg's contact raises, if any, where the ball touched. */
+/** This raises the cue a leg's contact makes, if any, where the ball touched. */
 function contactCue(s: BeachPlayState, leg: Leg, index: number) {
   if (leg.contact === WALL_CONTACT) emit(s, "wall", index, leg.x1, leg.y1);
   else if (leg.contact === RING_CONTACT) emit(s, "ring", index, leg.x1, leg.y1);
@@ -646,12 +646,13 @@ export function beachPlayReduce(s: BeachPlayState, input: BeachPlayInput): Beach
  */
 export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: number, listen?: BeachEvent[]): BeachPlayState {
   if (!input || input.type !== "tick") return beachPlayReduce(s, input);
-  if (!listen) return run(s, dt, null);
-  heard = listen;
+  // A step inside another one hears only its own cues, and the outer step's listener is put back after it.
+  const outer = heard;
+  heard = listen ?? null;
   try {
     return run(s, dt, null);
   } finally {
-    heard = null;
+    heard = outer;
   }
 }
 

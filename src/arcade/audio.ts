@@ -13,8 +13,7 @@ import { PALM_3D } from "./games/palm-patrol/play/switch";
 import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
 import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
-import { beachTone } from "./games/beach-ball/play/sounds";
-import { beachClips } from "./games/beach-ball/play/effects.generated";
+import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -145,11 +144,12 @@ const cargo3DTones: Record<string, () => AudioSource> = {
   "cargo-cheer": () => require("../../assets/arcade/kit/cargo-cheer.wav"),
 };
 /**
- * Beach Ball's 3D beach sounds (scripts/art/beach-premium-sounds.mjs) are offline PCM data URIs bundled as Lagoon
- * Run's are, and they are handed to the player only while a world plays the 3D beach (BEACH_3D), so today's 2D
- * board starts no new voice. Each clip has one voice: a repeat that comes while it still plays waits and is never dropped.
+ * Beach Ball's 3D beach sounds (scripts/art/beach-premium-sounds.mjs) are offline PCM data URIs. Their module is
+ * required only when a world plays the 3D beach (BEACH_3D), so no other game, and not today's 2D board, loads it.
+ * The six short clips two balls can make together have two voices; a further repeat waits and is never dropped.
  */
-const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(beachClips.map((uri, clip) => [beachTone(clip), () => uri]));
+const beachClip = (clip: number) => (require("./games/beach-ball/play/effects.generated") as typeof import("./games/beach-ball/play/effects.generated")).beachClips[clip];
+const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(Array.from({ length: BEACH_CLIPS }, (_, clip) => [beachTone(clip), () => beachClip(clip)]));
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
 /** Eight actual PCM pitches: C D E G A C D E. No runtime source replacement. */
 const comboSources: AudioSource[] = [
@@ -185,7 +185,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       const fast = game === 'shell-song' && key.startsWith('shell-')
         || ['flight-flap', 'flight-fruit', 'flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land', 'rail-step'].includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn';
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key);
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;

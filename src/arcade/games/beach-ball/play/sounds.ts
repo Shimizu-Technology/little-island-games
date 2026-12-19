@@ -1,48 +1,55 @@
 /**
- * Which of the beach's offline sound clips and which haptic each frame of play asks for (spec-beach-ball:
- * "Sound" and "Haptics"). Both are read from the engine's own cues and state, so a sound or a tap never
- * starts a rule of its own.
+ * This module decides which of the beach's offline sound clips, and which haptics, each frame of play asks
+ * for (spec-beach-ball: "Sound" and "Haptics"). Both are read from the engine's own cues and state, so a
+ * sound or a tap never starts a rule of its own.
  *
  * The clips are made by scripts/art/beach-premium-sounds.mjs into play/effects.generated.ts, and the
  * arcade's player loads them by index under the keys `beachTone` gives. There are nine cues, and the
  * score cue has five more clips that rise in pitch, one for each point in Counting Coast.
  *
- * Every cue that happens is played, even when two land in the same frame: the arcade's voice pools
- * queue a repeat rather than dropping it. Haptics are felt at most once per kind in one frame, so two
- * balls that land together give one tap rather than a buzz.
+ * Every cue that happens is played, even when two land in the same frame. The six short cues that two balls
+ * can make together (both paddle sounds, the wall knock, the float boing, the score chime and the drop-in
+ * pop) each have two voices, so a pair in one frame starts at once; any further repeat waits in the
+ * arcade's voice pool rather than being dropped.
+ *
+ * Haptics go through the same arcade player, so they follow the Sound and Game Sounds settings, a sheet
+ * that is open and Reduce Motion exactly as every other game's do. The player feels each clip by its row
+ * in `arcadeFeel` (src/components/feel.ts), which `beachFeel` mirrors. Each kind is felt at most once in a
+ * frame, so two balls that land together give one tap rather than a buzz.
  */
 import type { Feel } from '../../../../components/feel';
 import { worldOf } from '../../../types';
 import { BIBI_TIRED } from './constants';
 import type { BeachEvent, BeachPlayState } from './engine';
 
-/** The soft paddle cushion, for a still block and for every return of Bibi's. */
+/** Clip 0 is the soft paddle cushion, played for a still block and for every return of Bibi's. */
 export const CUSHION = 0;
-/** The brighter flick thwack, for an active flick return. */
+/** Clip 1 is the brighter flick thwack, played for an active flick return. */
 export const FLICK = 1;
-/** The driftwood wall knock. */
+/** Clip 2 is the knock of the ball on the driftwood wall. */
 export const KNOCK = 2;
-/** The tide-pool float boing. */
+/** Clip 3 is the boing of the ball off the tide pool's float ring. */
 export const BOING = 3;
-/** The surf splash with its score chime. */
+/** Clip 4 is the surf splash with its score chime. */
 export const SCORE = 4;
-/** The drop-in pop, as a served ball turns solid. */
+/** Clip 5 is the drop-in pop, played as a served ball turns solid. */
 export const POP = 5;
-/** The match point chime. */
+/** Clip 6 is the chime that marks match point. */
 export const MATCH_POINT = 6;
-/** Bibi's tired puff. */
+/** Clip 7 is the puff Bibi gives when she tires. */
 export const PUFF = 7;
-/** The victory fanfare. */
+/** Clip 8 is the fanfare that plays when a match is won. */
 export const FANFARE = 8;
 /** The nine distinct cues come first, in the order above. */
 export const BEACH_CUES = 9;
 /** Counting Coast's rising score chimes follow them, one for each of a side's first five points. */
 export const RISING = BEACH_CUES;
+/** There are five rising chimes, one for each of a side's first five points. */
 export const RISING_STEPS = 5;
-/** Every clip the sound script makes. */
+/** This is how many clips the sound script makes in all. */
 export const BEACH_CLIPS = BEACH_CUES + RISING_STEPS;
 
-/** The arcade player's key for a clip. */
+/** This gives the arcade player's key for a clip. */
 export const beachTone = (clip: number) => `beach-${clip}`;
 
 /** The score clip for a point: a rising chime by the scorer's count in Counting Coast, the plain one elsewhere. */
@@ -77,20 +84,38 @@ export function beachClips(before: BeachPlayState, after: BeachPlayState, heard:
 }
 
 /**
- * The haptics one frame gives: a light crisp tap on a paddle hit, a subtle tick on a wall or float ring
- * bounce, and a warm double pulse (the system's success pattern) on a point scored and on a win. Bibi
- * winning a solo match is felt through its winning point. Each kind is felt once per frame at most.
+ * This is the haptic the arcade player gives a clip, as its row in `arcadeFeel` says: a light crisp tap on a
+ * paddle hit, a subtle tick on a wall or float ring bounce, and a warm double pulse (the system's success
+ * pattern) on a point scored and on a win. The drop-in pop, the match point chime and Bibi's puff are not felt.
  */
-export function beachFeels(heard: readonly BeachEvent[], out: Feel[] = []): Feel[] {
+export function beachFeel(clip: number): Feel | null {
+  if (clip === CUSHION || clip === FLICK) return 'tap';
+  if (clip === KNOCK || clip === BOING) return 'select';
+  if (clip === SCORE || clip === FANFARE || (clip >= RISING && clip < BEACH_CLIPS)) return 'success';
+  return null;
+}
+
+/**
+ * Whether the player should feel each clip of a frame, in the same order: only the first clip of each kind
+ * of haptic is felt, so a frame gives each kind once at most, and a clip that has no haptic is never felt.
+ * Bibi winning a solo match is felt once, through its winning point and the fanfare together.
+ */
+export function beachHaptics(clips: readonly number[], out: boolean[] = []): boolean[] {
   out.length = 0;
   let tap = false, tick = false, warm = false;
-  for (const e of heard) {
-    if (e.cue === 'paddle') tap = true;
-    else if (e.cue === 'wall' || e.cue === 'ring') tick = true;
-    else if (e.cue === 'point' || e.cue === 'clear') warm = true;
+  for (const clip of clips) {
+    const kind = beachFeel(clip);
+    const first = kind === 'tap' ? !tap : kind === 'select' ? !tick : kind === 'success' ? !warm : false;
+    if (kind === 'tap') tap = true;
+    else if (kind === 'select') tick = true;
+    else if (kind === 'success') warm = true;
+    out.push(first);
   }
-  if (tap) out.push('tap');
-  if (tick) out.push('select');
-  if (warm) out.push('success');
   return out;
+}
+
+/** This says whether a tone key is one of the six short clips that two balls can make together, which have two voices. */
+export function beachPaired(key: string): boolean {
+  const clip = /^beach-(\d+)$/.exec(key);
+  return clip !== null && Number(clip[1]) >= CUSHION && Number(clip[1]) <= POP;
 }

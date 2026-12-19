@@ -2,9 +2,11 @@
  * BB1.15 (issue #283): the 3D board plays its effects, sounds and haptics from the engine's own cues, as React
  * mounts it. The GL surface and the beach are stand-ins that record what the board asks of them; the match
  * and the effects are real. Covers the play entry passing the shared screen's sound player through under a test
- * switch of World 1 and Free Play, every cue reaching the player with the player's own haptic off, the
- * board's haptics under Reduce Motion, the drawn twist objects and effects, and the celebration freezing on
- * Pause and finishing at once on resume inside the save-once `onEnd` contract. All names here are made up.
+ * switch of World 1 and Free Play, every cue reaching the player with its haptic, the haptics felt through
+ * the real arcade player so they follow Sound, Game Sounds, an open sheet and Reduce Motion as every other
+ * game's do, the drawn twist objects and effects, and the celebration freezing on Pause and finishing at once
+ * on resume inside the save-once `onEnd` contract. The board itself never imports the haptics module, so
+ * nothing here mocks it. All names here are made up.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -18,13 +20,40 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   frames: [] as BeachSceneFrame[],
   states: [] as BeachPlayState[],
-  felt: [] as { kind: string; reduceMotion: boolean | undefined }[],
   clock: 0,
+  players: [] as { source: string; play: ReturnType<typeof vi.fn> }[],
+  impact: vi.fn((_: string) => Promise.resolve()),
+  notification: vi.fn((_: string) => Promise.resolve()),
+  selection: vi.fn(() => Promise.resolve()),
+  clips: null as readonly string[] | null,
+}));
+// The arcade player requires its sound files and the beach clips' module; Node here is told how to load each.
+await vi.hoisted(async () => {
+  const { default: Module } = await import('node:module');
+  const extensions = (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions;
+  extensions['.wav'] = (m, path) => { m.exports = path; };
+  extensions['.ts'] = (m, path) => {
+    if (!path.endsWith('/beach-ball/play/effects.generated.ts')) throw new Error(`This test only loads the beach clips, not ${path}.`);
+    m.exports = { beachClips: runtime.clips };
+  };
+});
+vi.mock('expo-audio', () => ({
+  createAudioPlayer: (source: unknown) => {
+    const player = { source: String(source), isLoaded: true, playing: false, paused: true, currentStatus: {}, play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(), addListener: () => ({ remove() {} }) };
+    runtime.players.push(player);
+    return player;
+  },
+  useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
+}));
+vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play() {}, stop() {} }) }));
+vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => runtime.reduced }));
+vi.mock('expo-haptics', () => ({
+  impactAsync: runtime.impact, notificationAsync: runtime.notification, selectionAsync: runtime.selection,
+  ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }) } }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
-vi.mock('../src/components/feel', () => ({ feel: (kind: string, o: { reduceMotion?: boolean } = {}) => { runtime.felt.push({ kind, reduceMotion: o.reduceMotion }); } }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
@@ -51,6 +80,9 @@ const { resetOpening } = await import('../src/arcade/games/beach-ball/play/openi
 const { ballAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
 const { beachTone, CUSHION, FANFARE, KNOCK, POP, SCORE } = await import('../src/arcade/games/beach-ball/play/sounds');
+const { useArcadeAudio } = await import('../src/arcade/audio');
+const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
+runtime.clips = (await import('../src/arcade/games/beach-ball/play/effects.generated')).beachClips;
 const { CONFETTI } = await import('../src/arcade/games/beach-ball/play/effects');
 
 const FRAME = 1 / 60;
@@ -58,7 +90,8 @@ const W1 = beachLevel('w1-1');
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { reduced: false, gl: null, frames: [], states: [], felt: [], clock: 0 });
+  Object.assign(runtime, { reduced: false, gl: null, frames: [], states: [], clock: 0, players: [] });
+  vi.clearAllMocks();
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   resetTip();
   resetOpening();
@@ -114,7 +147,7 @@ describe('the play entry passes the shared sound player to the 3D board', () => 
 });
 
 describe('sounds and haptics from the engine\'s cues', () => {
-  it('plays the drop-in pop, a paddle cushion, a wall knock and a point through the player with its haptic off, and feels each kind itself', async () => {
+  it('plays the drop-in pop, a paddle cushion, a wall knock and a point through the player, each with its own haptic', async () => {
     const onTone = vi.fn();
     await mount({ onTone });
     await frames(1);
@@ -122,29 +155,15 @@ describe('sounds and haptics from the engine\'s cues', () => {
     onTone.mockClear();
     place({ balls: [live(180, 495, 0, 400)] });
     await frames(0.1);
-    expect(onTone.mock.calls).toEqual([[beachTone(CUSHION), false]]);
-    expect(runtime.felt).toEqual([{ kind: 'tap', reduceMotion: false }]);
+    expect(onTone.mock.calls).toEqual([[beachTone(CUSHION), true]]);
     onTone.mockClear();
-    runtime.felt.length = 0;
     place({ balls: [live(40, 300, -300, 160)] });
     await frames(0.15);
-    expect(onTone.mock.calls).toEqual([[beachTone(KNOCK), false]]);
-    expect(runtime.felt).toEqual([{ kind: 'select', reduceMotion: false }]);
+    expect(onTone.mock.calls).toEqual([[beachTone(KNOCK), true]]);
     onTone.mockClear();
-    runtime.felt.length = 0;
     place({ balls: [goalBall(0)] });
     await frame();
-    expect(onTone.mock.calls).toEqual([[beachTone(SCORE), false]]);
-    expect(runtime.felt).toEqual([{ kind: 'success', reduceMotion: false }]);
-  });
-
-  it('passes Reduce Motion to every haptic, so the shared guard keeps it still', async () => {
-    runtime.reduced = true;
-    await mount({ onTone: vi.fn() });
-    await frame();
-    place({ balls: [live(180, 495, 0, 400)] });
-    await frames(0.1);
-    expect(runtime.felt).toEqual([{ kind: 'tap', reduceMotion: true }]);
+    expect(onTone.mock.calls).toEqual([[beachTone(SCORE), true]]);
   });
 
   it('plays nothing and feels nothing while paused', async () => {
@@ -156,7 +175,54 @@ describe('sounds and haptics from the engine\'s cues', () => {
     onTone.mockClear();
     await frames(0.3);
     expect(onTone).not.toHaveBeenCalled();
-    expect(runtime.felt).toEqual([]);
+  });
+});
+
+describe('the board on the real arcade player', () => {
+  type Room = { sound: boolean; effects?: boolean; sheet?: boolean };
+  const felt = () => ({ impact: runtime.impact.mock.calls.map(c => c[0]), selection: runtime.selection.mock.calls.length, notification: runtime.notification.mock.calls.map(c => c[0]) });
+  const heard = () => runtime.players.filter(p => p.source.startsWith('data:audio/wav')).reduce((n, p) => n + p.play.mock.calls.length, 0);
+  /** This mounts the board with the shared screen's own sound player, as the arcade screen does, in a room with these settings. */
+  function Room({ room }: { room: Room }) {
+    const { tone } = useArcadeAudio('beach-ball', { sound: room.sound, help: true, ...(room.effects === undefined ? {} : { effects: room.effects }) }, false, true, room.sheet ?? false);
+    return <BeachBoard3D {...base} onTone={tone}/>;
+  }
+  /** This plays a return, a wall bounce and a point on the beach, and says what was heard and felt. */
+  async function rally(room: Room) {
+    (BEACH_3D as Set<string>).add('w1');
+    try {
+      await act(async () => { tree = create(<Room room={room}/>); });
+      await frames(1);
+      runtime.players.forEach(p => p.play.mockClear());
+      vi.clearAllMocks();
+      place({ balls: [live(180, 495, 0, 400)] });
+      await frames(0.1);
+      place({ balls: [live(40, 300, -300, 160)] });
+      await frames(0.15);
+      place({ balls: [goalBall(0)] });
+      await frame();
+      return { heard: heard(), felt: felt() };
+    } finally {
+      (BEACH_3D as Set<string>).clear();
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  }
+
+  it('is heard and felt with the sound on: a light tap on the return, a tick on the wall, a warm pulse on the point', async () => {
+    expect(await rally({ sound: true })).toEqual({ heard: 3, felt: { impact: ['light'], selection: 1, notification: ['success'] } });
+  });
+
+  it('is neither heard nor felt with Sound off, with Game Sounds off, or while a sheet is open, as every other game', async () => {
+    const none = { heard: 0, felt: { impact: [], selection: 0, notification: [] } };
+    expect(await rally({ sound: false })).toEqual(none);
+    expect(await rally({ sound: true, effects: false })).toEqual(none);
+    expect(await rally({ sound: true, sheet: true })).toEqual(none);
+  });
+
+  it('is heard but never felt under Reduce Motion', async () => {
+    runtime.reduced = true;
+    expect(await rally({ sound: true })).toEqual({ heard: 3, felt: { impact: [], selection: 0, notification: [] } });
   });
 });
 

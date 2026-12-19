@@ -41,11 +41,11 @@ export type SceneOptions = {
   readonly atmosphere?: Atmosphere;
   /** Seat 0's chosen paddle design, from the child's saved unlock. */
   readonly design: PaddleDesignId;
-  /** Each seat's running cheer or clap, if any. The match-end celebration in `fx` takes their place while it runs. */
+  /** This gives each seat's running cheer or clap, if any. The match-end celebration in `fx` takes their place while it runs. */
   readonly celebrate?: readonly [SeatCelebration, SeatCelebration];
-  /** Extra effect pieces, drawn exactly where they are placed, after those in `fx`. */
+  /** These extra effect pieces are drawn exactly where they are placed, after those in `fx`. */
   readonly effects?: readonly BeachEffectPiece[];
-  /** The living effects for this state (play/effects.ts). Without them the beach draws the bare court. */
+  /** These are the living effects for this state (play/effects.ts). Without them the beach draws the bare court. */
   readonly fx?: EffectsFrame;
 };
 

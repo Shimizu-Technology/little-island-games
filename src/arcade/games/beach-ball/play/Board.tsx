@@ -3,7 +3,6 @@ import { Platform, View, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
-import { feel } from '../../../../components/feel';
 import { useReducedMotion } from '../../../../components/motion';
 import { sendReaderTo } from '../../../../components/readerFocus';
 import { Text } from '../../../../components/Text';
@@ -29,7 +28,7 @@ import { FrameClock, showFrameMeter } from './meter';
 import { nextOpening } from './opening';
 import { BeachRun, type BoardHud } from './run';
 import { beachScene, boardInsets } from './scene';
-import { beachClips, beachFeels, beachTone } from './sounds';
+import { beachClips, beachHaptics, beachTone } from './sounds';
 import { BeachSurface } from './Surface';
 import { dismissTip, TIP_FADE, tipGone } from './tip';
 import { spokenNames } from './voice';
@@ -55,8 +54,8 @@ export type BeachBoard3DProps = {
   /** The shared screen's `onEnd`: the board passes the result it fixed when the celebration began. */
   onEnd?: (fixed?: ArcadeFixedResult) => void;
   /**
-   * The shared screen's sound player. The board plays its own beach clips through it and feels its own
-   * haptics, so it always passes `false` for the player's haptic.
+   * The shared screen's sound player. The board plays its own beach clips through it, and the player gives
+   * each clip's haptic, so the haptics follow the same settings as the sounds.
    */
   onTone?: (tone: string, haptic?: boolean) => void;
   /** Opens the Pause sheet; the board draws its own Pause only when the shared header is hidden. */
@@ -128,7 +127,7 @@ export function BeachBoard3D({
 
   // The living effects, sounds and haptics read each frame's cues and state; one tracker serves one match.
   const [fx] = useState(() => new BeachEffects());
-  const [scratch] = useState(() => ({ clips: [] as number[], feels: [] as ReturnType<typeof beachFeels> }));
+  const [scratch] = useState(() => ({ clips: [] as number[], haptics: [] as boolean[] }));
   // Scene time and the Free Play best cheer run only on frames that move play.
   const clock = useRef(0);
   const cheer = useRef<number | null>(null);
@@ -142,10 +141,12 @@ export function BeachBoard3D({
     const t = clock.current;
     fx.step(s, run.heard, t);
     if (s !== before) {
-      // Every cue plays, even two in one frame; the haptics follow Reduce Motion and the platform's own guards.
+      // Every cue plays, even two in one frame, and each kind of haptic is felt once at most in a frame.
       const tone = latest.current.onTone;
-      if (tone) for (const clip of beachClips(before, s, run.heard, scratch.clips)) tone(beachTone(clip), false);
-      for (const kind of beachFeels(run.heard, scratch.feels)) feel(kind, { reduceMotion: reduced });
+      if (tone) {
+        const clips = beachClips(before, s, run.heard, scratch.clips), haptics = beachHaptics(clips, scratch.haptics);
+        for (let k = 0; k < clips.length; k++) tone(beachTone(clips[k]), haptics[k]);
+      }
     }
     if (cheer.current === null && s.phase === 'play' && passedBest(best, s.score)) cheer.current = t;
     if (tipFade.current !== null) {

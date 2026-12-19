@@ -88,7 +88,7 @@ export const BALL_SLOTS = 2;
 /** Weather drifts this high above the sand (u), above every Islander. */
 export const WEATHER_ALT = 110;
 
-/** Pool sizes: the spec's maximum load with room to spare. */
+/** The pool sizes hold the spec's maximum load with room to spare. */
 export const BEACH_POOLS = {
   palms: 40,
   ripples: 12,
@@ -258,7 +258,7 @@ export class BeachWorld {
 
   // The effect pools stay hidden until the effects tracker places pieces.
   private readonly effects: Record<BeachEffectKind, Batch>;
-  /** Bibi's steady tired outline, drawn round Seat 1's paddle under Reduce Motion. */
+  /** This is Bibi's steady tired outline, drawn round Seat 1's paddle under Reduce Motion. */
   private readonly tiredOutline: Mesh;
 
   constructor(seat0: IslanderLook, seat1: IslanderLook | null, options: BeachWorldOptions = {}) {
@@ -352,7 +352,7 @@ export class BeachWorld {
   /** The Islander at a seat, or null where Bibi plays. */
   rig(seat: 0 | 1): IslanderRig | null { return this.seatRigs[seat]?.rig ?? null; }
   paddleDesign(seat: 0 | 1): PaddleDesignId { return this.paddles[seat].design; }
-  /** Each effect pool, by kind, for the scene checks. */
+  /** This gives each effect pool by kind, for the scene checks. */
   get effectPools(): Readonly<Record<BeachEffectKind, Batch>> { return this.effects; }
 
   private makePaddle(seat: 0 | 1, design: PaddleDesignId): SeatPaddle {

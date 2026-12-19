@@ -41,17 +41,17 @@ export const DROPLET_SECONDS = 0.6;
 export const REBOUND_SECONDS = 0.2;
 /** The ribbon trail keeps the ball's last centres for this long. */
 export const TRAIL_SECONDS = 0.2;
-/** The most trail samples the beach draws behind the ball. */
+/** This is the most trail samples the beach draws behind the ball. */
 export const TRAIL_SAMPLES = 11;
 /** A spin of at least this much (u/s²) on a spin court draws the curving spin trail. */
 export const SPIN_TRAIL = 8;
-/** How many pieces each effect draws at most. Each stays within its pool on the beach. */
+/** These say how many pieces each effect draws at most. Each stays within its pool on the beach. */
 export const WALL_SPARKS = 4;
 export const DROPLETS = 6;
 export const TIRED_SPARKS = 6;
 export const CONFETTI = 48;
 export const STREAKS = 10;
-/** The most wall and ring bounces drawn at once, each kind. */
+/** This is the most wall bounces, and the most ring bounces, that are drawn at once. */
 export const BURSTS = 4;
 
 /** Bibi's tiring sparks circle her paddle on this ellipse (u), this high above the sand. */
@@ -61,7 +61,7 @@ const STREAK_SPEED = 260, STREAK_X0 = -80, STREAK_X1 = W + 80;
 
 const clamp01 = (v: number) => (v > 0 ? (v < 1 ? v : 1) : 0);
 const ease = (u: number) => 1 - (1 - clamp01(u)) ** 2;
-/** A repeatable number in [0, 1) for an index, so the same piece always draws the same way. */
+/** This gives a repeatable number in [0, 1) for an index, so the same piece always draws the same way. */
 const hash = (n: number) => {
   const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return v - Math.floor(v);
@@ -73,43 +73,43 @@ type Burst = { wall: boolean; x: number; y: number; at: number };
 type Track = { samples: { x: number; y: number; at: number }[]; flick: boolean; roll: number; y: number };
 
 export type EffectsBall = {
-  /** The ball's last centres, newest first, while it draws a ribbon or spin trail, and null otherwise. */
+  /** This holds the ball's last centres, newest first, while it draws a ribbon or spin trail, and it is null otherwise. */
   readonly trail: readonly { readonly x: number; readonly y: number }[] | null;
-  /** The ball's rolling spin in radians while it rolls, and undefined on its serve spot or under Reduce Motion. */
+  /** This is the ball's rolling spin in radians while it rolls, and it is undefined on its serve spot or under Reduce Motion. */
   readonly spin?: number;
 };
 export type EffectsSeat = {
   readonly swing: { readonly t: number; readonly dir: -1 | 1 } | null;
   readonly rebound: { readonly t: number; readonly flick: boolean; readonly dir: -1 | 1 } | null;
-  /** The match-end cheer or clap, or null while the match is not celebrating. */
+  /** This is the match-end cheer or clap, and it is null while the match is not celebrating. */
   readonly celebrate: SeatCelebration;
   readonly dim: boolean;
   readonly outline: boolean;
 };
 export type EffectsFrame = {
   readonly pieces: readonly BeachEffectPiece[];
-  /** By ball index. */
+  /** Each ball's trail and spin sit at its own index in the match's balls. */
   readonly balls: readonly EffectsBall[];
   readonly seats: readonly [EffectsSeat, EffectsSeat];
-  /** The match is celebrating its win. */
+  /** This is true while the match is celebrating its win. */
   readonly celebrating: boolean;
-  /** The float ring's centre x, or null on a court with no tide pool. */
+  /** This is the float ring's centre x, and it is null on a court with no tide pool. */
   readonly ring: { readonly x: number } | null;
-  /** The gust's push from -1 to 1, and 0 with no gust or under Reduce Motion. */
+  /** This is the gust's push from -1 to 1, and it is 0 with no gust or under Reduce Motion. */
   readonly gust: number;
 };
 
-/** Seconds into the celebration, from the engine's own celebration clock, or null while it is not celebrating. */
+/** This gives the seconds into the celebration by the engine's own celebration clock, or null while it is not celebrating. */
 export function celebrationTime(s: Pick<BeachPlayState, 'phase' | 'party'>): number | null {
   return s.phase === 'celebrate' ? (PARTY_TICKS - s.party) * TICK : null;
 }
 
-/** The gust's push this tick from -1 to 1, as the engine's wind has it, and 0 on a court with no gust. */
+/** This gives the gust's push this tick from -1 to 1, as the engine's wind has it, or 0 on a court with no gust. */
 export function gustAt(s: BeachPlayState): number {
   return courtOf(s).gust ? Math.sin(s.tick * TICK * GUST_RATE) : 0;
 }
 
-/** The float ring's centre this tick, exactly where the engine bounces balls off it, or null with no tide pool. */
+/** This gives the float ring's centre this tick, exactly where the engine bounces balls off it, or null with no tide pool. */
 export function ringAt(s: BeachPlayState): { x: number } | null {
   const court = courtOf(s);
   return court.pool ? { x: ringX(court, s.tideClock) } : null;
@@ -184,7 +184,7 @@ export class BeachEffects {
     return this.tracks[i];
   }
 
-  /** What the beach draws for this state, at the clock of the last step. */
+  /** This returns what the beach draws for this state, at the clock of the last step. */
   frame(s: BeachPlayState, reducedMotion: boolean): EffectsFrame {
     const clock = this.clock, rm = reducedMotion, court = courtOf(s), pieces: BeachEffectPiece[] = [];
     const playing = s.phase === 'play';
