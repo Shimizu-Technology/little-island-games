@@ -5,8 +5,9 @@
  * stops at 2x, which on a small phone at the largest text still filled a third of the screen (204 pt at 320x568).
  * On a phone (short side under 600 pt) the header now stays within ROUND_HEADER_MAX: 120 pt in portrait and 80 pt in
  * landscape, the safe areas not counted. The name grows first, as far as that allows with the round line at its own
- * size; the round line then grows into what is left, never past the name. Neither is ever drawn below its size at
- * text size 1, and neither breaks a word. Where the header already fits, nothing changes.
+ * size and without taking more lines than it does at text size 1; the round line then grows into what is left, never
+ * past the name. Neither is ever drawn below its size at text size 1, and neither breaks a word. Where the header
+ * already fits, nothing changes.
  *
  * Widths are Nunito's own advances (ExtraBold for the name, SemiBold for the round line, per 1,000 units, read from
  * the font files the app ships), with a small margin. Line heights are Nunito's natural 1.364 em for the name and the
@@ -83,7 +84,9 @@ export function roundHeaderText(view: { width: number; height: number; fontScale
     for (let m = from; m > 1; m = Math.round((m - STEP) * 100) / 100) if (ok(m)) return m;
     return 1;
   };
-  const mName = largest(scale, m => fits(m, 1));
+  // The name grows only as long as it stays on the lines it takes at text size 1 (one, for every game today).
+  const nameLines = headerLines(name, NAME_SIZE, column, "name");
+  const mName = largest(scale, m => headerLines(name, NAME_SIZE * m, column, "name") <= nameLines && fits(m, 1));
   const mLine = largest(Math.min(scale, mName), m => fits(mName, m));
   return { name: mName >= scale ? cap : mName, line: mLine >= scale ? cap : mLine };
 }
