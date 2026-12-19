@@ -1,11 +1,12 @@
 /**
  * Beach Ball's card words for the levels that play the 3D beach (spec-beach-ball: "Everything around the game").
- * These are the interim words for World 1 and Free Play; BB1.23 replaces them with the final ones. Worlds 2 to 6
- * and Counting Coast keep today's words, switched on or not, until BB1.20 and BB1.21 write theirs. Each function
- * gives nothing where today's words stay, so the arcade entry (src/arcade/plays.tsx) falls back to them.
+ * World 1 and Free Play have interim words, which BB1.23 replaces with the final ones. Counting Coast has its own
+ * final words. Worlds 2 to 6 keep today's, switched on or not, until BB1.20 writes theirs. Each function gives
+ * nothing where today's words stay, so the arcade entry (src/arcade/plays.tsx) falls back to them.
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { BEACH_3D, playsBeach3D } from './choose';
+import { courtFor } from './court';
 
 type Level = ArcadeLevel | 'endless';
 type Switch = ReadonlySet<WorldId | 'endless'>;
@@ -28,22 +29,38 @@ export const BEACH_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. 
 /** The same in Free Play, which gives no level stars, as the other games' Free Play Helper lines say. */
 export const BEACH_FREE_PLAY_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.';
 
+/** Helper's line in Counting Coast: the same help, and it never changes the counting or the star goals. */
+export const BEACH_COUNT_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same counting and same stars.';
+
+/** A Counting Coast level the switch plays in 3D, as how it counts and where the count ends, or null for every other level. */
+function counting(level: Level | undefined, on: Switch): { by: string; step: number; end: number } | null {
+  if (!level || level === 'endless' || level.world !== 'learn' || !playsBeach3D(level, on)) return null;
+  const { countBy, target } = courtFor(level.id, 'solo');
+  return { by: countBy === 2 ? 'twos' : 'fives', step: countBy, end: countBy * target! };
+}
+
 /** True where the interim words apply: World 1 and Free Play, while the switch plays them in 3D. */
 const interim = (level: Level | undefined, on: Switch): boolean =>
   !!level && (level === 'endless' || level.world === 'w1') && playsBeach3D(level, on);
 
-export const beachGoal = (level: Level, together: boolean, on: Switch = BEACH_3D): string | undefined =>
-  interim(level, on) ? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : undefined;
+export function beachGoal(level: Level, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  const count = counting(level, on);
+  if (count) return `${together ? 'Rally from opposite ends.' : 'Send the ball past Bibi.'} Count each splash by ${count.by}, up to ${count.end}!`;
+  return interim(level, on) ? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : undefined;
+}
 
-export const beachTeaching = (level: Level | undefined, together: boolean, on: Switch = BEACH_3D): string | undefined =>
-  interim(level, on) ? (together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING) : undefined;
+export function beachTeaching(level: Level | undefined, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  const count = counting(level, on), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
+  if (count) return `Every splash is worth ${count.step} points. Count along by ${count.by}, with no clock to beat. ${plain}`;
+  return interim(level, on) ? plain : undefined;
+}
 
 /**
  * Helper's line (ArcadePlay.helperDetail). With the switch empty it is today's line itself; with any world on it
- * asks the level, and a level with no interim words keeps today's line.
+ * asks the level, and a level with no words of its own keeps today's line.
  */
 export const beachHelper = (today: string, on: Switch = BEACH_3D) =>
-  on.size ? (_learning: boolean, level?: Level) => (interim(level, on) ? (level === 'endless' ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : today) : today;
+  on.size ? (_learning: boolean, level?: Level) => (counting(level, on) ? BEACH_COUNT_HELPER : interim(level, on) ? (level === 'endless' ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : today) : today;
 
 /** Free Play shows Beach Ball's own Helper line only while it plays in 3D; otherwise the screen keeps its own. */
 export const beachFreePlayHelper = (on: Switch = BEACH_3D): true | undefined => (on.has('endless') ? true : undefined);

@@ -4,6 +4,9 @@
  * each layout's scores, Pause and Finish, the overlays on the engine's own clocks, the banners and who they face,
  * the right-rail and two-ball live-ball fixtures on all 12 of the spec's viewports, and touches reaching the
  * paddles through every overlay. All names here are made up.
+ *
+ * BB1.21 (issue #289): Counting Coast joins every fixture, with its running totals, its "Count +2" or "Count +5"
+ * subtitle in each layout, and its pops.
  */
 import React, { Suspense } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -235,6 +238,56 @@ describe('the scores, Pause and Finish in each layout', () => {
       if (solo) expect([row('beach-score-0'), row('beach-score-1')], tag).toEqual(['● Wren Atoll 4', '◆ Bibi 2']);
       // Two players keep Pause and both scores pinned to the right margin.
       else for (const id of ['beach-pause', 'beach-score-0', 'beach-score-1']) expect(rectOf(id).x, tag).toBeGreaterThan(f.court.x + f.court.width);
+    }
+  });
+
+  it('counts Counting Coast\'s scores up to 10 or 25 over "Count +2" or "Count +5", in every layout', async () => {
+    for (const v of HUD_VIEWS) for (const [level, step] of [['learn-1', 2], ['learn-8', 5]] as const) {
+      await show(v, { level: beachLevel(level) });
+      const tag = `${v.tag} ${level}`, f = framing(), solo = v.mode === 'solo', topBar = v.overlayTop === 48, top = v.insets?.top ?? 0;
+      for (const points of [[0, 0], [1, 0], [3, 2], [4, 4]] as [number, number][]) {
+        place({ points, balls: [breathing(0, 0.3)] });
+        await frame();
+        const [a, b] = points.map(p => p * step);
+        // Digits that stack under their mark read the same once the line break is a space.
+        const shown = topBar ? row('beach-scores') : solo ? `${row('beach-score-0')} ${row('beach-score-1')}` : `${words('beach-score-0')} ${words('beach-score-1')}`.replace(/\n/g, ' ');
+        expect(shown, tag).toBe(topBar ? `● Wren Atoll ${a} · ${b} Bibi ◆` : solo ? `● Wren Atoll ${a} ◆ Bibi ${b}` : `● ${a} ◆ ${b}`);
+        expect(words('beach-count-by'), tag).toBe(`Count +${step}`);
+        expect(words('beach-pop'), tag).toBe(`+${step}`);
+        const labels = (topBar ? ['beach-scores'] : ['beach-score-0', 'beach-score-1']).map(id => all(id)[0].node.props.accessibilityLabel).join(' ');
+        expect(labels, tag).toBe(`Wren Atoll has ${a} points. ${solo ? 'Bibi' : 'Juno Reef'} has ${b} points.`);
+      }
+      // The winning point reaches 10 or 25 on the scoreboard as the celebration starts.
+      place({ points: [4, 3], balls: [goalBall(0)] });
+      await frame();
+      expect([state().phase, words('beach-pop')], tag).toEqual(['celebrate', `+${step}`]);
+      if (topBar) expect(row('beach-scores'), tag).toBe(`● Wren Atoll ${5 * step} · ${3 * step} Bibi ◆`);
+      const sub = all('beach-count-by')[0], r = sub.rect;
+      expect(sub.node.props, tag).toMatchObject({ pointerEvents: 'none', accessible: true, accessibilityLabel: `Count by ${step}.` });
+      expect(turnOf(sub.node)[0].rotate, tag).toBe(solo ? '0deg' : '90deg');
+      for (const id of ['beach-scores', 'beach-score-0', 'beach-score-1', 'beach-pause', 'beach-pop']) for (const d of all(id)) expect(rectsOverlap(r, d.rect), `${tag} ${id}`).toBe(false);
+      // Every word and number fits its own place, and none is drawn under 14 pt.
+      for (const id of ['beach-count-by', ...(solo ? [] : ['beach-score-0', 'beach-score-1'])]) {
+        const d = all(id)[0], label = d.node.findAll(n => (n.type as unknown) === 'Text')[0], size = flat(label.props.style).fontSize as number;
+        const lines = text(label).split('\n'), long = solo ? d.rect.width : d.rect.height, thick = solo ? d.rect.height : d.rect.width;
+        expect(size, `${tag} ${id}`).toBeGreaterThanOrEqual(14);
+        expect(size * Math.max(...lines.map(emsOf)), `${tag} ${id}`).toBeLessThanOrEqual(long);
+        expect(size * 1.2 * lines.length, `${tag} ${id}`).toBeLessThanOrEqual(thick);
+      }
+      if (topBar) expect(inside(r, { x: 58, y: top, width: v.width - 116, height: 48 }), tag).toBe(true);
+      else expect(r.x > f.court.x + f.court.width || r.x + r.width < f.court.x, tag).toBe(true);
+      // At match point the ribbon takes the subtitle's row in the top bar only, and gives it back with the next serve.
+      place({ phase: 'play', winner: null, party: 0, points: [4, 1], balls: [breathing(0, 1.2)] });
+      await frame();
+      expect([has('beach-ribbon'), has('beach-count-by')], tag).toEqual([true, !topBar]);
+      if (topBar) expect(inside(rectOf('beach-ribbon'), { x: 0, y: top, width: v.width, height: 48 }), tag).toBe(true);
+      place({ balls: [rolling(180, 300)] });
+      await frame();
+      expect([has('beach-ribbon'), has('beach-count-by')], tag).toEqual([false, true]);
+    }
+    for (const level of [W1, 'endless'] as const) {
+      await mount({ level });
+      expect(has('beach-count-by')).toBe(false);
     }
   });
 
@@ -484,16 +537,18 @@ describe('the match-end banners', () => {
 });
 
 /** The controls and fixed pieces, which a live ball may pass but never reach. */
-const FIXED = ['beach-pause', 'beach-scores', 'beach-score-0', 'beach-score-1', 'beach-finish', 'beach-ribbon'] as const;
+const FIXED = ['beach-pause', 'beach-scores', 'beach-score-0', 'beach-score-1', 'beach-finish', 'beach-ribbon', 'beach-count-by'] as const;
+const HIGH_FIVES = beachLevel('learn-8');
 
 describe('live balls', () => {
   it('keeps Pause, the scores, Finish and Match point 4 pt clear of a ball sweeping either side wall or the middle, on every viewport', async () => {
-    for (const v of HUD_VIEWS) for (const level of v.mode === 'solo' ? [W1, 'endless'] as const : [W1]) {
+    for (const v of HUD_VIEWS) for (const level of v.mode === 'solo' ? [W1, HIGH_FIVES, 'endless'] as const : [W1, HIGH_FIVES]) {
       await show(v, { level });
-      const f = framing();
+      const f = framing(), counted = level === HIGH_FIVES;
       let gap = Infinity, reach = Infinity;
       for (const x of [346, 180, 14]) for (let y = -12; y <= 612; y += 8) {
-        place({ phase: 'play', points: [4, 3], balls: [breathing(0, 1.2), rolling(x, y, 6)], bibi: { ...state().bibi, returns: 0 } });
+        // Counting Coast has one ball, so its subtitle is checked against a live ball, and its ribbon comes with none.
+        place({ phase: 'play', points: [4, 3], balls: counted ? [rolling(x, y, 6)] : [breathing(0, 1.2), rolling(x, y, 6)], bibi: { ...state().bibi, returns: 0 } });
         await frame();
         const ball = runtime.frame!.balls.at(-1)!;
         expect(ball.x).toBe(x);
@@ -504,7 +559,7 @@ describe('live balls', () => {
           expect(rectsOverlap(d.rect, f.court), `${v.tag} ${id}`).toBe(false);
         }
       }
-      expect(has('beach-ribbon'), v.tag).toBe(level === W1);
+      expect([has('beach-ribbon'), has('beach-count-by')], v.tag).toEqual([level === W1, counted]);
       expect(gap, `${v.tag} drawn ball`).toBeGreaterThanOrEqual(4 - 1e-6);
       // The same holds for the farthest the ball could reach toward any side: 1.16 times its size and 6 u of sun shift.
       expect(reach, `${v.tag} farthest reach`).toBeGreaterThanOrEqual(4 - 1e-3);
@@ -542,6 +597,24 @@ describe('live balls', () => {
       }
     }
     expect(pops).toBe(HUD_VIEWS.length * 2 * 3 * 5 * 9);
+  });
+
+  it('keeps Counting Coast\'s "+5" off the subtitle, the scores and Pause, wherever the ball leaves, on every viewport', async () => {
+    let pops = 0;
+    for (const v of HUD_VIEWS) {
+      await show(v, { level: HIGH_FIVES });
+      for (const scorer of [0, 1] as const) for (let splash = 14; splash <= 346; splash += 41.5) {
+        place({ phase: 'play', winner: null, points: [2, 2], balls: [goalBall(scorer, splash)] });
+        await frame();
+        const drawn = hosts(), pop = drawn.filter(d => d.node.props.testID === 'beach-pop');
+        expect(pop, v.tag).toHaveLength(1);
+        expect(text(pop[0].node), v.tag).toBe('+5');
+        expect(pop[0].node.props.pointerEvents, v.tag).toBe('none');
+        for (const id of FIXED) for (const d of drawn.filter(h => h.node.props.testID === id)) expect(rectsOverlap(d.rect, pop[0].rect), `${v.tag} ${id}`).toBe(false);
+        pops++;
+      }
+    }
+    expect(pops).toBe(HUD_VIEWS.length * 2 * 9);
   });
 
   it('gives two pops at one end a lane each, and leaves the first where it is', async () => {
