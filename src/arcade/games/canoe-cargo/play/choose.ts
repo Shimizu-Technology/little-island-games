@@ -3,10 +3,10 @@
  * with its own card, goal line, Helper words and rules; every other world, Number Voyage included,
  * keeps today's 2D Canoe Cargo, its card and its header exactly as they are.
  *
- * The set is the only switch, and it ships empty until the family asks to try the new game. It lives
+ * The set is the only switch. For the family checkpoint (CC1.11) it holds World 1 and Endless. It lives
  * in play/switch.ts, which loads nothing else, and is re-exported here. Every helper here takes the
- * set as its last argument, so tests prove the 3D board with a set of their own while the exported
- * one stays empty.
+ * set to read as an argument, so a test can pass its own, an empty one included, without changing the
+ * exported one.
  *
  * A level plays in 3D only when its world is switched on and the planning bot has proved its seeds
  * (cargo/proved.ts). That file decides which levels can be served, so the board serves whatever it

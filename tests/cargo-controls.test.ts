@@ -39,7 +39,7 @@ function roomy(run: CargoRun) {
 }
 
 describe('the exported switch', () => {
-  it('ships empty', () => expect(CARGO_3D.size).toBe(0));
+  it('ships with World 1 and Endless on', () => expect([...CARGO_3D]).toEqual(['w1', 'endless']));
 });
 
 describe('Drag feel', () => {

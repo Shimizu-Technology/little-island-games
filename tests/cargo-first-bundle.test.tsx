@@ -237,9 +237,9 @@ describe('the switch', () => {
     expect([...CARGO_3D]).toEqual(['w1']);
   });
 
-  it('ships empty', async () => {
+  it('ships with World 1 and Endless on', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
-    expect(actual.CARGO_3D.size).toBe(0);
+    expect([...actual.CARGO_3D]).toEqual(['w1', 'endless']);
   });
 });
 
