@@ -74,8 +74,12 @@ const choose = await import('../src/arcade/games/rail-parade/play/choose');
 
 const FRAME = 1 / 60;
 const W1 = paradeLevel('w1-1')!;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const served = choose.RAIL_3D as Set<string>, shipped = [...served];
+const restoreRail = () => { served.clear(); for (const w of shipped) served.add(w); };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  served.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { os: 'ios', gl: null, state: null, stages: [], surface: [], keys: [], clock: 0, meter: true });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
@@ -84,7 +88,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  (choose.RAIL_3D as Set<string>).clear();
+  restoreRail();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -346,7 +350,7 @@ describe('the frame meter', () => {
       await act(async () => { r = create(<RailPauseMeter level={level} />); });
       return r.toJSON() as { props: { testID?: string } } | null;
     };
-    // With the switch empty, as it ships, the Pause sheet has nothing new.
+    // With the switch empty, the Pause sheet has nothing new.
     expect(await sheet(W1)).toBeNull();
     expect(await sheet('endless')).toBeNull();
     (choose.RAIL_3D as Set<string>).add('w1');

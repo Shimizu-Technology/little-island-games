@@ -242,6 +242,12 @@ function AudioHarness({ game = 'lagoon-run', preferences = settings, active = tr
   useEffect(() => { audio = value; });
   return null;
 }
+/** Runs with Rail Parade's switch holding exactly these worlds, then puts back what it held before. */
+async function withRail(on: string[], run: () => Promise<void>) {
+  const served = RAIL_3D as Set<string>, prior = [...served];
+  served.clear(); for (const w of on) served.add(w);
+  try { await run(); } finally { served.clear(); for (const w of prior) served.add(w); }
+}
 const played = () => mock.players.filter(p => p.play.mock.calls.length);
 describe('polyphonic arcade audio', () => {
   it('rotates four distinct voices and queues overflow until a finished voice has awaited rewind', async () => {
@@ -259,23 +265,24 @@ describe('polyphonic arcade audio', () => {
   it.each([
     ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 35], ['rail-parade', 17], ['shell-song', 30],
   ] as const)('bounds eager players for %s (including its loop)', async (game, expected) => {
-    await act(async () => { tree = create(<AudioHarness game={game}/>); });
-    expect(mock.players.length + 1).toBe(expected);
-    const combos = mock.players.filter(p => String(p.source).includes('/kit/combo-'));
-    expect(combos).toHaveLength(['lagoon-run', 'fruit-bat-flight', 'crab-crossing'].includes(game) ? 8 : 0);
-    // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
-    const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
-    expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+    // Rail Parade's count is the old board's, with its switch empty; the 3D count is the next test's.
+    await withRail(game === 'rail-parade' ? [] : [...RAIL_3D], async () => {
+      await act(async () => { tree = create(<AudioHarness game={game}/>); });
+      expect(mock.players.length + 1).toBe(expected);
+      const combos = mock.players.filter(p => String(p.source).includes('/kit/combo-'));
+      expect(combos).toHaveLength(['lagoon-run', 'fruit-bat-flight', 'crab-crossing'].includes(game) ? 8 : 0);
+      // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
+      const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
+      expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+    });
   });
   // Rail Parade's 3D sounds load only while a world plays it, one voice each: 17 + 11 (was 40 at four swoosh voices each).
   it('bounds eager players for rail-parade with a 3D world on', async () => {
-    const served = RAIL_3D as Set<string>;
-    served.add('w1');
-    try {
+    await withRail(['w1'], async () => {
       await act(async () => { tree = create(<AudioHarness game="rail-parade"/>); });
       expect(mock.players.length + 1).toBe(28);
       expect(mock.players.filter(p => String(p.source).includes('/rail-sfx/swoosh-up.wav'))).toHaveLength(1);
-    } finally { served.clear(); }
+    });
   });
   it('recovers short Web cues and rejected starts without ended/status events or active-tail stealing', async () => {
     mock.os = 'web'; vi.useFakeTimers(); vi.setSystemTime(1000);

@@ -10,6 +10,7 @@ import type React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
+import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
@@ -38,37 +39,45 @@ const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    let checked = 0;
-    for (const game of arcadeGames) {
-      const play = arcadePlays[game.id];
-      const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
-      for (const level of levels) {
-        // The screen counts a round as learning only on a learning-world level, never in Free Play.
-        const learning = level !== "endless" && level.world === "learn";
-        for (const together of [false, true]) {
-          const where = `${game.id} ${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
-          // The words under the lesson are what the short call gives, and nothing at all when a game has none.
-          const teachBefore = play.teachingDetail?.(learning, together) ?? "";
-          expect(play.teachingDetail?.(learning, together, level) ?? "", where).toBe(teachBefore);
-          // The Helper words are the entry's text, or what its short call gives, or the screen's own line.
-          const helperBefore = typeof play.helperDetail === "function" ? play.helperDetail(learning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
-          const helperAfter = typeof play.helperDetail === "function" ? play.helperDetail(learning, level) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
-          // A game that gives its own Free Play line (helperDetailInFreePlay) answers "endless" differently on purpose;
-          // tests/free-play-helper.test.tsx holds every game's Free Play line.
-          if (!(level === "endless" && play.helperDetailInFreePlay)) expect(helperAfter, where).toBe(helperBefore);
-          // The lesson hands its own drawing exactly the same inputs whether or not it is told the level.
-          if (play.Teach) {
-            expect(typeof play.Teach, where).toBe("function");
-            const lesson = play.Teach as (props: ArcadeTeachProps) => React.ReactNode;
-            const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
-            const before: ArcadeTeachProps = { learning, together, goal, onTone, outfit: "island", active: true };
-            expect(lesson({ ...before, level }), where).toEqual(lesson(before));
-          }
-          checked++;
-        }
-      }
-    }
-    // Every game, its 56 levels and Free Play, alone and together.
-    expect(checked).toBe(arcadeGames.length * 57 * 2);
+    // Rail Parade gives its switched-on levels their own words (tests/rail-lesson-text.test.ts), so its switch is
+    // emptied here, as it was when these words were recorded, and its worlds are put back afterwards.
+    const served = RAIL_3D as Set<string>, prior = [...served];
+    served.clear();
+    try { checkEveryGame(); } finally { served.clear(); for (const w of prior) served.add(w); }
   });
 });
+
+function checkEveryGame() {
+  let checked = 0;
+  for (const game of arcadeGames) {
+    const play = arcadePlays[game.id];
+    const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
+    for (const level of levels) {
+      // The screen counts a round as learning only on a learning-world level, never in Free Play.
+      const learning = level !== "endless" && level.world === "learn";
+      for (const together of [false, true]) {
+        const where = `${game.id} ${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
+        // The words under the lesson are what the short call gives, and nothing at all when a game has none.
+        const teachBefore = play.teachingDetail?.(learning, together) ?? "";
+        expect(play.teachingDetail?.(learning, together, level) ?? "", where).toBe(teachBefore);
+        // The Helper words are the entry's text, or what its short call gives, or the screen's own line.
+        const helperBefore = typeof play.helperDetail === "function" ? play.helperDetail(learning) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
+        const helperAfter = typeof play.helperDetail === "function" ? play.helperDetail(learning, level) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
+        // A game that gives its own Free Play line (helperDetailInFreePlay) answers "endless" differently on purpose;
+        // tests/free-play-helper.test.tsx holds every game's Free Play line.
+        if (!(level === "endless" && play.helperDetailInFreePlay)) expect(helperAfter, where).toBe(helperBefore);
+        // The lesson hands its own drawing exactly the same inputs whether or not it is told the level.
+        if (play.Teach) {
+          expect(typeof play.Teach, where).toBe("function");
+          const lesson = play.Teach as (props: ArcadeTeachProps) => React.ReactNode;
+          const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
+          const before: ArcadeTeachProps = { learning, together, goal, onTone, outfit: "island", active: true };
+          expect(lesson({ ...before, level }), where).toEqual(lesson(before));
+        }
+        checked++;
+      }
+    }
+  }
+  // Every game, its 56 levels and Free Play, alone and together.
+  expect(checked).toBe(arcadeGames.length * 57 * 2);
+}

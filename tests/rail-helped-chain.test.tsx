@@ -184,11 +184,13 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 const latest = { save: null as Save | null };
 function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
-const served = RAIL_3D as Set<WorldId | "endless">;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const served = RAIL_3D as Set<WorldId | "endless">, shipped = [...served];
 /** What crosses from Rail Parade's `plays.tsx` entry to the Arcade screen: the result and `helped`. */
 let reported: [ArcadeResult, boolean | undefined][] = [];
 
 beforeEach(() => {
+  served.clear();
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -203,7 +205,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
-  served.clear();
+  served.clear(); for (const w of shipped) served.add(w);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
