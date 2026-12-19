@@ -9,7 +9,9 @@
  *   - A ball is stuck when, while live, it stays within 40 u of one height for 1.5 s, or goes 6 s
  *     with no paddle touch and no point. The slowest ball climbs 92 u/s, so even one that turns
  *     around once leaves a 40 u band within about 1.3 s, and it crosses the whole court in under 5 s.
- *   - A ball is pinned when, while live, it stays within 1 u of a side wall's contact line for 0.25 s.
+ *   - A ball is pinned when, while live and between the two paddles' lines, it stays within 1 u of a
+ *     side wall's contact line for 0.25 s. A ball past a paddle's line is already a point and is gone
+ *     in under half a second, so the wall it flies out along does not hold it.
  * Both are judged on every 60 Hz frame of every match.
  */
 import { CAP_R, CAP_REACH, CONTACT_Y, GLIDE_SPEED, LOCK, MID_X, NEAR_TOUCH, PADDLE_Y, TICK, TICKS_PER_SECOND, WALL_HI, WALL_LO, railMax, railMin } from "../../src/arcade/games/beach-ball/play/constants";
@@ -38,7 +40,7 @@ export const STILL_BAND = 40;
 export const STILL_SECONDS = 1.5;
 /** So is a live ball that no paddle touches, and that ends no point, for this long. */
 export const LOOSE_SECONDS = 6;
-/** A live ball within this many u of a side wall's contact line for this long is pinned. */
+/** A live ball between the paddles' lines and within this many u of a side wall's contact line for this long is pinned. */
 export const WALL_BAND = 1;
 export const WALL_SECONDS = 0.25;
 
@@ -62,7 +64,7 @@ export class BallWatch {
         w.goals = b.goals;
         w.loose = 0;
       } else w.loose += seconds;
-      w.wall = live && (b.x < WALL_LO + WALL_BAND || b.x > WALL_HI - WALL_BAND) ? w.wall + seconds : 0;
+      w.wall = live && b.y >= CONTACT_Y[1] && b.y <= CONTACT_Y[0] && (b.x < WALL_LO + WALL_BAND || b.x > WALL_HI - WALL_BAND) ? w.wall + seconds : 0;
       this.still = Math.max(this.still, w.still);
       this.loose = Math.max(this.loose, w.loose);
       this.wall = Math.max(this.wall, w.wall);
