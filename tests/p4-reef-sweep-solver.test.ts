@@ -181,12 +181,14 @@ describe("BD-08: Reef Sweep deterministic first-tap no-guess redraw", () => {
     expect(reef.validate({ ...pos, fallback: { start: fb.start, mines: [0, 1] } })).toBe(false);
   });
 
-  // docs/ is left out of the public export.
-  it.skipIf(exportedTree)("updates docs/BOARD_CLASSICS.md and catalog rule to remove the old guess caveat", () => {
-    const doc = readFileSync("docs/BOARD_CLASSICS.md", "utf8");
-    expect(doc).not.toContain("Some boards require a guess.");
-    expect(doc).toContain("zero guesses");
-    expect(doc).toContain("certified fallback");
+  it("updates docs/BOARD_CLASSICS.md and catalog rule to remove the old guess caveat", () => {
+    // docs/ is left out of the public export; the catalog rule check below still runs there.
+    if (!exportedTree) {
+      const doc = readFileSync("docs/BOARD_CLASSICS.md", "utf8");
+      expect(doc).not.toContain("Some boards require a guess.");
+      expect(doc).toContain("zero guesses");
+      expect(doc).toContain("certified fallback");
+    }
     expect(catalog["reef-sweep"].rule).not.toMatch(/careful guess/i);
   });
 });

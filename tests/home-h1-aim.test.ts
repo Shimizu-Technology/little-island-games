@@ -328,10 +328,13 @@ describe("HC-03 companion anchors", () => {
 });
 
 describe("HM-SP constants in the contract match the code", () => {
-  it.skipIf(exportedTree)("records the face zone and hand magnet numbers", () => {
-    const doc = readFileSync("docs/ISLAND_HOME_3.md", "utf8");
-    expect(doc).toContain(`Face zone: radius max(${faceZone.minPt} pt, ${faceZone.headFactor} × head radius)`);
-    expect(doc).toContain(`Hand magnet: clamp(${handMagnet.minPt}, ${handMagnet.heightFactor} × h, ${handMagnet.maxPt}) pt`);
+  it("records the face zone and hand magnet numbers", () => {
+    // docs/ is left out of the public export; the magnet radius check below still runs there.
+    if (!exportedTree) {
+      const doc = readFileSync("docs/ISLAND_HOME_3.md", "utf8");
+      expect(doc).toContain(`Face zone: radius max(${faceZone.minPt} pt, ${faceZone.headFactor} × head radius)`);
+      expect(doc).toContain(`Hand magnet: clamp(${handMagnet.minPt}, ${handMagnet.heightFactor} × h, ${handMagnet.maxPt}) pt`);
+    }
     expect(magnetRadius("hand", 180, 0.5) * 0.5).toBe(handMagnet.minPt);
   });
 });

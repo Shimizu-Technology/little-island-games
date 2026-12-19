@@ -1,17 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fixture from './fixtures/word-search/bank.json';
-import { pictureBindings } from '../scripts/puzzles/words/picture-bindings.mjs';
 import { createSearchPictures, type PictureBinding } from '../src/puzzles/words/pictures';
 import { searchPictureEntries as adopted } from '../src/puzzles/words/pictures.generated';
 import adoptedBanks from '../src/puzzles/words/packs.generated.json';
+import { exportedTree } from './helpers/exported-tree';
 
-const entries: PictureBinding[] = pictureBindings(fixture.puzzles), assets = Object.fromEntries(entries.map(p=>[p.id,()=>1]));
+// Built from the public picture manifest, so the resolver cases also run in the public export, without the binding tool.
+const wanted = new Set(fixture.puzzles.filter(p=>p.list==='pictures').flatMap(p=>p.words.map(w=>w.spelling)));
+const manifest = JSON.parse(readFileSync('content/pictures/manifest.json','utf8')).pictures as { id: string; word: string; bytes: number; sha256: string }[];
+const entries: PictureBinding[] = manifest.filter(p=>wanted.has(p.word)).map(p=>({ id: p.id, spelling: p.word, bytes: p.bytes, sha256: p.sha256 })), assets = Object.fromEntries(entries.map(p=>[p.id,()=>1]));
 const xmlFor = (id: string) => readFileSync(`content/pictures/svg/${id}.svg`,'utf8');
 describe('admitted Word Search pictures',()=>{
-  it('projects only pictured answers and leaves the unpublished runtime empty',()=>{
-    const wanted = new Set(fixture.puzzles.filter(p=>p.list==='pictures').flatMap(p=>p.words.map(w=>w.spelling)));
-    expect(new Set(entries.map(p=>p.spelling))).toEqual(wanted);expect(entries).toHaveLength(4);
+  // The binding tool needs the private word tools, which the public export leaves out.
+  it.skipIf(exportedTree)('projects only pictured answers and leaves the unpublished runtime empty',async()=>{
+    const { pictureBindings } = await import('../scripts/puzzles/words/picture-bindings.mjs');
+    const projected: PictureBinding[] = pictureBindings(fixture.puzzles);
+    expect(new Set(projected.map(p=>p.spelling))).toEqual(wanted);expect(projected).toHaveLength(4);
+    expect(entries).toEqual(projected); // the resolver cases below use the same bindings the tool writes
     if(!adoptedBanks.length)expect(adopted).toEqual([]);
   });
   it('verifies real SVG bytes and rejects unknown or altered assets',async()=>{

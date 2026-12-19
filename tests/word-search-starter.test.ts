@@ -31,6 +31,7 @@ describe('Word Search starter packs (definitions)', () => {
     for (const t of starterTiers) { expect(searchTier(t.tier)?.label).toBe(t.label); expect(searchTier(t.tier)?.size).toBe(t.size); }
     expect(searchTiers.map(t => t.label)).toEqual(['Easy', 'Medium', 'Hard', 'Expert', 'Master', 'Master+']);
   });
+  // Needs the word draft list, which the public export leaves out.
   it.skipIf(exportedTree)('uses only words already in a public repository list, and clean plain letters', () => {
     for (const theme of starterThemes) {
       expect(new Set(theme.pool).size, theme.id).toBe(theme.pool.length);
@@ -82,10 +83,12 @@ describe('Word Search starter packs (definitions)', () => {
   });
 });
 
+// Needs the grid generator's private word tools, which the public export leaves out.
 describe.skipIf(exportedTree)('Word Search starter packs (laid out with the real grid generator)', () => {
   // The public layout rules only: an empty scan list stands in for the lead's locked w-guard policy, which still runs at bake.
   const plan = starterPlan(2);
   const rows = plan.banks.flatMap(b => b.grids.map(g => ({ bank: b, g })));
+  // A skipped group's body still runs, so build nothing in the public export.
   const built = (exportedTree ? [] : rows).map(({ bank, g }) => {
     const words = g.wordIds.map(id => ({ id, spelling: id.slice(3).toUpperCase(), language: 'en' }));
     const { surface } = generateSurface({ words, policy: { scan: [] }, seed: g.seed, size: g.size, count: g.count, directionCount: g.directionCount, id: g.id });

@@ -402,6 +402,7 @@ describe("R1-03, R2-01 & R1-08 regression checks: calibrated native pitch and wo
     expect(created.get(lowDrumPlan.sampleKey)?.removes).toBe(1);
   });
 
+  // Needs the private word scanner, which the public export leaves out.
   it.skipIf(exportedTree)("keeps Discovery Lab engines and registry free of plain English word-list arrays/maps that trip blocked-source-list", () => {
     const checkedFiles = [
       "src/library/labs/colorLightEngine.ts",

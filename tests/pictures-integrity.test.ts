@@ -11,6 +11,7 @@ import { exportedTree } from "./helpers/exported-tree";
 // The dictionary and render checkers need the private word tools, which the public export leaves out. The loader case still runs there.
 const { checkDictionary, checkPicture, dictionaryReachable } = (exportedTree ? {} : await import("../scripts/art/pictures/check.mjs")) as typeof import("../scripts/art/pictures/check.mjs");
 const { renderPicture, renderPlan, rowFailures } = (exportedTree ? {} : await import("../scripts/art/pictures/render-check.mjs")) as typeof import("../scripts/art/pictures/render-check.mjs");
+// Groups that run those checkers skip in the public export.
 const describeChecker = describe.skipIf(exportedTree);
 
 // Regressions from the W4 code review (review-code/REVIEW.md findings 1–5).

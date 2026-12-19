@@ -11,6 +11,7 @@ const { checkDictionary, checkPicture, parseSvg } = (exportedTree ? {} : await i
 
 const good = svg([path("M10 10H110V110Z", P.coral)]);
 
+// Needs the dictionary checker and its private word tools, which the public export leaves out.
 describe.skipIf(exportedTree)("island picture dictionary files", () => {
   it("passes every static style-guide check, with fresh generated files and W1 allowlist records", () => {
     const { problems, count, totalBytes } = checkDictionary();
