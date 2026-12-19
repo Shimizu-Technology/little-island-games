@@ -74,7 +74,8 @@ describe("each world's own idea and its 'also has' column, over every served see
           pairs = 0;
         for (let i = 2; i < mids.length; i++) {
           pairs++;
-          if (Math.sign(mids[i] - mids[i - 1]) === -Math.sign(mids[i - 1] - mids[i - 2])) turns++;
+          // A turn is a change of direction; two level steps in a row are not one.
+          if ((mids[i] - mids[i - 1]) * (mids[i - 1] - mids[i - 2]) < 0) turns++;
         }
         expect(turns / pairs, `${level.id}:${seed}`).toBeGreaterThanOrEqual(0.7);
         for (let i = 0; i < mids.length; i++) expect([course.tree(i).drift, course.tree(i).breathe]).toEqual([null, null]);

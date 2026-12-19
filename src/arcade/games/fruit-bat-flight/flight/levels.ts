@@ -207,7 +207,8 @@ export function validRecipe(r: FlightRecipe): boolean {
     drift < 0.25 &&
     (!r.drift || (r.drift.amp[0] > 0 && r.drift.amp[0] <= r.drift.amp[1] && r.drift.speed > 0)) &&
     (!r.breathe || (r.breathe.amp > 0 && r.breathe.speed > 0)) &&
-    edgeSpeed(r) <= MOVE_MAX + 1e-12 &&
+    // Worlds 2 to 6 move their openings by place, so a tailwind pulse speeds them up with the flight.
+    edgeSpeed(r) * (r.heights ? 1 + (r.tailwind?.amp ?? 0) : 1) <= MOVE_MAX + 1e-12 &&
     (!r.gust || (r.gust.strength > 0 && r.gust.strength <= GUST_MAX && r.gust.warn >= 1 && range(r.gust.calm) && range(r.gust.blow) && r.gust.calm[1] + r.gust.warn + r.gust.blow[1] <= 10)) &&
     (!r.tailwind || (r.tailwind.amp >= 0.02 && r.tailwind.amp <= 0.035 + 1e-12 && r.tailwind.period > 0))
   );

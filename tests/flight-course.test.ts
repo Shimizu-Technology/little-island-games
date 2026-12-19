@@ -145,6 +145,9 @@ describe("a moving opening", () => {
       // Each is under the limit alone; together they are not.
       [{ ...r, drift: drift(0.07), breathe: breathe(0.04) }, false],
       [{ ...r, drift: drift(0.06), breathe: breathe(0.06) }, false],
+      // Openings moved by place speed up with a tailwind pulse: 0.079 H/s at 3.5% more is over the limit.
+      [{ ...r, heights: "even", drift: drift(0.077), tailwind: { amp: 0.035, period: 6 } }, true],
+      [{ ...r, heights: "even", drift: drift(0.079), tailwind: { amp: 0.035, period: 6 } }, false],
     ] as const)
       expect(validRecipe(recipe), JSON.stringify([recipe.drift, recipe.breathe])).toBe(ok);
   });
