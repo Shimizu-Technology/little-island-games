@@ -14,7 +14,7 @@ describe("every state a real flight reaches is valid", () => {
   it("in random flights: taps, pauses, coming back, Helper switched, Finish, uneven steps", () => {
     let checked = 0;
     const phases = new Set<string>();
-    for (const level of [W11, flightLevels[4], flightLevels[7], "endless" as const])
+    for (const level of [W11, flightLevels()[4], flightLevels()[7], "endless" as const])
       for (const helper of [false, true])
         for (let seed = 1; seed <= 4; seed++) {
           const r = rng(seed * 977 + (helper ? 1 : 0));
@@ -39,13 +39,16 @@ describe("every state a real flight reaches is valid", () => {
     expect([...phases].sort()).toEqual(["cleared", "count", "fly", "hover", "landing", "over", "paused", "ready", "start", "stopped"]);
   });
 
-  it("in whole flights flown to the end, World 1 and Endless, Helper off and on", () => {
-    for (const level of [...flightLevels, "endless" as const])
+  it("in whole flights flown to the end, every level and Endless, Helper off and on", () => {
+    for (const level of [...flightLevels(), "endless" as const])
       for (const helper of [false, true]) {
         let bad = 0;
         const s = pilot(createFlight(level, 9, helper), real, { maxSeconds: level === "endless" ? 120 : 600, onState: (x) => void (validFlight(x) || bad++) });
         expect(bad).toBe(0);
-        if (level !== "endless") expect(s.phase).toBe("cleared");
+        // The simple pilot clears World 1; later worlds may end it sooner, and every state on the way is still checked.
+        if (level === "endless") continue;
+        if (level.world === "w1") expect(s.phase).toBe("cleared");
+        else expect(["cleared", "over"]).toContain(s.phase);
       }
   });
 

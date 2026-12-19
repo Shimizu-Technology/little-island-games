@@ -3,13 +3,14 @@
  * Fairness, Endless, Fruit). Pure: scripts/arcade/prove-flight.ts searches and saves, and the
  * tests replay what was saved through the real engine.
  */
-import { encodeSteps, fly, replay, SHAKY_PATTERNS, type Engine, type FlyOptions, type Step } from "./bot";
+import { encodeSteps, expectationFor, fly, replay, SHAKY_PATTERNS, type Engine, type FlyOptions, type Step } from "./bot";
 import {
   courseFor,
   generateCourse,
   JOIN_PHASE,
   joinReach,
   midAt,
+  openAt,
   rng,
   stretchLayout,
   stretchRecipe,
@@ -18,6 +19,7 @@ import {
   trailBand,
   trailInBand,
   TRAIL_SHARE,
+  TRAIL_LEAD,
   trailXs,
   windIn,
   type Course,
@@ -28,7 +30,7 @@ import {
 } from "./course";
 import { flightIn, flightStars, type FlightState } from "./engine";
 import { type FlightLevel, type FlightRecipe } from "./levels";
-import { BODY_RX, BODY_RY, DT, EXTRA_TREES, FIRST_TREE_SECONDS, HELPER_OPEN, LIFT, RISE_PULL, TRUNK_MAX } from "./tuning";
+import { BODY_RX, BODY_RY, BOTTOM, DT, EXTRA_TREES, FIRST_TREE_SECONDS, HELPER_OPEN, LIFT, RISE_PULL, TOP, TRUNK_MAX } from "./tuning";
 
 export const HELPERS = [false, true] as const;
 /** Endless seeds are flown from the start past this tree: far deeper than any child flies. */
@@ -40,10 +42,14 @@ export const STRETCH_TRAILS = 4;
 /** How many times trails may move to other gaps before a seed is rejected. */
 export const TRAIL_ROUNDS = 8;
 
-/** The real engine over a course, with the view the bot sees. */
+/**
+ * The real engine over a course, with the view the bot sees, and what the course's world teaches
+ * about its moving openings (a level's world, from its first tree's recipe; Endless and World 1 keep
+ * the expectation they were proved with).
+ */
 export function engineOn(course: Course, level: FlightLevel | null) {
   const e = flightIn(course, level);
-  return { ...e, engine: { step: e.step, reduce: e.reduce, view: e.view } as Engine };
+  return { ...e, engine: { step: e.step, reduce: e.reduce, view: e.view, expect: expectationFor(level ? level.recipe : course.recipe(0)) } as Engine };
 }
 /** Trees cleared: the body is wholly past the tree. */
 export const clearX = (t: CourseTree) => t.x + t.width / 2 + BODY_RX;
@@ -72,10 +78,44 @@ export function pathAt(path: readonly [number, number][], x: number): number | n
     [x1, y1] = path[hi];
   return x1 > x0 ? y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) : y0;
 }
+/** Samples across a trunk for `crossingBand`, and how far an opening's edge can move between two of them. */
+const CROSSING_SAMPLES = 128;
+const CROSSING_SLACK = 0.001;
 /**
- * Trails along a path the bot flew: half the gaps, picked by a seeded shuffle, 3 to 5 fruit each,
+ * The heights the body fits through a tree's opening all the way past its trunk, Helper off. An
+ * opening that moves by the Islander's place (`pace`) is exactly where it will be as they pass it, so
+ * this is its true band, not the band for wherever it might have drifted; a still opening's is its own.
+ */
+export function crossingBand(t: CourseTree): [number, number] {
+  if ((t.drift || t.breathe) && !t.pace) return [...trailBand(t)];
+  const zone = t.width / 2 + BODY_RX;
+  let lo = -Infinity,
+    hi = Infinity;
+  for (let k = 0; k <= CROSSING_SAMPLES; k++) {
+    const x = t.x - zone + (2 * zone * k) / CROSSING_SAMPLES,
+      mid = midAt(t, 0, x),
+      open = openAt(t, t.open, 0, x);
+    lo = Math.max(lo, mid - open / 2 + BODY_RY + CROSSING_SLACK);
+    hi = Math.min(hi, mid + open / 2 - BODY_RY - CROSSING_SLACK);
+  }
+  return [lo, hi];
+}
+/**
+ * How Worlds 2 to 6 place trails: every fruit exactly on the path the bot flew, and a trail's last
+ * fruit inside `last(gap)`, the band the body fits through the next opening as it is passed, so a
+ * line always leads to where the glider fits. (World 1 and Endless keep every fruit inside the next
+ * opening's band wherever it drifts, as they were proved.)
+ */
+export type TrailRule = { last: (gap: number) => readonly [number, number]; short?: ReadonlySet<number> };
+/** Worlds 2 to 6's rule for a course's trees. */
+export const pathRule = (trees: (i: number) => CourseTree): TrailRule => ({ last: (g) => crossingBand(trees(g + 1)) });
+/**
+ * Trails along a path the bot flew: half the gaps (or `most`), picked by a seeded shuffle, 3 to 5 fruit each,
  * evenly across the gap clear of both trunks, at the path's height there, kept inside the band the
- * body fits through the next opening wherever it has drifted (`trailBand`).
+ * body fits through the next opening wherever it has drifted (`trailBand`). With a `rule` (Worlds 2
+ * to 6), a gap whose flown path puts the last fruit outside the rule's band gets no trail, and no
+ * fruit is moved off the path, beyond the step its height is saved to; the rule's `short` gaps
+ * carry 3 fruit.
  */
 export function placeTrails(
   trees: (i: number) => CourseTree,
@@ -83,6 +123,8 @@ export function placeTrails(
   seed: number,
   path: readonly [number, number][],
   banned: ReadonlySet<number> = new Set(),
+  rule?: TrailRule,
+  most = Math.round(gaps * TRAIL_SHARE),
 ): (number[] | null)[] {
   const next = rng((seed >>> 0) ^ 0x7a12),
     order = Array.from({ length: gaps }, (_, g) => g);
@@ -91,17 +133,25 @@ export function placeTrails(
     [order[g], order[k]] = [order[k], order[g]];
   }
   const counts = order.map(() => 3 + Math.floor(next() * 3)),
-    want = Math.round(gaps * TRAIL_SHARE),
+    want = most,
     trails: (number[] | null)[] = Array.from({ length: gaps }, () => null);
   // Gaps in shuffled order, skipping the banned ones and any the path does not cross, until half have a trail.
   let placed = 0;
   for (const g of order) {
     if (placed === want) break;
     if (banned.has(g)) continue;
-    const ys = trailXs(trees(g), trees(g + 1), counts[g])?.map((x) => pathAt(path, x));
-    if (!ys || !ys.every((y) => y !== null)) continue;
-    const band = trailBand(trees(g + 1));
-    trails[g] = ys.map((y) => trailInBand(y!, band));
+    const xs = trailXs(trees(g), trees(g + 1), rule?.short?.has(g) ? 3 : counts[g], rule ? TRAIL_LEAD : 0),
+      ys = xs?.map((x) => pathAt(path, x));
+    if (!xs || !ys || !ys.every((y) => y !== null)) continue;
+    if (rule) {
+      const last = rule.last(g),
+        bands = ys.map((_, j): readonly [number, number] => (j === ys.length - 1 ? last : [BOTTOM, TOP]));
+      if (!ys.every((y, j) => y! >= bands[j][0] && y! <= bands[j][1])) continue;
+      trails[g] = ys.map((y, j) => trailInBand(y!, bands[j]));
+    } else {
+      const band = trailBand(trees(g + 1));
+      trails[g] = ys.map((y) => trailInBand(y!, band));
+    }
     placed++;
   }
   return trails;
@@ -168,6 +218,19 @@ export function proveHover(course: Course, seed: number, helper: boolean, tree: 
   const trailOk = !course.trail(tree) || trails.whole.has(tree),
     ok = state.lives.hit === 1 && state.hit === tree && state.x >= clearX(last) && trailOk;
   return done(state, steps, ok, `hits ${state.lives.hit} (last ${state.hit}), trail after ${trailOk ? "whole" : "not whole"}, x ${state.x.toFixed(3)}`);
+}
+
+/**
+ * Worlds 2 to 6: whether, after flying into tree `tree` and hovering in its opening, the bot collects
+ * the trail just after it whole. After a hit the glider always waits in the middle of that opening,
+ * so this depends on that trail, not on the trails before it.
+ */
+export function hoverTakesTrail(course: Course, seed: number, helper: boolean, tree: number): boolean {
+  const e = engineOn(course, null),
+    trails = trailWatch(),
+    after = course.tree(tree + 1),
+    { state } = fly(e.engine, e.create(seed, helper), { crash: tree, stop: (s) => s.x >= clearX(after) || s.lives.hit > 1, watch: trails.watch });
+  return state.lives.hit === 1 && trails.whole.has(tree);
 }
 
 /** The moments Helper is switched (spec: Helper in the middle of a flight, Fairness). */
@@ -265,14 +328,44 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
     first = proveRoam(level, bare, seed, false, path);
   if (!first.ok) return fail(`no clean flight: ${first.reason}`);
   const banned = new Set<number>();
-  let trails = placeTrails(bare.tree, total - 1, seed, path);
+  let rule = level.recipe.heights ? pathRule(bare.tree) : undefined;
+  if (rule) {
+    // Worlds 2 to 6, Helper off: with no hit the bot flies the same line, trails or not, so the
+    // shaky runs with no hit are the same on the bare course. Too few of them, and nothing else matters.
+    const clean = Array.from({ length: SHAKY_PATTERNS }, (_, p) => proveShakyRun(level, bare, seed, false, p)).filter((r) => r.hits === 0).length;
+    if (clean < 8) return fail(`shaky: ${clean} of ${SHAKY_PATTERNS} with no hit, Helper off`);
+    // A trail on every gap the rule allows; each one the bot cannot collect after a hit in the tree
+    // before it, Helper off or on, gets 3 fruit, and if it still cannot, none. The rounds below
+    // prove the chosen trails again in full.
+    const takes = (rule: TrailRule) => {
+      const every = placeTrails(bare.tree, total - 1, seed, path, banned, rule, total - 1),
+        probe = levelCourse(level, seed, every);
+      return every.map((t, g) => (t ? HELPERS.every((h) => hoverTakesTrail(probe, seed, h, g)) : null));
+    };
+    const long = takes(rule),
+      short = new Set(long.flatMap((ok, g) => (ok === false ? [g] : []))),
+      again = takes({ ...rule, short });
+    long.forEach((ok, g) => ok === null && banned.add(g));
+    short.forEach((g) => again[g] !== true && banned.add(g));
+    rule = { ...rule, short: new Set([...short].filter((g) => again[g] === true)) };
+  }
+  let trails = placeTrails(bare.tree, total - 1, seed, path, banned, rule);
   // Trails the bot cannot collect whole, Helper off or on, or after a hit tree, move to other gaps; then everything is proved again.
-  for (let round = 0; round < TRAIL_ROUNDS; round++) {
+  // Worlds 2 to 6 spend a round on each set of trails the roams turn down, so they may take more.
+  for (let round = 0; round < (rule ? 2 * TRAIL_ROUNDS : TRAIL_ROUNDS); round++) {
+    // Worlds 2 to 6: trails only ever move away from gaps, so too few placed can never become enough.
+    if (rule && trailCount(trails) / (total - 1) < TRAIL_SHARE_RANGE[0]) return fail(`trail share ${(trailCount(trails) / (total - 1)).toFixed(2)}`, trails);
     const course = levelCourse(level, seed, trails),
       roam = HELPERS.map((h) => proveRoam(level, course, seed, h)),
       missed = new Set<number>();
     roam.forEach((r) => trails.forEach((t, g) => t && !r.whole.has(g) && missed.add(g)));
     if (roam.some((r) => r.state.lives.hit > 0)) return fail(`roam: ${roam.map((r) => r.reason).join(" / ")}`, trails);
+    // Worlds 2 to 6 fly the hovers only once both roams take every trail: the same proof, done once.
+    if (rule && missed.size) {
+      missed.forEach((g) => banned.add(g));
+      trails = placeTrails(bare.tree, total - 1, seed, path, banned, rule);
+      continue;
+    }
     const hovers = opts.full === false ? [] : HELPERS.map((h) => Array.from({ length: total }, (_, i) => proveHover(course, seed, h, i)));
     hovers.forEach((byTree) =>
       byTree.forEach((r, i) => {
@@ -281,7 +374,7 @@ export function proveLevelSeed(level: FlightLevel, seed: number, opts: { full?: 
     );
     if (missed.size) {
       missed.forEach((g) => banned.add(g));
-      trails = placeTrails(bare.tree, total - 1, seed, path, banned);
+      trails = placeTrails(bare.tree, total - 1, seed, path, banned, rule);
       continue;
     }
     const share = trailCount(trails) / (total - 1);
