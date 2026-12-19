@@ -23,11 +23,11 @@ import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { beachFraming, type BeachFraming, type BeachMode } from '../play/framing';
-import { finish, makeBatch, push, reset, type Batch } from './batches';
+import { fadeEachInstance, finish, makeBatch, push, reset, type Batch } from './batches';
 import { ballCues, bounceAltitude, type BallCues } from './cues';
 import { disposeBeach } from './dispose';
 import type { BeachBallFrame, BeachEffectKind, BeachSceneFrame, BeachSeatFrame } from './frame';
-import { BEACH_WEATHER_COLOURS, resolveBeachLook, type ResolvedBeachLook } from './look';
+import { BEACH_ACTORS, BEACH_WEATHER_COLOURS, resolveBeachLook, type ResolvedBeachLook } from './look';
 import { paddleDesignFor, paddleGeometry, PADDLE_WIDTHS, type PaddleDesignId } from './paddle';
 import {
   ballShadowGeometry,
@@ -47,10 +47,12 @@ import {
   railsGeometry,
   rainGeometry,
   rippleGeometry,
+  ringRippleGeometry,
   sandGeometry,
   seaTurtleGeometry,
   sideDressingGeometry,
   snowGeometry,
+  sparkGeometry,
   surfSplashGeometry,
   trailGeometry,
   TRAIL_POINTS,
@@ -86,7 +88,7 @@ export const BALL_SLOTS = 2;
 /** Weather drifts this high above the sand (u), above every Islander. */
 export const WEATHER_ALT = 110;
 
-/** Pool sizes: the spec's maximum load with room to spare, and room for every later effect. */
+/** Pool sizes: the spec's maximum load with room to spare. */
 export const BEACH_POOLS = {
   palms: 40,
   ripples: 12,
@@ -96,7 +98,21 @@ export const BEACH_POOLS = {
   surfSplash: 4,
   confetti: 60,
   windStreak: 16,
+  spark: 40,
+  ringRipple: 4,
 } as const;
+/** A resting Bibi's paddle is drawn at this opacity. */
+export const DIM_OPACITY = 0.4;
+/** Bibi's steady tired outline sits this far outside her paddle (u), at this opacity. */
+export const TIRED_OUTLINE = 2.5;
+export const TIRED_OUTLINE_OPACITY = 0.6;
+/** A still block dips the paddle back by up to this share of its 20 u thickness, for this long (s). */
+export const CUSHION_DIP = 0.08;
+/** A flick tilts the paddle toward the shot by up to this much (radians), which moves its ends less than 1 u. */
+export const FLICK_TILT = 0.016;
+export const REBOUND_TIME = 0.2;
+/** A full gust leans every palm crown by this much (radians) the way the wind blows. */
+export const GUST_LEAN = 0.14;
 
 /**
  * The drawn ball and its trail stop at both goal lines (z = 0 and z = 600 in scene space), so a ball
@@ -195,7 +211,14 @@ export class BeachWorld {
   private readonly ballInk = new MeshBasicMaterial({ color: '#2E211B', side: BackSide, depthTest: false });
   private readonly trailMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide });
   private readonly fadeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
-  private readonly extraMaterials: Material[] = [this.ballLit, this.ballInk, this.trailMat, this.fadeMat];
+  // The effect pools' materials read each piece's own opacity, so pieces of one pool fade one by one.
+  private readonly fxFade = fadeEachInstance(new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }));
+  private readonly fxLit = fadeEachInstance(new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+  // A resting Bibi's paddle swaps to these dimmed copies of the kit's paddle materials, and her tired outline has its own.
+  private readonly dimLit: MeshLambertMaterial;
+  private readonly dimInk: MeshBasicMaterial;
+  private readonly outlineMat = new MeshBasicMaterial({ color: BEACH_ACTORS.tiredOutline, side: BackSide, transparent: true, opacity: TIRED_OUTLINE_OPACITY, depthWrite: false });
+  private readonly extraMaterials: Material[] = [this.ballLit, this.ballInk, this.trailMat, this.fadeMat, this.fxFade, this.fxLit, this.outlineMat];
   /** The goal-line planes the ball, its ink and its trail are clipped at. */
   readonly goalClip = goalClipPlanes();
 
@@ -233,13 +256,19 @@ export class BeachWorld {
   private readonly paddles: [SeatPaddle, SeatPaddle];
   private readonly seatRigs: [SeatRig | null, SeatRig | null] = [null, null];
 
-  // The effect pools stay hidden until a later ticket places pieces.
+  // The effect pools stay hidden until the effects tracker places pieces.
   private readonly effects: Record<BeachEffectKind, Batch>;
+  /** Bibi's steady tired outline, drawn round Seat 1's paddle under Reduce Motion. */
+  private readonly tiredOutline: Mesh;
 
   constructor(seat0: IslanderLook, seat1: IslanderLook | null, options: BeachWorldOptions = {}) {
     this.look = resolveBeachLook(options.atmosphere ?? defaultAtmosphere);
     for (const mat of [this.ballLit, this.ballInk, this.trailMat]) mat.clippingPlanes = this.goalClip;
     const m = this.materials;
+    this.dimLit = m.lit.clone();
+    this.dimInk = m.ink.clone();
+    for (const dim of [this.dimLit, this.dimInk]) Object.assign(dim, { transparent: true, opacity: DIM_OPACITY, depthWrite: false });
+    this.extraMaterials.push(this.dimLit, this.dimInk);
     this.scene.add(this.hemi, this.ambient, this.sun);
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
 
@@ -271,6 +300,15 @@ export class BeachWorld {
     // Each seat gets a paddle carrying its seat's emblem.
     const designs = options.designs ?? [];
     this.paddles = [this.makePaddle(0, designs[0] ?? 'island'), this.makePaddle(1, seat1 ? designs[1] ?? 'island' : 'island')];
+    // Bibi's tired outline follows her 86 u driftwood paddle; only its inflated shell is kept.
+    const bibi = paddleGeometry(paddleDesignFor('island'), 1, PADDLE_W_NORMAL);
+    this.tiredOutline = new Mesh(own(inflate(bibi.body, TIRED_OUTLINE)), this.outlineMat);
+    bibi.body.dispose();
+    bibi.glow?.dispose();
+    this.tiredOutline.name = 'tiredOutline';
+    this.tiredOutline.renderOrder = 1;
+    this.tiredOutline.visible = false;
+    this.paddles[1].group.add(this.tiredOutline);
 
     // Each of the two ball slots has ink, a ball, a trail and its own shadow, so each shadow softens on its own.
     const ballGeo = own(beachBallGeometry()), ballInkGeo = own(inflate(ballGeo, INK)), shadowGeo = own(ballShadowGeometry());
@@ -293,13 +331,15 @@ export class BeachWorld {
       this.balls.push({ group, lit, ink, shadow, shadowMat, trail, points: Array.from({ length: TRAIL_POINTS }, () => ({ x: 0, y: 0 })) });
     }
 
-    // The effect meshes are built once here, and a later ticket places them.
+    // The effect meshes are built once here, and the effects tracker places them. Each pool fades piece by piece.
     this.effects = {
-      'drop-ring': makeBatch('dropRing', this.scene, own(dropRingGeometry()), this.fadeMat, BEACH_POOLS.dropRing, 2),
-      'wall-flare': makeBatch('wallFlare', this.scene, own(wallFlareGeometry()), this.fadeMat, BEACH_POOLS.wallFlare, 2),
-      'surf-splash': makeBatch('surfSplash', this.scene, own(surfSplashGeometry()), m.lit, BEACH_POOLS.surfSplash, 1),
-      confetti: makeBatch('confetti', this.scene, own(confettiStarGeometry()), m.lit, BEACH_POOLS.confetti, 3),
-      'wind-streak': makeBatch('windStreak', this.scene, own(windStreakGeometry()), this.fadeMat, BEACH_POOLS.windStreak, 3),
+      'drop-ring': makeBatch('dropRing', this.scene, own(dropRingGeometry()), this.fxFade, BEACH_POOLS.dropRing, 2, true),
+      'wall-flare': makeBatch('wallFlare', this.scene, own(wallFlareGeometry()), this.fxFade, BEACH_POOLS.wallFlare, 2, true),
+      'surf-splash': makeBatch('surfSplash', this.scene, own(surfSplashGeometry()), this.fxLit, BEACH_POOLS.surfSplash, 1, true),
+      confetti: makeBatch('confetti', this.scene, own(confettiStarGeometry()), this.fxLit, BEACH_POOLS.confetti, 3, true),
+      'wind-streak': makeBatch('windStreak', this.scene, own(windStreakGeometry()), this.fxFade, BEACH_POOLS.windStreak, 3, true),
+      spark: makeBatch('spark', this.scene, own(sparkGeometry()), this.fxFade, BEACH_POOLS.spark, 3, true),
+      'ring-ripple': makeBatch('ringRipple', this.scene, own(ringRippleGeometry()), this.fxFade, BEACH_POOLS.ringRipple, 1, true),
     };
 
     this.seatRigs[0] = this.buildRig(seat0);
@@ -312,7 +352,7 @@ export class BeachWorld {
   /** The Islander at a seat, or null where Bibi plays. */
   rig(seat: 0 | 1): IslanderRig | null { return this.seatRigs[seat]?.rig ?? null; }
   paddleDesign(seat: 0 | 1): PaddleDesignId { return this.paddles[seat].design; }
-  /** Each effect pool, by kind, for a later ticket to fill and for the scene checks. */
+  /** Each effect pool, by kind, for the scene checks. */
   get effectPools(): Readonly<Record<BeachEffectKind, Batch>> { return this.effects; }
 
   private makePaddle(seat: 0 | 1, design: PaddleDesignId): SeatPaddle {
@@ -437,7 +477,7 @@ export class BeachWorld {
     applyBeachCamera(this.camera, beachCameraPose(f));
     const rm = frame.reducedMotion, clock = frame.clock;
 
-    this.placeScenery(f, clock, rm);
+    this.placeScenery(f, clock, rm, rm || !Number.isFinite(frame.gust) ? 0 : Math.max(-1, Math.min(1, frame.gust ?? 0)));
 
     // The float ring shows only when the frame asks for it, and the turtle breathes inside it.
     this.ring.visible = !!frame.ring;
@@ -472,7 +512,8 @@ export class BeachWorld {
     for (const e of frame.effects ?? []) {
       const pool = this.effects[e.kind];
       if (!pool || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
-      push(pool, e.x, e.alt ?? 0, e.y, 0, e.turn ?? 0, 0, e.scale ?? 1);
+      const scale = e.scale ?? 1;
+      push(pool, e.x, e.alt ?? 0, e.y, 0, e.turn ?? 0, 0, scale, scale, scale, e.opacity ?? 1);
     }
     for (const pool of Object.values(this.effects)) finish(pool);
   }
@@ -507,7 +548,19 @@ export class BeachWorld {
     const design = human ? paddleDesignFor(s?.design ?? this.paddles[seat].design).id : 'island';
     const width = human && s?.helper ? PADDLE_W_HELPER : PADDLE_W_NORMAL;
     this.setPaddle(seat, design, width);
-    this.paddles[seat].group.position.set(x, 0, PADDLE_Y[seat]);
+    const paddle = this.paddles[seat];
+    paddle.group.position.set(x, 0, PADDLE_Y[seat]);
+    // A return dips the paddle back softly on a still block, or tilts it crisply toward the shot on a flick.
+    const r = rm ? null : s?.rebound ?? null;
+    const k = r && r.t >= 0 && r.t < REBOUND_TIME ? Math.sin(Math.PI * (r.t / REBOUND_TIME)) : 0;
+    const tilt = r && r.flick ? FLICK_TILT * k * r.dir * (seat === 0 ? -1 : 1) : 0;
+    paddle.group.rotation.y = (seat === 1 ? Math.PI : 0) + tilt;
+    paddle.group.scale.set(1, 1, r && !r.flick ? 1 - CUSHION_DIP * k : 1);
+    // A resting Bibi's paddle is dimmed, and a tired Bibi under Reduce Motion shows a steady outline.
+    const dim = seat === 1 && !human && !!s?.dim;
+    paddle.lit.material = dim ? this.dimLit : this.materials.lit;
+    paddle.ink.material = dim ? this.dimInk : this.materials.ink;
+    if (seat === 1) this.tiredOutline.visible = !human && !!s?.outline;
 
     const held = this.seatRigs[seat];
     if (!held) return;
@@ -529,7 +582,7 @@ export class BeachWorld {
     rig.shadow.position.y = (SHADOW_LIFT - lift) / ISLANDER_SCALE;
   }
 
-  private placeScenery(f: BeachFraming, clock: number, rm: boolean): void {
+  private placeScenery(f: BeachFraming, clock: number, rm: boolean, gust: number): void {
     const v = f.view, pad = 8;
     const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= v.left - pad && x0 <= v.right + pad && y1 >= v.top - pad && y0 <= v.bottom + pad;
     reset(this.trunks);
@@ -538,7 +591,8 @@ export class BeachWorld {
       const reach = PALM_REACH * p.s;
       if (!inView(p.crown.x - reach, p.crown.x + reach, p.crown.y - reach, p.crown.y + reach)) continue;
       push(this.trunks, p.x, 0, p.y, 0, p.ry, 0, p.s);
-      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.06;
+      // Each crown sways gently, and a gust turns it further the way the wind blows.
+      const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.06 - gust * GUST_LEAN;
       push(this.crowns, p.crown.x, PALM_CROWN_AT[1] * p.s, p.crown.y, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.03, p.ry + sway, 0, p.s);
     }
     finish(this.trunks);

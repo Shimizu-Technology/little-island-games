@@ -27,7 +27,7 @@ export function beach3DBoard(p: ArcadeBoardProps, on: Switch = BEACH_3D): React.
   return <Suspense fallback={null}>
     <BeachBoard3DLazy level={p.level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere}
       mode={mode} strength={strength} names={names} partner={mode === 'together' ? partner?.look : undefined}
-      onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop}
+      onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onPause={p.onPause} overlayTop={p.overlayTop}
       width={p.width} height={p.height} best={best}/>
   </Suspense>;
 }
