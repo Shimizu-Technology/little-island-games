@@ -177,7 +177,8 @@ describe('the size of the picture', () => {
     // The sheet has 176 pt between the picture's top and the footer here.
     expect(await heightOn(667, 375)).toBe(176);
   });
-  it('moves Number Canopy\'s sum to the clear sky on the left in a short, wide picture, off the top ring', async () => {
+  it('stands Number Canopy\'s sum at the top right in every shape, in the sky the lesson keeps above its forest', async () => {
+    // Where it stands clear of every ring, the glider and the tap is measured in tests/flight-lesson-sum.test.tsx.
     const sumStyle = async (width: number, height: number) => {
       rt.screen = { width, height, fontScale: 1 };
       await act(async () => { tree = create(<FlightShowMe learning/>); });
@@ -188,15 +189,11 @@ describe('the size of the picture', () => {
       rt.screen = { width: 402, height: 874, fontScale: 1 };
       return style;
     };
-    for (const [w, h] of [[667, 375], [667, 450]] as const) {
+    for (const [w, h] of [[667, 375], [667, 450], [402, 874], [320, 568], [744, 1133], [1133, 744]] as const) {
       const style = await sumStyle(w, h);
-      expect(style.left, `${w}x${h}`).toBe(12);
-      expect(style).not.toHaveProperty('alignSelf');
-    }
-    for (const [w, h] of [[402, 874], [744, 1133], [1133, 744]] as const) {
-      const style = await sumStyle(w, h);
-      expect(style.alignSelf, `${w}x${h}`).toBe('center');
+      expect(style, `${w}x${h}`).toMatchObject({ position: 'absolute', top: 8, right: 8 });
       expect(style).not.toHaveProperty('left');
+      expect(style).not.toHaveProperty('alignSelf');
     }
   });
 });

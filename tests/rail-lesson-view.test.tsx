@@ -17,6 +17,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   stages: [] as Stage[],
   reduced: false,
+  eager: false,
   screen: { width: 402, height: 874, fontScale: 1 },
   fades: [] as number[],
   // The veil over the stage: a fade lands at once here, so its value is where the fade was going.
@@ -43,12 +44,17 @@ vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ t
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
-vi.mock('../src/arcade/kit3d/GLStage', () => ({
-  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
-    runtime.gl = p;
-    return null;
-  },
-}));
+vi.mock('../src/arcade/kit3d/GLStage', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      runtime.gl = p;
+      // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
+      useLayoutEffect(() => { if (runtime.eager && !p.active) runtime.gl!.onFrame({} as never, 360, 480, 0); }, [p.active]);
+      return null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/rail-parade/play/scene', () => ({
   ParadeStage: class {
     me: Stage;
@@ -76,6 +82,7 @@ const renderer = {} as never;
 const frame = (dt = FRAME) => runtime.gl!.onFrame(renderer, 360, 480, dt);
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.eager = false;
   runtime.screen = { width: 402, height: 874, fontScale: 1 };
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], cover: null });
@@ -188,6 +195,19 @@ describe('the Rail Parade lesson on screen', () => {
     frame(0);
     expect(last(stage)).toBe(s);
     expect(runtime.fades).toEqual([]);
+  });
+
+  it('shows the still when the setting arrives after the lesson has begun, even if the stage draws it at once', async () => {
+    // The app asks the system for this setting, so every sheet opens without it and hears the answer a moment later.
+    runtime.eager = true;
+    await mount();
+    frame();
+    runtime.reduced = true;
+    await update();
+    // The stage has drawn its one frame, and nothing asks it for another: it is the still, in the garden that stays.
+    expect(runtime.stages.map(s => s.disposed)).toEqual([true, false]);
+    expect(last(runtime.stages[1]).time).toBe(RAIL_LESSON.still);
+    expect(runtime.stages[1].renders).toBe(1);
   });
 
   it('has no GL surface while not active, frees the stage, and starts from the beginning when active again', async () => {
