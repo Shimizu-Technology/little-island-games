@@ -168,11 +168,12 @@ export const tailwindStillSize = (u: number) => (u < 1 / 3 ? 0.85 : u < 2 / 3 ? 
 
 /**
  * Under Reduce Motion the gust's still arrow and the tailwind's still chevron share one spot that never moves
- * on the screen: just ahead of the Islander and glider's whole box, high in the playfield, behind the trees.
+ * on the screen: just ahead of the Islander and glider's whole box, in the playfield's upper part below the sun
+ * and moon (ORB_CENTRE_Y_H), behind the trees.
  * Nothing of the Islander or glider reaches past the box, and Tavi always flies at or behind the Islander
  * (tavi.ts), so neither ever covers it, at any height and on any screen.
  */
-export const STILL_CUE_HEIGHT_H = 0.86;
+export const STILL_CUE_HEIGHT_H = 0.72;
 export const STILL_CUE_Z = WIND_STREAK_Z;
 /** The spot's reach from its centre (world units): the gust arrow at the centre, the chevron ahead of it. */
 export const STILL_CUE_BOX = { back: 0.36, front: 1.06, below: 0.7, above: 0.7 } as const;

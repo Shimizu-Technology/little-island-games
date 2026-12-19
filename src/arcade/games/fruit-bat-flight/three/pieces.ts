@@ -740,7 +740,7 @@ export function tailwindDashGeometry(tint: string): BufferGeometry {
 /** The tailwind's still sign under Reduce Motion: a soft forward chevron in the same quiet tint, with no shaft and no cone. */
 export function tailwindChevronGeometry(tint: string): BufferGeometry {
   const s = new Sheet();
-  const stroke = 0.05;
+  const stroke = 0.075;
   for (const sy of [1, -1]) {
     // One arm, from the back corner (-0.2, +-0.24) to the point (0.2, 0).
     const [ax, ay, bx, by] = [-0.2, 0.24 * sy, 0.2, 0];

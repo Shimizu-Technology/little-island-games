@@ -603,8 +603,8 @@ export function cliffFallsGeometry(top: string, haze: string, water: string, wid
     const yt = y(cx) - 0.15;
     falls.quad([X(cx) - w, -9, 0.05], [X(cx) + w, -9, 0.05], [X(cx) + w * 0.7, yt, 0.05], [X(cx) - w * 0.7, yt, 0.05], water);
   };
-  fall(fx, width * 0.022);
-  fall(fx + 0.12, width * 0.012);
+  // One slim fall a cliff: a few soft threads of water across a wide screen, never a row of pale columns.
+  fall(fx, width * 0.016);
   // The water fades down into the same mist as its cliff, so it reads as far-off spray, never as a trunk.
   return merge([cliff, verticalGradient(falls.geometry(), water, haze, -1, height * 0.9)]);
 }
