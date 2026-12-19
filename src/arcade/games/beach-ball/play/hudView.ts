@@ -15,7 +15,8 @@ import {
   clearOfBall, placeScorePop, rectsOverlap, COURT_H, POP_LANES,
   type BeachFraming, type HudPlacement, type LiveBall, type Rect,
 } from './framing';
-import { isBibi, live, type BeachPlayState } from './state';
+import type { Court } from './court';
+import { courtOf, isBibi, live, type BeachPlayState } from './state';
 
 /** How strongly a brief overlay shows. Reduce Motion uses only the opacity, so it fades in place. */
 export type Showing = { readonly opacity: number; readonly scale: number };
@@ -33,7 +34,10 @@ export type DrawnBanner = Showing & {
   readonly places: readonly HudPlacement[];
 };
 export type DrawnHud = {
+  /** Each side's score as the scoreboard shows it: Counting Coast's are the running skip-count totals. */
   readonly points: readonly [number, number];
+  /** How much each point adds to the scoreboard: 2 or 5 in Counting Coast, and 1 everywhere else. */
+  readonly countBy: Court['countBy'];
   readonly pops: readonly DrawnPop[];
   readonly ribbon: Showing | null;
   /** Where "Phew!" shows while Bibi is tired, or null while she is fresh or live balls leave it no clear place. */
@@ -82,6 +86,21 @@ const around = (f: BeachFraming, x: number, y: number, width: number, height: nu
 });
 
 /**
+ * The pop ball `index` shows and the ticks since its point, or null. A breath has its pop everywhere. The
+ * celebration replaces the winning ball's breath, so only Counting Coast shows that last pop, on the
+ * celebration's own clock: the count reaches 10 or 25 with a "+2" or "+5" like every other point.
+ */
+function popOf(s: BeachPlayState, index: number): { value: number; scorer: Seat; since: number } | null {
+  const b = s.balls[index],
+    { pop, scorer } = breathView(s, index),
+    { countBy } = courtOf(s);
+  if (pop !== null && scorer !== null) return { value: pop, scorer, since: BREATH_TICKS - b.wait };
+  const since = PARTY_TICKS - s.party;
+  if (countBy === 1 || s.phase !== 'celebrate' || b.point === null || since >= POP_TICKS) return null;
+  return { value: countBy, scorer: b.point.seat, since };
+}
+
+/**
  * The score pops. Each one is placed afresh on every frame by framing.ts's shift-or-defer rule, at the end
  * its ball left through. Two balls can leave through one end within 0.85 s, so the later pop also takes
  * another lane when it would cover the first one's.
@@ -92,14 +111,15 @@ function popsOf(s: BeachPlayState, f: BeachFraming, balls: readonly LiveBall[]):
   const order = s.balls.map((_, i) => i).sort((i, j) => s.balls[i].wait - s.balls[j].wait);
   order.forEach((i) => {
     const b = s.balls[i],
-      { pop, scorer } = breathView(s, i);
-    if (pop === null || scorer === null || b.point === null) return;
-    const seat: Seat = scorer === 0 ? 1 : 0;
+      pop = popOf(s, i);
+    if (pop === null || b.point === null) return;
+    const { value, scorer } = pop,
+      seat: Seat = scorer === 0 ? 1 : 0;
     for (const splashX of [b.point.x, ...POP_LANES, 180]) {
       const at = placeScorePop(f, { seat, splashX }, balls);
       if (at.kind === 'defer') return;
       if (pops.some((p) => rectsOverlap(p.place, at.rect))) continue;
-      pops.push({ id: `${i}-${b.goals}`, value: pop, scorer, place: { ...at.rect, rotation: at.rotation }, ...grow(seconds(BREATH_TICKS - b.wait), seconds(POP_TICKS)) });
+      pops.push({ id: `${i}-${b.goals}`, value, scorer, place: { ...at.rect, rotation: at.rotation }, ...grow(seconds(pop.since), seconds(POP_TICKS)) });
       return;
     }
   });
@@ -139,10 +159,11 @@ function bannerOf(s: BeachPlayState, f: BeachFraming, balls: readonly LiveBall[]
 
 /** The drawn HUD for this state, or only its scores before the board has been framed. */
 export function drawnHud(s: BeachPlayState, f: BeachFraming | null): DrawnHud {
-  const points: [number, number] = [s.points[0], s.points[1]];
-  if (!f) return { points, pops: [], ribbon: null, phew: null, banner: null };
+  const { countBy } = courtOf(s),
+    points: [number, number] = [s.points[0] * countBy, s.points[1] * countBy];
+  if (!f) return { points, countBy, pops: [], ribbon: null, phew: null, banner: null };
   const balls = liveBalls(s);
-  return { points, pops: popsOf(s, f, balls), ribbon: ribbonOf(s), phew: phewOf(s, f, balls), banner: bannerOf(s, f, balls) };
+  return { points, countBy, pops: popsOf(s, f, balls), ribbon: ribbonOf(s), phew: phewOf(s, f, balls), banner: bannerOf(s, f, balls) };
 }
 
 /** True when two HUDs, or any two parts of them, would draw the same thing. */

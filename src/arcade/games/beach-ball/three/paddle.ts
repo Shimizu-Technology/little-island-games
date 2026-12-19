@@ -1,7 +1,7 @@
 import { CapsuleGeometry, CylinderGeometry, TorusGeometry, type BufferGeometry } from 'three';
 import { ball, merge, paint } from '../../../kit3d/paint';
-import type { OutfitId } from '../../../progress';
 import { BEACH_ACTORS as A } from './look';
+import { SEA_GLASS, type PaddleDesign } from './paddleLook';
 import { paintFaces } from './pieces';
 import { PADDLE_CAP_R, PADDLE_W_HELPER, PADDLE_W_NORMAL } from './view';
 
@@ -15,37 +15,7 @@ import { PADDLE_CAP_R, PADDLE_W_HELPER, PADDLE_W_NORMAL } from './view';
  * agrees with the collision shape within 1 u. Units are court units. The origin is the sand under the
  * paddle's centre, the length runs along x, and Seat 0's front faces -z (up the court).
  */
-export type PaddleDesignId = OutfitId;
-
-export type PaddleDesign = {
-  readonly id: PaddleDesignId;
-  readonly name: string;
-  /** Driftwood body, its shaded underside and its grain. */
-  readonly wood: string;
-  readonly woodDeep: string;
-  readonly grain: string;
-  /** The design's trim: two tones, and an accent. */
-  readonly trim: string;
-  readonly trimDeep: string;
-  readonly accent: string;
-};
-
-export const PADDLE_DESIGNS: Record<PaddleDesignId, PaddleDesign> = {
-  // Woven driftwood is honey-brown wood lashed with woven coir cord.
-  island: { id: 'island', name: 'Island paddle', wood: '#7A5535', woodDeep: '#5E4029', grain: '#93704B', trim: '#C9A66B', trimDeep: '#8F6A3C', accent: '#5DB147' },
-  // Sun-straw trim puts braided straw bands at both ends, tied with a coral ribbon.
-  sunhat: { id: 'sunhat', name: 'Sun-hat paddle', wood: '#80592F', woodDeep: '#61421F', grain: '#9C7444', trim: '#E9C77B', trimDeep: '#C9A14F', accent: '#FF7A66' },
-  // Sea-glass and compass trim is silver-grey driftwood set with sea-glass beads and a brass compass ring.
-  explorer: { id: 'explorer', name: 'Explorer paddle', wood: '#6E6252', woodDeep: '#544A3E', grain: '#8A7E6C', trim: '#D8A845', trimDeep: '#A77E2C', accent: '#8FD9C8' },
-  // Glowing star-shell trim is night-blue driftwood set with glowing star shells.
-  starlight: { id: 'starlight', name: 'Starlight paddle', wood: '#3F3A72', woodDeep: '#2C2858', grain: '#5A54A0', trim: '#FFE27A', trimDeep: '#E0B94A', accent: '#9FE6FF' },
-};
-
-export const PADDLE_DESIGN_IDS = Object.keys(PADDLE_DESIGNS) as PaddleDesignId[];
-
-export function paddleDesignFor(id: PaddleDesignId | undefined | null): PaddleDesign {
-  return (id && PADDLE_DESIGNS[id]) || PADDLE_DESIGNS.island;
-}
+export * from './paddleLook';
 
 /** The two paddle widths a seat can show. */
 export const PADDLE_WIDTHS: readonly [number, number] = [PADDLE_W_NORMAL, PADDLE_W_HELPER];
@@ -177,10 +147,9 @@ export function paddleGeometry(design: PaddleDesign, seat: 0 | 1, width: number)
         const a = (k * Math.PI) / 2;
         parts.push(paint(new CylinderGeometry(0, 1.3, 2.2, 4).rotateX(Math.PI / 2).rotateY(a).translate(Math.sin(a) * (EMBLEM_R + 3.6), top + 0.5, Math.cos(a) * Math.min(EMBLEM_R + 3.2, 8.6)), design.trimDeep));
       }
-      const glass = [design.accent, '#9ED8F0', '#B7E3B0'];
       for (const t of [-0.85, -0.62, -0.4, 0.4, 0.62, 0.85]) {
         const x = along(t);
-        parts.push(ball(2, [x, paddleTopAt(x, width) + 0.4, 0], glass[Math.round(Math.abs(t) * 10) % glass.length], 8, [1, 0.7, 1]));
+        parts.push(ball(2, [x, paddleTopAt(x, width) + 0.4, 0], SEA_GLASS[Math.round(Math.abs(t) * 10) % SEA_GLASS.length], 8, [1, 0.7, 1]));
       }
       break;
     }

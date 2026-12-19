@@ -543,13 +543,15 @@ describe('Free Play', () => {
     }
   });
 
-  it('reads the tiers from the engine and stays on Sunny Sands: no tier scenery is drawn', async () => {
+  it('reads the tiers from the engine and stays on Sunny Sands: no tier scenery is drawn, only the tier\'s twist objects', async () => {
     await mount({ level: 'endless' });
     await frame();
+    expect(lastFrame().ring).toBeNull();
     place({ points: [3, 0], balls: [goalBall(0)] });
     await frame();
     expect(state().tier).toBe(1);
-    expect(lastFrame().ring).toBeNull();
+    // From Tier 1 the float ring with its napping turtle is drawn where the engine has it (BB1.15).
+    expect(lastFrame().ring).toEqual({ x: 180 });
     expect(lastFrame().atmosphere).toBeUndefined();
     expect(runtime.worlds).toHaveLength(1);
   });

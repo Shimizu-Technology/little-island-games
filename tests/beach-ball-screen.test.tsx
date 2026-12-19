@@ -15,6 +15,7 @@ import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
 import { beachFraming, TOP_BAR_PT } from '../src/arcade/games/beach-ball/play/framing';
 import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
+import { BEACH_TEACHING } from '../src/arcade/games/beach-ball/play/cardWords';
 import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
 import { starterPerson } from '../src/personalization/model';
@@ -111,7 +112,9 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     ...plays['beach-ball'],
     Teach: p => { asked.teach.push(p.level); return <RealTeach {...p}/>; },
     teachingDetail: (learning, together, level) => { asked.detail.push(level); return real.teachingDetail!(learning, together, level); },
-    helperDetail: (_learning, level) => { asked.helper.push(level); return real.helperDetail as string; },
+    // Helper's words are read through the real entry each time, so they follow the switch like the shipped entry does.
+    helperDetail: (learning, level) => { asked.helper.push(level); const own = real.helperDetail; return typeof own === 'function' ? own(learning, level) : own ?? ''; },
+    get helperDetailInFreePlay() { return real.helperDetailInFreePlay; },
   };
   return { ...actual, arcadePlays: plays };
 });
@@ -310,8 +313,8 @@ describe("Beach Ball's lesson and Helper words get the level", () => {
     await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
     const id = (l: unknown) => l === 'endless' ? l : (l as { id: string }).id;
     for (const list of [asked.teach, asked.detail, asked.helper]) { expect(list.length).toBeGreaterThan(0); expect(new Set(list.map(id))).toEqual(new Set([level])); }
-    // The words are today's, whatever the level.
-    expect(r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail).toBe('You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.');
+    // With the switch empty the words are today's; a level it plays in 3D has its own (tests/beach-paddle-words.test.ts).
+    expect(r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail).toBe(on ? BEACH_TEACHING : 'You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.');
   });
 });
 

@@ -2,7 +2,8 @@
  * Rail Parade's arrow pad (spec: Optional arrow pad). The Pause sheet's "Show arrows" switch saves
  * Rail Parade's own `railArrows` setting, where absent means hidden; it is never Crab Crossing's
  * setting, and Crab Crossing never reads this one. While a screen reader runs the pad shows anyway,
- * and the saved choice is left as it is.
+ * and the saved choice is left as it is. On the web no screen reader is ever taken to be running
+ * (announce.ts), so there the switch alone decides.
  */
 import type { Settings } from '../../../../state/validation';
 

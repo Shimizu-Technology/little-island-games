@@ -5,10 +5,12 @@
  * what the rules decided: the match start (players, mode and target), every point as
  * "<Name> scores! <P1> to <P2>", "Match point!", pause and resume, and the final result.
  *
- * Counting Coast adds its skip-count totals to the point and result lines in a later ticket.
+ * Counting Coast says every score as the scoreboard shows it, counted by twos or by fives, and each point
+ * adds the scorer's running skip-count total: "<Name> scores! 6 to 4. Count by twos: 6."
  */
 import { ribbonShown } from './breath';
 import type { Seat } from './controls';
+import type { Court } from './court';
 import { courtOf, type BeachPlayState, type Strength } from './state';
 
 /** Spoken names, Seat 0 first. In a solo match Seat 1 is always Bibi. */
@@ -34,19 +36,28 @@ export function spokenNames(mode: BeachPlayState['mode'], names: readonly string
 /** Bibi's strength as a word with a capital letter. */
 export const strengthWord = (strength: Strength) => strength.charAt(0).toUpperCase() + strength.slice(1);
 
+/** How each point counts in Counting Coast, as a reader says it. Every other court counts by ones and says nothing. */
+const countingBy = (countBy: Court['countBy']) => (countBy === 2 ? 'twos' : countBy === 5 ? 'fives' : null);
+
 /** The match start: who plays whom, solo or two players, and the target (or, in solo Free Play, how it ends). */
 export function startWords(s: BeachPlayState, names: SpokenNames): string {
   const free = s.level === 'endless',
-    target = courtOf(s).target;
+    { target, countBy } = courtOf(s),
+    by = countingBy(countBy);
   const mode = s.mode === 'solo' ? (free ? 'Solo Free Play' : 'Solo match') : free ? 'Two-player Free Play' : 'Two-player match';
   const who = s.mode === 'solo' ? `${names[0]} against Bibi, ${strengthWord(s.strength)}` : `${names[0]} against ${names[1]}`;
-  const goal = target === null ? 'Play as long as you like, then tap Finish.' : `First to ${target} points.`;
+  const goal = target === null ? 'Play as long as you like, then tap Finish.' : `First to ${target * countBy} points${by ? `, counting by ${by}` : ''}.`;
   return `${mode}. ${who}. ${goal}`;
 }
 
-/** One point: the scorer, then Player 1's points and Player 2's (or Bibi's), in that order. */
-export function pointWords(scorer: Seat, names: SpokenNames, points: readonly [number, number]): string {
-  return `${names[scorer]} scores! ${points[0]} to ${points[1]}`;
+/**
+ * One point: the scorer, then Player 1's score and Player 2's (or Bibi's), in that order. In Counting Coast the
+ * scores are the scoreboard's own, and the scorer's running skip-count total follows them.
+ */
+export function pointWords(scorer: Seat, names: SpokenNames, points: readonly [number, number], countBy: Court['countBy'] = 1): string {
+  const line = `${names[scorer]} scores! ${points[0] * countBy} to ${points[1] * countBy}`,
+    by = countingBy(countBy);
+  return by ? `${line}. Count by ${by}: ${points[scorer] * countBy}.` : line;
 }
 
 /** The final result, said the moment it is fixed: the winner's points first, or the Free Play score. */
@@ -54,7 +65,8 @@ export function resultWords(s: BeachPlayState, names: SpokenNames): string {
   if (s.phase === 'stopped') return `Finished! Your score is ${s.score}.`;
   if (s.winner === null) return '';
   const w = s.winner,
-    lead = `${names[w]} wins the match, ${s.points[w]} to ${s.points[w === 0 ? 1 : 0]}`;
+    { countBy } = courtOf(s),
+    lead = `${names[w]} wins the match, ${s.points[w] * countBy} to ${s.points[w === 0 ? 1 : 0] * countBy}`;
   if (s.mode === 'together') return `${lead}! Great match!`;
   return w === 0 ? `${lead}! What a splash!` : `${lead}. Good match!`;
 }
@@ -72,11 +84,12 @@ export function resumeWords(s: BeachPlayState): string {
  */
 export function announcementBetween(before: BeachPlayState, after: BeachPlayState, names: SpokenNames): string {
   const lines: string[] = [];
-  const tally: [number, number] = [before.points[0], before.points[1]];
+  const tally: [number, number] = [before.points[0], before.points[1]],
+    { countBy } = courtOf(after);
   for (const seat of [0, 1] as const) {
     while (tally[seat] < after.points[seat]) {
       tally[seat]++;
-      lines.push(pointWords(seat, names, tally));
+      lines.push(pointWords(seat, names, tally, countBy));
     }
   }
   if (ribbonShown(after) && !ribbonShown(before)) lines.push(MATCH_POINT);

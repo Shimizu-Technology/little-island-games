@@ -1,7 +1,7 @@
 import React, { createContext } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StarDisplay, StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { OutfitCloset, StickerBook } from "../src/arcade/Collection";
 import { StarReveal } from "../src/arcade/Juice";
@@ -14,6 +14,7 @@ import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import { theme } from "../src/ui/theme";
+import { restoreCargoSwitch } from "./helpers/cargo-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
@@ -121,6 +122,10 @@ vi.mock("../src/arcade/plays", async () => {
     },
   };
 });
+// These screens were recorded with Canoe Cargo's 2D pictures, so its 3D off switch is emptied before the closet reads it.
+// The closet's pictures of Poko with a world on are held by tests/arcade-closet-words.test.tsx.
+vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 const flat = (style: unknown) => StyleSheet.flatten(style as never) as Record<string, unknown> | undefined;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
