@@ -553,7 +553,10 @@ describe("the tailwind freezes with everything else on Pause, on 'Tap to fly' an
       let k = 0;
       // Fly about three seconds of the proved flight.
       while (seconds(run.state.time) < 3) {
-        while (k < steps.length && steps[k].time <= run.state.time) (run.tap(), k++);
+        while (k < steps.length && steps[k].time <= run.state.time) {
+          run.tap();
+          k++;
+        }
         draw();
       }
       expect(run.state.phase).toBe('fly');
