@@ -487,7 +487,6 @@ const FIXED = ['beach-pause', 'beach-scores', 'beach-score-0', 'beach-score-1', 
 
 describe('live balls', () => {
   it('keeps Pause, the scores, Finish and Match point 4 pt clear of a ball sweeping either side wall, on every viewport', async () => {
-    const worst: string[] = [];
     for (const v of HUD_VIEWS) for (const level of v.mode === 'solo' ? [W1, 'endless'] as const : [W1]) {
       await show(v, { level });
       const f = framing();
@@ -507,11 +506,8 @@ describe('live balls', () => {
       expect(has('beach-ribbon'), v.tag).toBe(level === W1);
       expect(gap, `${v.tag} drawn ball`).toBeGreaterThanOrEqual(4 - 1e-6);
       // The same holds for the farthest the ball could reach toward any side: 1.16 times its size and 6 u of sun shift.
-      expect(reach, `${v.tag} farthest reach`).toBeGreaterThanOrEqual(v.overlayTop ? 0 : 4 - 1e-3);
-      const rail = v.mode === 'together' ? f.hud.rail! : f.hud.topBar ?? f.hud.sideMargins!.right;
-      worst.push(`| ${v.tag}${level === 'endless' ? ' Free Play' : ''} | ${f.layout} | x ${rail.x.toFixed(1)}–${(rail.x + rail.width).toFixed(1)}, y ${rail.y.toFixed(1)}–${(rail.y + rail.height).toFixed(1)} | ${gap.toFixed(1)} | ${reach.toFixed(1)} |`);
+      expect(reach, `${v.tag} farthest reach`).toBeGreaterThanOrEqual(4 - 1e-3);
     }
-    if (process.env.BEACH_HUD_TABLE) console.log(worst.join('\n'));
   });
 
   it('keeps the pop and the ribbon off Ball 2 passing the paddle on the frame Ball 1 scores, on every viewport', async () => {
