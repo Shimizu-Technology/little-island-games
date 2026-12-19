@@ -47,8 +47,11 @@ import {
 /** The sea in front of Moonlit Palms' islands: between the sky's middle and the near islands. */
 const seaOf = (sky: SkyMoodLook) => `#${new Color(sky.skyMid).lerp(new Color(sky.ridgeNear), 0.55).getHexString()}`;
 
-/** Rainforest Falls' water: pale against its cliff, softer than the clouds so it stays in the distance. */
-const fallsOf = (sky: SkyMoodLook, cliff: string) => `#${new Color(sky.cloudLit).lerp(new Color(cliff), 0.35).getHexString()}`;
+/**
+ * Rainforest Falls' water at the top of a fall: its cliff, most of the way to the cliff's own mist. Soft and
+ * far off, with less contrast against its cliff than any playfield trunk has (tests/flight-worlds-look.test.ts).
+ */
+export const fallsOf = (cliff: string, haze: string) => `#${new Color(cliff).lerp(new Color(haze), 0.65).getHexString()}`;
 
 type Sky = Omit<SkyMoodLook, 'orbCrater' | 'isMoon' | 'stars'> & { readonly orbCrater?: string };
 const day = (s: Sky): SkyMoodLook => ({ orbCrater: '#F2E6C4', ...s, isMoon: false, stars: false });
@@ -208,7 +211,8 @@ export const TRADE_WIND_RIDGE_SCENERY: FlightScenery = {
   nearHill: sky => ridgeGeometry(sky.ridgeNear, sky.ridgeNearHaze, 22, 7.6, 1),
   farTree: (sky, variant) => farWindTreeGeometry(sky.farTree, sky.farTreeHaze, variant),
   cloud: streakCloudGeometry,
-  decor: { geometry: () => seedDecorGeometry('#FFFDF0', '#D8C890'), motion: 'drift', count: 16, z: -9, band: [0.55, 1.05] },
+  // Straw-gold seed fluff, warmer than any snowflake.
+  decor: { geometry: () => seedDecorGeometry('#F2E4A8', '#C8A860'), motion: 'drift', count: 16, z: -9, band: [0.55, 1.05] },
 };
 
 export const TRADE_WIND_RIDGE_LOOK: FlightWorldLook = {
@@ -275,8 +279,8 @@ export const RAINFOREST_FALLS_SCENERY: FlightScenery = {
   trunkInk: nunuTrunkInkGeometry,
   crown: rainforestCrownGeometry,
   floor: taroFloorGeometry,
-  farHill: sky => cliffFallsGeometry(sky.ridgeFar, sky.ridgeFarHaze, fallsOf(sky, sky.ridgeFar), 24, 15, 0),
-  nearHill: sky => cliffFallsGeometry(sky.ridgeNear, sky.ridgeNearHaze, fallsOf(sky, sky.ridgeNear), 19, 9.5, 1),
+  farHill: sky => cliffFallsGeometry(sky.ridgeFar, sky.ridgeFarHaze, fallsOf(sky.ridgeFar, sky.ridgeFarHaze), 24, 15, 0),
+  nearHill: sky => cliffFallsGeometry(sky.ridgeNear, sky.ridgeNearHaze, fallsOf(sky.ridgeNear, sky.ridgeNearHaze), 19, 9.5, 1),
   farTree: (sky, variant) => farTreeFernGeometry(sky.farTree, sky.farTreeHaze, variant),
   cloud: mistCloudGeometry,
   decor: { geometry: () => dropDecorGeometry('#F4FBFF'), motion: 'fall', count: 22, z: -30, band: [0.05, 1.1] },
@@ -300,13 +304,14 @@ export const RAINFOREST_FALLS_LOOK: FlightWorldLook = {
   cuffMid: '#66C982',
   cuffDeep: '#4DB072',
   cuffShade: '#37925E',
-  crown: ['#3C8A3E', '#4EA048', '#6CBC58', '#8ED46C'],
+  // Deep, cool jungle greens under the falls: darker and bluer than Sunset Forest's bright leaves.
+  crown: ['#1C5A3A', '#256C44', '#337F4E', '#46945C'],
   floor: [
-    ['#A6E070', '#86CC5E'],
-    ['#7CC85C', '#64B04E'],
-    ['#58A84C', '#469040'],
-    ['#3E8640', '#326E36'],
-    ['#2A5E32', '#224E2A'],
+    ['#5E7E56', '#4C6C48'],
+    ['#466048', '#3A523E'],
+    ['#34483A', '#2C3E32'],
+    ['#263628', '#1E2E22'],
+    ['#1A2820', '#14201A'],
   ],
   floorFlower: '#FF9AD8',
   floorFlowerCore: '#FFF4B0',
@@ -322,12 +327,13 @@ export const RAINFOREST_FALLS_LOOK: FlightWorldLook = {
       fogColor: '#E6E0EE', hemiSky: '#F4F0FF', hemiGround: '#9C8096', hemiIntensity: 1.24, ambientIntensity: 0.18, sunColor: '#FFF2E6', sunIntensity: 2.5,
     }),
     sunset: sunset({
-      skyTop: '#5A3E7E', skyMid: '#E496A6', skyHorizon: '#FFE0C0',
-      orbCore: '#FFF0DA', orbHalo: '#F4AEC4',
-      cloudLit: '#FCE6EE', cloudShade: '#DEAEC6',
-      ridgeFar: '#9A7CB0', ridgeFarHaze: '#DAA8C2', ridgeNear: '#7260A0', ridgeNearHaze: '#AA8AB8',
-      farTree: '#4A3E80', farTreeHaze: '#8670A4',
-      fogColor: '#C898B6', hemiSky: '#FCE8F4', hemiGround: '#94708A', hemiIntensity: 1.26, ambientIntensity: 0.2, sunColor: '#FFDCC2', sunIntensity: 2.4,
+      // A misty violet sunset over the falls, cooler than Sunset Forest's coral one.
+      skyTop: '#3E3A7A', skyMid: '#B092C8', skyHorizon: '#F2D4E2',
+      orbCore: '#FFF0DA', orbHalo: '#E2B4D4',
+      cloudLit: '#F4E6F2', cloudShade: '#C8AED2',
+      ridgeFar: '#8A80BC', ridgeFarHaze: '#CEC0E0', ridgeNear: '#5E569C', ridgeNearHaze: '#9A8EC4',
+      farTree: '#3A3478', farTreeHaze: '#7268A8',
+      fogColor: '#B6A6CE', hemiSky: '#FCE8F4', hemiGround: '#94708A', hemiIntensity: 1.26, ambientIntensity: 0.2, sunColor: '#FFDCC2', sunIntensity: 2.4,
     }),
     night: night({
       skyTop: '#1A1440', skyMid: '#2E2862', skyHorizon: '#544C88',
@@ -371,13 +377,14 @@ export const DAWN_CANOPY_LOOK: FlightWorldLook = {
   cuffMid: '#F2502E',
   cuffDeep: '#FF8A4C',
   cuffShade: '#D93E24',
-  crown: ['#3E8A52', '#4E9E5A', '#68B86A', '#88CC7A'],
+  // Warm olive and gold greens in the first light, under the scarlet blooms.
+  crown: ['#6E8A3A', '#82A044', '#9CB856', '#B8CC6E'],
   floor: [
-    ['#A6D88A', '#86C474'],
-    ['#7EBE6E', '#66A85E'],
-    ['#5C9E58', '#4A884C'],
-    ['#407A46', '#34683C'],
-    ['#2E5E3A', '#264E32'],
+    ['#C6D080', '#AEBE6C'],
+    ['#9AAE5C', '#86984E'],
+    ['#728444', '#62723A'],
+    ['#526232', '#46542C'],
+    ['#3A4626', '#303A20'],
   ],
   floorFlower: '#FF5A36',
   floorFlowerCore: '#FFD860',

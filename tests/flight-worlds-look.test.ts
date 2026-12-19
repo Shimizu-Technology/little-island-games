@@ -26,6 +26,7 @@ import {
 import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three/glider';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { FLYING_WORLDS } from '../src/arcade/games/fruit-bat-flight/flight/levels';
+import { fallsOf } from '../src/arcade/games/fruit-bat-flight/three/worldLooks';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -59,8 +60,11 @@ const mean = (hexes: readonly string[]) => {
   return `#${c.multiplyScalar(1 / hexes.length).getHexString()}`;
 };
 
-/** Everything a playfield tree, fruit or the Islander's glider can be seen against: the sky and the far land. */
-const backdrop = (sky: SkyMoodLook) => [sky.skyTop, sky.skyMid, sky.skyHorizon, sky.ridgeFar, sky.ridgeFarHaze, sky.ridgeNear, sky.ridgeNearHaze, sky.farTree, sky.farTreeHaze, sky.fogColor];
+/** Everything a playfield tree, fruit or the Islander's glider can be seen against: the sky and the far land, Rainforest Falls' water too. */
+const backdrop = (look: FlightWorldLook, sky: SkyMoodLook) => [
+  sky.skyTop, sky.skyMid, sky.skyHorizon, sky.ridgeFar, sky.ridgeFarHaze, sky.ridgeNear, sky.ridgeNearHaze, sky.farTree, sky.farTreeHaze, sky.fogColor,
+  ...(look.id === 'w5' ? [fallsOf(sky.ridgeFar, sky.ridgeFarHaze), fallsOf(sky.ridgeNear, sky.ridgeNearHaze)] : []),
+];
 /**
  * What must stay easy to see: a tree's bark, the golden fruit, and every glider's weave. (The pale rim is
  * measured against its own bark below: it marks the opening edge on the trunk, inside the ink outline.)
@@ -77,7 +81,7 @@ const foreground = (look: FlightWorldLook): Record<string, string> => ({
 function leastContrast(look: FlightWorldLook, sky: SkyMoodLook): { value: number; what: string } {
   let least = { value: Infinity, what: '' };
   for (const [name, fg] of Object.entries(foreground(look)))
-    for (const bg of backdrop(sky)) {
+    for (const bg of backdrop(look, sky)) {
       const d = deltaE(fg, bg);
       if (d < least.value) least = { value: d, what: `${name} ${fg} on ${bg}` };
     }
@@ -86,13 +90,15 @@ function leastContrast(look: FlightWorldLook, sky: SkyMoodLook): { value: number
 /** The rim and bark of the playfield trees against each other: the opening edge stands out from its trunk. */
 const rimOnBark = (look: FlightWorldLook) => Math.min(...look.bark.map(b => deltaE(look.rim, b)));
 
+/** How far apart two worlds must be in at least one large part of the picture (CIE76). */
+const GLANCE_BAR = 18;
 /** A world's colour at a glance under one sky: the sky, the land behind, the floor and the trees, averaged by area. */
 function glance(look: FlightWorldLook, sky: SkyMoodLook) {
   return {
     sky: mean([sky.skyTop, sky.skyMid, sky.skyHorizon]),
     land: mean([sky.ridgeFar, sky.ridgeNear, sky.farTree]),
     floor: mean(look.floor.flat()),
-    trees: mean([...look.bark, ...look.crown]),
+    crowns: mean(look.crown),
   };
 }
 
@@ -200,19 +206,23 @@ describe('each world has its own look', () => {
     }
   });
 
-  it('can be told apart at a glance: under every Home sky, any two worlds differ clearly in sky, land, floor or trees', () => {
-    const report: Record<string, number> = {};
+  it('can be told apart at a glance: under every Home sky, any two worlds differ clearly in a large part of the picture (sky, far land, floor or crowns)', () => {
+    const report: Record<string, string> = {};
+    const close: string[] = [];
     for (const t of timesOfDay)
       for (let i = 0; i < WORLDS.length; i++)
         for (let j = i + 1; j < WORLDS.length; j++) {
           const [a, b] = [looks()[i], looks()[j]];
           const [ga, gb] = [glance(a, a.skies[t]), glance(b, b.skies[t])];
-          // The biggest of the four differences: one whole part of the picture is clearly another colour.
-          const apart = Math.max(...(['sky', 'land', 'floor', 'trees'] as const).map(k => deltaE(ga[k], gb[k])));
-          report[`${t} ${a.id}/${b.id}`] = Math.round(apart);
-          expect(apart, `${t}: ${a.name} and ${b.name}`).toBeGreaterThanOrEqual(15);
+          // Only parts that fill a large area count: thin trunks can't tell two worlds apart at a glance.
+          // The biggest of the four differences: one whole large part of the picture is clearly another colour.
+          const parts = (['sky', 'land', 'floor', 'crowns'] as const).map(k => [k, deltaE(ga[k], gb[k])] as const);
+          const apart = Math.max(...parts.map(([, d]) => d));
+          report[`${t} ${a.id}/${b.id}`] = parts.map(([k, d]) => `${k} ${Math.round(d)}`).join(' ');
+          if (apart < GLANCE_BAR) close.push(`${t}: ${a.name} and ${b.name}: ${report[`${t} ${a.id}/${b.id}`]}`);
         }
-    console.log('worlds apart at a glance (largest part difference, CIE76):', report);
+    console.log('worlds apart at a glance (each large part, CIE76):', report);
+    expect(close).toEqual([]);
   });
 });
 
@@ -227,6 +237,30 @@ describe('trees, fruit and the Islander stay easy to see in every world under ev
         if (look.id !== 'w1') expect(least.value, `${look.name}, ${t}: ${least.what}`).toBeGreaterThanOrEqual(bar - 1e-9);
       }
     console.log(`least contrast, bar ${bar.toFixed(1)}:`, report);
+  });
+
+  it('keeps Rainforest Falls\' waterfalls far off: softer against their cliff than any trunk, fading into its mist', () => {
+    const look = FLIGHT_LOOKS.w5!;
+    for (const t of timesOfDay) {
+      const sky = look.skies[t];
+      for (const [hill, cliff, haze] of [['farHill', sky.ridgeFar, sky.ridgeFarHaze], ['nearHill', sky.ridgeNear, sky.ridgeNearHaze]] as const) {
+        const water = fallsOf(cliff, haze);
+        const trunk = Math.min(...look.bark.map(b => deltaE(b, cliff)));
+        expect(deltaE(water, cliff), `${t} ${hill}: water ${water} on ${cliff}, trunks at least ${trunk.toFixed(1)}`).toBeLessThan(trunk);
+        // The falls (just in front of the cliff, z 0.05) are their water colour at the top and the cliff's mist at the foot.
+        const g = look.scenery[hill](sky);
+        const pos = g.getAttribute('position');
+        const col = g.getAttribute('color');
+        const falls = Array.from({ length: pos.count }, (_, i) => i).filter(i => Math.abs(pos.getZ(i) - 0.05) < 1e-6);
+        expect(falls.length, hill).toBeGreaterThan(0);
+        const at = (i: number) => `#${new Color(col.getX(i), col.getY(i), col.getZ(i)).getHexString()}`;
+        const foot = falls.filter(i => pos.getY(i) < -8);
+        const head = falls.reduce((a, i) => (pos.getY(i) > pos.getY(a) ? i : a));
+        for (const i of foot) expect(deltaE(at(i), haze), `${t} ${hill} foot`).toBeLessThan(1);
+        expect(deltaE(at(head), haze), `${t} ${hill} head`).toBeGreaterThan(deltaE(at(foot[0]), haze));
+        g.dispose();
+      }
+    }
   });
 
   it('keeps each opening\'s pale rim clearly lighter than its trunk in every world', () => {
@@ -282,8 +316,7 @@ describe('every world inside the drawing limits', () => {
             0.5,
           );
           const st = world.measureFrameStats();
-          if (st.triangles > peak.triangles) peak = st;
-          peak.drawCalls = Math.max(peak.drawCalls, st.drawCalls);
+          peak = { drawCalls: Math.max(peak.drawCalls, st.drawCalls), triangles: Math.max(peak.triangles, st.triangles) };
         }
         peaks[`${w} ${vp.label}`] = `${peak.drawCalls} / ${peak.triangles}`;
         expect(peak.drawCalls, `${w} ${vp.label} draw calls`).toBeLessThanOrEqual(120);

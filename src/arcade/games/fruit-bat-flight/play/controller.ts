@@ -79,12 +79,15 @@ export class FlightRun {
   }
   /**
    * Dawn Canopy's tailwind pulse while flying, from the engine's own speed (speedAt) at this moment:
-   * how much faster or slower than its plain speed the glider flies. Null when the world has none or
-   * nothing is flying. The scene draws it; the rules never read it.
+   * how much faster or slower than its plain speed the glider flies. A flight held by a pause, by "Tap
+   * to fly" or by its 3, 2, 1 count keeps its pulse (the clock is stopped, so it is the same), and the
+   * scene freezes it in place with everything else. Null when the world has none or nothing is flying.
+   * The scene draws it; the rules never read it.
    */
   tailwind(): FlightTailwindData | null {
     const s = this.state;
-    if (s.phase !== 'fly') return null;
+    const under = s.phase === 'paused' ? s.back : s.phase;
+    if (under !== 'fly' && under !== 'ready' && under !== 'count') return null;
     const r = this.course.recipe(s.first);
     if (!r.tailwind) return null;
     const t = seconds(s.time);

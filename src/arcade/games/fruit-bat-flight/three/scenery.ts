@@ -191,6 +191,17 @@ export function palmCrownGeometry(look: FlightWorldLook): BufferGeometry {
   ]);
 }
 
+/**
+ * A floor's leaves, moved so their highest point is y = 0 (the soft leaf floor the rules count), on a
+ * base filling the dark below them. Every world's floor ends here, so the y = 0 rule lives in one place.
+ */
+function floorBase(s: Sheet, deep: string): BufferGeometry[] {
+  const g = s.geometry();
+  g.computeBoundingBox();
+  g.translate(0, -g.boundingBox!.max.y, 0);
+  return [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], deep, 6)];
+}
+
 /** Soft sand: low rounded drifts in sand tones; `variant` 1 adds a beach morning-glory vine with pink flowers. */
 export function sandFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
@@ -214,10 +225,7 @@ export function sandFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeo
       softLeaf(s, x, topY - ry, z, rx, ry, Math.PI, light, dark, 12);
     }
   }
-  const g = s.geometry();
-  g.computeBoundingBox();
-  g.translate(0, -g.boundingBox!.max.y, 0);
-  const parts: BufferGeometry[] = [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], rows[rows.length - 1][1], 6)];
+  const parts = floorBase(s, rows[rows.length - 1][1]);
   if (variant === 1) {
     const vine = new Sheet();
     for (let k = 0; k < 6; k++) {
@@ -333,12 +341,13 @@ function floorFrond(s: Sheet, x: number, y: number, z: number, len: number, angl
 export function fernFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
   const rows = look.floor;
+  // The rows stand forward of a trunk's front face (z 0.51), so no sliver of trunk shows through a gap.
   const layout: readonly [number, number, number][] = [
-    [0, -0.3, 5],
-    [-0.45, -0.08, 5],
-    [-0.95, 0.12, 4],
-    [-1.5, 0.3, 4],
-    [-2.1, 0.46, 4],
+    [0, -0.12, 5],
+    [-0.45, 0.1, 5],
+    [-0.95, 0.3, 4],
+    [-1.5, 0.48, 4],
+    [-2.1, 0.64, 4],
   ];
   for (let r = 0; r < layout.length; r++) {
     const [topY, z, count] = layout[r];
@@ -353,10 +362,7 @@ export function fernFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeo
       floorFrond(s, x, topY - 0.25, z + 0.02, len, Math.PI / 2 + side * (0.5 + noise(seed + 3) * 0.5), light, dark);
     }
   }
-  const g = s.geometry();
-  g.computeBoundingBox();
-  g.translate(0, -g.boundingBox!.max.y, 0);
-  const parts: BufferGeometry[] = [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], rows[rows.length - 1][1], 6)];
+  const parts = floorBase(s, rows[rows.length - 1][1]);
   if (variant === 1) {
     for (const [x, y] of [[-0.9, -0.7], [-0.62, -0.82], [0.75, -1.05], [1.0, -0.92]] as const) {
       parts.push(
@@ -454,10 +460,7 @@ export function grassFloorGeometry(look: FlightWorldLook, variant = 0): BufferGe
       s.front([x + 0.02, topY - h, z + 0.01], [x + 0.13, topY - h, z + 0.01], [x + lean + 0.2, topY - h + tall * 0.8, z + 0.01], light);
     }
   }
-  const g = s.geometry();
-  g.computeBoundingBox();
-  g.translate(0, -g.boundingBox!.max.y, 0);
-  const parts: BufferGeometry[] = [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], rows[rows.length - 1][1], 6)];
+  const parts = floorBase(s, rows[rows.length - 1][1]);
   if (variant === 1) {
     for (const [x, y] of [[-0.95, -0.45], [-0.2, -0.8], [0.9, -0.55]] as const) {
       parts.push(flatDisc(0.08, 0.08, [x, y, 0.86], look.floorFlower, 8), flatDisc(0.03, 0.03, [x, y, 0.87], look.floorFlowerCore, 6));
@@ -569,10 +572,7 @@ export function taroFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeo
       softLeaf(s, x + rx * 0.32, topY - ry, z + 0.01, rx * 0.62, ry * 0.95, Math.PI - 0.35, light, dark, 12);
     }
   }
-  const g = s.geometry();
-  g.computeBoundingBox();
-  g.translate(0, -g.boundingBox!.max.y, 0);
-  const parts: BufferGeometry[] = [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], rows[rows.length - 1][1], 6)];
+  const parts = floorBase(s, rows[rows.length - 1][1]);
   if (variant === 1) {
     for (const [x, y] of [[-0.6, -0.95], [0.8, -0.7]] as const) {
       for (let k = 0; k < 5; k++) {
@@ -605,7 +605,8 @@ export function cliffFallsGeometry(top: string, haze: string, water: string, wid
   };
   fall(fx, width * 0.022);
   fall(fx + 0.12, width * 0.012);
-  return merge([cliff, falls.geometry()]);
+  // The water fades down into the same mist as its cliff, so it reads as far-off spray, never as a trunk.
+  return merge([cliff, verticalGradient(falls.geometry(), water, haze, -1, height * 0.9)]);
 }
 
 /** A distant tree fern: a slim trunk under an umbrella of arching fronds. */
@@ -706,10 +707,7 @@ export function petalFloorGeometry(look: FlightWorldLook, variant = 0): BufferGe
       softLeaf(s, x, topY - ry, z, rx, ry, Math.PI / 2 + (noise(seed + 2) - 0.5) * 1.2, light, dark, 10);
     }
   }
-  const g = s.geometry();
-  g.computeBoundingBox();
-  g.translate(0, -g.boundingBox!.max.y, 0);
-  const parts: BufferGeometry[] = [g, cyl(1.7, 1.7, 3.6, [0, -3.8, -0.5], rows[rows.length - 1][1], 6)];
+  const parts = floorBase(s, rows[rows.length - 1][1]);
   for (let k = 0; k < 9; k++) {
     const x = -1.4 + k * 0.35 + (noise(k + variant * 9) - 0.5) * 0.2;
     const y = -0.3 - noise(k * 5 + variant) * 1.2;
