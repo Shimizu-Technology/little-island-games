@@ -6,8 +6,11 @@
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { paradeLevel, type ParadeLevel } from '../parade/levels';
+import { RAIL_3D as SWITCH, railWholeGame } from './switch';
 
-export const RAIL_3D: ReadonlySet<WorldId | 'endless'> = new Set<WorldId | 'endless'>(['w1', 'endless']);
+/** The one Set behind the switch (play/switch.ts), so every reader sees the same worlds. */
+export const RAIL_3D = SWITCH as ReadonlySet<WorldId | 'endless'>;
+export { railWholeGame };
 
 /** The new game's own level for this one, or null when the old board plays it. */
 export function rail3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): ParadeLevel | null {

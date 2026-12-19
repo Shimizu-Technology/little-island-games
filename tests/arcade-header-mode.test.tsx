@@ -89,6 +89,16 @@ vi.mock('../src/arcade/games/rail-parade/play/choose', async importOriginal => {
   railPrior.worlds = [...served]; served.clear();
   return { ...actual, playsRail3D: (level: Parameters<typeof actual.playsRail3D>[0]) => rail.on ? level === 'endless' || level.world === 'w1' : actual.playsRail3D(level) };
 });
+// These headers were recorded with Palm Patrol's 3D off switch empty too, so this file empties it the same way
+// before the game list loads and puts its worlds back at the end (PP1.11 ships World 1 and Endless on). Palm
+// Patrol's 3D header is held by tests/patrol-switch.test.ts.
+const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  const served = actual.PALM_3D as Set<string>;
+  palmPrior.worlds = [...served]; served.clear();
+  return actual;
+});
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -134,6 +144,8 @@ afterEach(async () => {
 afterAll(async () => {
   const served = (await import('../src/arcade/games/rail-parade/play/choose')).RAIL_3D as Set<string>;
   served.clear(); for (const w of railPrior.worlds) served.add(w);
+  const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
+  palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
 });
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.

@@ -2,8 +2,8 @@
  * PP1.09: how every hit, armor knock, net, Crown arrival and capture, power-up bubble and catch, leaf shield
  * bounce, breeze shield, heart bump, clear beat and ending beat looks and sounds in the 3D grove (issue #232).
  * Everything here runs the real rules, the real moments and effects of the 3D board and the real grove
- * (GroveWorld), frame by frame as the board does, on courses this file builds. The exported `PALM_3D` stays
- * empty: these modules only run once a world is switched on.
+ * (GroveWorld), frame by frame as the board does, on courses this file builds. These modules run only in a
+ * world the switch turns on: the exported `PALM_3D` holds World 1 and Endless for the checkpoint (PP1.11).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -575,8 +575,8 @@ describe('sounds and haptics', () => {
 });
 
 describe('the off switch', () => {
-  it('ships PALM_3D empty: none of this runs until a world is switched on', () => {
-    expect(PALM_3D.size).toBe(0);
+  it('ships PALM_3D with World 1 and Endless at the checkpoint: none of this runs in any other world', () => {
+    expect([...PALM_3D]).toEqual(['w1', 'endless']);
   });
 });
 

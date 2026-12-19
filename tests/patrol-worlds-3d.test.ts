@@ -3,7 +3,8 @@
  * scenery in its own palette, under every Home sky and weather; every wave shape, dive and W5–W6 shield gap
  * is drawn where the rules put it, within 3 u, on the proved seeds' replays; Endless eases to the next world
  * every 4 waves with no jump, no pause and no change of rules; and every world stays within the frame budget
- * and frees all it builds. The exported PALM_3D set stays empty: the cycle is checked with a test's own set.
+ * and frees all it builds. The cycle is checked with a test's own set, whatever the exported PALM_3D holds
+ * (World 1 and Endless since PP1.11).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -48,7 +49,7 @@ const DEVICES = [
   { label: '1180x820', w: 1180, h: 820, top: 24, bottom: 20 },
 ] as const;
 const LATER: readonly GroveWorldId[] = ['w2', 'w3', 'w4', 'w5', 'w6'];
-/** A test's own switch with every world and Endless on (the exported PALM_3D stays empty). */
+/** A test's own switch with every world and Endless on, apart from the exported PALM_3D. */
 const ALL_ON = new Set<WorldId | 'endless'>(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']);
 const real: BotEngine = { step: patrolEngine.step!, reduce: patrolEngine.reduce };
 const proofs = JSON.parse(readFileSync('tests/fixtures/patrol-proofs.json', 'utf8')) as {

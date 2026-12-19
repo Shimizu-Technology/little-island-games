@@ -69,7 +69,7 @@ export function framePoints(w: number, h: number, width: number, height: number)
 }
 
 /**
- * World 1 and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
+ * Every world, Clever Chicks and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
  * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
  * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
  */
@@ -99,7 +99,7 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     run.configure({
       active: running, helper, onHud: setHud, onEnd: setEnding, onDone: () => setDone(true),
       // Each sound starts on the frame its moment happens, with no wait.
-      onSound: sound => { for (const p of paradeSounds(sound, run.state.direction)) onTone(p.key, p.haptic); },
+      onSound: (sound, heading = run.state.direction) => { for (const p of paradeSounds(sound, heading)) onTone(p.key, p.haptic); },
       // A screen reader hears the start, turns, chicks, the snake row, bumps, hearts and the result.
       onSay: reader ? announce : null,
     });

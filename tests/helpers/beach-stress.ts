@@ -81,8 +81,7 @@ export function stressTwists(level: LevelId | "endless", helper: boolean, mode: 
       run.fill(0);
     };
   begin();
-  const court = courtOf(s),
-    floor = minVy(helper);
+  const floor = minVy(helper);
   while (report.ticks < ticks) {
     if (s.phase !== "play") begin();
     frames++;
@@ -97,12 +96,16 @@ export function stressTwists(level: LevelId | "endless", helper: boolean, mode: 
     s = beachPlayStep(s, { type: "tick" }, frame);
     report.ticks += Math.max(0, s.tick - tickBefore);
     if (!validBeachPlay(s)) report.invalid++;
-    const cx = ringX(court, s.tideClock);
+    // Free Play changes its court as it steps up its tiers.
+    const court = courtOf(s),
+      cx = ringX(court, s.tideClock);
     if (court.pool) report.ringSpan = [Math.min(report.ringSpan[0], cx), Math.max(report.ringSpan[1], cx)];
     if (s.phase !== "play" || s.tick === tickBefore) continue;
     const elapsed = (s.tick - tickBefore) * TICK;
     s.balls.forEach((b, i) => {
       const a = before.balls[i];
+      // Free Play's second ball has only just joined, and is still waiting.
+      if (!a) return;
       report.maxSpin = Math.max(report.maxSpin, Math.abs(b.spin));
       if (b.wait !== 0) {
         onWall[i] = run[i] = 0;

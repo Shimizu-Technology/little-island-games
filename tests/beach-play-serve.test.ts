@@ -165,8 +165,9 @@ describe("the point breath on a one-ball court", () => {
     const later = tick(scored, 600);
     expect(ribbonShown(later)).toBe(false);
     expect(later.cue).toBe("point");
-    // Solo Free Play has no target, so no Match point either.
-    expect(ribbonShown(tick(untilPoint(toTop({ level: "endless" }, [12, 0])), 600))).toBe(false);
+    // Solo Free Play has no target, so no Match point either, however many points Bibi has. Twelve of
+    // the child's own points would be on Free Play's fourth tier (BB1.05), so Bibi holds them here.
+    expect(ribbonShown(tick(untilPoint(toTop({ level: "endless" }, [2, 12])), 600))).toBe(false);
   });
 
   it("shows Match point at a tie one point from the target, and when Seat 1 is a point away", () => {

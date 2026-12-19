@@ -67,8 +67,9 @@ describe('spoken lines and their recordings', () => {
     }
     await act(async () => { tree = create(<Probe/>); });
     for (const key of UNRECORDED) expect(say(key), key).toBe(false);
-    expect(say('arcade-rail-learn')).toBe(true);
-    expect(spoken).toEqual(['arcade-rail-learn']);
+    expect(UNRECORDED.has('arcade-crab-learn')).toBe(false);
+    expect(say('arcade-crab-learn')).toBe(true);
+    expect(spoken).toEqual(['arcade-crab-learn']);
   });
 
   it('speaks Rail Parade\'s new intro, recorded word for word', () => {
@@ -77,7 +78,12 @@ describe('spoken lines and their recordings', () => {
     expect(lines['arcade-rail-intro']).not.toMatch(/arrow|tap|brown/i);
     expect(UNRECORDED.has('arcade-rail-intro')).toBe(false);
     expect(clips['arcade-rail-intro']).toBe(lines['arcade-rail-intro']);
-    // Clever Chicks is still the old version at the checkpoint, so its line and recording stay as they are.
-    expect(UNRECORDED.has('arcade-rail-learn')).toBe(false);
+  });
+
+  it('keeps Clever Chicks\' new intro quiet until both voices speak its words', () => {
+    // Clever Chicks plays in the 3D garden from p1.12: one swipe, one step, onto the answers in order.
+    expect(lines['arcade-rail-learn']).toBe('One swipe, one step. Step onto the numbers in order, or spell the picture word. The parade waits for you.');
+    expect(lines['arcade-rail-learn']).not.toMatch(/collect|arrow|tap|hurry/i);
+    expect(UNRECORDED.has('arcade-rail-learn')).toBe(true);
   });
 });
