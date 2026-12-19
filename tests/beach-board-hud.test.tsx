@@ -468,7 +468,8 @@ describe('the match-end banners', () => {
         place({ phase: 'celebrate', party: PARTY_TICKS / 2, winner: 0, points: [5, 2], balls: [breathing(0, 0), rolling(180, y)] });
         await frame();
         const f = framing(), ball = runtime.frame!.balls[0];
-        expect(ball).toEqual({ x: 180, y });
+        // The ball is where it was placed. BB1.15's effects also hand it the rolling angle it keeps while it lies still.
+        expect(ball).toMatchObject({ x: 180, y });
         for (const i of [0, 1]) for (const d of all(`beach-banner-${i}`)) {
           expect(gapTo(f, d.rect, discs(f, ball).drawn), `${v.tag} ball at ${y}`).toBeGreaterThan(0);
           const label = d.node.findAll(n => (n.type as unknown) === 'Text')[0], size = flat(label.props.style).fontSize as number;
