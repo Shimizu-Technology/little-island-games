@@ -38,6 +38,8 @@ const constantFiles = new Set([
   "src/arcade/games/fruit-bat-flight/three/gliders.ts",
   "src/arcade/games/fruit-bat-flight/three/taviLook.ts",
   "src/arcade/games/fruit-bat-flight/play/drawing.ts",
+  // Beach Ball's paddle designs (#284).
+  "src/arcade/games/beach-ball/three/paddleLook.ts",
 ]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
@@ -239,6 +241,10 @@ describe("the arcade medallion's imports", () => {
 
   it("finds Canoe Cargo's pictures in companionArt", () => {
     expect(companionModules().map(relative)).toContain("src/arcade/games/canoe-cargo/play/pictures.tsx");
+  });
+
+  it("finds Beach Ball's pictures in companionArt", () => {
+    expect(companionModules().map(relative)).toContain("src/arcade/games/beach-ball/play/pictures.tsx");
   });
 
   it("let a companion picture import only React, react-native, react-native-svg, the Islander and constants", () => {
