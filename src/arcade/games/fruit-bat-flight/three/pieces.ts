@@ -1,8 +1,8 @@
 import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute, PlaneGeometry, Quaternion, Vector3 } from 'three';
-import { ball, box, cone, cyl, inflate, merge, paint, rbox } from '../../../kit3d/paint';
+import { ball, box, cyl, inflate, merge, paint, rbox } from '../../../kit3d/paint';
 import type { FlightWorldLook, SkyMoodLook } from './look';
 
-type P3 = readonly [number, number, number];
+export type P3 = readonly [number, number, number];
 
 /**
  * Cartoon ink thickness for foreground playfield items (trees, fruit). Trunk geometry keeps its outer
@@ -27,7 +27,7 @@ export const TRUNK_VARIANTS = 2;
  * Flat-shaded triangle sheet with per-vertex colours and optional per-vertex normals.
  * Used for the shapes the kit's primitives can't make: twisted roots, leaves, ribbons and silhouettes.
  */
-class Sheet {
+export class Sheet {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
@@ -196,12 +196,12 @@ const TRUNK_DETAILS: readonly TrunkDetail[] = [
   { proud: 3, knots: [[-0.2, 4.1, 1.3], [-2.9, 7.4, 1]], tufts: [[0.6, 2.7], [-2.4, 6.3], [1.7, 8.6]], root: [0.8, 1.4] },
 ];
 
-function radial(a: number, r: number, y: number): P3 {
+export function radial(a: number, r: number, y: number): P3 {
   return [Math.sin(a) * r, y, Math.cos(a) * r];
 }
 
 /** Flattened patch on the trunk surface: a fan between `rIn` (rim) and `rOut` (bulge), within the counted width. */
-function barkPatch(s: Sheet, a: number, y: number, ha: number, hy: number, rIn: number, rOut: number, color: string, n = 8): void {
+export function barkPatch(s: Sheet, a: number, y: number, ha: number, hy: number, rIn: number, rOut: number, color: string, n = 8): void {
   const centre = radial(a, rOut, y);
   const cn = radial(a, 1, 0);
   for (let k = 0; k < n; k++) {
@@ -335,7 +335,7 @@ export function nunuCrownGeometry(look: FlightWorldLook): BufferGeometry {
  * ---------------------------------------------------------------------------------------------- */
 
 /** Deterministic 0..1 noise for authored geometry (no Math.random). */
-function noise(n: number): number {
+export function noise(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
@@ -345,7 +345,7 @@ function noise(n: number): number {
  * (radians, 0 = up, PI = hanging down), domed normals so it shades like a cushion, and a lit upper half
  * and a shaded lower half split along its midrib.
  */
-function softLeaf(s: Sheet, cx: number, cy: number, z: number, rx: number, ry: number, tipAngle: number, light: string, shade: string, n = 12): void {
+export function softLeaf(s: Sheet, cx: number, cy: number, z: number, rx: number, ry: number, tipAngle: number, light: string, shade: string, n = 12): void {
   const centre: P3 = [cx, cy, z + 0.08 * Math.min(rx, ry)];
   const up: P3 = [0, 0, 1];
   const tipX = -Math.sin(tipAngle);
@@ -663,61 +663,91 @@ export function trailFruitGeometry(): BufferGeometry {
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * Wind streak: a curled ribbon of wind rising along +y, tapering in from a thin tail and ending in a
- * loose curl. Turned by PI around z for a downward gust. Both sides drawn, unlit.
+ * The gust's ink, the same in every world and under every sky: a deep indigo body inside a soft white rim.
+ * Seen as light against dark, one of the two always stands at least 3:1 (WCAG luminance contrast) from
+ * whatever is drawn behind it: the deep body against light and middle skies, clouds and hills, the white rim
+ * against night skies and dark hills. Both are cool and far from every fruit, so a warning never looks like
+ * something to catch: the golden fruit's yellows and its brown outline, and the coral trail fruit. The
+ * tailwind never uses either.
  */
-export function windRibbonGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
-  const s = new Sheet();
-  const pts: [number, number][] = [];
-  const bend = variant ? -1 : 1;
-  const rise = 1.05;
-  for (let k = 0; k <= 16; k++) {
-    const t = k / 16;
-    pts.push([bend * 0.07 * Math.sin(Math.PI * t * 1.2), -0.62 + rise * t]);
-  }
-  const [ex, ey] = pts[pts.length - 1];
-  const r0 = 0.14;
-  const cx = ex - bend * r0;
-  const turns = Math.PI * 2 * 1.05;
-  for (let k = 1; k <= 14; k++) {
-    const phi = (k / 14) * turns;
-    const r = r0 * (1 - phi / (Math.PI * 2 * 1.55));
-    pts.push([cx + bend * r * Math.cos(phi), ey + r * Math.sin(phi)]);
-  }
-  const total = pts.length - 1;
-  const widthAt = (i: number) => {
-    const t = i / total;
-    const tail = Math.min(1, t / 0.4);
-    return 0.05 * Math.pow(Math.sin((Math.PI / 2) * tail), 0.7) * (1 - 0.65 * Math.max(0, (t - 0.55) / 0.45)) + 0.004;
+export const GUST_INK = '#2A1F8F';
+export const GUST_EDGE = '#F6F5FF';
+/** The gust ribbon's body width and the rim on each side of it (world units, before an instance's scale). */
+export const GUST_STROKE = 0.09;
+export const GUST_OUTLINE = 0.03;
+/** The rim sits just behind the body. */
+const GUST_EDGE_Z = -0.012;
+
+/** A flat stroke along a polyline, `width(i)` wide at point i, both sides drawn; `cap` lengthens both ends. */
+function strokePath(s: Sheet, pts: readonly (readonly [number, number])[], width: (i: number) => number, colour: string, z: number, cap = 0): void {
+  const n = pts.length;
+  const at = (i: number): [number, number] => {
+    if (cap === 0 || (i > 0 && i < n - 1)) return [pts[i][0], pts[i][1]];
+    const [a, b] = i === 0 ? [pts[1], pts[0]] : [pts[n - 2], pts[n - 1]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [b[0] + ((b[0] - a[0]) / l) * cap, b[1] + ((b[1] - a[1]) / l) * cap];
   };
   const side = (i: number, sgn: number): P3 => {
     const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(total, i + 1)];
-    let nx = -(b[1] - a[1]);
-    let ny = b[0] - a[0];
-    const l = Math.hypot(nx, ny) || 1;
-    nx /= l;
-    ny /= l;
-    const w = widthAt(i) * 0.5 * sgn;
-    return [pts[i][0] + nx * w, pts[i][1] + ny * w, 0];
+    const b = pts[Math.min(n - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [nx, ny] = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    const [x, y] = at(i);
+    const w = width(i) * 0.5 * sgn;
+    return [x + nx * w, y + ny * w, z];
   };
-  for (let i = 0; i < total; i++) {
-    const col = i / total < 0.6 ? look.windStreak : look.windCurl;
-    s.twoSided(side(i, -1), side(i + 1, -1), side(i + 1, 1), col);
-    s.twoSided(side(i, -1), side(i + 1, 1), side(i, 1), col);
+  for (let i = 0; i < n - 1; i++) {
+    s.twoSided(side(i, -1), side(i + 1, -1), side(i + 1, 1), colour);
+    s.twoSided(side(i, -1), side(i + 1, 1), side(i, 1), colour);
+  }
+}
+
+/**
+ * Gust streak: a gently waving stroke of wind rising along +y from a thin tail to an open arrowhead, so a
+ * single still frame shows which way the gust will push. Turned by PI around z for a downward gust. Deep
+ * indigo inside a soft white rim (GUST_INK, GUST_EDGE), both sides drawn, unlit.
+ */
+export function windRibbonGeometry(variant = 0): BufferGeometry {
+  const s = new Sheet();
+  const bend = variant ? -1 : 1;
+  const stem: [number, number][] = [];
+  for (let k = 0; k <= 16; k++) {
+    const t = k / 16;
+    stem.push([bend * 0.07 * Math.sin(Math.PI * t * 1.2), -0.62 + 0.98 * t]);
+  }
+  const [ex, ey] = stem[stem.length - 1];
+  const tip: [number, number] = [ex, ey + 0.1];
+  stem.push(tip);
+  const arms: [number, number][][] = [
+    [[ex - 0.17, ey - 0.1], tip],
+    [[ex + 0.17, ey - 0.1], tip],
+  ];
+  const last = stem.length - 1;
+  // Full width from a third of the way up; the tail starts at a third of it.
+  const stemWidth = (i: number) => GUST_STROKE * (0.32 + 0.68 * Math.min(1, i / last / 0.34));
+  const armWidth = () => GUST_STROKE * 0.92;
+  for (const [colour, grow, z, cap] of [[GUST_EDGE, 2 * GUST_OUTLINE, GUST_EDGE_Z, GUST_OUTLINE], [GUST_INK, 0, 0, 0]] as const) {
+    strokePath(s, stem, i => stemWidth(i) + grow, colour, z, cap);
+    for (const arm of arms) strokePath(s, arm, () => armWidth() + grow, colour, z, cap || GUST_STROKE * 0.3);
   }
   return s.geometry();
 }
 
 /**
- * Still directional arrow cue for Reduce Motion gusts (pointing +y; turned by PI for -1).
- * Spec: "wind streaks become a still arrow".
+ * Dawn Canopy's tailwind, never a gust: a soft, flat breeze dash lying forward (x from -0.5 to 0.5), fuller
+ * toward its head, with no curl and in one quiet tint. Drawn see-through, behind the trees.
  */
-export function windStillArrowGeometry(look: FlightWorldLook): BufferGeometry {
-  return merge([
-    rbox(0.14, 0.72, 0.05, [0, -0.14, 0], look.windStreak, 0.035),
-    cone(0.28, 0.44, [0, 0.38, 0], look.windCurl, 4),
-  ]);
+export function tailwindDashGeometry(tint: string): BufferGeometry {
+  const s = new Sheet();
+  const n = 10;
+  const half = (t: number) => 0.034 * Math.sin(Math.PI * Math.pow(t, 0.75));
+  for (let k = 0; k < n; k++) {
+    const a = k / n;
+    const b = (k + 1) / n;
+    s.twoSided([a - 0.5, -half(a), 0], [b - 0.5, -half(b), 0], [b - 0.5, half(b), 0], tint);
+    s.twoSided([a - 0.5, -half(a), 0], [b - 0.5, half(b), 0], [a - 0.5, half(a), 0], tint);
+  }
+  return s.geometry();
 }
 
 /** Home weather particles: drifting leaf, snowflake, rain streak, and glowing firefly. */

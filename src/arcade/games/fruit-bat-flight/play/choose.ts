@@ -14,7 +14,7 @@
  */
 import { worldIds, type ArcadeLevel, type WorldId } from '../../../types';
 import { canopyLevel, type CanopyLevel } from '../flight/canopy';
-import { flightLevel, type FlightLevel } from '../flight/levels';
+import { FLYING_WORLDS, flightLevel, type FlightLevel } from '../flight/levels';
 import { FLIGHT_3D as SWITCH, flightWholeGame } from './switch';
 
 /** The switch itself lives in play/switch.ts, which imports nothing; this is the same set. */
@@ -35,3 +35,13 @@ export function canopy3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): CanopyL
 }
 export const playsFlight3D = (level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless') =>
   level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null || canopy3DLevel(level) !== null;
+
+/**
+ * The worlds Endless flies through, 25 trees each, in order from Sunset Forest (spec: Endless). Each
+ * world's scenery follows that world's own switch: at the checkpoint only Sunset Forest is on, so
+ * Endless stays in Sunset Forest; with every world on it travels through all six, then starts again.
+ */
+export function endlessScenery(): readonly WorldId[] {
+  const on = FLYING_WORLDS.filter(w => FLIGHT_3D.has(w));
+  return on.length ? on : ['w1'];
+}
