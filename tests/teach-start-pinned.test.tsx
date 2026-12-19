@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const runtime = vi.hoisted(() => ({ os: 'ios' }));
 vi.mock('react-native', () => {
@@ -36,7 +36,8 @@ const words = (node: ReactTestInstance): string => node.children.map(child => ty
 const is = (type: string) => (node: ReactTestInstance) => (node.type as unknown) === type;
 const starts = (within = tree!.root) => within.findAll(node => is('Pressable')(node) && /I’m ready/.test(words(node)));
 const inScroll = () => starts(tree!.root.find(is('ScrollView')));
-afterEach(async () => { await act(async () => tree?.unmount()); tree = undefined; runtime.os = 'ios'; });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
+afterEach(async () => { await act(async () => tree?.unmount()); tree = undefined; runtime.os = 'ios'; vi.unstubAllGlobals(); });
 
 const game = (id: string) => arcadeGames.find(g => g.id === id)!;
 const lessons = (played: () => void): [string, React.ReactElement][] => [
@@ -52,6 +53,11 @@ it.each(['ios', 'android', 'web'])('every lesson has one start button, outside t
     await draw(<Sheet overGame visible title="Show me" onClose={() => {}}>{lesson}</Sheet>);
     expect(starts(), name).toHaveLength(1);
     expect(inScroll(), name).toHaveLength(0);
+    // Read and tabbed to after the lesson, as it was at the lesson's end.
+    const order = tree!.root.findAll(node => is('ScrollView')(node) || node === starts()[0]);
+    expect(order.map(node => node.type), name).toEqual(['ScrollView', 'Pressable']);
+    // At the largest text the button stops growing at 2x, so the lesson keeps some room.
+    expect(starts()[0].findAll(is('Text')).map(node => node.props.maxFontSizeMultiplier), name).toEqual([2]);
     const before = played;
     await act(async () => { starts()[0].props.onPress(); });
     expect(played, name).toBe(before + 1);
@@ -72,4 +78,11 @@ it('a footer the caller passes wins, and outside a sheet the children are drawn 
   expect([words(tree!.root).includes('own footer'), words(tree!.root).includes('content footer')]).toEqual([true, false]);
   await draw(<SheetFooter>{'content footer'}</SheetFooter>);
   expect(words(tree!.root)).toBe('content footer');
+});
+it('a footer that leaves after another took its place leaves that one alone', async () => {
+  const show = (first: boolean) => draw(<Sheet visible title="Other" onClose={() => {}}>{first && <SheetFooter key="a">{'first footer'}</SheetFooter>}<SheetFooter key="b">{'second footer'}</SheetFooter></Sheet>);
+  await show(true);
+  expect(words(tree!.root)).toContain('second footer');
+  await show(false);
+  expect(words(tree!.root)).toContain('second footer');
 });

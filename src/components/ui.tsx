@@ -414,17 +414,19 @@ export function GameHeader({
     </View>
   );
 }
-/** How a sheet's own content hands it a footer: `SheetFooter` sets it, and clears it when it unmounts. */
-const SheetFooterSlot = createContext<((footer: React.ReactNode) => void) | null>(null);
+/** How a sheet's own content hands it a footer: each `SheetFooter` sets its own, and takes away only its own. */
+type PinnedFooter = { owner: object; footer: React.ReactNode } | null;
+const SheetFooterSlot = createContext<React.Dispatch<React.SetStateAction<PinnedFooter>> | null>(null);
 /**
  * Pins its children at the bottom of the sheet around it, for content that owns the sheet's primary action (a
  * lesson's start button). The action then shows without scrolling, however tall the content is. A sheet whose
- * caller has the action passes `footer` instead. Outside a sheet, the children are drawn in place.
+ * caller has the action passes `footer` instead. Outside a sheet, the children are drawn in place. A sheet shows
+ * one footer, the latest; one that unmounts after another took its place leaves that one alone.
  */
 export function SheetFooter({ children }: { children: React.ReactNode }) {
-  const pin = useContext(SheetFooterSlot);
-  useLayoutEffect(() => { pin?.(children); }, [pin, children]);
-  useLayoutEffect(() => () => pin?.(null), [pin]);
+  const pin = useContext(SheetFooterSlot), [owner] = useState(() => ({}));
+  useLayoutEffect(() => { pin?.({ owner, footer: children }); }, [pin, owner, children]);
+  useLayoutEffect(() => () => pin?.(now => now?.owner === owner ? null : now), [pin, owner]);
   return pin ? null : <>{children}</>;
 }
 /**
@@ -467,7 +469,7 @@ export function Sheet({
   // The browser's modal has no such trouble and keeps the keyboard focus inside, so the web uses it and closes it at once.
   const web = Platform.OS === "web", inScreen = overGame && !web, atOnce = overGame && web;
   const [shown, setShown] = useState(visible);
-  const [pinned, setPinned] = useState<React.ReactNode>(null), footer = ownFooter ?? pinned;
+  const [pinned, setPinned] = useState<PinnedFooter>(null), footer = ownFooter ?? pinned?.footer;
   useSheetPresence(shown, presence);
   const heading = useRef<React.ComponentRef<typeof Text>>(null);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
