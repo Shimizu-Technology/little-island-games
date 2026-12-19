@@ -20,6 +20,7 @@ import {
   createBeachPlay,
   paddleWidth,
   terminal,
+  type BeachEvent,
   type BeachFixed,
   type BeachHold,
   type BeachPlayInput,
@@ -90,6 +91,11 @@ export class BeachRun {
   onDone: (result: BeachPlayResult) => void = () => {};
   /** What a screen reader hears, or null while none is on: then nothing is worked out or said. */
   onSay: ((words: string) => void) | null = null;
+  /**
+   * Every cue the last drawn frame's ticks raised, in order: the board's effects, sounds and haptics
+   * read it after each step. It is emptied in place at the start of every step, never replaced.
+   */
+  readonly heard: BeachEvent[] = [];
   /** Input waiting for the next drawn frame. It is emptied in place, never replaced. */
   private readonly waiting: BeachPlayInput[] = [];
   /** Touch fingers the surface has put down and not lifted. */
@@ -221,13 +227,14 @@ export class BeachRun {
    * frames pass 0 and change nothing.
    */
   step(dt: number) {
+    this.heard.length = 0;
     if (!(dt > 0)) return;
     this.greet();
     const waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.applyTouch(waiting[i]);
     waiting.length = 0;
     this.keyboard(dt);
-    this.moved(beachPlayStep(this.state, TICK, dt));
+    this.moved(beachPlayStep(this.state, TICK, dt, this.heard));
   }
   /**
    * Held keys and the reader's slides act as one finger per seat, put down on the paddle itself so it

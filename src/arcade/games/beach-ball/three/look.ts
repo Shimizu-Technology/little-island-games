@@ -84,6 +84,12 @@ export const BEACH_ACTORS = {
   splashDeep: '#8FE3EA',
   confettiStar: '#FFD95A',
   windStreak: '#FFFFFF',
+  /** Bibi's tiring sparks and the sparks of a wall bounce or a surf splash: a warm sunny gold. */
+  spark: '#FFE27A',
+  /** A float ring bounce's ripple, a clear lagoon turquoise. */
+  ringRipple: '#1E9FB0',
+  /** Bibi's steady tired outline under Reduce Motion, a soft cream. */
+  tiredOutline: '#FFF4D2',
 } as const;
 
 export type BeachLook = {

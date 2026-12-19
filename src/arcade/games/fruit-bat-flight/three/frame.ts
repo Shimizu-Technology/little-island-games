@@ -42,6 +42,22 @@ export type FlightWindData = {
   readonly secondsRemaining: number;
 };
 
+/**
+ * Dawn Canopy's tailwind pulse right now (p2.07): `share` is how much faster (+) or slower (-) than its
+ * plain speed the glider is flying, read from the rules' own speed, and `amp` the pulse's size.
+ */
+export type FlightTailwindData = {
+  readonly share: number;
+  readonly amp: number;
+};
+/** How strongly the tailwind pulse shows, 0 at its slowest to 1 at its fastest. */
+export const tailwindStrength = (t: FlightTailwindData) => Math.max(0, Math.min(1, (t.share / t.amp + 1) / 2));
+/** Under Reduce Motion the tailwind's still sign keeps one of three steps: slow, steady and fast. */
+export const tailwindStep = (t: FlightTailwindData): 0 | 1 | 2 => {
+  const u = tailwindStrength(t);
+  return u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+};
+
 export type FlightIslanderFrame = {
   /** Centre of the 0.06 H x 0.06 H touch oval along the flight (H). */
   readonly x: number;
@@ -60,6 +76,8 @@ export type FlightSceneFrame = {
   readonly trees: readonly FlightTreeData[];
   readonly fruit: readonly FlightFruitData[];
   readonly wind?: FlightWindData | null;
+  /** The tailwind pulse while flying in a world that has one; null or absent for none. */
+  readonly tailwind?: FlightTailwindData | null;
   /** Viewport size in pixels (> 0). */
   readonly width: number;
   readonly height: number;
