@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Matrix4, type InstancedMesh } from 'three';
+import { Matrix4, Vector3, type InstancedMesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import type { WorldId } from '../src/arcade/types';
 import { decodeSteps, fly, type Step } from '../src/arcade/games/fruit-bat-flight/flight/bot';
@@ -22,6 +22,7 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { FLIGHT_LOOKS, tailwindLength, tailwindStrength, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three';
+import { ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H, MIN_LOOKAHEAD_SECONDS } from '../src/arcade/games/fruit-bat-flight/three/view';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -343,5 +344,66 @@ describe('Endless travels through the worlds every 25 trees, with the rules unto
       served.clear();
       for (const w of was) served.add(w);
     }
+  });
+});
+
+describe('the next tree is on screen at least 1.5 s before it arrives, in every world, on every screen', () => {
+  const SIZES = [
+    [390, 844], [320, 568], // phones, portrait
+    [844, 390], [568, 320], // phones, landscape
+    [820, 1180], [1180, 820], [1024, 1366], [1366, 1024], // iPads, both ways
+  ] as const;
+  /** The fastest a level flies: its speed at the top of its tailwind's pulse. */
+  const topSpeed = (level: FlightLevel) => level.recipe.speed * (1 + (level.recipe.tailwind?.amp ?? 0));
+  const fastest = FLYING_WORLDS.map((world) => flightLevels().filter((l) => l.world === world).reduce((a, b) => (topSpeed(b) > topSpeed(a) ? b : a)));
+
+  it("flies each world's fastest level at its top speed no faster than the view was sized for", () => {
+    expect(fastest.map((l) => l.world)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    for (const level of fastest) expect(topSpeed(level), level.id).toBeLessThanOrEqual(MAX_FLIGHT_SPEED_H + 1e-12);
+  });
+
+  it("shows a third of each tree, through the board's own camera, 1.5 s before its near edge meets the Islander", () => {
+    const tightest: Record<string, number> = {};
+    for (const level of fastest) {
+      const course = courseFor(level, level.seeds[0]);
+      for (const [width, height] of SIZES) {
+        const label = `${level.id} ${width}x${height}`;
+        // For each frame: when it was, and how far across the screen a third of each drawn tree reaches (1 = the right edge).
+        const frames: { t: number; x: number; shown: Map<number, number> }[] = [];
+        flyBoard(level, levelSteps(level), {
+          width, height,
+          visit: ({ run, stage }) => {
+            const s = run.state;
+            // Where trunks are drawn (the matrices hold 32-bit floats).
+            const drawn = matrices(internals(stage).trunks[0].lit).concat(matrices(internals(stage).trunks[1].lit)).map((e) => e[12]);
+            const shown = new Map<number, number>();
+            s.trees.forEach((_, j) => {
+              const tree = course.tree(s.first + j);
+              if (!drawn.some((x) => Math.abs(x - tree.x * WORLD_H) < 1e-4)) return;
+              const p = new Vector3((tree.x - tree.width / 2 + tree.width / 3) * WORLD_H, tree.mid * WORLD_H, 0).project(stage.world.camera);
+              shown.set(s.first + j, (p.x + 1) / 2);
+            });
+            frames.push({ t: seconds(s.time), x: s.x, shown });
+          },
+        });
+        const last = frames.at(-1)!;
+        let checked = 0;
+        for (let i = 1; i < level.target; i++) {
+          const tree = course.tree(i);
+          const arrives = frames.find((f) => f.x + ISLANDER_OVAL_W / 2 >= tree.x - tree.width / 2);
+          if (!arrives || arrives === last) continue;
+          // The last frame drawn at or before 1.5 s earlier.
+          const before = frames.filter((f) => f.t <= arrives.t - MIN_LOOKAHEAD_SECONDS).at(-1);
+          if (!before) continue;
+          const reach = before.shown.get(i);
+          expect(reach, `${label}: tree ${i} not drawn 1.5 s before it arrives`).toBeDefined();
+          expect(reach!, `${label}: tree ${i}`).toBeLessThanOrEqual(1 + 1e-9);
+          tightest[`${width}x${height}`] = Math.max(tightest[`${width}x${height}`] ?? 0, reach!);
+          checked++;
+        }
+        expect(checked, label).toBeGreaterThanOrEqual(level.target - 4);
+      }
+    }
+    console.log('furthest a tree\'s third reached across the screen 1.5 s before arriving (1 = right edge):', tightest);
   });
 });
