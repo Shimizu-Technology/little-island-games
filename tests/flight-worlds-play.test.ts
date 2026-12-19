@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Color, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type MeshBasicMaterial } from 'three';
+import { Color, Matrix4, SRGBColorSpace, Vector3, type BufferGeometry, type InstancedMesh, type MeshBasicMaterial } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
 import type { WorldId } from '../src/arcade/types';
@@ -17,17 +17,27 @@ import { flightStep, seconds, type FlightState } from '../src/arcade/games/fruit
 import { FLYING_WORLDS, flightLevel, flightLevels, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { provedFlight } from '../src/arcade/games/fruit-bat-flight/flight/proved';
 import { engineOn } from '../src/arcade/games/fruit-bat-flight/flight/prove';
-import { DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
+import { BOTTOM, DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
 import { FLIGHT_3D, endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
+import type { FlightHud } from '../src/arcade/games/fruit-bat-flight/play/hud';
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
+import { STILL_CUE_PILL, STILL_CUE_SLOT, STILL_CUE_TAILWIND } from '../src/arcade/games/fruit-bat-flight/play/stillCueLook';
 import {
   FLIGHT_LOOKS,
   FLOOR_FRONT_Z,
   FlightWorld,
+  GUST_EDGE,
+  GUST_INK,
+  STILL_ARROW_BODY,
+  STILL_ARROW_DRAWN,
+  STILL_ARROW_PT,
+  STILL_CHEVRON_PT,
   STILL_CUE_Z,
   TAILWIND_OPACITY,
+  TAILWIND_STILL_OPACITY,
+  tailwindEdge,
   tailwindLength,
   tailwindStrength,
   tailwindTint,
@@ -35,6 +45,7 @@ import {
   weatherLeafGeometry,
   weatherRainGeometry,
   weatherSnowGeometry,
+  windStillArrowGeometry,
   WORLD_H,
   type FlightWorldLook,
   type SkyMoodLook,
@@ -248,7 +259,8 @@ describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules 
     expect(steps.length, `sizes ${steps}`).toBeLessThanOrEqual(3);
     const big = sizes.filter(s => s.u > 0.9).map(s => s.size);
     const small = sizes.filter(s => s.u < 0.1).map(s => s.size);
-    expect(Math.min(...big)).toBeGreaterThan(Math.max(...small) * 1.3);
+    // Its steps on the screen (points): smallest at the slowest, largest at the fastest.
+    expect(Math.min(...big) / Math.max(...small)).toBeCloseTo(STILL_CHEVRON_PT[2] / STILL_CHEVRON_PT[0], 3);
   });
 
   it('draws no tailwind in any world without one, nor in Endless', () => {
@@ -511,14 +523,17 @@ describe('the tailwind never looks like a gust warning', () => {
       expect(ribbon.y / ribbon.x, 'the gust ribbon stands up').toBeGreaterThan(2);
       const chevron = box(w.tailwindStill.mesh.geometry);
       const arrow = box(w.windStillArrows.mesh.geometry);
-      expect(chevron.y, 'chevron is smaller than the gust arrow').toBeLessThan(arrow.y * 0.6);
-      expect(chevron.z, 'chevron is flat').toBeLessThan(1e-6);
+      // Both are drawn to a size on screen (points, the Reduce Motion test below): the chevron never larger than the arrow.
+      expect(Math.max(...STILL_CHEVRON_PT), 'chevron is never larger than the gust arrow').toBeLessThanOrEqual(STILL_ARROW_PT.blowing);
+      expect(chevron.z, 'chevron is flat, its soft outline just behind it').toBeLessThan(0.02);
       expect(arrow.z, 'the gust arrow has its outline behind it').toBeGreaterThan(0.01);
       // Tint: none of the gust's colours (how much less it stands out is measured with the gust warning below).
       const sky = world.look.sky;
       const tint = tailwindTint(sky).toLowerCase();
-      for (const g of tail) expect([...colours(g.mesh.geometry)], timeOfDay).toEqual([tint]);
-      for (const g of gust) for (const c of colours(g.mesh.geometry)) expect(tint, timeOfDay).not.toBe(c);
+      const edge = tailwindEdge(sky).toLowerCase();
+      expect([...colours(w.tailwindStreaks.mesh.geometry)], timeOfDay).toEqual([tint]);
+      expect([...colours(w.tailwindStill.mesh.geometry)].sort(), timeOfDay).toEqual([tint, edge].sort());
+      for (const g of gust) for (const c of colours(g.mesh.geometry)) for (const t of [tint, edge]) expect(t, timeOfDay).not.toBe(c);
       // Drawn behind the gust streaks.
       expect(w.tailwindStreaks.mesh.renderOrder).toBeLessThan(w.windStreaks.mesh.renderOrder);
       world.dispose();
@@ -529,6 +544,8 @@ describe('the tailwind never looks like a gust warning', () => {
 describe('the gust warning is the clearest moving cue, under every sky and weather', () => {
   /** How far (CIE76) a gust's ink must stand from everything it is seen against. */
   const GUST_BAR = 25;
+  /** How far (CIE76) the still tailwind chevron, tint or outline, must stand from the leaves it sits on, so it is never faint. */
+  const CHEVRON_BAR = 20;
   /** Everything a gust streak crosses in the sky: the sky, the far land and trees, the clouds and the haze, Rainforest Falls' water too. */
   const skyBehind = (look: FlightWorldLook, sky: SkyMoodLook) => [
     sky.skyTop, sky.skyMid, sky.skyHorizon, sky.ridgeFar, sky.ridgeFarHaze, sky.ridgeNear, sky.ridgeNearHaze,
@@ -546,6 +563,7 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
   it(`stands at least ${GUST_BAR} (CIE76) from every sky, far land and cloud it crosses, and its still arrow from every leaf floor, always above the tailwind`, () => {
     const low: string[] = [];
     const least: Record<string, string> = {};
+    const chevronLeast: Record<string, number> = {};
     for (const id of FLYING_WORLDS)
       for (const timeOfDay of timesOfDay)
         for (const weather of weatherKinds) {
@@ -558,7 +576,7 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
           const arrow = inksOf(w.windStillArrows.mesh.geometry);
           const tail = tailwindTint(sky);
           let leastHere = Infinity;
-          // The streaks: the amber body alone clears the bar on everything behind it, and more than the tailwind does.
+          // The streaks: the indigo body alone clears the bar on everything behind it, and more than the tailwind does.
           for (const bg of skyBehind(look, sky)) {
             const d = contrast(ribbon.body, bg);
             leastHere = Math.min(leastHere, d);
@@ -567,12 +585,18 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
             if (quiet >= d) low.push(`${where}: the tailwind (${quiet.toFixed(1)}) stands out more than the streak (${d.toFixed(1)}) on ${bg}`);
           }
           // The still arrow, below the playfield on the leaf floor: the same, against every row of leaves.
+          // The still chevron there (Dawn Canopy's tailwind) is its tint with a soft outline of its own: never
+          // faint, so one of the two always stands CHEVRON_BAR clear of the leaves, yet never as loud as the arrow.
+          const tailEdge = tailwindEdge(sky);
           for (const bg of look.floor.flat()) {
             const d = contrast(arrow.body, bg);
             leastHere = Math.min(leastHere, d);
             if (d < GUST_BAR) low.push(`${where}: arrow ${arrow.body} on leaves ${bg}: ${d.toFixed(1)}`);
-            const quiet = contrast(over(bg, tail, TAILWIND_OPACITY), bg);
-            if (quiet >= d) low.push(`${where}: the tailwind chevron (${quiet.toFixed(1)}) stands out more than the arrow (${d.toFixed(1)}) on ${bg}`);
+            const loud = Math.max(d, contrast(arrow.edge, bg));
+            const chevron = Math.max(contrast(over(bg, tail, TAILWIND_STILL_OPACITY), bg), contrast(over(bg, tailEdge, TAILWIND_STILL_OPACITY), bg));
+            if (id === 'w6') chevronLeast[`${timeOfDay} ${weather}`] = Math.min(chevronLeast[`${timeOfDay} ${weather}`] ?? Infinity, chevron);
+            if (id === 'w6' && chevron < CHEVRON_BAR) low.push(`${where}: the tailwind chevron is faint on ${bg}: ${chevron.toFixed(1)}`);
+            if (chevron >= loud) low.push(`${where}: the tailwind chevron (${chevron.toFixed(1)}) stands out more than the arrow (${loud.toFixed(1)}) on ${bg}`);
           }
           // Snow, rain, leaves and fireflies pass in front: the body or its outline always stands clear of them.
           for (const p of particles[weather])
@@ -584,6 +608,23 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
           world.dispose();
         }
     console.log('least contrast of the gust warning (streaks on the sky, still arrow on the leaves):', least);
+    console.log('least contrast of the still tailwind chevron on Dawn Canopy\'s leaves:', Object.fromEntries(Object.entries(chevronLeast).map(([k, v]) => [k, v.toFixed(1)])));
+    expect(low).toEqual([]);
+  });
+
+  it(`in the HUD too: on the HUD's dark pill over any sky, the arrow stands ${GUST_BAR} clear and the chevron is seen but quieter`, () => {
+    // The pill is 72% opaque; what shows through it ranges from black to white.
+    const [r, g, b, a] = STILL_CUE_PILL.background.match(/[\d.]+/g)!.map(Number);
+    const pill = `#${new Color().setRGB(r / 255, g / 255, b / 255, SRGBColorSpace).getHexString(SRGBColorSpace)}`;
+    const low: string[] = [];
+    for (const behind of ['#000000', '#ffffff', '#87ceeb', '#ffd54f', '#2e7d32']) {
+      const bg = over(behind, pill, a);
+      const arrow = contrast(GUST_INK, bg);
+      const chevron = contrast(over(bg, STILL_CUE_TAILWIND.colour, STILL_CUE_TAILWIND.opacity), bg);
+      if (arrow < GUST_BAR) low.push(`arrow on the pill over ${behind}: ${arrow.toFixed(1)}`);
+      if (chevron < CHEVRON_BAR) low.push(`chevron faint on the pill over ${behind}: ${chevron.toFixed(1)}`);
+      if (chevron >= arrow) low.push(`chevron (${chevron.toFixed(1)}) louder than the arrow (${arrow.toFixed(1)}) over ${behind}`);
+    }
     expect(low).toEqual([]);
   });
 
@@ -613,7 +654,7 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
     g.computeBoundingBox();
     const { min, max } = g.boundingBox!;
     const at = (f: number) => min.y + f * (max.y - min.y);
-    // The stem, from 40% to 70% of the way up: a full amber body with outline on both sides.
+    // The stem, from 40% to 70% of the way up: a full indigo body with outline on both sides.
     for (let f = 0.4; f <= 0.701; f += 0.05) {
       expect(across(g, body, at(f)), `stem body at ${f.toFixed(2)}`).toBeGreaterThanOrEqual(0.085);
       expect(across(g, edge, at(f)) - across(g, body, at(f)), `outline at ${f.toFixed(2)}`).toBeGreaterThanOrEqual(0.04);
@@ -629,97 +670,223 @@ describe('the gust warning is the clearest moving cue, under every sky and weath
   });
 });
 
-describe('Reduce Motion: the still gust arrow and tailwind chevron sit below the playfield, in front of the leaves, clear of everything', () => {
-  const SIZES = [[390, 844], [320, 568], [844, 390], [568, 320], [820, 1180], [1180, 820], [1024, 1366], [1366, 1024]] as const;
-  /** A box (world units, at depth z) as the screen shows it: its corners through the board's camera. */
-  const onScreen = (camera: FlightStage['world']['camera'], x0: number, x1: number, y0: number, y1: number, z: number) => {
+describe('the gust warning never looks like golden fruit', () => {
+  /** How far (CIE76) and how far round the colour wheel the gust's inks stand from the golden fruit a child chases. */
+  const FRUIT_BAR = 30;
+  const FRUIT_HUE = 60;
+  const hue = (hex: string) => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).h * 360;
+  const hueApart = (a: string, b: string) => { const d = Math.abs(hue(a) - hue(b)) % 360; return Math.min(d, 360 - d); };
+
+  it(`keeps the gust's ink and outline at least ${FRUIT_BAR} (CIE76) and ${FRUIT_HUE} degrees of hue from the golden fruit's lit, shaded and outline colours`, () => {
+    const world = new FlightWorld('w4', defaultLook);
+    const w = world as unknown as Internals;
+    // The fruit as drawn: its own colours, the same on its shaded side, and the deep outline it is drawn with;
+    // and the lit mango as the day and sunset sheets show it, sampled from the screen.
+    const lit = [...colours(w.goldenFruit.lit.mesh.geometry)];
+    const shaded = lit.map(c => `#${new Color(c).multiplyScalar(0.55).getHexString()}`);
+    const outline = `#${(w.goldenFruit.ink.mesh.material as MeshBasicMaterial).color.getHexString()}`;
+    const onScreen = ['#e6b73c', '#e19726', '#e5a833', '#da9627', '#d1b144', '#c8912c'];
+    const fruit = [...lit, ...shaded, outline, ...onScreen];
+    // Every ink the gust is drawn in: the streaks' and the still arrow's (the HUD arrow uses the same two).
+    const inks = [...new Set([...colours(w.windStreaks.mesh.geometry), ...colours(w.windStillArrows.mesh.geometry)])];
+    expect(inks.sort()).toEqual([GUST_EDGE.toLowerCase(), GUST_INK.toLowerCase()].sort());
+    const near: string[] = [];
+    let least = { d: Infinity, h: Infinity };
+    for (const ink of inks)
+      for (const f of fruit) {
+        const d = contrast(ink, f);
+        const h = hueApart(ink, f);
+        least = { d: Math.min(least.d, d), h: Math.min(least.h, h) };
+        if (d < FRUIT_BAR || h < FRUIT_HUE) near.push(`${ink} vs fruit ${f}: ${d.toFixed(1)}, ${h.toFixed(0)} degrees`);
+      }
+    console.log('gust ink nearest the golden fruit:', least.d.toFixed(1), 'CIE76,', least.h.toFixed(0), 'degrees of hue');
+    expect(near).toEqual([]);
+    world.dispose();
+  });
+});
+
+describe('Reduce Motion: the still gust arrow and tailwind chevron, below the playfield in the leaves or in the HUD, clear of everything', () => {
+  /** The eight screens, each with the share the real header and HUD take at its top (tests/flight-play-scene.test.ts). */
+  const SIZES = [[390, 844, 0.24], [320, 568, 0.24], [844, 390, 0.16], [568, 320, 0.16], [820, 1180, 0.14], [1180, 820, 0.11], [1024, 1366, 0.14], [1366, 1024, 0.11]] as const;
+  /** Where each screen shows them: in the leaves wherever the band below the playfield holds them, in the HUD on its side. */
+  const WHERE: Record<string, 'leaves' | 'hud'> = {
+    '390x844': 'leaves', '320x568': 'leaves', '844x390': 'hud', '568x320': 'hud',
+    '820x1180': 'leaves', '1180x820': 'hud', '1024x1366': 'leaves', '1366x1024': 'leaves',
+  };
+  /** A HUD pill's height at the largest text the HUD allows (1.3 times): the cue's pill stands below the others. */
+  const HUD_PILL_MAX = 40;
+  /** A box (world units, at depth z) as the screen shows it, in points from the top left: its corners through the board's camera. */
+  const onScreen = (camera: FlightStage['world']['camera'], width: number, height: number, x0: number, x1: number, y0: number, y1: number, z: number) => {
     const ps = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => new Vector3(x, y, z).project(camera));
-    return { x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) };
+    const xs = ps.map(p => ((p.x + 1) / 2) * width);
+    const ys = ps.map(p => ((1 - p.y) / 2) * height);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   };
   type Rect = ReturnType<typeof onScreen>;
   const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
-  /** An instanced shape's drawn box: its geometry's box through its own matrix. */
-  const boxOf = (b: Batch, e: number[]) => {
+  /** An instanced shape's drawn box (or the box of its triangles in one colour): its geometry's box through its own matrix. */
+  const boxOf = (b: Batch, e: number[], colour?: string) => {
     const g = b.mesh.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
+    let lo = new Vector3();
+    let hi = new Vector3();
+    if (colour) {
+      const p = g.getAttribute('position');
+      const c = g.getAttribute('color');
+      lo.set(Infinity, Infinity, Infinity);
+      hi.set(-Infinity, -Infinity, -Infinity);
+      for (let i = 0; i < p.count; i++) {
+        if (`#${new Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString()}` !== colour.toLowerCase()) continue;
+        const v = new Vector3(p.getX(i), p.getY(i), p.getZ(i));
+        lo.min(v);
+        hi.max(v);
+      }
+    } else {
+      if (!g.boundingBox) g.computeBoundingBox();
+      lo = g.boundingBox!.min;
+      hi = g.boundingBox!.max;
+    }
     const m = new Matrix4().fromArray(e);
-    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => new Vector3(k & 1 ? g.boundingBox!.max.x : g.boundingBox!.min.x, k & 2 ? g.boundingBox!.max.y : g.boundingBox!.min.y, k & 4 ? g.boundingBox!.max.z : g.boundingBox!.min.z).applyMatrix4(m));
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => new Vector3(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z).applyMatrix4(m));
     return {
       x0: Math.min(...corners.map(c => c.x)), x1: Math.max(...corners.map(c => c.x)),
       y0: Math.min(...corners.map(c => c.y)), y1: Math.max(...corners.map(c => c.y)),
       z0: Math.min(...corners.map(c => c.z)), z1: Math.max(...corners.map(c => c.z)), z: e[14],
     };
   };
+  /** How near the camera an instance reaches (its depth plus its geometry's front, turned only about z). */
+  const front = (b: Batch, e: number[]) => {
+    const g = b.mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    return e[14] + Math.max(g.boundingBox!.max.z * e[10], g.boundingBox!.min.z * e[10]);
+  };
+  const KINDS = ['playfield', 'header', 'behind', 'trunk', 'opening', 'fruit', 'islander', 'tavi', 'offScreen', 'small', 'moved', 'both', 'where'] as const;
 
-  it('in portrait and landscape on all eight sizes, through whole flights with gusts and the tailwind: never in the playfield, never behind a tree or the leaves, never over a tree, an opening or fruit, clear of the Islander and Tavi, still on the screen', () => {
-    let seen = 0;
-    const fails: Record<string, string[]> = { playfield: [], behind: [], trunk: [], opening: [], fruit: [], islander: [], tavi: [], offScreen: [], moved: [] };
-    const fail = (kind: string, what: string) => {
-      if (fails[kind].length < 3) fails[kind].push(what);
+  /**
+   * Checks one frame's still cues as the board shows them: the forest's in the leaves, or the HUD's pill (play/StillCue.tsx)
+   * in the HUD column after the hearts, the left inset 10 pt, 6 pt between pills.
+   */
+  function checkFrame(stage: FlightStage, s: FlightState, hud: FlightHud, course: ReturnType<typeof courseFor>, size: { width: number; height: number; clear: number }, at: string, fail: (kind: typeof KINDS[number], what: string) => void, places: Set<string>, modes: Set<string>) {
+    const { width, height, clear } = size;
+    const w = internals(stage);
+    const world = stage.world;
+    const cam = world.camera;
+    const t = seconds(s.time);
+    const shape = (x0: number, x1: number, y0: number, y1: number, z: number) => onScreen(cam, width, height, x0, x1, y0, y1, z);
+    const arrows = matrices(w.windStillArrows);
+    const chevrons = matrices(w.tailwindStill);
+    const inLeaves = stage.stillCuesInLeaves;
+    modes.add(inLeaves ? 'leaves' : 'hud');
+    const gust = s.wind !== null && s.wind.mode !== 'calm';
+    // The things a cue must keep clear of: the Islander, Tavi, the openings not yet flown through and their fruit.
+    const r = world.rider.root.position;
+    const rider = shape(r.x - RIDER_BOX.back, r.x + RIDER_BOX.front, r.y - RIDER_BOX.below, r.y + RIDER_BOX.above, 0);
+    const tavi = world.companion.drawnAt?.() ?? null;
+    const taviBox = tavi && shape(tavi.x - TAVI_REACH, tavi.x + TAVI_REACH, tavi.y - TAVI_REACH, tavi.y + TAVI_REACH, TAVI_Z);
+    const back = r.x - RIDER_BOX.back;
+    const openings = s.trees.flatMap((p, j) => {
+      const tree = course.tree(s.first + j);
+      if ((tree.x + tree.width / 2) * WORLD_H < back) return [];
+      const half = openAt(tree, p.open, t, s.x) / 2;
+      const mid = midAt(tree, t, s.x);
+      return [shape((tree.x - tree.width / 2) * WORLD_H, (tree.x + tree.width / 2) * WORLD_H, (mid - half) * WORLD_H, (mid + half) * WORLD_H, 0)];
+    });
+    const fruit = [w.goldenFruit.ink, w.trailFruit.ink].flatMap(b => matrices(b).map(e => boxOf(b, e))).filter(b => b.x1 >= back).map(b => shape(b.x0, b.x1, b.y0, b.y1, b.z1));
+    const clearOf = (box: Rect, what: string) => {
+      if (overlap(box, rider)) fail('islander', what);
+      if (taviBox && overlap(box, taviBox)) fail('tavi', what);
+      if (openings.some(b => overlap(box, b))) fail('opening', what);
+      if (fruit.some(b => overlap(box, b))) fail('fruit', what);
+      if (!(box.x0 >= 0 && box.x1 <= width && box.y0 >= 0 && box.y1 <= height)) fail('offScreen', `${what}: ${JSON.stringify(box)}`);
+      if (box.y0 < clear * height) fail('header', what);
     };
-    /** How near the camera an instance reaches (its depth plus its geometry's front, turned only about z). */
-    const front = (b: Batch, e: number[]) => {
-      const g = b.mesh.geometry;
-      if (!g.boundingBox) g.computeBoundingBox();
-      return e[14] + Math.max(g.boundingBox!.max.z * e[10], g.boundingBox!.min.z * e[10]);
+    if (!inLeaves) {
+      // In the HUD: the forest draws neither, and the pill stands in the HUD's column after the hearts.
+      if (arrows.length || chevrons.length) fail('both', at);
+      if (!gust && !stage.world.tailwindShown) return false;
+      const above = 2 + (hud.target !== null ? 1 : 0) + (hud.fruitGoal !== null ? 1 : 0);
+      const top = clear * height - 4 + 6 + above * (HUD_PILL_MAX + 6);
+      clearOf({ x0: 10, x1: 10 + STILL_CUE_PILL.width, y0: top, y1: top + STILL_CUE_PILL.height }, `${at} (HUD)`);
+      return true;
+    }
+    const cues = [...arrows.map(e => ({ kind: 'arrow', e, box: boxOf(w.windStillArrows, e), body: boxOf(w.windStillArrows, e, GUST_INK) })), ...chevrons.map(e => ({ kind: 'chevron', e, box: boxOf(w.tailwindStill, e), body: boxOf(w.tailwindStill, e) }))];
+    if (!cues.length) return false;
+    // What a cue must never be drawn behind: the front leaves and every trunk.
+    const trunks = w.trunks.flatMap(b => matrices(b.ink).map(e => boxOf(b.ink, e)));
+    const nearest = Math.max(...[w.floorA, w.floorB].flatMap(b => matrices(b).map(e => front(b, e))), ...trunks.map(b => b.z1));
+    // Where the leaves' top edge shows at the front of the floor: everything above it on the screen is the playfield
+    // (its own floor, y = 0 where the trees stand, shows higher still).
+    const leafTop = ((1 - new Vector3(world.stillCueSpot.x, 0, FLOOR_FRONT_Z).project(cam).y) / 2) * height;
+    const trunkRects = trunks.filter(b => b.y1 > 0).map(b => shape(b.x0, b.x1, Math.max(0, b.y0), b.y1, b.z1));
+    for (const c of cues) {
+      const box = shape(c.box.x0, c.box.x1, c.box.y0, c.box.y1, c.box.z);
+      if (box.y0 <= leafTop) fail('playfield', `${at}: reaches ${box.y0.toFixed(1)} pt, the leaves' top edge shows at ${leafTop.toFixed(1)} pt`);
+      if (c.box.z0 <= nearest) fail('behind', `${at}: at z ${c.box.z0.toFixed(2)}, leaves or a trunk reach ${nearest.toFixed(2)}`);
+      if (trunkRects.some(b => overlap(box, b))) fail('trunk', at);
+      clearOf(box, at);
+      // Its size on the screen: the arrow's indigo body tip to tail, the chevron's long side.
+      const body = shape(c.body.x0, c.body.x1, c.body.y0, c.body.y1, c.body.z);
+      const long = Math.max(body.x1 - body.x0, body.y1 - body.y0);
+      const least = c.kind === 'arrow' ? 24 : 20;
+      if (long < least - 0.01) fail('small', `${at}: ${c.kind} ${long.toFixed(1)} pt`);
+    }
+    const spot = new Vector3(world.stillCueSpot.x, world.stillCueSpot.y, STILL_CUE_Z).project(cam);
+    places.add(`${spot.x.toFixed(4)},${spot.y.toFixed(4)}`);
+    return true;
+  }
+
+  it('on all eight sizes under the real header, through whole flights with gusts and the tailwind and with the Islander resting on the leaves: on the screen, out of the playfield and the header, never behind or over a tree, an opening or fruit, clear of the Islander and Tavi, never small, fixed', () => {
+    let seen = 0;
+    let resting = 0;
+    const fails = Object.fromEntries(KINDS.map(k => [k, [] as string[]])) as Record<typeof KINDS[number], string[]>;
+    const fail = (kind: typeof KINDS[number], what: string) => {
+      if (fails[kind].length < 3) fails[kind].push(what);
     };
     for (const id of ['w4-8', 'w5-8', 'w6-8'] as const) {
       const level = flightLevel(id)!;
       const course = courseFor(level, level.seeds[0]);
-      for (const [width, height] of SIZES) {
+      for (const [width, height, clear] of SIZES) {
+        const size = { width, height, clear };
         const label = `${id} ${width}x${height}`;
         const places = new Set<string>();
+        const modes = new Set<string>();
+        // A second forest beside the board's, shown the same frames with the Islander resting on the leaves (y = BOTTOM),
+        // as low as the rules let them go, so their box reaches down into the leaf band.
+        const rest = new FlightStage({ world: level.world, look: defaultLook });
+        rest.setClearTop(clear);
         flyBoard(level, levelSteps(level), {
-          width, height, reduced: true,
+          width, height, reduced: true, onStage: (stage) => stage.setClearTop(clear),
           visit: ({ run, stage }) => {
-            const w = internals(stage);
-            const world = stage.world;
-            const cues = [...matrices(w.windStillArrows).map(e => boxOf(w.windStillArrows, e)), ...matrices(w.tailwindStill).map(e => boxOf(w.tailwindStill, e))];
-            if (!cues.length) return;
-            const cam = world.camera;
             const s = run.state;
-            const t = seconds(s.time);
-            const at = `${label} at ${t.toFixed(2)} s`;
-            // What a cue must never be drawn behind: the front leaves and every trunk.
-            const trunks = w.trunks.flatMap(b => matrices(b.ink).map(e => boxOf(b.ink, e)));
-            const nearest = Math.max(...[w.floorA, w.floorB].flatMap(b => matrices(b).map(e => front(b, e))), ...trunks.map(b => b.z1));
-            // Where the leaves' top edge shows at the front of the floor: everything above it is the playfield.
-            const leafTop = new Vector3(world.stillCueSpot.x, 0, FLOOR_FRONT_Z).project(cam).y;
-            // Trunks where they show above the leaves, the openings between them, and the fruit.
-            const trunkRects = trunks.filter(b => b.y1 > 0).map(b => onScreen(cam, b.x0, b.x1, Math.max(0, b.y0), b.y1, b.z1));
-            const openings = s.trees.map((p, j) => {
-              const tree = course.tree(s.first + j);
-              const half = openAt(tree, p.open, t, s.x) / 2;
-              const mid = midAt(tree, t, s.x);
-              return onScreen(cam, (tree.x - tree.width / 2) * WORLD_H, (tree.x + tree.width / 2) * WORLD_H, (mid - half) * WORLD_H, (mid + half) * WORLD_H, 0);
-            });
-            const fruit = [w.goldenFruit.ink, w.trailFruit.ink].flatMap(b => matrices(b).map(e => boxOf(b, e))).map(b => onScreen(cam, b.x0, b.x1, b.y0, b.y1, b.z1));
-            const r = world.rider.root.position;
-            const rider = onScreen(cam, r.x - RIDER_BOX.back, r.x + RIDER_BOX.front, r.y - RIDER_BOX.below, r.y + RIDER_BOX.above, 0);
-            const tavi = world.companion.drawnAt?.() ?? null;
-            const taviBox = tavi && onScreen(cam, tavi.x - TAVI_REACH, tavi.x + TAVI_REACH, tavi.y - TAVI_REACH, tavi.y + TAVI_REACH, TAVI_Z);
-            for (const c of cues) {
-              const box = onScreen(cam, c.x0, c.x1, c.y0, c.y1, c.z);
-              if (c.y1 >= 0 || box.y1 >= leafTop) fail('playfield', `${at}: reaches y ${c.y1.toFixed(2)}`);
-              if (c.z0 <= nearest) fail('behind', `${at}: at z ${c.z0.toFixed(2)}, leaves or a trunk reach ${nearest.toFixed(2)}`);
-              if (trunkRects.some(b => overlap(box, b))) fail('trunk', at);
-              if (openings.some(b => overlap(box, b))) fail('opening', at);
-              if (fruit.some(b => overlap(box, b))) fail('fruit', at);
-              if (overlap(box, rider)) fail('islander', at);
-              if (taviBox && overlap(box, taviBox)) fail('tavi', at);
-              if (!(box.x0 >= -1 && box.x1 <= 1 && box.y0 >= -1 && box.y1 <= 1)) fail('offScreen', `${at}: ${JSON.stringify(box)}`);
-            }
-            const spot = new Vector3(world.stillCueSpot.x, world.stillCueSpot.y, STILL_CUE_Z).project(cam);
-            places.add(`${spot.x.toFixed(4)},${spot.y.toFixed(4)}`);
-            seen++;
+            if (checkFrame(stage, s, run.currentHud, course, size, `${label} at ${seconds(s.time).toFixed(2)} s`, fail, places, modes)) seen++;
+            if (s.phase !== 'fly' || s.time % 40 !== 0) return;
+            const v = run.view();
+            rest.update({ ...v, y: BOTTOM }, DT, width, height, true, undefined, [], [], run.tailwind());
+            if (rest.world.rider.root.position.y - RIDER_BOX.below >= 0) fail('where', `${label}: the resting Islander's box stays above the leaves`);
+            if (checkFrame(rest, s, run.currentHud, course, size, `${label} resting at ${seconds(s.time).toFixed(2)} s`, fail, new Set(), new Set())) resting++;
           },
         });
-        if (places.size !== 1) fail('moved', `${label}: ${[...places].slice(0, 3)}`);
+        rest.dispose();
+        if (places.size > 1) fail('moved', `${label}: ${[...places].slice(0, 3)}`);
+        if ([...modes].join() !== WHERE[`${width}x${height}`]) fail('where', `${label}: ${[...modes]}`);
       }
     }
-    expect(fails).toEqual({ playfield: [], behind: [], trunk: [], opening: [], fruit: [], islander: [], tavi: [], offScreen: [], moved: [] });
+    // The sizes themselves: never under 24 pt for the arrow's body, 20 pt for the chevron, at any step.
+    expect(STILL_ARROW_PT.coming).toBeGreaterThanOrEqual(24);
+    expect(Math.min(...STILL_CHEVRON_PT)).toBeGreaterThanOrEqual(20);
+    expect(fails).toEqual(Object.fromEntries(KINDS.map(k => [k, []])));
     expect(seen).toBeGreaterThan(3000);
-    console.log('frames checked with a still cue:', seen);
+    expect(resting).toBeGreaterThan(300);
+    console.log('frames checked with a still cue:', seen, 'and with the Islander resting on the leaves:', resting);
+  });
+
+  it("the arrow's outline reaches no further than the room kept for it in the leaves, and the HUD's pill holds both cues at their largest", () => {
+    const g = windStillArrowGeometry();
+    g.computeBoundingBox();
+    const drawn = g.boundingBox!.max.y - g.boundingBox!.min.y;
+    expect(drawn / STILL_ARROW_BODY).toBeLessThanOrEqual(STILL_ARROW_DRAWN);
+    g.dispose();
+    expect(STILL_CUE_SLOT).toBeGreaterThanOrEqual(STILL_ARROW_PT.blowing * (1 + 2 * 0.07));
+    expect(STILL_CUE_SLOT).toBeGreaterThanOrEqual(Math.max(...STILL_CHEVRON_PT));
   });
 });
 

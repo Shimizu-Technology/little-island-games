@@ -72,7 +72,7 @@ export class FlightRun {
     this.state = this.rules.create(this.seed, helper);
     this.helper = helper;
     this.goals = hudGoals(level);
-    this.hud = hudOf(this.state, this.goals);
+    this.hud = hudOf(this.state, this.goals, this.tailwind());
   }
   get currentHud() {
     return this.hud;
@@ -199,8 +199,9 @@ export class FlightRun {
   }
   private publish() {
     const s = this.state;
-    if (hudChanged(this.hud, s)) {
-      this.hud = hudOf(s, this.goals);
+    const tailwind = this.tailwind();
+    if (hudChanged(this.hud, s, tailwind)) {
+      this.hud = hudOf(s, this.goals, tailwind);
       this.onHud(this.hud);
     }
     const end = this.rules.result(s);

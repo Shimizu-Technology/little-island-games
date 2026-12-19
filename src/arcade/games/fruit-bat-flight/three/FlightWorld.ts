@@ -33,6 +33,7 @@ import type {
   FlightTailwindData,
   FlightWindData,
 } from './frame';
+import { tailwindStep, tailwindStrength } from './frame';
 import {
   buildFlightRider,
   DEFAULT_GLIDER_DESIGN,
@@ -48,6 +49,7 @@ import {
   goldenFruitGeometry,
   nightStarGeometry,
   skyGradientPlane,
+  STILL_ARROW_BODY,
   tailwindChevronGeometry,
   tailwindDashGeometry,
   trailFruitGeometry,
@@ -67,6 +69,12 @@ import {
   CAMERA_NEAR,
   CAMERA_Z,
   cameraWorldXForFlight,
+  FLOOR_FRONT_Z,
+  leafBandPt,
+  STILL_CUE_Z,
+  STILL_ARROW_PT,
+  STILL_CHEVRON_PT,
+  stillCuesFit,
   createFlightViewScratch,
   flightNoseAngleDeg,
   flightView,
@@ -151,8 +159,6 @@ export const TAILWIND_BANDS: readonly (readonly [number, number])[] = [
   [0.83, 0.95],
 ];
 export const TAILWIND_Z = -2.2;
-/** How strongly the tailwind pulse shows, 0 at its slowest to 1 at its fastest. */
-export const tailwindStrength = (t: FlightTailwindData) => Math.max(0, Math.min(1, (t.share / t.amp + 1) / 2));
 /** Tailwind dash length (x scale) and speed (world units a second) at a strength. */
 export const tailwindLength = (u: number) => 0.55 + 1.05 * u;
 export const tailwindSpeed = (u: number) => 1.2 + 5.2 * u;
@@ -163,24 +169,24 @@ export const tailwindSpeed = (u: number) => 1.2 + 5.2 * u;
 export const tailwindTint = (sky: { readonly skyMid: string; readonly cloudLit: string }) =>
   `#${new Color(sky.skyMid).lerp(new Color(sky.cloudLit), 0.5).getHexString()}`;
 export const TAILWIND_OPACITY = 0.55;
-/** Under Reduce Motion the tailwind's chevron keeps one of three sizes: slow, steady and fast. */
-export const tailwindStillSize = (u: number) => (u < 1 / 3 ? 0.85 : u < 2 / 3 ? 1.05 : 1.25);
+/** The still chevron under Reduce Motion is a sign, so it is drawn more solid than the moving dashes, with a soft outline of its own. */
+export const TAILWIND_STILL_OPACITY = 0.9;
+/** The still chevron's outline: its own tint, deepened (never a gust's ink). */
+export const tailwindEdge = (sky: { readonly skyMid: string; readonly cloudLit: string }) =>
+  `#${new Color(tailwindTint(sky)).multiplyScalar(0.42).getHexString()}`;
 
 /**
  * Under Reduce Motion the gust's still arrow and the tailwind's still chevron share one spot that never moves
- * on the screen: outside the playfield, half way down the band of leaves the screen shows below it (y < 0),
- * drawn in front of the leaves, and just ahead of the Islander and glider's whole box. No tree, opening or
- * fruit is ever drawn there. Nothing of the Islander or glider reaches past the box, and Tavi always flies at
- * or behind the Islander (tavi.ts), so neither ever covers it, at any height and on any screen.
+ * on the screen. Where the leaves below the playfield hold them (view.ts: stillCuesFit, every portrait
+ * screen), they sit half way down that band, at their sizes in points (STILL_ARROW_PT, STILL_CHEVRON_PT),
+ * drawn in front of the leaves and just ahead of the Islander and glider's whole box: no tree, opening or
+ * fruit is ever drawn there, nothing of the Islander or glider reaches past the box, and Tavi always flies
+ * at or behind the Islander (tavi.ts). Elsewhere the forest draws neither, and the board shows them in
+ * Fruit Bat's own HUD (play/StillCue.tsx). They stand at STILL_CUE_Z (view.ts); STILL_CUE_CLEARANCE is the room
+ * kept between them and the front of the Islander's box (world units), STILL_CUE_GAP_PT between the two (points).
  */
-/** In front of the whole front leaf floor (placed at FLOOR_FRONT_Z, reaching 1.85 with its earth) and every trunk. */
-export const STILL_CUE_Z = 2.2;
-/** The spot's reach from its centre (world units): the gust arrow at the centre, the chevron ahead of it. */
-export const STILL_CUE_BOX = { back: 0.36, front: 1.06, below: 0.6, above: 0.6 } as const;
-/** From the gust arrow to the chevron (world units). */
-export const TAILWIND_CUE_AHEAD = 0.75;
-/** Room kept between the spot and the front of the Islander's box (world units). */
-export const STILL_CUE_CLEARANCE = 0.12;
+export const STILL_CUE_CLEARANCE = 0.25;
+export const STILL_CUE_GAP_PT = 6;
 
 const IS_DEV =
   (typeof __DEV__ !== 'undefined' && __DEV__) ||
@@ -192,6 +198,13 @@ const _euler = new Euler(0, 0, 0, 'XYZ');
 const _scale = new Vector3(1, 1, 1);
 const _mat = new Matrix4();
 
+/** A geometry's width and height (its bounding box, worked out once). */
+function sizeOf(g: BufferGeometry): { x: number; y: number } {
+  if (!g.boundingBox) g.computeBoundingBox();
+  const b = g.boundingBox!;
+  return { x: b.max.x - b.min.x, y: b.max.y - b.min.y };
+}
+
 const SKY_Z = -140;
 const ORB_Z = -132;
 const STARS_Z = -128;
@@ -201,7 +214,6 @@ const FAR_TREE_FAR_Z = -48;
 const FAR_TREE_NEAR_Z = -34;
 const CLOUD_FRONT_Z = -3.2;
 const CLOUD_BACK_Z = -10.5;
-export const FLOOR_FRONT_Z = 0.65;
 const FLOOR_BACK_Z = -4.2;
 const CROWN_Z = -0.9;
 
@@ -308,6 +320,7 @@ export class FlightWorld {
   private readonly tailwindStill: InstancedBatch;
   /** The tailwind's own see-through material: nothing a gust draws uses it. */
   private readonly tailwindMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: TAILWIND_OPACITY, depthWrite: false, fog: false });
+  private readonly tailwindStillMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: TAILWIND_STILL_OPACITY, depthWrite: false, fog: false });
   private readonly decor: InstancedBatch;
   private readonly weatherLeaves: InstancedBatch;
   private readonly weatherSnow: InstancedBatch;
@@ -380,7 +393,11 @@ export class FlightWorld {
   private tailwindPresence = 0;
   private tailwindDrawn: number | null = null;
   // The still cues' spot under Reduce Motion.
-  private readonly stillCue = { x: 0, y: 0 };
+  /**
+   * Reduce Motion's still cues this frame: whether they are in the leaves (else in the HUD), the spot (the
+   * gust arrow's centre), the chevron's centre, and the scales that give their sizes in points.
+   */
+  private readonly stillCue = { inLeaves: false, x: 0, y: 0, chevronX: 0, arrow: { coming: 1, blowing: 1 }, chevron: [1, 1, 1] };
 
   constructor(worldId: WorldId, islanderLook: IslanderLook, options: FlightWorldOptions = {}) {
     this.worldId = worldId;
@@ -451,7 +468,7 @@ export class FlightWorld {
     this.windStillArrows = track(makeBatch('windStillArrows', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.windStillArrows, 6));
     // The tailwind's own dashes and still chevron: its own shapes and see-through material, quieter than any gust.
     this.tailwindStreaks = track(makeBatch('tailwindStreaks', this.scene, placeholder(), this.tailwindMaterial, FLIGHT_POOL_CAPACITIES.tailwindStreaks, 3));
-    this.tailwindStill = track(makeBatch('tailwindStill', this.scene, placeholder(), this.tailwindMaterial, FLIGHT_POOL_CAPACITIES.tailwindStill, 7));
+    this.tailwindStill = track(makeBatch('tailwindStill', this.scene, placeholder(), this.tailwindStillMaterial, FLIGHT_POOL_CAPACITIES.tailwindStill, 7));
     // The world's own decoration, far behind the playfield.
     this.decor = track(makeBatch('decor', this.scene, placeholder(), mats.glowFlat, FLIGHT_POOL_CAPACITIES.decor, -6));
 
@@ -632,7 +649,7 @@ export class FlightWorld {
       () => put('cloudB', sc.cloud(S, 1)),
       () => {
         put('tailwind', tailwindDashGeometry(tailwindTint(S)));
-        put('tailwindCue', tailwindChevronGeometry(tailwindTint(S)));
+        put('tailwindCue', tailwindChevronGeometry(tailwindTint(S), tailwindEdge(S)));
       },
     ];
   }
@@ -752,7 +769,8 @@ export class FlightWorld {
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
 
-    if (frame.reducedMotion && (frame.wind || frame.tailwind)) this.placeStillCueSpot(placement.worldX, view);
+    // Under Reduce Motion the spot is settled every frame, cue or none, so the board knows ahead whether the cues stand in the leaves or in its HUD.
+    if (frame.reducedMotion) this.placeStillCueSpot(placement.worldX, view, frame.height);
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
     this.placeDecor(camX, view, clock, frame.reducedMotion);
@@ -1013,9 +1031,11 @@ export class FlightWorld {
       this.windPresence = 0;
       this.windExtraPresence = 0;
       if (!wind) return;
-      // Spec: under Reduce Motion, wind streaks become a still arrow, at the still cues' spot below the playfield.
-      const scale = wind.state === 'blowing' ? 1.1 : 0.92;
+      // Spec: under Reduce Motion, wind streaks become a still arrow, at the still cues' spot below the playfield
+      // (or in the board's HUD where the leaves can't hold it).
       const at = this.stillCue;
+      if (!at.inLeaves) return;
+      const scale = at.arrow[wind.state];
       pushMatrix(this.windStillArrows, at.x, at.y, STILL_CUE_Z, 0, 0, wind.direction > 0 ? 0 : Math.PI, scale, scale, 1);
       return;
     }
@@ -1068,21 +1088,35 @@ export class FlightWorld {
     return this.tailwindDrawn;
   }
 
-  /** Where the still cues go this frame (see STILL_CUE_Z). */
-  get stillCueSpot(): { readonly x: number; readonly y: number } {
+  /** Where the still cues go this frame (see STILL_CUE_Z): `inLeaves` false when the board's HUD shows them. */
+  get stillCueSpot(): { readonly inLeaves: boolean; readonly x: number; readonly y: number } {
     return this.stillCue;
   }
 
   /**
-   * The still cues' spot: a fixed distance ahead of the Islander (the camera keeps them on one place on
-   * screen), half way down the leaves the screen shows below the playfield, at the cues' depth.
+   * The still cues' spot: in the leaves the screen shows below the playfield, half way down, when they fit
+   * there (view.ts: stillCuesFit); a fixed distance ahead of the Islander, so the camera keeps them in one place
+   * on the screen. Their scales give their sizes in points at their depth.
    */
-  private placeStillCueSpot(riderX: number, view: FlightView): void {
-    this.stillCue.x = riderX + RIDER_BOX.front + STILL_CUE_CLEARANCE + STILL_CUE_BOX.back;
-    // The screen's height in world units at a depth, and where (0 top, 1 bottom) the front leaves' top shows.
-    const span = (z: number) => (view.visibleWorldHeight * (CAMERA_Z - z)) / CAMERA_Z;
-    const leafTop = 0.5 + view.cameraY / span(FLOOR_FRONT_Z);
-    this.stillCue.y = view.cameraY + (0.5 - (leafTop + 1) / 2) * span(STILL_CUE_Z);
+  private placeStillCueSpot(riderX: number, view: FlightView, height: number): void {
+    const cue = this.stillCue;
+    cue.inLeaves = stillCuesFit(view, height);
+    if (!cue.inLeaves) return;
+    // World units a point at the cues' depth, and the band's middle.
+    const span = (view.visibleWorldHeight * (CAMERA_Z - STILL_CUE_Z)) / CAMERA_Z;
+    const unit = span / height;
+    const band = leafBandPt(view, height);
+    cue.y = view.cameraY + (0.5 - (band.top + band.bottom) / 2 / height) * span;
+    const arrow = sizeOf(this.windStillArrows.mesh.geometry);
+    const chevron = sizeOf(this.tailwindStill.mesh.geometry);
+    // The arrow is sized by its body, tail to tip; its outline reaches a little past it.
+    cue.arrow.coming = (STILL_ARROW_PT.coming * unit) / STILL_ARROW_BODY;
+    cue.arrow.blowing = (STILL_ARROW_PT.blowing * unit) / STILL_ARROW_BODY;
+    for (let k = 0; k < 3; k++) cue.chevron[k] = (STILL_CHEVRON_PT[k] * unit) / Math.max(chevron.x, chevron.y);
+    // Placed by their biggest sizes, so neither moves when it changes size.
+    const arrowHalf = (arrow.x / 2) * cue.arrow.blowing;
+    cue.x = riderX + RIDER_BOX.front + STILL_CUE_CLEARANCE + arrowHalf;
+    cue.chevronX = cue.x + arrowHalf + STILL_CUE_GAP_PT * unit + (chevron.x / 2) * cue.chevron[2];
   }
 
   /**
@@ -1100,8 +1134,9 @@ export class FlightWorld {
     const u = tailwindStrength(tailwind);
     if (reducedMotion) {
       this.tailwindPresence = 0;
-      const sc = tailwindStillSize(u);
-      pushMatrix(this.tailwindStill, this.stillCue.x + TAILWIND_CUE_AHEAD, this.stillCue.y, STILL_CUE_Z, 0, 0, 0, sc, sc, 1);
+      if (!this.stillCue.inLeaves) return;
+      const sc = this.stillCue.chevron[tailwindStep(tailwind)];
+      pushMatrix(this.tailwindStill, this.stillCue.chevronX, this.stillCue.y, STILL_CUE_Z, 0, 0, 0, sc, sc, 1);
       return;
     }
     this.tailwindPresence += (1 - this.tailwindPresence) * (1 - Math.exp(-step / 0.2));
@@ -1223,6 +1258,7 @@ export class FlightWorld {
     disposeScene(this.scene, [...this.fixedGeometries, ...this.worldGeometries, ...this.skyGeometries]);
     this.materials.dispose();
     this.tailwindMaterial.dispose();
+    this.tailwindStillMaterial.dispose();
     this.fixedGeometries.length = 0;
     this.worldGeometries.length = 0;
     this.skyGeometries.length = 0;

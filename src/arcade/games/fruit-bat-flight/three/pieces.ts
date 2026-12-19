@@ -663,13 +663,14 @@ export function trailFruitGeometry(): BufferGeometry {
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * The gust's ink, the same in every world and under every sky: a warm amber body with a deep outline, like
- * the ink round the trees. The amber stands clear of every sky, far land, cloud and leaf floor the six worlds
- * draw (CIE76 at least 30), and the outline keeps the shape crisp over snow, rain, fireflies and the palest
- * clouds. The tailwind never uses either.
+ * The gust's ink, the same in every world and under every sky: a royal indigo body with a deep indigo
+ * outline. It stands clear of every sky, far land, cloud and leaf floor the six worlds draw (CIE76 at least
+ * 50), and is a cool colour far from every fruit, so a warning never looks like something to catch: the
+ * golden fruit's yellows and its brown outline, and the coral trail fruit. The outline keeps the shape crisp
+ * over snow, rain, fireflies and the palest clouds. The tailwind never uses either.
  */
-export const GUST_INK = '#E89E38';
-export const GUST_EDGE = '#3A2230';
+export const GUST_INK = '#5B4BFF';
+export const GUST_EDGE = '#241C50';
 /** The gust ribbon's body width and the outline on each side of it (world units, before an instance's scale). */
 export const GUST_STROKE = 0.09;
 export const GUST_OUTLINE = 0.022;
@@ -702,7 +703,7 @@ function strokePath(s: Sheet, pts: readonly (readonly [number, number])[], width
 
 /**
  * Gust streak: a gently waving stroke of wind rising along +y from a thin tail to an open arrowhead, so a
- * single still frame shows which way the gust will push. Turned by PI around z for a downward gust. Amber
+ * single still frame shows which way the gust will push. Turned by PI around z for a downward gust. Indigo
  * with a deep outline (GUST_INK, GUST_EDGE), both sides drawn, unlit.
  */
 export function windRibbonGeometry(variant = 0): BufferGeometry {
@@ -731,17 +732,19 @@ export function windRibbonGeometry(variant = 0): BufferGeometry {
   return s.geometry();
 }
 
+/** The still arrow's body, tail to tip (its outline reaches a little past it: view.ts STILL_ARROW_DRAWN). */
+export const STILL_ARROW_BODY = 0.9;
 /**
- * Still arrow for Reduce Motion gusts (pointing +y; turned by PI for -1): a flat amber shaft and head on a
+ * Still arrow for Reduce Motion gusts (pointing +y; turned by PI for -1): a flat indigo shaft and head on a
  * deep outline, so it reads over any leaf floor. Spec: "wind streaks become a still arrow".
  */
 export function windStillArrowGeometry(): BufferGeometry {
   const s = new Sheet();
   const shape = (grow: number, colour: string, z: number) => {
     const hw = 0.08 + grow;
-    s.twoSided([-hw, -0.45 - grow, z], [hw, -0.45 - grow, z], [hw, 0.06, z], colour);
-    s.twoSided([-hw, -0.45 - grow, z], [hw, 0.06, z], [-hw, 0.06, z], colour);
-    s.twoSided([-0.24 - grow * 1.7, 0.02 - grow, z], [0.24 + grow * 1.7, 0.02 - grow, z], [0, 0.45 + grow * 2, z], colour);
+    s.twoSided([-hw, -STILL_ARROW_BODY / 2 - grow, z], [hw, -STILL_ARROW_BODY / 2 - grow, z], [hw, 0.06, z], colour);
+    s.twoSided([-hw, -STILL_ARROW_BODY / 2 - grow, z], [hw, 0.06, z], [-hw, 0.06, z], colour);
+    s.twoSided([-0.24 - grow * 1.7, 0.02 - grow, z], [0.24 + grow * 1.7, 0.02 - grow, z], [0, STILL_ARROW_BODY / 2 + grow * 1.2, z], colour);
   };
   shape(GUST_OUTLINE * 1.6, GUST_EDGE, -0.02);
   shape(0, GUST_INK, 0);
@@ -765,18 +768,25 @@ export function tailwindDashGeometry(tint: string): BufferGeometry {
   return s.geometry();
 }
 
-/** The tailwind's still sign under Reduce Motion: a soft forward chevron in the same quiet tint, with no shaft and no cone. */
-export function tailwindChevronGeometry(tint: string): BufferGeometry {
+/**
+ * The tailwind's still sign under Reduce Motion: a soft forward chevron in the tailwind's own tint, with no
+ * shaft and no cone, and (given `edge`) a soft outline of its own just behind it.
+ */
+export function tailwindChevronGeometry(tint: string, edge?: string): BufferGeometry {
   const s = new Sheet();
-  const stroke = 0.075;
-  for (const sy of [1, -1]) {
-    // One arm, from the back corner (-0.18, +-0.2) to the point (0.18, 0).
-    const [ax, ay, bx, by] = [-0.18, 0.2 * sy, 0.18, 0];
-    const l = Math.hypot(bx - ax, by - ay);
-    const [nx, ny] = [(-(by - ay) / l) * stroke, ((bx - ax) / l) * stroke];
-    s.twoSided([ax - nx, ay - ny, 0], [bx - nx, by - ny, 0], [bx + nx, by + ny, 0], tint);
-    s.twoSided([ax - nx, ay - ny, 0], [bx + nx, by + ny, 0], [ax + nx, ay + ny, 0], tint);
-  }
+  const arms = (stroke: number, colour: string, z: number) => {
+    for (const sy of [1, -1]) {
+      // One arm, from the back corner (-0.18, +-0.2) to the point (0.18, 0).
+      const [ax, ay, bx, by] = [-0.18, 0.2 * sy, 0.18, 0];
+      const l = Math.hypot(bx - ax, by - ay);
+      const [nx, ny] = [(-(by - ay) / l) * stroke, ((bx - ax) / l) * stroke];
+      const [ex, ey] = [((bx - ax) / l) * (stroke - 0.075), ((by - ay) / l) * (stroke - 0.075)];
+      s.twoSided([ax - nx - ex, ay - ny - ey, z], [bx - nx + ex, by - ny + ey, z], [bx + nx + ex, by + ny + ey, z], colour);
+      s.twoSided([ax - nx - ex, ay - ny - ey, z], [bx + nx + ex, by + ny + ey, z], [ax + nx - ex, ay + ny - ey, z], colour);
+    }
+  };
+  if (edge) arms(0.075 + 0.03, edge, -0.01);
+  arms(0.075, tint, 0);
   return s.geometry();
 }
 

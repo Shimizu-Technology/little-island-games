@@ -22,6 +22,7 @@ import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
+import { StillCue } from './StillCue';
 import { FlightSurface } from './Surface';
 import { flightTerminal, surfaceLabel } from './words';
 
@@ -107,8 +108,18 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
 
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
+  // Reduce Motion's still cues stand in the leaf band below the playfield where they fit; where the band is
+  // too slim (a phone or iPad on its side) the forest draws neither and they stand in the HUD instead.
+  // The forest decides as it lays out each frame, so the two never both show nor both go missing.
+  const [cueInHud, setCueInHud] = useState(false);
+  const cueInHudNow = useRef(false);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     drawFlightFrame(run, stage, dt, w, h, reduced, sky.current);
+    const inHud = reduced && !stage.stillCuesInLeaves;
+    if (inHud !== cueInHudNow.current) {
+      cueInHudNow.current = inHud;
+      setCueInHud(inHud);
+    }
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);
@@ -170,6 +181,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
         <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
       </View>
       <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
+      {cueInHud && reduced ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
     </View>
     {hud.tapToFly && !hud.over ? <View pointerEvents="none" style={styles.center} testID="flight3d-tap-to-fly" accessibilityLiveRegion="polite">
       <Text maxFontSizeMultiplier={1.6} style={styles.callout}>Tap to fly</Text>

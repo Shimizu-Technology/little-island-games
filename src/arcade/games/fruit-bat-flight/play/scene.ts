@@ -101,6 +101,14 @@ export class FlightStage {
   get currentClearTop() {
     return this.clearTop;
   }
+  /**
+   * Under Reduce Motion: whether the still gust arrow and tailwind chevron fit in the leaf band below the
+   * playfield, as the last frame was laid out (three/view.ts `stillCuesFit`). When they don't, the board
+   * shows them in its HUD instead (play/StillCue.tsx) and the forest draws neither.
+   */
+  get stillCuesInLeaves(): boolean {
+    return this.world.stillCueSpot.inLeaves;
+  }
   /** Number Canopy's rings for the next frames (p2.10), or undefined for none. The flying worlds never set them. */
   setRings(rings: FlightRingsExtra | undefined) {
     this.rings = rings;
