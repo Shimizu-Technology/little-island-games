@@ -101,6 +101,8 @@ type Arrival = { i: number; x: number; time: number; vx: number; vy: number };
 type Shot = { i: number; offset: number; run: number; value: number };
 /** A shot as it leaves the paddle: from where, how fast, at what angle, and how long after the last whole frame. */
 type Strike = { x: number; speed: number; sine: number; rest: number };
+/** Where it means to wait: at `side`, and from the moment `turn` on the other side of the middle. */
+type Wait = { side: number; turn: number };
 /** One movement that meets two balls: stand at `at`, and land at `to` in `frames`. The closer meeting has `margin` u to spare. */
 type Double = { at: number; to: number; frames: number; margin: number };
 
@@ -118,6 +120,8 @@ const NUDGE = 0.015;
 /** How many shots it pictures against every slant, and how many of those again with a nudge. */
 const LIKELY = 12;
 const BEST = 8;
+/** When neither side will do, it tries changing sides after each of these many seconds: Bibi runs for the other corner from then on. */
+const TURNS = Array.from({ length: 16 }, (_, k) => 0.08 * (k + 1));
 /** The two places it waits at, one on each side of the middle. */
 const SIDES = [MID_X - 10, MID_X + 10];
 /** It starts for a coming ball this long before the ball comes home. */
@@ -127,15 +131,17 @@ const LATE = 23;
 /** It counts a ball as struck only when the touch is this many u clear of a miss, and otherwise keeps after it. */
 const SURE = 3;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
-const ENDS = [1.2, 1.12, 1.04, 0.95, 0.8, 0.6, 0.3, 0];
+const ENDS = [1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1, 0.95, 0.9, 0.85, 0.8, 0.6, 0.3, 0];
 /** It likes to have this many u to spare when it goes from one ball to the next: two frames of dragging. */
 const EASE = 2 * DRAG_STEP;
 /** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
-const HOPE = -5;
+const HOPE = -25;
 /** The tide's swing is split into this many parts in what it remembers of its practice. */
 const TIDE_PARTS = 16;
 const TIDE_PERIOD = (2 * Math.PI) / TIDE_RATE;
 const BREATH = BREATH_TICKS * TICK;
+/** Two balls that leave it this many u to spare are no trouble, and two that leave it this many short are lost. */
+const ROOM = 40;
 /** What it costs, against 100 for a clean winner, when two balls come home together in its picture, and after serves it cannot see yet. */
 const FEAR = 1000;
 const SERVE_FEAR = 10000;
@@ -175,7 +181,7 @@ export class SkilledBot {
   private returns = 0;
   private heading = "";
   /** The side of the middle it waits on, and the frames since it last thought about that. */
-  private side = SIDES[1];
+  private wait: Wait = { side: SIDES[1], turn: Infinity };
   private waited = 0;
 
   /** Where its paddle is, and how fast its hand is sweeping. */
@@ -322,7 +328,7 @@ export class SkilledBot {
     const weigh = (a: Arrival, b: Arrival, at: number, to: number, frames: number, bonus: number) => {
       let first = -Infinity,
         second = -Infinity;
-      for (let t = Math.max(0, one.time); t < end; t += 2 * TICK) {
+      for (let t = Math.max(0, one.time); t < end; t += TICK) {
         const me = this.glided(at, to, t - frames * FRAME);
         first = Math.max(first, this.spare(a, t, me));
         second = Math.max(second, this.spare(b, t, me));
@@ -581,30 +587,38 @@ export class SkilledBot {
     if (balls.length < 2) return MID_X;
     // On Gentle she does not aim, so either side will do.
     if (this.strength === "gentle") return SIDES[1];
-    if (!fresh && this.waited++ % REACTION_FRAMES !== 0) return this.side;
+    const now = this.last!.now + REACTION,
+      kept = now < this.wait.turn ? this.wait : { side: 2 * MID_X - this.wait.side, turn: Infinity };
+    this.wait = kept;
+    if (!fresh && this.waited++ % REACTION_FRAMES !== 0) return kept.side;
     const unseen = balls.some((b) => b.wait > 0 && b.wait < 1.2),
-      worlds = (unseen ? SIDE_SLANTS : [0]).map((slant) => this.ahead(slant));
-    let best = -Infinity,
-      side = this.side;
-    for (const there of SIDES) {
-      // It stays where it is when both sides look the same.
-      let value = there === this.side ? 1 : 0;
-      for (const from of worlds) {
-        const w = copy(from);
-        this.playOut(w, this.at, null, there);
-        for (const b of w.balls) if (b.end === SCORED) value += 10;
-        value -= FEAR * this.clash(w.balls[0], w.balls[1]);
-      }
-      if (value > best) {
-        best = value;
-        side = there;
-      }
-    }
-    return (this.side = side);
+      worlds = (unseen ? SIDE_SLANTS : [0]).map((slant) => this.ahead(slant)),
+      // It stays with what it is doing when nothing else looks better.
+      worth = (wait: Wait) => {
+        let value = wait.side === kept.side && wait.turn === kept.turn ? 1 : 0;
+        for (const from of worlds) {
+          const w = copy(from);
+          this.playOut(w, this.at, null, wait);
+          for (const b of w.balls) if (b.end === SCORED) value += 10;
+          value -= FEAR * this.clash(w.balls[0], w.balls[1]);
+        }
+        return value;
+      };
+    let best = -Infinity;
+    const weigh = (wait: Wait) => {
+      const value = worth(wait);
+      if (value <= best) return;
+      best = value;
+      this.wait = wait;
+    };
+    weigh(kept);
+    for (const side of SIDES) weigh({ side, turn: Infinity });
+    if (best < 0) for (const side of SIDES) for (const turn of TURNS) weigh({ side, turn: now + turn });
+    return this.wait.side;
   }
 
-  /** Plays the picture on until every ball is home or has scored. Its own paddle starts at `at` and waits at `there`, except to go to a ball that is nearly home. `mine` is the ball it has just struck. */
-  private playOut(w: World, at: number, mine: Ball | null, there: number) {
+  /** Plays the picture on until every ball is home or has scored. Its own paddle starts at `at` and waits where `wait` says, except to go to a ball that is nearly home. `mine` is the ball it has just struck. */
+  private playOut(w: World, at: number, mine: Ball | null, wait: Wait) {
     const span = WALL_HI - WALL_LO,
       dt = 2 * FRAME,
       seen = w.balls.map((b) => (b !== mine && b.vy > 0 ? 1 : 0));
@@ -613,7 +627,7 @@ export class SkilledBot {
       // With one ball there is nothing more to learn once Bibi has met it.
       if (w.balls.length === 1 && mine !== null && mine.met > 0) return;
       let soonest = START,
-        to = there,
+        to = w.now < wait.turn ? wait.side : 2 * MID_X - wait.side,
         flying = false;
       for (let i = 0; i < w.balls.length; i++) {
         const b = w.balls[i];
@@ -637,11 +651,17 @@ export class SkilledBot {
     }
   }
 
-  /** How badly two balls clash as they come home: 0 with time to spare for both, and 1 with none. */
+  /** How badly two balls clash as they come home: 0 with time to spare for both, and 1 with no way to meet both. */
   private clash(a: Ball, b: Ball) {
-    if (a.end !== HOME || b.end !== HOME) return 0;
-    const spare = (Math.abs(a.t - b.t) + 0.03) * GLIDE_SPEED - Math.max(0, Math.abs(a.x - b.x) - this.width - CAP_R);
-    return clamp((120 - spare) / 95, 0, 1);
+    return a.end === HOME && b.end === HOME ? clamp((ROOM - this.leeway(a, b)) / (2 * ROOM), 0, 1) : 0;
+  }
+
+  /** How many u two balls coming home leave it to spare when it meets both. Below 0 it cannot meet both. */
+  private leeway(a: Ball, b: Ball) {
+    // It touches the first with one end of its paddle, glides, and catches the second as late as it can with the other end.
+    const [one, two] = a.t <= b.t ? [a, b] : [b, a],
+      late = LATE / two.vy;
+    return (two.t - one.t + late - 2 * FRAME) * GLIDE_SPEED + LOCK + this.width + CAP_R - Math.abs(inside(two.x + two.vx * late) - one.x);
   }
 
   /** What it remembers of a kind of match, with the tide where it is. */
@@ -662,7 +682,7 @@ export class SkilledBot {
     for (const slant of PRACTICE_SLANTS)
       for (const side of SIDES) {
         const ball: Ball = { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait: 0, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
-        this.playOut({ balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: now }, side, null, side);
+        this.playOut({ balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: now }, side, null, { side, turn: Infinity });
         back.push({ ...ball, t: ball.t - now });
       }
     practised.set(key, back);
@@ -716,7 +736,7 @@ export class SkilledBot {
     mine.spin = returnSpin(strike.sine, this.court.spin);
     mine.wait = strike.rest;
     mine.end = FLYING;
-    this.playOut(w, at, mine, side);
+    this.playOut(w, at, mine, { side, turn: Infinity });
     // Best is a clean winner, the further out of her reach the better.
     let value = mine.end !== SCORED ? 0 : mine.met > 0 ? 50 : 100 + 2 * Math.min(30, mine.gap);
     if (w.balls.length < 2) return value;
