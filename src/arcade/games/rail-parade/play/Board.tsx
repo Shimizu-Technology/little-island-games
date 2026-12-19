@@ -177,7 +177,13 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     arrowAt = { x: p.x * k, y: p.y * k };
   }
   const chicks = hud.target === null ? `${hud.collected}` : `${hud.collected}/${hud.target}`;
-  return <View style={styles.fill} testID="parade-board">
+  // The board is inactive while the Pause sheet (or any of the round's sheets) is open over it: a screen
+  // reader then reaches only the sheet. The web reads none of React Native's hiding props, so there the
+  // board is `aria-hidden` and `inert` too, which also keeps its buttons out of the Tab order.
+  const covered = !active;
+  return <View style={styles.fill} testID="parade-board" collapsable={false}
+    accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+    {...(Platform.OS === 'web' && covered ? webCovered : null)}>
     <GLStage onFrame={frame} active={active} testID="parade-gl"/>
     <ParadeSurface active={running} label={label} turn={turn} go={go} {...touch}/>
     <View pointerEvents="none" testID="parade-hud" style={[styles.bar, { top: overlayTop + 6 }]}>
@@ -187,9 +193,12 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
           <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.learning.next ?? '✓'}</Text>
         </View>
         {/* Spelling: the word's picture and its letter slots, in Rail Parade's own bar under the shared header. */}
+        {/* The label reads the word once: the picture's own name and the slots' underscores are for the eyes. */}
         {hud.learning.word ? <View style={styles.word} testID="parade-word" accessible accessibilityLabel={`Spelling ${hud.learning.word}: ${hud.learning.slots.map(c => (c === '_' ? 'blank' : c)).join(', ')}`}>
-          <PictureObject name={hud.learning.word} size={34}/>
-          <Text maxFontSizeMultiplier={1.3} style={styles.slots} testID="parade-slots">{hud.learning.slots.join(' ')}</Text>
+          <View testID="parade-word-picture" {...forEyesOnly}>
+            <PictureObject name={hud.learning.word} size={34}/>
+          </View>
+          <Text maxFontSizeMultiplier={1.3} style={styles.slots} testID="parade-slots" {...forEyesOnly}>{hud.learning.slots.join(' ')}</Text>
         </View> : null}
       </> : <>
         <View style={styles.pill} testID="parade-chicks" accessible accessibilityLabel={hud.target === null ? `${hud.collected} chicks` : `${hud.collected} of ${hud.target} chicks`}>
@@ -229,6 +238,11 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     </View>
   </View>;
 }
+
+/** Hidden from every screen reader: React Native's two props, and `aria-hidden` for the web. */
+const forEyesOnly = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', 'aria-hidden': true } as const;
+/** The web's own hiding for a covered board; React Native's View types don't list `inert`, React Native Web forwards it. */
+const webCovered = { 'aria-hidden': true, inert: true } as object;
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
