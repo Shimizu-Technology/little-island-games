@@ -6,7 +6,7 @@
  * Ball worlds are on.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
@@ -86,11 +86,16 @@ describe('the spoken intros', () => {
     }
   });
 
-  it("speak the three 3D lines, recorded word for word", () => {
+  it("speak the three 3D lines, recorded word for word in both voices", () => {
+    const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
     for (const key of KEYS.map(in3D)) {
       expect(lines, key).toHaveProperty(key);
       expect(UNRECORDED.has(key), key).toBe(false);
       expect(clips[key], key).toBe(lines[key]);
+      for (const file of [`assets/audio/${key}.m4a`, `assets/audio/calm/${key}.m4a`]) {
+        expect(existsSync(file), file).toBe(true);
+        expect(voices).toContain(`"${key}": require("../../${file}")`);
+      }
     }
   });
 
