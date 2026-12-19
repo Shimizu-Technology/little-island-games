@@ -9,6 +9,9 @@
  *     (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
  *   afterAll(restoreCargoSwitch);
  *
+ * A file that calls vi.resetModules() must call vi.doUnmock on play/switch first. Otherwise the reload empties a second
+ * switch that this file's restore never sees.
+ *
  * What the app ships is pinned by tests/cargo-play-switch.test.ts, which reads `cargoShipped`.
  */
 type SwitchModule = typeof import('../../src/arcade/games/canoe-cargo/play/switch');
@@ -19,6 +22,8 @@ let served: Set<string> | undefined;
 
 /** Records the worlds the switch shipped with, empties that very set, and gives back the same module. */
 export function emptyCargoSwitch(real: SwitchModule): SwitchModule {
+  // Emptying it again would record an empty set as what the app ships.
+  if (served) throw new Error('The Canoe Cargo switch is already emptied. Restore it before emptying it again.');
   served = real.CARGO_3D as Set<string>;
   cargoShipped.worlds = [...served];
   served.clear();
@@ -30,4 +35,6 @@ export function restoreCargoSwitch(): void {
   if (!served || !cargoShipped.worlds) throw new Error('The Canoe Cargo switch was never emptied, so the mock of play/switch.ts did not run.');
   served.clear();
   for (const world of cargoShipped.worlds) served.add(world);
+  served = undefined;
+  cargoShipped.worlds = null;
 }

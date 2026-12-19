@@ -8,6 +8,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+// Loaded here so the switch is always emptied before afterAll restores it, also when a single test runs.
+import '../src/arcade/games/canoe-cargo/play/switch';
 import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const loaded: string[] = [];

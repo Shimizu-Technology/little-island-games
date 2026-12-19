@@ -14,7 +14,7 @@ import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 import * as old from '../src/arcade/games/canoe-cargo/engine';
 import { CargoBoard } from '../src/arcade/games/canoe-cargo/View';
 import { CargoScene } from '../src/arcade/games/canoe-cargo/Art';
-import { CARGO_3D, cargo3DLevel, cargoScoredSeed, playsCargo3D } from '../src/arcade/games/canoe-cargo/play/choose';
+import { cargo3DLevel, cargoScoredSeed, playsCargo3D } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoLesson3D, withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import speechLines from '../scripts/arcade-speech.json';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
@@ -28,13 +28,9 @@ import {
   CARGO_FREE_PLAY_HELPER,
   CARGO_HELPER,
   CARGO_HELPER_2D,
-  CARGO_SPEECH,
-  CARGO_START_SPEECH,
   CARGO_TEACHING,
   cargoGoal,
   cargoHelperFor,
-  VOYAGE_SPEECH,
-  VOYAGE_START_SPEECH,
   VOYAGE_TEACHING,
 } from '../src/arcade/games/canoe-cargo/play/words';
 import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
@@ -320,16 +316,18 @@ describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () =
   });
 
   it('(b) speaks each level\'s own lines: the 3D lines for a level that plays in 3D, Number Voyage\'s for its 3D levels, and today\'s for every other level and for no level', () => {
-    for (const on of [['w1'], ['w6'], ['endless'], ['learn'], ['w1', 'learn'], ['w1', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
+    // The keys are written out here, so this file pins them by value, as tests/arcade-speech-keys.test.ts does for every other game.
+    for (const on of [['w1'], ['w6'], ['endless'], ['learn'], ['w1', 'endless'], ['w1', 'learn'], ['w1', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
       const { play } = switched(...on), name = on.join('+');
       for (const level of [...play.levels, 'endless' as const]) {
         const three = on.includes(level === 'endless' ? 'endless' : level.world);
         const voyage = level !== 'endless' && level.world === 'learn', id = `${name} ${level === 'endless' ? level : level.id}`;
         // The screen passes the level as the third argument to both, as it does for the start line (#360).
         const start = play.startSpeech as (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => string;
-        for (const together of [false, true]) {
-          expect(play.speech(voyage, together, level), id).toBe(three ? (voyage ? VOYAGE_SPEECH : CARGO_SPEECH) : voyage ? 'arcade-cargo-sum' : 'arcade-cargo-intro');
-          expect(start(voyage, together, level), id).toBe(three ? (voyage ? VOYAGE_START_SPEECH : CARGO_START_SPEECH) : voyage ? 'arcade-cargo-sum-goal' : 'arcade-cargo-goal');
+        for (const learning of [false, true]) for (const together of [false, true]) {
+          const at = `${id} ${learning},${together}`;
+          expect(play.speech(learning, together, level), at).toBe(three ? (voyage ? 'arcade-cargo-sum-3d' : 'arcade-cargo-intro-3d') : learning ? 'arcade-cargo-sum' : 'arcade-cargo-intro');
+          expect(start(learning, together, level), at).toBe(three ? (voyage ? 'arcade-cargo-sum-goal-3d' : 'arcade-cargo-goal-3d') : learning ? 'arcade-cargo-sum-goal' : 'arcade-cargo-goal');
         }
         expect(speechLines, id).toHaveProperty(play.speech(voyage, false, level));
         expect(speechLines, id).toHaveProperty(start(voyage, false, level));
@@ -338,6 +336,7 @@ describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () =
       for (const together of [false, true]) {
         expect([false, true].map((learning) => play.speech(learning, together)), name).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
         expect([false, true].map((learning) => play.speech(learning, together, undefined)), name).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
+        expect([false, true].map((learning) => (play.startSpeech as (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => string)(learning, together, undefined)), name).toEqual(['arcade-cargo-goal', 'arcade-cargo-sum-goal']);
       }
       expect([false, true].map((learning) => play.startSpeech!(learning)), name).toEqual(['arcade-cargo-goal', 'arcade-cargo-sum-goal']);
     }
@@ -471,9 +470,12 @@ function credit(save: Save, skill: string, config: Parameters<typeof applyWarmup
 }
 
 describe("Number Voyage's learning credit, behind the off switch", () => {
-  it("ships today's credit: with CARGO_3D empty, every Number Voyage level credits today's sum", () => {
-    expect(CARGO_3D.size).toBe(0);
-    expect(withCargo3D(today)).toBe(today);
+  it("ships today's credit: the app ships with Number Voyage off, so every one of its levels credits today's sum", () => {
+    // `cargoShipped` holds what the app ships; this file's own switch is emptied as it loads.
+    expect(cargoShipped.worlds).not.toBeNull();
+    expect(cargoShipped.worlds).not.toContain('learn');
+    const ships = withCargo3D(today, new Set(cargoShipped.worlds as (WorldId | 'endless')[]));
+    for (const l of VOYAGE_LEVELS) expect(ships.learningSkill(l), l.id).toEqual(today.learningSkill(l));
     // Today's 2D sums are 9, 12, 15, 18, 12, 15, 18 and 21, so learn-2 credits adding within 20.
     expect(VOYAGE_LEVELS.map((l) => today.learningSkill(l)?.skill)).toEqual([
       "num.add-within-10",

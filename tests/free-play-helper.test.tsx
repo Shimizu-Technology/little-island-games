@@ -5,6 +5,7 @@
  * the switch empty, as it ships, every game's Free Play line is word for word what program/4.0 showed.
  * PP1.11 ships Palm Patrol's switch with World 1 and Endless, so this file empties it as it loads (today's 2D
  * entry is what the Palm Patrol tests below switch) and checks the shipped worlds' Free Play line on their own.
+ * Canoe Cargo's switch is emptied as it loads too, so its line here is today's whatever the app ships.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';

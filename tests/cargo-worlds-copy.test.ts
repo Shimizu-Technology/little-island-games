@@ -97,7 +97,7 @@ function expect3D(play: ArcadePlay, level: ArcadeLevel, on: On) {
 describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
   const on = withCargo3D(today, ALL_ON);
 
-  it('leaves the exported set empty', () => {
+  it('leaves the default switch, emptied for this file, as it was', () => {
     expect([...CARGO_3D]).toEqual([]);
   });
 

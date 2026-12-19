@@ -75,7 +75,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('the exported switch', () => {
+describe('the default switch, emptied for this file', () => {
   it('shows the 3D controls on no level\'s Pause sheet while it is empty', async () => {
     expect(CARGO_3D.size).toBe(0);
     await open(<>{[...cargoLevels, 'endless' as const].map((l, i) => <CargoPauseControls key={i} level={l as ArcadeLevel | 'endless'}/>)}</>);
