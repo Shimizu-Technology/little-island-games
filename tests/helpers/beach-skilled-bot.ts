@@ -92,8 +92,8 @@ const HOME = 1;
 const SCORED = 2;
 /** A pictured ball. `t` is when it came home or scored, `gap` how far short of it Bibi fell, and `met` how often she has sent it back. */
 type Ball = { x: number; y: number; vx: number; vy: number; spin: number; wait: number; serve: number; end: number; t: number; gap: number; met: number };
-/** What the bot pictures: the balls, Bibi as it has seen her play, and the clocks. */
-type World = { balls: Ball[]; bibi: number; tracked: number | null; reaction: number; returns: number; now: number; tide: number };
+/** What the bot pictures: the court, the balls, Bibi as it has seen her play, and the clocks. */
+type World = { court: Court; balls: Ball[]; bibi: number; tracked: number | null; reaction: number; returns: number; now: number; tide: number };
 
 /** A ball on its way to the bot's contact line: where and when it gets there, and how fast. */
 type Arrival = { i: number; x: number; time: number; vx: number; vy: number };
@@ -148,6 +148,8 @@ const GAP_MOST = 20;
 const PACE_STEP = 0.05;
 const SWINGS = 4;
 const PAIRS = 800;
+/** Winds and spins this many u/s² apart count as the same for that. */
+const ROUGHLY = 5;
 /** Every this many u to spare make two balls that come home together this much (a factor of e) less of a worry. */
 const WORRY = 20;
 const BREATH = BREATH_TICKS * TICK;
@@ -191,7 +193,7 @@ export class SkilledBot {
   private trail: number[] = [];
   /** The last sight acted on, the picture built up to it, and how often Bibi has returned since the last point. */
   private last: Sight | null = null;
-  private belief: World = { balls: [], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: 0, tide: 0 };
+  private belief: World = { court: {} as Court, balls: [], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: 0, tide: 0 };
   private returns = 0;
   private heading = "";
   /** The side of the middle it waits on, and the frames since it last thought about that. */
@@ -213,6 +215,7 @@ export class SkilledBot {
 
   constructor(s: BeachPlayState) {
     this.court = courtOf(s);
+    this.belief.court = this.court;
     this.helper = s.helper;
     this.strength = s.strength;
     this.width = paddleWidth(s, 0);
@@ -471,6 +474,7 @@ export class SkilledBot {
     }
     this.last = v;
     this.belief = {
+      court: this.court,
       balls: v.balls.map((b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin, wait: b.wait, serve: b.serve, end: FLYING, t: 0, gap: Infinity, met: 0 })),
       bibi: v.bibi,
       tracked: w.tracked,
@@ -483,7 +487,7 @@ export class SkilledBot {
 
   /** Moves the picture on by `dt` seconds, with its own paddle at `child`: Bibi first, and then the balls, as in play. */
   private advance(w: World, dt: number, child: number) {
-    const c = this.court,
+    const c = w.court,
       resting = bibiResting(w),
       tired = bibiTired(w),
       pause = this.pause[tired ? 1 : 0],
@@ -650,7 +654,7 @@ export class SkilledBot {
       // With one ball there is nothing more to learn once Bibi has met it.
       if (w.balls.length === 1 && mine !== null && mine.met > 0) return;
       // Once either ball has scored, no two can come home together.
-      if (!w.balls.some((b) => b.end === FLYING) || (both && w.balls.some((b) => b.end === SCORED))) return;
+      if (!w.balls.some((b) => b.end === FLYING) || (both && (w.balls.some((b) => b.end === SCORED) || this.easy(w)))) return;
       me = this.follow(w, me, wait, 2 * FRAME);
     }
   }
@@ -672,6 +676,12 @@ export class SkilledBot {
     me = toward(me, to, (dt / FRAME) * DRAG_STEP);
     this.advance(w, dt, me);
     return me;
+  }
+
+  /** True when one of two balls is home and the other is still such a long way off that there is time for both. */
+  private easy(w: World) {
+    const [a, b] = w.balls[0].end === HOME ? w.balls : [w.balls[1], w.balls[0]];
+    return a.end === HOME && b.end === FLYING && (b.vy < 0 || b.wait > 0 || (CONTACT_Y[0] - b.y) / b.vy + w.now - a.t > 0.35);
   }
 
   /** How badly two balls clash as they come home: 0 with time to spare for both, and 1 with no way to meet both. */
@@ -708,7 +718,7 @@ export class SkilledBot {
       back: Ball[] = [];
     for (const slant of PRACTICE_SLANTS) {
       const ball: Ball = { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait: 0, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
-      this.playOut({ balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: at, tide: ((swing + 0.5) / PARTS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity });
+      this.playOut({ court: c, balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: at, tide: ((swing + 0.5) / PARTS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity });
       if (ball.end === HOME) back.push({ ...ball, t: ball.t - at });
     }
     practised.set(key, back);
@@ -747,10 +757,11 @@ export class SkilledBot {
    * once, with slants spread evenly over all there are, and with Bibi going for both.
    */
   private practisePair(gap: number, tide: number): number {
-    const c = this.court,
+    // Courts with nearly the same wind and spin share their practice, which is done with both rounded.
+    const c = { ...this.court, wind: ROUGHLY * Math.round(this.court.wind / ROUGHLY), spin: ROUGHLY * Math.round(this.court.spin / ROUGHLY) },
       swing = c.tide ? Math.floor((((tide * TIDE_RATE) / (2 * Math.PI)) % 1) * SWINGS) : 0,
       pace = Math.round(Math.log(serveSpeed(c, this.helper, (this.last?.played ?? 0) + 1)) / PACE_STEP),
-      key = [c.pool, c.gust, c.tide, this.strength, this.helper, swing, pace, gap].join(),
+      key = [c.pool, c.gust, c.tide, c.wind, c.spin, this.strength, this.helper, swing, pace, gap].join(),
       known = dreaded.get(key);
     if (known !== undefined) return known;
     const serve = Math.exp(pace * PACE_STEP);
@@ -765,7 +776,7 @@ export class SkilledBot {
             wait = Math.max(0, (i === 0 ? -gap : gap) * GAP_STEP);
           return { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
         });
-      this.playOut({ balls, bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: ((swing + even(k, 0.3247)) / SWINGS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity }, true);
+      this.playOut({ court: c, balls, bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: ((swing + even(k, 0.3247)) / SWINGS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity }, true);
       sum += this.dread(balls[0], balls[1]);
     }
     const risk = sum / PAIRS;
@@ -851,11 +862,8 @@ export class SkilledBot {
         this.serveAgain(b, j, even(telling, 0.7549), BREATH);
         if (served[1 - j] && w.balls[1 - j].wait > 0) return this.pairRisk(w.balls[0].wait + w.now, w.balls[1].wait + w.now, shift);
       }
-      const [a, b] = mine.end === HOME ? [mine, other] : [other, mine];
-      if (a.end !== HOME) continue;
-      if (b.end === HOME) return this.dread(a, b);
-      // With one ball home and the other still a long way off, there is time for both.
-      if (b.vy < 0 || b.wait > 0 || (CONTACT_Y[0] - b.y) / b.vy - (w.now - a.t) > 0.35) return 0;
+      if (mine.end === HOME && other.end === HOME) return this.dread(mine, other);
+      if (this.easy(w)) return 0;
     }
     return 0;
   }
