@@ -1,9 +1,9 @@
 /**
  * BB1.18 (issue #286): Beach Ball's two rally dares in the new pure 3D engine, all the way to the
- * learner's saved mark (spec-beach-ball: Testing Decisions item 16). A bot earns each dare with gentle
- * still blocks against Gentle Bibi on eight seeds, with Helper off and on. Every result goes through
- * the Arcade's own save path, and the mark is still there after the save is closed and opened again. Each
- * thing that must not write a mark is shown to write none, and what the Challenge catalogue freezes
+ * learner's saved mark (spec-beach-ball: Testing Decisions item 16). A bot that sees only the court plays
+ * each dare with gentle still blocks against Gentle Bibi on the shared list of 40 seeds, with Helper off
+ * and on, and must earn it in most of them. Every result that earns it goes through the Arcade's own
+ * save path, and the mark is still there after the save is closed and opened again. Each thing that must not write a mark is shown to write none, and what the Challenge catalogue freezes
  * for both dares is pinned by value.
  *
  * tests/beach-ball-dares-broken.test.ts proves these same checks fail when broken. Run with
@@ -22,7 +22,7 @@ import { complete } from "../src/state/challenge";
 import { catalogManifest } from "../src/state/catalogManifest";
 import { projectProfile } from "../src/state/profiles";
 import { parseSave } from "../src/state/validation";
-import { DARE_SEEDS, RALLY_DARES, dareEarned, dareRecord, finishAction, handed, markIsSaved, noMarkIsSaved, playDare, playTogether, rallyIsOneBalls, reloaded, twoBallsTested, type DareRun } from "./helpers/beach-dares";
+import { DARE_SEEDS, EARNED_AT_LEAST, ONE_SEED, RALLY_DARES, dareEarned, dareRecord, finishAction, handed, markIsSaved, noMarkIsSaved, oftenEnough, playDare, playTogether, rallyIsOneBalls, reloaded, twoBallsTested, type DareRun } from "./helpers/beach-dares";
 
 /** Fern has no dare mark and no star on either dare level in the save the 4.0.0 (21) test build wrote. */
 const old = parseSave(readFileSync("tests/fixtures/beach-saves/test-4.0.0-21.json", "utf8")),
@@ -30,7 +30,7 @@ const old = parseSave(readFileSync("tests/fixtures/beach-saves/test-4.0.0-21.jso
   as = { epoch: 1, learner: "fern" };
 
 const played = new Map<string, DareRun[]>();
-/** The eight matches of one dare with one Helper setting, played once and shared by the checks that read them. */
+/** The 40 matches of one dare with one Helper setting, played once and shared by the checks that read them. */
 function matches(level: LevelId, value: number, helper: boolean) {
   const key = `${level} ${helper}`;
   if (!played.has(key)) played.set(key, DARE_SEEDS.map((seed) => playDare(level, seed, helper, { gentleUntil: value })));
@@ -39,18 +39,21 @@ function matches(level: LevelId, value: number, helper: boolean) {
 const CASES = RALLY_DARES.flatMap(([level, slot, value]) => [false, true].map((helper) => [level, value, helper ? "on" : "off", slot] as const));
 
 describe("the bot earns both dares in the new engine", () => {
-  it.each(CASES)("%s, a rally of %i, Helper %s: on all eight seeds, with still blocks only, and the mark is saved and reloaded", (level, value, helper, slot) => {
+  it.each(CASES)("%s, a rally of %i, Helper %s: from the court alone, with still blocks only, and the mark is saved and reloaded", (level, value, helper, slot) => {
     const dare = arcadeDare(slot)!,
       runs = matches(level, value, helper === "on");
-    if (process.env.DARE_TABLE) console.log(`${level} Helper ${helper}: longest ${Math.max(...runs.map((r) => r.longest))}\n${runs.map((r) => `  ${r.seed}: rally ${r.longest}, through the other ball's point ${r.through}, both added ${r.together}, ${r.end.points.join(":")}, ${r.result?.stars} stars`).join("\n")}`);
+    if (process.env.DARE_TABLE) console.log(`${level} Helper ${helper}: earned ${runs.filter((r) => dareEarned(r, value).length === 0).length} of ${runs.length}, longest ${Math.max(...runs.map((r) => r.longest))}\n${runs.map((r) => `  ${r.seed}: rally ${r.longest}, through the other ball's point ${r.through}, both added ${r.together}, ${r.end.points.join(":")}, ${r.result?.stars} stars`).join("\n")}`);
     expect(daresFor("beach-ball", level)).toEqual([dare]);
     expect(dare).toMatchObject({ fact: "rally", at: "least", value });
+    expect(oftenEnough(runs, value, EARNED_AT_LEAST[level])).toEqual([]);
     for (const run of runs) {
-      expect(dareEarned(run, value)).toEqual([]);
+      const long = run.longest >= value;
+      // Every match is won with still blocks. A short rally is the only reason a match may not earn the dare.
+      expect(dareEarned(run, value)).toEqual(long ? [] : [expect.stringContaining(`the longest rally was ${run.longest}, under ${value}`)]);
       expect(rallyIsOneBalls(run)).toEqual([]);
       const r = handed(run.result!);
-      expect(dareMet(dare, r.cleared, r.facts)).toBe(true);
-      expect(markIsSaved(fern, "fern", slot, level, r)).toEqual([]);
+      expect(dareMet(dare, r.cleared, r.facts)).toBe(long);
+      if (long) expect(markIsSaved(fern, "fern", slot, level, r)).toEqual([]);
     }
   });
 
@@ -74,7 +77,7 @@ describe("the bot earns both dares in the new engine", () => {
   it("keeps a helped mark and a later one earned alone apart: a helped run never counts as independent", () => {
     expect([complete(0, "helped"), complete(0, "independent")]).toEqual([2, 5]);
     for (const [level, slot, value] of RALLY_DARES) {
-      const [off, on] = [false, true].map((h) => handed(matches(level, value, h)[0].result!));
+      const [off, on] = [false, true].map((h) => handed(matches(level, value, h).find((r) => r.seed === ONE_SEED)!.result!));
       const play = (save: typeof fern, r: typeof on, round: string) => reloaded(applyArcadeAction(save, finishAction(level, r, round, "Fern", slot), as, 1));
       const helped = play(play(fern, on, "one"), on, "two");
       expect(dareRecord(helped, "fern", slot)).toEqual({ mark: true, kept: 2 });
@@ -88,7 +91,7 @@ describe("the bot earns both dares in the new engine", () => {
 
 describe("rounds that write no mark, each with a rally long enough for the dare", () => {
   it.each(CASES)("%s, a rally of %i, Helper %s: a match the child loses", (level, value, helper, slot) => {
-    const run = playDare(level, DARE_SEEDS[0], helper === "on", { gentleUntil: value, thenLose: true }),
+    const run = playDare(level, ONE_SEED, helper === "on", { gentleUntil: value, thenLose: true }),
       r = handed(run.result!);
     expect(r).toMatchObject({ cleared: false, outcome: "game-over", stars: 0 });
     expect(r.facts!.rally).toBeGreaterThanOrEqual(value);
@@ -99,7 +102,7 @@ describe("rounds that write no mark, each with a rally long enough for the dare"
   });
 
   it.each(["off", "on"])("Free Play stopped with Finish, Helper %s", (helper) => {
-    const run = playDare("endless", DARE_SEEDS[0], helper === "on", { gentleUntil: 8 }),
+    const run = playDare("endless", ONE_SEED, helper === "on", { gentleUntil: 8 }),
       r = handed(run.result!);
     expect(r).toMatchObject({ cleared: false, outcome: "stopped", stars: 0 });
     expect(r.facts!.rally).toBeGreaterThanOrEqual(8);
@@ -123,7 +126,7 @@ describe("rounds that write no mark, each with a rally long enough for the dare"
 
   /** The Arcade screen launches no dare for two players; tests/beach-ball-screen.test.tsx plays that through the real screen. */
   it.each(CASES)("%s, a rally of %i, Helper %s: a two-player match, saved with no dare as the screen does", (level, value, helper) => {
-    const s = playTogether(level, DARE_SEEDS[0], helper === "on", value),
+    const s = playTogether(level, ONE_SEED, helper === "on", value),
       r = handed(beachPlayResult(s)!);
     expect(r.cleared).toBe(true);
     expect(r.facts!.rally).toBeGreaterThanOrEqual(value);

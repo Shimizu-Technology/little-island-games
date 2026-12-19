@@ -50,6 +50,8 @@ async function loadIn(state: State) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/beach-ball/play/choose');
   const served = choose.BEACH_3D as Set<string>;
+  // The app must ship with every mode off, so this is checked before the set is touched.
+  if (state === 'empty') expect([...served], 'the modes the app ships with').toEqual([]);
   served.clear();
   for (const mode of STATES[state]) served.add(mode);
   const React = await import('react');
@@ -185,9 +187,9 @@ function finish(app: App, save: Save, id: string, level: LevelId | 'endless', r:
   expect(next.arcade, `${round} was saved`).not.toBe(save.arcade);
   return next;
 }
-/** New matches in the 3D engine, played once for both saves. */
+/** New matches in the 3D engine, played again for each save on that test's own freshly loaded modules. */
 function newRounds(app: App) {
-  const solo = (level: LevelId | 'endless', helper: boolean, manner: Parameters<typeof app.bot.playDare>[3]) => app.bot.handed(app.bot.playDare(level, 222, helper, manner).result!);
+  const solo = (level: LevelId | 'endless', helper: boolean, manner: Parameters<typeof app.bot.playDare>[3]) => app.bot.handed(app.bot.playDare(level, app.bot.ONE_SEED, helper, manner).result!);
   return {
     again: solo('w1-1', false, { gentleUntil: 0 }),
     fresh: solo('w4-3', false, { gentleUntil: 0 }),
@@ -195,7 +197,7 @@ function newRounds(app: App) {
     six: solo('w2-1', true, { gentleUntil: 6 }),
     eight: solo('w4-1', false, { gentleUntil: 8 }),
     eightHelped: solo('w4-1', true, { gentleUntil: 8 }),
-    together: app.bot.handed(app.engine.beachPlayResult(app.bot.playTogether('w2-1', 222, false, 6))!),
+    together: app.bot.handed(app.engine.beachPlayResult(app.bot.playTogether('w2-1', app.bot.ONE_SEED, false, 6))!),
   };
 }
 /**

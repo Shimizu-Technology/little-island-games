@@ -2,14 +2,17 @@
  * The bot that earns Beach Ball's two rally dares in the new pure 3D engine (spec-beach-ball: Testing
  * Decisions item 16), and the checks its matches must pass. It plays by touch against Gentle Bibi,
  * one finger that only ever drags and holds still before every touch, so each of its returns is a
- * 1.00× still block. Until one ball's rally is as long as the dare asks, it sends the ball to
- * Bibi's paddle. Then it plays into the open corner, from the paddle's edge, to win the match.
+ * 1.00× still block. Its eyes are `DareLook`, only what a child can see on the court, and it counts
+ * hits and points by watching the balls turn round. Until one ball's rally is as long as the dare
+ * asks, it sends the ball back near where it last turned round at Bibi's end. Then it plays toward the
+ * other side, from the paddle's edge, to win the match.
  *
  * Each check returns the reasons it fails, and an empty list when it passes, so
  * tests/beach-ball-dares.test.ts runs the very same code on the real rules and on broken ones.
  */
-import { CONTACT_Y, FLICK_DEADZONE, MID_X, MID_Y, PADDLE_Y, SPAN, TICK, W, WALL_HI, WALL_LO } from "../../src/arcade/games/beach-ball/play/constants";
-import { beachPlayReduce, beachPlayResult, beachPlayStep, createBeachPlay, paddleWidth, validBeachPlay, type BeachPlayResult, type BeachPlayState } from "../../src/arcade/games/beach-ball/play/engine";
+import { CONTACT_Y, FLICK_DEADZONE, MID_X, MID_Y, OFFSET_BEND, PADDLE_Y, RING_REACH, RING_Y, SPAN, TICK, W, WALL_HI, WALL_LO } from "../../src/arcade/games/beach-ball/play/constants";
+import { ringX } from "../../src/arcade/games/beach-ball/play/court";
+import { beachPlayReduce, beachPlayResult, beachPlayStep, courtOf, createBeachPlay, paddleWidth, validBeachPlay, type BeachPlayResult, type BeachPlayState } from "../../src/arcade/games/beach-ball/play/engine";
 import { arcadeDare, dareRef } from "../../src/arcade/dares";
 import type { ArcadeAction } from "../../src/arcade/progress";
 import { applyArcadeAction, dareMarked } from "../../src/arcade/saveAction";
@@ -20,14 +23,22 @@ import { progressFor } from "../../src/state/challengeDrafts";
 import { encodeSave, migrateProfiles } from "../../src/state/profiles";
 import { unpack } from "../../src/state/saveBits";
 import { parseSave, type Save } from "../../src/state/validation";
+import { SEEDS, type Look } from "./beach-child-bot";
 
 /** Each dare's level, slot and rally, as the catalogue froze them. */
 export const RALLY_DARES = [
   ["w2-1", 4040, 6],
   ["w4-1", 4041, 8],
 ] as const;
-/** The eight match seeds every dare is played on. */
-export const DARE_SEEDS = [11, 222, 3333, 44444, 555555, 6666666, 77777777, 888888888] as const;
+/**
+ * The match seeds every dare is played on: the child-like bot's own fixed list of 40, with none picked
+ * out or left off. The bot cannot see what Bibi will do, so it does not earn a dare on every one.
+ */
+export const DARE_SEEDS = SEEDS;
+/** One seed from that list on which the bot does everything a single match is needed for. */
+export const ONE_SEED = DARE_SEEDS[2];
+/** Of those 40 matches, the fewest in which the bot must earn each dare, with Helper off and with it on. */
+export const EARNED_AT_LEAST = { "w2-1": 35, "w4-1": 20 } as const;
 
 /** The bot looks and moves its finger every 8 ticks, which is 0.016 s. A match still going after 240 s has timed out. */
 const LOOK_TICKS = 8;
@@ -43,41 +54,107 @@ function folded(x: number) {
     at = (((x - WALL_LO) % (2 * span)) + 2 * span) % (2 * span);
   return WALL_LO + (at <= span ? at : 2 * span - at);
 }
-type Ball = BeachPlayState["balls"][number];
-/** The time a live ball coming toward this seat needs to reach its contact line, below 0 once it is past it. */
-const etaOf = (b: Ball, seat: 0 | 1) => (CONTACT_Y[seat] - b.y) / b.vy;
-/** A live ball coming toward this seat that its paddle can still touch: the round ends reach 24 u past the contact line. */
-const coming = (b: Ball, seat: 0 | 1) => b.wait === 0 && (seat === 0 ? b.vy > 0 && b.y <= PADDLE_Y[0] : b.vy < 0 && b.y >= PADDLE_Y[1]);
+/**
+ * Everything the bot can see: the child-like bot's own look (tests/helpers/beach-child-bot.ts), and the
+ * float ring where there is one. Nothing of Bibi's is in it, and no score, rally count or random state.
+ */
+export type DareLook = Look & { ring: { x: number; y: number } | null };
+/** What this seat's player sees now. This is the only place the bot's side reads the match. */
+export function lookAt(s: BeachPlayState, seat: 0 | 1): DareLook {
+  const court = courtOf(s);
+  return {
+    balls: s.balls.map(({ x, y, vx, vy, wait }) => ({ x, y, vx, vy, wait })),
+    paddle: s.paddles[seat].x,
+    width: paddleWidth(s, seat),
+    contactY: CONTACT_Y[seat],
+    ring: court.pool ? { x: ringX(court, s.tideClock), y: RING_Y } : null,
+  };
+}
+type Ball = DareLook["balls"][number];
+
+/** What the bot remembers of the match, all of it from its looks so far. */
+export type Memory = {
+  balls: readonly Ball[];
+  /** The hits it has seen in each ball's rally, and the most it has seen in one. */
+  hits: number[];
+  longest: number;
+  /** Where each ball last turned round at the far end, which is the middle until it has. */
+  from: number[];
+  /** The balls it has seen leave over the far end. */
+  scored: number;
+};
+export const newMemory = (): Memory => ({ balls: [], hits: [0, 0], longest: 0, from: [MID_X, MID_X], scored: 0 });
+/** Compares this look with the last one: a ball that turned round away from the middle was hit, and one back on its serve spot has scored. */
+export function remember(m: Memory, look: DareLook) {
+  look.balls.forEach((b, i) => {
+    const was = m.balls[i];
+    if (!was || was.wait > 0) return;
+    if (b.wait > 0) {
+      if (was.vy < 0) m.scored++;
+      m.hits[i] = 0;
+      m.from[i] = MID_X;
+    } else if (was.vy < 0 !== b.vy < 0 && Math.abs(b.y - MID_Y) > SPAN / 4) {
+      m.longest = Math.max(m.longest, ++m.hits[i]);
+      if (b.vy > 0) m.from[i] = b.x;
+    }
+  });
+  m.balls = look.balls;
+}
+
+/** The time a live ball needs to reach this look's contact line, below 0 once it is past it. */
+const etaOf = (b: Ball, look: DareLook) => (look.contactY - b.y) / b.vy;
+/** A live ball coming toward this end that its paddle can still touch: the round ends reach 24 u past the contact line. */
+const coming = (b: Ball, look: DareLook) => b.wait === 0 && (look.contactY > MID_Y ? b.vy > 0 && b.y <= PADDLE_Y[0] : b.vy < 0 && b.y >= PADDLE_Y[1]);
 /** Where that ball will cross the line, on a straight path that bounces off the side walls. */
-const crossing = (b: Ball, seat: 0 | 1) => folded(b.x + b.vx * etaOf(b, seat));
-/** The soonest ball coming toward this seat, or null with none, or with one so close that the paddle must hold still. */
-function soonest(s: BeachPlayState, seat: 0 | 1) {
-  const next = s.balls.map((b, i) => ({ i, eta: coming(b, seat) ? etaOf(b, seat) : Infinity })).sort((a, b) => a.eta - b.eta)[0];
+const crossing = (b: Ball, look: DareLook) => folded(b.x + b.vx * etaOf(b, look));
+/** The soonest ball coming toward this end, or null with none, or with one so close that the paddle must hold still. */
+function soonest(look: DareLook) {
+  const next = look.balls.map((b, i) => ({ i, eta: coming(b, look) ? etaOf(b, look) : Infinity })).sort((a, b) => a.eta - b.eta)[0];
   return next.eta > STILL && next.eta < Infinity ? next.i : null;
 }
-/** One look's drag toward `to`. */
-const drag = (s: BeachPlayState, seat: 0 | 1, to: number) =>
-  beachPlayReduce(s, { type: "move", id: seat + 1, x: s.paddles[seat].x + clamp(to - s.paddles[seat].x, -DRAG, DRAG), y: PADDLE_Y[seat] });
-const press = (s: BeachPlayState, seat: 0 | 1) => beachPlayReduce(s, { type: "down", id: seat + 1, x: s.paddles[seat].x, y: PADDLE_Y[seat] });
 
-/** How far from the paddle's middle, as shares of its half width, the bot tries a gentle return: the nearest to straight first. */
-const OFFSETS = Array.from({ length: 17 }, (_, k) => ((k % 2 ? 1 : -1) * Math.ceil(k / 2)) / 10);
+/** The sideways share of a straight path up the court from `from` to `to`. */
+const sineOf = (from: number, to: number) => (to - from) / Math.hypot(to - from, SPAN);
+/** A straight path up the court passes the float ring with a little room for the wind. */
+function clearOfRing(from: number, to: number, ring: DareLook["ring"]) {
+  if (ring === null) return true;
+  // This is how far to the side the path passes the ring's middle, measured square to the path.
+  const at = from + ((to - from) * (CONTACT_Y[0] - ring.y)) / SPAN;
+  return Math.abs(at - ring.x) * Math.sqrt(1 - sineOf(from, to) ** 2) > RING_REACH + RING_ROOM;
+}
+/** The room in u the bot leaves between its path and the float ring's edge. */
+const RING_ROOM = 6;
+/** How far toward the middle from the ball's last turn the bot aims, since Bibi drifts back there. */
+const TOWARD_MIDDLE = 0.2;
 /**
- * Where to hold the paddle so that Bibi returns ball `i`. The bot tries each place in the real rules,
- * and takes the first one after which the ball has been hit by it and then by her. When none does, it
- * returns the ball straight.
+ * Where to hold the paddle to send ball `i` gently back near where it came from, or to the nearest spot
+ * to that whose straight path clears the float ring. With no such spot it returns the ball straight.
  */
-function gentlePlace(s: BeachPlayState, i: number) {
-  const x = crossing(s.balls[i], 0),
-    rally = s.balls[i].rally,
-    goals = s.balls[i].goals;
-  for (const offset of OFFSETS) {
-    const to = x - (offset * paddleWidth(s, 0)) / 2;
-    let t = s;
-    for (let look = 0; look < 400 && t.phase === "play" && t.balls[i].goals === goals && t.balls[i].rally < rally + 2; look++) t = beachPlayStep(drag(t, 0, to), { type: "tick" }, LOOK_TICKS * TICK);
-    if (t.balls[i].goals === goals && t.balls[i].rally === rally + 2) return to;
-  }
+function gentlePlace(look: DareLook, m: Memory, i: number) {
+  const x = crossing(look.balls[i], look),
+    aim = m.from[i] + (MID_X - m.from[i]) * TOWARD_MIDDLE;
+  for (let off = 0; off <= W; off += 4)
+    for (const to of [aim + off, aim - off]) {
+      const offset = sineOf(x, to) / OFFSET_BEND;
+      if (to >= WALL_LO && to <= WALL_HI && Math.abs(offset) <= 0.9 && clearOfRing(x, to, look.ring)) return x - (offset * look.width) / 2;
+    }
   return x;
+}
+
+/** One look's drag toward `to`, and the finger's first touch. */
+const drag = (s: BeachPlayState, seat: 0 | 1, look: DareLook, to: number) =>
+  beachPlayReduce(s, { type: "move", id: seat + 1, x: look.paddle + clamp(to - look.paddle, -DRAG, DRAG), y: PADDLE_Y[seat] });
+const press = (s: BeachPlayState, seat: 0 | 1) => beachPlayReduce(s, { type: "down", id: seat + 1, x: lookAt(s, seat).paddle, y: PADDLE_Y[seat] });
+
+/** Where the bot drags its paddle, from what it sees and remembers alone. With no ball to go for it stays where it is. */
+export function steer(look: DareLook, m: Memory, { gentleUntil, thenLose = false }: Manner): number {
+  const i = soonest(look);
+  if (i === null) return look.paddle;
+  if (m.longest < gentleUntil) return gentlePlace(look, m, i);
+  const x = crossing(look.balls[i], look);
+  if (thenLose) return x > MID_X ? 0 : W;
+  // A corner return leaves from near the paddle's end, toward the side away from where the ball came from.
+  return x - ((m.from[i] < MID_X ? 0.9 : -0.9) * look.width) / 2;
 }
 
 export type DareRun = {
@@ -110,7 +187,7 @@ export type DareRun = {
 export type Manner = { gentleUntil: number; thenLose?: boolean; finishAt?: number };
 
 /** One whole match against Gentle Bibi, watched tick by tick. */
-export function playDare(level: LevelId | "endless", seed: number, helper: boolean, { gentleUntil, thenLose = false, finishAt = 0 }: Manner): DareRun {
+export function playDare(level: LevelId | "endless", seed: number, helper: boolean, manner: Manner): DareRun {
   let s = createBeachPlay(level, seed, helper, "solo", "gentle");
   const run: DareRun = { level, seed, helper, end: s, valid: true, result: null, longest: 0, together: 0, through: 0, miscounted: 0, touches: 0, moving: 0, speedUp: 0 },
     // A place for each ball, since Free Play can bring in a second one.
@@ -140,21 +217,14 @@ export function playDare(level: LevelId | "endless", seed: number, helper: boole
     });
     run.together = Math.max(run.together, own[0] + own[1]);
   };
+  const memory = newMemory();
   s = press(s, 0);
-  let plan = { key: "", to: 0 };
   for (let look = 0; look < LOOKS && beachPlayResult(s) === null; look++) {
     if (s.phase === "play") {
-      const i = soonest(s, 0),
-        gentle = run.longest < gentleUntil;
-      if (level === "endless" && !gentle && s.points[0] >= finishAt) s = beachPlayReduce(s, { type: "finish" });
-      if (i !== null && gentle) {
-        // A gentle return is planned once for each time a ball comes down the court.
-        const key = `${i} ${s.balls[i].goals} ${s.balls[i].rally}`;
-        if (key !== plan.key) plan = { key, to: gentlePlace(s, i) };
-        s = drag(s, 0, plan.to);
-      } else if (i !== null && thenLose) s = drag(s, 0, crossing(s.balls[i], 0) > MID_X ? 0 : W);
-      // A corner return leaves from near the paddle's end, toward the side Bibi is further from.
-      else if (i !== null) s = drag(s, 0, crossing(s.balls[i], 0) - ((s.paddles[1].x < MID_X ? 0.9 : -0.9) * paddleWidth(s, 0)) / 2);
+      const seen = lookAt(s, 0);
+      remember(memory, seen);
+      if (level === "endless" && memory.longest >= manner.gentleUntil && memory.scored >= (manner.finishAt ?? 0)) s = beachPlayReduce(s, { type: "finish" });
+      else s = drag(s, 0, seen, steer(seen, memory, manner));
     }
     for (let k = 0; k < LOOK_TICKS; k++) {
       const before = s;
@@ -172,13 +242,16 @@ export function playDare(level: LevelId | "endless", seed: number, helper: boole
  */
 export function playTogether(level: LevelId, seed: number, helper: boolean, rally: number): BeachPlayState {
   let s = createBeachPlay(level, seed, helper, "together", "gentle");
+  const memory = newMemory();
   for (const seat of [0, 1] as const) s = press(s, seat);
   for (let look = 0; look < LOOKS && beachPlayResult(s) === null; look++) {
     if (s.phase === "play")
       for (const seat of [0, 1] as const) {
-        const i = soonest(s, seat);
-        if (seat === 1 && s.ballRally >= rally) s = drag(s, seat, 0);
-        else if (i !== null) s = drag(s, seat, crossing(s.balls[i], seat));
+        const seen = lookAt(s, seat);
+        if (seat === 0) remember(memory, seen);
+        const i = soonest(seen);
+        if (seat === 1 && memory.longest >= rally) s = drag(s, seat, seen, 0);
+        else if (i !== null) s = drag(s, seat, seen, crossing(seen.balls[i], seen));
       }
     s = beachPlayStep(s, { type: "tick" }, LOOK_TICKS * TICK);
     if (!validBeachPlay(s)) throw new Error(`unreachable state on ${level}:${seed}`);
@@ -208,6 +281,12 @@ export function dareEarned(run: DareRun, value: number): string[] {
     run.moving > 0 && `${where}: ${run.moving} of ${run.touches} touches moved at 40 u/s or more`,
     run.speedUp > 1e-9 && `${where}: a hit changed the ball's speed by ${(run.speedUp * 100).toFixed(1)}%`
   );
+}
+
+/** The matches that earned their dare are enough of them, so a child who only blocks gently can do it too. */
+export function oftenEnough(runs: readonly DareRun[], value: number, least: number): string[] {
+  const earned = runs.filter((run) => dareEarned(run, value).length === 0).length;
+  return list(earned < least && `the dare was earned in ${earned} of ${runs.length} matches, under ${least}`);
 }
 
 /** The engine's `rally` fact is the longest rally of one ball, as counted from the court alone on every tick. */

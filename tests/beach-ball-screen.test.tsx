@@ -24,7 +24,7 @@ import { emptyArcade } from '../src/arcade/progress';
 import { beachPlayResult } from '../src/arcade/games/beach-ball/play/engine';
 import { dareMarked } from '../src/arcade/saveAction';
 import { progressFor } from '../src/state/challengeDrafts';
-import { dareRecord, handed, playDare, playTogether } from './helpers/beach-dares';
+import { DARE_SEEDS, ONE_SEED, dareRecord, handed, playDare, playTogether } from './helpers/beach-dares';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const beach = vi.hoisted(() => ({ on: false, worlds: ['w1', 'endless'] as string[] }));
@@ -552,7 +552,7 @@ describe('the rally dare through the real screen', () => {
   it('writes no mark for a two-player round, and none for Play again', async () => {
     const r = await launched(true);
     const before = JSON.stringify(progressFor(live.store!.save, 'tester'));
-    for (const seed of [11, 222]) {
+    for (const seed of DARE_SEEDS.slice(2, 4)) {
       const saved = await hand(r, beachPlayResult(playTogether('w2-1', seed, false, 6)));
       expect(dareMarked(saved, 'tester', SIX)).toBe(false);
       expect(JSON.stringify(progressFor(saved, 'tester'))).toBe(before);
@@ -561,7 +561,7 @@ describe('the rally dare through the real screen', () => {
   });
 
   for (const [what, helper, kept] of [['alone', false, 5], ['with Helper on', true, 2]] as const) it(`writes the mark for the same dare played solo, kept as earned ${what}`, async () => {
-    const saved = await hand(await launched(false), playDare('w2-1', 222, helper, { gentleUntil: 6 }).result);
+    const saved = await hand(await launched(false), playDare('w2-1', ONE_SEED, helper, { gentleUntil: 6 }).result);
     expect(dareRecord(saved, 'tester', SIX)).toEqual({ mark: true, kept });
   });
 });

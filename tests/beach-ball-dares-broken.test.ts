@@ -31,11 +31,15 @@ function failsFor(found: string[], reason: RegExp) {
   for (const f of found) expect(f).toMatch(reason);
 }
 const eight = (m: Loaded, seed: number, helper = false) => m.playDare("w4-1", seed, helper, { gentleUntil: 8 });
-const ONE = 222;
+/** The helper's own ONE_SEED, checked against it below. */
+const ONE = 16839;
+/** The start of the shared list of seeds, for the breaks that need several. */
+const few = (m: Loaded) => m.DARE_SEEDS.slice(0, 8);
 
 describe("the rally checks", () => {
   it("pass on the real rules, on the seed these breaks use", async () => {
     const m = await load(), run = eight(m, ONE);
+    expect(m.ONE_SEED).toBe(ONE);
     expect([m.dareEarned(run, 8), m.rallyIsOneBalls(run), m.twoBallsTested([run], 8)]).toEqual([[], [], []]);
   });
 
@@ -61,12 +65,18 @@ describe("the rally checks", () => {
 describe("the dare check", () => {
   it("fails for a bot that never keeps a gentle rally going", async () => {
     const m = await load(),
-      short = (level: "w2-1" | "w4-1", value: number, thenLose: boolean) => m.DARE_SEEDS.flatMap((seed) => m.dareEarned(m.playDare(level, seed, false, { gentleUntil: 0, thenLose }), value));
+      short = (level: "w2-1" | "w4-1", value: number, thenLose: boolean) => few(m).flatMap((seed) => m.dareEarned(m.playDare(level, seed, false, { gentleUntil: 0, thenLose }), value));
     // On W4-1, playing only to win leaves some matches short. On W2-1 Bibi returns enough of those, so there the bot lets every ball by.
     failsFor(short("w4-1", 8, false), /the longest rally was \d+, under 8/);
     const missed = short("w2-1", 6, true);
     failsFor(missed, /the longest rally was \d+, under 6|the match was not won|no touches seen/);
-    expect(missed.filter((f) => f.includes("under 6"))).toHaveLength(m.DARE_SEEDS.length);
+    expect(missed.filter((f) => f.includes("under 6"))).toHaveLength(few(m).length);
+  });
+
+  it.each([["w2-1", 6], ["w4-1", 8]] as const)("%s: fails when Bibi rests after 2 returns, so a gentle child seldom gets a rally of %i", async (level, value) => {
+    patchPlay("constants", "export const BIBI_REST = 8;", "export const BIBI_REST = 2;");
+    const m = await load(), runs = m.DARE_SEEDS.map((seed) => m.playDare(level, seed, false, { gentleUntil: value }));
+    failsFor(m.oftenEnough(runs, value, m.EARNED_AT_LEAST[level]), /the dare was earned in \d+ of 40 matches, under \d+/);
   });
 
   it("fails for a match that is lost after the rally", async () => {
@@ -82,7 +92,7 @@ describe("the dare check", () => {
 
   it("fails when the bot's paddle has not come to rest, so its touches are not still blocks", async () => {
     patchPlay("constants", "export const PVX_DECAY = 20;", "export const PVX_DECAY = 4;");
-    const m = await load(), found = m.DARE_SEEDS.flatMap((seed) => m.dareEarned(eight(m, seed), 8));
+    const m = await load(), found = few(m).flatMap((seed) => m.dareEarned(eight(m, seed), 8));
     expect(found.join()).toMatch(/\d+ of \d+ touches moved at 40 u\/s or more/);
   });
 
