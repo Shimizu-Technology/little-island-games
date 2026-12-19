@@ -37,7 +37,7 @@ import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { BEACH_3D, playsBeach3D } from "./games/beach-ball/play/choose";
-import { beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
+import { beachFreePlayHelper, beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
 import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
@@ -371,7 +371,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     get helperDetail() { return beachHelper("A bigger paddle and a slower ball. Same stars."); },
     get helperDetailInFreePlay() { return beachFreePlayHelper(); },
     levels: beachLevels, level: beachLevel,
-    speech: (learning, together) => together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro",
+    // While worlds play in 3D the intros are the 3D ones (play/cardWords.ts); with BEACH_3D empty they are today's.
+    speech: (learning, together) => beachSpeech(learning, !!together) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
     clearedTitle: "What a splash!", fullBleed: true, familyMatch: true,
     // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
     familyLearners: level => playsBeach3D(level),
