@@ -321,9 +321,11 @@ describe('the round', () => {
       run.step(FRAME);
     }
     expect(run.state.collected).toBe(1);
-    // The engine's last word on that tick was the turn, yet the chirp still played.
+    // The engine's last word on that tick was the turn, yet the chirp still played. The turn's swoosh
+    // came earlier, when the swipe was taken (#382), and is not played again at the square.
     expect(run.state.cue).toBe('turn');
-    expect(cues.slice(-2)).toEqual(['mango', 'turn']);
+    expect(cues.slice(-2)).toEqual(['turn', 'mango']);
+    expect(cues.filter((c) => c === 'turn')).toHaveLength(1);
   });
 
   it('keeps every state it makes valid, and plays the garden\'s own sounds for its cues', () => {

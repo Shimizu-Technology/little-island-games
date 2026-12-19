@@ -9,19 +9,24 @@
  * or resets the other ball's rally.
  *
  * Each tick runs in a fixed order (spec: "Replay check", tick order):
- *   1. pick Bibi's threat from the state at tick start (BB1.04 fills this in);
- *   2. count down her reaction delay (BB1.04 fills this in);
- *   3. move the paddles;
+ *   1. pick Bibi's threat from the state at tick start;
+ *   2. count down her reaction delay;
+ *   3. move the paddles, Bibi's toward where she aims from the state at tick start;
  *   4. move the balls: the wind and the ball's spin turn it, then it travels, splitting the step at
  *      each side-wall and float-ring contact;
  *   5. check swept paddle contact against the paddles' tick-end positions;
  *   6. check goals.
- * The float ring moves with the tide on its own clock, which counts only ticks of play.
+ * The float ring moves with the tide on its own clock, which counts only ticks of play. A side-wall
+ * or float-ring bounce of the ball Bibi tracks restarts her reaction delay, and the tick it lands on
+ * is the last tick it moves her.
+ * Free Play steps up its tier last, after the goals, and only when no ball is live.
  * Paddle contact always runs before the goal check, so a ball that touches a paddle and would cross
  * the goal line in the same frame is a clean save.
  */
 import { nextRandom, type ArcadeEngine, type ArcadeLevel, type LevelId } from "../../../types";
 import {
+  BIBI_PATROL,
+  BIBI_REST_SPEED,
   BREATH_TICKS,
   BREEZE_RATE,
   COUNT_TICKS,
@@ -31,23 +36,28 @@ import {
   GUST_RATE,
   HELPER_SPEED,
   HIT_POINTS,
+  JOIN_TICKS,
   LOCK,
   MAX_SCORE,
   MAX_STEP_SECONDS,
   MAX_TICKS,
+  MID_X,
   PARTY_TICKS,
   RIBBON_TICKS,
   SERVE_SPREAD,
+  SERVE_WAIT_TICKS,
+  STAGGER_TICKS,
   TICK,
   TICK_SLACK,
   TICKS_PER_SECOND,
   WALL_HI,
   WALL_LO,
 } from "./constants";
+import { bibiPace, bibiResting, bibiSpeed, bibiTarget, bibiTired, pickThreat, reactionTicks } from "./bibi";
 import { claimSeat, clampRail, dragPaddle, liftPaddle, pressPaddle, seatOf, stepPaddle, type Mode, type Seat } from "./controls";
-import { ringX, serveSpeed, serveSpot, type Court } from "./court";
+import { freeTierAt, qualifyingPoints, ringX, serveSpeed, serveSpot, type Court } from "./court";
 import { latestBreath } from "./breath";
-import { ballAt, blankState, idlePaddle, pointAt } from "./shape";
+import { ballAt, blankState, idleBibi, idlePaddle, pointAt } from "./shape";
 import {
   SPIN_KEEP,
   contactOffset,
@@ -91,6 +101,7 @@ import { validState } from "./validate";
 
 export * from "./state";
 export { breathView, latestBreath, ribbonShown, type BreathView } from "./breath";
+export { bibiResting, bibiTired } from "./bibi";
 
 function emit(s: BeachPlayState, cue: BeachCue) {
   s.cue = cue;
@@ -127,15 +138,63 @@ export function createBeachPlay(
   return s;
 }
 
-/** Tick order step 1: BB1.04 picks the ball Bibi tracks here, from the state at tick start. */
-function pickBibiThreat(_s: BeachPlayState) {}
-/** Tick order step 2: BB1.04 counts down Bibi's reaction delay here. */
-function countBibiReaction(_s: BeachPlayState) {}
+/** Bibi makes her own moves in a solo match, unless a script has taken her paddle. */
+const thinking = (s: BeachPlayState) => isBibi(s, 1) && !s.bibi.scripted;
 
-/** Tick order step 3: human paddles follow their fingers; Bibi's paddle goes where she is told. */
-function movePaddles(s: BeachPlayState) {
+/** Her reaction delay for this match's strength and Helper setting, and for how tired she is. */
+const delayOf = (s: BeachPlayState) => reactionTicks(s.strength, s.helper, bibiTired(s.bibi));
+
+/**
+ * Tick order step 1: the ball Bibi tracks, picked from the state at tick start. Resting, she tracks
+ * none. Seeing a ball, or switching to another one, restarts her reaction delay.
+ */
+function pickBibiThreat(s: BeachPlayState) {
+  if (!thinking(s)) return;
+  const next = bibiResting(s.bibi) ? null : pickThreat(s.balls, s.strength, s.bibi.tracked, s.paddles[1].x);
+  if (next === s.bibi.tracked) return;
+  s.bibi.tracked = next;
+  s.bibi.reaction = next === null ? 0 : delayOf(s);
+}
+
+/** Tick order step 2: her reaction delay counts down. She holds still on every tick it still runs. */
+function countBibiReaction(s: BeachPlayState): boolean {
+  if (!thinking(s) || s.bibi.reaction === 0) return false;
+  s.bibi.reaction--;
+  return true;
+}
+
+/**
+ * Tick order step 3, for Bibi: where she heads and how fast, from the state at tick start. Resting,
+ * she drifts to the middle. Holding still, she stays. With a ball to watch she heads for where it
+ * will cross, shifted toward the open corner, and slows as she tires. With none she drifts back to
+ * the middle, unless she is tired.
+ */
+function moveBibi(s: BeachPlayState, holding: boolean) {
+  const b = s.bibi,
+    x = s.paddles[1].x,
+    top = bibiSpeed(s.strength, s.helper);
+  let speed = 0;
+  if (bibiResting(b)) {
+    b.aim = MID_X;
+    speed = BIBI_REST_SPEED * top;
+  } else if (b.tracked !== null && !holding) {
+    b.aim = bibiTarget(s.balls[b.tracked], s.paddles[0].x, s.strength);
+    speed = bibiPace(b.returns) * top;
+  } else if (b.tracked === null && !bibiTired(b)) {
+    b.aim = MID_X;
+    speed = BIBI_PATROL * top;
+  } else b.aim = x;
+  const step = speed * TICK;
+  s.paddles[1] = idlePaddle(clampRail(x + Math.max(-step, Math.min(step, b.aim - x)), paddleWidth(s, 1)));
+}
+
+/** Tick order step 3: human paddles follow their fingers; Bibi moves herself, or goes where a script puts her. */
+function movePaddles(s: BeachPlayState, holding: boolean) {
+  // Bibi reads the child's paddle where it stood at the tick's start.
+  if (thinking(s)) moveBibi(s, holding);
+  else if (isBibi(s, 1)) s.paddles[1] = idlePaddle(clampRail(s.bibi.aim, paddleWidth(s, 1)));
+  else s.paddles[1] = stepPaddle(s.paddles[1]);
   s.paddles[0] = stepPaddle(s.paddles[0]);
-  s.paddles[1] = isBibi(s, 1) ? idlePaddle(clampRail(s.bibi.aim, paddleWidth(s, 1))) : stepPaddle(s.paddles[1]);
 }
 
 /** A leg of a ball's move ends on no contact, on a side wall, or on the float ring. */
@@ -229,14 +288,15 @@ function contactCue(s: BeachPlayState, leg: Leg) {
  * and it travels on for the rest of the tick; contacts after the touch point on the old path never
  * happened.
  */
-function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring, court: Court): Ball {
+function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring, court: Court): { ball: Ball; leg: number } {
   let at = 0;
   for (let k = 0; k < legs.length; k++) {
     const leg = legs[k],
       seat: Seat = leg.vy > 0 ? 0 : 1,
       paddle = s.paddles[seat],
       width = paddleWidth(s, seat),
-      t = sweptCapsule(leg.x0, leg.y0, leg.x1, leg.y1, paddle.x, seat, width);
+      // A resting Bibi's dimmed paddle lets every ball through.
+      t = seat === 1 && thinking(s) && bibiResting(s.bibi) ? null : sweptCapsule(leg.x0, leg.y0, leg.x1, leg.y1, paddle.x, seat, width);
     if (t === null) {
       contactCue(s, leg);
       at += leg.time;
@@ -254,13 +314,31 @@ function touch(s: BeachPlayState, b: Ball, legs: Leg[], moved: Ball, ring: Ring,
     for (let j = k + 1; j < legs.length; j++) left += legs[j].time;
     const after = travel({ ...b, x, y, vx: v.vx, vy: v.vy, spin: returnSpin(sine, court.spin), rally: b.rally + 1 }, at + leg.time * t, left, ring, s.helper);
     s.hits++;
+    if (bibi && thinking(s)) bibiReturned(s);
     s.ballRally = Math.max(s.ballRally, after.ball.rally);
     s.score = Math.min(MAX_SCORE, s.score + HIT_POINTS);
     emit(s, "paddle");
     for (const l of after.legs) contactCue(s, l);
-    return after.ball;
+    return { ball: after.ball, leg: k };
   }
-  return moved;
+  return { ball: moved, leg: legs.length };
+}
+
+/** Bibi has returned a ball. Her 8th return since the last point starts her rest, and she lets her ball go. */
+function bibiReturned(s: BeachPlayState) {
+  s.bibi.returns++;
+  if (!bibiResting(s.bibi)) return;
+  s.bibi.tracked = null;
+  s.bibi.reaction = 0;
+}
+
+/**
+ * A side-wall or float-ring bounce of the ball Bibi tracks, before any paddle touch this tick,
+ * restarts her reaction delay. Another ball's bounce never disturbs her.
+ */
+function bounced(s: BeachPlayState, index: number, legs: Leg[], touched: number) {
+  if (!thinking(s) || s.bibi.tracked !== index) return;
+  for (let k = 0; k < touched; k++) if (legs[k].contact !== NO_CONTACT) s.bibi.reaction = delayOf(s);
 }
 
 /**
@@ -273,6 +351,8 @@ function goal(s: BeachPlayState, i: number) {
     scorer: Seat | null = !live(b) ? null : b.y < GOAL_TOP ? 0 : b.y > GOAL_BOTTOM ? 1 : null;
   if (scorer === null) return;
   s.points[scorer]++;
+  // Any point ends Bibi's run of returns, and with it her rest: she lasts at most one point resting.
+  s.bibi.returns = 0;
   if (scorer === 0 || s.mode === "together") s.score = Math.min(MAX_SCORE, s.score + GOAL_POINTS);
   emit(s, "point");
   const point = pointAt(scorer, Math.max(WALL_LO, Math.min(WALL_HI, b.x)));
@@ -290,6 +370,9 @@ function judge(s: BeachPlayState) {
   s.phase = "celebrate";
   s.party = PARTY_TICKS;
   s.winner = winner;
+  // A won match has no next serve, so nothing waits for a tier change any more.
+  s.pendingTier = null;
+  for (const b of s.balls) b.held = false;
   s.paddles = [liftPaddle(s.paddles[0]), liftPaddle(s.paddles[1])];
   emit(s, winCue(s, winner));
 }
@@ -313,6 +396,46 @@ function stop(s: BeachPlayState) {
 }
 
 /**
+ * Free Play's new tier, on a tick that ends with no live ball. Every ball is still waiting to be
+ * served, so each keeps its clock, its point and the way it is served, and only moves to the new
+ * court's serve spot and speed. A second ball joins with its drop-in ring 0.60 s after the ring of
+ * the ball that has just scored, served the other way as at the opening. The tide's clock has never
+ * run before the moving tide's tier, so the ring starts gliding from x = 180.
+ */
+function applyTier(s: BeachPlayState, tier: number) {
+  s.tier = tier;
+  s.pendingTier = null;
+  const court = courtOf(s),
+    speed = serveSpeed(court, s.helper);
+  s.balls = s.balls.map((b, i) => {
+    const [x, y] = serveSpot(court, i),
+      scale = speed / b.serve;
+    return { ...b, x, y, vx: b.vx * scale, vy: b.vy * scale, serve: speed };
+  });
+  for (let i = s.balls.length; i < court.balls; i++) s.balls.push(serve(s, i, s.balls[0].vy > 0 ? 1 : 0, JOIN_TICKS, 0, null));
+}
+
+/**
+ * Free Play's ladder, after the goals. A tier the points have reached applies on the first tick that
+ * ends with no live ball, and is pending until then. While it is pending, a ball that has scored is
+ * held when its drop-in ring would start, so two balls can never take turns and put the change off.
+ * Once the tier applies, the ball that has just scored keeps its whole breath, and the held ball is
+ * let go so that its ring starts 0.60 s ahead of the other one's.
+ */
+function stepLadder(s: BeachPlayState) {
+  if (s.phase !== "play" || s.level !== "endless") return;
+  const reached = freeTierAt(qualifyingPoints(s.mode, s.points));
+  if (reached > s.tier) {
+    if (s.balls.some(live)) s.pendingTier = reached;
+    else applyTier(s, reached);
+  }
+  for (const b of s.balls) {
+    if (s.pendingTier !== null) b.held = b.point !== null && b.wait === SERVE_WAIT_TICKS;
+    else if (b.held) b.held = s.balls.some((other) => other.wait > SERVE_WAIT_TICKS + STAGGER_TICKS);
+  }
+}
+
+/**
  * After the goals, the Match point ribbon starts when the latest point's breath reaches 0.90 s and
  * a side is at match point. A newer point always takes over, so its own score pop plays first.
  */
@@ -322,33 +445,35 @@ function ribbon(s: BeachPlayState) {
   if (latest !== null && s.balls[latest].wait === BREATH_TICKS - RIBBON_TICKS && matchPoint(s.points, courtOf(s).target)) emit(s, "match");
 }
 
-function playTick(s: BeachPlayState) {
-  const court = courtOf(s),
-    now = s.tick * TICK,
+function playTick(s: BeachPlayState, court: Court) {
+  const now = s.tick * TICK,
     ring = ringNow(s, court);
   s.tick++;
   pickBibiThreat(s);
-  countBibiReaction(s);
-  movePaddles(s);
+  movePaddles(s, countBibiReaction(s));
   for (let i = 0; i < s.balls.length; i++) {
     const b = s.balls[i];
     if (!live(b)) {
       // The ball's breath or drop-in counts down; once it ends the ball is served and moves next tick.
-      s.balls[i] = { ...b, wait: b.wait - 1, point: b.wait === 1 ? null : b.point };
+      // A ball held for a tier change stands still on its clock.
+      if (!b.held) s.balls[i] = { ...b, wait: b.wait - 1, point: b.wait === 1 ? null : b.point };
       continue;
     }
     const turned = steered(b, i, court, now, s.helper),
-      path = travel(turned, 0, TICK, ring, s.helper);
-    s.balls[i] = touch(s, turned, path.legs, path.ball, ring, court);
+      path = travel(turned, 0, TICK, ring, s.helper),
+      hit = touch(s, turned, path.legs, path.ball, ring, court);
+    bounced(s, i, path.legs, hit.leg);
+    s.balls[i] = hit.ball;
   }
   if (court.tide) s.tideClock++;
   for (let i = 0; i < s.balls.length; i++) goal(s, i);
   judge(s);
+  stepLadder(s);
   ribbon(s);
 }
 
 /** One tick of time: the celebration, the 3, 2, 1 count, or play. */
-function advance(s: BeachPlayState) {
+function advance(s: BeachPlayState, court: Court) {
   if (s.phase === "celebrate") {
     if (--s.party === 0) settle(s);
     return;
@@ -357,7 +482,7 @@ function advance(s: BeachPlayState) {
     if (--s.count === 0) s.hold = "none";
     return;
   }
-  playTick(s);
+  playTick(s, court);
 }
 
 /** Time runs while playing or celebrating, unless the Pause sheet is open or a tap is awaited. */
@@ -482,8 +607,9 @@ export function beachPlayReduce(s: BeachPlayState, input: BeachPlayInput): Beach
       return next;
     }
     case "bibi":
+      // A script takes Bibi's paddle for the rest of the match, and her own moves stop.
       if (s.mode !== "solo" || !Number.isFinite(input.x)) return s;
-      return { ...s, bibi: { aim: clampRail(input.x, paddleWidth(s, 1)) } };
+      return { ...s, bibi: { ...idleBibi(), aim: clampRail(input.x, paddleWidth(s, 1)), scripted: true } };
     default:
       return s;
   }
@@ -491,13 +617,36 @@ export function beachPlayReduce(s: BeachPlayState, input: BeachPlayInput): Beach
 
 export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: number): BeachPlayState {
   if (!input || input.type !== "tick") return beachPlayReduce(s, input);
+  return run(s, dt, null);
+}
+
+/**
+ * A tick input's step, with the balls moving under the given court's wind, spin and float ring. A
+ * match always plays its own court, through `beachPlayStep`. The spec's swept-capsule fixtures also
+ * play a float-ring court with no wind, which no level has, so they pass that court here; serves,
+ * points and the result still come from the match's own court.
+ */
+export function beachPlayStepOn(s: BeachPlayState, dt: number, court: Court): BeachPlayState {
+  return run(s, dt, court);
+}
+
+/** Plays `dt` more seconds on the given court, or on the match's own, which Free Play may change on any tick. */
+function run(s: BeachPlayState, dt: number, given: Court | null): BeachPlayState {
   if (!running(s) || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
     // The remainder is kept with its sign, so no time is ever thrown away.
     ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next = copy(s);
   next.carry = total - ticks / TICKS_PER_SECOND;
-  for (let i = 0; i < ticks && running(next); i++) advance(next);
+  let court = given ?? courtOf(next),
+    tier = next.tier;
+  for (let i = 0; i < ticks && running(next); i++) {
+    advance(next, court);
+    if (given === null && next.tier !== tier) {
+      court = courtOf(next);
+      tier = next.tier;
+    }
+  }
   // Time after the match stopped running is not kept.
   if (terminal(next.phase)) next.carry = 0;
   return next;

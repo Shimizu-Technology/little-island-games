@@ -1,6 +1,6 @@
 /**
- * Journey 1, "First toss" (PP1.15, issue #239), with World 1 switched on in this file only (the app ships with the
- * switch empty). A child on a profile that has never played Palm Patrol opens it and plays W1-1: from the open game,
+ * Journey 1, "First toss" (PP1.15, issue #239), with World 1 switched on in this file (the app ships World 1 and
+ * Endless on since PP1.11). A child on a profile that has never played Palm Patrol opens it and plays W1-1: from the open game,
  * the fourth tap or slide tosses the first coconut net, with no adult help. The path is the level, "Show me & play",
  * "I'm ready", then a touch on the beach. The count is of every tap and slide the child makes after the game opens;
  * waiting for a lazily loaded module or for drawn frames is no tap. The screen, the sheet, the lesson, the board and
@@ -34,7 +34,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[] }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 switched on for this file only: the app ships with the set empty.
+// World 1 switched on for this file, whatever the app ships with (World 1 and Endless since PP1.11).
 vi.mock("../src/arcade/games/palm-patrol/play/switch", () => ({ PALM_3D: new Set(["w1"]) }));
 vi.mock("../src/state/storage", () => ({
   storage: {

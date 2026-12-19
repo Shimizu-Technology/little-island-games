@@ -361,6 +361,9 @@ export function createTaviSlot(materials: SceneMaterials): FlightCompanionSlot {
       rig.root.visible = true;
       placed = true;
     },
+    drawnAt() {
+      return placed && rig.root.visible ? rig.root.position : null;
+    },
     dispose() {
       rig.root.traverse(o => {
         const m = o as { isMesh?: boolean; geometry?: BufferGeometry };

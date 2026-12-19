@@ -42,11 +42,17 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline
       - run: npm run registry:check && npm run save:catalog && npm run puzzles:verify
-  check:
+  # The suite took 22-43 minutes in one job, close to its limit, so it runs in three parts at once.
+  tests:
     needs: changes
     if: needs.changes.outputs.full == 'true'
+    name: tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,7 +62,27 @@ jobs:
           node-version: 22.22.3
           cache: npm
       - run: npm ci --prefer-offline
-      - run: npm run typecheck && npm run lint && npm test
+      - name: Typecheck and lint
+        if: matrix.shard == 1
+        run: npm run typecheck && npm run lint
+      - run: npm test -- --shard=${{ matrix.shard }}/3
+  # One result named check: green only when every part passed, or when only documentation changed.
+  check:
+    needs: [changes, tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every test part passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          FULL: ${{ needs.changes.outputs.full }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "changes=$CHANGES full=$FULL tests=$TESTS"
+          test "$CHANGES" = success
+          if [ "$FULL" = false ] && [ "$TESTS" = skipped ]; then exit 0; fi
+          test "$TESTS" = success
   export:
     needs: changes
     if: needs.changes.outputs.full == 'true'
