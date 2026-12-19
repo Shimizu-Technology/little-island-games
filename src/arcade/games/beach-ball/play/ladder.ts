@@ -6,7 +6,7 @@
  */
 import { CONTACT_Y, PADDLE_Y, TICKS_PER_SECOND, TIDE_RATE, WALL_HI, WALL_LO } from './constants';
 import { FREE_TIERS } from './court';
-import type { BeachDriverRun } from './run';
+import type { BeachDriverRun, DeepReadonly } from './run';
 import { live, type Ball, type BeachPlayState } from './state';
 
 /** The fixture's start: this seed, with a gentle Bibi, no Helper and the first serve to the child. */
@@ -15,7 +15,7 @@ export const LADDER_START = { level: 'endless', seed: 20, helper: false, mode: '
 const ASIDE = 26;
 
 /** Where a ball will cross Seat 0's contact line, with its side-wall bounces folded in. */
-function crossing(b: Ball) {
+function crossing(b: DeepReadonly<Ball>) {
   const span = WALL_HI - WALL_LO,
     flat = b.x + (b.vx * (CONTACT_Y[0] - b.y)) / b.vy - WALL_LO,
     folded = ((flat % (2 * span)) + 2 * span) % (2 * span);
@@ -27,7 +27,7 @@ function crossing(b: Ball) {
  * toward the side Bibi is not on. Once for every three of the child's points, they stand aside and let Bibi
  * score one in between.
  */
-export function ladderTarget(s: BeachPlayState): number | null {
+export function ladderTarget(s: DeepReadonly<BeachPlayState>): number | null {
   const soonest = s.balls
     .filter(b => live(b) && b.vy > 0 && b.y <= CONTACT_Y[0])
     .sort((a, b) => (CONTACT_Y[0] - a.y) / a.vy - (CONTACT_Y[0] - b.y) / b.vy)[0];
