@@ -460,9 +460,10 @@ describe('the frame meter and the grove\'s memory', () => {
       await act(async () => { r = create(<PalmPauseMeter level={level} on={on}/>); });
       return r.toJSON() as { props: { testID?: string }; children: unknown } | null;
     };
-    // With the exported switch empty, the Pause sheet has nothing new.
-    expect(await sheet(W1)).toBeNull();
-    expect(await sheet('endless')).toBeNull();
+    // With an empty switch passed in, the Pause sheet has nothing new.
+    const OFF = new Set<WorldId | 'endless'>();
+    expect(await sheet(W1, OFF)).toBeNull();
+    expect(await sheet('endless', OFF)).toBeNull();
     await mount();
     await frames(0.5);
     const first = palmTally().frames;
@@ -475,6 +476,9 @@ describe('the frame meter and the grove\'s memory', () => {
     expect(shown?.props.testID).toBe('palm-frame-meter');
     expect(JSON.stringify(shown)).toMatch(/Frame meter \(test build\)/);
     expect(JSON.stringify(shown)).toMatch(/% of frames slower than 33 ms/);
+    // The checkpoint ships the switch with World 1 and Endless (PP1.11), so both show the meter as the app runs.
+    expect((await sheet(W1))?.props.testID).toBe('palm-frame-meter');
+    expect((await sheet('endless'))?.props.testID).toBe('palm-frame-meter');
     // Paused frames never count.
     await update({ active: false });
     const paused = palmTally().frames;

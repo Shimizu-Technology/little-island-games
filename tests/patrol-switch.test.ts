@@ -1,9 +1,11 @@
 /**
  * PP1.06: Palm Patrol's off switch (spec: "Off switch (`PALM_3D`) lifecycle", test 15). With PALM_3D empty,
- * as it ships, every world, Number Grove and Endless play today's exact 2D Palm Patrol engine and board,
- * with today's cards, goals and header. A test passes its own set with World 1 and Endless: those two play
- * the 3D grove from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2
- * to 6 and Number Grove keep all of today's. The exported set stays empty throughout.
+ * every world, Number Grove and Endless play today's exact 2D Palm Patrol engine and board, with today's
+ * cards, goals and header. A test passes its own set with World 1 and Endless: those two play the 3D grove
+ * from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2 to 6 and
+ * Number Grove keep all of today's. PP1.11 ships the exported set holding exactly World 1 and Endless (the
+ * checkpoint); this file empties it as it loads, so the entry it reads is today's own, and checks the
+ * shipped worlds against that same set of World 1 and Endless.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -14,6 +16,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
+// Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
+// entries are built, and keeps the worlds it shipped with (PP1.11: World 1 and Endless) for the checkpoint test.
+const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  const served = real.PALM_3D as Set<string>;
+  palmShipped.worlds = [...served]; served.clear();
+  return real;
+});
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
 vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
@@ -164,12 +175,17 @@ function expectTodayWords(entry: Entry, switched = false) {
   if (!switched) expect(entry.heroWithIslander).toBeUndefined();
 }
 
-describe('with PALM_3D empty, as it ships', () => {
-  it('ships with no world switched on', () => {
-    expect([...choose.PALM_3D]).toEqual([]);
+describe('as it ships at the checkpoint (PP1.11)', () => {
+  it('ships with World 1 and Endless switched on, and nothing else', () => {
+    expect(palmShipped.worlds).toEqual(['w1', 'endless']);
+    // The shipped worlds are exactly the set the tests below pass for World 1 and Endless.
+    expect(new Set(palmShipped.worlds)).toEqual(ON);
     const src = readFileSync('src/arcade/games/palm-patrol/play/switch.ts', 'utf8');
-    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\);/);
+    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
   });
+});
+
+describe('with PALM_3D empty (the off-switch test)', () => {
 
   it('keeps the switch in play/switch.ts, which imports nothing, and choose.ts re-exports that very set', async () => {
     const file = 'src/arcade/games/palm-patrol/play/switch.ts';
