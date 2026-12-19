@@ -11,7 +11,7 @@ import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { OutfitId } from '../../../progress';
 import { Islander } from '../../../../islander/rig/Islander';
 import { useIslanderLook } from '../../../../islander/lookContext';
-import { ACTOR_COLOURS as C, WEAR } from '../three/look';
+import { ACTOR_COLOURS as C, GARDEN_LOOKS, WEAR } from '../three/look';
 
 const INK = '#2E211B';
 /** A plump rounded five-point star centred on (0, 0), about 24 across. */
@@ -140,5 +140,33 @@ export function RailCompanionArt({ size, outfit, happy, alone }: { size: number;
     </View>
     <View style={{ position: 'absolute', left: size * 0.66, top: size * 0.62 }}><ChickArt size={size * 0.22} /></View>
     <View style={{ position: 'absolute', left: size * 0.4, top: size * 0.3 }}><RillaArt size={size * 0.5} outfit={outfit} cheer={happy} /></View>
+  </View>;
+}
+
+/** The chicks in the shelf picture, from the nearest to Rilla to the end of the line: where each stands and its size, as shares of the picture. */
+const SHELF_CHICKS = [[0.66, 0.62, 0.22], [0.8, 0.68, 0.18]] as const;
+
+/**
+ * The shelf and Home icon once every mode plays the 3D parade (src/arcade/shelfArt.tsx): the child's own
+ * Islander leading Rilla and her chicks along a garden path, all in the parade's own colours. A still
+ * picture: nothing in it moves. Rilla wears no outfit here, since the shelf is the whole game's, not one
+ * child's closet.
+ */
+export function RailShelfArt({ size }: { size: number }) {
+  const look = useIslanderLook();
+  const lawn = GARDEN_LOOKS.w1;
+  return <View testID="rail-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+    <View style={{ position: 'absolute', left: 0, top: 0 }}>
+      <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
+        <Ellipse cx={50} cy={86} rx={48} ry={12} fill={lawn.lawnLight} />
+        <Path d="M4 88Q36 78 60 84T98 82" fill="none" stroke={C.tile} strokeWidth={7} strokeLinecap="round" />
+        {lawn.flowers.slice(0, 3).map((colour, i) => <Circle key={colour} cx={14 + i * 34} cy={95 - (i % 2) * 3} r={2.6} fill={colour} stroke={INK} strokeWidth={0.8} />)}
+      </Svg>
+    </View>
+    <View style={{ position: 'absolute', left: 0, top: size * 0.12 }}>
+      <Islander view="front" pose="idle" look={look} size={size * 0.62} />
+    </View>
+    <View style={{ position: 'absolute', left: size * 0.34, top: size * 0.36 }}><RillaArt size={size * 0.44} outfit="island" /></View>
+    {SHELF_CHICKS.map(([left, top, share]) => <View key={left} style={{ position: 'absolute', left: size * left, top: size * top }}><ChickArt size={size * share} /></View>)}
   </View>;
 }
