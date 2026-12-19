@@ -465,7 +465,9 @@ describe('larger text, up to 2×', () => {
 
   it('keeps the first-bundle hint in its room and clear of Finish, or inside the hold\'s empty bottom', () => {
     for (const f of framings()) {
-      const hint = hintPlace(f), h = hintHeight(CARGO_HINT, hint.width);
+      const hint = hintPlace(f), h = hintHeight(CARGO_HINT, hint.width, hint.scale);
+      // Under the button bar, beside Finish and in the side dock: tests/cargo-on-screen.test.tsx.
+      if (f.showButtons || f.orientation === 'landscape' || hint.width < f.width / 1.5) continue;
       if (hint.top !== undefined) {
         expect(h, label(f)).toBeLessThanOrEqual(HINT_ROOM);
         expect(hint.top + h, label(f)).toBeLessThanOrEqual(f.height - EDGE);

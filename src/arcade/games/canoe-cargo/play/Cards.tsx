@@ -1,10 +1,11 @@
-import React from 'react';
-import { Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import { bundleCells, bundles, type CargoPiece } from '../cargo/bundles';
 import { COMMODITY_COLOURS, HARBOR_ACTORS } from '../three/look';
 import type { Rect } from '../three/view';
 import { cardLayout } from './layout';
+import { PressGuard } from './pressGuard';
 import { cardBundle } from './words';
 
 /** The numeral on a card's bundle in Number Voyage: never under 10 pt, whatever the card's cell. */
@@ -37,20 +38,32 @@ export function MiniBundle({ piece, cell, numbered = false }: { piece: CargoPiec
 
 const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 
-/** Deck (Hold): one bundle tucked aside, swapped on the press itself. Used once per bundle until it lands. */
+/** Touch-down timing as the buttons have it: no press delay. */
+const TIMING = Platform.OS === 'web' ? { delayPressIn: 0 } : { unstable_pressDelay: 0 };
+
+/**
+ * Deck (Hold): one bundle tucked aside, swapped on the press itself. Used once per bundle until it lands.
+ * A browser can report a quick press only as a click, and a screen reader reports only an activation, so
+ * those swap too, and never twice for one press (pressGuard.ts).
+ */
 export function DeckCard({ rect, held, used, cell, disabled, onPress, numbered = false }: { rect: Rect; held: CargoPiece | null; used: boolean; cell: number; disabled: boolean; onPress: () => void; numbered?: boolean }) {
   const label = held ? `Deck holds the ${cardBundle(bundles[held.bundle].name, numbered ? held.value : null)}${used ? ', used until this bundle lands' : ', tap to swap'}` : `Deck is empty${used ? '' : ', tap to tuck this bundle aside'}`;
-  return <Pressable testID="cargo3d-deck" accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || used }} disabled={disabled}
-    onPressIn={onPress} style={[at(rect), styles.card, used && styles.used]}>
+  const [guard] = useState(() => new PressGuard());
+  return <Pressable testID="cargo3d-deck" accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || used }} disabled={disabled} {...TIMING}
+    onPressIn={() => { guard.begin(); onPress(); }}
+    onPressOut={() => guard.lift()}
+    onPress={(e) => { if (guard.activates(e)) onPress(); }}
+    onBlur={() => guard.lift()}
+    style={[at(rect), styles.card, used && styles.used]}>
     <Text maxFontSizeMultiplier={1.2} style={styles.label}>DECK</Text>
     <View style={styles.slot}>{held ? <MiniBundle piece={held} cell={cardLayout(rect, [held], cell).cell} numbered={numbered}/> : null}</View>
   </Pressable>;
 }
 
-/** Next: the bundles coming, in order (2 in a level, 3 compact in Free Play). */
+/** Next: the bundles coming, in order (2 in a level, 3 in Free Play), each cell at most `cell` (layout.ts nextCell). */
 export function NextCard({ rect, next, cell, numbered = false }: { rect: Rect; next: readonly CargoPiece[]; cell: number; numbered?: boolean }) {
   // Side by side or stacked, whichever fits the card with bigger cells (layout.ts).
-  const fit = cardLayout(rect, next, next.length > 2 ? cell * 0.72 : cell);
+  const fit = cardLayout(rect, next, cell);
   return <View testID="cargo3d-next" pointerEvents="none" accessible accessibilityLabel={`Next: ${next.map(p => cardBundle(bundles[p.bundle].name, numbered ? p.value : null)).join(', then ')}`} style={[at(rect), styles.card]}>
     <Text maxFontSizeMultiplier={1.2} style={styles.label}>NEXT</Text>
     <View testID="cargo3d-next-slot" style={[styles.slot, { flexDirection: fit.direction, gap: fit.gap }]}>

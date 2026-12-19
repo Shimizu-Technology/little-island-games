@@ -5,6 +5,7 @@
  */
 import { bundleCells, type CargoPiece } from '../cargo/bundles';
 import type { HarborFraming, Rect } from '../three/view';
+import { CARGO_HINT } from './words';
 
 /** Room between the board's pieces and the frame's edges (pt). */
 export const EDGE = 8;
@@ -16,49 +17,118 @@ export const FINISH_GAP = 2;
 export const HINT_ROOM = 52;
 /** The hint pill's side margin in portrait (pt). */
 const HINT_SIDE = 12;
+/** The least room between the hint and the board's bottom edge or a button on the smallest phones (pt). */
+const HINT_TIGHT = 2;
+/** Beside Finish: the gap between them, the room to the board's side, and the narrowest pill that keeps the hint on two lines (pt). */
+const HINT_BESIDE = { gap: 6, side: 5, width: 227 } as const;
+/**
+ * Finish's width upright: a third of the board, and on phones narrower than 375 points a little less, so the hint
+ * still fits beside it. It is never narrower than 96 points, twice what a finger needs.
+ */
+const finishWidth = (f: HarborFraming) => Math.max(96, Math.min(f.width / 3, f.width - HINT_SIDE - HINT_BESIDE.gap - HINT_BESIDE.side - HINT_BESIDE.width));
+/**
+ * How far below the hold the canoe is drawn, in cells: its hull, its bows and the outrigger pole in front
+ * (three/pieces.ts `holdGeometry`; tests/cargo-on-screen.test.ts measures them).
+ */
+export const CANOE_CELLS = 1.03;
+
+/** The first-bundle hint's text: its size, line, padding and the text scales it may grow to, largest first (Board.tsx). */
+export const HINT_TEXT = { size: 14, line: 17, padX: 8, padY: 5, scale: 1.2, scales: [1.2, 1.1, 1] } as const;
+/** The hint's lines in a pill `width` wide at `scale` times its text size. */
+export const hintLines = (text: string, width: number, scale: number = HINT_TEXT.scale) => wrapLines(text, HINT_TEXT.size * scale, width - 2 * HINT_TEXT.padX);
+/** The hint pill's height at `scale` times its text size. */
+export const hintHeight = (text: string, width: number, scale: number = HINT_TEXT.scale) => hintLines(text, width, scale) * HINT_TEXT.line * scale + 2 * HINT_TEXT.padY;
 
 /**
- * The hint pill: under the hold when the thumb zone has room for it (and for Finish), otherwise
- * inside the hold's bottom edge, growing upward from there, so it is never cut off by the screen's
- * bottom. It shows only until the first bundle lands, while the hold's bottom rows are still empty.
+ * Where the hint pill goes, and the most its text may grow there (`scale`). Held upright with the buttons off
+ * it sits under the hold when the thumb zone has room for it and for Finish, beside Finish on a shorter phone, and
+ * otherwise just inside the hold's bottom edge, growing upward from there. With the button bar on it sits under
+ * the bar, below Finish or beside it. Held sideways it sits in the left dock, between the Deck card and the
+ * Islander. It shows only until the first bundle lands.
  */
-export type HintPlace = { readonly left: number; readonly width: number; readonly top?: number; readonly bottom?: number };
+export type HintPlace = { readonly left: number; readonly width: number; readonly top?: number; readonly bottom?: number; readonly scale: number };
 export function hintPlace(f: HarborFraming): HintPlace {
-  const below = f.hold.y + f.hold.height;
-  // Number Voyage's sum band sits right under the hold, so the hint goes under the band.
-  const under = below + (f.sumBand?.height ?? 0);
-  const finish = f.mode === 'endless' && f.orientation === 'portrait' ? FINISH_H + EDGE : 0;
-  // With the portrait button bar on, the room under the hold is the bar's, so the hint stays inside the hold.
-  if (f.orientation === 'portrait' && !f.buttonBar && f.height - under >= EDGE + HINT_ROOM + EDGE + finish) {
-    return { left: HINT_SIDE, width: f.width - 2 * HINT_SIDE, top: under + EDGE };
+  if (f.orientation === 'landscape') return hintInDock(f);
+  if (f.buttonBar) return hintUnderBar(f, f.buttonBar);
+  const under = underHold(f), below = f.hold.y + f.hold.height;
+  if (hintUnderHold(f)) return { left: HINT_SIDE, width: f.width - 2 * HINT_SIDE, top: under + EDGE, scale: HINT_TEXT.scale };
+  const finish = finishPlace(f);
+  if (finish) {
+    const spot = hintBeside(f, finish, finish.y, f.height - finish.y - HINT_TIGHT);
+    if (spot) return spot;
   }
-  return { left: f.hold.x + EDGE / 2, width: f.hold.width - EDGE, bottom: f.height - below + EDGE };
+  return { left: f.hold.x + EDGE / 2, width: f.hold.width - EDGE, bottom: f.height - below + EDGE, scale: HINT_TEXT.scale };
+}
+
+/** Where the clear room under the hold begins. Number Voyage's sum band sits right under the hold, so it begins under the band. */
+const underHold = (f: HarborFraming) => f.hold.y + f.hold.height + (f.sumBand?.height ?? 0);
+/** Held upright with the buttons off: the thumb zone has room for the hint's two lines, and for Finish under them in Free Play. */
+const hintUnderHold = (f: HarborFraming) => f.height - underHold(f) >= EDGE + HINT_ROOM + EDGE + (f.mode === 'endless' ? FINISH_H + EDGE : 0);
+
+/** The largest text scale at which the hint is at most `room` tall in a pill `width` wide, or null when none is. */
+const hintScale = (width: number, room: number) => HINT_TEXT.scales.find((s) => hintHeight(CARGO_HINT, width, s) <= room) ?? null;
+
+/** Sideways: under the Deck card, above the Islander's head. */
+function hintInDock(f: HarborFraming): HintPlace {
+  const deck = f.items.find((i) => i.id === 'deck')!.rect, top = deck.y + deck.height + EDGE;
+  return { left: deck.x, width: deck.width, top, scale: hintScale(deck.width, f.islander.footY - f.islander.height - top) ?? 1 };
+}
+
+/** Under the button bar: across the whole width, below Finish when Free Play has one, and beside Finish where the phone is too short for both. */
+function hintUnderBar(f: HarborFraming, bar: Rect): HintPlace {
+  const finish = finishPlace(f), width = f.width - 2 * HINT_SIDE;
+  const over = finish ? finish.y + finish.height : bar.y + bar.height, room = f.height - over;
+  // The usual gaps where they fit, and tight ones on the shortest phones.
+  for (const [above, under] of [[EDGE, EDGE], [HINT_TIGHT, HINT_TIGHT]]) {
+    const scale = hintScale(width, room - above - under);
+    if (scale !== null) return { left: HINT_SIDE, width, top: over + above, scale };
+  }
+  if (!finish) return { left: HINT_SIDE, width, top: over + HINT_TIGHT, scale: 1 };
+  const top = bar.y + bar.height + HINT_TIGHT, beside = hintBeside(f, finish, top, f.height - top - HINT_TIGHT);
+  return beside ?? { left: HINT_SIDE, width, top: over + HINT_TIGHT, scale: 1 };
+}
+
+/** The room to the right of Finish, from `top` down `room` points, or null when the hint does not fit there at its own size. */
+function hintBeside(f: HarborFraming, finish: Rect, top: number, room: number): HintPlace | null {
+  const left = finish.x + finish.width + HINT_BESIDE.gap, width = f.width - HINT_BESIDE.side - left;
+  const scale = hintScale(width, room);
+  return scale === null ? null : { left, width, top, scale };
 }
 
 /**
  * Free Play's Finish. Landscape uses the framing's own right-dock item; portrait has none, so Finish
- * sits at the thumb zone's left corner, kept above the frame's bottom edge on compact phones. When the
- * hint is under the hold too, Finish sits below it, and when the button bar is on, below the bar.
+ * sits at the thumb zone's left corner. It stays clear of the canoe under the hold where the phone has the
+ * room, below the hint when that is under the hold too, and below the button bar when that is on. A phone too
+ * short for that puts it as low as it goes, since it is never smaller than a finger needs.
  */
 export function finishPlace(f: HarborFraming): Rect | null {
   if (f.mode !== 'endless') return null;
   const item = f.items.find((i) => i.id === 'finish');
   if (item) return item.rect;
+  const width = finishWidth(f), lowest = f.height - FINISH_GAP - FINISH_H;
   const bar = f.buttonBar;
   if (bar) {
     // With the button bar on, Finish sits in the clear room under the bar, kept above the frame's bottom edge.
     const under = bar.y + bar.height;
-    return { x: HINT_SIDE, y: Math.max(under + FINISH_GAP, Math.min(under + EDGE, f.height - EDGE - FINISH_H)), width: Math.max(96, f.width / 3), height: FINISH_H };
+    return { x: HINT_SIDE, y: Math.max(under + FINISH_GAP, Math.min(under + EDGE, f.height - EDGE - FINISH_H)), width, height: FINISH_H };
   }
-  const below = f.hold.y + f.hold.height;
-  const hint = hintPlace(f);
-  const after = hint.top !== undefined ? hint.top + HINT_ROOM + EDGE : below + EDGE;
-  const y = Math.max(below, Math.min(after, f.height - EDGE - FINISH_H));
-  return { x: HINT_SIDE, y, width: Math.max(96, f.width / 3), height: FINISH_H };
+  const below = f.hold.y + f.hold.height, canoe = below + Math.max(EDGE, CANOE_CELLS * f.cell + FINISH_GAP);
+  const after = hintUnderHold(f) ? Math.max(canoe, underHold(f) + EDGE + HINT_ROOM + EDGE) : canoe;
+  // The usual room above the bottom edge, given up only as far as clearing the canoe needs.
+  const y = Math.max(below, Math.min(after, Math.max(f.height - EDGE - FINISH_H, Math.min(canoe, lowest))));
+  return { x: HINT_SIDE, y, width, height: FINISH_H };
 }
 
-/** The largest a card's bundle cell may be: under half a hold cell, between 8 and 16 pt. */
-export const miniCell = (f: Pick<HarborFraming, 'cell'>) => Math.max(8, Math.min(16, f.cell * 0.42));
+/** The largest a card's bundle cell may be (pt). */
+const CARD_CELL_MAX = 16;
+/**
+ * The largest a card's bundle cell may be. Held upright the cards are narrow, so it is under half a hold cell,
+ * between 8 and 16 pt. Held sideways the hold's cells are small and the cards are wide, so a bundle may use the
+ * card's own room, and the next bundles stay easy to tell apart.
+ */
+export const miniCell = (f: Pick<HarborFraming, 'cell' | 'orientation'>) => (f.orientation === 'landscape' ? CARD_CELL_MAX : Math.max(8, Math.min(CARD_CELL_MAX, f.cell * 0.42)));
+/** The same for the Next card with `count` bundles: Free Play's three are drawn smaller held upright. */
+export const nextCell = (f: Pick<HarborFraming, 'cell' | 'orientation'>, count: number) => miniCell(f) * (count > 2 && f.orientation === 'portrait' ? 0.72 : 1);
 
 /** A Deck or Next card's padding plus border (pt), its label's line and the gap under it. */
 export const CARD_INSET = 5;
@@ -257,13 +327,6 @@ export function wrapLines(text: string, size: number, width: number): number {
   }
   return Math.max(1, lines);
 }
-
-/** The first-bundle hint's text: its size, line, padding and the most it grows (Board.tsx). */
-export const HINT_TEXT = { size: 14, line: 17, padX: 10, padY: 5, scale: 1.2 } as const;
-/** The hint's lines in a pill `width` wide at its largest text. */
-export const hintLines = (text: string, width: number) => wrapLines(text, HINT_TEXT.size * HINT_TEXT.scale, width - 2 * HINT_TEXT.padX);
-/** The hint pill's height at its largest text. */
-export const hintHeight = (text: string, width: number) => hintLines(text, width) * HINT_TEXT.line * HINT_TEXT.scale + 2 * HINT_TEXT.padY;
 
 /**
  * The Continue prompt (Board.tsx): the button's words and the line under it grow to 1.4 times at most.

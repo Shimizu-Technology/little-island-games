@@ -31,6 +31,7 @@ vi.mock('react-native', () => {
   return {
     View: 'View',
     PixelRatio: { get: () => runtime.ratio },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
     Animated: {
       View: 'AnimatedView',
       Value,
@@ -42,6 +43,7 @@ vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotio
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
     runtime.gl = p;
@@ -61,7 +63,8 @@ vi.mock('../src/arcade/games/canoe-cargo/play/scene', () => ({
   },
 }));
 
-const { CargoLesson, LESSON_FADE, LESSON_REST, FLICK_PT } = await import('../src/arcade/games/canoe-cargo/play/ShowMe');
+const { CargoLesson, LESSON_FADE, LESSON_REST } = await import('../src/arcade/games/canoe-cargo/play/ShowMe');
+const { FLICK_PT } = await import('../src/arcade/games/canoe-cargo/play/lessonLayout');
 const { CARGO_LESSON, VOYAGE_LESSON, middleColumn } = await import('../src/arcade/games/canoe-cargo/play/lesson');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 
@@ -290,7 +293,7 @@ describe('Reduce Motion, activity and size', () => {
     expect(runtime.stages[0].disposed).toBe(true);
   });
 
-  it('keeps the thumb and the sums inside a landscape box, with the totals in the right dock', async () => {
+  it('keeps the thumb beside the hold in a landscape box, with the totals in their band under the harbor', async () => {
     const box = { w: 968, h: 840 }, pt = { w: 484, h: 420 };
     await mount({ learning: true });
     await frame(FRAME, box);
@@ -298,12 +301,12 @@ describe('Reduce Motion, activity and size', () => {
     const f = harborFraming(pt.w, pt.h, NO_INSETS, 0, false, 'number-voyage');
     expect(f.orientation).toBe('landscape');
     const t = thumb()!;
-    expect(t.x).toBeGreaterThanOrEqual(f.hold.x);
-    expect(t.x).toBeLessThanOrEqual(f.hold.x + f.hold.width);
+    expect(t.x).toBeGreaterThan(f.hold.x + f.hold.width);
+    expect(t.x).toBeLessThanOrEqual(pt.w);
     expect(t.y).toBeLessThanOrEqual(pt.h);
     const style = host('cargo3d-sums')[0].props.style as object | object[];
     const sums = (Array.isArray(style) ? Object.assign({}, ...style) : style) as { left: number; top: number; width: number };
-    expect(sums.left).toBeGreaterThan(f.hold.x + f.hold.width);
+    expect(sums.top).toBeGreaterThanOrEqual(pt.h);
     expect(sums.left + sums.width).toBeLessThanOrEqual(pt.w);
   });
 });

@@ -80,7 +80,7 @@ export const TEXT_FIELDS = 'input, textarea, select, [contenteditable="true"], [
  * Focused controls that Space and Enter activate themselves, as the other 3D games' keyboards have them.
  * The play area is a button for screen readers, but a key on it is the game's (it is the board's own touch surface).
  */
-export const BUTTONS = 'button, a[href], [role="button"]:not([data-testid="cargo3d-touch"]), [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
+export const BUTTONS = 'button:not([data-testid="cargo3d-touch"]), a[href], [role="button"]:not([data-testid="cargo3d-touch"]), [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
 
 type Focus = { closest?: (selector: string) => unknown } | null | undefined;
 
@@ -94,6 +94,22 @@ function notOurs(e: KeyEventLike, action: CargoKeyAction): boolean {
   if (typeof target?.closest !== 'function') return false;
   if (target.closest(TEXT_FIELDS)) return true;
   return (action === 'space' || action === 'enter') && !!target.closest(BUTTONS);
+}
+
+type ClickLike = { readonly target?: unknown; preventDefault: () => void };
+/**
+ * A mouse or finger pressed a control in the round. A browser would leave keyboard focus on it, so the next
+ * Space or Enter would press that card or button again instead of dropping the bundle or continuing. This keeps
+ * focus where it was, and takes it off a control reached earlier with Tab. Tab still reaches every control, and
+ * Space and Enter still press it there. Returns true when the press was on a control.
+ */
+export function keepKeysOnGame(e: ClickLike, focused: unknown): boolean {
+  const target = e.target as Focus;
+  if (typeof target?.closest !== 'function' || !target.closest(BUTTONS)) return false;
+  e.preventDefault();
+  const was = focused as (NonNullable<Focus> & { blur?: () => void }) | null | undefined;
+  if (typeof was?.closest === 'function' && was.closest(BUTTONS)) was.blur?.();
+  return true;
 }
 
 /** The id a held key presses under, apart from the buttons' ids. */

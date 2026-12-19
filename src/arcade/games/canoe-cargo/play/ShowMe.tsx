@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PixelRatio, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, PixelRatio, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
@@ -8,18 +9,18 @@ import { GLStage } from '../../../kit3d/GLStage';
 import type { OutfitId } from '../../../progress';
 import { voyageSum } from '../cargo/pace';
 import { cargoRowPreview, type CargoRowPreview } from '../cargo/voyage';
-import { harborFraming, type HarborMode } from '../three/view';
+import { FRAME_CELLS, harborFraming, type HarborMode } from '../three/view';
 import { CargoLessonRound, CARGO_LESSON, VOYAGE_LESSON } from './lesson';
+import { lessonBox, lessonReach, lessonSums, lessonThumb, THUMB_PT } from './lessonLayout';
 import { CargoStage, type CargoView } from './scene';
 import { harborWorldOf } from './scenery';
 import { CargoSums } from './Sums';
+import { CARGO_TEACHING, VOYAGE_TEACHING } from './words';
 
 /** Seconds the finished lesson rests before it fades and starts again. */
 export const LESSON_REST = 1.2;
 /** Seconds of each fade between one showing and the next. */
 export const LESSON_FADE = 0.3;
-/** How far a flick carries the thumb down (pt). */
-export const FLICK_PT = 36;
 const PAPER = '#FFFDF8';
 /** The lesson draws no header, so its harbor frames from the top of the picture. */
 const OVERLAY_TOP = 0;
@@ -57,9 +58,7 @@ function draw(s: Showing, width: number, height: number, mode: HarborMode, reduc
   s.stage.update(s.round.run, view, reduced);
   const framing = harborFraming(width, height, NO_INSETS, OVERLAY_TOP, false, mode);
   const t = s.round.thumb, state = s.round.state;
-  // The thumb rests in the clear thumb room under the hold (and under Number Voyage's sum band), under the bundle it steers.
-  const restY = framing.hold.y + framing.hold.height + (framing.sumBand ? framing.sumBand.height : 0) + framing.bottom * 0.45;
-  const thumb = t ? { x: Math.round(framing.hold.x + (t.col + 0.5) * framing.cell), y: Math.round(restY + t.down * FLICK_PT) } : null;
+  const thumb = t ? lessonThumb(framing, t, lessonReach(s.round.lesson)) : null;
   const voyage = mode === 'number-voyage';
   return { width, height, thumb, sum: voyage ? voyageSum(state.level) : null, rows: voyage ? cargoRowPreview(state) : [] };
 }
@@ -75,8 +74,12 @@ function draw(s: Showing, width: number, height: number, mode: HarborMode, reduc
  * active (the app in the background, or the sheet closing) there is no GL surface at all, and becoming active
  * again starts the lesson from the beginning.
  */
-export function CargoLesson({ learning = false, outfit = 'island', active = true }: { learning?: boolean; outfit?: OutfitId; active?: boolean }) {
+export function CargoLesson({ learning = false, outfit = 'island', active = true, goal = '' }: { learning?: boolean; outfit?: OutfitId; active?: boolean; goal?: string }) {
   const reduced = useReducedMotion();
+  // The picture leaves the sheet room for its words and its start button (lessonLayout.ts).
+  const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
+  const box = useMemo(() => lessonBox({ width: screenW, height: screenH, insets: { top: insetTop, bottom: insetBottom }, fontScale, goal, words: learning ? VOYAGE_TEACHING : CARGO_TEACHING }, learning),
+    [screenW, screenH, insetTop, insetBottom, fontScale, goal, learning]);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -132,27 +135,27 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
 
   const framing = useMemo(() => (hud.width > 0 ? harborFraming(hud.width, hud.height, NO_INSETS, OVERLAY_TOP, false, mode) : null), [hud.width, hud.height, mode]);
   const deck = framing?.items.find((i) => i.id === 'deck')?.rect;
+  // In a wide picture the sum's pill uses the whole room beside the canoe, since the dock there is narrow.
+  const pill = framing && deck ? (framing.orientation === 'portrait' ? { left: deck.x, width: deck.width } : { left: 4, width: framing.hold.x - FRAME_CELLS * framing.cell - 8 }) : null;
   const label = learning
     ? 'Your Islander and Poko on the pier. A thumb slides a bundle of numbers over the canoe hold, and the row total under the hold changes as it moves. When the total makes the sum, it turns gold, and a flick drops the bundle in. Two canoes sail away.'
     : 'Your Islander and Poko on the pier. A thumb slides a bundle over a gap in the canoe hold and flicks it down, taps to turn the next bundle, and slides it over the last space, where the lantern light glows. A flick drops it in, the row flashes gold, and a canoe sails away.';
   return <View testID="cargo-lesson" accessible accessibilityRole="image" accessibilityLabel={label}
-    style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: 440, borderRadius: 20, overflow: 'hidden', backgroundColor: '#9FD8E8' }}>
-    {active && <GLStage onFrame={frame} active={!reduced} testID="cargo-lesson-gl"/>}
+    style={{ width: '100%', height: box.height, borderRadius: 20, overflow: 'hidden', backgroundColor: '#9FD8E8' }}>
+    {active && <View style={{ height: box.height - box.band }}><GLStage onFrame={frame} active={!reduced} testID="cargo-lesson-gl"/></View>}
     {active && framing && hud.sum !== null ? <>
-      {deck ? <View pointerEvents="none" testID="cargo-lesson-sum" style={[styles.pill, { left: deck.x, top: deck.y + 6, width: deck.width }]}>
+      {deck && pill ? <View pointerEvents="none" testID="cargo-lesson-sum" style={[styles.pill, { ...pill, top: deck.y + 6 }]}>
         <Text maxFontSizeMultiplier={1} style={styles.small}>MAKE</Text>
         <Text maxFontSizeMultiplier={1} style={styles.big}>{`${hud.sum}`}</Text>
       </View> : null}
-      <CargoSums framing={framing} rows={hud.rows} sum={hud.sum}/>
+      <CargoSums framing={lessonSums(framing, box.band)} rows={hud.rows} sum={hud.sum}/>
     </> : null}
     {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y}/> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }
 
-/** The thumb's touch-point ring (pt) and the thumb itself, a soft rounded shape reaching up from below the picture. */
-const THUMB_PT = 26;
-/** A thumb pressing at (x, y): a ring round the touch, and the thumb's tip on it. */
+/** A thumb pressing at (x, y): a ring round the touch, and the thumb's tip on it, a soft rounded shape reaching up from below. */
 function Thumb({ x, y }: { x: number; y: number }) {
   return <View pointerEvents="none" testID="cargo-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 4, alignItems: 'center' }}>
     <View style={styles.ring}/>

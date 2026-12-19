@@ -185,18 +185,50 @@ function roundedSquare(size: number, radius: number): Shape {
   return s;
 }
 
-/** These are the sizes of the lantern light in a cell. It is a filled glow with a core and has no outline at all. */
+/**
+ * These are the sizes of the lantern light in a cell, across. The pool is a soft wash that fills its cell and
+ * fades to nothing at its edge. The glow is the round warm light in its middle, and the core is its pale heart.
+ */
 export const LANTERN_GLOW = 0.9;
-export const LANTERN_CORE = 0.56;
+export const LANTERN_BODY = 0.5;
+export const LANTERN_CORE = 0.14;
+/** This is how solid each part is, and how far across its soft edge reaches. */
+const LANTERN_ALPHA = { pool: 0.5, body: 0.95, core: 1 } as const;
+const LANTERN_FADE = { body: 0.9, core: 0.56 } as const;
+/** The three parts lie just in front of each other, in this order. */
+const LANTERN_STEP = 0.004;
+
+/** This is how far out a point is in the pool, from 0 in the middle to 1 on its softly squared edge. */
+const inPool = (x: number, y: number) => (x ** 4 + y ** 4) ** 0.25 / (LANTERN_GLOW / 2);
+
+/** This is how solid the lantern light is at a point of one of its parts (0 the pool, 1 the glow, 2 the core). */
+export function lanternAlpha(part: number, x: number, y: number): number {
+  if (part === 0) return LANTERN_ALPHA.pool * Math.max(0, 1 - inPool(x, y));
+  const r = 2 * Math.hypot(x, y), [solid, edge, most] = part === 1 ? [LANTERN_BODY, LANTERN_FADE.body, LANTERN_ALPHA.body] : [LANTERN_CORE, LANTERN_FADE.core, LANTERN_ALPHA.core];
+  return most * Math.max(0, Math.min(1, (edge - r) / (edge - solid)));
+}
 
 /**
- * This is one cell of the lantern landing light. It is a filled rounded square with a pale core that
- * lies flat on the back planks, and it is built from filled triangles only.
+ * This is one cell of the lantern landing light. It is a warm light that glows inside its own cell: round and
+ * soft at its edges, with no outline, so it never looks like a parcel, which is a solid square with a dark rim.
+ * It lies flat on the back planks, and it is built from filled triangles only.
  */
 export function lanternCellGeometry(): BufferGeometry {
-  const glow = paint(new ShapeGeometry(roundedSquare(LANTERN_GLOW, 0.16), 3), HARBOR_ACTORS.lantern);
-  const core = paint(new ShapeGeometry(roundedSquare(LANTERN_CORE, 0.18), 3).translate(0, 0, 0.004), HARBOR_ACTORS.lanternCore);
-  return merge([glow, core]);
+  const round = (across: number, z: number) => new CircleGeometry(across / 2, 24).translate(0, 0, z);
+  const ring = (from: number, to: number, z: number) => new RingGeometry(from / 2, to / 2, 24, 1).translate(0, 0, z);
+  // The pool's edge is a square with round corners, reached by moving a circle's rim out to it.
+  const pool = new CircleGeometry(LANTERN_GLOW / 2, 32), p = pool.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const s = inPool(p.getX(i), p.getY(i));
+    if (s > 0) p.setXY(i, p.getX(i) / s, p.getY(i) / s);
+  }
+  const amber = HARBOR_ACTORS.lantern, pale = HARBOR_ACTORS.lanternCore, z = LANTERN_STEP;
+  const g = merge([
+    paint(pool, amber),
+    paint(round(LANTERN_BODY, z), amber), paint(ring(LANTERN_BODY, LANTERN_FADE.body, z), amber),
+    paint(round(LANTERN_CORE, 2 * z), pale), paint(ring(LANTERN_CORE, LANTERN_FADE.core, 2 * z), pale),
+  ]);
+  return withAlpha(g, (x, y, at) => lanternAlpha(Math.round(at / z), x, y));
 }
 
 /** The Helper shimmer is drawn just in front of the lantern landing light, so both read where they meet. */
@@ -345,12 +377,20 @@ export function sailingCanoeGeometry(): { body: BufferGeometry; sail: BufferGeom
   return { body, sail: merge([sail, paint(new ShapeGeometry(stripe, 4).translate(0, 0, 0.025), t.sailStripe)]) };
 }
 
-/** This is the hold. It has a back plank for each column, and the frame is everything that is around the cells. */
+/** This is how wide each back plank is, in cells. The dark groove beside it is the rest of its column. */
+export const PLANK_WIDTH = 0.95;
+
+/**
+ * This is the hold. It has a back plank for each column over one dark board, which shows as an even groove
+ * between the planks and keeps the water behind the canoe from showing through. The frame is everything that is
+ * around the cells.
+ */
 export function holdGeometry(): { back: BufferGeometry; frame: BufferGeometry } {
   const t = HARBOR_TIMBER, S = ROW_STRETCH, halfW = HOLD_COLS / 2, halfH = (HOLD_ROWS / 2) * S;
   // The back planks sit behind the cells: lift them by their depth so they frame the cells exactly on screen.
   const backY = ((HOLD_BACK_Z - 0.05) * SIN_PITCH) / COS_PITCH;
-  const back = merge(Array.from({ length: HOLD_COLS }, (_, c) => box(0.98, HOLD_ROWS * S, 0.1, [c - (HOLD_COLS - 1) / 2, backY, HOLD_BACK_Z - 0.05], c % 2 ? t.holdAlt : t.hold)));
+  const board = box(HOLD_COLS + 0.04, HOLD_ROWS * S + 0.06, 0.06, [0, backY, HOLD_BACK_Z - 0.05], t.holdSeam);
+  const back = merge([board, ...Array.from({ length: HOLD_COLS }, (_, c) => box(PLANK_WIDTH, HOLD_ROWS * S, 0.1, [c - (HOLD_COLS - 1) / 2, backY, HOLD_BACK_Z - 0.05], c % 2 ? t.holdAlt : t.hold))]);
   const depth = HOLD_FRONT_Z - HOLD_BACK_Z, zc = (HOLD_FRONT_Z + HOLD_BACK_Z) / 2;
   const parts: BufferGeometry[] = [];
   for (const side of [-1, 1]) {
