@@ -303,9 +303,9 @@ describe("a profile that already finished today's Show me", () => {
     expect(surfaces()).toEqual(["palm-lesson-gl"]);
     await draw("palm-lesson-gl", 1);
     expect(gl.launchers).toEqual(["explorer"]);
-    // Watching it again changes nothing saved: "I'm ready" closes the sheet and leaves the card.
+    // Its "I'm ready · let's play" starts the round, as "Show me & play" does.
     await press(button(/I.m ready/));
     expect(openSheet()).toHaveLength(0);
-    expect(surfaces()).toEqual([]);
+    expect(surfaces()).toEqual(["patrol-gl"]);
   });
 });
