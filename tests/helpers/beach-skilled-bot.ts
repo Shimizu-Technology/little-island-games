@@ -137,6 +137,9 @@ const START = 0.6;
 const LATE = 23.8;
 /** It counts a ball as struck only when the touch is this many u clear of a miss, and otherwise keeps after it. */
 const SURE = 3;
+/** How close to a frame's first tick, in ticks, a touch is too close to call, and what a flick that counts on one costs. */
+const EDGE = 0.2,
+  EDGY = 10;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
 const ENDS = [...Array.from({ length: 18 }, (_, k) => 1.6 - 0.05 * k), 0.6, 0.3, 0];
 /** How many u to either side of a good place to stand it looks for a better one. */
@@ -179,6 +182,8 @@ const toward = (from: number, to: number, step: number) => from + clamp(to - fro
 /** The `k`th of any number of shares from 0 to 1 that stay evenly spread. Steps that never line up give shares that do not either. */
 const even = (k: number, step: number) => ((k + 0.5) * step) % 1;
 const inside = (x: number) => clamp(x, WALL_LO, WALL_HI);
+/** Where a ball that would have gone this far is after bouncing off the side wall in its way. */
+const folded = (x: number) => (x < WALL_LO ? 2 * WALL_LO - x : x > WALL_HI ? 2 * WALL_HI - x : x);
 const copy = (w: World): World => ({ ...w, balls: w.balls.map((b) => ({ ...b })) });
 
 /** How likely practised pairs of serves were to come home out of its reach, learned once for each kind of pair. */
@@ -460,13 +465,27 @@ export class SkilledBot {
 
   /** How long after crossing the contact line a ball will meet a paddle that is at `at` from now on: 0 on its flat face, later on a rounded end, and never if it is out of reach or within `sure` u of that. */
   private delay(a: Arrival, at: number, sure = 0) {
-    const flat = this.width / 2 - CAP_R - sure;
+    const flat = this.width / 2 - CAP_R - sure,
+      from = Math.max(0, -a.time),
+      pace = a.vx * a.vx + a.vy * a.vy;
     if (Math.abs(a.x - at) - flat > CAP_REACH + (Math.abs(a.vx) * CAP_REACH) / a.vy) return Infinity;
-    for (let wait = Math.max(0, -a.time); wait * a.vy < CAP_REACH - 0.5; wait += TICK) {
-      const d = Math.max(0, Math.abs(inside(a.x + a.vx * wait) - at) - flat),
-        up = CAP_REACH - wait * a.vy;
-      if (d * d + up * up <= CAP_REACH * CAP_REACH) return wait;
-    }
+    const now = Math.max(0, Math.abs(folded(a.x + a.vx * from) - at) - flat),
+      up = CAP_REACH - from * a.vy;
+    if (up > 0 && now * now + up * up <= CAP_REACH * CAP_REACH) return from;
+    // A ball that reaches the wall on its way past comes back as its own mirror image.
+    for (const [x, vx] of [
+      [a.x, a.vx],
+      [2 * (a.vx < 0 ? WALL_LO : WALL_HI) - a.x, -a.vx],
+    ])
+      for (const side of [-1, 1]) {
+        const out = x - at - side * flat,
+          b = out * vx - CAP_REACH * a.vy,
+          root = b * b - pace * out * out;
+        if (root < 0) continue;
+        const wait = (-b - Math.sqrt(root)) / pace,
+          there = x + vx * wait;
+        if (wait >= from && wait * a.vy < CAP_REACH && (there - at - side * flat) * side >= 0 && inside(there) === there) return wait;
+      }
     return Infinity;
   }
 
@@ -898,21 +917,30 @@ export class SkilledBot {
       for (let k = 0; k < OFFSETS.length; k += rough ? 3 : 1) {
         const offset = OFFSETS[k],
           p = ball.x - offset * half;
-        // The sweep it would make from here, and how fast its hand is moving at the touch.
+        // The sweep it would make from here, until the frame of the touch, and how fast its hand is moving then.
         let at = this.at,
-          hand = this.hand;
-        for (let f = frames; f >= 0; f--) {
+          hand = this.hand,
+          rest = 0,
+          wait = 0,
+          touch = 0,
+          clock = 0,
+          last = frames;
+        for (let f = frames; f >= 0 || (wait < Infinity && touch > this.tick(frames - f)); f--) {
           const to = this.sweep(at, p, run, f);
           hand = clamp(hand * fade(this.tick(frames - f) - this.tick(frames - f - 1)) + (to - at) * JUMP, -PVX_MAX, PVX_MAX);
           at = to;
+          if (f > 0) continue;
+          wait = this.delay(ball, at);
+          rest = ball.time - frames * FRAME + (wait === Infinity ? 0 : wait);
+          clock = (this.last!.now + REACTION + frames * FRAME + rest) / TICK;
+          touch = Math.ceil(clock - 0.01);
+          last = frames - f;
         }
-        const wait = this.delay(ball, at),
-          missed = wait === Infinity,
-          rest = ball.time - frames * FRAME + (missed ? 0 : wait),
-          x = inside(ball.x + (missed ? 0 : ball.vx * wait)),
+        const missed = wait === Infinity,
+          x = missed ? ball.x : folded(ball.x + ball.vx * wait),
           off = (x - at) / half;
         // The paddle makes its move on a frame's first tick, and its speed fades only on the ticks after that.
-        hand *= fade(Math.max(0, Math.ceil((this.last!.now + REACTION + frames * FRAME + rest) / TICK - 0.01) - this.tick(frames) - 1));
+        hand *= fade(Math.max(0, touch - this.tick(last) - 1));
         const strike = missed
           ? null
           : {
@@ -925,6 +953,8 @@ export class SkilledBot {
         if (strike !== null && tried.some((c) => c.strike !== null && Math.abs(c.at - at) < 0.01 && Math.abs(c.strike.sine - strike.sine) < 0.001 && Math.abs(c.strike.speed - strike.speed) < 1)) continue;
         // The very end of the paddle is for emergencies.
         let cost = 0.1 * Math.abs(offset) + (missed ? 5000 + Math.abs(ball.x - at) : 2000 * Math.max(0, Math.abs(off) - 0.75));
+        // A flick timed to the very edge of a frame may come out a whole frame of hand speed different.
+        if (run !== 0 && Math.min(Math.abs(clock - this.tick(last)), Math.abs(clock - this.tick(last + 1))) < EDGE) cost += EDGY;
         if (next) {
           // The next ball is already in sight, so this shot must leave time to reach it, by dragging or by landing under it.
           const late = LATE / next.vy,
