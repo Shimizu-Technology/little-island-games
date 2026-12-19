@@ -2,7 +2,8 @@
  * The round header on a phone at large text, and the screen under an open sheet on the web.
  *
  * 1. While a round plays, ArcadeScreen's usual header (Back, the game's name over the round line, Pause) is at most
- *    120 pt tall in portrait and 80 pt in landscape on every phone at the largest text, safe areas not counted. Its
+ *    120 pt tall in portrait and 80 pt in landscape on every phone at the largest text, safe areas not counted. Both
+ *    lines grow together, by one multiplier. Its
  *    text never breaks a word and never draws below its size at text size 1; nothing changes at text size 1, on a
  *    tablet, or before a round starts. The height is laid out here from the app's own Nunito files, as the header lays
  *    it out: 8 pt above and below, Back and Pause 44 pt, the title at Nunito's natural line height, the round line at 16 pt.
@@ -213,6 +214,8 @@ describe('the round header on a phone at the largest text', () => {
         if (m.height > max) fails.push(`${label}: ${m.height.toFixed(1)} pt, past ${max}`);
         if (!Number.isFinite(m.nameLines) || !Number.isFinite(m.lineLines)) fails.push(`${label}: a word breaks`);
         if (m.mName < 1 || m.mLine < 1) fails.push(`${label}: text below its size at text size 1`);
+        // The name and the round line grow together: in landscape, where both keep one line, each reaches about 1.6x.
+        if (screen.width > screen.height && Math.min(m.mName, m.mLine) < 1.5) fails.push(`${label}: name ${m.mName}x, round line ${m.mLine}x, not grown together`);
         for (const b of ['Map', 'Pause']) expect(flat(labelled(r, b).props.style)).toMatchObject({ width: 44, height: 44, minWidth: 44, minHeight: 44 });
       }
       await act(async () => { r.unmount(); }); root = undefined;

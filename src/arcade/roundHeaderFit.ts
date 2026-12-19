@@ -4,10 +4,10 @@
  * During a round, ArcadeScreen's usual header holds Back, the game's name over the round line, and Pause. Its text
  * stops at 2x, which on a small phone at the largest text still filled a third of the screen (204 pt at 320x568).
  * On a phone (short side under 600 pt) the header now stays within ROUND_HEADER_MAX: 120 pt in portrait and 80 pt in
- * landscape, the safe areas not counted. The name grows first, as far as that allows with the round line at its own
- * size and without taking more lines than it does at text size 1; the round line then grows into what is left, never
- * past the name. Neither is ever drawn below its size at text size 1, and neither breaks a word. Where the header
- * already fits, nothing changes.
+ * landscape, the safe areas not counted. The name and the round line grow together, by one multiplier: the largest
+ * that keeps the header within that height. Where a line breaking onto one more line stops that multiplier while the
+ * other line still has room, that other line (the round line first) grows on into it. Neither is ever drawn below its
+ * size at text size 1, and neither breaks a word. Where the header already fits, nothing changes.
  *
  * Widths are Nunito's own advances (ExtraBold for the name, SemiBold for the round line, per 1,000 units, read from
  * the font files the app ships), with a small margin. Line heights are Nunito's natural 1.364 em for the name and the
@@ -84,9 +84,8 @@ export function roundHeaderText(view: { width: number; height: number; fontScale
     for (let m = from; m > 1; m = Math.round((m - STEP) * 100) / 100) if (ok(m)) return m;
     return 1;
   };
-  // The name grows only as long as it stays on the lines it takes at text size 1 (one, for every game today).
-  const nameLines = headerLines(name, NAME_SIZE, column, "name");
-  const mName = largest(scale, m => headerLines(name, NAME_SIZE * m, column, "name") <= nameLines && fits(m, 1));
-  const mLine = largest(Math.min(scale, mName), m => fits(mName, m));
+  const both = largest(scale, m => fits(m, m));
+  // Room the shared multiplier leaves: the round line (where the child is) takes it first, then the name.
+  const mLine = largest(scale, m => fits(both, m)), mName = largest(scale, m => fits(m, mLine));
   return { name: mName >= scale ? cap : mName, line: mLine >= scale ? cap : mLine };
 }
