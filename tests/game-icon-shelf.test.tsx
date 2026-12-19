@@ -108,7 +108,7 @@ describe("with PALM_3D empty", () => {
   });
 });
 
-describe("with a world switched on in the test's own set (the exported set stays empty in the app)", () => {
+describe("with a world switched on in the test's own set, starting from an empty set", () => {
   it("draws Palm Patrol's own still picture at every size, inside the tile, and no illustrated picture", async () => {
     world.add("w1");
     for (const size of SIZES) for (const bare of [false, true]) {

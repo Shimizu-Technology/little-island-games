@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Suspense } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -51,6 +51,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/PauseMeter', () => ({ PalmPauseMet
 const { arcadePlays } = await import('../src/arcade/plays');
 const { arcadeGames, palmWorlds } = await import('../src/arcade/registry');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
+// The worlds this file emptied go back once it is done.
+afterAll(() => { const served = choose.PALM_3D as Set<string>; served.clear(); for (const w of palmShipped.worlds) served.add(w); });
 const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D } = await import('../src/arcade/games/palm-patrol/play/entry');
 const { palmWorldNote } = await import('../src/arcade/games/palm-patrol/play/notes');
 const { sceneryCycle } = await import('../src/arcade/games/palm-patrol/play/scenery');

@@ -8,7 +8,7 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -18,6 +18,7 @@ import { addLearner, selectLearner } from '../src/learn/learners';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FLIGHT_ENDLESS_HELPER } from '../src/arcade/games/fruit-bat-flight/play/words';
 import { withPalm3D } from '../src/arcade/games/palm-patrol/play/entry';
+import { PALM_3D } from '../src/arcade/games/palm-patrol/play/switch';
 import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/words';
 import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
@@ -103,6 +104,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Wren', 'wren'), 'wren') });
 });
+// The worlds this file emptied go back once it is done.
+afterAll(() => { const palm = PALM_3D as Set<string>; palm.clear(); for (const w of palmShipped.worlds) palm.add(w); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined; served.clear(); vi.unstubAllGlobals();

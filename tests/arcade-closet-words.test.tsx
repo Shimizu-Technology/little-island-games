@@ -151,7 +151,7 @@ describe("with PALM_3D empty", () => {
   });
 });
 
-describe("with a world switched on in the test's own set (the exported set stays empty in the app)", () => {
+describe("with a world switched on in the test's own set, starting from an empty set", () => {
   it("titles Palm Patrol's closet Launchers and speaks of using one, for any switched-on world", async () => {
     for (const on of ["w1", "endless", "w4"]) {
       world.clear();
