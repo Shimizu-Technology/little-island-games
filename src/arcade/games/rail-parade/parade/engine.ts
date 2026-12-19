@@ -570,6 +570,24 @@ function viewIn(g: ParadeGarden, s: ParadeState): ParadeView {
 export const paradeView = (s: ParadeState) => viewIn(gardenOf(s), s);
 
 /**
+ * The way the parade will take at the square it is stepping into, when that is the first queued turn
+ * and the rules will take it if nothing else is swiped: the step is run to its end on a copy, so
+ * `decide()` itself says whether the way is clear (no wall, hedge, the parade or the snake; a blocked
+ * turn opens a grace or gives way to a saving second turn, and is not certain). Null otherwise, in
+ * Clever Chicks, and for a straight step. A held step answers as if it ran on, so a paused frame draws
+ * what it drew; only a swipe in the count can still change the answer. Changes nothing.
+ */
+export function paradeAhead(s: ParadeState): Direction | null {
+  if (s.learn || s.phase !== "step" || !s.move || s.queue.length === 0) return null;
+  const g = gardenOf(s);
+  if (isLearnGarden(g)) return null;
+  const want = s.queue[0],
+    next: ParadeState = { ...s, hold: null };
+  advance(g, next, s.move.ms - s.move.elapsed);
+  return next.phase === "step" && next.direction === want && next.move !== null && next.move.elapsed === 0 && next.cue === "turn" ? want : null;
+}
+
+/**
  * The same rules over a given garden: for proving a seed before it is served, and for tests that
  * need a garden of their own. Validation there takes any seed.
  */

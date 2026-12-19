@@ -99,7 +99,7 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
     run.configure({
       active: running, helper, onHud: setHud, onEnd: setEnding, onDone: () => setDone(true),
       // Each sound starts on the frame its moment happens, with no wait.
-      onSound: sound => { for (const p of paradeSounds(sound, run.state.direction)) onTone(p.key, p.haptic); },
+      onSound: (sound, heading = run.state.direction) => { for (const p of paradeSounds(sound, heading)) onTone(p.key, p.haptic); },
       // A screen reader hears the start, turns, chicks, the snake row, bumps, hearts and the result.
       onSay: reader ? announce : null,
     });

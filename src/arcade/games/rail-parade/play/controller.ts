@@ -7,9 +7,15 @@
  * Pause, rotation and the app going away all hold the parade the same way: the engine freezes a
  * moving parade where it stands until "Tap to go", then counts 3, 2, 1; an idle wait just goes on
  * waiting (spec: Pausing).
+ *
+ * A turn's swoosh and haptic come as soon as the turn is certain (the engine's `paradeAhead`: queued,
+ * and the rules will take it at the next square), which is the frame that takes the swipe, not the
+ * step that makes the turn; the garden draws it from then too. That turn's own cue at the square
+ * then plays nothing more. A swipe the rules refuse (a third, the same way, straight back) or a turn
+ * into something is never certain, so it sounds only if and when the rules act on it.
  */
 import type { Direction } from '../../grid/rules';
-import { paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
+import { paradeAhead, paradeBumps, paradeGarden, paradeReduce, paradeResult, paradeStep, createParade, type ParadeInput, type ParadeResult, type ParadeState } from '../parade/engine';
 import type { ParadeLevel } from '../parade/levels';
 import { SwipeGesture } from './gesture';
 import { hudChanged, hudOf, type ParadeHud } from './hud';
@@ -28,7 +34,8 @@ export class ParadeRun {
   active = false;
   helper: boolean;
   onHud: (hud: ParadeHud) => void = () => {};
-  onSound: (sound: ParadeSound) => void = () => {};
+  /** `heading` is the way the parade now goes (the board's default) or, for a turn heard early, the way it will go. */
+  onSound: (sound: ParadeSound, heading?: Direction) => void = () => {};
   /** Rilla's cheers so far this round: at the nest, and in Endless every 10 chicks and past the player's best. */
   cheers = 0;
   /** The engine reports a result: the round's result, `helped` included, is fixed from here. */
@@ -50,6 +57,8 @@ export class ParadeRun {
   private done = false;
   /** Seconds of the ending's beat still to play; counted only on drawn, playing frames. */
   private beat = 0;
+  /** The certain turn already heard: the square it is made on and its way; its own cue there is quiet. */
+  private heard: { col: number; row: number; way: Direction } | null = null;
 
   constructor(level: ParadeLevel | 'endless', seed: number, helper: boolean, best: number | null = null) {
     this.state = createParade(level, seed, helper);
@@ -67,7 +76,7 @@ export class ParadeRun {
   get finished() {
     return this.done;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (sound: ParadeSound) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void; onSay?: ((words: string) => void) | null }) {
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: ParadeHud) => void; onSound: (sound: ParadeSound, heading?: Direction) => void; onEnd: (end: ParadeEnding) => void; onDone: () => void; onSay?: ((words: string) => void) | null }) {
     const was = this.active;
     this.active = o.active;
     this.onHud = o.onHud;
@@ -138,13 +147,15 @@ export class ParadeRun {
       waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
+    this.hear();
     const event = this.state.event, collected = this.state.collected;
     this.state = paradeStep(this.state, TICK, dt);
     // A chick gathered on a square where the parade turns or meets a wall (or a tile gathered just
     // before the parade makes room) still chirps.
     const cue = this.state.cue;
     if (this.state.collected > collected && cue !== 'mango' && cue !== 'tile' && cue !== 'nest') this.onSound(this.state.learn ? 'tile' : 'mango');
-    if (this.state.event !== event) this.onSound(cue);
+    if (this.state.event !== event && !this.heardHere()) this.onSound(cue);
+    this.hear();
     if (paradeCheer(before, this.state, this.target === null, this.best)) {
       this.cheers++;
       this.onSound('cheer');
@@ -158,6 +169,26 @@ export class ParadeRun {
       this.beat -= dt;
       if (this.beat <= 0) this.finishBeat();
     }
+  }
+  /** A turn just became certain: its swoosh and haptic now, once. */
+  private hear() {
+    const s = this.state;
+    if (this.heard && !(s.move && (this.at(s.move.next) || this.at(s.body[0])))) this.heard = null;
+    const way = paradeAhead(s);
+    if (!way || !s.move) return;
+    if (this.heard && this.at(s.move.next) && this.heard.way === way) return;
+    this.heard = { col: s.move.next.col, row: s.move.next.row, way };
+    this.onSound('turn', way);
+  }
+  /** The engine's turn cue is the one already heard. */
+  private heardHere() {
+    const s = this.state, h = this.heard;
+    if (s.cue !== 'turn' || !h || !this.at(s.body[0]) || h.way !== s.direction) return false;
+    this.heard = null;
+    return true;
+  }
+  private at(p: { col: number; row: number }) {
+    return !!this.heard && this.heard.col === p.col && this.heard.row === p.row;
   }
   private apply(input: ParadeInput) {
     const before = this.state;

@@ -11,7 +11,8 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import type { WorldId } from '../../../types';
-import { paradeView, type ParadeState, type Square } from '../parade/engine';
+import { paradeAhead, paradeView, type ParadeState, type Square } from '../parade/engine';
+import { DELTA } from '../parade/garden';
 import type { RailGardenFrame } from '../three/frame';
 import { RailGarden } from '../three/GardenWorld';
 import { learningTiles } from './learning';
@@ -36,6 +37,8 @@ export class ParadeStage {
   private readonly rilla: Rilla;
   private readonly frame: Mutable<RailGardenFrame>;
   private head: Square | null = null;
+  /** The square a certain turn goes into after `next`, reused frame to frame. */
+  private readonly ahead: Square = { col: 0, row: 0 };
   private length = 0;
   private event = -1;
   private cheers = 0;
@@ -45,7 +48,7 @@ export class ParadeStage {
     this.reactions = new ParadeReactions(this.garden.scene, this.garden);
     this.rilla = new Rilla(this.garden, setup.outfit);
     this.frame = {
-      cols: 1, rows: 1, body: [], next: null, progress: 0, tailHold: false, snake: null, hedges: [], pickup: null,
+      cols: 1, rows: 1, body: [], next: null, ahead: null, progress: 0, tailHold: false, snake: null, hedges: [], pickup: null,
       tiles: learningTiles(), helper: false, reduceMotion: false, learning: false, arrows: false, width: 1, height: 1,
     };
   }
@@ -75,6 +78,13 @@ export class ParadeStage {
     f.rows = v.rows;
     f.body = v.body;
     f.next = v.next;
+    // A queued turn the rules will certainly take is drawn from now, not from the next square.
+    const way = v.next ? paradeAhead(s) : null;
+    if (way && v.next) {
+      this.ahead.col = v.next.col + DELTA[way].col;
+      this.ahead.row = v.next.row + DELTA[way].row;
+    }
+    f.ahead = way && v.next ? this.ahead : null;
     f.progress = v.progress;
     f.tailHold = v.tailHold;
     f.snake = v.snake;
