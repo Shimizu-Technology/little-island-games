@@ -25,6 +25,8 @@ export const BEACH_TEACHING_TOGETHER =
 
 /** What Helper does, on the level card and the Pause sheet. */
 export const BEACH_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same stars.';
+/** The same in Free Play, which gives no level stars, as the other games' Free Play Helper lines say. */
+export const BEACH_FREE_PLAY_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.';
 
 /** True where the interim words apply: World 1 and Free Play, while the switch plays them in 3D. */
 const interim = (level: Level | undefined, on: Switch): boolean =>
@@ -41,7 +43,7 @@ export const beachTeaching = (level: Level | undefined, together: boolean, on: S
  * asks the level, and a level with no interim words keeps today's line.
  */
 export const beachHelper = (today: string, on: Switch = BEACH_3D) =>
-  on.size ? (_learning: boolean, level?: Level) => (interim(level, on) ? BEACH_HELPER : today) : today;
+  on.size ? (_learning: boolean, level?: Level) => (interim(level, on) ? (level === 'endless' ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : today) : today;
 
 /** Free Play shows Beach Ball's own Helper line only while it plays in 3D; otherwise the screen keeps its own. */
 export const beachFreePlayHelper = (on: Switch = BEACH_3D): true | undefined => (on.has('endless') ? true : undefined);

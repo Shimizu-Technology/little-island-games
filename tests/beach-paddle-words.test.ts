@@ -9,7 +9,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching } from "../src/arcade/games/beach-ball/play/cardWords";
+import { BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching } from "../src/arcade/games/beach-ball/play/cardWords";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { worldIds, type ArcadeLevel, type WorldId } from "../src/arcade/types";
 
@@ -68,7 +68,7 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
       if (in3D) own++;
       expect(play.goal!(level, together), where).toBe(in3D ? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL) : `goal false ${mode === "learn"} ${together}`);
       expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(in3D ? (together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING) : together ? TODAY_TOGETHER : TODAY_SOLO);
-      expect(helperOnScreen(level), where).toBe(in3D ? BEACH_HELPER : level === "endless" ? "the screen's own line" : TODAY_HELPER);
+      expect(helperOnScreen(level), where).toBe(in3D ? (level === "endless" ? BEACH_FREE_PLAY_HELPER : BEACH_HELPER) : level === "endless" ? "the screen's own line" : TODAY_HELPER);
     }
     // Eight World 1 levels and Free Play, alone and together, in both states that hold them.
     expect(own).toBe(modes.length ? 18 : 0);
@@ -102,6 +102,8 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
 describe("the words themselves", () => {
   it("say what the spec asks for", () => {
     expect(BEACH_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. Same stars.");
+    // Free Play gives no level stars, so its Helper line never promises them.
+    expect(BEACH_FREE_PLAY_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.");
     for (const text of [BEACH_TEACHING, BEACH_TEACHING_TOGETHER]) {
       expect(text).toMatch(/Islanders? stands? on the sand/);
       expect(text).toMatch(/Keep sliding as you hit to bend the ball and speed it up/);

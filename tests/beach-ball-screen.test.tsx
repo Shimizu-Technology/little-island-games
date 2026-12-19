@@ -112,7 +112,9 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     ...plays['beach-ball'],
     Teach: p => { asked.teach.push(p.level); return <RealTeach {...p}/>; },
     teachingDetail: (learning, together, level) => { asked.detail.push(level); return real.teachingDetail!(learning, together, level); },
-    helperDetail: (_learning, level) => { asked.helper.push(level); return real.helperDetail as string; },
+    // Helper's words are read through the real entry each time, so they follow the switch like the shipped entry does.
+    helperDetail: (learning, level) => { asked.helper.push(level); const own = real.helperDetail; return typeof own === 'function' ? own(learning, level) : own ?? ''; },
+    get helperDetailInFreePlay() { return real.helperDetailInFreePlay; },
   };
   return { ...actual, arcadePlays: plays };
 });
