@@ -843,8 +843,8 @@ export class SkilledBot {
         if (b.end !== SCORED || served[j]) continue;
         // The ball that has scored is served again after its breath.
         served[j] = true;
-        if (served[1 - j] && w.balls[1 - j].wait > 0) return this.pairRisk(w.balls[0].wait + w.now, w.balls[1].wait + w.now, shift);
         this.serveAgain(b, j, even(telling, 0.7549), BREATH);
+        if (served[1 - j] && w.balls[1 - j].wait > 0) return this.pairRisk(w.balls[0].wait + w.now, w.balls[1].wait + w.now, shift);
       }
       const [a, b] = mine.end === HOME ? [mine, other] : [other, mine];
       if (a.end !== HOME) continue;
