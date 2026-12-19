@@ -46,6 +46,7 @@ import {
   PVX_MAX,
   RING_REACH,
   RING_Y,
+  SERVE_SPREAD,
   SPIN_DECAY,
   TICK,
   TIDE_RATE,
@@ -53,7 +54,7 @@ import {
   WALL_LO,
 } from "../../src/arcade/games/beach-ball/play/constants";
 import { clampRail } from "../../src/arcade/games/beach-ball/play/controls";
-import { ringX, serveSpot, type Court } from "../../src/arcade/games/beach-ball/play/court";
+import { ringX, serveSpeed, serveSpot, type Court } from "../../src/arcade/games/beach-ball/play/court";
 import { bibiReturn, courtOf, paddleWidth, type BeachPlayInput, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
 import { flickOf, humanReturn, returnSine, returnSpin, returned, ringBounce, ringTime, sidewaysLimit, sweptCapsule, wallBounce } from "../../src/arcade/games/beach-ball/play/physics";
 
@@ -70,8 +71,8 @@ const GLIDE_STEP = GLIDE_SPEED * FRAME;
 
 /** What the screen shows of a ball. `wait` is the time left on its drop-in ring, and `up` whether its next serve goes to Bibi. */
 type SeenBall = { x: number; y: number; vx: number; vy: number; spin: number; wait: number; serve: number; up: boolean };
-/** What the screen shows: the balls, Bibi's paddle, and the clocks the wind and the tide swing to. */
-export type Sight = { balls: SeenBall[]; bibi: number; now: number; tide: number };
+/** What the screen shows: the balls, Bibi's paddle, the clocks the wind and the tide swing to, and how many points the scoreboard counts. */
+export type Sight = { balls: SeenBall[]; bibi: number; now: number; tide: number; played: number };
 
 /** Everything the bot may see of a match. A waiting ball shows no direction, so its velocity reads 0. */
 export function look(s: BeachPlayState): Sight {
@@ -83,6 +84,7 @@ export function look(s: BeachPlayState): Sight {
     bibi: s.paddles[1].x,
     now: s.tick * TICK,
     tide: s.tideClock * TICK,
+    played: s.points[0] + s.points[1],
   };
 }
 
@@ -114,7 +116,7 @@ const RUNS = [0, -8, 8];
 /** The slants a coming serve is pictured at when it picks a shot, when it picks a side to wait on, and when it practises. */
 const SHOT_SLANTS = [0, ...spread(5).filter((slant) => Math.abs(slant) > 0.01)];
 const SIDE_SLANTS = spread(7);
-const PRACTICE_SLANTS = spread(12);
+const PRACTICE_SLANTS = spread(24);
 /** Its best shots are pictured again turned this much to either side, since a real one never goes exactly where it is meant to. */
 const NUDGE = 0.015;
 /** How many shots it pictures against every slant, and how many of those again with a nudge. */
@@ -136,15 +138,23 @@ const ENDS = [1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1, 0.95, 0.9, 0.85, 0.8, 0.6, 0.3
 const EASE = 2 * DRAG_STEP;
 /** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
 const HOPE = -25;
-/** The tide's swing is split into this many parts in what it remembers of its practice. */
-const TIDE_PARTS = 16;
-const TIDE_PERIOD = (2 * Math.PI) / TIDE_RATE;
+/** In what it remembers of its practice, the wind's swing and the tide's are split into this many parts, and a match's speeding up into this many. */
+const PARTS = 8;
+const PACES = 3;
+/** It practises pairs of serves at time gaps this many seconds apart, up to this many steps, at speeds this share apart, with the tide in this many parts, and this many pairs of each kind. */
+const GAP_STEP = 0.1;
+const GAP_MOST = 20;
+const PACE_STEP = 0.05;
+const SWINGS = 4;
+const PAIRS = 800;
+/** Every this many u to spare make two balls that come home together this much (a factor of e) less of a worry. */
+const WORRY = 20;
 const BREATH = BREATH_TICKS * TICK;
 /** Two balls that leave it this many u to spare are no trouble, and two that leave it this many short are lost. */
 const ROOM = 40;
 /** What it costs, against 100 for a clean winner, when two balls come home together in its picture, and after serves it cannot see yet. */
 const FEAR = 1000;
-const SERVE_FEAR = 10000;
+const SERVE_FEAR = 100000;
 
 /** How far it can get in this long: by dragging, or by lifting its finger and landing it further on, if that is quicker. */
 const reach = (seconds: number) => Math.max(seconds * (DRAG_STEP / FRAME), (seconds - LIFT_FRAMES * FRAME) * GLIDE_SPEED + LOCK);
@@ -158,9 +168,10 @@ const toward = (from: number, to: number, step: number) => from + clamp(to - fro
 const inside = (x: number) => clamp(x, WALL_LO, WALL_HI);
 const copy = (w: World): World => ({ ...w, balls: w.balls.map((b) => ({ ...b })) });
 
-/** Where practised serves came home, and how often pairs of them clashed, learned once for each kind of match. */
+/** Where practised serves came home, learned once for each kind of serve. */
 const practised = new Map<string, readonly Ball[]>();
-const clashed = new Map<string, number>();
+/** How likely practised pairs of serves were to come home out of its reach, learned once for each kind of pair. */
+const dreaded = new Map<string, number>();
 
 export class SkilledBot {
   private readonly court: Court;
@@ -617,8 +628,8 @@ export class SkilledBot {
     return this.wait.side;
   }
 
-  /** Plays the picture on until every ball is home or has scored. Its own paddle starts at `at` and waits where `wait` says, except to go to a ball that is nearly home. `mine` is the ball it has just struck. */
-  private playOut(w: World, at: number, mine: Ball | null, wait: Wait) {
+  /** Plays the picture on until every ball is home or has scored. Its own paddle starts at `at` and waits where `wait` says, except to go to a ball that is nearly home. `mine` is the ball it has just struck, and with `both` it only matters how both come home. */
+  private playOut(w: World, at: number, mine: Ball | null, wait: Wait, both = false) {
     const span = WALL_HI - WALL_LO,
       dt = 2 * FRAME,
       seen = w.balls.map((b) => (b !== mine && b.vy > 0 ? 1 : 0));
@@ -645,7 +656,8 @@ export class SkilledBot {
         const far = (((b.x + b.vx * eta - WALL_LO) % (2 * span)) + 2 * span) % (2 * span);
         to = clampRail(WALL_LO + (far > span ? 2 * span - far : far), this.width);
       }
-      if (!flying) return;
+      // Once either ball has scored, no two can come home together.
+      if (!flying || (both && w.balls.some((b) => b.end === SCORED))) return;
       me = toward(me, to, 2 * DRAG_STEP);
       this.advance(w, dt, me);
     }
@@ -664,57 +676,96 @@ export class SkilledBot {
     return (two.t - one.t + late - 2 * FRAME) * GLIDE_SPEED + LOCK + this.width + CAP_R - Math.abs(inside(two.x + two.vx * late) - one.x);
   }
 
-  /** What it remembers of a kind of match, with the tide where it is. */
-  private memory(tide: number, what: number) {
-    const part = this.court.tide ? Math.floor((((tide / TIDE_PERIOD) % 1) + 1) * TIDE_PARTS) % TIDE_PARTS : 0;
-    return { part, key: [this.court.serve, this.court.wind, this.court.spin, this.strength, this.helper, part, what].join() };
-  }
-
-  /** Where and when a fresh serve of ball `i` comes home, for every slant and from both sides. Its times count from the serve. */
-  private serves(i: number, tide: number): readonly Ball[] {
-    const { part, key } = this.memory(tide, i),
+  /**
+   * Where and when a fresh serve of ball `i` comes home while the child waits on one side, for every slant it may have.
+   * It practises each kind of serve once: at the speed the scoreboard calls for, and with the wind and the tide as they
+   * will be. Its times count from the serve.
+   */
+  private serves(i: number, now: number, tide: number, side: number): readonly Ball[] {
+    const c = this.court,
+      part = (clock: number, rate: number) => Math.floor((((clock * rate) / (2 * Math.PI)) % 1) * PARTS),
+      rate = c.gust ? GUST_RATE : BREEZE_RATE,
+      wind = c.wind === 0 ? 0 : part(now, rate),
+      swing = c.tide ? part(tide, TIDE_RATE) : 0,
+      pace = Math.min(PACES - 1, Math.floor((PACES * (this.last?.played ?? 0)) / (1.4 * c.target!))),
+      key = [c.serve, this.strength, this.helper, i, wind, swing, pace, side].join(),
       known = practised.get(key);
     if (known !== undefined) return known;
-    const now = ((part + 0.5) / TIDE_PARTS) * TIDE_PERIOD,
-      serve = this.court.serve * 1.05 * (this.helper ? HELPER_SPEED : 1),
-      [x, y] = serveSpot(this.court, i),
+    const at = ((wind + 0.5) / PARTS) * ((2 * Math.PI) / rate),
+      serve = serveSpeed(c, this.helper, ((pace + 0.5) / PACES) * 1.4 * c.target!),
+      [x, y] = serveSpot(c, i),
       back: Ball[] = [];
-    for (const slant of PRACTICE_SLANTS)
-      for (const side of SIDES) {
-        const ball: Ball = { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait: 0, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
-        this.playOut({ balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: now }, side, null, { side, turn: Infinity });
-        back.push({ ...ball, t: ball.t - now });
-      }
+    for (const slant of PRACTICE_SLANTS) {
+      const ball: Ball = { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait: 0, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
+      this.playOut({ balls: [ball], bibi: MID_X, tracked: null, reaction: 0, returns: 0, now: at, tide: ((swing + 0.5) / PARTS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity });
+      if (ball.end === HOME) back.push({ ...ball, t: ball.t - at });
+    }
     practised.set(key, back);
     return back;
   }
 
-  /** How likely a serve of ball `i` at time `at` is to clash with `home`, a ball that comes home after it. */
-  private serveRisk(i: number, at: number, home: Ball, tide: number): number {
-    if (home.t - at < 0.2) return 0;
-    const back = this.serves(i, tide),
-      there = { ...home, t: home.t - at };
-    let sum = 0;
-    for (const b of back) sum += this.clash(b, there);
-    return sum / back.length;
+  /** The sides it may wait on: on Gentle they are all the same. */
+  private sides() {
+    return this.strength === "gentle" ? SIDES.slice(1) : SIDES;
   }
 
-  /** How likely two fresh serves are to clash, Ball 2 served `gap` seconds after Ball 1. `tide` is when the first of them goes. */
-  private pairRisk(gap: number, tide: number): number {
-    const slot = Math.round(gap * 20) / 20,
-      { key } = this.memory(tide, 2 + slot),
-      known = clashed.get(key);
-    if (known !== undefined) return known;
-    const ones = this.serves(0, tide + Math.max(0, -slot)),
-      twos = this.serves(1, tide + Math.max(0, slot));
-    let sum = 0;
-    for (const b of twos) {
-      const later = { ...b, t: b.t + slot };
-      for (const a of ones) sum += this.clash(a, later);
+  /** How likely a serve of ball `i` at time `at` is to leave it short as it meets `home` too, a ball that comes home after that serve. */
+  private serveRisk(i: number, at: number, home: Ball, shift: number): number {
+    if (home.t - at < 0.2) return 0;
+    const there = { ...home, t: home.t - at };
+    let least = 1;
+    for (const side of this.sides()) {
+      let sum = 0;
+      for (const b of this.serves(i, at, at + shift, side)) sum += this.dread(b, there);
+      least = Math.min(least, sum / PRACTICE_SLANTS.length);
     }
-    const risk = sum / (ones.length * twos.length);
-    clashed.set(key, risk);
+    return least;
+  }
+
+  /** How likely two fresh serves are to come home out of its reach, Ball 1 served at `one` and Ball 2 at `two`. */
+  private pairRisk(one: number, two: number, shift: number): number {
+    const gap = clamp((two - one) / GAP_STEP, -GAP_MOST, GAP_MOST),
+      low = Math.floor(gap),
+      share = gap - low,
+      tide = Math.min(one, two) + shift;
+    return (1 - share) * this.practisePair(low, tide) + (share > 0 ? share * this.practisePair(low + 1, tide) : 0);
+  }
+
+  /**
+   * How likely two serves this many steps of time apart are to end up out of its reach. It practises each kind of pair
+   * once, with slants spread evenly over all there are, and with Bibi going for both.
+   */
+  private practisePair(gap: number, tide: number): number {
+    const c = this.court,
+      swing = c.tide ? Math.floor((((tide * TIDE_RATE) / (2 * Math.PI)) % 1) * SWINGS) : 0,
+      pace = Math.round(Math.log(serveSpeed(c, this.helper, (this.last?.played ?? 0) + 1)) / PACE_STEP),
+      key = [c.pool, c.gust, c.tide, this.strength, this.helper, swing, pace, gap].join(),
+      known = dreaded.get(key);
+    if (known !== undefined) return known;
+    const serve = Math.exp(pace * PACE_STEP);
+    let sum = 0;
+    for (let k = 0; k < PAIRS; k++) {
+      // The slants, the wind and the side it waits on are spread evenly by steps that never line up.
+      const even = (step: number) => ((k + 0.5) * step) % 1,
+        now = 10 * even(0.5497),
+        side = SIDES[k % 2],
+        balls = [0, 1].map((i): Ball => {
+          const [x, y] = serveSpot(c, i),
+            slant = (even(i === 0 ? 0.7549 : 0.5698) - 0.5) * SERVE_SPREAD,
+            wait = Math.max(0, (i === 0 ? -gap : gap) * GAP_STEP);
+          return { x, y, vx: slant * serve, vy: -Math.sqrt(1 - slant * slant) * serve, spin: 0, wait, serve, end: FLYING, t: 0, gap: Infinity, met: 0 };
+        });
+      this.playOut({ balls, bibi: MID_X, tracked: null, reaction: 0, returns: 0, now, tide: ((swing + even(0.3247)) / SWINGS) * ((2 * Math.PI) / TIDE_RATE) }, side, null, { side, turn: Infinity }, true);
+      sum += this.dread(balls[0], balls[1]);
+    }
+    const risk = sum / PAIRS;
+    dreaded.set(key, risk);
     return risk;
+  }
+
+  /** How worried two balls coming home make it: 1 when it cannot meet both, and less the more it has to spare. */
+  private dread(a: Ball, b: Ball) {
+    return a.end === HOME && b.end === HOME ? Math.min(1, Math.exp(-this.leeway(a, b) / WORRY)) : 0;
   }
 
   /** How good a shot at ball `i` looks, played out in the picture from the moment it leaves the paddle at `at`. */
@@ -742,9 +793,9 @@ export class SkilledBot {
     if (w.balls.length < 2) return value;
     const other = w.balls[1 - i],
       [one, two] = w.balls;
-    if (one.end === SCORED && two.end === SCORED) value -= SERVE_FEAR * this.pairRisk(two.t - one.t, tide + Math.min(one.t, two.t) + BREATH);
-    else if (one.end === SCORED && two.end === HOME) value -= SERVE_FEAR * this.serveRisk(0, one.t + BREATH, two, tide + one.t + BREATH);
-    else if (one.end === HOME && two.end === SCORED) value -= SERVE_FEAR * this.serveRisk(1, two.t + BREATH, one, tide + two.t + BREATH);
+    if (one.end === SCORED && two.end === SCORED) value -= SERVE_FEAR * this.pairRisk(one.t + BREATH, two.t + BREATH, tide);
+    else if (one.end === SCORED && two.end === HOME) value -= SERVE_FEAR * this.serveRisk(0, one.t + BREATH, two, tide);
+    else if (one.end === HOME && two.end === SCORED) value -= SERVE_FEAR * this.serveRisk(1, two.t + BREATH, one, tide);
     else value -= FEAR * this.clash(one, two);
     if (other.end === HOME && other.t > start) {
       // The other ball must be within reach from where this shot leaves the paddle.
