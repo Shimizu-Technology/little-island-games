@@ -36,7 +36,7 @@ import { applyRailCamera, railFraming, type RailFraming } from './camera';
 import { colToX, PARADE_SLOTS, rowToZ, type RailGardenFrame } from './frame';
 import { labelGeometry } from './glyphs';
 import { ACTOR_COLOURS, GARDEN_LOOKS, gardenLight, type GardenLook } from './look';
-import { createSample, easeStep, headingYaw, memberDistance, RoundedPath, TailTrail } from './path';
+import { createSample, EarlyTurn, easeStep, headingYaw, leanInto, memberDistance, RoundedPath, TailTrail } from './path';
 import {
   apronModel,
   chickBuild,
@@ -182,6 +182,7 @@ export class RailGarden {
   private readonly path = new RoundedPath();
   private readonly snakePath = new RoundedPath();
   private readonly trail = new TailTrail();
+  private readonly early = new EarlyTurn();
   private readonly snakeTrail = new TailTrail();
   private readonly sample = createSample();
   private clock = 0;
@@ -272,6 +273,7 @@ export class RailGarden {
     this.yawSet = false;
     this.trail.reset();
     this.snakeTrail.reset();
+    this.early.reset();
   }
 
   /** Rilla wears one of her four outfits. */
@@ -397,7 +399,10 @@ export class RailGarden {
 
     // The parade on its one rounded path.
     const body = frame.body.length > PARADE_SLOTS ? frame.body.slice(0, PARADE_SLOTS) : frame.body;
-    this.path.set(moving ? frame.next : null, body, eased, this.trail.update(body));
+    // A certain turn is drawn early: its corner and the Islander's lean start before the square.
+    const trail = this.trail.update(body), early = this.early;
+    early.update(moving ? frame.next : null, body, eased, trail, frame.ahead ?? null, step);
+    this.path.set(moving ? frame.next : null, body, eased, trail, early.ahead, early.radius, early.held);
     const s = this.sample;
     const n = body.length;
     const newcomer = moving && frame.tailHold && n >= 1 && n < PARADE_SLOTS;
@@ -407,10 +412,13 @@ export class RailGarden {
     rig.root.visible = n > 0;
     if (n > 0) {
       this.path.sample(memberDistance(0, moving, eased), s);
-      const x = X(s.col), z = Z(s.row);
+      const x = X(s.col + early.offset.col), z = Z(s.row + early.offset.row);
       if (this.lastHead.set) this.travelled += Math.hypot(x - this.lastHead.x, z - this.lastHead.z);
       this.lastHead.x = x; this.lastHead.z = z; this.lastHead.set = true;
-      const facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
+      let facing = !moving && this.idle >= LOOK_AT_CHILD_AFTER ? FACING_CHILD : headingYaw(s.dirCol, s.dirRow);
+      // Through a turn drawn early, the Islander leans into it and its heading keeps up with the curve.
+      if (moving && early.ahead) facing = leanInto(facing, headingYaw(early.ahead.col - frame.next!.col, early.ahead.row - frame.next!.row));
+      else if (moving && early.held > 0) facing = leanInto(facing, headingYaw(frame.next!.col - body[0].col, frame.next!.row - body[0].row));
       // A paused frame (dt 0) keeps the turn exactly where it was; only real time eases it on.
       if (!this.yawSet) { this.yaw = facing; this.yawSet = true; }
       else if (step > 0) this.yaw = easeAngle(this.yaw, facing, 1 - Math.exp(-step / TURN_TAU));
