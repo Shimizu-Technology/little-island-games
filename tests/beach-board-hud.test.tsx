@@ -77,7 +77,7 @@ const { beachFraming, courtToScreen, rectsOverlap, screenToCourt, BALL_R, RENDER
 const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene');
 const { ballAt, pointAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { BREATH_TICKS, PARTY_TICKS, ticksOf } = await import('../src/arcade/games/beach-ball/play/constants');
-const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel, beachLevels } = await import('../src/arcade/games/beach-ball/engine');
 const { resetTip } = await import('../src/arcade/games/beach-ball/play/tip');
 
 const FRAME = 1 / 60;
@@ -326,18 +326,20 @@ describe('the scores, Pause and Finish in each layout', () => {
     expect(runtime.focus).toHaveLength(1);
   });
 
-  it('is what the play entry mounts for World 1 and Free Play with a test switch, while the shipped switch stays empty', async () => {
-    const on = new Set(['w1', 'endless'] as const);
+  it('is what the play entry mounts for World 1, all eight Counting Coast levels and Free Play with a test switch, while the shipped switch stays empty', async () => {
+    const on = new Set(['w1', 'learn', 'endless'] as const), coast = beachLevels.filter(l => l.world === 'learn');
+    expect(coast).toHaveLength(8);
     const props = (level: unknown) => ({
       level, seed: 4, helper: false, active: true, outfit: 'sunhat', onResult: () => {}, onEnd: () => {}, onTone: () => {}, onSay: () => false, debug: false, onPause: () => {},
       width: 390, height: 763, overlayTop: 48, family: { mode: 'solo', strength: 'gentle', names: ['Wren Atoll', 'Bibi'] }, scores: [],
     }) as unknown as Parameters<typeof beach3DBoard>[0];
-    for (const level of [W1, 'endless']) {
+    for (const level of [W1, ...coast, 'endless' as const]) {
       await unmount();
       current = { ...base };
       await act(async () => { tree = create(<Suspense fallback={null}>{beach3DBoard(props(level), on)}</Suspense>); });
       await vi.waitFor(async () => { await act(async () => {}); expect(has('beach-scores')).toBe(true); });
       expect(has('beach-finish')).toBe(level === 'endless');
+      expect(has('beach-count-by')).toBe(level !== 'endless' && level.world === 'learn');
       expect(beach3DBoard(props(level))).toBeNull();
     }
     expect(BEACH_3D.size).toBe(0);
@@ -382,6 +384,21 @@ describe('the overlays, on the engine\'s own clocks', () => {
       await frame();
       expect(words('beach-pop')).toBe(pop);
     }
+  });
+
+  it('plays Counting Coast\'s five rising chimes with the pops, and reads each total to a screen reader', async () => {
+    runtime.readerOn = true;
+    const tones: string[] = [];
+    await mount({ level: beachLevel('learn-5'), onTone: t => { tones.push(t); } });
+    await act(async () => { await Promise.resolve(); });
+    for (let n = 1; n <= 5; n++) {
+      place({ balls: [goalBall(0)] });
+      await frame();
+      expect(words('beach-pop')).toBe('+5');
+      expect(row('beach-scores')).toBe(`● Wren Atoll ${5 * n} · 0 Bibi ◆`);
+      expect(runtime.said.at(-1)).toContain(`Wren Atoll scores! ${5 * n} to 0. Count by fives: ${5 * n}.`);
+    }
+    expect(tones.filter(t => /^beach-(4|9|1\d)$/.test(t))).toEqual(['beach-9', 'beach-10', 'beach-11', 'beach-12', 'beach-13']);
   });
 
   it('shows no ribbon short of match point, shows it at deuce, and clears it at once when a second ball scores', async () => {
