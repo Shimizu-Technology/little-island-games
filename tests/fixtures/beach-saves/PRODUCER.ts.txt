@@ -1,0 +1,112 @@
+// Run once per earlier version, from an unmodified `git archive` of it, as tests/beach-producer.test.ts:
+//   BEACH_OUT=<file> npx vitest run tests/beach-producer.test.ts                 (3.0.0, before dares existed)
+//   BEACH_DARES=1 BEACH_OUT=<file> npx vitest run tests/beach-producer.test.ts   (4.0.0 (21), with both dares)
+// Every round is played by that build's own 2D Beach Ball engine and saved through its own reducer and encoder.
+import { writeFileSync } from 'node:fs';
+import { it, expect, vi } from 'vitest';
+import * as beach from '../src/arcade/games/beach-ball/engine';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { arcadeLearner, gameProgress, levelOpen, type ArcadeAction } from '../src/arcade/progress';
+import { allLevelIds, type ArcadeResult, type LevelId } from '../src/arcade/types';
+import { backfillRewards } from '../src/badges/transitions';
+import { newMatch, rememberNames } from '../src/games/match';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { migrateLibrary } from '../src/library/state';
+import { defaultPracticeSettings } from '../src/practice/types';
+import { encodeSave, migrateProfiles, projectProfile, syncProfile } from '../src/state/profiles';
+import { emptySave, parseSave, type Save } from '../src/state/validation';
+
+/** 3.0.0 (28) has no dares and writes envelope 2; the 4.0.0 (21) test build has both Beach Ball dares and envelope 3. */
+const DARES = process.env.BEACH_DARES === '1';
+const SIX = 4040, EIGHT = 4041;
+let round = 0, save: Save;
+const owner = () => save.learning!.active;
+const act = (action: ArcadeAction) => {
+  const next = applyArcadeAction(save, action, { epoch: 1, learner: owner() }, 1);
+  if (next === save) throw new Error(`refused ${JSON.stringify(action)}`);
+  save = next;
+};
+type State = beach.BeachState;
+const reachTime = (b: { y: number; vy: number }, seat: 0 | 1) => (seat === 0 ? 513 - b.y : b.y - 87) / Math.max(1, Math.abs(b.vy));
+/** Where a hand puts this seat's paddle: under its soonest ball, `edge` (-1 to 1) of the paddle away from its middle. */
+function under(s: State, seat: 0 | 1, edge: number) {
+  const b = s.balls.filter((q) => !q.wait && (seat === 0 ? q.vy > 0 : q.vy < 0)).sort((p, q) => reachTime(p, seat) - reachTime(q, seat))[0];
+  return b ? beach.reflectedX(b.x + b.vx * Math.max(0, reachTime(b, seat))) - (edge * beach.paddleWidth(s, seat)) / 2 : s.paddles[seat];
+}
+/**
+ * One whole round by a steady hand on the old engine. It returns the ball to Bibi gently until one ball's
+ * rally is `rally` hits long, then plays toward the corner away from her. Playing together, the second
+ * seat's hand misses once the ball has crossed a few times. `points` finishes Endless from Pause.
+ */
+function hand(level: State['level'], seed: number, helper: boolean, edge: number, { rally = 0, together = false, points = Infinity }: { rally?: number; together?: boolean; points?: number }) {
+  let s = beach.createBeach(level, seed, helper, together ? 'together' : 'solo', 'gentle');
+  for (let i = 0; i < 40000 && s.phase === 'play'; i++) {
+    if (s.points[0] >= points) { s = beach.beachTransition(s, { type: 'finish' }); break; }
+    const gentle = ((s as { ballRally?: number }).ballRally ?? 0) < rally;
+    s = beach.beachTransition(s, { type: 'paddle', seat: 0, x: under(s, 0, gentle ? 0.1 : s.paddles[1] < 180 ? edge : -edge) });
+    if (together) s = beach.beachTransition(s, { type: 'paddle', seat: 1, x: s.rally < 3 ? under(s, 1, 0) : s.paddles[1] });
+    s = beach.beachStep(s, { type: 'tick' }, 1 / 60);
+  }
+  return beach.beachResult(s);
+}
+/** The first round that meets `ok` with three stars, over a fixed list of seeds and hands; failing that, the one with the most stars. */
+function played(level: State['level'], helper: boolean, ok: (r: ArcadeResult) => boolean, o: Parameters<typeof hand>[4] = {}): ArcadeResult {
+  let best: ArcadeResult | null = null;
+  for (let seed = 501; seed < 541; seed++) for (const edge of [0.7, 0.85, 0.5]) {
+    const r = hand(level, seed, helper, edge, o);
+    if (!r || !ok(r)) continue;
+    if (level === 'endless' || r.stars === 3) return r;
+    if (!best || r.stars > best.stars) best = r;
+  }
+  if (best) return best;
+  throw new Error(`no round met the goal on ${level === 'endless' ? level : level.id}`);
+}
+/** One finished round, saved as the Arcade screen saves it. The screen remembers the players' names as the round starts. */
+function finish(id: LevelId | 'endless', { name, helper = false, points, partner, dare, rally = 0 }: { name: string; helper?: boolean; points?: number; partner?: string; dare?: number; rally?: number }) {
+  if (id !== 'endless') expect(levelOpen(gameProgress(arcadeLearner(save.arcade, owner()), 'beach-ball'), id), id).toBe(true);
+  const names = partner ? newMatch([name, partner]).names : [name];
+  save = { ...save, players: rememberNames(save.players, names) };
+  const r = id === 'endless'
+    ? played('endless', helper, (r) => !r.cleared, { points })
+    : played(beach.beachLevel(id), helper, (r) => r.cleared && (!DARES || (r.facts?.rally ?? 0) >= rally), { rally: DARES ? rally : 0, together: !!partner });
+  act({ type: 'finish', game: 'beach-ball', level: id, stars: r.cleared ? r.stars : 0, score: r.score, round: `beach-${++round}`, name: names.join(' & ').slice(0, 24), ...(DARES && dare !== undefined ? { dare, helped: helper } : {}), ...(DARES && r.facts ? { facts: r.facts } : {}) } as ArcadeAction);
+  const chest = arcadeLearner(save.arcade, owner()).chest;
+  // Comet opens the sticker chests of Worlds 1 and 2 and leaves the next one waiting; Pebble opens only the sea star's; Fern and Family close theirs.
+  const open = owner() === 'comet' ? /^w[12]-/.test(id) : owner() === 'pebble' && chest?.sticker === 'sea-star';
+  if (chest && open) act({ type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false } as never, config: defaultPracticeSettings });
+  else if (chest && owner() !== 'comet') act({ type: 'skip-chest', round: chest.round });
+}
+const as = (id: string) => { save = projectProfile(save, selectLearner(save.learning!, id)); };
+const worlds = (...w: number[]) => allLevelIds.filter((id) => w.some((n) => id.startsWith(`w${n}-`))) as LevelId[];
+
+it('plays Beach Ball and saves it with this version', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1797700000000);
+  save = migrateProfiles({ ...emptySave(), learning: addLearner(addLearner(addLearner(undefined, 'Comet', 'comet'), 'Pebble', 'pebble'), 'Fern', 'fern') });
+  // Comet: Worlds 1 to 3 (and, in 4.0.0 (21), W4-1 and W4-2), both dares, all four designs (the fourth chosen), an Endless best and a waiting chest.
+  as('comet');
+  act({ type: 'coached', game: 'beach-ball' });
+  for (const id of worlds(1, 2, 3)) finish(id, { name: 'Comet', ...(id === 'w2-1' ? { dare: SIX, rally: 6 } : {}) });
+  if (DARES) for (const id of worlds(4).slice(0, 2)) finish(id, { name: 'Comet', ...(id === 'w4-1' ? { dare: EIGHT, rally: 8 } : {}) });
+  finish('endless', { name: 'Comet', points: 14 });
+  act({ type: 'outfit', game: 'beach-ball', outfit: 'starlight' });
+  // Pebble: World 1 and W2-1 to W2-4 with Helper on (three designs open, the third chosen), the first dare with Helper on in 4.0.0 (21), and the sea star sticker alone.
+  as('pebble');
+  act({ type: 'helper', value: true });
+  for (const id of [...worlds(1), ...worlds(2).slice(0, 4)]) finish(id, { name: 'Pebble', helper: true, ...(id === 'w2-1' ? { dare: SIX, rally: 6 } : {}) });
+  act({ type: 'outfit', game: 'beach-ball', outfit: 'explorer' });
+  // Fern: one level, alone and then with a second player called Biscuit, so only the first design is open.
+  as('fern');
+  finish('w1-1', { name: 'Fern' });
+  finish('w1-1', { name: 'Fern', partner: 'Biscuit' });
+  // Family practice: four levels (two designs open, the second chosen) and (where this version's own rules allow it) a small Endless score under a second name.
+  as('family');
+  for (const id of worlds(1).slice(0, 4)) finish(id, { name: 'Family' });
+  act({ type: 'outfit', game: 'beach-ball', outfit: 'sunhat' });
+  if (DARES) finish('endless', { name: 'Marble', points: 3 });
+  as('comet');
+  const ready = syncProfile(backfillRewards(migrateLibrary(save)));
+  const raw = encodeSave({ ...ready, ...(ready.version === 3 ? { saveRevision: 'c'.repeat(32) } : {}) } as Save);
+  expect(encodeSave(migrateProfiles(parseSave(raw)))).toBe(raw);
+  writeFileSync(process.env.BEACH_OUT!, raw);
+  console.log(raw.length, JSON.stringify({ arcade: save.arcade, players: save.players }));
+}, 1800000);
