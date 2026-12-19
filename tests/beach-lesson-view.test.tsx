@@ -3,8 +3,9 @@
  * real beach (three/BeachWorld.ts) every frame through the board's own scene and effects: the child's saved
  * Islander holds their chosen paddle at the bottom, Bibi's driftwood paddle is across the sand in solo, and Player 2's
  * neutral coral Islander stands at the top with two players, as the board's rule gives when no saved learner is
- * named. A thumb shows on the sand while each end's finger is down. The lesson rests, fades and starts again; Reduce
- * Motion draws it as the board does under Reduce Motion. While not active there is no GL surface, the beach is freed
+ * named. A thumb shows on the sand while each end's finger is down. The lesson rests, fades and starts again; under
+ * Reduce Motion it stops on one still frame from the real run, as every other 3D lesson does, and the GL surface stops
+ * drawing. While not active there is no GL surface, the beach is freed
  * and the lesson holds where it was. Closing the sheet frees every GPU resource, with no growth over repeated opens,
  * and every frame stays within 120 draw calls and 120,000 triangles. The GL surface is a stand-in that hands the lesson
  * frames; the beach, the scene, the effects and the rounds are real.
