@@ -134,7 +134,7 @@ describe('as it ships, every world switched on', () => {
     expect(m.play.heroWithIslander!('endless')).toBe(true);
     expect(m.play.level('w2-3').name).toBe('Follow the leader');
     expect(m.play.level('w1-3').name).toBe('Follow the leader');
-    // One spoken intro serves every world, as before; new words wait in src/arcade/unrecorded.ts for recording.
+    // One spoken intro serves every world, as before.
     expect(m.play.speech(false)).toBe('arcade-rail-intro');
     expect(m.play.speech(true)).toBe('arcade-rail-learn');
   });
