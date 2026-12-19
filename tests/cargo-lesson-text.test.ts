@@ -14,6 +14,8 @@ import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
 import { UNRECORDED } from '../src/arcade/unrecorded';
+import { createElement } from 'react';
+import { lazyNames, lessonValue, type LazyNames } from './helpers/lesson-elements';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -50,7 +52,8 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
   const { arcadePlays } = await import('../src/arcade/plays');
   const { arcadeGames } = await import('../src/arcade/registry');
   const words = await import('../src/arcade/games/canoe-cargo/play/words');
-  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['canoe-cargo'], words };
+  // The lazily loaded drawings of this very load, named so lessons from two loads compare by what they draw.
+  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['canoe-cargo'], words, names: await lazyNames() };
 }
 type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
@@ -83,10 +86,9 @@ const RETIRED = /loads or fewer|bundles or fewer|\bpar\b|buttons|outline|dashed|
 
 const learningOf = (level?: Level) => !!level && level !== 'endless' && level.world === 'learn';
 const name = (level?: Level) => (level === undefined ? 'no level' : level === 'endless' ? level : level.id);
-const typeName = (t: El['type']) => (typeof t === 'string' ? t : typeof t === 'symbol' ? String(t) : t.displayName ?? t.name);
 
 /** Everything the screen asks of one game's lesson, words, Helper line and intro, for every level and none. */
-function surfaceOf(play: Play) {
+function surfaceOf(play: Play, names: LazyNames) {
   const out: unknown[] = [play.speech(false), play.speech(true), play.speech(false, true), play.startSpeech?.(false), play.startSpeech?.(true)];
   const start = play.startSpeech as undefined | ((learning: boolean, together?: boolean, level?: Level) => string);
   for (const level of [undefined, ...play.levels, 'endless' as const]) {
@@ -96,7 +98,9 @@ function surfaceOf(play: Play) {
       // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
       const lesson = [true, false].map((active) => {
         const el = play.Teach ? (play.Teach as (p: object) => El | null)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
-        return el && [typeName(el.type), Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+        // Palm Patrol's switched-on lesson (PP1.11) wraps a lazily loaded drawing, a new object on each load, so the
+        // lesson is read by the names of what it draws (tests/helpers/lesson-elements.ts).
+        return el && lessonValue(el, names);
       });
       out.push([
         name(level), learning, together,
@@ -109,7 +113,7 @@ function surfaceOf(play: Play) {
   }
   return out;
 }
-const others = (m: Loaded) => Object.fromEntries(m.games.filter((g) => g.id !== 'canoe-cargo').map((g) => [g.id, surfaceOf(m.plays[g.id])]));
+const others = (m: Loaded) => Object.fromEntries(m.games.filter((g) => g.id !== 'canoe-cargo').map((g) => [g.id, surfaceOf(m.plays[g.id], m.names)]));
 
 describe('the spoken lines', () => {
   it('speak today\'s keys with the switch empty, and with it on, the 3D keys for each level that plays in 3D', async () => {
@@ -231,5 +235,23 @@ describe('every other game', () => {
     expect(Object.keys(off)).toHaveLength(empty.games.length - 1);
     for (const id of ['lagoon-run', 'crab-crossing', 'fruit-bat-flight', 'palm-patrol', 'beach-ball']) expect(Object.keys(off)).toContain(id);
     expect(on).toEqual(off);
+  });
+
+  it('reads two different lazily loaded drawings apart, and the same one alike on every load', async () => {
+    const { names } = await withWorlds();
+    const palm = await import('../src/arcade/games/palm-patrol/play/entry');
+    const cargo = await import('../src/arcade/games/canoe-cargo/play/entry');
+    const read = (type: unknown) => lessonValue(createElement(type as never, { learning: false }), names);
+    const lazies = [palm.PalmLesson3D, palm.PatrolBoard3D, palm.PalmPauseMeter3D, palm.NumberGroveBoard3D, cargo.CargoLesson3D];
+    expect(new Set(lazies.map(type => JSON.stringify(read(type)))).size).toBe(lazies.length);
+    // A fresh load makes new lazy objects, which read exactly as before.
+    const again = await withWorlds();
+    const palmAgain = await import('../src/arcade/games/palm-patrol/play/entry');
+    expect(palmAgain.PalmLesson3D).not.toBe(palm.PalmLesson3D);
+    expect(lessonValue(createElement(palmAgain.PalmLesson3D as never, { learning: false }), again.names)).toEqual(read(palm.PalmLesson3D));
+    // Children given as a list are read item by item.
+    const pair = [createElement(palm.PalmLesson3D as never), createElement(cargo.CargoLesson3D as never)];
+    expect(lessonValue(pair, names)).toEqual(pair.map(el => lessonValue(el, names)));
+    expect(JSON.stringify(lessonValue(pair, names))).toContain('palm-patrol/play/entry#PalmLesson3D');
   });
 });

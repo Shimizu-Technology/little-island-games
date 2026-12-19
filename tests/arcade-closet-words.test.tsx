@@ -1,15 +1,17 @@
 /**
  * PP1.10 (issue #233): the closet's words come from a small per-game table in presentation.ts
  * (`closetWords`), one row a game, in place of the old hard-coded Lagoon Run branch. With `PALM_3D`
- * empty, as it ships, every arcade game's closet heading, button and copy is byte-identical to
+ * empty, every arcade game's closet heading, button and copy is byte-identical to
  * `program/4.0`: each game's whole closet is hashed here and checked against the hash recorded on
  * `program/4.0` before the table existed. With a world switched on in a test's own set, Palm Patrol's
- * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes.
+ * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes. PP1.11
+ * ships the set holding World 1 and Endless (the checkpoint), so the app shows the Launchers closet; each
+ * test here starts from an empty set and the shipped worlds are put back afterwards.
  */
 import { createHash } from "node:crypto";
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
@@ -81,9 +83,11 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
 };
 
-const world = PALM_3D as Set<string>;
+// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+const world = PALM_3D as Set<string>, shipped = [...world];
 const hold = CARGO_3D as Set<string>;
-afterEach(() => { world.clear(); hold.clear(); });
+beforeEach(() => world.clear());
+afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); });
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -117,7 +121,15 @@ async function closet(id: ArcadeId) {
 /** program/4.0's own closetTitle, written out here so the table is checked against it and not against itself. */
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`);
 
-describe("with PALM_3D empty, as it ships", () => {
+describe("as it ships at the checkpoint", () => {
+  it("ships World 1 and Endless on, so Palm Patrol's closet is titled Launchers in the app", () => {
+    expect(shipped).toEqual(["w1", "endless"]);
+    for (const w of shipped) world.add(w);
+    expect(closetTitle(arcadeGames.find(g => g.id === "palm-patrol")!)).toBe("Launchers");
+  });
+});
+
+describe("with PALM_3D empty", () => {
   it("draws every arcade game's closet byte for byte as program/4.0 did", async () => {
     expect(arcadeGames.map(g => g.id).sort()).toEqual([...arcadeIds].sort());
     const now: Record<string, string> = {};
@@ -139,7 +151,7 @@ describe("with PALM_3D empty, as it ships", () => {
   });
 });
 
-describe("with a world switched on in the test's own set (the exported set stays empty in the app)", () => {
+describe("with a world switched on in the test's own set, starting from an empty set", () => {
   it("titles Palm Patrol's closet Launchers and speaks of using one, for any switched-on world", async () => {
     for (const on of ["w1", "endless", "w4"]) {
       world.clear();
