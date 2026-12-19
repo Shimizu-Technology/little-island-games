@@ -17,7 +17,7 @@
  */
 import { fall, type FlightInput, type FlightPhase, type FlightState, type FlightView, type TreeMark } from "./engine";
 import { rng } from "./course";
-import { edgeSpeed, endlessRecipe, flightLevels, type FlightRecipe } from "./levels";
+import { edgeSpeed, endlessRecipe, LEVELS_PER_WORLD, sunsetForest, type FlightRecipe } from "./levels";
 import { BODY_RX, BODY_RY, BOTTOM, COUNT_TICKS, DT, GOLDEN_SHARE, HELPER_PACE, LIFT, RISE_PULL, TICKS_PER_SECOND, TOP, TRAIL_REACH, TRUNK_MAX } from "./tuning";
 
 /** What the bot reacts to is this old: 0.35 s. */
@@ -62,8 +62,11 @@ export type SeenTree = {
   /** For an opening seen moving: where it was last seen, and how many ticks before the plan starts. */
   last?: { mid: number; ago: number };
 };
-/** Every recipe World 1 and Endless fly: World 1, and Endless at its top step (later steps only add moving parts). */
-const RECIPES: readonly FlightRecipe[] = [...flightLevels.filter((l) => l.world === "w1").map((l) => l.recipe), endlessRecipe(Number.MAX_SAFE_INTEGER)];
+/**
+ * Every recipe World 1 and Endless fly: World 1 (steps 0 to 7, as its levels are built), and Endless at its top step
+ * (later steps only add moving parts). Read from the recipes, not the levels, so loading the bot reads no proved data.
+ */
+const RECIPES: readonly FlightRecipe[] = [...Array.from({ length: LEVELS_PER_WORLD }, (_, step) => sunsetForest(step)), endlessRecipe(Number.MAX_SAFE_INTEGER)];
 const swingOfRecipe = (r: FlightRecipe) => (r.drift?.amp[1] ?? 0) + (r.breathe?.amp ?? 0) / 2;
 /** How far a child expects a moving opening to swing each way in World 1 and Endless: the most they do, drift and breathing together. */
 export const EXPECTED_DRIFT = Math.max(...RECIPES.map(swingOfRecipe));

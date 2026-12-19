@@ -103,7 +103,7 @@ const lastOf = (course: Course) => course.tree(course.total! - 1);
 const byNumber = (list: readonly number[]) => [...list].sort((a, b) => a - b);
 
 describe("every level, replayed", () => {
-  it.each(flightLevels.map((l) => [l.id, l] as const))("%s: every served seed cleared with no hit and three stars, and every trail whole past the eight extra trees, Helper off and on", (_, level) => {
+  it.each(flightLevels().map((l) => [l.id, l] as const))("%s: every served seed cleared with no hit and three stars, and every trail whole past the eight extra trees, Helper off and on", (_, level) => {
     expect(level.seeds).toHaveLength(8);
     for (const seed of level.seeds) {
       const saved = proofs.levels[level.id]?.[seed],
@@ -135,7 +135,7 @@ describe("every level, replayed", () => {
     }
   });
 
-  it.each(flightLevels.map((l) => [l.id, l] as const))("%s, one seed in full: ten shaky patterns, a hover in every tree and the eight extras, Helper switched at twelve places", (_, level) => {
+  it.each(flightLevels().map((l) => [l.id, l] as const))("%s, one seed in full: ten shaky patterns, a hover in every tree and the eight extras, Helper switched at twelve places", (_, level) => {
     const sample = proofs.samples[level.id],
       seed = sample.seed,
       course = courseFor(level, seed),
@@ -189,9 +189,9 @@ describe("every level, replayed", () => {
   });
 
   it("serves only proved seeds", () => {
-    for (const level of flightLevels) for (let n = 0; n < 20; n++) expect(level.seeds).toContain(flightSeed(level, n * 7919));
-    for (let n = 0; n < 20; n++) expect(provedFlight.endlessSeeds).toContain(flightSeed("endless", n * 7919));
-    expect(() => flightSeed({ ...flightLevels[0], seeds: [] } as FlightLevel, 1)).toThrow(/no proved seeds/);
+    for (const level of flightLevels()) for (let n = 0; n < 20; n++) expect(level.seeds).toContain(flightSeed(level, n * 7919));
+    for (let n = 0; n < 20; n++) expect(provedFlight().endlessSeeds).toContain(flightSeed("endless", n * 7919));
+    expect(() => flightSeed({ ...flightLevels()[0], seeds: [] } as FlightLevel, 1)).toThrow(/no proved seeds/);
   });
 });
 
@@ -212,7 +212,7 @@ describe("fruit trails", () => {
   }
 
   it("every level: 3 to 5 small fruit in about half the gaps, never inside a tree (and the roam above flew through every one)", () => {
-    for (const level of flightLevels)
+    for (const level of flightLevels())
       for (const seed of level.seeds) {
         const course = courseFor(level, seed),
           total = level.target + EXTRA_TREES,
@@ -240,13 +240,13 @@ describe("fruit trails", () => {
         }
       }
     };
-    for (const level of flightLevels.filter((l) => l.world === "w1")) for (const seed of level.seeds) check(courseFor(level, seed), level.target + EXTRA_TREES - 1);
-    for (const seed of provedFlight.endlessSeeds) check(courseFor("endless", seed), 200);
+    for (const level of flightLevels().filter((l) => l.world === "w1")) for (const seed of level.seeds) check(courseFor(level, seed), level.target + EXTRA_TREES - 1);
+    for (const seed of provedFlight().endlessSeeds) check(courseFor("endless", seed), 200);
   });
 
   it("Worlds 2 to 6: every trail ends inside the band the body fits through the next opening as it is passed", () => {
     let trails = 0;
-    for (const level of flightLevels.filter((l) => l.world !== "w1"))
+    for (const level of flightLevels().filter((l) => l.world !== "w1"))
       for (const seed of level.seeds) {
         const course = courseFor(level, seed);
         for (let g = 0; g + 1 < course.total!; g++) {
@@ -263,7 +263,7 @@ describe("fruit trails", () => {
   });
 
   it("the band as an opening is passed holds the body all the way past the trunk, sampled finer than the band", () => {
-    for (const level of flightLevels.filter((l) => l.recipe.drift))
+    for (const level of flightLevels().filter((l) => l.recipe.drift))
       for (const seed of level.seeds.slice(0, 2)) {
         const course = courseFor(level, seed);
         for (let i = 0; i < course.total!; i++) {
@@ -283,7 +283,7 @@ describe("fruit trails", () => {
   });
 
   it("Endless: only inside stretches, at least four in each, never in a join's gap or inside a tree", () => {
-    for (const seed of provedFlight.endlessSeeds) {
+    for (const seed of provedFlight().endlessSeeds) {
       const course = courseFor("endless", seed);
       let first = 0;
       for (let block = 0; first < 200; block++) {
@@ -301,7 +301,7 @@ describe("fruit trails", () => {
 
 describe("Endless, replayed", () => {
   it("every step has a library of proved stretches whose first and last openings sit within joining reach", () => {
-    expect(provedFlight.endless).toHaveLength(STRETCH_STEPS);
+    expect(provedFlight().endless).toHaveLength(STRETCH_STEPS);
     for (let step = 0; step < STRETCH_STEPS; step++) {
       const library = stretchLibrary(step);
       expect(library, `step ${step}`).toHaveLength(8);
@@ -359,9 +359,9 @@ describe("Endless, replayed", () => {
   });
 
   it("serves only seeds made of library stretches, each with its own drift and wind wherever it sits, a new stretch at every step", () => {
-    expect(provedFlight.endlessSeeds).toHaveLength(proofs.endless.served);
+    expect(provedFlight().endlessSeeds).toHaveLength(proofs.endless.served);
     expect(proofs.endless.served).toBe(200);
-    for (const seed of provedFlight.endlessSeeds.slice(0, 30)) {
+    for (const seed of provedFlight().endlessSeeds.slice(0, 30)) {
       const course = courseFor("endless", seed);
       let i = 0;
       for (let block = 0; i < 200; block++) {
@@ -388,7 +388,7 @@ describe("Endless, replayed", () => {
     // Seeds are object keys: JavaScript lists them by number, not as saved.
     const seeds = Object.keys(proofs.endless.seeds).map(Number);
     expect(seeds).toHaveLength(12);
-    expect(byNumber(seeds)).toEqual(byNumber(provedFlight.endlessSeeds.slice(0, 12)));
+    expect(byNumber(seeds)).toEqual(byNumber(provedFlight().endlessSeeds.slice(0, 12)));
     expect(proofs.endless.trees).toBe(ENDLESS_PROOF_TREES);
     expect(ENDLESS_PROOF_TREES).toBeGreaterThanOrEqual(200);
     for (const seed of seeds) {
@@ -409,7 +409,7 @@ describe("Endless, replayed", () => {
 
   it("Helper switched at tree 1 and trees 20, 40 and 60, where it was meant: no hit but a hover's, and the openings already placed keep their size", () => {
     const seeds = Object.keys(proofs.endless.switches).map(Number);
-    expect(byNumber(seeds)).toEqual(byNumber(provedFlight.endlessSeeds.slice(0, 2)));
+    expect(byNumber(seeds)).toEqual(byNumber(provedFlight().endlessSeeds.slice(0, 2)));
     // The script proves these for every served seed.
     expect(proofs.endless.switchesEach).toBe(ENDLESS_SWITCH_TREES.length * SWITCH_MOMENTS.length * HELPERS.length);
     expect(ENDLESS_SWITCH_TREES.map((t) => t + 1)).toEqual([1, 20, 40, 60]);
@@ -433,8 +433,8 @@ describe("Endless, replayed", () => {
   });
 
   it("cannot be served at a step with no proved stretches", () => {
-    const saved = provedFlight.endless,
-      table = provedFlight as { endless: readonly (readonly string[])[] };
+    const saved = provedFlight().endless,
+      table = provedFlight() as { endless: readonly (readonly string[])[] };
     try {
       table.endless = saved.slice(0, 3);
       // A seed no other test has built, so no cached course hides the empty step.
@@ -455,10 +455,10 @@ describe("pausing changes nothing in a saved flight", () => {
   const canonical = (s: FlightState) => JSON.stringify({ ...s, carry: Math.round(s.carry * 1e6) });
 
   it("paused and resumed at any moment, then given the same taps, it ends exactly as if never paused (World 1, Dawn Canopy and Endless)", () => {
-    const level = flightLevels[7],
+    const level = flightLevels()[7],
       seed = proofs.samples[level.id].seed,
       // Dawn Canopy's last level: drift, breathing, gusts laid by place and the tailwind on the clock.
-      dawn = flightLevels[47],
+      dawn = flightLevels()[47],
       dawnSeed = proofs.samples[dawn.id].seed,
       endless = Number(Object.keys(proofs.endless.seeds)[0]),
       flights = [

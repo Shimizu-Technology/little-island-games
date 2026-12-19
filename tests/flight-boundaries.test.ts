@@ -31,7 +31,7 @@ const edit = (level: string, metric: string, value: number): GameTable[] => [{ .
 
 describe("the new flight's difficulty table", () => {
   it("reads every number from the served seeds, for all 48 flying levels", () => {
-    expect(table.rows.map((r) => r.level)).toEqual(flightLevels.map((l) => l.id));
+    expect(table.rows.map((r) => r.level)).toEqual(flightLevels().map((l) => l.id));
     for (const r of table.rows) for (const m of table.metrics) expect(Number.isFinite(r.values[m.id]), `${r.level} ${m.id}`).toBe(true);
     expect(table.helper).toHaveLength(48 * 3);
     // The table's two ends: W1-1's numbers and W6-8's.
@@ -84,7 +84,7 @@ describe("switching worlds on: ready, and not done here", () => {
     expect(boundaryIssues(notes, tables)).toEqual([]);
     const flight = tables.filter((t) => t.game === "fruit-bat-flight");
     expect(flight[0].rows.some((r) => r.level.startsWith("w1-"))).toBe(false);
-    expect(flight[1].rows.map((r) => r.level)).toEqual(flightLevels.filter((l) => l.world === "w1").map((l) => l.id));
+    expect(flight[1].rows.map((r) => r.level)).toEqual(flightLevels().filter((l) => l.world === "w1").map((l) => l.id));
     // World 2's old exception stays only while World 1 before it plays the old version too.
     expect(ar07(notes)).toBe(4);
   });

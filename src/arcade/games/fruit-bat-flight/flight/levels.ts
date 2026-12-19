@@ -152,16 +152,20 @@ function makeLevel(id: LevelId): FlightLevel | null {
     // Level ids, names and tree counts don't change.
     { name, target } = oldLevel(id),
     fruitGoal = Math.ceil(target * 0.85);
-  const seeds = (provedFlight.levels[id] ?? []).map((entry) => Number(entry.split(":")[0]) >>> 0);
+  const seeds = (provedFlight().levels[id] ?? []).map((entry) => Number(entry.split(":")[0]) >>> 0);
   return { id, world, index, name, step, target, fruitGoal, goals: flightGoals(target, fruitGoal), recipe: recipe(step), counting: false, rulesVersion: 1, seeds };
 }
 
-/** W1-1 to W6-8 in order: World 1's levels keep their places, so their proof candidates never move. */
-export const flightLevels: readonly FlightLevel[] = FLYING_WORLDS.flatMap((w) => Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}`)!));
-export const flightLevel = (id: LevelId): FlightLevel | undefined => flightLevels.find((l) => l.id === id);
+let built: readonly FlightLevel[] | undefined;
+/**
+ * W1-1 to W6-8 in order: World 1's levels keep their places, so their proof candidates never move. Built on the
+ * first call and kept: the levels read the proved data, which waits until a 3D Fruit Bat level is asked for.
+ */
+export const flightLevels = (): readonly FlightLevel[] => (built ??= FLYING_WORLDS.flatMap((w) => Array.from({ length: LEVELS_PER_WORLD }, (_, i) => makeLevel(`${w}-${i + 1}`)!)));
+export const flightLevel = (id: LevelId): FlightLevel | undefined => flightLevels().find((l) => l.id === id);
 /** The seed a round plays. Only a proved seed is ever served, Endless too; with none the round cannot start. */
 export function flightSeed(level: FlightLevel | "endless", entropy: number): number {
-  const seeds = level === "endless" ? provedFlight.endlessSeeds : level.seeds;
+  const seeds = level === "endless" ? provedFlight().endlessSeeds : level.seeds;
   if (!seeds.length) throw new Error(`${level === "endless" ? "Endless" : level.id} has no proved seeds`);
   return seeds[(entropy >>> 0) % seeds.length];
 }

@@ -22,7 +22,7 @@ import type { FlightProofs } from "../scripts/arcade/prove-flight";
 
 const proofs: FlightProofs = JSON.parse(readFileSync(new URL("./fixtures/flight-proofs.json", import.meta.url), "utf8"));
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-const inWorld = (w: string) => flightLevels.filter((l) => l.world === w);
+const inWorld = (w: string) => flightLevels().filter((l) => l.world === w);
 /** Every tree of every seed a level serves, the eight extras included. */
 function* servedTrees(level: FlightLevel): Generator<{ seed: number; course: Course; i: number; tree: CourseTree }> {
   for (const seed of level.seeds) {
@@ -44,13 +44,13 @@ describe("each world keeps its name and palette, and serves only proved seeds", 
       ["w6", "Dawn Canopy", ["#704C45", "#D89D7C", "#FFE5A0"]],
       ["learn", "Number Canopy", null],
     ]);
-    expect(flightLevels.map((l) => l.world)).toEqual(FLYING_WORLDS.flatMap((w) => Array(8).fill(w)));
+    expect(flightLevels().map((l) => l.world)).toEqual(FLYING_WORLDS.flatMap((w) => Array(8).fill(w)));
   });
 
   it("every level serves eight proved seeds, and nothing else", () => {
-    for (const level of flightLevels) {
+    for (const level of flightLevels()) {
       expect(level.seeds, level.id).toHaveLength(8);
-      expect(level.seeds).toEqual((provedFlight.levels[level.id] ?? []).map((e) => Number(e.split(":")[0]) >>> 0));
+      expect(level.seeds).toEqual((provedFlight().levels[level.id] ?? []).map((e) => Number(e.split(":")[0]) >>> 0));
       expect(Object.keys(proofs.levels[level.id] ?? {}).map(Number).sort((a, b) => a - b)).toEqual([...level.seeds].sort((a, b) => a - b));
     }
   });
@@ -147,7 +147,7 @@ describe("each world's own idea and its 'also has' column, over every served see
 describe("openings, spacing, speed and height change run evenly from W1-1 to W6-8", () => {
   it("every level sits on the line between the table's two ends, and nothing gets easier", () => {
     const lerp = (key: keyof typeof LEVEL_ENDS, t: number) => LEVEL_ENDS[key][0] + (LEVEL_ENDS[key][1] - LEVEL_ENDS[key][0]) * t;
-    flightLevels.forEach((level, k) => {
+    flightLevels().forEach((level, k) => {
       const r = level.recipe,
         t = curve(level.step);
       expect(level.step).toBe(k);
@@ -158,7 +158,7 @@ describe("openings, spacing, speed and height change run evenly from W1-1 to W6-
       expect(r.biggest).toBeCloseTo(lerp("biggest", t), 12);
       expect(validRecipe(r), level.id).toBe(true);
     });
-    const ends = [flightLevels[0].recipe, flightLevels[47].recipe].map((r) => [r.open, r.spacing / r.speed, r.speed, r.typical, r.biggest].map((n) => +n.toFixed(9)));
+    const ends = [flightLevels()[0].recipe, flightLevels()[47].recipe].map((r) => [r.open, r.spacing / r.speed, r.speed, r.typical, r.biggest].map((n) => +n.toFixed(9)));
     expect(ends).toEqual([
       [0.38, 1.6, 0.25, 0.04, 0.1],
       [0.28, 1.3, 0.28, 0.14, 0.3],
@@ -166,7 +166,7 @@ describe("openings, spacing, speed and height change run evenly from W1-1 to W6-
   });
 
   it("every served seed of Worlds 2 to 6 has the typical change and never more than the biggest", () => {
-    for (const level of flightLevels.filter((l) => l.world !== "w1"))
+    for (const level of flightLevels().filter((l) => l.world !== "w1"))
       for (const seed of level.seeds) {
         const course = courseFor(level, seed),
           changes = Array.from({ length: course.total! }, (_, i) => Math.abs(course.tree(i).mid - (i ? course.tree(i - 1).mid : 0.5))),
@@ -200,7 +200,7 @@ describe("openings never under 27% of the playfield, and never moving too fast (
       lowest = { mid: Infinity, at: "" },
       highest = { mid: -Infinity, at: "" },
       samples = 0;
-    for (const level of flightLevels)
+    for (const level of flightLevels())
       for (const { seed, i, tree } of servedTrees(level)) {
         const where = `${level.id}:${seed} tree ${i}`;
         // Its size, over a whole breath, at a tenth of a tick, Helper off and on.
@@ -228,7 +228,7 @@ describe("openings never under 27% of the playfield, and never moving too fast (
 
   it("an edge never moves faster than 0.08 H/s, at the fastest the glider flies", () => {
     let fastest = 0;
-    for (const level of flightLevels)
+    for (const level of flightLevels())
       for (const { tree } of servedTrees(level)) {
         if (!tree.drift && !tree.breathe) continue;
         const span = Math.max(tree.drift?.period ?? 0, tree.breathe?.period ?? 0),
@@ -245,7 +245,7 @@ describe("openings never under 27% of the playfield, and never moving too fast (
   });
 
   it("Worlds 3 to 6 move their openings by the Islander's place, so a level plays the same every time", () => {
-    for (const level of flightLevels.filter((l) => l.recipe.drift))
+    for (const level of flightLevels().filter((l) => l.recipe.drift))
       for (const { tree } of servedTrees(level)) expect(tree.pace).toBe(level.recipe.speed);
   });
 });
@@ -253,7 +253,7 @@ describe("openings never under 27% of the playfield, and never moving too fast (
 describe("gusts in the levels that have them, as served", () => {
   it("a gust at least every 10 s, its streaks showing at least 1 s before it blows, in every proved flight Helper off and on", () => {
     let checked = 0;
-    for (const level of flightLevels.filter((l) => l.recipe.gust))
+    for (const level of flightLevels().filter((l) => l.recipe.gust))
       for (const seed of level.seeds)
         for (const helper of [false, true]) {
           const e = engineOn(courseFor(level, seed), level),
@@ -301,8 +301,8 @@ describe("gusts in the levels that have them, as served", () => {
 
 describe("what does not change", () => {
   it("the number of trees in every level is today's", () => {
-    for (const level of flightLevels) expect(level.target, level.id).toBe(oldLevels.find((l) => l.id === level.id)!.target);
-    expect(flightLevels.map((l) => l.target)).toEqual([
+    for (const level of flightLevels()) expect(level.target, level.id).toBe(oldLevels.find((l) => l.id === level.id)!.target);
+    expect(flightLevels().map((l) => l.target)).toEqual([
       12, 13, 14, 15, 17, 18, 19, 20, 18, 19, 20, 21, 23, 24, 25, 26, 24, 25, 26, 27, 29, 30, 31, 32, 30, 31, 32, 33, 35, 36, 37, 38, 36, 37, 38, 39, 41, 42, 43, 44, 42, 45,
       47, 50, 52, 55, 57, 60,
     ]);
@@ -311,7 +311,7 @@ describe("what does not change", () => {
 
   it("World 1 and Endless: proved data byte for byte as the planning bot first proved it (#207)", () => {
     const w1 = <V>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith("w1-")));
-    expect(hash({ levels: w1(provedFlight.levels), endless: provedFlight.endless, endlessSeeds: provedFlight.endlessSeeds })).toBe("ad2db97a9426c16ee36f09b4b8e8af45256d10f97682f210f5af9fa539932cd6");
+    expect(hash({ levels: w1(provedFlight().levels), endless: provedFlight().endless, endlessSeeds: provedFlight().endlessSeeds })).toBe("ad2db97a9426c16ee36f09b4b8e8af45256d10f97682f210f5af9fa539932cd6");
     expect(hash({ levels: w1(proofs.levels), samples: w1(proofs.samples), stretches: proofs.stretches, endless: proofs.endless })).toBe("5e4916d17f64a0eaa8740ca247b631065a5c0de9628f6f97587dcba7e4f239f9");
   });
 

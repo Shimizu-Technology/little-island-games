@@ -60,7 +60,7 @@ export function levelDemands(level: FlightLevel, helper = false) {
 }
 
 /** The new flight's table for W1-1 to W6-8. A level with no served seed shows no numbers. */
-export function flightWorldTable(levels: readonly FlightLevel[] = flightLevels): GameTable {
+export function flightWorldTable(levels: readonly FlightLevel[] = flightLevels()): GameTable {
   const rows: LevelRow[] = levels.map((l) => {
     const d = levelDemands(l);
     return {

@@ -400,7 +400,7 @@ export function windIn(spans: readonly WindSpan[], x: number): WindSpan | null {
 
 /** The proved stretch library of a step. Endless refuses to run past a step that has none. */
 export function stretchLibrary(step: number) {
-  return (provedFlight.endless[step] ?? []).map(provedEntry);
+  return (provedFlight().endless[step] ?? []).map(provedEntry);
 }
 
 /**
@@ -473,7 +473,7 @@ export function fixedCourse(trees: readonly CourseTree[], recipe: FlightRecipe, 
 const courses = new Map<string, Course>();
 /** The proved trails of a level seed, if the bot proved it. */
 export function provedTrails(levelId: string, seed: number) {
-  for (const entry of provedFlight.levels[levelId] ?? []) {
+  for (const entry of provedFlight().levels[levelId] ?? []) {
     const proved = provedEntry(entry);
     if (proved.seed === seed >>> 0) return proved.trails;
   }

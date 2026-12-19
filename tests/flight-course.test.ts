@@ -16,13 +16,14 @@ import {
   LEVEL_ENDS,
   sunsetForest,
   validRecipe,
+  type FlightLevel,
 } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { HELPER_OPEN, HELPER_PACE, LIFT, MIN_TREE_SECONDS, RISE_PULL } from "../src/arcade/games/fruit-bat-flight/flight/tuning";
 import { flightLevels as oldLevels } from "../src/arcade/games/scrolling/content";
 import { pilot, real } from "./helpers/flight";
 
 /** World 1's levels: Worlds 2 to 6 have their own tests (flight-worlds.test.ts). */
-const w1Levels = flightLevels.filter((l) => l.world === "w1");
+const w1Levels = flightLevels().filter((l) => l.world === "w1");
 
 describe("World 1 follows the table", () => {
   it("starts at W1-1's numbers and sits on the line to W6-8's", () => {
@@ -46,20 +47,20 @@ describe("World 1 follows the table", () => {
   });
 
   it("never gets easier from one level to the next, and the speed barely moves", () => {
-    for (let i = 1; i < flightLevels.length; i++) {
-      const a = flightLevels[i - 1].recipe,
-        b = flightLevels[i].recipe;
+    for (let i = 1; i < flightLevels().length; i++) {
+      const a = flightLevels()[i - 1].recipe,
+        b = flightLevels()[i].recipe;
       expect(b.open).toBeLessThanOrEqual(a.open);
       expect(b.spacing / b.speed).toBeLessThanOrEqual(a.spacing / a.speed);
       expect(b.typical).toBeGreaterThanOrEqual(a.typical);
       expect(b.biggest).toBeGreaterThanOrEqual(a.biggest);
     }
     expect(w1Levels.at(-1)!.recipe.speed - w1Levels[0].recipe.speed).toBeLessThan(0.01);
-    expect(flightLevels.at(-1)!.recipe.speed - flightLevels[0].recipe.speed).toBeLessThan(0.03 + 1e-12);
+    expect(flightLevels().at(-1)!.recipe.speed - flightLevels()[0].recipe.speed).toBeLessThan(0.03 + 1e-12);
   });
 
   it("keeps today's level ids, names and tree counts, with goals that say golden fruit", () => {
-    for (const level of flightLevels) {
+    for (const level of flightLevels()) {
       const old = oldLevels.find((l) => l.id === level.id)!;
       expect([level.name, level.target]).toEqual([old.name, old.target]);
       expect(level.fruitGoal).toBe(Math.ceil(level.target * 0.85));
@@ -67,12 +68,12 @@ describe("World 1 follows the table", () => {
       expect(level.counting).toBe(false);
     }
     expect(w1Levels.map((l) => l.target)).toEqual([12, 13, 14, 15, 17, 18, 19, 20]);
-    expect(flightLevels).toHaveLength(48);
+    expect(flightLevels()).toHaveLength(48);
     expect(flightLevel("learn-1")).toBeUndefined();
   });
 
   it("carries the level's number of trees and eight more in every seed", () => {
-    for (const level of flightLevels) expect(courseFor(level, 5).total).toBe(level.target + 8);
+    for (const level of flightLevels()) expect(courseFor(level, 5).total).toBe(level.target + 8);
     expect(courseFor("endless", 5).total).toBe(null);
   });
 
@@ -91,7 +92,7 @@ describe("World 1 follows the table", () => {
 
 describe("Helper", () => {
   it("adds 0.06 H to every opening and flies at 0.88 of the speed", () => {
-    for (const level of [...flightLevels, "endless" as const]) {
+    for (const level of [...flightLevels(), "endless" as const]) {
       const course = courseFor(level, 2),
         off = createFlight(level, 2),
         on = createFlight(level, 2, true);
@@ -105,14 +106,14 @@ describe("Helper", () => {
 
 describe("time between trees", () => {
   it("is never under 1.15 s, in any level or at any step of Endless", () => {
-    for (const level of flightLevels) expect(level.recipe.spacing / level.recipe.speed).toBeGreaterThanOrEqual(MIN_TREE_SECONDS);
+    for (const level of flightLevels()) expect(level.recipe.spacing / level.recipe.speed).toBeGreaterThanOrEqual(MIN_TREE_SECONDS);
     for (let n = 1; n <= 100; n++) {
       const r = endlessRecipe(n);
       expect(r.spacing / r.speed).toBeGreaterThanOrEqual(MIN_TREE_SECONDS);
       expect(validRecipe(r)).toBe(true);
     }
     // Between real tree centres, at the speed the Islander flies toward each.
-    for (const level of [...flightLevels, "endless" as const]) {
+    for (const level of [...flightLevels(), "endless" as const]) {
       const course = courseFor(level, 11),
         n = course.total ?? 100;
       for (let i = 1; i < n; i++) expect((course.tree(i).x - course.tree(i - 1).x) / course.recipe(i).speed).toBeGreaterThanOrEqual(MIN_TREE_SECONDS - 1e-12);
@@ -305,7 +306,7 @@ describe("Endless", () => {
 });
 
 describe("height changes between openings", () => {
-  function changes(level: (typeof flightLevels)[number] | "endless", from: number, to: number) {
+  function changes(level: FlightLevel | "endless", from: number, to: number) {
     const out: number[] = [];
     for (let seed = 1; seed <= 200; seed++) {
       const course = courseFor(level, seed);
@@ -353,7 +354,7 @@ describe("fruit trails", () => {
   it("are 3 to 5 small fruit in about half of the gaps, clear of the trunks", () => {
     let gaps = 0,
       trails = 0;
-    for (const level of [...flightLevels, "endless" as const])
+    for (const level of [...flightLevels(), "endless" as const])
       for (let seed = 1; seed <= 30; seed++) {
         const course = courseFor(level, seed),
           n = (course.total ?? 60) - 1;
