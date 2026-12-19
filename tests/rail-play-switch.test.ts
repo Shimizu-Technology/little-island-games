@@ -100,6 +100,15 @@ describe('as it ships, every world switched on', () => {
     expect(mod.RAIL_3D).toBe(own.RAIL_3D);
     expect(readFileSync('src/arcade/games/rail-parade/play/switch.ts', 'utf8')).toMatch(/new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\)/);
     expect(mod.railWholeGame()).toBe(true);
+    // The whole-game pictures wait for every mode: leaving out any one of them keeps today's.
+    const set = mod.RAIL_3D as Set<string>, shipped = [...set];
+    for (const mode of EVERY_MODE) {
+      try {
+        set.delete(mode);
+        expect(mod.railWholeGame(), `without ${mode}`).toBe(false);
+      } finally { set.clear(); for (const m of shipped) set.add(m); }
+    }
+    expect([...set]).toEqual(EVERY_MODE);
     // The switch file imports nothing; choose.ts reads only level data and the switch.
     expect(readFileSync('src/arcade/games/rail-parade/play/switch.ts', 'utf8')).not.toMatch(/^import /m);
     expect(readFileSync('src/arcade/games/rail-parade/play/choose.ts', 'utf8').match(/^import .*$/gm)).toEqual([

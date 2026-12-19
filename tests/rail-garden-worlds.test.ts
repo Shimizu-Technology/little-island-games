@@ -268,11 +268,19 @@ describe("each world's own idea", () => {
 describe('every world under every Home sky and weather', () => {
   it('keeps the path, the parade, the snake, mangoes, tiles and the trim easy to read, and nothing over a square', () => {
     const C = ACTOR_COLOURS;
-    const day = lightOn(new RailGarden({ world: 'w1', look: defaultLook, outfit: 'island' })).total;
+    const baseline = new RailGarden({ world: 'w1', look: defaultLook, outfit: 'island' });
+    const day = lightOn(baseline).total;
+    baseline.dispose();
+    // The Islander reads by the cartoon ink outline every kit3d figure wears (kit3d/paint.ts).
+    const ISLANDER_INK = '#2E211B';
+    const learn = learnLevels[0];
     let checked = 0;
     for (const world of WORLDS) {
       const look = GARDEN_LOOKS[world];
-      const frame = world === 'learn' ? gardenFrame({ hedges: [], snake: null }, { cols: ARCADE_COLS, rows: ARCADE_ROWS }) : gardenFrame(lastLevel(world));
+      // Clever Chicks is checked on its own 10 by 10 garden, with a line that fits it.
+      const frame = world === 'learn'
+        ? gardenFrame({ hedges: [], snake: null }, { cols: learn.cols, rows: learn.rows, body: line(12, learn.cols, learn.rows, []), pickup: null, learning: true })
+        : gardenFrame(lastLevel(world));
       for (const timeOfDay of timesOfDay) {
         for (const weather of weatherKinds) {
           const g = new RailGarden({ world, look: defaultLook, outfit: 'island', atmosphere: { timeOfDay, weather } });
@@ -284,7 +292,7 @@ describe('every world under every Home sky and weather', () => {
           // Moonlit or twilight, never dark.
           expect(total / day, where).toBeGreaterThan(0.6);
           for (const lawn of [look.lawnLight, look.lawnDark]) {
-            for (const [what, colour] of [['chick', C.chick], ['Rilla', C.railBack], ['mango', C.mango], ['nest', C.nestTwig], ['tile', C.tile], ['trim', look.hedge], ['snake lane', C.lane]] as const) {
+            for (const [what, colour] of [['Islander', ISLANDER_INK], ['chick', C.chick], ['Rilla', C.railBack], ['mango', C.mango], ['nest', C.nestTwig], ['tile', C.tile], ['trim', look.hedge], ['snake lane', C.lane]] as const) {
               expect(deltaE(colour, lawn, tint), `${what} on the lawn, ${where}`).toBeGreaterThanOrEqual(20);
             }
           }
