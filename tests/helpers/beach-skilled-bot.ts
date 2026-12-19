@@ -113,14 +113,12 @@ const spread = (n: number) => Array.from({ length: n }, (_, i) => (0.52 * (2 * i
 /** The places on its paddle it tries a shot off, and the sweeps it tries it with. */
 const OFFSETS = Array.from({ length: 19 }, (_, i) => 0.13 * (i - 9));
 const RUNS = [0, -8, 8];
-/** The slants a coming serve is pictured at when it picks a shot, when it picks a side to wait on, and when it practises. */
-const SHOT_SLANTS = [0, ...spread(5).filter((slant) => Math.abs(slant) > 0.01)];
+/** The slants a coming serve is pictured at when it picks a side to wait on, and when it practises. */
 const SIDE_SLANTS = spread(7);
 const PRACTICE_SLANTS = spread(24);
 /** Its best shots are pictured again turned this much to either side, since a real one never goes exactly where it is meant to. */
 const NUDGE = 0.015;
-/** How many shots it pictures against every slant, and how many of those again with a nudge. */
-const LIKELY = 12;
+/** How many shots it pictures again with a nudge. */
 const BEST = 8;
 /** When neither side will do, it tries changing sides after each of these many seconds: Bibi runs for the other corner from then on. */
 const TURNS = Array.from({ length: 16 }, (_, k) => 0.08 * (k + 1));
@@ -714,7 +712,7 @@ export class SkilledBot {
 
   /** How likely a serve of ball `i` at time `at` is to leave it short as it meets `home` too, a ball that comes home after that serve. */
   private serveRisk(i: number, at: number, home: Ball, shift: number): number {
-    if (home.t - at < 0.2) return 0;
+    if (home.end !== HOME || home.t - at < 0.2) return 0;
     const there = { ...home, t: home.t - at };
     let least = 1;
     for (const side of this.sides()) {
@@ -781,8 +779,12 @@ export class SkilledBot {
   private imagine(from: World, i: number, strike: Strike, at: number, side: number): number {
     const w = copy(from),
       mine = w.balls[i],
+      other = w.balls[1 - i],
       start = w.now + strike.rest,
-      tide = w.tide - w.now;
+      shift = w.tide - w.now,
+      // It has not seen where a ball that was still waiting will be served, so that one is left out of the picture and weighed afterward.
+      unseen = this.belief.balls[1 - i],
+      waiting = unseen !== undefined && unseen.wait > 0 ? this.belief.now + unseen.wait : Infinity;
     mine.x = strike.x;
     mine.y = CONTACT_Y[0];
     mine.vx = strike.sine * strike.speed;
@@ -790,17 +792,18 @@ export class SkilledBot {
     mine.spin = returnSpin(strike.sine, this.court.spin);
     mine.wait = strike.rest;
     mine.end = FLYING;
+    if (waiting < Infinity) other.end = SCORED;
     this.playOut(w, at, mine, { side, turn: Infinity });
     // Best is a clean winner, the further out of her reach the better.
     let value = mine.end !== SCORED ? 0 : mine.met > 0 ? 50 : 100 + 2 * Math.min(30, mine.gap);
-    if (w.balls.length < 2) return value;
-    const other = w.balls[1 - i],
-      [one, two] = w.balls;
-    if (one.end === SCORED && two.end === SCORED) value -= SERVE_FEAR * this.pairRisk(one.t + BREATH, two.t + BREATH, tide);
-    else if (one.end === SCORED && two.end === HOME) value -= SERVE_FEAR * this.serveRisk(0, one.t + BREATH, two, tide);
-    else if (one.end === HOME && two.end === SCORED) value -= SERVE_FEAR * this.serveRisk(1, two.t + BREATH, one, tide);
-    else value -= FEAR * this.clash(one, two);
-    if (other.end === HOME && other.t > start) {
+    if (other === undefined) return value;
+    const serve = mine.end === SCORED ? mine.t + BREATH : Infinity,
+      next = waiting < Infinity ? waiting : other.end === SCORED ? other.t + BREATH : Infinity;
+    if (serve < Infinity && next < Infinity) value -= SERVE_FEAR * (i === 0 ? this.pairRisk(serve, next, shift) : this.pairRisk(next, serve, shift));
+    else if (serve < Infinity) value -= SERVE_FEAR * this.serveRisk(i, serve, other, shift);
+    else if (next < Infinity) value -= SERVE_FEAR * this.serveRisk(1 - i, next, mine, shift);
+    else value -= FEAR * this.clash(mine, other);
+    if (waiting === Infinity && other.end === HOME && other.t > start) {
       // The other ball must be within reach from where this shot leaves the paddle.
       const spare = Math.max(0, other.t + 0.05 - start - FRAME) * GLIDE_SPEED - Math.max(0, Math.abs(other.x - at) - this.width / 2 - 8);
       if (spare < 10) value -= FEAR - spare;
@@ -812,13 +815,9 @@ export class SkilledBot {
   private choose(ball: Arrival, next: Arrival | undefined, rough: boolean): Shot {
     const half = this.width / 2,
       frames = Math.floor(ball.time / FRAME),
-      unseen = !rough && this.belief.balls.some((b) => b.wait > 0),
-      worlds = (unseen ? SHOT_SLANTS : [0]).map((slant) => {
-        const w = this.ahead(slant);
-        for (let k = 0; k < frames; k++) this.advance(w, FRAME, this.at + ((ball.x - this.at) * k) / frames);
-        return w;
-      }),
+      world = this.ahead(0),
       tried: { shot: Shot; strike: Strike | null; at: number; seen: number; cost: number }[] = [];
+    for (let k = 0; k < frames; k++) this.advance(world, FRAME, this.at + ((ball.x - this.at) * k) / frames);
     for (const run of RUNS)
       for (let k = 0; k < OFFSETS.length; k += rough ? 3 : 1) {
         const offset = OFFSETS[k],
@@ -854,29 +853,17 @@ export class SkilledBot {
             spare = reach(next.time + late - turn) - Math.max(0, Math.abs(inside(next.x + next.vx * late) - at) - half - CAP_R);
           if (spare < EASE) cost += (spare < 0 ? 1500 : 0) + 10 * (EASE - spare);
         }
-        const seen = strike === null ? 0 : this.foresee(worlds[0], ball.i, strike, at);
+        const seen = strike === null ? 0 : this.foresee(world, ball.i, strike, at);
         tried.push({ shot: { i: ball.i, offset, run, value: seen - cost }, strike, at, seen, cost });
       }
     const sort = () => tried.sort((a, b) => b.shot.value - a.shot.value);
     sort();
     if (rough || this.belief.balls.length === 1) return tried[0].shot;
-    if (worlds.length > 1) {
-      // The likeliest shots are pictured against the other slants the coming serve may take.
-      tried.length = LIKELY;
-      for (const c of tried) {
-        if (c.strike === null) continue;
-        for (let k = 1; k < worlds.length; k++) c.seen += this.foresee(worlds[k], ball.i, c.strike, c.at);
-        c.seen /= worlds.length;
-        c.shot.value = c.seen - c.cost;
-      }
-      sort();
-    }
     tried.length = BEST;
     for (const c of tried) {
       if (c.strike === null) continue;
       let sum = c.seen;
-      for (const w of worlds)
-        for (const nudge of [-NUDGE, NUDGE]) sum += this.foresee(w, ball.i, { ...c.strike, sine: clamp(c.strike.sine + nudge, -MAX_SIN, MAX_SIN) }, c.at) / worlds.length;
+      for (const nudge of [-NUDGE, NUDGE]) sum += this.foresee(world, ball.i, { ...c.strike, sine: clamp(c.strike.sine + nudge, -MAX_SIN, MAX_SIN) }, c.at);
       c.shot.value = sum / 3 - c.cost;
     }
     return sort()[0].shot;
