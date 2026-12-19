@@ -1,4 +1,5 @@
 export declare const publishedRefs: string[];
+export declare function publishedRefsAt(cwd?: string): string[];
 export declare function publishedHistory(cwd?: string, wanted?: readonly string[]): { refs: string[]; commits: string[] };
 export declare function publishedFile(path: string, commit: string, cwd?: string): string | null;
 export declare function publishedSnapshots(path: string, cwd?: string, wanted?: readonly string[]): { ref: string; commit: string; text: string | null }[];

@@ -308,7 +308,7 @@ describe('condition (c), Canoe\'s part: a mixed switch on the real screen', () =
     expect(shown.builtIn).toHaveLength(0);
     expect(shown.cargo2D).toHaveLength(0);
     expect(shown.cargo3D).toHaveLength(1);
-    expect(shown.cargo3D[0].props).toEqual({ learning: false, outfit: 'island', active: true });
+    expect(shown.cargo3D[0].props).toEqual({ learning: false, outfit: 'island', active: true, goal: shown.frames[0].props.goal });
     expect(shown.frames[0].props.detail).toBe(CARGO_TEACHING);
     expect(byTestID('cargo-demo')).toHaveLength(0);
   });

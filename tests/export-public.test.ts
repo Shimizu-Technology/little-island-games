@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { UNCHECKED_IN_EXPORT, derivedSpeechKeys, heldLibrary, isPrivateWordFile, publicPaths } from '../scripts/export-public.mjs';
+import { GUARDED_IN_EXPORT, UNCHECKED_IN_EXPORT, derivedSpeechKeys, heldLibrary, isPrivateWordFile, publicPaths } from '../scripts/export-public.mjs';
+import { exportedTree } from './helpers/exported-tree';
 
 // Opt in on heavily loaded shared hosts; keep normal CI's hang guard unchanged.
 // This fixture copies and validates complete trees, not interactive latency.
@@ -89,19 +90,63 @@ describe('public source export boundary', () => {
     expect(local.filter(plugin => !existsSync(join(snapshot, plugin)))).toEqual([]);
   });
 
+  /** The private modules an exported file imports, as it writes them. */
+  const privateImports = (path: string) =>
+    [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)].map(([, target]) => target).filter(target => {
+      // An import may leave out its extension, and exact-path rules only match the full file name.
+      const resolved = posix.join(posix.dirname(path), target);
+      return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
+    });
+
   it('type-checks every exported TypeScript file except those whose private import is guarded', () => {
     // tsc cannot resolve a private module in the export, so a new import of one must be guarded and listed, or left out.
-    const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path)).filter(path =>
-      [...readFileSync(join(snapshot, path), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"'\n]+)["']/g)]
-        .some(([, target]) => {
-        // An import may leave out its extension, and exact-path rules only match the full file name.
-        const resolved = posix.join(posix.dirname(path), target);
-        return ['', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js'].some(ext => isPrivateWordFile(resolved + ext));
-      }));
+    const importsPrivate = (publicPaths() as string[]).filter(path => /\.tsx?$/.test(path) && privateImports(path).length > 0);
     expect(importsPrivate.sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
     const { exclude } = json(join(snapshot, 'tsconfig.json')) as { exclude: string[] };
     expect(exclude.filter(path => /\.tsx?$/.test(path)).sort()).toEqual([...UNCHECKED_IN_EXPORT].sort());
     expect(exclude).toContain('node_modules');
+  });
+
+  it('lints every exported file, and lets only guarded private imports go unresolved', () => {
+    const guarded = (publicPaths() as string[]).filter(path => /\.[cm]?[jt]sx?$/.test(path) && privateImports(path).length > 0);
+    const listed = GUARDED_IN_EXPORT as Record<string, string[]>;
+    expect(guarded.sort()).toEqual(Object.keys(listed).sort());
+    for (const path of guarded) // Each file lists exactly the private modules it imports.
+      expect([...new Set(privateImports(path).map(target => posix.join(posix.dirname(path), target)))].sort(), path).toEqual([...listed[path]].sort());
+    // The export's config is this one plus one override per file, for that file and that rule only.
+    const config = readFileSync(join(snapshot, 'eslint.config.js'), 'utf8');
+    const overrides = [...config.matchAll(/^    files: (\[.*\]),\n    rules: \{ "import\/no-unresolved": \["error", \{ ignore: (\[.*\]) \}\] \},$/gm)];
+    expect(overrides.flatMap(([, files]) => JSON.parse(files) as string[]).sort()).toEqual(Object.keys(listed).sort());
+    expect(config.match(/no-unresolved/g)).toHaveLength(overrides.length);
+    if (!exportedTree) expect(readFileSync('eslint.config.js', 'utf8')).not.toContain('no-unresolved');
+  });
+
+  it('still fails lint on a made-up private import in a guarded file', { timeout: slow ?? 120_000 }, () => {
+    // The export's own config and ESLint, on the exported files; it borrows this checkout's packages.
+    const modules = join(snapshot, 'node_modules');
+    const unresolved = (path: string, extra = '') => {
+      const input = readFileSync(join(snapshot, path), 'utf8') + extra;
+      const lint = spawnSync(process.execPath, [resolve('node_modules/eslint/bin/eslint.js'), '--format', 'json', '--stdin', '--stdin-filename', path], { cwd: snapshot, encoding: 'utf8', input });
+      const [{ messages }] = JSON.parse(lint.stdout) as [{ messages: { ruleId: string; severity: number; message: string }[] }];
+      return messages.filter(m => m.ruleId === 'import/no-unresolved' && m.severity === 2).map(m => /'([^']+)'/.exec(m.message)![1]);
+    };
+    symlinkSync(resolve('node_modules'), modules);
+    try {
+      for (const [path, made] of [
+        ['scripts/art/pictures/build.mjs', ['../../words/does-not-exist.mjs', '../../../src/puzzles/words/does-not-exist.mjs']],
+        // The second is private and real elsewhere, but not a module this file may name.
+        ['tests/word-search-starter.test.ts', ['../scripts/words/does-not-exist.mjs', '../scripts/words/density.mjs', '../src/puzzles/words/does-not-exist.mjs']],
+      ] as const) {
+        expect(unresolved(path), path).toEqual([]);
+        expect(unresolved(path, made.map(target => `\nawait import('${target}');`).join('')), path).toEqual(made);
+      }
+    } finally { unlinkSync(modules); }
+  });
+
+  it('compares the public catalogs with main, the only branch the public repository has', () => {
+    expect(json(join(snapshot, 'package.json')).littleIsland.publishedRefs).toEqual(['origin/main']);
+    // Here the default stands: both published refs, read from scripts/published-refs.mjs.
+    if (!exportedTree) expect(json('package.json').littleIsland).toBeUndefined();
   });
 
   it('the exported tool exports again without the private README or documentation', { timeout: slow }, () => {

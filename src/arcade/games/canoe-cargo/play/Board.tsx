@@ -24,8 +24,8 @@ import { cargoScoredSeed, type Cargo3DLevel } from './choose';
 import { CargoRun, ending, live, wakeable, type CargoCue, type CargoResult } from './controller';
 import { dragScale } from './feel';
 import { CargoPresses, type PressAction } from './held';
-import { handleCargoKey } from './keys';
-import { finishPlace, HINT_TEXT, hintPlace, HUD, hudFit, hudRoom, miniCell, PROMPT, promptWidth, type HudPill } from './layout';
+import { handleCargoKey, keepKeysOnGame } from './keys';
+import { finishPlace, HINT_TEXT, hintPlace, HUD, hudFit, hudRoom, miniCell, nextCell, PROMPT, promptWidth, type HudPill } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
 import { harborWorldOf } from './scenery';
@@ -163,9 +163,13 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
     const handler = (e: KeyboardEvent) => { handleCargoKey(run, presses, pauseRef.current, e); };
+    // Before the browser moves focus to a pressed card or button, so Space and Enter stay the round's.
+    const pressed = (e: MouseEvent) => { keepKeysOnGame(e, document.activeElement); };
     window.addEventListener('keydown', handler);
     window.addEventListener('keyup', handler);
+    window.addEventListener('mousedown', pressed, true);
     return () => {
+      window.removeEventListener('mousedown', pressed, true);
       window.removeEventListener('keydown', handler);
       window.removeEventListener('keyup', handler);
     };
@@ -239,7 +243,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   const moving = playing && hud.count === null;
   const deck = framing.items.find(i => i.id === 'deck')!, next = framing.items.find(i => i.id === 'next')!;
   const mini = miniCell(framing);
-  const hint = hintPlace(framing), finish = finishPlace(framing);
+  const { scale: hintScale, ...hint } = hintPlace(framing), finish = finishPlace(framing);
   const callout = hud.callout && !hud.ending ? hud.callout : null;
   // Each number of the 3, 2, 1 count slides down into place; under Reduce Motion it ticks in place.
   const slide = reduced ? null : { opacity: 0.35 + 0.65 * hud.countIn, transform: [{ translateY: -28 * (1 - hud.countIn) }] };
@@ -269,7 +273,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       </View>
     </View>
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()} numbered={voyage}/>
-    <NextCard rect={next.rect} next={hud.next} cell={mini} numbered={voyage}/>
+    <NextCard rect={next.rect} next={hud.next} cell={nextCell(framing, hud.next.length)} numbered={voyage}/>
     {voyage && hud.sum !== null && !hud.ending ? <>
       <SumTarget framing={framing} sum={hud.sum}/>
       <CargoSums framing={framing} rows={hud.rows} sum={hud.sum}/>
@@ -277,7 +281,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     {rects && area && !hud.ending ? <CargoButtons rects={rects} area={area} disabled={!playing} down={buttonDown} up={buttonUp} step={buttonStep}/> : null}
     {hud.loads === 0 && !hud.ending ? <View pointerEvents="none" testID="cargo3d-hint" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.hint, hint]}>
-      <Text maxFontSizeMultiplier={HINT_TEXT.scale} style={styles.hintText}>{CARGO_HINT}</Text>
+      <Text maxFontSizeMultiplier={hintScale} style={styles.hintText}>{CARGO_HINT}</Text>
     </View> : null}
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
       <View pointerEvents="box-none" style={[styles.prompt, { maxWidth: promptWidth(framing) }]}>
