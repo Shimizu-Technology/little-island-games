@@ -160,7 +160,7 @@ export const SUNNY_SANDS: BeachLook = {
     },
     night: {
       background: '#1F2C4A',
-      sand: '#CAC4D8',
+      sand: '#CBC5D9',
       sandRipple: '#BAB4CA',
       sideSand: '#BFB9CF',
       wetSand: '#A6A4BE',
