@@ -15,9 +15,11 @@
  * the number of threads, so running it again gives the same files.
  * The fixture keeps every run the tests replay; tests/flight-proofs.test.ts replays them through the real engine.
  * FLIGHT_PROVE_CACHE names a file where each level and stretch candidate's result is kept as it is proved, so a run
- * stopped part way (a machine restart) goes on from there; the results are the same with it or without.
+ * stopped part way (a machine restart) goes on from there; the results are the same with it or without. Each result
+ * is kept under a fingerprint of the rules (`RULES`), so a cache made before a rule changed is never reused.
  */
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -185,10 +187,20 @@ function workers() {
 }
 type Pool = ReturnType<typeof workers>;
 
-/** Candidates already proved by this code, by task: read from FLIGHT_PROVE_CACHE, and added to it as they are proved. */
+/**
+ * The rules' fingerprint: SHA-256 of every flight rule source (flight/*.ts but the proved data it writes) and of
+ * this script, first 12 hex characters. Every cache key starts with it.
+ */
+const FLIGHT_DIR = new URL("../../src/arcade/games/fruit-bat-flight/flight/", import.meta.url);
+export const RULES = (() => {
+  const hash = createHash("sha256");
+  for (const name of readdirSync(FLIGHT_DIR).filter((f) => f.endsWith(".ts") && f !== "proved.ts").sort()) hash.update(`${name}\0`).update(readFileSync(new URL(name, FLIGHT_DIR)));
+  return hash.update("prove-flight.ts\0").update(readFileSync(new URL(import.meta.url))).digest("hex").slice(0, 12);
+})();
+/** Candidates already proved by these rules, by task: read from FLIGHT_PROVE_CACHE, and added to it as they are proved. Only the main thread keeps it. */
 const cachePath = process.env.FLIGHT_PROVE_CACHE;
 const cache = new Map<string, unknown>(
-  cachePath && existsSync(cachePath)
+  isMainThread && cachePath && existsSync(cachePath)
     ? readFileSync(cachePath, "utf8")
         .split("\n")
         .flatMap((line) => {
@@ -202,7 +214,7 @@ const cache = new Map<string, unknown>(
         })
     : [],
 );
-const keyOf = (task: Task) => (task.kind === "level" ? `level:${task.id}:${task.seed}` : task.kind === "stretch" ? `stretch:${task.step}:${task.seed}` : null);
+const keyOf = (task: Task) => (task.kind === "level" ? `${RULES}:level:${task.id}:${task.seed}` : task.kind === "stretch" ? `${RULES}:stretch:${task.step}:${task.seed}` : null);
 /** `pool.run`, reusing cached results and caching new ones. */
 async function cachedRun<T>(pool: Pool, tasks: Task[]): Promise<T[]> {
   const todo = tasks.filter((t) => !cache.has(keyOf(t) ?? "")),
