@@ -25,9 +25,9 @@ export function pointAt(seat: Seat, x: number): BallPoint {
   return { seat, x };
 }
 
-/** A ball at (x, y) moving at (vx, vy) with no spin, waiting `wait` ticks on its serve spot first. */
+/** A ball at (x, y) moving at (vx, vy) with no spin, waiting `wait` ticks on its serve spot first, and not held. */
 export function ballAt(x: number, y: number, vx: number, vy: number, wait: number, serve: number, goals: number, point: BallPoint | null): Ball {
-  return { x, y, vx, vy, spin: 0, wait, serve, rally: 0, goals, point };
+  return { x, y, vx, vy, spin: 0, wait, serve, rally: 0, goals, point, held: false };
 }
 
 /** Bibi before the first tick: in the middle, watching no ball, with no returns yet. */
@@ -45,6 +45,7 @@ export function blankState(level: LevelId | "endless", seed: number, helper: boo
     mode,
     strength,
     tier: 0,
+    pendingTier: null,
     helper,
     helped: helper,
     opening: mode === "solo" ? 0 : opening === 1 ? 1 : 0,

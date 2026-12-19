@@ -19,6 +19,7 @@
  * The float ring moves with the tide on its own clock, which counts only ticks of play. A side-wall
  * or float-ring bounce of the ball Bibi tracks restarts her reaction delay, and the tick it lands on
  * is the last tick it moves her.
+ * Free Play steps up its tier last, after the goals, and only when no ball is live.
  * Paddle contact always runs before the goal check, so a ball that touches a paddle and would cross
  * the goal line in the same frame is a clean save.
  */
@@ -35,6 +36,7 @@ import {
   GUST_RATE,
   HELPER_SPEED,
   HIT_POINTS,
+  JOIN_TICKS,
   LOCK,
   MAX_SCORE,
   MAX_STEP_SECONDS,
@@ -43,6 +45,8 @@ import {
   PARTY_TICKS,
   RIBBON_TICKS,
   SERVE_SPREAD,
+  SERVE_WAIT_TICKS,
+  STAGGER_TICKS,
   TICK,
   TICK_SLACK,
   TICKS_PER_SECOND,
@@ -51,7 +55,7 @@ import {
 } from "./constants";
 import { bibiPace, bibiResting, bibiSpeed, bibiTarget, bibiTired, pickThreat, reactionTicks } from "./bibi";
 import { claimSeat, clampRail, dragPaddle, liftPaddle, pressPaddle, seatOf, stepPaddle, type Mode, type Seat } from "./controls";
-import { ringX, serveSpeed, serveSpot, type Court } from "./court";
+import { freeTierAt, qualifyingPoints, ringX, serveSpeed, serveSpot, type Court } from "./court";
 import { latestBreath } from "./breath";
 import { ballAt, blankState, idleBibi, idlePaddle, pointAt } from "./shape";
 import {
@@ -366,6 +370,9 @@ function judge(s: BeachPlayState) {
   s.phase = "celebrate";
   s.party = PARTY_TICKS;
   s.winner = winner;
+  // A won match has no next serve, so nothing waits for a tier change any more.
+  s.pendingTier = null;
+  for (const b of s.balls) b.held = false;
   s.paddles = [liftPaddle(s.paddles[0]), liftPaddle(s.paddles[1])];
   emit(s, winCue(s, winner));
 }
@@ -389,6 +396,46 @@ function stop(s: BeachPlayState) {
 }
 
 /**
+ * Free Play's new tier, on a tick that ends with no live ball. Every ball is still waiting to be
+ * served, so each keeps its clock, its point and the way it is served, and only moves to the new
+ * court's serve spot and speed. A second ball joins with its drop-in ring 0.60 s after the ring of
+ * the ball that has just scored, served the other way as at the opening. The tide's clock has never
+ * run before the moving tide's tier, so the ring starts gliding from x = 180.
+ */
+function applyTier(s: BeachPlayState, tier: number) {
+  s.tier = tier;
+  s.pendingTier = null;
+  const court = courtOf(s),
+    speed = serveSpeed(court, s.helper);
+  s.balls = s.balls.map((b, i) => {
+    const [x, y] = serveSpot(court, i),
+      scale = speed / b.serve;
+    return { ...b, x, y, vx: b.vx * scale, vy: b.vy * scale, serve: speed };
+  });
+  for (let i = s.balls.length; i < court.balls; i++) s.balls.push(serve(s, i, s.balls[0].vy > 0 ? 1 : 0, JOIN_TICKS, 0, null));
+}
+
+/**
+ * Free Play's ladder, after the goals. A tier the points have reached applies on the first tick that
+ * ends with no live ball, and is pending until then. While it is pending, a ball that has scored is
+ * held when its drop-in ring would start, so two balls can never take turns and put the change off.
+ * Once the tier applies, the ball that has just scored keeps its whole breath, and the held ball is
+ * let go so that its ring starts 0.60 s ahead of the other one's.
+ */
+function stepLadder(s: BeachPlayState) {
+  if (s.phase !== "play" || s.level !== "endless") return;
+  const reached = freeTierAt(qualifyingPoints(s.mode, s.points));
+  if (reached > s.tier) {
+    if (s.balls.some(live)) s.pendingTier = reached;
+    else applyTier(s, reached);
+  }
+  for (const b of s.balls) {
+    if (s.pendingTier !== null) b.held = b.point !== null && b.wait === SERVE_WAIT_TICKS;
+    else if (b.held) b.held = s.balls.some((other) => other.wait > SERVE_WAIT_TICKS + STAGGER_TICKS);
+  }
+}
+
+/**
  * After the goals, the Match point ribbon starts when the latest point's breath reaches 0.90 s and
  * a side is at match point. A newer point always takes over, so its own score pop plays first.
  */
@@ -408,7 +455,8 @@ function playTick(s: BeachPlayState, court: Court) {
     const b = s.balls[i];
     if (!live(b)) {
       // The ball's breath or drop-in counts down; once it ends the ball is served and moves next tick.
-      s.balls[i] = { ...b, wait: b.wait - 1, point: b.wait === 1 ? null : b.point };
+      // A ball held for a tier change stands still on its clock.
+      if (!b.held) s.balls[i] = { ...b, wait: b.wait - 1, point: b.wait === 1 ? null : b.point };
       continue;
     }
     const turned = steered(b, i, court, now, s.helper),
@@ -420,6 +468,7 @@ function playTick(s: BeachPlayState, court: Court) {
   if (court.tide) s.tideClock++;
   for (let i = 0; i < s.balls.length; i++) goal(s, i);
   judge(s);
+  stepLadder(s);
   ribbon(s);
 }
 
@@ -568,7 +617,7 @@ export function beachPlayReduce(s: BeachPlayState, input: BeachPlayInput): Beach
 
 export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: number): BeachPlayState {
   if (!input || input.type !== "tick") return beachPlayReduce(s, input);
-  return beachPlayStepOn(s, dt, courtOf(s));
+  return run(s, dt, null);
 }
 
 /**
@@ -578,13 +627,26 @@ export function beachPlayStep(s: BeachPlayState, input: BeachPlayInput, dt: numb
  * points and the result still come from the match's own court.
  */
 export function beachPlayStepOn(s: BeachPlayState, dt: number, court: Court): BeachPlayState {
+  return run(s, dt, court);
+}
+
+/** Plays `dt` more seconds on the given court, or on the match's own, which Free Play may change on any tick. */
+function run(s: BeachPlayState, dt: number, given: Court | null): BeachPlayState {
   if (!running(s) || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
     // The remainder is kept with its sign, so no time is ever thrown away.
     ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next = copy(s);
   next.carry = total - ticks / TICKS_PER_SECOND;
-  for (let i = 0; i < ticks && running(next); i++) advance(next, court);
+  let court = given ?? courtOf(next),
+    tier = next.tier;
+  for (let i = 0; i < ticks && running(next); i++) {
+    advance(next, court);
+    if (given === null && next.tier !== tier) {
+      court = courtOf(next);
+      tier = next.tier;
+    }
+  }
   // Time after the match stopped running is not kept.
   if (terminal(next.phase)) next.carry = 0;
   return next;
