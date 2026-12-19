@@ -1,5 +1,5 @@
 import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute, PlaneGeometry, Quaternion, Vector3 } from 'three';
-import { ball, box, cone, cyl, inflate, merge, paint, rbox } from '../../../kit3d/paint';
+import { ball, box, cyl, inflate, merge, paint, rbox } from '../../../kit3d/paint';
 import type { FlightWorldLook, SkyMoodLook } from './look';
 
 export type P3 = readonly [number, number, number];
