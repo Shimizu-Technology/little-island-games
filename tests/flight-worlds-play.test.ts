@@ -7,7 +7,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Matrix4, Vector3, type InstancedMesh } from 'three';
+import { Color, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type MeshBasicMaterial } from 'three';
+import { timesOfDay } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
 import type { WorldId } from '../src/arcade/types';
 import { decodeSteps, fly, type Step } from '../src/arcade/games/fruit-bat-flight/flight/bot';
@@ -21,7 +22,8 @@ import { FLIGHT_3D, endlessScenery } from '../src/arcade/games/fruit-bat-flight/
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { FLIGHT_LOOKS, tailwindLength, tailwindStrength, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three';
+import { FLIGHT_LOOKS, FlightWorld, STILL_CUE_Z, tailwindLength, tailwindStrength, tailwindTint, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three';
+import { RIDER_BOX, TAVI_REACH, TAVI_Z } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 
@@ -30,7 +32,7 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 const proofs: FlightProofs = JSON.parse(readFileSync(new URL('./fixtures/flight-proofs.json', import.meta.url), 'utf8'));
 
 type Batch = { mesh: InstancedMesh };
-type Internals = { trunks: { lit: Batch }[]; windStreaks: Batch; windStillArrows: Batch; tailwindStreaks: Batch; decor: Batch };
+type Internals = { trunks: { lit: Batch }[]; windStreaks: Batch; windStillArrows: Batch; tailwindStreaks: Batch; tailwindStill: Batch; decor: Batch };
 const internals = (stage: FlightStage) => stage.world as unknown as Internals;
 const m4 = new Matrix4();
 const matrices = (b: Batch) => Array.from({ length: b.mesh.visible ? b.mesh.count : 0 }, (_, i) => (b.mesh.getMatrixAt(i, m4), m4.elements.slice()));
@@ -162,7 +164,7 @@ describe('gust streaks show the gust\'s way at least a second before it blows', 
 });
 
 describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules fly', () => {
-  it('draws the share of speed the rules fly on every frame, longer lines at the fastest, a still arrow under Reduce Motion', () => {
+  it('draws the share of speed the rules fly on every frame, longer dashes at the fastest, a still chevron in three sizes under Reduce Motion', () => {
     for (const id of ['w6-1', 'w6-8'] as const) {
       const level = flightLevel(id)!;
       const course = courseFor(level, level.seeds[0]);
@@ -173,7 +175,11 @@ describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules 
         visit: ({ run, stage }) => {
           const s = run.state;
           const shown = stage.world.tailwindShown;
-          if (s.phase !== 'fly') return expect(shown, `${id} ${s.phase}`).toBeNull();
+          // Held by a pause, "Tap to fly" or the count, the pulse stays (the freezing test below); otherwise none.
+          if (s.phase !== 'fly') {
+            if (!['ready', 'count', 'paused'].includes(s.phase)) expect(shown, `${id} ${s.phase}`).toBeNull();
+            return;
+          }
           // The speed the rules fly this moment, measured from one tick of the engine itself.
           const next = flightStep(s, { type: 'tick' }, DT);
           if (next.phase !== 'fly') return;
@@ -181,12 +187,13 @@ describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules 
           worst = Math.max(worst, Math.abs(shown! - measured));
           const u = tailwindStrength({ share: shown!, amp: level.recipe.tailwind!.amp });
           const line = matrices(internals(stage).tailwindStreaks)[0];
-          if (line) lengths.push({ u, len: Math.hypot(line[4], line[5]) });
+          // A dash lies forward: its length is its x scale.
+          if (line) lengths.push({ u, len: Math.hypot(line[0], line[1]) });
         },
       });
       expect(worst, id).toBeLessThan(1e-9);
       expect(course.recipe(0).tailwind).not.toBeNull();
-      // Visible: at the pulse's fastest the lines are about three times as long as at its slowest.
+      // Visible: at the pulse's fastest the dashes are about three times as long as at its slowest.
       const fast = lengths.filter(l => l.u > 0.95);
       const slow = lengths.filter(l => l.u < 0.05);
       expect(fast.length && slow.length, id).toBeTruthy();
@@ -194,7 +201,7 @@ describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules 
       expect(avg(fast) / avg(slow), id).toBeGreaterThan(2.5);
       expect(avg(fast), id).toBeCloseTo(tailwindLength(1), 1);
     }
-    // Reduce Motion: no lines, and one still forward arrow whose size follows the pulse.
+    // Reduce Motion: no dashes, and one still chevron that never scales smoothly: three sizes at most, bigger when faster.
     const level = flightLevel('w6-3')!;
     const sizes: { u: number; size: number }[] = [];
     flyBoard(level, levelSteps(level), {
@@ -202,14 +209,18 @@ describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules 
       visit: ({ run, stage }) => {
         if (run.state.phase !== 'fly') return;
         expect(internals(stage).tailwindStreaks.mesh.count).toBe(0);
-        const forward = matrices(internals(stage).windStillArrows).filter(e => Math.abs(e[5]) < 1e-6);
-        expect(forward.length).toBe(1);
-        sizes.push({ u: tailwindStrength({ share: stage.world.tailwindShown!, amp: level.recipe.tailwind!.amp }), size: Math.hypot(forward[0][0], forward[0][1]) });
+        const chevron = matrices(internals(stage).tailwindStill);
+        expect(chevron.length).toBe(1);
+        // It points forward and is never turned.
+        expect(Math.abs(chevron[0][1]), 'turned').toBeLessThan(1e-9);
+        sizes.push({ u: tailwindStrength({ share: stage.world.tailwindShown!, amp: level.recipe.tailwind!.amp }), size: Math.hypot(chevron[0][0], chevron[0][1]) });
       },
     });
+    const steps = [...new Set(sizes.map(s => s.size.toFixed(6)))];
+    expect(steps.length, `sizes ${steps}`).toBeLessThanOrEqual(3);
     const big = sizes.filter(s => s.u > 0.9).map(s => s.size);
     const small = sizes.filter(s => s.u < 0.1).map(s => s.size);
-    expect(Math.min(...big)).toBeGreaterThan(Math.max(...small) * 1.5);
+    expect(Math.min(...big)).toBeGreaterThan(Math.max(...small) * 1.3);
   });
 
   it('draws no tailwind in any world without one, nor in Endless', () => {
@@ -408,4 +419,165 @@ describe('the next tree is on screen at least 1.5 s before it arrives, in every 
     }
     console.log('furthest a tree\'s third reached across the screen 1.5 s before arriving (1 = right edge):', tightest);
   });
+});
+
+/** CIE76 colour difference between two sRGB hex colours. */
+function contrast(a: string, b: string): number {
+  const lab = (hex: string) => {
+    const { r, g, b: bl } = new Color(hex).convertLinearToSRGB();
+    const lin = (u: number) => (u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4);
+    const [R, G, B] = [lin(r), lin(g), lin(bl)];
+    const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (t * 24389) / 27 / 116 + 16 / 116);
+    const [x, y, z] = [(0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, 0.2126 * R + 0.7152 * G + 0.0722 * B, (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883];
+    return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+  };
+  const [p, q] = [lab(a), lab(b)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+describe('the tailwind never looks like a gust warning', () => {
+  it("shares no shape, geometry, material or tint with the gust's streaks and arrow, and is quieter than them under every sky", () => {
+    for (const timeOfDay of timesOfDay) {
+      const world = new FlightWorld('w6', defaultLook, { atmosphere: { timeOfDay, weather: 'clear' } });
+      const w = world as unknown as Internals;
+      const gust = [w.windStreaks, w.windStillArrows];
+      const tail = [w.tailwindStreaks, w.tailwindStill];
+      for (const t of tail)
+        for (const g of gust) {
+          expect(t.mesh.geometry, `${timeOfDay}: a tailwind geometry is a gust's`).not.toBe(g.mesh.geometry);
+          expect(t.mesh.material, `${timeOfDay}: a tailwind material is a gust's`).not.toBe(g.mesh.material);
+        }
+      // Its own see-through material, used by nothing else in the scene.
+      const mat = w.tailwindStreaks.mesh.material as MeshBasicMaterial;
+      expect(mat.transparent && mat.opacity).toBeLessThanOrEqual(0.6);
+      world.scene.traverse((o) => {
+        const m = o as InstancedMesh;
+        if (m.isMesh && m !== w.tailwindStreaks.mesh && m !== w.tailwindStill.mesh) expect(m.material, m.name).not.toBe(mat);
+      });
+      // Shapes: a flat forward dash with no curl, against an upright curled ribbon; a chevron with no shaft or cone.
+      const box = (g: BufferGeometry) => (g.computeBoundingBox(), g.boundingBox!.getSize(new Vector3()));
+      const dash = box(w.tailwindStreaks.mesh.geometry);
+      const ribbon = box(w.windStreaks.mesh.geometry);
+      expect(dash.x / dash.y, 'dash lies forward, long and thin').toBeGreaterThan(10);
+      expect(ribbon.y / ribbon.x, 'the gust ribbon stands up').toBeGreaterThan(2);
+      const chevron = box(w.tailwindStill.mesh.geometry);
+      const arrow = box(w.windStillArrows.mesh.geometry);
+      expect(chevron.y, 'chevron is smaller than the gust arrow').toBeLessThan(arrow.y * 0.6);
+      expect(chevron.z, 'chevron is flat').toBeLessThan(1e-6);
+      expect(arrow.z, 'the gust arrow has depth').toBeGreaterThan(0.01);
+      // Tint: none of the gust's colours, and closer to the sky than the gust streak is.
+      const sky = world.look.sky;
+      const colours = (g: BufferGeometry) => {
+        const c = g.getAttribute('color');
+        return new Set(Array.from({ length: c.count }, (_, i) => `#${new Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString()}`));
+      };
+      const tint = tailwindTint(sky);
+      for (const g of tail) expect([...colours(g.mesh.geometry)], timeOfDay).toEqual([tint]);
+      for (const c of [world.look.windStreak, world.look.windCurl]) expect(tint.toLowerCase(), timeOfDay).not.toBe(c.toLowerCase());
+      for (const bg of [sky.skyTop, sky.skyMid, sky.skyHorizon])
+        expect(contrast(tint, bg), `${timeOfDay} on ${bg}`).toBeLessThan(contrast(world.look.windStreak, bg));
+      // Drawn behind the gust streaks.
+      expect(w.tailwindStreaks.mesh.renderOrder).toBeLessThan(w.windStreaks.mesh.renderOrder);
+      world.dispose();
+    }
+  });
+});
+
+describe('Reduce Motion: the still gust arrow and tailwind chevron stay clear of the Islander, the glider and Tavi', () => {
+  const SIZES = [[390, 844], [320, 568], [844, 390], [568, 320], [820, 1180], [1180, 820], [1024, 1366], [1366, 1024]] as const;
+  /** A box (world units, at depth z) as the screen shows it: its corners through the board's camera. */
+  const onScreen = (camera: FlightStage['world']['camera'], x0: number, x1: number, y0: number, y1: number, z: number) => {
+    const ps = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => new Vector3(x, y, z).project(camera));
+    return { x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) };
+  };
+  type Rect = ReturnType<typeof onScreen>;
+  const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  /** An instanced cue's drawn box: its geometry's box through its own matrix. */
+  const cueBox = (b: Batch, e: number[]) => {
+    const g = b.mesh.geometry;
+    g.computeBoundingBox();
+    const m = new Matrix4().fromArray(e);
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => new Vector3(k & 1 ? g.boundingBox!.max.x : g.boundingBox!.min.x, k & 2 ? g.boundingBox!.max.y : g.boundingBox!.min.y, k & 4 ? g.boundingBox!.max.z : g.boundingBox!.min.z).applyMatrix4(m));
+    return { x0: Math.min(...corners.map(c => c.x)), x1: Math.max(...corners.map(c => c.x)), y0: Math.min(...corners.map(c => c.y)), y1: Math.max(...corners.map(c => c.y)), z: e[14] };
+  };
+
+  it('in portrait and landscape on all eight sizes, through whole flights with gusts and the tailwind, never moving on the screen', () => {
+    let seen = 0;
+    for (const id of ['w4-8', 'w5-8', 'w6-8'] as const) {
+      const level = flightLevel(id)!;
+      for (const [width, height] of SIZES) {
+        const label = `${id} ${width}x${height}`;
+        const places = new Set<string>();
+        flyBoard(level, levelSteps(level), {
+          width, height, reduced: true,
+          visit: ({ stage }) => {
+            const w = internals(stage);
+            const world = stage.world;
+            const cues = [...matrices(w.windStillArrows).map(e => cueBox(w.windStillArrows, e)), ...matrices(w.tailwindStill).map(e => cueBox(w.tailwindStill, e))];
+            if (!cues.length) return;
+            const r = world.rider.root.position;
+            const rider = onScreen(world.camera, r.x - RIDER_BOX.back, r.x + RIDER_BOX.front, r.y - RIDER_BOX.below, r.y + RIDER_BOX.above, 0);
+            const tavi = world.companion.drawnAt?.() ?? null;
+            const taviBox = tavi && onScreen(world.camera, tavi.x - TAVI_REACH, tavi.x + TAVI_REACH, tavi.y - TAVI_REACH, tavi.y + TAVI_REACH, TAVI_Z);
+            for (const c of cues) {
+              const box = onScreen(world.camera, c.x0, c.x1, c.y0, c.y1, c.z);
+              expect(overlap(box, rider), `${label}: a still cue under the Islander and glider`).toBe(false);
+              if (taviBox) expect(overlap(box, taviBox), `${label}: a still cue under Tavi`).toBe(false);
+              // On the screen, inside its edges, and always in the same place there.
+              expect(box.x0 >= -1 && box.x1 <= 1 && box.y0 >= -1 && box.y1 <= 1, `${label}: a still cue off the screen`).toBe(true);
+            }
+            const spot = new Vector3(world.stillCueSpot.x, world.stillCueSpot.y, STILL_CUE_Z).project(world.camera);
+            places.add(`${spot.x.toFixed(4)},${spot.y.toFixed(4)}`);
+            seen++;
+          },
+        });
+        expect([...places].length, `${label}: the still cues moved on the screen: ${[...places].slice(0, 3)}`).toBe(1);
+      }
+    }
+    expect(seen).toBeGreaterThan(3000);
+    console.log('frames checked with a still cue:', seen);
+  });
+});
+
+describe("the tailwind freezes with everything else on Pause, on 'Tap to fly' and through the count", () => {
+  for (const reduced of [false, true]) {
+    it(reduced ? 'its still chevron under Reduce Motion' : 'its breeze dashes', () => {
+      const level = flightLevel('w6-1')!;
+      const steps = levelSteps(level);
+      const run = new FlightRun(level, 0, false);
+      const options = { active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} };
+      run.configure(options);
+      const stage = new FlightStage({ world: 'w6', look: defaultLook });
+      const draw = () => drawFlightFrame(run, stage, 4 * DT, 390, 844, reduced);
+      const drawn = () => [...matrices(internals(stage).tailwindStreaks), ...matrices(internals(stage).tailwindStill)].map(e => e.map(v => v.toFixed(9)).join(',')).join('|');
+      let k = 0;
+      // Fly about three seconds of the proved flight.
+      while (seconds(run.state.time) < 3) {
+        while (k < steps.length && steps[k].time <= run.state.time) (run.tap(), k++);
+        draw();
+      }
+      expect(run.state.phase).toBe('fly');
+      const flying = drawn();
+      expect(flying.length, 'drawn while flying').toBeGreaterThan(0);
+      run.configure({ ...options, active: false });
+      for (let i = 0; i < 20; i++) draw();
+      expect(run.state.phase).toBe('paused');
+      expect(drawn(), 'paused').toBe(flying);
+      run.configure(options);
+      for (let i = 0; i < 20; i++) draw();
+      expect(run.state.phase).toBe('ready');
+      expect(drawn(), 'Tap to fly').toBe(flying);
+      run.tap();
+      let counted = 0;
+      for (draw(); run.state.phase === 'count'; draw()) {
+        expect(drawn(), 'count').toBe(flying);
+        counted++;
+      }
+      expect(counted).toBeGreaterThan(10);
+      // Flying again, the pulse carries on from where it was.
+      for (let i = 0; i < 30; i++) draw();
+      if (!reduced) expect(drawn(), 'moving again').not.toBe(flying);
+      stage.dispose();
+    });
+  }
 });

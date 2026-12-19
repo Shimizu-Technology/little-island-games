@@ -720,6 +720,38 @@ export function windStillArrowGeometry(look: FlightWorldLook): BufferGeometry {
   ]);
 }
 
+/**
+ * Dawn Canopy's tailwind, never a gust: a soft, flat breeze dash lying forward (x from -0.5 to 0.5), fuller
+ * toward its head, with no curl and in one quiet tint. Drawn see-through, behind the trees.
+ */
+export function tailwindDashGeometry(tint: string): BufferGeometry {
+  const s = new Sheet();
+  const n = 10;
+  const half = (t: number) => 0.034 * Math.sin(Math.PI * Math.pow(t, 0.75));
+  for (let k = 0; k < n; k++) {
+    const a = k / n;
+    const b = (k + 1) / n;
+    s.twoSided([a - 0.5, -half(a), 0], [b - 0.5, -half(b), 0], [b - 0.5, half(b), 0], tint);
+    s.twoSided([a - 0.5, -half(a), 0], [b - 0.5, half(b), 0], [a - 0.5, half(a), 0], tint);
+  }
+  return s.geometry();
+}
+
+/** The tailwind's still sign under Reduce Motion: a soft forward chevron in the same quiet tint, with no shaft and no cone. */
+export function tailwindChevronGeometry(tint: string): BufferGeometry {
+  const s = new Sheet();
+  const stroke = 0.05;
+  for (const sy of [1, -1]) {
+    // One arm, from the back corner (-0.2, +-0.24) to the point (0.2, 0).
+    const [ax, ay, bx, by] = [-0.2, 0.24 * sy, 0.2, 0];
+    const l = Math.hypot(bx - ax, by - ay);
+    const [nx, ny] = [(-(by - ay) / l) * stroke, ((bx - ax) / l) * stroke];
+    s.twoSided([ax - nx, ay - ny, 0], [bx - nx, by - ny, 0], [bx + nx, by + ny, 0], tint);
+    s.twoSided([ax - nx, ay - ny, 0], [bx + nx, by + ny, 0], [ax + nx, ay + ny, 0], tint);
+  }
+  return s.geometry();
+}
+
 /** Home weather particles: drifting leaf, snowflake, rain streak, and glowing firefly. */
 export function weatherLeafGeometry(): BufferGeometry {
   return merge([

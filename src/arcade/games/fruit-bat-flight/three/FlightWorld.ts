@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -47,6 +48,8 @@ import {
   goldenFruitGeometry,
   nightStarGeometry,
   skyGradientPlane,
+  tailwindChevronGeometry,
+  tailwindDashGeometry,
   trailFruitGeometry,
   TRUNK_VARIANTS,
   weatherFireflyGeometry,
@@ -57,6 +60,7 @@ import {
   windStillArrowGeometry,
 } from './pieces';
 import { createEmptyRingsSlot, type FlightRingsExtra, type FlightRingsSlot } from './rings';
+import { RIDER_BOX } from './tavi';
 import {
   applyFlightCamera,
   CAMERA_FAR,
@@ -116,8 +120,10 @@ export const FLIGHT_POOL_CAPACITIES = {
   stars: 24,
   windStreaks: 18,
   windStillArrows: 4,
-  /** Forward breeze lines that show Dawn Canopy's tailwind pulse. */
+  /** Forward breeze dashes that show Dawn Canopy's tailwind pulse. */
   tailwindStreaks: 10,
+  /** The tailwind's still chevron under Reduce Motion. */
+  tailwindStill: 1,
   /** A world's own far-off decoration (fireflies, glints, seed fluff, spray, petals). */
   decor: 40,
   weatherParticles: 36,
@@ -139,7 +145,7 @@ export const WIND_KEEP_OUT_BEHIND = 1.75;
 export const WIND_KEEP_OUT_AHEAD = 1.55;
 /** Wind streaks sit behind the rider plane (the glider reaches z = +-0.66). */
 export const WIND_STREAK_Z = -1.4;
-/** Tailwind lines run in two bands, near the leaves and near the clouds (H), behind the trees. */
+/** Tailwind dashes run in two bands, near the leaves and near the clouds (H), behind the trees. */
 export const TAILWIND_BANDS: readonly (readonly [number, number])[] = [
   [0.05, 0.17],
   [0.83, 0.95],
@@ -147,9 +153,33 @@ export const TAILWIND_BANDS: readonly (readonly [number, number])[] = [
 export const TAILWIND_Z = -2.2;
 /** How strongly the tailwind pulse shows, 0 at its slowest to 1 at its fastest. */
 export const tailwindStrength = (t: FlightTailwindData) => Math.max(0, Math.min(1, (t.share / t.amp + 1) / 2));
-/** Tailwind line length (x scale) and speed (world units a second) at a strength. */
+/** Tailwind dash length (x scale) and speed (world units a second) at a strength. */
 export const tailwindLength = (u: number) => 0.55 + 1.05 * u;
 export const tailwindSpeed = (u: number) => 1.2 + 5.2 * u;
+/**
+ * The tailwind's own quiet tint for a sky: the sky's middle, half way to its lit cloud. Never a gust's
+ * bright streak colour; drawn see-through (TAILWIND_OPACITY), so it reads as a soft breeze, not a warning.
+ */
+export const tailwindTint = (sky: { readonly skyMid: string; readonly cloudLit: string }) =>
+  `#${new Color(sky.skyMid).lerp(new Color(sky.cloudLit), 0.5).getHexString()}`;
+export const TAILWIND_OPACITY = 0.55;
+/** Under Reduce Motion the tailwind's chevron keeps one of three sizes: slow, steady and fast. */
+export const tailwindStillSize = (u: number) => (u < 1 / 3 ? 0.85 : u < 2 / 3 ? 1.05 : 1.25);
+
+/**
+ * Under Reduce Motion the gust's still arrow and the tailwind's still chevron share one spot that never moves
+ * on the screen: just ahead of the Islander and glider's whole box, high in the playfield, behind the trees.
+ * Nothing of the Islander or glider reaches past the box, and Tavi always flies at or behind the Islander
+ * (tavi.ts), so neither ever covers it, at any height and on any screen.
+ */
+export const STILL_CUE_HEIGHT_H = 0.86;
+export const STILL_CUE_Z = WIND_STREAK_Z;
+/** The spot's reach from its centre (world units): the gust arrow at the centre, the chevron ahead of it. */
+export const STILL_CUE_BOX = { back: 0.36, front: 1.06, below: 0.7, above: 0.7 } as const;
+/** From the gust arrow to the chevron (world units). */
+export const TAILWIND_CUE_AHEAD = 0.75;
+/** Room kept between the spot and the front of the Islander's box (world units). */
+export const STILL_CUE_CLEARANCE = 0.12;
 
 const IS_DEV =
   (typeof __DEV__ !== 'undefined' && __DEV__) ||
@@ -274,6 +304,9 @@ export class FlightWorld {
   private readonly windStreaks: InstancedBatch;
   private readonly windStillArrows: InstancedBatch;
   private readonly tailwindStreaks: InstancedBatch;
+  private readonly tailwindStill: InstancedBatch;
+  /** The tailwind's own see-through material: nothing a gust draws uses it. */
+  private readonly tailwindMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: TAILWIND_OPACITY, depthWrite: false, fog: false });
   private readonly decor: InstancedBatch;
   private readonly weatherLeaves: InstancedBatch;
   private readonly weatherSnow: InstancedBatch;
@@ -345,6 +378,8 @@ export class FlightWorld {
   private tailwindOffset = 0;
   private tailwindPresence = 0;
   private tailwindDrawn: number | null = null;
+  // The still cues' spot under Reduce Motion.
+  private readonly stillCue = { x: 0, y: 0 };
 
   constructor(worldId: WorldId, islanderLook: IslanderLook, options: FlightWorldOptions = {}) {
     this.worldId = worldId;
@@ -413,7 +448,9 @@ export class FlightWorld {
     // Wind ribbons and the Reduce Motion still arrow.
     this.windStreaks = track(makeBatch('windStreaks', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.windStreaks, 5));
     this.windStillArrows = track(makeBatch('windStillArrows', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.windStillArrows, 6));
-    this.tailwindStreaks = track(makeBatch('tailwindStreaks', this.scene, placeholder(), mats.glow, FLIGHT_POOL_CAPACITIES.tailwindStreaks, 5));
+    // The tailwind's own dashes and still chevron: its own shapes and see-through material, quieter than any gust.
+    this.tailwindStreaks = track(makeBatch('tailwindStreaks', this.scene, placeholder(), this.tailwindMaterial, FLIGHT_POOL_CAPACITIES.tailwindStreaks, 3));
+    this.tailwindStill = track(makeBatch('tailwindStill', this.scene, placeholder(), this.tailwindMaterial, FLIGHT_POOL_CAPACITIES.tailwindStill, 7));
     // The world's own decoration, far behind the playfield.
     this.decor = track(makeBatch('decor', this.scene, placeholder(), mats.glowFlat, FLIGHT_POOL_CAPACITIES.decor, -6));
 
@@ -592,6 +629,10 @@ export class FlightWorld {
       () => put('farB', sc.farTree(S, 1)),
       () => put('cloudA', sc.cloud(S, 0)),
       () => put('cloudB', sc.cloud(S, 1)),
+      () => {
+        put('tailwind', tailwindDashGeometry(tailwindTint(S)));
+        put('tailwindCue', tailwindChevronGeometry(tailwindTint(S)));
+      },
     ];
   }
 
@@ -605,8 +646,6 @@ export class FlightWorld {
     this.floorA.mesh.geometry = get('floorA');
     this.floorB.mesh.geometry = get('floorB');
     this.windStreaks.mesh.geometry = get('wind');
-    // The tailwind's lines are the same ribbon, turned to point forward.
-    this.tailwindStreaks.mesh.geometry = get('wind');
     this.windStillArrows.mesh.geometry = get('arrow');
     this.decor.mesh.geometry = get('decor');
   }
@@ -621,6 +660,8 @@ export class FlightWorld {
     this.farTreesB.mesh.geometry = get('farB');
     this.cloudsA.mesh.geometry = get('cloudA');
     this.cloudsB.mesh.geometry = get('cloudB');
+    this.tailwindStreaks.mesh.geometry = get('tailwind');
+    this.tailwindStill.mesh.geometry = get('tailwindCue');
   }
 
   private buildWorldGeometry(): void {
@@ -710,6 +751,7 @@ export class FlightWorld {
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
 
+    if (frame.reducedMotion && (frame.wind || frame.tailwind)) this.placeStillCueSpot(placement.worldX);
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
     this.placeDecor(camX, view, clock, frame.reducedMotion);
@@ -970,9 +1012,10 @@ export class FlightWorld {
       this.windPresence = 0;
       this.windExtraPresence = 0;
       if (!wind) return;
-      // Spec: under Reduce Motion, wind streaks become a still arrow, behind the Islander.
+      // Spec: under Reduce Motion, wind streaks become a still arrow, at the still cues' spot (STILL_CUE_HEIGHT_H).
       const scale = wind.state === 'blowing' ? 1.1 : 0.92;
-      pushMatrix(this.windStillArrows, camX - view.visibleWorldWidth * 0.36, WORLD_H * 0.76, WIND_STREAK_Z, 0, 0, wind.direction > 0 ? 0 : Math.PI, scale, scale, 1);
+      const at = this.stillCue;
+      pushMatrix(this.windStillArrows, at.x, at.y, STILL_CUE_Z, 0, 0, wind.direction > 0 ? 0 : Math.PI, scale, scale, 1);
       return;
     }
 
@@ -1024,10 +1067,22 @@ export class FlightWorld {
     return this.tailwindDrawn;
   }
 
+  /** Where the still cues go this frame (see STILL_CUE_HEIGHTS_H). */
+  get stillCueSpot(): { readonly x: number; readonly y: number } {
+    return this.stillCue;
+  }
+
+  /** The still cues' spot: a fixed distance ahead of the Islander (the camera keeps them on one place on screen). */
+  private placeStillCueSpot(riderX: number): void {
+    this.stillCue.x = riderX + RIDER_BOX.front + STILL_CUE_CLEARANCE + STILL_CUE_BOX.back;
+    this.stillCue.y = STILL_CUE_HEIGHT_H * WORLD_H;
+  }
+
   /**
-   * Dawn Canopy's tailwind pulse: forward breeze lines near the leaves and the clouds, behind the trees,
-   * longer and faster as the pulse speeds the glider up and shorter and slower as it eases. Under Reduce
-   * Motion they become one still forward arrow whose size follows the pulse.
+   * Dawn Canopy's tailwind pulse: soft see-through breeze dashes near the leaves and the clouds, behind the
+   * trees, longer and faster as the pulse speeds the glider up and shorter and slower as it eases. Its own
+   * shape, tint and material: never a gust's bright curled streak. Under Reduce Motion they become one still
+   * chevron beside the gust's still arrow, in one of three sizes.
    */
   private placeTailwind(tailwind: FlightTailwindData | null, camX: number, view: FlightView, reducedMotion: boolean, step: number): void {
     this.tailwindDrawn = tailwind ? tailwind.share : null;
@@ -1038,8 +1093,8 @@ export class FlightWorld {
     const u = tailwindStrength(tailwind);
     if (reducedMotion) {
       this.tailwindPresence = 0;
-      const sc = 0.62 + 0.6 * u;
-      pushMatrix(this.windStillArrows, camX - view.visibleWorldWidth * 0.36, WORLD_H * 0.6, WIND_STREAK_Z, 0, 0, -Math.PI / 2, sc, sc, 1);
+      const sc = tailwindStillSize(u);
+      pushMatrix(this.tailwindStill, this.stillCue.x + TAILWIND_CUE_AHEAD, this.stillCue.y, STILL_CUE_Z, 0, 0, 0, sc, sc, 1);
       return;
     }
     this.tailwindPresence += (1 - this.tailwindPresence) * (1 - Math.exp(-step / 0.2));
@@ -1053,7 +1108,7 @@ export class FlightWorld {
       const [lo, hi] = TAILWIND_BANDS[i & 1];
       const y = (lo + ((h & 0xff) / 255) * (hi - lo)) * WORLD_H;
       const x = left + positiveMod(((h >>> 8) & 0xff) / 255 * span + this.tailwindOffset, span);
-      pushMatrix(this.tailwindStreaks, x, y, TAILWIND_Z - ((h >>> 16) & 1) * 0.6, 0, 0, -Math.PI / 2, 0.8, len, 1);
+      pushMatrix(this.tailwindStreaks, x, y, TAILWIND_Z - ((h >>> 16) & 1) * 0.6, 0, 0, 0, len, 1, 1);
     }
   }
 
@@ -1160,6 +1215,7 @@ export class FlightWorld {
     this.rings.dispose();
     disposeScene(this.scene, [...this.fixedGeometries, ...this.worldGeometries, ...this.skyGeometries]);
     this.materials.dispose();
+    this.tailwindMaterial.dispose();
     this.fixedGeometries.length = 0;
     this.worldGeometries.length = 0;
     this.skyGeometries.length = 0;
