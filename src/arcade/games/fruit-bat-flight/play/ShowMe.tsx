@@ -51,7 +51,9 @@ function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>)
 export function FlightShowMe({ learning, active = true }: { learning: boolean; active?: boolean }) {
   const reduced = useReducedMotion();
   // The picture is sized so all of it shows above the sheet's pinned start button.
-  const { height: pictureHeight } = useLessonBox(WIDE_LESSON);
+  const { width: pictureWidth, height: pictureHeight } = useLessonBox(WIDE_LESSON);
+  // In a short, wide picture the rings reach up beside a centred sum, so the sum goes in the clear sky on the left.
+  const sumOnLeft = pictureWidth > pictureHeight * 2;
   // The look is kept as the sheet opened with it, as on the board.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -179,7 +181,7 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
       position: 'absolute', left: 0, top: 0, width: TAP_SIZE, height: TAP_SIZE, borderRadius: TAP_SIZE / 2, borderWidth: 4, borderColor: '#FFFFFF',
       backgroundColor: 'rgba(255,255,255,.25)', opacity: reduced ? tapGrow : tapFade, transform: [{ translateX: tapX }, { translateY: tapY }, { scale: reduced ? 1 : tapScale }],
     }}/>}
-    {learning && active && sum ? <View pointerEvents="none" testID="flight-lesson-sum" style={{ position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 4, borderRadius: 18, backgroundColor: '#FFF4DA', borderWidth: 2, borderColor: '#3E2A22' }}>
+    {learning && active && sum ? <View pointerEvents="none" testID="flight-lesson-sum" style={{ position: 'absolute', top: 10, ...(sumOnLeft ? { left: 12 } : { alignSelf: 'center' }), paddingHorizontal: 16, paddingVertical: 4, borderRadius: 18, backgroundColor: '#FFF4DA', borderWidth: 2, borderColor: '#3E2A22' }}>
       <Text maxFontSizeMultiplier={1.3} style={{ color: '#173D3A', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{sum}</Text>
     </View> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>

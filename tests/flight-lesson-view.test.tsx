@@ -176,4 +176,18 @@ describe('the size of the picture', () => {
     // The sheet has 176 pt between the picture's top and the footer here.
     expect(await heightOn(667, 375)).toBe(176);
   });
+  it('moves Number Canopy\'s sum to the clear sky on the left in a short, wide picture, off the top ring', async () => {
+    const sumStyle = async (width: number, height: number) => {
+      rt.screen = { width, height, fontScale: 1 };
+      await act(async () => { tree = create(<FlightShowMe learning/>); });
+      await act(async () => lastGL().onFrame({} as never, 100, 75, 1 / 60));
+      const { style } = tree!.root.findByProps({ testID: 'flight-lesson-sum' }).props;
+      await act(async () => tree!.unmount());
+      tree = undefined;
+      rt.screen = { width: 402, height: 874, fontScale: 1 };
+      return style;
+    };
+    expect(await sumStyle(667, 375)).toMatchObject({ left: 12 });
+    expect(await sumStyle(402, 874)).toMatchObject({ alignSelf: 'center' });
+  });
 });
