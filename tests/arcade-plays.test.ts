@@ -125,7 +125,10 @@ describe("one play table for the arcade", () => {
     const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
-      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> })({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
+      const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> } | null)({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
+      // With some of its worlds in 3D, Canoe Cargo has its own lesson for those levels only. Asked with no level, as here,
+      // it draws nothing, and the screen's built-in lesson stays.
+      if (!el) return null;
       const { onTone: _onTone, ...props } = el.props;
       return { type: el.type, props };
     };

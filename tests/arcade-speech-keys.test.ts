@@ -2,7 +2,9 @@
  * This file pins every game's resolved intro key by value, with each game's switch as shipped. If
  * another game's PR turns it red: when that game deliberately changed what it resolves with its switch
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
- * adds a vi.mock line for that module.
+ * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level once a
+ * world is switched on, so this file reads it with its switch emptied, and tests/cargo-play-switch.test.ts
+ * holds the keys its 3D levels speak.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -17,10 +19,11 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -42,6 +45,9 @@ vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+// Canoe Cargo's switch is emptied before the play entries are built, so its rows are today's 2D keys at every level.
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 /**
  * What program/4.0 resolved before this change, keyed by "learning,together". The keys did not depend on

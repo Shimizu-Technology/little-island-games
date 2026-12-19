@@ -101,6 +101,7 @@ function namedHud(f: BeachFraming): [string, Rect][] {
   ];
   if (f.hud.back) items.push(['Back', f.hud.back]);
   if (f.hud.finish) items.push(['Finish', f.hud.finish]);
+  items.push(['Count', f.hud.count]);
   f.hud.matchPoint.forEach((r, i) => items.push([`Match point ${i}`, r]));
   return items;
 }
@@ -270,6 +271,11 @@ describe('Beach Ball HUD reservations', () => {
       const items = namedHud(f);
       for (let i = 0; i < items.length; i++) {
         for (let j = i + 1; j < items.length; j++) {
+          // In the solo top bar, Counting Coast's subtitle and Match point take turns in one row.
+          if (f.layout === 'top-bar' && items[i][0] === 'Count' && items[j][0].startsWith('Match point')) {
+            expect(items[i][1], row.label).toEqual(items[j][1]);
+            continue;
+          }
           expect(rectsOverlap(items[i][1], items[j][1]), `${row.label} ${mode}: ${items[i][0]} and ${items[j][0]}`).toBe(false);
         }
       }
@@ -289,6 +295,19 @@ describe('Beach Ball HUD reservations', () => {
     expect(compact.hud.matchPoint.map((r) => r.rotation)).toEqual([0, 180]);
     expect(compact.hud.matchPoint[0].y).toBeGreaterThanOrEqual(compact.court.y + compact.court.height + 4 - EPS);
     expect(compact.hud.matchPoint[1].y + compact.hud.matchPoint[1].height).toBeLessThanOrEqual(compact.court.y - 4 + EPS);
+  });
+
+  it('gives Counting Coast\'s subtitle a readable place outside the court on every viewport, turned with the scores for two players', () => {
+    for (const { row, mode, f } of VIEWPORTS) {
+      const tag = `${row.label} ${mode}`, r = f.hud.count, length = r.rotation === 90 ? r.height : r.width, thick = r.rotation === 90 ? r.width : r.height;
+      expect(r.rotation, tag).toBe(mode === 'together' ? 90 : 0);
+      expect(length, tag).toBeGreaterThanOrEqual(80);
+      expect(thick, tag).toBeGreaterThanOrEqual(18);
+      expect(rectsOverlap(r, f.court), tag).toBe(false);
+      expect(r.y, tag).toBeGreaterThanOrEqual(row.top - EPS);
+      expect(r.y + r.height, tag).toBeLessThanOrEqual(row.h - row.bottom + EPS);
+      expect(r.x + r.width, tag).toBeLessThanOrEqual(row.w - 4 + EPS);
+    }
   });
 });
 

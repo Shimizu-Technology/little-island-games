@@ -6,7 +6,7 @@ import { Button, PressableScale } from '../../../../components/ui';
 import type { Mode, Seat } from './controls';
 import type { BeachFraming, HudPlacement, Rect } from './framing';
 import type { DrawnHud, Showing } from './hudView';
-import { bannerWords, PHEW, popWords, scoreLabel } from './hudWords';
+import { bannerWords, countLabel, countWords, PHEW, popWords, scoreLabel } from './hudWords';
 import { MATCH_POINT, type SpokenNames } from './voice';
 import { FINISH, PAUSE_LABEL } from './words';
 
@@ -88,11 +88,15 @@ function ScoreLine({ place, names, points }: { place: Rect; names: SpokenNames; 
 function SeatScore({ place, seat, name, points, named }: { place: HudPlacement; seat: Seat; name: string; points: number; named: boolean }) {
   const score = `${points}`,
     length = place.rotation === 90 ? place.height : place.width,
-    fit = fitted(emsOf(`${MARK[seat]} ${score}`), length - 2, 40, 28);
+    one = fitted(emsOf(`${MARK[seat]} ${score}`), length - 2, 40, 28),
+    two = fitted(Math.max(emsOf(MARK[seat]), emsOf(score)), length - 2, 20, 28),
+    // A score of two digits, as Counting Coast's totals reach, goes under its mark where that reads larger.
+    stacked = score.length > 1 && two.style.fontSize > one.style.fontSize,
+    fit = stacked ? two : one;
   const testID = `beach-score-${seat}`, label = scoreLabel(name, points);
   if (!named) return <Piece place={place} testID={testID} label={label}>
-    <Text maxFontSizeMultiplier={fit.maxFontSizeMultiplier} style={[styles.text, styles.halo, fit.style]}>
-      <Text style={{ color: DEEP[seat] }}>{MARK[seat]}</Text>{` ${score}`}
+    <Text maxFontSizeMultiplier={fit.maxFontSizeMultiplier} style={[styles.text, styles.halo, styles.middle, fit.style]}>
+      <Text style={{ color: DEEP[seat] }}>{MARK[seat]}</Text>{`${stacked ? '\n' : ' '}${score}`}
     </Text>
   </Piece>;
   return <Piece place={place} testID={testID} label={label}>
@@ -100,6 +104,17 @@ function SeatScore({ place, seat, name, points, named }: { place: HudPlacement; 
       <Text maxFontSizeMultiplier={1.4} style={[styles.text, { color: TINT[seat] }]}>{MARK[seat]}</Text>
       <Text maxFontSizeMultiplier={1.4} numberOfLines={1} style={[styles.text, styles.name]}>{name}</Text>
       <Text maxFontSizeMultiplier={1.4} style={styles.text}>{score}</Text>
+    </View>
+  </Piece>;
+}
+
+/** Counting Coast's subtitle, "Count +2" or "Count +5": on a pill for one player, and panel-free in the rail for two. */
+function CountLine({ place, countBy, words, panel }: { place: HudPlacement; countBy: number; words: string; panel: boolean }) {
+  const side = place.rotation === 90,
+    fit = fitted(emsOf(words), (side ? place.height : place.width) - 16, side ? place.width : place.height, 16);
+  return <Piece place={place} testID="beach-count-by" label={countLabel(countBy)}>
+    <View style={panel ? [styles.pill, styles.slim] : undefined}>
+      <Text maxFontSizeMultiplier={fit.maxFontSizeMultiplier} style={[styles.text, panel ? null : styles.halo, fit.style]}>{words}</Text>
     </View>
   </Piece>;
 }
@@ -125,7 +140,7 @@ function Banner({ place, words, show, reduced, testID }: { place: HudPlacement; 
  * else lets touches through, so a touch on the court always reaches a paddle.
  */
 export const BeachHud = memo(function BeachHud({ framing, drawn, mode, names, freePlay, ownPause, active, over, reduced, onPause, onFinish }: BeachHudProps) {
-  const { layout, hud } = framing, { points, pops, ribbon, phew, banner } = drawn;
+  const { layout, hud } = framing, { points, countBy, pops, ribbon, phew, banner } = drawn;
   // With no header to return to, a screen reader goes to this Pause when play comes back from a sheet.
   const pauseRef = useRef(null), wasActive = useRef(active);
   useEffect(() => {
@@ -138,6 +153,7 @@ export const BeachHud = memo(function BeachHud({ framing, drawn, mode, names, fr
     right = freePlay || !hud.finish ? hud.scores.seat1.x + hud.scores.seat1.width : hud.finish.x + hud.finish.width;
   const inBar = (r: Rect): Rect => ({ x: left, y: r.y, width: right - left, height: r.height });
   const topBar = layout === 'top-bar';
+  const count = countWords(countBy);
   const ribbons = topBar ? hud.matchPoint.map((r) => ({ ...inBar(r), rotation: r.rotation })) : hud.matchPoint;
 
   return <View pointerEvents="box-none" testID="beach-hud" style={styles.fill}>
@@ -145,6 +161,8 @@ export const BeachHud = memo(function BeachHud({ framing, drawn, mode, names, fr
       <SeatScore place={hud.scores.seat1} seat={1} name={names[1]} points={points[1]} named={mode === 'solo'}/>
       <SeatScore place={hud.scores.seat0} seat={0} name={names[0]} points={points[0]} named={mode === 'solo'}/>
     </>}
+    {/* In the top bar, Match point takes the subtitle's row for its 0.90 s and then gives it back. */}
+    {count && !(topBar && ribbon) ? <CountLine place={topBar ? { ...inBar(hud.count), rotation: 0 } : hud.count} countBy={countBy} words={count} panel={mode === 'solo'}/> : null}
     {pops.map((p) => {
       const words = popWords(p.value), fit = fitted(emsOf(words), p.place.width, p.place.height, 60);
       return <Piece key={p.id} place={p.place} testID="beach-pop" show={p} reduced={reduced}>
@@ -180,6 +198,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   text: { color: CREAM, fontSize: 16, fontWeight: '900', flexShrink: 0, includeFontPadding: false },
   name: { flexShrink: 1 },
+  middle: { textAlign: 'center' },
+  slim: { paddingVertical: 0 },
   // Text with a shadow sets no line limit, because on the web a limit clips the shadow to the text's own box.
   shadow: { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
   halo: { color: INK, textShadowColor: CREAM, textShadowRadius: 5, textShadowOffset: { width: 0, height: 0 } },

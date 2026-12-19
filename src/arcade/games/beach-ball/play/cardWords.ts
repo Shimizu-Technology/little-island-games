@@ -1,12 +1,12 @@
 /**
  * Beach Ball's card words for the levels that play the 3D beach (spec-beach-ball: "Everything around the game").
  * World 1 and Free Play have interim words, which BB1.23 replaces with the final ones. Worlds 2 to 6 have their
- * own, each with the one new thing its beach brings. Counting Coast keeps today's words, switched on or not,
- * until BB1.21 writes its own. Each function gives nothing where today's words stay, so the arcade entry
- * (src/arcade/plays.tsx) falls back to them.
+ * own, each with the one new thing its beach brings, and Counting Coast has its own, with how it counts. Each
+ * function gives nothing where today's words stay, so the arcade entry (src/arcade/plays.tsx) falls back to them.
  */
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { BEACH_3D, playsBeach3D } from './choose';
+import { courtFor } from './court';
 
 type Level = ArcadeLevel | 'endless';
 type Switch = ReadonlySet<WorldId | 'endless'>;
@@ -77,12 +77,24 @@ export const BEACH_HELPER_TWO_BALLS = 'A bigger paddle, slower balls and an easi
 /** The same in Free Play, which gives no level stars, as the other games' Free Play Helper lines say. */
 export const BEACH_FREE_PLAY_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. No level stars in free play.';
 
-/** True where the new words apply: every level the switch plays in 3D but Counting Coast's. */
+/** Helper's line in Counting Coast: the same help, and it never changes the counting or the star goals. */
+export const BEACH_COUNT_HELPER = 'A bigger paddle, a slower ball and an easier Bibi. Same counting and same stars.';
+
+/** A Counting Coast level the switch plays in 3D, as how it counts and where the count ends, or null for every other level. */
+function counting(level: Level | undefined, on: Switch): { by: string; step: number; end: number } | null {
+  if (!level || level === 'endless' || level.world !== 'learn' || !playsBeach3D(level, on)) return null;
+  const { countBy, target } = courtFor(level.id, 'solo');
+  return { by: countBy === 2 ? 'twos' : 'fives', step: countBy, end: countBy * target! };
+}
+
+/** True for every other level the switch plays in 3D: Worlds 1 to 6 and Free Play. */
 const worded = (level: Level | undefined, on: Switch): level is Level =>
   !!level && (level === 'endless' || level.world !== 'learn') && playsBeach3D(level, on);
 const twistOf = (level: Level): Twist | undefined => (level === 'endless' ? undefined : TWISTS[level.world]);
 
 export function beachGoal(level: Level, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  const count = counting(level, on);
+  if (count) return `${together ? 'Rally from opposite ends.' : 'Send the ball past Bibi.'} Count each splash by ${count.by}, up to ${count.end}!`;
   if (!worded(level, on)) return undefined;
   const twist = twistOf(level);
   if (!twist) return together ? BEACH_GOAL_TOGETHER : BEACH_GOAL;
@@ -90,8 +102,10 @@ export function beachGoal(level: Level, together: boolean, on: Switch = BEACH_3D
 }
 
 export function beachTeaching(level: Level | undefined, together: boolean, on: Switch = BEACH_3D): string | undefined {
+  const count = counting(level, on), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
+  if (count) return `Every splash is worth ${count.step} points. Count along by ${count.by}, with no clock to beat. ${plain}`;
   if (!worded(level, on)) return undefined;
-  const twist = twistOf(level), plain = together ? BEACH_TEACHING_TOGETHER : BEACH_TEACHING;
+  const twist = twistOf(level);
   return twist ? `${twist.teaching} ${plain}` : plain;
 }
 
@@ -101,6 +115,7 @@ export function beachTeaching(level: Level | undefined, together: boolean, on: S
  */
 export const beachHelper = (today: string, on: Switch = BEACH_3D) =>
   on.size ? (_learning: boolean, level?: Level) => {
+    if (counting(level, on)) return BEACH_COUNT_HELPER;
     if (!worded(level, on)) return today;
     if (level === 'endless') return BEACH_FREE_PLAY_HELPER;
     return twistOf(level)?.two ? BEACH_HELPER_TWO_BALLS : BEACH_HELPER;

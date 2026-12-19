@@ -3,14 +3,15 @@
  * 6 in 3D. Each world turned on shows its 3D level cards (hearts-based star goals with no bundle-count
  * limit), the 3D goal line, the 3D Helper words, the 3D result line, its own world note and its own
  * harbor, decided level by level; every world left off keeps today's. The 48 level ids, the level and
- * world names, the tagline and the word games' word list stay as they are. The exported set stays
- * empty, and with it empty the entry is today's own object.
+ * world names, the tagline and the word games' word list stay as they are. This file empties
+ * the exported set as it loads, and with it empty the entry is today's own object.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
+import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -32,6 +33,8 @@ vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+afterAll(restoreCargoSwitch);
 
 const { arcadePlays } = await import('../src/arcade/plays');
 const { arcadeGames, cargoWorlds } = await import('../src/arcade/registry');
@@ -94,7 +97,7 @@ function expect3D(play: ArcadePlay, level: ArcadeLevel, on: On) {
 describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
   const on = withCargo3D(today, ALL_ON);
 
-  it('leaves the exported set empty', () => {
+  it('leaves the default switch, emptied for this file, as it was', () => {
     expect([...CARGO_3D]).toEqual([]);
   });
 
@@ -200,7 +203,7 @@ describe('with a mixed set (Worlds 1, 3 and 5 and Free Play): every swapped fiel
     expect(one.headerMode!('endless', PHONE)).toBeUndefined();
   });
 
-  it('shows no 3D note, and keeps Free Play in Picnic Harbor, with the switch empty as it ships or with the checkpoint set', () => {
+  it('shows no 3D note, and keeps Free Play in Picnic Harbor, with the switch empty or with the checkpoint set', () => {
     for (const w of [...WORLDS, 'learn'] as const) expect(cargoWorldNote(w), w).toBeUndefined();
     expect(cargoSceneryCycle('endless')).toEqual(['w1']);
     expect(cargoSceneryCycle('endless', set('w1', 'endless'))).toEqual(['w1']);
