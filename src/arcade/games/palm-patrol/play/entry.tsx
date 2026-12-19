@@ -14,7 +14,7 @@ import { GROVE_SPEECH, GROVE_TEACHING, PATROL_FREE_PLAY_HELPER, PATROL_GOAL, PAT
 
 /**
  * The 3D board and its Pause-sheet meter load the first time a 3D round shows them, never with the arcade:
- * with the switch empty, as it ships, the grove, three and the GL surface are not even loaded.
+ * with the switch empty, the grove, three and the GL surface are not even loaded.
  */
 export const PatrolBoard3D = React.lazy(() => import('./Board').then(m => ({ default: m.PatrolBoard })));
 export const PalmPauseMeter3D = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.PalmPauseMeter })));
@@ -32,7 +32,7 @@ export const PalmLesson3D = React.lazy(() => import('./ShowMe').then(m => ({ def
  * Endless has its own Helper line too; every level the switch leaves on the 2D board keeps the shared screen's own
  * line, word for word. Only while Endless plays in 3D does the entry ask the screen to show its own Free Play line
  * (`helperDetailInFreePlay`); otherwise Free Play keeps the screen's line.
- * With the switch empty, as it ships, the entry is today's own object, unchanged. Only fields `ArcadePlay`
+ * With the switch empty, the entry is today's own object, unchanged. Only fields `ArcadePlay`
  * already has are swapped, and importing this module starts nothing: no sound, no asset and no 3D engine
  * until a 3D round mounts its board (`PatrolBoard3D`).
  */

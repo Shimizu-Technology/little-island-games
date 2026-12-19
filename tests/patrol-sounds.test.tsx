@@ -37,11 +37,14 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AccessibilityInfo: {} 
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/** The switch a test turns on, while the module's own export ships empty (spec: "Off switch"). */
-const world = PALM_3D as Set<string>;
+/**
+ * The switch each test sets for itself (spec: "Off switch"). PP1.11 ships it with World 1 and Endless; each test
+ * starts from an empty set and adds the worlds it needs, and afterwards the shipped worlds go back.
+ */
+const world = PALM_3D as Set<string>, shipped = [...world];
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); world.clear(); });
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); vi.unstubAllGlobals(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); for (const w of shipped) world.add(w); vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
 function Host({ settings }: { settings: Settings }) {
@@ -107,6 +110,13 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
     expect(mock.players).toHaveLength(10);
     sound('net');
     expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('loads every grove sound as it ships at the checkpoint, with World 1 and Endless on', async () => {
+    expect(shipped).toEqual(['w1', 'endless']);
+    for (const w of shipped) world.add(w);
+    await show();
+    expect([...new Set(palmPlayers().map(p => p.source.match(PALM)![1]))].sort()).toEqual([...PALM_KEYS].sort());
   });
 
   it('loads every grove sound once a world plays the 3D grove: two voices for the toss and the net, one for each other cue', async () => {
