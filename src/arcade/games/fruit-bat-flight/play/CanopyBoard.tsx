@@ -7,6 +7,7 @@ import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeResult } from '../../../types';
 import { equation } from '../../scrolling/content';
 import type { LagoonInsets } from '../../scrolling/Board';
@@ -131,7 +132,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const point = useRef({ screenX: 0, screenY: 0 });
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
-  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.tick(dt);
     const v = run.view(), r = ringsRecord.current;
     r.x = v.rings.x;
@@ -149,7 +150,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
     stage.update(run.stage(v), dt, w, h, reduced, sky.current, []);
     drawnSize.current = sizeKey(box.current);
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && run.moving, flightTally());
+    meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
     // The buttons, in points, from the view the forest was just drawn with.
     const view = stage.world.currentView, { width: bw, height: bh } = box.current, p = placed.current;
     const across = Math.max(MIN_TARGET, Math.round(2 * RING_RADIUS * view.playfieldFillY * bh * 1.15));

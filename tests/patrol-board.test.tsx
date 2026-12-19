@@ -9,6 +9,7 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stallingScreen } from './helpers/shown-screen';
 import type { PatrolView } from '../src/arcade/games/palm-patrol/patrol/view';
 import type { StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import type { PatrolSurfaceProps } from '../src/arcade/games/palm-patrol/play/touchSurface';
@@ -484,6 +485,19 @@ describe('the frame meter and the grove\'s memory', () => {
     // Outside a test build the sheet shows nothing.
     runtime.meter = false;
     expect(await sheet(W1, ON)).toBeNull();
+  });
+
+  it('calls a picture that stands still slow, though the board draws on every tick', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    resetPalmTally();
+    await mount();
+    const play = stallingScreen(() => runtime.gl!);
+    await play(20);
+    expect(palmTally()).toMatchObject({ slow: 0, screen: true });
+    const before = palmTally().frames;
+    await play(10, 6);
+    expect(palmTally().slow).toBe(1);
+    expect(palmTally().frames).toBe(before + 10);
   });
 
   it('frees the grove with every one of ten rounds', async () => {

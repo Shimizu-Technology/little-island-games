@@ -451,7 +451,7 @@ describe('the Pause sheet frame meter', () => {
     }
     expect(meter.SLOW_MS).toBe(33);
     expect(meter.cargoTally()).toEqual({ frames: 10, slow: 4, ms: 2 * (16 + 16 + 40 + 16 + 50) });
-    expect(meter.describeTally(meter.cargoTally()).text).toBe('0 s measured · 40.0% of frames slower than 33 ms');
+    expect(meter.describeTally(meter.cargoTally()).text).toBe('0 s measured · 40.0% of frames slower than 33 ms (JS timing)');
     meter.resetCargoTally();
     expect(meter.cargoTally()).toEqual(meter.emptyTally());
   });

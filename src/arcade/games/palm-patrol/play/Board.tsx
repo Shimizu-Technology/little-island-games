@@ -8,6 +8,7 @@ import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import { playOver } from '../patrol/engine';
@@ -122,7 +123,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
 
   const framing = useMemo(() => groveFraming(width, height, stageInsets(overlayTop)), [width, height, overlayTop]);
 
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     const s = run.state, v = run.view;
     // Scenery sways only while the round runs: "Tap to continue" and the count hold the grove still.
@@ -148,7 +149,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     const c = cheer.current;
     stage.update(v, { width, height, overlayTop, clock: t, reducedMotion: reduced, cheer: c ? { reason: c.reason, t: t - c.at } : null, atmosphere, launcher, fx });
     stage.render(renderer);
-    meter?.frame(now(), dt > 0 && s.phase === 'play');
+    meter?.frame(shown?.() ?? now(), dt > 0 && s.phase === 'play');
   }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher, onTone]);
 
   // The round's result, `helped` included, is fixed the moment play is over, before any beat plays.
