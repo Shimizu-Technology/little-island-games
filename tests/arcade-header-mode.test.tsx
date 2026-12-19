@@ -6,7 +6,7 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen, arcadeOverlayTop } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -79,10 +79,14 @@ vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// Rail Parade's 3D off switch is empty on this branch. The flag turns its first world and Free Play on, so the
+// These headers were recorded with Rail Parade's 3D off switch empty, so this file empties it before the game
+// list loads and puts its worlds back at the end. The flag turns its first world and Free Play on, so the
 // overlaid 3D parade header is recorded too.
+const railPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock('../src/arcade/games/rail-parade/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/rail-parade/play/choose')>();
+  const served = actual.RAIL_3D as Set<string>;
+  railPrior.worlds = [...served]; served.clear();
   return { ...actual, playsRail3D: (level: Parameters<typeof actual.playsRail3D>[0]) => rail.on ? level === 'endless' || level.world === 'w1' : actual.playsRail3D(level) };
 });
 vi.mock('../src/arcade/plays', async importOriginal => {
@@ -125,6 +129,11 @@ afterEach(async () => {
   Object.assign(testGame, { mode: undefined, boardPause: false, views: [], finishTaps: 0, lagoonMode: undefined, family: false }); reader.sent = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
+});
+
+afterAll(async () => {
+  const served = (await import('../src/arcade/games/rail-parade/play/choose')).RAIL_3D as Set<string>;
+  served.clear(); for (const w of railPrior.worlds) served.add(w);
 });
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.

@@ -38,6 +38,7 @@ import { parsePack, type FamilyManifest, type RootIndex } from "../src/puzzles/b
 import { decodeRow } from "../src/puzzles/descriptor";
 import { emptyChallenge } from "../src/state/challenge";
 import { emptySave, parseSave } from "../src/state/validation";
+import { exportedTree } from "./helpers/exported-tree";
 
 describe("BD-08: Reef Sweep deterministic first-tap no-guess redraw", () => {
   it("preserves every opening cell across sizes 5, 6 and 7 with deterministic zero-guess solvability", () => {
@@ -181,10 +182,13 @@ describe("BD-08: Reef Sweep deterministic first-tap no-guess redraw", () => {
   });
 
   it("updates docs/BOARD_CLASSICS.md and catalog rule to remove the old guess caveat", () => {
-    const doc = readFileSync("docs/BOARD_CLASSICS.md", "utf8");
-    expect(doc).not.toContain("Some boards require a guess.");
-    expect(doc).toContain("zero guesses");
-    expect(doc).toContain("certified fallback");
+    // docs/ is left out of the public export; the catalog rule check below still runs there.
+    if (!exportedTree) {
+      const doc = readFileSync("docs/BOARD_CLASSICS.md", "utf8");
+      expect(doc).not.toContain("Some boards require a guess.");
+      expect(doc).toContain("zero guesses");
+      expect(doc).toContain("certified fallback");
+    }
     expect(catalog["reef-sweep"].rule).not.toMatch(/careful guess/i);
   });
 });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { bakeFamily, productionDirs, readCatalog, verifyCatalog, type CatalogDir
 import { assertClaimable, parseRange, readReservations, reservationFor, reservationIssues, saveCatalogPath, slotClaim, slotRangeIssues, slotRangesFile, usedSlots, type Reservation } from '../scripts/puzzles/slots';
 import { familyClaim as latinClaim } from '../scripts/puzzles/latin/bake';
 import { familyClaim as edgeClaim } from '../scripts/puzzles/edges/bake';
+import { exportedTree } from './helpers/exported-tree';
 import { toyCore, toySpec } from './helpers/puzzle-toy';
 import type { FamilySpec } from '../src/puzzles/types';
 import type { ToyPayload } from './helpers/puzzle-toy';
@@ -171,7 +172,8 @@ describe('the published catalog under the register', () => {
     expect([owner(40, 59), owner(60, 79), owner(80, 99), owner(100, 109), owner(110, 139), owner(140, 199), owner(260, 279), owner(280, 297), owner(420, 429), owner(440, 449), owner(500, 511)])
       .toEqual(['g3-latin', 'g5-edges', 'g6-word-search', 'g7a-solitaire', 'g4a-picture-grid', 'other-cove', 't1-logic-lagoon', 't2-thinking', 'n1a', 'r1a', 'a1-arcade']);
   });
-  it('lets G6, G7a, T1 and G5\'s free tail claim below nextSlot, refuses published slots, and changes no published byte', () => {
+  // A freshly exported tree has no commit to read; a repository made from one does.
+  it.skipIf(exportedTree && !existsSync('.git'))('lets G6, G7a, T1 and G5\'s free tail claim below nextSlot, refuses published slots, and changes no published byte', () => {
     const before = files(), { root, families } = readCatalog(productionDirs), claim = (range: string) => { const r = parseRange(range); return slotClaim(productionDirs, families.values(), r, reservationFor(readReservations(productionDirs), r).owner, sources); };
     // Derived from the catalog this commit carries, so a slice that correctly bakes into its own range (G6, G7a, T1)
     // turns its first slot into an expected refusal instead of breaking the gate.

@@ -1,6 +1,6 @@
 /**
- * Journey 1, "First parade" (p1.08, issue #217), with World 1 switched on in this file only (the app
- * ships with the switch empty). A child on a profile that has never played Rail Parade opens it and
+ * Journey 1, "First parade" (p1.08, issue #217), with World 1 switched on in this file (the app
+ * ships it on from the checkpoint, p1.11). A child on a profile that has never played Rail Parade opens it and
  * plays W1-1: from the open game, the fourth tap or swipe at most starts the parade. The path is the
  * level, "Show me & play", "I'm ready", then a swipe on the garden. A profile that already finished
  * today's "Show me" is not shown the new one on the way in (no new saved flag), and can play it from
@@ -34,7 +34,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[] }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 switched on for this file only: the app ships with the set empty.
+// World 1 switched on for this file, as the app ships it from the checkpoint (p1.11).
 vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
   (real.RAIL_3D as Set<string>).add("w1");

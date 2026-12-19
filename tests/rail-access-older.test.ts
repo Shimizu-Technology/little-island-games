@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { encodeSave } from '../src/state/profiles';
 import { parseSave } from '../src/state/validation';
+import { exportedTree } from './helpers/exported-tree';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -29,7 +30,8 @@ afterAll(() => {
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
-describe('4.0.0 (21) reading a save that has the setting', () => {
+// The public export carries none of this repository's history, so that build's source is not there.
+describe.skipIf(exportedTree)('4.0.0 (21) reading a save that has the setting', () => {
   it('loads it with its own parseSave, on or off, and the rest of the save reads as before', async () => {
     // Each step throws on failure: a missing commit or a broken archive fails the test.
     mkdirSync(dir, { recursive: true });
