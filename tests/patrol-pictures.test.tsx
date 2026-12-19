@@ -36,7 +36,8 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// The checkpoint's worlds, switched on for this file only: the app ships with the set empty.
+// The checkpoint's worlds, World 1 and Endless, which the app ships with since PP1.11; they are set here too, so
+// this file keeps testing them if the shipped set changes.
 vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
   const on = real.PALM_3D as Set<string>;

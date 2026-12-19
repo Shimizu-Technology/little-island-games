@@ -165,18 +165,19 @@ const switchFiles = (file: string) => runtimeImports(file).filter(specifier => s
 /**
  * What a module does as it loads, beyond declaring things: each top-level statement other than an import,
  * an export list, a type, or a constant whose value is a function, an object of functions, a `new Set()`
- * that is empty or holds only string literals, or one of those under `as`. An empty list means loading it starts nothing.
+ * that is empty or holds only written-out strings (a switch's worlds), or one of those under `as`. An empty
+ * list means loading it starts nothing.
  */
 function sideEffects(file: string): string[] {
   const unwrap = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e);
   const inert = (e: ts.Expression): boolean => {
     const v = unwrap(e);
     if (ts.isArrowFunction(v) || ts.isFunctionExpression(v)) return true;
-    // A Set that starts empty, or holds only written-out names (a switch shipped on): building it runs nothing.
     if (ts.isNewExpression(v)) {
-      const [first, ...rest] = v.arguments ?? [];
-      return ts.isIdentifier(v.expression) && v.expression.text === "Set" && !rest.length
-        && (!first || (ts.isArrayLiteralExpression(first) && first.elements.every(e => ts.isStringLiteral(e))));
+      if (!ts.isIdentifier(v.expression) || v.expression.text !== "Set") return false;
+      const args = v.arguments ?? [];
+      // A switch that ships with worlds on lists them as plain strings, which still runs nothing as it loads.
+      return !args.length || (args.length === 1 && ts.isArrayLiteralExpression(args[0]) && args[0].elements.every(ts.isStringLiteral));
     }
     if (ts.isObjectLiteralExpression(v)) return v.properties.every(p => ts.isPropertyAssignment(p) && inert(p.initializer));
     return false;
