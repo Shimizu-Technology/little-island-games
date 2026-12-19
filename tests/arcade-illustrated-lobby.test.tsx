@@ -4,17 +4,29 @@ import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg from 'react-native-svg';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Arcade from '../src/app/arcade';
 import { ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from '../src/arcade/progress';
 import { arcadeShelfGames } from '../src/arcade/registry';
 import { hasArcadeArt } from '../src/art/illustrated';
 import { GameIcon } from '../src/components/GameIcon';
+import { PalmShelfArt } from '../src/arcade/games/palm-patrol/play/pictures';
+import { PALM_3D } from '../src/arcade/games/palm-patrol/play/switch';
 import { styles } from '../src/components/ui';
 import { addLearner } from '../src/learn/learners';
 import { emptySave } from '../src/state/validation';
 import { theme } from '../src/ui/theme';
+// These tests record every arcade game's illustrated picture, as the lobby drew it with Palm Patrol's 3D off switch
+// empty, so this file empties that switch before anything reads it and puts its worlds back at the end. PP1.11 ships
+// World 1 and Endless on, which gives Palm Patrol its own shelf picture; the checkpoint test below shows that.
+const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  const served = actual.PALM_3D as Set<string>;
+  palmPrior.worlds = [...served]; served.clear();
+  return actual;
+});
 vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
 vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => null, AtmosphereSky: () => null }));
 
@@ -90,6 +102,7 @@ beforeEach(() => {
   fixture.save = emptySave();
 });
 afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); });
+afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
 
 it('bundles exactly the nine shelf illustrations as 512×512 WebPs with alpha', () => {
   expect(games).toHaveLength(9);
@@ -120,6 +133,25 @@ it('shows decorative arcade images in fixed-size tiles and keeps the other shelf
       expect(icon.findByType(Svg).props.width).toBe(120);
     }
   }
+});
+
+it('shows Palm Patrol\'s own shelf picture with the switch as it ships at the checkpoint, and changes no other game', async () => {
+  expect(palmPrior.worlds).toEqual(['w1', 'endless']);
+  const served = PALM_3D as Set<string>;
+  for (const w of palmPrior.worlds) served.add(w);
+  try {
+    await mount(<>{games.map(game => <GameIcon key={game.id} id={game.id} size={120}/>)}</>);
+    for (const icon of screen.root.findAllByType(GameIcon)) {
+      const { id } = icon.props;
+      if (id === 'palm-patrol') {
+        expect(icon.findAllByType(PalmShelfArt)).toHaveLength(1);
+        expect(icon.findAllByType(Image)).toHaveLength(0);
+      } else {
+        expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
+        expect(icon.findByType(Image).props.source, id).toBe(artPath(id));
+      }
+    }
+  } finally { served.clear(); }
 });
 
 it('matches the lobby canvas at the route safe area when no game is selected', async () => {

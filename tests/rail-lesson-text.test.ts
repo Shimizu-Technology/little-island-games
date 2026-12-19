@@ -7,6 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
+import { lazyNames, lessonValue, type LazyNames } from './helpers/lesson-elements';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -45,7 +46,8 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
   for (const w of on) served.add(w);
   const { arcadePlays } = await import('../src/arcade/plays');
   const { arcadeGames } = await import('../src/arcade/registry');
-  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['rail-parade'] };
+  // The lazily loaded drawings of this very load, named so lessons from two loads compare by what they draw.
+  return { plays: arcadePlays, games: arcadeGames, play: arcadePlays['rail-parade'], names: await lazyNames() };
 }
 type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
@@ -69,14 +71,16 @@ const helper = (play: Play, level?: Level) => (play.helperDetail as (learning: b
 const name = (level?: Level) => (level === undefined ? 'no level' : level === 'endless' ? level : level.id);
 
 /** Everything the screen asks of one game's lesson, words and Helper line, for every level and none. */
-function surfaceOf(play: Play) {
+function surfaceOf(play: Play, names: LazyNames) {
   const out: unknown[] = [];
   for (const level of [undefined, ...play.levels, 'endless' as const]) {
     for (const learning of [false, true]) for (const together of [false, true]) {
       // The lesson as the open sheet draws it, and as a closing or backgrounded sheet does.
       const lesson = [true, false].map(active => {
         const el = play.Teach ? (play.Teach as (p: object) => El)({ learning, together, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active, level }) : null;
-        return el && [el.type.name, Object.fromEntries(Object.entries(el.props).map(([k, v]) => [k, typeof v === 'function' ? 'fn' : v]))];
+        // Palm Patrol's switched-on lesson (PP1.11) wraps a lazily loaded drawing, a new object on each load, so the
+        // lesson is read by the names of what it draws (tests/helpers/lesson-elements.ts).
+        return el && lessonValue(el, names);
       });
       out.push([
         name(level), learning, together,
@@ -88,7 +92,7 @@ function surfaceOf(play: Play) {
   }
   return out;
 }
-const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'rail-parade').map(g => [g.id, surfaceOf(m.plays[g.id])]));
+const others = (m: Loaded) => Object.fromEntries(m.games.filter(g => g.id !== 'rail-parade').map(g => [g.id, surfaceOf(m.plays[g.id], m.names)]));
 
 describe('with the switch empty', () => {
   it("keeps today's lesson, words and Helper line for every level and for no level", async () => {

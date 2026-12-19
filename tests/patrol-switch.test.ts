@@ -1,19 +1,30 @@
 /**
  * PP1.06: Palm Patrol's off switch (spec: "Off switch (`PALM_3D`) lifecycle", test 15). With PALM_3D empty,
- * as it ships, every world, Number Grove and Endless play today's exact 2D Palm Patrol engine and board,
- * with today's cards, goals and header. A test passes its own set with World 1 and Endless: those two play
- * the 3D grove from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2
- * to 6 and Number Grove keep all of today's. The exported set stays empty throughout.
+ * every world, Number Grove and Endless play today's exact 2D Palm Patrol engine and board, with today's
+ * cards, goals and header. A test passes its own set with World 1 and Endless: those two play the 3D grove
+ * from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2 to 6 and
+ * Number Grove keep all of today's. PP1.11 ships the exported set holding exactly World 1 and Endless (the
+ * checkpoint); this file empties it as it loads, so the entry it reads is today's own, and checks the
+ * shipped worlds against that same set of World 1 and Endless.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import React, { Suspense } from 'react';
 import { act, create } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
+// Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
+// entries are built, and keeps the worlds it shipped with (PP1.11: World 1 and Endless) for the checkpoint test.
+const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  const served = real.PALM_3D as Set<string>;
+  palmShipped.worlds = [...served]; served.clear();
+  return real;
+});
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
 vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
@@ -43,6 +54,8 @@ vi.mock('../src/arcade/games/palm-patrol/play/GroveBoard', () => ({ NumberGroveB
 
 const { arcadePlays } = await import('../src/arcade/plays');
 const choose = await import('../src/arcade/games/palm-patrol/play/choose');
+// The worlds this file emptied go back once it is done.
+afterAll(() => { const served = choose.PALM_3D as Set<string>; served.clear(); for (const w of palmShipped.worlds) served.add(w); });
 const { withPalm3D, PatrolBoard3D, PalmPauseMeter3D, NumberGroveBoard3D, PalmLesson3D } = await import('../src/arcade/games/palm-patrol/play/entry');
 const grove3D = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { groveLevel, groveLevels } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
@@ -164,12 +177,17 @@ function expectTodayWords(entry: Entry, switched = false) {
   if (!switched) expect(entry.heroWithIslander).toBeUndefined();
 }
 
-describe('with PALM_3D empty, as it ships', () => {
-  it('ships with no world switched on', () => {
-    expect([...choose.PALM_3D]).toEqual([]);
+describe('as it ships at the checkpoint (PP1.11)', () => {
+  it('ships with World 1 and Endless switched on, and nothing else', () => {
+    expect(palmShipped.worlds).toEqual(['w1', 'endless']);
+    // The shipped worlds are exactly the set the tests below pass for World 1 and Endless.
+    expect(new Set(palmShipped.worlds)).toEqual(ON);
     const src = readFileSync('src/arcade/games/palm-patrol/play/switch.ts', 'utf8');
-    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\);/);
+    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
   });
+});
+
+describe('with PALM_3D empty (the off-switch test)', () => {
 
   it('keeps the switch in play/switch.ts, which imports nothing, and choose.ts re-exports that very set', async () => {
     const file = 'src/arcade/games/palm-patrol/play/switch.ts';
@@ -234,7 +252,7 @@ describe('with PALM_3D empty, as it ships', () => {
   });
 });
 
-describe('with a test\'s own set of World 1 and Endless (the exported set stays empty)', () => {
+describe('with a test\'s own set of World 1 and Endless (the set this file emptied stays empty)', () => {
   const on = withPalm3D(today, ON);
 
   it('leaves the exported set empty', () => {
@@ -479,7 +497,7 @@ describe('the spoken intros under a mixed switch (PP1.15 review round 1)', () =>
   });
 });
 
-describe('with a test\'s own set holding Number Grove (PP1.13; the exported set stays empty)', () => {
+describe('with a test\'s own set holding Number Grove (PP1.13; the set this file emptied stays empty)', () => {
   const LEARN = new Set<WorldId | 'endless'>(['learn']);
   const on = withPalm3D(today, LEARN);
   const learnLevels = () => today.levels.filter(l => l.world === 'learn');
@@ -747,5 +765,44 @@ describe('modules', () => {
   it('runs no orientation lock', () => {
     const dir = 'src/arcade/games/palm-patrol/play';
     for (const f of readdirSync(dir)) expect(readFileSync(`${dir}/${f}`, 'utf8'), f).not.toMatch(/screen-orientation|ScreenOrientation|lockAsync/);
+  });
+});
+
+// This block runs last in the file: it reloads the app's modules with the real switch, so it must not come before
+// a test that reads the modules this file loaded at the top.
+describe('as it ships, loaded with the real switch (PP1.11)', () => {
+  it('plays World 1 and Endless in 3D, and Worlds 2 to 6 and Number Grove on today\'s board', async () => {
+    vi.doUnmock('../src/arcade/games/palm-patrol/play/switch');
+    vi.resetModules();
+    const sw = await import('../src/arcade/games/palm-patrol/play/switch');
+    expect([...sw.PALM_3D]).toEqual(['w1', 'endless']);
+    const shipped = (await import('../src/arcade/plays')).arcadePlays['palm-patrol'];
+    const entry = await import('../src/arcade/games/palm-patrol/play/entry');
+    const patrol = await import('../src/arcade/games/palm-patrol/patrol/levels');
+    const engine = await import('../src/arcade/games/palm-patrol/engine');
+    const { PalmBoard: Board2D } = await import('../src/arcade/action/Playfield');
+    const { PATROL_GOAL: goal3D } = await import('../src/arcade/games/palm-patrol/play/words');
+    expect(shipped).not.toBe(today);
+    for (const level of shipped.levels) {
+      if (level.world === 'w1') {
+        expect(level, level.id).toBe(patrol.patrolLevel(level.id));
+        expect(shipped.goal!(level, false), level.id).toBe(goal3D);
+        expect(level.goals.join(' '), level.id).not.toMatch(/under \d+s/);
+        lazy3D(shipped.Board(props(level) as never), entry.PatrolBoard3D);
+        expect(lazy3D(call(shipped.PauseExtra, { level }), entry.PalmPauseMeter3D).props.level, level.id).toBe(level);
+      } else {
+        expect(level, level.id).toBe(engine.palmLevel(level.id));
+        expect(shipped.goal!(level, false), level.id).toBe(todayGoal(level.world === 'learn'));
+        expect((shipped.Board(props(level) as never) as unknown as El).type, level.id).toBe(Board2D);
+        expect(call(shipped.PauseExtra, { level }), level.id).toBeNull();
+      }
+    }
+    expect(shipped.levels.filter(l => l.world === 'w1')).toHaveLength(8);
+    lazy3D(shipped.Board(props('endless') as never), entry.PatrolBoard3D);
+    expect(shipped.goal!('endless', false)).toBe(goal3D);
+    expect(shipped.helperDetailInFreePlay).toBe(true);
+    expect(shipped.heroWithIslander!('w1')).toBe(true);
+    expect(shipped.heroWithIslander!('w2')).toBe(false);
+    expect(shipped.heroWithIslander!('learn')).toBe(false);
   });
 });
