@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { PixelRatio, Platform, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
-import { requireOptionalNativeModule } from 'expo';
 import './hermes';
 import { shownFrames, type ReadPresented, type ShownFrames } from './shownFrames';
 import { WebGLRenderer } from 'three';
@@ -17,8 +16,14 @@ const RESIZE_STILLS = 12;
  */
 export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number, shown?: ShownFrames) => void;
 
-/** Our expo-gl patch adds this on iOS. Called only when a frame meter asks, so family builds never call it. */
-const presented = Platform.OS === 'ios' ? requireOptionalNativeModule<{ getPresentedFrames?: ReadPresented }>('ExpoGL') : null;
+/**
+ * Our expo-gl patch adds this on iOS. Called only when a frame meter asks, so family builds never call it.
+ * Read from the JSI module table that `requireOptionalNativeModule` itself checks first, so this file imports
+ * no Expo runtime (tests that load a board without mocking expo-gl stay importable).
+ */
+const presented = Platform.OS === 'ios'
+  ? ((globalThis as { expo?: { modules?: Record<string, { getPresentedFrames?: ReadPresented } | undefined> } }).expo?.modules?.ExpoGL ?? null)
+  : null;
 
 /**
  * One expo-gl surface driven by three.js. The frame callback runs on the JS thread once per

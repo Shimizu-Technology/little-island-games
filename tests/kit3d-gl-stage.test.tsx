@@ -12,7 +12,8 @@ vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return run
 vi.mock('expo-gl', () => ({ GLView: (p: { onContextCreate: (gl: unknown) => void }) => { runtime.create = p.onContextCreate; return null; } }));
 vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: number, h: number) { runtime.sizes.push([w, h]); } dispose() {} } }));
 // An expo-gl without our patch has no getPresentedFrames; with it, the log is null once the view is gone.
-vi.mock('expo', () => ({ requireOptionalNativeModule: () => ({ get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.presented; }); } }) }));
+// GLStage reads the JSI module table (globalThis.expo.modules) when it loads, so set it up first.
+(globalThis as { expo?: unknown }).expo = { modules: { ExpoGL: { get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.presented; }); } } } };
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 
 let tree: ReactTestRenderer, clock = 0;
