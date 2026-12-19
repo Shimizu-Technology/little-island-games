@@ -36,6 +36,7 @@ import {
   GUST_RATE,
   HELPER_CAP,
   HELPER_SPEED,
+  LOCK,
   MAX_SIN,
   MID_X,
   NEAR_TOUCH,
@@ -127,6 +128,8 @@ const LATE = 23;
 const SURE = 3;
 /** Where on its paddle it tries to strike the first of two balls, in half-widths toward the far end. */
 const ENDS = [1.2, 1.12, 1.04, 0.95, 0.8, 0.6, 0.3, 0];
+/** It likes to have this many u to spare when it goes from one ball to the next: two frames of dragging. */
+const EASE = 2 * DRAG_STEP;
 /** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
 const HOPE = -5;
 /** The tide's swing is split into this many parts in what it remembers of its practice. */
@@ -136,6 +139,9 @@ const BREATH = BREATH_TICKS * TICK;
 /** What it costs, against 100 for a clean winner, when two balls come home together in its picture, and after serves it cannot see yet. */
 const FEAR = 1000;
 const SERVE_FEAR = 10000;
+
+/** How far it can get in this long: by dragging, or by lifting its finger and landing it further on, if that is quicker. */
+const reach = (seconds: number) => Math.max(seconds * (DRAG_STEP / FRAME), (seconds - LIFT_FRAMES * FRAME) * GLIDE_SPEED + LOCK);
 
 /** Hand speed as the paddle smooths it: what one frame leaves of it, and what one u of movement adds. */
 const FADE = Math.exp(-PVX_DECAY * FRAME);
@@ -279,7 +285,7 @@ export class SkilledBot {
       x = inside(ball.x + ball.vx * late),
       gap = Math.abs(x - this.at) - (this.width / 2 + CAP_R),
       frames = Math.floor((ball.time + late) / FRAME);
-    if (Math.abs(x - this.at) <= NEAR_TOUCH || frames * DRAG_STEP >= gap || (frames - LIFT_FRAMES) * GLIDE_STEP <= frames * DRAG_STEP) return;
+    if (Math.abs(x - this.at) <= NEAR_TOUCH || frames * DRAG_STEP >= gap || reach(frames * FRAME) <= frames * DRAG_STEP) return;
     this.lifted = { frames: LIFT_FRAMES, to: this.under(ball), double: false };
   }
 
@@ -287,8 +293,9 @@ export class SkilledBot {
   private saveBoth(one: Arrival | undefined, two: Arrival | undefined): boolean {
     if (!one || !two || one.time <= 0 || one.time > 0.75 || two.time - one.time > 0.4) return this.drop();
     const late = LATE / two.vy,
-      room = (two.time - one.time + late) * GLIDE_SPEED - (Math.abs(two.x + two.vx * late - one.x) - this.width);
-    if (room > 90) return this.drop();
+      // What it would have to spare by dragging from one end of its paddle under the first ball to the other end under the second.
+      room = ((two.time - one.time + late) / FRAME - 1) * DRAG_STEP - Math.max(0, Math.abs(inside(two.x + two.vx * late) - one.x) - this.width - CAP_R);
+    if (room > EASE) return this.drop();
     const plan = this.both(one, two, LIFT_FRAMES, false);
     if (plan.margin <= HOPE) return false;
     this.shot = null;
@@ -316,7 +323,7 @@ export class SkilledBot {
       let first = -Infinity,
         second = -Infinity;
       for (let t = Math.max(0, one.time); t < end; t += 2 * TICK) {
-        const me = toward(at, to, GLIDE_SPEED * Math.max(0, t - frames * FRAME));
+        const me = this.glided(at, to, t - frames * FRAME);
         first = Math.max(first, this.spare(a, t, me));
         second = Math.max(second, this.spare(b, t, me));
       }
@@ -329,23 +336,39 @@ export class SkilledBot {
       [one, two],
       [two, one],
     ]) {
-      const to = this.under(b),
-        way = Math.sign(to - a.x),
+      const far = this.under(b),
+        way = Math.sign(far - a.x),
         meet = Math.max(0, Math.floor(a.time / FRAME));
       for (let n = Math.max(soonest, meet - 4); n <= Math.max(soonest, meet + 2); n++) {
         if (up) {
-          weigh(a, b, this.at, to, n, 0);
+          for (const to of this.landings(this.at, far, b, n)) weigh(a, b, this.at, to, n, 0);
           continue;
         }
         for (const end of ENDS) {
           const at = clampRail(a.x + way * ((end * this.width) / 2 - GLIDE_SPEED * Math.max(0, a.time - n * FRAME)), this.width);
-          if (ready(at) <= n) weigh(a, b, at, to, n, 0);
+          if (ready(at) <= n) for (const to of this.landings(at, far, b, n)) weigh(a, b, at, to, n, 0);
         }
         // Once it has a plan it leans toward keeping it, so it does not waver between two that are equally good.
-        if (kept !== null && kept.frames - 1 === n && ready(kept.at) <= n) weigh(a, b, kept.at, to, n, 1);
+        if (kept !== null && kept.frames - 1 === n && ready(kept.at) <= n) for (const to of this.landings(kept.at, far, b, n)) weigh(a, b, kept.at, to, n, 1);
       }
     }
     return (this.plan = best);
+  }
+
+  /**
+   * Where to land to go from `at` to ball `b`: right under it, or, when the glide would not get that far in time, just
+   * as far as it does get. A paddle closer than 18 u to the finger locks onto it at once, so landing short gains those 18 u.
+   */
+  private landings(at: number, far: number, b: Arrival, frames: number) {
+    const reach = Math.max(0, b.time + LATE / b.vy - frames * FRAME - 2 * TICK) * GLIDE_SPEED + LOCK;
+    return Math.abs(far - at) <= reach || reach <= NEAR_TOUCH ? [far] : [toward(at, far, reach), far];
+  }
+
+  /** Where a paddle is `seconds` after a finger lands at `to`: there at once when that is near, and otherwise gliding until it locks on. */
+  private glided(at: number, to: number, seconds: number) {
+    if (seconds <= 0) return at;
+    const me = toward(at, to, GLIDE_SPEED * seconds);
+    return Math.abs(to - at) <= NEAR_TOUCH || Math.abs(to - me) <= LOCK ? to : me;
   }
 
   /** How many u a paddle at `me` has to spare as it meets ball `a` at time `t`. Below 0 it does not touch it. */
@@ -361,11 +384,11 @@ export class SkilledBot {
     return clampRail(toward(from, clampRail(p - Math.sign(run) * Math.min(Math.abs(run), frames) * DRAG_STEP, this.width), DRAG_STEP), this.width);
   }
 
-  /** How long after crossing the contact line a ball meets a paddle at `at`: 0 on its flat face, later on a rounded end, and never if it is out of reach or within `sure` u of that. */
+  /** How long after crossing the contact line a ball will meet a paddle that is at `at` from now on: 0 on its flat face, later on a rounded end, and never if it is out of reach or within `sure` u of that. */
   private delay(a: Arrival, at: number, sure = 0) {
     const flat = this.width / 2 - CAP_R - sure;
     if (Math.abs(a.x - at) - flat > CAP_REACH + (Math.abs(a.vx) * CAP_REACH) / a.vy) return Infinity;
-    for (let wait = 0; wait * a.vy < CAP_REACH - 0.5; wait += TICK) {
+    for (let wait = Math.max(0, -a.time); wait * a.vy < CAP_REACH - 0.5; wait += TICK) {
       const d = Math.max(0, Math.abs(inside(a.x + a.vx * wait) - at) - flat),
         up = CAP_REACH - wait * a.vy;
       if (d * d + up * up <= CAP_REACH * CAP_REACH) return wait;
@@ -754,11 +777,8 @@ export class SkilledBot {
           // The next ball is already in sight, so this shot must leave time to reach it, by dragging or by landing under it.
           const late = LATE / next.vy,
             turn = FRAME * (Math.floor((frames * FRAME + rest + 0.003) / FRAME) + 1),
-            left = next.time + late - turn,
-            settled = run === 0 && Math.abs(this.at - clampRail(p, this.width)) <= (frames - LIFT_FRAMES) * DRAG_STEP,
-            reach = Math.max((left / FRAME) * DRAG_STEP, left * GLIDE_SPEED - (settled ? 0 : LIFT_FRAMES * GLIDE_STEP)),
-            spare = reach - Math.max(0, Math.abs(inside(next.x + next.vx * late) - at) - half - 13) - 4;
-          if (spare < 0) cost += 1500 - 10 * spare;
+            spare = reach(next.time + late - turn) - Math.max(0, Math.abs(inside(next.x + next.vx * late) - at) - half - CAP_R);
+          if (spare < EASE) cost += (spare < 0 ? 1500 : 0) + 10 * (EASE - spare);
         }
         const seen = strike === null ? 0 : this.foresee(worlds[0], ball.i, strike, at);
         tried.push({ shot: { i: ball.i, offset, run, value: seen - cost }, strike, at, seen, cost });
