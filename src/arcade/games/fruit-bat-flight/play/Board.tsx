@@ -17,6 +17,7 @@ import type { FlightLevel } from '../flight/levels';
 import { flightGlider } from '../three/gliders';
 import { endlessScenery } from './choose';
 import { FlightRun } from './controller';
+import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { FlightStage } from './scene';
@@ -107,8 +108,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const sky = useRef(atmosphere);
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
-    run.step(dt);
-    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments, run.cheers, run.tailwind());
+    drawFlightFrame(run, stage, dt, w, h, reduced, sky.current);
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);

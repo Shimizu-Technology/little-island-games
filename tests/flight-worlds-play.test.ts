@@ -1,0 +1,347 @@
+/**
+ * p2.07 (issue #191): the world ideas on screen match the rules. Real proved flights are flown through
+ * the board's own frame (play/frame.ts: the rules, then the forest), so what is checked is what a child
+ * sees: drift and breathing drawn where they count, gust streaks showing the gust's way at least a second
+ * before it blows (a still arrow under Reduce Motion), the tailwind pulse drawn from the speed the rules
+ * fly, and Endless changing scenery every 25 trees, W1 to W6 and round again, with the rules untouched.
+ */
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Matrix4, type InstancedMesh } from 'three';
+import { defaultLook } from '../src/islander/look';
+import type { WorldId } from '../src/arcade/types';
+import { decodeSteps, fly, type Step } from '../src/arcade/games/fruit-bat-flight/flight/bot';
+import { courseFor, midAt, openAt } from '../src/arcade/games/fruit-bat-flight/flight/course';
+import { flightStep, seconds, type FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
+import { FLYING_WORLDS, flightLevel, flightLevels, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
+import { provedFlight } from '../src/arcade/games/fruit-bat-flight/flight/proved';
+import { engineOn } from '../src/arcade/games/fruit-bat-flight/flight/prove';
+import { DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
+import { FLIGHT_3D, endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
+import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
+import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
+import { FLIGHT_LOOKS, tailwindLength, tailwindStrength, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three';
+import type { FlightProofs } from '../scripts/arcade/prove-flight';
+
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+
+const proofs: FlightProofs = JSON.parse(readFileSync(new URL('./fixtures/flight-proofs.json', import.meta.url), 'utf8'));
+
+type Batch = { mesh: InstancedMesh };
+type Internals = { trunks: { lit: Batch }[]; windStreaks: Batch; windStillArrows: Batch; tailwindStreaks: Batch; decor: Batch };
+const internals = (stage: FlightStage) => stage.world as unknown as Internals;
+const m4 = new Matrix4();
+const matrices = (b: Batch) => Array.from({ length: b.mesh.visible ? b.mesh.count : 0 }, (_, i) => (b.mesh.getMatrixAt(i, m4), m4.elements.slice()));
+
+type Seen = { run: FlightRun; stage: FlightStage; before: FlightState; changed: WorldId | null };
+type FlyOptions = { width?: number; height?: number; reduced?: boolean; scenery?: readonly WorldId[]; visit?: (seen: Seen) => void; onStage?: (stage: FlightStage) => void };
+
+/**
+ * Flies recorded steps through a FlightRun and a FlightStage exactly as the board does, a frame of four
+ * ticks at a time; a frame is cut short where a step falls, so every tap lands on its own tick.
+ */
+function flyBoard(level: FlightLevel | 'endless', steps: readonly Step[], o: FlyOptions = {}) {
+  const run = new FlightRun(level, 0, false);
+  run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} });
+  const stage = new FlightStage({ world: level === 'endless' ? 'w1' : level.world, scenery: o.scenery, look: defaultLook });
+  o.onStage?.(stage);
+  let k = 0;
+  for (let frames = 0; frames < 200_000; frames++) {
+    const s = run.state;
+    while (k < steps.length && steps[k].time <= s.time) {
+      expect(steps[k].input, 'clear flights only tap').toBe('tap');
+      run.tap();
+      k++;
+    }
+    if (run.result()) break;
+    const ticks = k < steps.length ? Math.max(1, Math.min(4, steps[k].time - s.time)) : 4;
+    if (!run.moving && k >= steps.length && s.phase !== 'start') break;
+    const was = stage.world.worldId;
+    drawFlightFrame(run, stage, ticks * DT, o.width ?? 390, o.height ?? 844, o.reduced ?? false);
+    o.visit?.({ run, stage, before: s, changed: stage.world.worldId !== was ? stage.world.worldId : null });
+  }
+  return { run, stage };
+}
+
+const levelSteps = (level: FlightLevel) => decodeSteps(proofs.levels[level.id][level.seeds[0]].clear.off);
+
+describe('drift and breathing are drawn from the values that count', () => {
+  it('draws every opening edge within 1% of H of where the rules count it, frame by frame, in every world that moves its openings', () => {
+    const worst: Record<string, number> = {};
+    for (const id of ['w3-8', 'w4-8', 'w5-1', 'w5-8', 'w6-8'] as const) {
+      const level = flightLevel(id)!;
+      const course = courseFor(level, level.seeds[0]);
+      let compared = 0;
+      worst[id] = 0;
+      flyBoard(level, levelSteps(level), {
+        visit: ({ run, stage }) => {
+          const s = run.state;
+          const t = seconds(s.time);
+          const drawn = matrices(internals(stage).trunks[0].lit).concat(matrices(internals(stage).trunks[1].lit));
+          s.trees.forEach((p, j) => {
+            const tree = course.tree(s.first + j);
+            const half = openAt(tree, p.open, t, s.x) / 2;
+            const mid = midAt(tree, t, s.x);
+            const halves = drawn.filter(e => Math.abs(e[12] - tree.x * WORLD_H) < 1e-6);
+            if (!halves.length) return;
+            const low = halves.find(e => e[5] > 0)!;
+            const high = halves.find(e => e[5] < 0)!;
+            const err = Math.max(Math.abs(low[13] / WORLD_H - (mid - half)), Math.abs(high[13] / WORLD_H - (mid + half)));
+            worst[id] = Math.max(worst[id], err);
+            expect(err, `${id} tree ${s.first + j} at ${t.toFixed(3)} s`).toBeLessThan(0.01);
+            compared++;
+          });
+        },
+      });
+      expect(compared, id).toBeGreaterThan(1000);
+    }
+    console.log('drawn opening edge against the rules, worst (H):', worst);
+  });
+});
+
+/** Gusts in a flight: for each, its direction, when it began blowing, and what was drawn in the second before. */
+function gustsOf(level: FlightLevel | 'endless', steps: readonly Step[], reduced: boolean, scenery?: readonly WorldId[]) {
+  const frames: { t: number; mode: string | null; dir: number; streaks: number[]; arrows: number[] }[] = [];
+  flyBoard(level, steps, {
+    reduced,
+    scenery,
+    visit: ({ run, stage }) => {
+      const s = run.state;
+      const w = internals(stage);
+      // A streak or arrow points up when its turn about z is 0, down when it is half a turn.
+      const way = (e: number[]) => Math.sign(e[5]);
+      frames.push({
+        t: seconds(s.time),
+        mode: s.wind?.mode ?? null,
+        dir: s.wind?.dir ?? 0,
+        streaks: matrices(w.windStreaks).filter(e => Math.hypot(e[4], e[5]) >= 0.5).map(way),
+        // The tailwind's forward arrow lies on its side (e[5] = 0); gust arrows point up or down.
+        arrows: matrices(w.windStillArrows).filter(e => Math.abs(e[5]) > 1e-6).map(way),
+      });
+    },
+  });
+  const gusts: { dir: number; at: number; before: typeof frames }[] = [];
+  for (let i = 1; i < frames.length; i++)
+    if (frames[i].mode === 'blowing' && frames[i - 1].mode !== 'blowing')
+      gusts.push({ dir: frames[i].dir, at: frames[i].t, before: frames.filter(f => f.t >= frames[i].t - 1 && f.t < frames[i].t) });
+  return gusts;
+}
+
+describe('gust streaks show the gust\'s way at least a second before it blows', () => {
+  const gustLevels = () => flightLevels().filter(l => l.recipe.gust);
+
+  it('in every level with gusts: at least ten full streaks, all pointing the gust\'s way, on every frame of the second before', () => {
+    let checked = 0;
+    for (const level of gustLevels()) {
+      const gusts = gustsOf(level, levelSteps(level), false);
+      expect(gusts.length, level.id).toBeGreaterThan(2);
+      for (const g of gusts) {
+        expect(g.before.length, `${level.id} gust at ${g.at}`).toBeGreaterThanOrEqual(59);
+        for (const f of g.before) {
+          expect(f.streaks.length, `${level.id} gust at ${g.at.toFixed(2)} s: streaks at ${f.t.toFixed(3)} s`).toBeGreaterThanOrEqual(10);
+          expect(new Set(f.streaks), `${level.id} gust at ${g.at.toFixed(2)} s: way at ${f.t.toFixed(3)} s`).toEqual(new Set([g.dir]));
+        }
+        checked++;
+      }
+    }
+    console.log('gusts checked across', gustLevels().length, 'levels:', checked);
+  });
+
+  it('under Reduce Motion: no streaks, one still arrow pointing the gust\'s way through the second before', () => {
+    for (const id of ['w4-1', 'w5-4', 'w6-8'] as const) {
+      const level = flightLevel(id)!;
+      for (const g of gustsOf(level, levelSteps(level), true))
+        for (const f of g.before) {
+          expect(f.streaks, id).toEqual([]);
+          expect(f.arrows, `${id} gust at ${g.at.toFixed(2)} s`).toEqual([g.dir]);
+        }
+    }
+  });
+});
+
+describe('Dawn Canopy\'s tailwind pulse can be seen, and is the pulse the rules fly', () => {
+  it('draws the share of speed the rules fly on every frame, longer lines at the fastest, a still arrow under Reduce Motion', () => {
+    for (const id of ['w6-1', 'w6-8'] as const) {
+      const level = flightLevel(id)!;
+      const course = courseFor(level, level.seeds[0]);
+      const plain = level.recipe.speed;
+      let worst = 0;
+      const lengths: { u: number; len: number }[] = [];
+      flyBoard(level, levelSteps(level), {
+        visit: ({ run, stage }) => {
+          const s = run.state;
+          const shown = stage.world.tailwindShown;
+          if (s.phase !== 'fly') return expect(shown, `${id} ${s.phase}`).toBeNull();
+          // The speed the rules fly this moment, measured from one tick of the engine itself.
+          const next = flightStep(s, { type: 'tick' }, DT);
+          if (next.phase !== 'fly') return;
+          const measured = (next.x - s.x) / DT / plain - 1;
+          worst = Math.max(worst, Math.abs(shown! - measured));
+          const u = tailwindStrength({ share: shown!, amp: level.recipe.tailwind!.amp });
+          const line = matrices(internals(stage).tailwindStreaks)[0];
+          if (line) lengths.push({ u, len: Math.hypot(line[4], line[5]) });
+        },
+      });
+      expect(worst, id).toBeLessThan(1e-9);
+      expect(course.recipe(0).tailwind).not.toBeNull();
+      // Visible: at the pulse's fastest the lines are about three times as long as at its slowest.
+      const fast = lengths.filter(l => l.u > 0.95);
+      const slow = lengths.filter(l => l.u < 0.05);
+      expect(fast.length && slow.length, id).toBeTruthy();
+      const avg = (xs: typeof lengths) => xs.reduce((a, l) => a + l.len, 0) / xs.length;
+      expect(avg(fast) / avg(slow), id).toBeGreaterThan(2.5);
+      expect(avg(fast), id).toBeCloseTo(tailwindLength(1), 1);
+    }
+    // Reduce Motion: no lines, and one still forward arrow whose size follows the pulse.
+    const level = flightLevel('w6-3')!;
+    const sizes: { u: number; size: number }[] = [];
+    flyBoard(level, levelSteps(level), {
+      reduced: true,
+      visit: ({ run, stage }) => {
+        if (run.state.phase !== 'fly') return;
+        expect(internals(stage).tailwindStreaks.mesh.count).toBe(0);
+        const forward = matrices(internals(stage).windStillArrows).filter(e => Math.abs(e[5]) < 1e-6);
+        expect(forward.length).toBe(1);
+        sizes.push({ u: tailwindStrength({ share: stage.world.tailwindShown!, amp: level.recipe.tailwind!.amp }), size: Math.hypot(forward[0][0], forward[0][1]) });
+      },
+    });
+    const big = sizes.filter(s => s.u > 0.9).map(s => s.size);
+    const small = sizes.filter(s => s.u < 0.1).map(s => s.size);
+    expect(Math.min(...big)).toBeGreaterThan(Math.max(...small) * 1.5);
+  });
+
+  it('draws no tailwind in any world without one, nor in Endless', () => {
+    for (const w of FLYING_WORLDS.slice(0, 5)) {
+      const level = flightLevel(`${w}-8`)!;
+      expect(level.recipe.tailwind, w).toBeNull();
+      let frames = 0;
+      flyBoard(level, levelSteps(level).slice(0, 40), {
+        visit: ({ stage }) => {
+          frames++;
+          expect(stage.world.tailwindShown).toBeNull();
+          expect(internals(stage).tailwindStreaks.mesh.count).toBe(0);
+        },
+      });
+      expect(frames).toBeGreaterThan(100);
+    }
+  });
+});
+
+describe('Endless travels through the worlds every 25 trees, with the rules untouched', () => {
+  let steps: Step[] = [];
+  const builders: { calls: number; restore: (() => void)[] } = { calls: 0, restore: [] };
+  const every = (): WorldId[] => [...FLYING_WORLDS];
+
+  beforeAll(() => {
+    // The planning bot flies Endless far enough to see every world and Sunset Forest again.
+    const seed = provedFlight().endlessSeeds[0];
+    const e = engineOn(courseFor('endless', seed), null);
+    const flight = fly(e.engine, e.create(seed, false), { stop: s => s.passed >= 6 * ENDLESS_SCENERY_TREES + 6, maxSeconds: 400 });
+    expect(flight.state.passed).toBeGreaterThanOrEqual(6 * ENDLESS_SCENERY_TREES + 6);
+    steps = flight.steps;
+    // Count every scenery builder call, in every world.
+    for (const look of Object.values(FLIGHT_LOOKS)) {
+      const sc = look!.scenery as unknown as Record<string, unknown>;
+      for (const key of ['trunk', 'trunkInk', 'crown', 'floor', 'farHill', 'nearHill', 'farTree', 'cloud'] as const) {
+        const f = sc[key] as ((...a: unknown[]) => unknown) | null;
+        if (!f) continue;
+        sc[key] = (...a: unknown[]) => (builders.calls++, f(...a));
+        builders.restore.push(() => (sc[key] = f));
+      }
+    }
+  }, 600_000);
+  afterAll(() => builders.restore.forEach(r => r()));
+
+  it('changes world as tree 26, 51, ... comes up, in order W1 to W6 and round again, each prepared ahead and swapped in building nothing', () => {
+    const changes: { to: WorldId; next: number }[] = [];
+    let perFrame = 0;
+    flyBoard('endless', steps, {
+      scenery: every(),
+      // Building the first world, before the first frame, is not a frame.
+      onStage: () => (builders.calls = 0),
+      visit: ({ run, stage, changed }) => {
+        const v = run.view();
+        perFrame = Math.max(perFrame, builders.calls);
+        if (changed) {
+          changes.push({ to: changed, next: v.next!.index });
+          expect(builders.calls, `building on the frame that changed to ${changed}`).toBe(0);
+        }
+        builders.calls = 0;
+        void stage;
+      },
+    });
+    expect(changes).toEqual([
+      { to: 'w2', next: 25 },
+      { to: 'w3', next: 50 },
+      { to: 'w4', next: 75 },
+      { to: 'w5', next: 100 },
+      { to: 'w6', next: 125 },
+      { to: 'w1', next: 150 },
+    ]);
+    // A piece a frame while preparing: never more than one builder on any frame.
+    expect(perFrame).toBeLessThanOrEqual(1);
+  });
+
+  it('flies exactly the same flight with the scenery travelling or staying in Sunset Forest: the same rules state, the same place drawn, every frame', () => {
+    const on: { state: string; rider: number[]; camera: number[] }[] = [];
+    const record = (into: typeof on) => ({ run, stage }: Seen) =>
+      into.push({
+        state: JSON.stringify(run.state),
+        rider: [stage.world.riderPlacementNow.worldX, stage.world.riderPlacementNow.worldY, stage.world.noseAngleDeg],
+        camera: stage.world.camera.position.toArray(),
+      });
+    const worlds = new Set<WorldId>();
+    flyBoard('endless', steps, { scenery: every(), visit: seen => (record(on)(seen), worlds.add(seen.stage.world.worldId)) });
+    const off: typeof on = [];
+    flyBoard('endless', steps, { scenery: ['w1'], visit: seen => (record(off)(seen), expect(seen.stage.world.worldId).toBe('w1')) });
+    expect(worlds.size).toBe(6);
+    expect(on.length).toBe(off.length);
+    for (let i = 0; i < on.length; i++) {
+      expect(on[i].state, `rules state at frame ${i}`).toBe(off[i].state);
+      expect(on[i].rider, `drawn Islander at frame ${i}`).toEqual(off[i].rider);
+      expect(on[i].camera, `camera at frame ${i}`).toEqual(off[i].camera);
+    }
+  });
+
+  it('brings in gusts from tree 40 with the same streaks, a second ahead, in whatever world it is in', () => {
+    const gusts = gustsOf('endless', steps, false, every());
+    expect(gusts.length).toBeGreaterThan(5);
+    for (const g of gusts)
+      for (const f of g.before) {
+        expect(f.streaks.length).toBeGreaterThanOrEqual(10);
+        expect(new Set(f.streaks)).toEqual(new Set([g.dir]));
+      }
+  });
+
+  it('follows each world\'s switch: today and at the checkpoint Endless stays in Sunset Forest; with every world on it visits all six', () => {
+    const served = FLIGHT_3D as Set<string>;
+    const was = [...served];
+    try {
+      served.clear();
+      expect(endlessScenery()).toEqual(['w1']);
+      for (const w of ['w1', 'endless']) served.add(w);
+      expect(endlessScenery()).toEqual(['w1']);
+      // At the checkpoint the stage never changes or prepares a world.
+      let prepare: ReturnType<typeof vi.spyOn> | null = null;
+      let set: ReturnType<typeof vi.spyOn> | null = null;
+      const { run, stage } = flyBoard('endless', steps, {
+        scenery: endlessScenery(),
+        onStage: st => {
+          prepare = vi.spyOn(st.world, 'prepareWorld');
+          set = vi.spyOn(st.world, 'setWorld');
+        },
+        visit: ({ stage: st }) => expect(st.world.worldId).toBe('w1'),
+      });
+      expect(run.state.passed).toBeGreaterThan(6 * ENDLESS_SCENERY_TREES);
+      expect(prepare).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      stage.dispose();
+      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6', 'learn']) served.add(w);
+      expect(endlessScenery()).toEqual(every());
+    } finally {
+      served.clear();
+      for (const w of was) served.add(w);
+    }
+  });
+});
