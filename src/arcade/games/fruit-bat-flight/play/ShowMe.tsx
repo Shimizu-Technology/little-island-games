@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
@@ -92,7 +92,8 @@ export function FlightShowMe({ learning, active = true }: { learning: boolean; a
   // lesson or motion setting is handled by the next frame instead (`frame`), so it can never undo a still already drawn:
   // Reduce Motion's answer can arrive after the surface has drawn its one still frame with it. Only a live surface leaves
   // anything to let go: with no surface there is no cleanup, so coming back never undoes the still the new surface draws.
-  useEffect(() => {
+  // A layout effect, as in the other games' lessons, so the reset always runs before the surface's next draw.
+  useLayoutEffect(() => {
     if (!active) return;
     return () => {
       showing.current?.stage.dispose();
