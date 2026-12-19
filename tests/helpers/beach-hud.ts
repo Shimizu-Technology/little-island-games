@@ -26,7 +26,7 @@ const ROWS = BEACH_DEVICES.flatMap(d => {
 /** Solo iPads are not in the table, but they use the top bar too, so every fixture covers them as well. */
 const PADS = BEACH_DEVICES.filter(d => d.h > 450 && d.w >= 744).map(d => ({ d, mode: 'solo' as HudMode }));
 
-/** How much of the board the shared header covers: its 48 pt bar, or nothing for two players and short landscape phones. */
+/** This is how much of the board the shared header covers: its 48 pt bar, or nothing for two players and short landscape phones. */
 export const overlayTopOf = (mode: HudMode, w: number, h: number) => (mode === 'solo' && !(w > h && h <= 450) ? 48 : 0);
 
 /** Every viewport as the table frames it, and again as the arcade route sizes the board inside the safe areas. */

@@ -56,14 +56,14 @@ export const beachWorld = {
   },
 };
 type Scene = typeof import('../../src/arcade/games/beach-ball/play/scene');
-/** The real scene builder, which also keeps each state it drew. */
+/** This is the real scene builder, and it also keeps each state it drew. */
 export const scene = (actual: Scene): Scene => ({
   ...actual,
   beachScene: (s, o) => { runtime.state = s; return actual.beachScene(s, o); },
 });
 
 let tree: ReactTestRenderer | undefined;
-/** Call it before each test: a clean board, a clean keyboard, and no network. */
+/** Call this before each test for a clean board, a clean keyboard, and no network. */
 export function setUp() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { reduced: false, readerOn: false, gl: null, frame: null, state: null, said: [], net: [], keys: {}, clock: 0 });
@@ -78,7 +78,7 @@ export function setUp() {
   vi.stubGlobal('WebSocket', class { constructor(url: string) { refuse(`websocket ${url}`); } });
   vi.stubGlobal('EventSource', class { constructor(url: string) { refuse(`eventsource ${url}`); } });
 }
-/** Call it after each test. Nothing in any round may have reached for the network. */
+/** Call this after each test. Nothing in any round may have reached for the network. */
 export async function tearDown() {
   await unmount();
   expect(runtime.net).toEqual([]);
@@ -108,7 +108,7 @@ async function draw() {
   const page = <Suspense fallback={null}>{el}</Suspense>;
   await act(async () => { if (tree) tree.update(page); else tree = create(page); });
 }
-/** Mounts a fresh round of this world at this size, and draws its first frame. */
+/** This mounts a fresh round of this world at this size, and draws its first frame. */
 export async function mount(round: BeachRound, mode: Mode, size: Size = { w: 390, h: 844 }, over: Record<string, unknown> = {}) {
   await unmount();
   runtime.gl = null;
@@ -129,20 +129,20 @@ export async function mount(round: BeachRound, mode: Mode, size: Size = { w: 390
   await vi.waitFor(async () => { await act(async () => {}); if (!runtime.gl) throw new Error('the board is still loading'); }, { timeout: 60_000 });
   await frame();
 }
-/** Gives the board new props, as the shared screen does for a Pause sheet, a Helper switch or a turned device. */
+/** This gives the board new props, as the shared screen does for a Pause sheet, a Helper switch or a turned device. */
 export async function update(over: Record<string, unknown>) {
   Object.assign(board.props, over);
   await draw();
 }
 export const turnTo = ({ w, h }: Size) => update({ width: w, height: h, overlayTop: overlayTopOf(board.mode, w, h) });
 
-/** One drawn frame of `dt` seconds, or of nothing while the board is paused. */
+/** This draws one frame of `dt` seconds, or of nothing while the board is paused. */
 export async function frame(dt = 1 / 60) {
   const gl = runtime.gl!;
   await act(async () => gl.onFrame({} as never, 0, 0, gl.active ? dt : 0));
 }
 export const state = () => runtime.state!;
-/** Puts a state into the running match: the board's run reads the very object it last drew. */
+/** This puts a state into the running match: the board's run reads the very object it last drew. */
 export function place(s: Partial<BeachPlayState>) {
   Object.assign(state(), structuredClone(s));
 }
@@ -153,20 +153,20 @@ export const has = (id: string) => all(id).length > 0;
 export const rectOf = (id: string): Rect => all(id)[0].rect;
 export const text = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : text(c))).join('');
 export const words = (id: string) => text(all(id)[0].node);
-/** The court as the last drawn frame frames it, from the size and the insets the beach itself was given. */
+/** This is the court as the last drawn frame frames it, from the size and the insets the beach itself was given. */
 export async function framing(): Promise<BeachFraming> {
   const { beachFraming } = await import('../../src/arcade/games/beach-ball/play/framing');
   const f = runtime.frame!;
   return beachFraming(f.width, f.height, f.insets!, f.mode!);
 }
 
-/** One pointer event on the web build's own touch surface, at a point across the screen. */
+/** This sends one pointer event to the web build's own touch surface, at a point on the screen. */
 export async function pointer(type: 'Down' | 'Move' | 'Up', id: number, x: number, y: number) {
   const area = tree!.root.findAll(n => (n.type as unknown) === 'div' && n.props['data-testid'] === 'beach-touch')[0];
   const currentTarget = { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} };
   await act(async () => { area.props[`onPointer${type}`]({ button: 0, pointerId: id, clientX: x, clientY: y, currentTarget, preventDefault() {} }); });
 }
-/** A key on the web page, with nothing focused. */
+/** This sends a key to the web page, with nothing focused. */
 export async function key(type: 'keydown' | 'keyup', code: string) {
   await act(async () => { for (const k of runtime.keys[type] ?? []) k({ code, repeat: false, target: null, preventDefault() {} }); });
 }

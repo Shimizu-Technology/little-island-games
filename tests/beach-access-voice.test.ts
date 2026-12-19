@@ -22,7 +22,7 @@ const SEED = 22;
 const STRENGTHS: readonly Strength[] = ['gentle', 'steady', 'zippy'];
 const BY = { 2: 'twos', 5: 'fives' } as const;
 
-/** A match as the board runs it, with a screen reader on. `said` keeps each announcement as it was made. */
+/** This is a match as the board runs it, with a screen reader on. `said` keeps each announcement as it was made. */
 function match(round: BeachRound, mode: Mode, o: { strength?: Strength; reader?: boolean } = {}) {
   const run = new BeachRun({ level: round.id, seed: SEED, helper: false, mode, strength: o.strength ?? 'gentle', opening: 0, names: spokenNames(mode, shownNames(mode)) });
   const said: string[] = [], results: BeachPlayResult[] = [];
@@ -31,7 +31,7 @@ function match(round: BeachRound, mode: Mode, o: { strength?: Strength; reader?:
   return { run, said, results, active };
 }
 
-/** The opening line the spec asks for: the players, the mode and the target. */
+/** This is the opening line the spec asks for: the players, the mode and the target. */
 function opening(round: BeachRound, mode: Mode, strength: string): string {
   const free = round.id === 'endless', target = round.target[mode];
   const kind = mode === 'solo' ? (free ? 'Solo Free Play' : 'Solo match') : free ? 'Two-player Free Play' : 'Two-player match';
@@ -39,7 +39,7 @@ function opening(round: BeachRound, mode: Mode, strength: string): string {
   if (target === null) return `${kind}. ${who}. Play as long as you like, then tap Finish.`;
   return `${kind}. ${who}. First to ${target * round.countBy} points${round.countBy === 1 ? '' : `, counting by ${BY[round.countBy]}`}.`;
 }
-/** The result line for a won match, with the winner's points first. */
+/** This is the result line for a won match, with the winner's points first. */
 function result(round: BeachRound, mode: Mode, winner: Seat, points: readonly [number, number]): string {
   const name = winner === 0 ? 'Wren Atoll' : mode === 'solo' ? 'Bibi' : 'Juno Reef';
   const score = `${points[winner] * round.countBy} to ${points[winner === 0 ? 1 : 0] * round.countBy}`;
@@ -47,7 +47,7 @@ function result(round: BeachRound, mode: Mode, winner: Seat, points: readonly [n
 }
 
 /**
- * Plays a match to its end through touches and returns what should have been said on every frame, worked out from
+ * This plays a match to its end through touches and returns what should have been said on every frame, worked out from
  * the rules' own points, cues and winner. `idle` leaves the child's paddle where it is, so Bibi wins.
  */
 function playOut(m: ReturnType<typeof match>, round: BeachRound, mode: Mode, strength: string, idle = false) {

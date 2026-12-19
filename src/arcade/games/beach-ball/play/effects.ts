@@ -190,10 +190,11 @@ export class BeachEffects {
     const playing = s.phase === 'play';
 
     // The drop-in ring shrinks from 3x to 1x onto the serve spot, turning more solid as it lands, and the
-    // surf splash plays at the scoring edge, both on each ball's own serve clock.
+    // surf splash plays at the scoring edge, both on each ball's own serve clock. The ring starts nearly
+    // solid, because any fainter and it falls under 3:1 against the sand of the darker skies.
     for (let i = 0; i < s.balls.length; i++) {
       const b = s.balls[i], v = breathView(s, i);
-      if (v.ring !== null) pieces.push({ kind: 'drop-ring', x: b.x, y: b.y, scale: v.ring, opacity: 0.45 + 0.45 * (1 - (v.ring - 1) / (RING_SCALE - 1)) });
+      if (v.ring !== null) pieces.push({ kind: 'drop-ring', x: b.x, y: b.y, scale: v.ring, opacity: 0.93 + 0.06 * (1 - (v.ring - 1) / (RING_SCALE - 1)) });
       if (v.splash !== null && v.scorer !== null) {
         const since = (BREATH_TICKS - b.wait) * TICK, u = since / SPLASH_SECONDS, y = v.scorer === 0 ? 0 : H, out = v.scorer === 0 ? -1 : 1;
         pieces.push(rm ? { kind: 'surf-splash', x: v.splash, y, opacity: 1 } : { kind: 'surf-splash', x: v.splash, y, scale: 0.8 + 0.6 * ease(u), opacity: 1 - clamp01((u - 0.55) / 0.45) });

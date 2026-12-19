@@ -13,7 +13,7 @@ import type { BeachPlayState } from '../src/arcade/games/beach-ball/play/engine'
 import { BEACH_DEVICES } from './helpers/beach-devices';
 import { flat, HUD_VIEWS } from './helpers/beach-hud';
 import { all, board, frame, framing, has, key, mount, place, pointer, rectOf, runtime, setUp, state, tearDown, update, words } from './helpers/beach-mounted';
-import { childAt, midRally, MODES, ROUNDS, type BeachRound } from './helpers/beach-rounds';
+import { childAt, midRally, MODES, ROUNDS } from './helpers/beach-rounds';
 import { nunitoLines, nunitoWidth } from './helpers/nunito';
 
 vi.mock('react-native', async () => (await import('./helpers/beach-mounted')).reactNative);
@@ -26,7 +26,7 @@ vi.mock('../src/islander/active', async () => (await import('./helpers/beach-mou
 vi.mock('../src/arcade/kit3d/GLStage', async () => (await import('./helpers/beach-mounted')).glStage);
 vi.mock('../src/arcade/games/beach-ball/three/BeachWorld', async () => (await import('./helpers/beach-mounted')).beachWorld);
 vi.mock('../src/arcade/games/beach-ball/play/scene', async original => (await import('./helpers/beach-mounted')).scene(await original()));
-// The web build's own touch surface, in place of the one for type checking.
+// This is the web build's own touch surface, in place of the one for type checking.
 vi.mock('../src/arcade/games/beach-ball/play/Surface', () => import('../src/arcade/games/beach-ball/play/Surface.web'));
 
 const { courtToScreen, rectsOverlap } = await import('../src/arcade/games/beach-ball/play/framing');
@@ -44,7 +44,7 @@ const seatsOf = (mode: Mode): readonly Seat[] => (mode === 'solo' ? [0] : [0, 1]
 const who = (mode: Mode) => (mode === 'solo' ? 'one player' : 'two players');
 const finishButton = () => all('beach-finish')[0].node.findAll(n => (n.type as unknown) === 'Button')[0];
 
-/** Plays on, with `steer` moving each seat's paddle, until the match reports its result. */
+/** This plays on, with `steer` moving each seat's paddle, until the match reports its result. */
 async function playOut(steer: (s: BeachPlayState) => Promise<void>) {
   const free = board.round.target[board.mode] === null;
   for (let f = 0; f < 30 * 400 && !board.results.length; f++) {
@@ -176,7 +176,7 @@ describe('Space and Enter after a pause mid-rally', () => {
   });
 });
 
-/** Pauses, flips Helper on the Pause sheet, comes back, and runs the tap and the count until play goes on. */
+/** This pauses, flips Helper on the Pause sheet, comes back, and runs the tap and the count until play goes on. */
 async function helperOnTheSheet(on: boolean) {
   await update({ active: false });
   await frame();
@@ -209,7 +209,7 @@ describe('Helper, switched on the Pause sheet', () => {
         // The score, the rally, the clock, the tier and every ball's place are the match's own, untouched.
         for (const k of ['points', 'score', 'hits', 'ballRally', 'tick', 'tideClock', 'tier', 'pendingTier', 'rng'] as const) expect(after[k], k).toEqual(before[k]);
         expect(after.balls.map(b => [b.x, b.y, b.rally, b.goals])).toEqual(before.balls.map(b => [b.x, b.y, b.rally, b.goals]));
-        // The spec's numbers: 0.84 times the speed within 378 u/s with Helper, and back up within 450 u/s without.
+        // These are the spec's numbers: 0.84 times the speed within 378 u/s with Helper, and back up within 450 u/s without.
         after.balls.forEach((b, i) => expect(speed(b)).toBeCloseTo(Math.min(on ? 378 : 450, speed(before.balls[i]) * (on ? 0.84 : 1 / 0.84)), 6));
         // Seat 0 widens, and Player 2 with them. Bibi never does.
         expect(runtime.frame!.seats.map(s => !!s.helper)).toEqual([on, mode === 'together' && on]);
@@ -291,7 +291,7 @@ describe('Reduce Motion on the board', () => {
 });
 
 describe('the board\'s own words at the largest text', () => {
-  /** How a line of the board's text draws at twice the system size: its own cap, its padding and its place. */
+  /** This is how a line of the board's text draws at twice the system size, with its own cap, padding and place. */
   function drawnText(id: string) {
     const d = all(id)[0], label = d.node.findAll(n => (n.type as unknown) === 'Text')[0], s = flat(label.props.style), box = flat(d.node.props.style);
     const size = (s.fontSize as number) * Math.min(2, label.props.maxFontSizeMultiplier), pad = 2 * ((s.paddingHorizontal as number) ?? 0);

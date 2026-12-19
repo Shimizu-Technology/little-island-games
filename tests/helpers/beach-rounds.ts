@@ -15,9 +15,9 @@ import { live } from '../../src/arcade/games/beach-ball/play/state';
 import { worldIds, type ArcadeLevel, type LevelId, type WorldId } from '../../src/arcade/types';
 
 export type BeachSwitch = ReadonlySet<WorldId | 'endless'>;
-/** The test's own switch with all eight entries on. The shipped `BEACH_3D` stays empty. */
+/** This is the test's own switch with all eight entries on. The shipped `BEACH_3D` stays empty. */
 export const ALL_3D: BeachSwitch = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
-/** A switch with some worlds on and the others left off. */
+/** This switch has some worlds on and the others left off. */
 export const MIXED_3D: BeachSwitch = new Set<WorldId | 'endless'>(['w1', 'w4', 'endless']);
 if (BEACH_3D.size !== 0) throw new Error('BEACH_3D ships empty, and these tests pass their own switch.');
 
@@ -25,14 +25,14 @@ export type BeachRound = {
   readonly tag: string;
   readonly level: ArcadeLevel | 'endless';
   readonly id: LevelId | 'endless';
-  /** The points a side needs to win, or null where only Finish ends the match. */
+  /** This is the points a side needs to win, or null where only Finish ends the match. */
   readonly target: Readonly<Record<Mode, number | null>>;
-  /** How much each point adds to the scoreboard, and how a screen reader says it. */
+  /** Each point adds this much to the scoreboard, and to the score a screen reader says. */
   readonly countBy: 1 | 2 | 5;
 };
 const level = (tag: string, id: LevelId, target: number, countBy: 1 | 2 | 5 = 1): BeachRound => ({ tag, level: beachLevel(id), id, target: { solo: target, together: target }, countBy });
 
-/** Every way a round can be dealt: each world, Counting Coast's two steps, and Free Play. The targets are the spec's. */
+/** These are the ways a round can be dealt: each world, Counting Coast's two steps, and Free Play. The targets are the spec's. */
 export const ROUNDS: readonly BeachRound[] = [
   level('World 1', 'w1-4', 5),
   level('World 2', 'w2-3', 5),
@@ -45,10 +45,10 @@ export const ROUNDS: readonly BeachRound[] = [
   { tag: 'Free Play', level: 'endless', id: 'endless', target: { solo: null, together: 7 }, countBy: 1 },
 ];
 export const MODES = ['solo', 'together'] as const;
-/** The two players' names as the arcade shows them. Bibi's carries dots for her strength, which nobody reads aloud. */
+/** These are the two players' names as the arcade shows them. Bibi's carries dots for her strength, which nobody reads aloud. */
 export const shownNames = (mode: Mode): [string, string] => (mode === 'solo' ? ['Wren Atoll', 'Bibi ••'] : ['Wren Atoll', 'Juno Reef']);
 
-/** The court seen from the other end, so Seat 1 can watch it as Seat 0 does. */
+/** This turns the court round, so Seat 1 can watch it as Seat 0 does. */
 const turned = (s: BeachPlayState): BeachPlayState => ({
   ...s,
   paddles: [s.paddles[1], s.paddles[0]],
@@ -59,7 +59,7 @@ const turned = (s: BeachPlayState): BeachPlayState => ({
 const PARTNER_RETURNS = 2;
 
 /**
- * Where a child at this seat wants their paddle now, or null to leave it. It reads only what is on the court. Seat
+ * This is where a child at this seat wants their paddle now, or null to leave it. It reads only what is on the court. Seat
  * 0 is the known fixture's own player (`ladderTarget`), who lets the other side score now and then.
  */
 export function childAt(s: BeachPlayState, seat: Seat): number | null {
@@ -72,7 +72,7 @@ export function childAt(s: BeachPlayState, seat: Seat): number | null {
 
 const FRAME = 1 / 60;
 /**
- * A real match played from its first serve until a rally is on: some points played, a ball live on its way to Seat 0
+ * This plays a real match from its first serve until a rally is on: some points played, a ball live on its way to Seat 0
  * in the middle of the court, and, on a two-ball court, both balls live. It stops on a frame the state can be read.
  */
 export function midRally(round: BeachRound, mode: Mode, points = 3, helper = false): BeachPlayState {
