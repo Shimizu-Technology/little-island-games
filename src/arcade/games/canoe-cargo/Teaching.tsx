@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Animated, View } from "react-native";
 import { Button, Copy, Heading } from "../../../board/WarmUI";
 import { nativeDriver, useReducedMotion } from "../../../components/motion";
+import { TeachStart } from "../../TeachStart";
 import { CargoCaptain, CargoCanoe, CargoTile } from "./Art";
 /** Five-second supplied-gap demonstration; it awards nothing and never replaces the real level. */
 export function CargoTeaching({ learning, onHear, onPlay }: { learning: boolean; onHear: () => void; onPlay: () => void }) {
@@ -22,6 +23,6 @@ export function CargoTeaching({ learning, onHear, onPlay }: { learning: boolean;
     <Copy style={{ textAlign: "center" }}>{learning ? "Nine parcels of 1 make 9. A full row always sails; matching the target sends a bonus canoe." : ["Slide the bundle over the open spaces.", "The rope outline shows where it will land.", "Hard drop lands now. A full row sails away.", "Now pack a real hold. Send four canoes!"][reduced ? 3 : phase]}</Copy>
     <Copy style={{ textAlign: "center" }}>Tap the board to turn. Drag sideways to slide. Pull down slowly and hold to fall faster; flick down to land. Tap Hold to save a bundle. The buttons work too.</Copy>
     {learning && <Copy style={{ textAlign: "center" }}>No falling clock. Count, then drop when ready.</Copy>}
-    <Button quiet onPress={() => { setReplay(n => n + 1); onHear(); }}>Show & tell me again</Button><Button onPress={onPlay}>I’m ready · let’s play</Button>
+    <Button quiet onPress={() => { setReplay(n => n + 1); onHear(); }}>Show & tell me again</Button><TeachStart onPlay={onPlay}/>
   </View>;
 }
