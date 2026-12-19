@@ -422,13 +422,10 @@ export function leafBandPt(view: FlightView, height: number): { top: number; bot
 
 /**
  * Where Reduce Motion's still cues go on this screen: in the leaves below the playfield when the band there holds
- * the biggest cue with room round it (every portrait screen), otherwise in Fruit Bat's own HUD (play/StillCue.tsx),
- * as on a phone on its side, where the header leaves only a sliver of leaves. Board and forest both ask this.
+ * the biggest cue with room round it (every portrait screen, under the real header), otherwise in Fruit Bat's own
+ * HUD (play/StillCue.tsx), as on a phone or iPad on its side, where the header leaves only a sliver of leaves.
+ * The forest decides as it lays out each frame, with the view it draws; the board follows (FlightStage.stillCuesInLeaves).
  */
-export function stillCuesInLeaves(width: number, height: number, clearTop: number): boolean {
-  return stillCuesFit(flightView(width, height, undefined, clearTop), height);
-}
-/** The same, for a view already worked out (the forest's own, each frame). */
 export function stillCuesFit(view: FlightView, height: number): boolean {
   const band = leafBandPt(view, height);
   return band.bottom - band.top >= Math.max(STILL_ARROW_PT.blowing * STILL_ARROW_DRAWN, ...STILL_CHEVRON_PT) + 2 * STILL_CUE_PAD_PT;
