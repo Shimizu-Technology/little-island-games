@@ -306,6 +306,8 @@ describe('the board', () => {
         await activate(wrong);
         await frames(3);
         expect(runtime.said.at(-1)).toBe(sayWrong(qs[q], qs[q].choices[wrong]));
+        // Says it was wrong, then reads the whole question again.
+        expect(runtime.said.at(-1)).toBe(`Not ${qs[q].choices[wrong]}. Try again. ${describeQuestion(qs[q])}`);
         await toHover();
       }
       await activate(right);
