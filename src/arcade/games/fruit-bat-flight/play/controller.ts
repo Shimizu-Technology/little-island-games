@@ -7,11 +7,12 @@
  * it before it moves time, so the lift starts on that frame. Taps are never dropped while the board
  * is active, including any made before the first frame is drawn.
  */
-import { flightIn, hearing, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
+import { flightIn, hearing, seconds, speedAt, type FlightCue, type FlightInput, type FlightResult, type FlightState } from '../flight/engine';
 import { courseFor } from '../flight/course';
-import { flightSeed, type FlightLevel } from '../flight/levels';
+import { flightSeed, type FlightLevel, type FlightRecipe } from '../flight/levels';
 import { DT } from '../flight/tuning';
 import type { FlightCheerReason } from '../three/companion';
+import type { FlightTailwindData } from '../three/frame';
 import { cheerFor } from './cheers';
 import { hudChanged, hudGoals, hudOf, type FlightHud, type HudGoals } from './hud';
 import { momentsOf, type FlightMoment } from './moments';
@@ -76,6 +77,24 @@ export class FlightRun {
   get currentHud() {
     return this.hud;
   }
+  /**
+   * Dawn Canopy's tailwind pulse while flying, from the engine's own speed (speedAt) at this moment:
+   * how much faster or slower than its plain speed the glider flies. Null when the world has none or
+   * nothing is flying. The scene draws it; the rules never read it.
+   */
+  tailwind(): FlightTailwindData | null {
+    const s = this.state;
+    if (s.phase !== 'fly') return null;
+    const r = this.course.recipe(s.first);
+    if (!r.tailwind) return null;
+    const t = seconds(s.time);
+    const plain = this.plain?.from === r ? this.plain.recipe : (this.plain = { from: r, recipe: { ...r, tailwind: null } }).recipe;
+    this.pulse.share = speedAt(r, s.helper, t) / speedAt(plain, s.helper, t) - 1;
+    this.pulse.amp = r.tailwind.amp;
+    return this.pulse;
+  }
+  private plain: { from: FlightRecipe; recipe: FlightRecipe } | null = null;
+  private readonly pulse = { share: 0, amp: 0 };
   /** What the scene draws: the engine's own view of the flight. */
   view() {
     return this.rules.view(this.state);

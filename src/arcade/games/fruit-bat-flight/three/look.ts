@@ -12,11 +12,12 @@ import {
   nunuTrunkGeometry,
   nunuTrunkInkGeometry,
 } from './pieces';
+import { DAWN_CANOPY_LOOK, FIREFLY_GROVE_LOOK, MOONLIT_PALMS_LOOK, RAINFOREST_FALLS_LOOK, TRADE_WIND_RIDGE_LOOK } from './worldLooks';
 
 /**
  * Data-driven look for Fruit Bat Flight's 3D worlds: colours AND scenery shapes.
- * Sunset Forest (`w1`) is authored here; p2.07 adds the other worlds by adding entries to `FLIGHT_LOOKS`,
- * each naming its own scenery builders. Every colour is a `#RRGGBB` hex string.
+ * Sunset Forest (`w1`) is authored here; Worlds 2 to 6 are in worldLooks.ts (p2.07), each naming its own
+ * scenery builders (scenery.ts). Every colour is a `#RRGGBB` hex string.
  */
 export type SkyMoodLook = {
   readonly skyTop: string;
@@ -50,6 +51,19 @@ export type SkyMoodLook = {
 };
 
 /**
+ * A world's own decoration, drawn far behind the playfield so it never covers a tree, fruit or the
+ * Islander. Reduce Motion keeps a `twinkle` still in place and removes `drift` and `fall` altogether.
+ */
+export type FlightDecor = {
+  readonly geometry: () => BufferGeometry;
+  readonly motion: 'twinkle' | 'drift' | 'fall';
+  readonly count: number;
+  /** Depth (world units, behind the playfield at 0) and the band of heights it keeps to, in H. */
+  readonly z: number;
+  readonly band: readonly [number, number];
+};
+
+/**
  * Scenery shapes a world chooses. Every builder returns fresh geometry that the world owns and frees.
  * Trunks are one unit wide with the opening edge at y = 0 and the body below it (see `nunuTrunkGeometry`).
  */
@@ -64,6 +78,8 @@ export type FlightScenery = {
   readonly nearHill: (sky: SkyMoodLook) => BufferGeometry;
   readonly farTree: (sky: SkyMoodLook, variant: number) => BufferGeometry;
   readonly cloud: (sky: SkyMoodLook, variant: number) => BufferGeometry;
+  /** Far-off decoration that makes the world its own; null for none. */
+  readonly decor: FlightDecor | null;
 };
 
 export type FlightWorldLook = {
@@ -115,6 +131,7 @@ export const NUNU_FOREST_SCENERY: FlightScenery = {
   farTree: (sky, variant) =>
     variant === 0 ? farPalmGeometry(sky.farTree, sky.farTreeHaze, 1) : farRoundTreeGeometry(sky.farTree, sky.farTreeHaze),
   cloud: cloudPuffGeometry,
+  decor: null,
 };
 
 /**
@@ -231,11 +248,16 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
 };
 
 /**
- * Registry of world looks. Only Sunset Forest (`w1`) is drawn in p2.03;
- * other world ids fall back to Sunset Forest until p2.07 supplies theirs.
+ * Registry of world looks: each flying world has its own (p2.07, three/worldLooks.ts). Number Canopy
+ * (`learn`) flies through Sunset Forest's scenery.
  */
 export const FLIGHT_LOOKS: Partial<Record<WorldId, FlightWorldLook>> = {
   w1: SUNSET_FOREST_LOOK,
+  w2: MOONLIT_PALMS_LOOK,
+  w3: FIREFLY_GROVE_LOOK,
+  w4: TRADE_WIND_RIDGE_LOOK,
+  w5: RAINFOREST_FALLS_LOOK,
+  w6: DAWN_CANOPY_LOOK,
 };
 
 export function flightWorldLook(world: WorldId): FlightWorldLook {

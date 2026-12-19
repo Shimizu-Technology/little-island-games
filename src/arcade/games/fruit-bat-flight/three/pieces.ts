@@ -2,7 +2,7 @@ import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute, PlaneGeo
 import { ball, box, cone, cyl, inflate, merge, paint, rbox } from '../../../kit3d/paint';
 import type { FlightWorldLook, SkyMoodLook } from './look';
 
-type P3 = readonly [number, number, number];
+export type P3 = readonly [number, number, number];
 
 /**
  * Cartoon ink thickness for foreground playfield items (trees, fruit). Trunk geometry keeps its outer
@@ -27,7 +27,7 @@ export const TRUNK_VARIANTS = 2;
  * Flat-shaded triangle sheet with per-vertex colours and optional per-vertex normals.
  * Used for the shapes the kit's primitives can't make: twisted roots, leaves, ribbons and silhouettes.
  */
-class Sheet {
+export class Sheet {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
@@ -196,12 +196,12 @@ const TRUNK_DETAILS: readonly TrunkDetail[] = [
   { proud: 3, knots: [[-0.2, 4.1, 1.3], [-2.9, 7.4, 1]], tufts: [[0.6, 2.7], [-2.4, 6.3], [1.7, 8.6]], root: [0.8, 1.4] },
 ];
 
-function radial(a: number, r: number, y: number): P3 {
+export function radial(a: number, r: number, y: number): P3 {
   return [Math.sin(a) * r, y, Math.cos(a) * r];
 }
 
 /** Flattened patch on the trunk surface: a fan between `rIn` (rim) and `rOut` (bulge), within the counted width. */
-function barkPatch(s: Sheet, a: number, y: number, ha: number, hy: number, rIn: number, rOut: number, color: string, n = 8): void {
+export function barkPatch(s: Sheet, a: number, y: number, ha: number, hy: number, rIn: number, rOut: number, color: string, n = 8): void {
   const centre = radial(a, rOut, y);
   const cn = radial(a, 1, 0);
   for (let k = 0; k < n; k++) {
@@ -335,7 +335,7 @@ export function nunuCrownGeometry(look: FlightWorldLook): BufferGeometry {
  * ---------------------------------------------------------------------------------------------- */
 
 /** Deterministic 0..1 noise for authored geometry (no Math.random). */
-function noise(n: number): number {
+export function noise(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
@@ -345,7 +345,7 @@ function noise(n: number): number {
  * (radians, 0 = up, PI = hanging down), domed normals so it shades like a cushion, and a lit upper half
  * and a shaded lower half split along its midrib.
  */
-function softLeaf(s: Sheet, cx: number, cy: number, z: number, rx: number, ry: number, tipAngle: number, light: string, shade: string, n = 12): void {
+export function softLeaf(s: Sheet, cx: number, cy: number, z: number, rx: number, ry: number, tipAngle: number, light: string, shade: string, n = 12): void {
   const centre: P3 = [cx, cy, z + 0.08 * Math.min(rx, ry)];
   const up: P3 = [0, 0, 1];
   const tipX = -Math.sin(tipAngle);

@@ -15,6 +15,7 @@ import type { LagoonInsets } from '../../scrolling/Board';
 import type { FlightResult } from '../flight/engine';
 import type { FlightLevel } from '../flight/levels';
 import { flightGlider } from '../three/gliders';
+import { endlessScenery } from './choose';
 import { FlightRun } from './controller';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
@@ -66,8 +67,13 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const [glider] = useState(() => flightGlider(outfit));
   const [run] = useState(() => new FlightRun(level, seed, helper, best));
   const stage = useMemo(
-    // Endless keeps Sunset Forest's scenery in this build. Tavi flies alongside (three/tavi.ts).
-    () => new FlightStage({ world: level === 'endless' ? 'w1' : level.world, look, atmosphere, gliderDesign: glider }),
+    // A level flies through its own world; Endless travels through every switched-on world, 25 trees each
+    // (play/choose.ts: only Sunset Forest at the checkpoint). Tavi flies alongside (three/tavi.ts).
+    () => {
+      if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider });
+      const scenery = endlessScenery();
+      return new FlightStage({ world: scenery[0], scenery, look, atmosphere, gliderDesign: glider });
+    },
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
@@ -102,7 +108,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
-    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments, run.cheers);
+    stage.update(run.view(), dt, w, h, reduced, sky.current, run.moments, run.cheers, run.tailwind());
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
   }, [run, stage, reduced, meter]);

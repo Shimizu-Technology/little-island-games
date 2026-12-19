@@ -42,6 +42,15 @@ export type FlightWindData = {
   readonly secondsRemaining: number;
 };
 
+/**
+ * Dawn Canopy's tailwind pulse right now (p2.07): `share` is how much faster (+) or slower (-) than its
+ * plain speed the glider is flying, read from the rules' own speed, and `amp` the pulse's size.
+ */
+export type FlightTailwindData = {
+  readonly share: number;
+  readonly amp: number;
+};
+
 export type FlightIslanderFrame = {
   /** Centre of the 0.06 H x 0.06 H touch oval along the flight (H). */
   readonly x: number;
@@ -60,6 +69,8 @@ export type FlightSceneFrame = {
   readonly trees: readonly FlightTreeData[];
   readonly fruit: readonly FlightFruitData[];
   readonly wind?: FlightWindData | null;
+  /** The tailwind pulse while flying in a world that has one; null or absent for none. */
+  readonly tailwind?: FlightTailwindData | null;
   /** Viewport size in pixels (> 0). */
   readonly width: number;
   readonly height: number;

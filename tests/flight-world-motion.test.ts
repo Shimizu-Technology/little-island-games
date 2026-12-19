@@ -72,8 +72,10 @@ function instances(mesh: InstancedMesh): { x: number; y: number; z: number; sx: 
   return out;
 }
 
+// One test swaps a stand-in in for Moonlit Palms; the real look comes back after every test.
+const MOONLIT_PALMS = FLIGHT_LOOKS.w2;
 afterEach(() => {
-  delete (FLIGHT_LOOKS as Record<string, unknown>).w2;
+  (FLIGHT_LOOKS as Record<string, unknown>).w2 = MOONLIT_PALMS;
 });
 
 describe('FlightWorld motion', () => {

@@ -17,7 +17,7 @@ import type { FlightCheerReason, FlightNextOpening } from '../three/companion';
 import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
 import { createTaviSlot } from '../three/tavi';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
-import type { FlightFruitData, FlightSceneFrame, FlightTreeData, FlightWindData } from '../three/frame';
+import type { FlightFruitData, FlightSceneFrame, FlightTailwindData, FlightTreeData, FlightWindData } from '../three/frame';
 import type { FlightRingsExtra } from '../three/rings';
 import type { FlightMoment } from './moments';
 import { frozenPhase, movingPhase } from './phases';
@@ -33,9 +33,22 @@ type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'w
 };
 const SOFT: Partial<Record<FlightMoment['cue'], FlightSoftTouchEvent['kind']>> = { cloud: 'cloud', leaves: 'leaves', land: 'landing' };
 
+/** Endless changes scenery every this many trees (spec: Endless). */
+export const ENDLESS_SCENERY_TREES = 25;
+/** The next world's scenery is built, a piece a frame, from this many trees before a change. */
+export const SCENERY_PREPARE_TREES = 4;
+
+/** The world Endless shows while the next tree to fly through is tree `index` (from 0), given the worlds it travels through. */
+export const sceneryAt = (index: number, worlds: readonly WorldId[]) => worlds[Math.floor(Math.max(0, index) / ENDLESS_SCENERY_TREES) % worlds.length];
+
 export type FlightStageOptions = {
-  /** The scenery: a level's own world; Endless stays Sunset Forest in this build. */
+  /** The scenery: a level's own world, or the first of Endless's worlds. */
   world: WorldId;
+  /**
+   * Endless only: the worlds it travels through, 25 trees each, in order, then again (play/choose.ts
+   * `endlessScenery`). The scenery never touches the rules: the stage only reads the flight.
+   */
+  scenery?: readonly WorldId[];
   look: IslanderLook;
   atmosphere?: Atmosphere;
   /** Tavi flies with every stage unless a caller passes its own companion slot. */
@@ -53,9 +66,13 @@ export class FlightStage {
   private wantClear = 0;
   private drawn = false;
   private rings: FlightRingsExtra | undefined = undefined;
+  private readonly scenery: readonly WorldId[];
+  private reached = 0;
 
-  constructor({ world, look, atmosphere, ...slots }: FlightStageOptions) {
-    this.world = new FlightWorld(world, look, { atmosphere, effects: createFlightEffectsSlot, companion: createTaviSlot, ...slots });
+  constructor({ world, look, atmosphere, scenery, ...slots }: FlightStageOptions) {
+    this.scenery = scenery && scenery.length > 1 ? scenery : [];
+    const first = this.scenery.length ? this.scenery[0] : world;
+    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, companion: createTaviSlot, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],
@@ -69,6 +86,7 @@ export class FlightStage {
       clock: 0,
       reducedMotion: false,
       atmosphere,
+      tailwind: null,
     };
   }
 
@@ -92,8 +110,19 @@ export class FlightStage {
    * Lay out one frame. While the flight is frozen (paused, "Tap to fly", the 3, 2, 1 count) the forest
    * takes no time either, so clouds, fruit, wind and weather stay exactly where they are.
    */
-  update(v: RulesView, dt: number, width: number, height: number, reduced: boolean, atmosphere?: Atmosphere, moments: readonly FlightMoment[] = [], cheers: readonly FlightCheerReason[] = []) {
+  update(
+    v: RulesView,
+    dt: number,
+    width: number,
+    height: number,
+    reduced: boolean,
+    atmosphere?: Atmosphere,
+    moments: readonly FlightMoment[] = [],
+    cheers: readonly FlightCheerReason[] = [],
+    tailwind: FlightTailwindData | null = null,
+  ) {
     const f = this.frame;
+    this.travel(v);
     const step = frozenPhase(v.phase) ? 0 : dt;
     this.clock += step;
     this.take(moments);
@@ -152,7 +181,22 @@ export class FlightStage {
     f.reducedMotion = reduced;
     if (atmosphere) f.atmosphere = atmosphere;
     f.rings = this.rings;
+    f.tailwind = tailwind;
     this.world.update(f, step);
+  }
+
+  /**
+   * Endless's travel: the scenery is the world of the next tree to fly through. The next world is
+   * prepared a few trees ahead, so the frame that changes world only swaps scenery that is ready.
+   */
+  private travel(v: RulesView) {
+    const worlds = this.scenery;
+    if (!worlds.length) return;
+    if (v.next) this.reached = v.next.index;
+    const want = sceneryAt(this.reached, worlds);
+    if (want !== this.world.worldId) this.world.setWorld(want);
+    else if (this.reached % ENDLESS_SCENERY_TREES >= ENDLESS_SCENERY_TREES - SCENERY_PREPARE_TREES)
+      this.world.prepareWorld(sceneryAt(this.reached + SCENERY_PREPARE_TREES, worlds));
   }
 
   /**
