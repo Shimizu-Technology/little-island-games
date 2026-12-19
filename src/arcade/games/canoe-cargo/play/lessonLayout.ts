@@ -13,8 +13,11 @@ import type { CargoLessonScript, LessonThumb } from './lesson';
 /** The tallest the picture is, and the shortest it stays readable at (pt). */
 export const LESSON_MAX_H = 440;
 export const LESSON_MIN_H = 180;
-/** A tall picture is at least this many times its width, and a wide one at most this many. */
-const TALL = 1.2, WIDE = 0.8;
+/**
+ * A tall picture is at least this many times its width, and a wide one's harbor at most this many. A taller wide one
+ * would draw a bigger hold, but leave the pier beside it too narrow for the Islander and Poko to stand side by side.
+ */
+const TALL = 1.2, WIDE = 0.62;
 
 /** The shared sheet and frame (pt): a screen this wide gets the centred sheet, and what stands round the picture. */
 const SHEET = {
@@ -56,8 +59,9 @@ export function lessonBox(s: LessonScreen, learning: boolean): LessonBox {
   const room = s.height - s.insets.top - s.insets.bottom - (wide ? SHEET.above : 0) - rest;
   const tall = Math.min(LESSON_MAX_H, (width * 4) / 3);
   if (tall >= width * TALL && room >= width * TALL) return { width, height: Math.floor(Math.min(tall, room)), band: 0 };
-  const height = Math.floor(Math.max(LESSON_MIN_H, Math.min(LESSON_MAX_H, width * WIDE, room)));
-  return { width, height, band: learning ? SUM_BAND_PT : 0 };
+  const band = learning ? SUM_BAND_PT : 0;
+  const height = Math.floor(Math.max(LESSON_MIN_H, Math.min(LESSON_MAX_H, width * WIDE + band, room)));
+  return { width, height, band };
 }
 
 /** Where Number Voyage's row sums go in a wide picture: the band under the harbor, laid out as the board's own band under its hold. */

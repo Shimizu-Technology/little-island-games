@@ -84,8 +84,9 @@ function hintUnderBar(f: HarborFraming, bar: Rect): HintPlace {
     if (scale !== null) return { left: HINT_SIDE, width, top: over + above, scale };
   }
   if (!finish) return { left: HINT_SIDE, width, top: over + HINT_TIGHT, scale: 1 };
-  const top = bar.y + bar.height + HINT_TIGHT, beside = hintBeside(f, finish, top, f.height - top - HINT_TIGHT);
-  return beside ?? { left: HINT_SIDE, width, top: over + HINT_TIGHT, scale: 1 };
+  // Level with Finish where it fits there, as it is with the buttons off, and otherwise a little higher.
+  const beside = (top: number) => hintBeside(f, finish, top, f.height - top - HINT_TIGHT);
+  return beside(finish.y) ?? beside(bar.y + bar.height + HINT_TIGHT) ?? { left: HINT_SIDE, width, top: over + HINT_TIGHT, scale: 1 };
 }
 
 /** The room to the right of Finish, from `top` down `room` points, or null when the hint does not fit there at its own size. */

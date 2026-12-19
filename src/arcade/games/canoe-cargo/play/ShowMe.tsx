@@ -150,7 +150,8 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
       </View> : null}
       <CargoSums framing={lessonSums(framing, box.band)} rows={hud.rows} sum={hud.sum}/>
     </> : null}
-    {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y}/> : null}
+    {/* The thumb is cut off at the harbor's bottom edge, so a flick never covers the row sums under a wide picture. */}
+    {active && hud.thumb ? <View pointerEvents="none" style={[styles.over, { height: box.height - box.band }]}><Thumb x={hud.thumb.x} y={hud.thumb.y}/></View> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }
@@ -164,6 +165,7 @@ function Thumb({ x, y }: { x: number; y: number }) {
 }
 
 const styles: Record<string, ViewStyle & TextStyle> = {
+  over: { position: 'absolute', left: 0, right: 0, top: 0, overflow: 'hidden' },
   pill: { position: 'absolute', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 3, borderRadius: 16, backgroundColor: 'rgba(16,47,57,.72)' },
   big: { color: '#FFF8E8', fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
   small: { color: '#FFF4C7', fontSize: 10, fontWeight: '900' },

@@ -1,10 +1,10 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect } from 'react';
 import { Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import type { Rect } from '../three/view';
 import { buttonAction, buttonGlyph, buttonLabel } from './buttonLayout';
 import type { PressAction } from './held';
-import { PressGuard } from './pressGuard';
+import { usePressGuard } from './pressGuard';
 
 export type CargoButtonsProps = {
   /** The five buttons' rectangles in the board's frame (buttonLayout.ts). */
@@ -42,8 +42,10 @@ export const CargoButtons = memo(function CargoButtons({ rects, area, disabled, 
 
 function CargoButton({ index, rect, disabled, down, up, step }: { index: number; rect: Rect } & Pick<CargoButtonsProps, 'disabled' | 'down' | 'up' | 'step'>) {
   // The activation that ends a finger's press is that press, already handled on the touch-down (pressGuard.ts).
-  const [guard] = useState(() => new PressGuard());
+  const guard = usePressGuard(disabled);
   const id = `button-${index}`, action = buttonAction(index);
+  // The bar can leave the board under a finger (the round ending), and no lift follows then.
+  useEffect(() => () => up(id), [up, id]);
   const lifted = () => {
     up(id);
     guard.lift();

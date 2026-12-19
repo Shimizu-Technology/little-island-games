@@ -7,6 +7,7 @@
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { Mesh, Object3D } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
@@ -20,6 +21,7 @@ vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 const { CargoButtons } = await import('../src/arcade/games/canoe-cargo/play/Buttons');
 const { DeckCard } = await import('../src/arcade/games/canoe-cargo/play/Cards');
 const { BUTTONS, keepKeysOnGame } = await import('../src/arcade/games/canoe-cargo/play/keys');
+const { CLICK_AFTER_LIFT_MS } = await import('../src/arcade/games/canoe-cargo/play/pressGuard');
 const { buttonRects } = await import('../src/arcade/games/canoe-cargo/play/buttonLayout');
 const { CANOE_CELLS, cardLayout, EDGE, FINISH_H, finishPlace, hintHeight, hintPlace, nextCell } = await import('../src/arcade/games/canoe-cargo/play/layout');
 const { LESSON_MAX_H, LESSON_MIN_H, lessonBox, lessonReach, lessonSums, lessonThumb, THUMB_PT } = await import('../src/arcade/games/canoe-cargo/play/lessonLayout');
@@ -27,8 +29,9 @@ const { CARGO_LESSON, VOYAGE_LESSON } = await import('../src/arcade/games/canoe-
 const { sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
 const { CARGO_HINT, CARGO_TEACHING, VOYAGE_TEACHING } = await import('../src/arcade/games/canoe-cargo/play/words');
 const { bundles } = await import('../src/arcade/games/canoe-cargo/cargo/bundles');
-const { COS_PITCH, harborFraming, SIN_PITCH } = await import('../src/arcade/games/canoe-cargo/three/view');
+const { COS_PITCH, FRAME_CELLS, harborFraming, SIN_PITCH } = await import('../src/arcade/games/canoe-cargo/three/view');
 const { HarborWorld } = await import('../src/arcade/games/canoe-cargo/three');
+const { HARBOR_WORLDS } = await import('../src/arcade/games/canoe-cargo/three/worlds');
 const { HARBOR_ACTORS, HARBOR_TIMBER } = await import('../src/arcade/games/canoe-cargo/three/look');
 const { holdGeometry, LANTERN_GLOW, lanternAlpha, lanternCellGeometry, PARCEL } = await import('../src/arcade/games/canoe-cargo/three/pieces');
 
@@ -93,6 +96,53 @@ describe('one press counts once', () => {
     h.onPress();
     expect(swap).toHaveBeenCalledTimes(2);
   });
+  it('counts a quick click-only press right after a normal one, which has had its own click', () => {
+    const swap = vi.fn(), h = deck(swap);
+    h.onPressIn();
+    later(60);
+    h.onPressOut();
+    later(5);
+    h.onPress(click(1));
+    expect(swap).toHaveBeenCalledTimes(1);
+    later(120);
+    h.onPress(click(1));
+    expect(swap).toHaveBeenCalledTimes(2);
+  });
+  it('counts a click-only press soon after one that slid off, whose click never came', () => {
+    const swap = vi.fn(), h = deck(swap);
+    h.onPressIn();
+    later(60);
+    h.onPressOut();
+    later(CLICK_AFTER_LIFT_MS);
+    h.onPress(click(1));
+    expect(swap).toHaveBeenCalledTimes(2);
+  });
+  it('is ready again after the card or a button is turned off under a finger, whose lift is never heard', () => {
+    const swap = vi.fn(), step = vi.fn(), f = harborFraming(390, 844, NO_INSETS, 48, true, 'normal');
+    const both = (disabled: boolean) => <>
+      <DeckCard rect={{ x: 0, y: 0, width: 96, height: 80 }} held={null} used={false} cell={12} disabled={disabled} onPress={swap}/>
+      <CargoButtons rects={buttonRects(f)!} area={f.buttonBar!} disabled={disabled} down={() => {}} up={() => {}} step={step}/>
+    </>;
+    act(() => { tree = create(both(false)); });
+    const controls = () => tree!.root.findAll((n) => (n.type as unknown) === 'Pressable').map((n) => n.props as unknown as Handlers);
+    expect(controls()).toHaveLength(6);
+    for (const h of controls()) h.onPressIn();
+    swap.mockClear();
+    act(() => tree!.update(both(true)));
+    later(1);
+    act(() => tree!.update(both(false)));
+    for (const h of controls()) h.onPress();
+    expect(swap).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledTimes(5);
+  });
+  it('lets go of a button that leaves the board under a finger', () => {
+    const f = harborFraming(390, 844, NO_INSETS, 48, true, 'normal'), up = vi.fn();
+    act(() => { tree = create(<CargoButtons rects={buttonRects(f)!} area={f.buttonBar!} disabled={false} down={() => {}} up={up} step={() => {}}/>); });
+    expect(up).not.toHaveBeenCalled();
+    act(() => tree!.unmount());
+    tree = undefined;
+    expect(up.mock.calls.map(([id]) => id).sort()).toEqual([0, 1, 2, 3, 4].map((i) => `button-${i}`));
+  });
   for (const [name, press] of PRESSES) {
     it(`acts once on each button for ${name}`, () => {
       const f = harborFraming(390, 844, NO_INSETS, 48, true, 'normal'), down = vi.fn(), step = vi.fn();
@@ -136,7 +186,8 @@ const SCREENS: [string, number, number, typeof NO_INSETS, number][] = [
   ['375×667', 375, 667, { ...NO_INSETS, top: 20 }, 62], ['390×844', 390, 844, { ...NO_INSETS, top: 47, bottom: 34 }, 62], ['430×932', 430, 932, { ...NO_INSETS, top: 59, bottom: 34 }, 62],
   ['744×1133', 744, 1133, { ...NO_INSETS, top: 24, bottom: 20 }, 62], ['1133×744', 1133, 744, { ...NO_INSETS, top: 24, bottom: 20 }, 54],
   ['844×390', 844, 390, { top: 0, bottom: 21, left: 59, right: 59 }, 62], ['667×375', 667, 375, NO_INSETS, 62],
-  ...([[360, 640], [375, 667], [375, 647], [375, 623], [390, 844], [390, 797], [390, 763], [430, 932], [430, 885], [744, 1133], [744, 1113], [1133, 744], [1133, 724], [844, 390], [844, 369], [667, 375]] as const)
+  ...([[360, 640], [375, 667], [375, 647], [375, 623], [390, 844], [390, 797], [390, 763], [430, 932], [430, 885], [744, 1133], [744, 1113], [1133, 744], [1133, 724], [844, 390], [844, 369], [667, 375],
+    [430, 839], [744, 1089], [1133, 700], [726, 369]] as const)
     .map(([w, h]): [string, number, number, typeof NO_INSETS, number] => [`${w}×${h} arena`, w, h, NO_INSETS, 48]),
 ];
 const MODES = ['normal', 'endless', 'number-voyage'] as const;
@@ -172,8 +223,16 @@ describe('the first-bundle hint', () => {
     for (const [name, f] of framings(false, ['endless'])) {
       const hint = hintBox(f);
       expect(overlaps(hint, f.hold), name).toBe(false);
+      expect(inside(hint, { x: 0, y: 0, width: f.width, height: f.height }), `${name}: on the screen`).toBe(true);
       if (f.orientation === 'portrait') expect(overlaps(hint, finishPlace(f)!), name).toBe(false);
     }
+  });
+});
+
+describe('the hint beside Finish under the button bar', () => {
+  it('is level with Finish on a 390×763 board', () => {
+    const f = harborFraming(390, 763, NO_INSETS, 48, true, 'endless');
+    expect(hintPlace(f).top).toBe(finishPlace(f)!.y);
   });
 });
 
@@ -232,7 +291,7 @@ describe('the lesson leaves room for the start button', () => {
       const box = lessonBox(screen(390, 844, insets, learning), learning);
       expect(box.width).toBe(314);
       expect(insets.top + ROUND + WORDS + box.height).toBeLessThanOrEqual(844 - insets.bottom);
-      expect(box.height).toBeGreaterThanOrEqual(240);
+      expect(box.height - box.band).toBeGreaterThanOrEqual(190);
     }
   });
   it('gives a 375×667 phone the shortest picture that stays readable, which leaves the button room for six lines of words', () => {
@@ -251,11 +310,37 @@ describe('the lesson leaves room for the start button', () => {
       expect(box.height, `${w}×${h}`).toBeLessThanOrEqual(LESSON_MAX_H);
       expect(box.height, `${w}×${h}`).toBeGreaterThanOrEqual(LESSON_MIN_H);
       // Never nearly square, where the harbor would be framed sideways with a tall picture's room.
-      expect(box.height / box.width < 0.81 || box.height / box.width > 1.19, `${w}×${h}`).toBe(true);
+      expect(box.height / box.width < 0.63 || box.height / box.width > 1.19, `${w}×${h}`).toBe(true);
     }
   });
   it('gives larger text the room the picture can spare', () => {
     expect(lessonBox(screen(390, 844, { top: 47, bottom: 34 }, false, 1.35), false).height).toBe(LESSON_MIN_H);
+  });
+  it('gives the Islander and Poko room to stand side by side, clear of the hold\'s wall, in a wide picture', () => {
+    const boxOf = (world: InstanceType<typeof HarborWorld>, holder: Object3D) => {
+      let minX = Infinity, maxX = -Infinity;
+      holder.traverseVisible((o) => {
+        const mesh = o as Mesh;
+        // The soft shadow on the pier may touch its neighbour.
+        if (!mesh.isMesh || (mesh.material as { transparent?: boolean }).transparent) return;
+        const b = drawnBox(world, mesh);
+        minX = Math.min(minX, b.minX);
+        maxX = Math.max(maxX, b.maxX);
+      });
+      return { minX, maxX };
+    };
+    const world = new HarborWorld(defaultLook), w = world as unknown as { islanderHolder: Object3D; pokoHolder: Object3D };
+    for (const [width, height] of [[360, 640], [375, 667], [390, 844], [430, 851], [744, 1133], [1133, 744], [844, 390]]) for (const learning of [false, true]) {
+      const box = lessonBox(screen(width, height, { top: 0, bottom: 0 }, learning), learning), name = `${width}×${height}${learning ? ' sums' : ''}`;
+      if (box.height - box.band > box.width) continue;
+      world.update({ width: box.width, height: box.height - box.band, insets: NO_INSETS, overlayTop: 0, board: [], clock: 1, reducedMotion: true });
+      const islander = boxOf(world, w.islanderHolder), poko = boxOf(world, w.pokoHolder), f = world.framing;
+      expect(islander.minX, `${name}: on the picture`).toBeGreaterThanOrEqual(0);
+      // On the narrowest phones a wing tip may just brush an arm.
+      expect(islander.maxX - poko.minX, `${name}: side by side`).toBeLessThanOrEqual(1.5);
+      expect(poko.maxX, `${name}: the wall`).toBeLessThanOrEqual(f.hold.x - FRAME_CELLS * f.cell - 4);
+    }
+    world.dispose();
   });
   it('keeps the thumb beside the hold in a wide picture, and the sums in their own band under it', () => {
     for (const [w, h] of [[390, 844], [375, 667], [744, 1133]]) for (const learning of [false, true]) {
@@ -268,6 +353,7 @@ describe('the lesson leaves room for the start button', () => {
         expect(at(columns).x + THUMB_PT * 0.75, `${w}×${h} at ${columns}`).toBeLessThanOrEqual(box.width + 1);
         expect(at(columns, 1).y, `${w}×${h} at ${columns}`).toBeLessThan(f.height);
       }
+      // A flick's thumb would reach past the harbor's edge, where the picture cuts it off (ShowMe.tsx).
       // It slides the way the bundle does, and down on a flick.
       expect(at(reach.max).x).toBeGreaterThan(at(reach.min).x);
       expect(at(0, 1).y).toBeGreaterThan(at(0).y);
@@ -299,16 +385,18 @@ describe('the lantern landing light', () => {
   it('stays inside its own cell and keeps the hold\'s contrast across its middle under every sky and weather', () => {
     const p = lanternCellGeometry().getAttribute('position');
     for (let i = 0; i < p.count; i++) expect(Math.max(Math.abs(p.getX(i)), Math.abs(p.getY(i)))).toBeLessThanOrEqual(LANTERN_GLOW / 2 + 1e-6);
-    const world = new HarborWorld(defaultLook), w = world as unknown as { lanternMat: { opacity: number }; holdBack: Parameters<typeof drawnBox>[1] };
-    for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) {
-      world.update(frame(DEVICES[1], { atmosphere: { timeOfDay, weather }, landing: [{ row: 5, col: 4 }] }));
-      const light = lightOn(world.scene, [0, 0, 1]);
-      for (const back of visibleTones(w.holdBack.geometry)) {
-        const plank = lit(back.rgb, light);
-        for (const across of [0, 0.15, 0.3, 0.45, 0.6]) expect(contrast(glow(across, plank, w.lanternMat.opacity), plank), `${timeOfDay} ${weather} at ${across}`).toBeGreaterThanOrEqual(4.5);
+    for (const home of HARBOR_WORLDS) {
+      const world = new HarborWorld(defaultLook, { world: home, worlds: [home] }), w = world as unknown as { lanternMat: { opacity: number }; holdBack: Parameters<typeof drawnBox>[1] };
+      for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) {
+        world.update(frame(DEVICES[1], { atmosphere: { timeOfDay, weather }, scenery: { from: home, to: home, t: 0 }, landing: [{ row: 5, col: 4 }] }));
+        const light = lightOn(world.scene, [0, 0, 1]);
+        for (const back of visibleTones(w.holdBack.geometry)) {
+          const plank = lit(back.rgb, light);
+          for (const across of [0, 0.15, 0.3, 0.45, 0.6]) expect(contrast(glow(across, plank, w.lanternMat.opacity), plank), `${home} ${timeOfDay} ${weather} at ${across}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
+      world.dispose();
     }
-    world.dispose();
   });
 });
 

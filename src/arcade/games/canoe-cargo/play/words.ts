@@ -28,9 +28,9 @@ export const cardBundle = (name: string, value: number | null) => (value === nul
  * small phone (play/lessonLayout.ts).
  */
 export const CARGO_TEACHING =
-  'Tap anywhere to turn the bundle. Drag anywhere to slide it: a lantern light glows where it will land. ' +
-  'Flick down to drop it, or pull slowly. Deck saves one. ' +
-  'A full row flashes gold and sends a canoe sailing. Big Wave Rescues cost a heart.';
+  'Tap anywhere to turn. Drag to slide: a lantern light glows where it lands. ' +
+  'Flick down to drop, or pull slowly. Tap Deck to save one. ' +
+  'A full row flashes gold and sends a canoe sailing. If the hold fills, a Big Wave Rescue makes room for a heart.';
 /**
  * The words under "Show me" for a 3D Number Voyage level, matching its lesson: nothing falls on its own, the
  * live row totals change as the bundle slides, and a row that makes the sum sails two canoes.

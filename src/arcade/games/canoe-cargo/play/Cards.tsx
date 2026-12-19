@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from '../../../../components/Text';
 import { bundleCells, bundles, type CargoPiece } from '../cargo/bundles';
 import { COMMODITY_COLOURS, HARBOR_ACTORS } from '../three/look';
 import type { Rect } from '../three/view';
 import { cardLayout } from './layout';
-import { PressGuard } from './pressGuard';
+import { usePressGuard } from './pressGuard';
 import { cardBundle } from './words';
 
 /** The numeral on a card's bundle in Number Voyage: never under 10 pt, whatever the card's cell. */
@@ -48,7 +48,7 @@ const TIMING = Platform.OS === 'web' ? { delayPressIn: 0 } : { unstable_pressDel
  */
 export function DeckCard({ rect, held, used, cell, disabled, onPress, numbered = false }: { rect: Rect; held: CargoPiece | null; used: boolean; cell: number; disabled: boolean; onPress: () => void; numbered?: boolean }) {
   const label = held ? `Deck holds the ${cardBundle(bundles[held.bundle].name, numbered ? held.value : null)}${used ? ', used until this bundle lands' : ', tap to swap'}` : `Deck is empty${used ? '' : ', tap to tuck this bundle aside'}`;
-  const [guard] = useState(() => new PressGuard());
+  const guard = usePressGuard(disabled);
   return <Pressable testID="cargo3d-deck" accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || used }} disabled={disabled} {...TIMING}
     onPressIn={() => { guard.begin(); onPress(); }}
     onPressOut={() => guard.lift()}
