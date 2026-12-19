@@ -25,7 +25,7 @@ import { BeachHud } from './Hud';
 import { beachKey, beachKeyUp } from './keys';
 import { FrameClock, showFrameMeter } from './meter';
 import { nextOpening } from './opening';
-import { BeachRun, type BoardHud } from './run';
+import { BeachRun, type BeachDriverRun, type BoardHud } from './run';
 import { beachScene, boardInsets } from './scene';
 import type { BeachWorldId } from './scenery';
 import { beachClips, beachHaptics, beachTone } from './sounds';
@@ -71,7 +71,7 @@ export type BeachBoard3DProps = {
    * Plays the match through the board's own run, once before each frame that moves play. Only the test build's
    * 20-point match gives one (FreePlay.tsx); without it the board is the child's alone.
    */
-  driver?: { play(run: BeachRun): void };
+  driver?: { play(run: BeachDriverRun): void };
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());

@@ -329,3 +329,6 @@ export class BeachRun {
     }
   }
 }
+
+/** What a board's `driver` may use of the match: its state to read, and the touches, tap and Finish a child has. */
+export type BeachDriverRun = Readonly<Pick<BeachRun, 'state' | 'active' | 'touchDown' | 'touchMove' | 'touchUp' | 'readerTap' | 'finish'>>;

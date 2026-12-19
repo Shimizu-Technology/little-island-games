@@ -9,7 +9,7 @@ import { offerFixture, type FixtureOffer } from './fixture';
 import { beachFraming } from './framing';
 import { emsOf, fitted } from './Hud';
 import { LADDER_START, LadderPlayer } from './ladder';
-import type { BeachRun } from './run';
+import type { BeachDriverRun } from './run';
 import { boardInsets } from './scene';
 
 /**
@@ -25,11 +25,11 @@ export function BeachFreePlay(p: BeachBoard3DProps) {
 
 /** The fixture's player, with the run it plays and a word to the label when the tier moves on. */
 class TestDriver {
-  run: BeachRun | null = null;
+  run: BeachDriverRun | null = null;
   private readonly player = new LadderPlayer();
   private tier = 0;
   constructor(private readonly onTier: (tier: number) => void) {}
-  play(run: BeachRun) {
+  play(run: BeachDriverRun) {
     this.run = run;
     this.player.play(run);
     if (run.state.tier === this.tier) return;

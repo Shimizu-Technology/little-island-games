@@ -6,7 +6,7 @@
  */
 import { CONTACT_Y, PADDLE_Y, TICKS_PER_SECOND, TIDE_RATE, WALL_HI, WALL_LO } from './constants';
 import { FREE_TIERS } from './court';
-import type { BeachRun } from './run';
+import type { BeachDriverRun } from './run';
 import { live, type Ball, type BeachPlayState } from './state';
 
 /** The fixture's start: this seed, with a gentle Bibi, no Helper and the first serve to the child. */
@@ -51,7 +51,7 @@ export const TIDE_SHOWN_TICKS = Math.ceil(((2 * Math.PI) / TIDE_RATE) * TICKS_PE
  */
 export class LadderPlayer {
   private finishing = false;
-  play(run: BeachRun) {
+  play(run: BeachDriverRun) {
     const s = run.state;
     if (!run.active || s.phase !== 'play') return;
     if (s.hold === 'tap') run.readerTap();
