@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -414,6 +414,19 @@ export function GameHeader({
     </View>
   );
 }
+/** How a sheet's own content hands it a footer: `SheetFooter` sets it, and clears it when it unmounts. */
+const SheetFooterSlot = createContext<((footer: React.ReactNode) => void) | null>(null);
+/**
+ * Pins its children at the bottom of the sheet around it, for content that owns the sheet's primary action (a
+ * lesson's start button). The action then shows without scrolling, however tall the content is. A sheet whose
+ * caller has the action passes `footer` instead. Outside a sheet, the children are drawn in place.
+ */
+export function SheetFooter({ children }: { children: React.ReactNode }) {
+  const pin = useContext(SheetFooterSlot);
+  useLayoutEffect(() => { pin?.(children); }, [pin, children]);
+  useLayoutEffect(() => () => pin?.(null), [pin]);
+  return pin ? null : <>{children}</>;
+}
 /**
  * Bottom sheet on phones, centred card on tablets. The primary action goes in `footer`,
  * which stays pinned above the keyboard and never scrolls out of reach.
@@ -423,7 +436,7 @@ export function Sheet({
   onClose,
   title,
   children,
-  footer,
+  footer: ownFooter,
   scrollKey,
   presence = true,
   fill = false,
@@ -454,6 +467,7 @@ export function Sheet({
   // The browser's modal has no such trouble and keeps the keyboard focus inside, so the web uses it and closes it at once.
   const web = Platform.OS === "web", inScreen = overGame && !web, atOnce = overGame && web;
   const [shown, setShown] = useState(visible);
+  const [pinned, setPinned] = useState<React.ReactNode>(null), footer = ownFooter ?? pinned;
   useSheetPresence(shown, presence);
   const heading = useRef<React.ComponentRef<typeof Text>>(null);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
@@ -515,7 +529,7 @@ export function Sheet({
       ? [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }]
       : [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [56, 0] }) }];
   const body = (
-    <>
+    <SheetFooterSlot.Provider value={setPinned}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(61,43,36,.36)", opacity: progress }]}>
         <Pressable accessible={false} importantForAccessibility="no" tabIndex={-1} style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -563,7 +577,7 @@ export function Sheet({
           )}
         </Animated.View>
       </KeyboardAvoidingView>
-    </>
+    </SheetFooterSlot.Provider>
   );
   if (inScreen) return shown ? (
     <View

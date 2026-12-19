@@ -1,6 +1,7 @@
 import { Button, Copy, Heading } from "../board/WarmUI";
 import React from "react";
 import { View } from "react-native";
+import { TeachStart } from "./TeachStart";
 import type { OutfitId } from "./progress";
 import type { ArcadeLevel } from "./types";
 
@@ -22,6 +23,6 @@ export function PlayTeaching({ children, goal, detail, onHear, onPlay }: {
     <Heading style={{ textAlign: "center", fontSize: 23 }}>{goal}</Heading>
     <Copy style={{ textAlign: "center" }}>{detail}</Copy>
     <Button quiet onPress={onHear}>Hear how to play</Button>
-    <Button onPress={onPlay}>I’m ready · let’s play</Button>
+    <TeachStart onPlay={onPlay}/>
   </View>;
 }
