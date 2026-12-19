@@ -179,16 +179,16 @@ describe('sounds and haptics from the engine\'s cues', () => {
 });
 
 describe('the board on the real arcade player', () => {
-  type Room = { sound: boolean; effects?: boolean; sheet?: boolean };
+  type Setting = { sound: boolean; effects?: boolean; sheet?: boolean };
   const felt = () => ({ impact: runtime.impact.mock.calls.map(c => c[0]), selection: runtime.selection.mock.calls.length, notification: runtime.notification.mock.calls.map(c => c[0]) });
   const heard = () => runtime.players.filter(p => p.source.startsWith('data:audio/wav')).reduce((n, p) => n + p.play.mock.calls.length, 0);
   /** This mounts the board with the shared screen's own sound player, as the arcade screen does, in a room with these settings. */
-  function Room({ room }: { room: Room }) {
+  function Room({ room }: { room: Setting }) {
     const { tone } = useArcadeAudio('beach-ball', { sound: room.sound, help: true, ...(room.effects === undefined ? {} : { effects: room.effects }) }, false, true, room.sheet ?? false);
     return <BeachBoard3D {...base} onTone={tone}/>;
   }
   /** This plays a return, a wall bounce and a point on the beach, and says what was heard and felt. */
-  async function rally(room: Room) {
+  async function rally(room: Setting) {
     (BEACH_3D as Set<string>).add('w1');
     try {
       await act(async () => { tree = create(<Room room={room}/>); });

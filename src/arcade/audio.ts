@@ -148,6 +148,7 @@ const cargo3DTones: Record<string, () => AudioSource> = {
  * required only when a world plays the 3D beach (BEACH_3D), so no other game, and not today's 2D board, loads it.
  * The six short clips two balls can make together have two voices; a further repeat waits and is never dropped.
  */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro bundles the clips' module, and this loads it only when the 3D beach plays.
 const beachClip = (clip: number) => (require("./games/beach-ball/play/effects.generated") as typeof import("./games/beach-ball/play/effects.generated")).beachClips[clip];
 const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(Array.from({ length: BEACH_CLIPS }, (_, clip) => [beachTone(clip), () => beachClip(clip)]));
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
