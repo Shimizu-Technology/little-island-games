@@ -40,6 +40,7 @@ vi.mock('react-native', () => {
     Pressable: 'Pressable',
     Platform: { get OS() { return runtime.os; } },
     Animated: { View: 'AnimatedView', ValueXY },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     AccessibilityInfo: {
       isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
       addEventListener: () => ({ remove() {} }),

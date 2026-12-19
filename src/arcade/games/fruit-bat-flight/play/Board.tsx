@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -12,15 +12,17 @@ import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeResult } from '../../../types';
 import type { LagoonInsets } from '../../scrolling/Board';
-import type { FlightResult } from '../flight/engine';
+import type { FlightResult, FlightView as RulesView } from '../flight/engine';
 import type { FlightLevel } from '../flight/levels';
 import { flightGlider } from '../three/gliders';
+import { flightView } from '../three/view';
 import { announce, useScreenReader } from './announce';
 import { endlessScenery } from './choose';
 import { FlightRun } from './controller';
 import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
+import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, FINISH_TEXT_MAX, flightHudItems, flightKeepBoxes, hudFit, stillSpots, type Box, type StillSpots } from './layout';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
 import { StillCue } from './StillCue';
@@ -55,6 +57,19 @@ export type FlightBoardProps = {
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** How long the result waits after the engine's: a cleared level's last tree, then the card. Out of hearts the engine has already waited about a second on the leaves. */
 const RESULT_BEAT: Record<NonNullable<ArcadeResult['outcome']>, number> = { cleared: 450, 'game-over': 200, stopped: 0 };
+
+const NO_SPOTS: StillSpots = { callout: null, calloutCap: CALLOUT_TEXT_MAX, count: null, finish: null };
+/** A still spot as a style: its box, the words centred in it. With none found yet, the middle of the board. */
+const spotStyle = (b: Box | null): ViewStyle =>
+  b ? { position: 'absolute', left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, justifyContent: 'center', alignItems: 'center' } : styles.center;
+/**
+ * What nothing may cover while the forest stands still: the Islander, and the openings they are in or flying to
+ * next (the rules' own, H). Built when the forest stops, never per frame.
+ */
+function keepOf(v: RulesView) {
+  const openings = v.trees.filter((t) => t === v.next || Math.abs(t.x - v.x) <= t.width / 2 + 0.15);
+  return { x: v.x, y: v.y, openings };
+}
 
 /**
  * The GL buffer's size in points. GLStage reports pixels (2x on an iPad, 3x on most phones), while `width` and
@@ -124,12 +139,15 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   useLayoutEffect(() => { sky.current = atmosphere; }, [atmosphere]);
   // The size, sky and clock for each frame. GLStage reports its buffer in pixels; the forest is framed in points.
   const points = useRef({ width, height });
+  // Places "Tap to fly", the count and Finish after each frame (set below, after every render).
+  const placeStillRef = useRef(() => {});
   useLayoutEffect(() => { points.current = { width, height }; }, [width, height]);
   const frame = useCallback((renderer: WebGLRenderer, w: number, h: number, dt: number, shown?: ShownFrames) => {
     const size = framePoints(w, h, points.current.width, points.current.height);
     drawFlightFrame(run, stage, dt, size.width, size.height, reduced, sky.current);
     stage.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && run.moving, flightTally());
+    placeStillRef.current();
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed as soon as the engine reports it, before the result's beat.
@@ -159,32 +177,65 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   // The playfield starts below the header, and in portrait below the HUD row too; in landscape the HUD stands at the left, behind the Islander.
   // The HUD row's last measured bottom is kept, so a new board height or header re-divides it even when the row itself doesn't move.
   const hudBottom = useRef<number | null>(null);
+  const clearAsked = useRef(0);
+  // The HUD's measured box, and what the still spots were last placed for.
+  const hudBoxRef = useRef<Box | null>(null);
+  const placedRef = useRef('');
+  const setClear = useCallback((share: number) => {
+    clearAsked.current = share;
+    stage.setClearTop(share);
+  }, [stage]);
   useEffect(() => {
-    if (wide) stage.setClearTop((overlayTop + 4) / Math.max(1, height));
-    else if (hudBottom.current !== null) stage.setClearTop(hudBottom.current / Math.max(1, height));
-  }, [stage, wide, overlayTop, height]);
+    if (wide) setClear((overlayTop + 4) / Math.max(1, height));
+    else if (hudBottom.current !== null) setClear(hudBottom.current / Math.max(1, height));
+  }, [setClear, wide, overlayTop, height]);
   const onHudLayout = useCallback((e: LayoutChangeEvent) => {
+    const { x, y, width: w, height: h } = e.nativeEvent.layout;
+    hudBoxRef.current = { x0: x, y0: y, x1: x + w, y1: y + h };
+    placedRef.current = '';
     if (wide) return;
-    const { y, height: h } = e.nativeEvent.layout;
     hudBottom.current = y + h + 4;
-    stage.setClearTop(hudBottom.current / Math.max(1, height));
-  }, [stage, wide, height]);
+    setClear(hudBottom.current / Math.max(1, height));
+  }, [setClear, wide, height]);
 
-  const hearts = <Text maxFontSizeMultiplier={1.3} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
+  // The HUD's text grows only as far as it leaves the flight clear on this screen, under this header (play/layout.ts).
+  const insets = useMemo(() => ({ top: 0, ...inset }), [inset.left, inset.right, inset.bottom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { fontScale } = useWindowDimensions();
+  const screen = useMemo(() => ({ width, height, insets, overlayTop, fontScale, view: flightView(width, height, undefined, wide ? (overlayTop + 4) / Math.max(1, height) : 0) }), [width, height, insets, overlayTop, fontScale, wide]);
+  const { cap, bare } = useMemo(() => hudFit(flightHudItems({ target: hud.target, fruitGoal: hud.fruitGoal, maxHearts: 5 }), { ...screen, slot: reduced }), [screen, hud.target, hud.fruitGoal, reduced]);
+
+  // "Tap to fly", the count and Finish: placed while the forest stands still, from the view it was just drawn with.
+  const [spots, setSpots] = useState<StillSpots>(NO_SPOTS);
+  useLayoutEffect(() => {
+    placeStillRef.current = () => {
+      const h = run.currentHud;
+      if (!(h.tapToFly || h.count !== null) || h.over) {
+        placedRef.current = '';
+        return;
+      }
+      // The forest's view as the stage frames it while it stands still: this size, under the clearance the board asked for.
+      const v = run.view(), sv = flightView(width, height, undefined, clearAsked.current);
+      const key = `${h.count}|${v.x.toFixed(4)}|${v.y.toFixed(4)}|${width}x${height}|${clearAsked.current}|${JSON.stringify(hudBoxRef.current)}|${overlayTop}`;
+      if (key === placedRef.current) return;
+      placedRef.current = key;
+      setSpots(stillSpots({ width, height, insets, overlayTop, hud: hudBoxRef.current, keep: flightKeepBoxes(sv, keepOf(v), width, height), finish: endless }));
+    };
+  });
+  const hearts = <Text maxFontSizeMultiplier={cap} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   const pills = <>
     {hud.target !== null ? <View style={styles.pill} testID="flight3d-trees" accessible accessibilityLabel={`${hud.passed} of ${hud.target} trees`}>
-      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.passed}/${hud.target}`}</Text>
-      <Text maxFontSizeMultiplier={1.3} style={styles.small}>TREES</Text>
+      <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.passed}/${hud.target}`}</Text>
+      {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>TREES</Text>}
     </View> : null}
     {hud.fruitGoal !== null ? <View style={styles.pill} testID="flight3d-golden" accessible accessibilityLabel={`${hud.golden} of ${hud.fruitGoal} golden fruit`}>
       <View style={styles.gold}/>
-      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.golden}/${hud.fruitGoal}`}</Text>
+      <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.golden}/${hud.fruitGoal}`}</Text>
     </View> : null}
     <View style={styles.pill} testID="flight3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-      <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
-      <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
+      {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>SCORE</Text>}
+      <Text maxFontSizeMultiplier={cap} style={styles.big}>{hud.score}</Text>
     </View>
-    <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`} accessibilityLiveRegion="polite">{hearts}</View>
+    <View style={styles.pill} testID="flight3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>
   </>;
   return <View style={styles.fill} testID="flight3d-board">
     <GLStage onFrame={frame} active={active} testID="flight3d-gl"/>
@@ -198,14 +249,17 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
       {!wide && reduced ? <View style={styles.pills} testID="flight3d-hud-pills">{pills}</View> : pills}
       {reduced && wide ? <StillCue gust={hud.gust} blowing={hud.gustBlowing} tailwind={hud.tailwindStep}/> : null}
     </View>
-    {hud.tapToFly && !hud.over ? <View pointerEvents="none" style={styles.center} testID="flight3d-tap-to-fly" accessibilityLiveRegion="polite">
-      <Text maxFontSizeMultiplier={1.6} style={styles.callout}>Tap to fly</Text>
+    {/* While the forest stands still: each in the nearest spot clear of the Islander, the openings that matter and the HUD (play/layout.ts).
+        VoiceOver hears them from play/voice.ts. */}
+    {hud.tapToFly && !hud.over ? <View pointerEvents="none" style={spotStyle(spots.callout)} testID="flight3d-tap-to-fly">
+      <Text maxFontSizeMultiplier={spots.calloutCap} style={styles.callout}>Tap to fly</Text>
     </View> : null}
-    {hud.count !== null ? <View pointerEvents="none" style={styles.center} testID="flight3d-count" accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
-      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+    {hud.count !== null ? <View pointerEvents="none" style={spotStyle(spots.count)} testID="flight3d-count" accessibilityLabel={`${hud.count}`}>
+      <Text maxFontSizeMultiplier={COUNT_TEXT_MAX} style={styles.count}>{hud.count}</Text>
     </View> : null}
-    {endless && !hud.over ? <View pointerEvents="box-none" style={[styles.corner, { left: inset.left + 10, bottom: inset.bottom + 12 }]}>
-      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={1.4}>Finish</Button>
+    {/* Endless's Finish, while the flight waits for a tap: never over a flight in motion. Pause, then Finish, ends one mid-air. */}
+    {endless && hud.tapToFly && !hud.over ? <View pointerEvents="box-none" style={spotStyle(spots.finish)} testID="flight3d-finish">
+      <Button compact quiet disabled={!running} onPress={() => run.finish()} maxFontSizeMultiplier={FINISH_TEXT_MAX}>Finish</Button>
     </View> : null}
   </View>;
 }
@@ -228,5 +282,4 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   center: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
   callout: { color: '#FFF8E8', fontSize: 26, fontWeight: '900', backgroundColor: 'rgba(30,24,52,.82)', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 22, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(30,24,52,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },
-  corner: { position: 'absolute', alignItems: 'flex-start' },
 };

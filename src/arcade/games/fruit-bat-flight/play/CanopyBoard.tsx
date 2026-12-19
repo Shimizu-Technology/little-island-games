@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Platform, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -15,7 +15,8 @@ import { RING_RADIUS, type CanopyCue, type CanopyLevel, type CanopyResult, type 
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { flightGlider } from '../three/gliders';
 import type { OutfitId } from '../../../progress';
-import { projectFlightPoint } from '../three/view';
+import { flightView, projectFlightPoint } from '../three/view';
+import { canopyHudFit, canopySumCap, textWidth } from './layout';
 import { announce, useScreenReader } from './announce';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
@@ -196,6 +197,12 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
     clearTop(hudBottom.current / Math.max(1, height));
   }, [clearTop, wide, height]);
 
+  // The HUD's text grows only as far as it leaves the rings and the Islander clear on this screen (play/layout.ts).
+  const widestSum = useMemo(() => run.questions.map(equation).reduce((a, b) => (textWidth(b, 1) > textWidth(a, 1) ? b : a), ''), [run]);
+  const { fontScale } = useWindowDimensions();
+  const { cap, bare, sumSize } = useMemo(() => canopyHudFit({ target: level.target, widestSum }, {
+    width, height, overlayTop, fontScale, insets: { top: 0, ...inset }, view: flightView(width, height, undefined, wide ? (overlayTop + 4) / Math.max(1, height) : 0),
+  }), [level.target, widestSum, width, height, overlayTop, fontScale, inset.left, inset.right, inset.bottom, wide]); // eslint-disable-line react-hooks/exhaustive-deps
   return <View style={styles.fill} testID="canopy3d-board">
     <GLStage onFrame={frame} active={active} testID="canopy3d-gl"/>
     <FlightSurface active={running} label={CANOPY_SURFACE_LABEL} tap={away}/>
@@ -203,15 +210,15 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
     <View pointerEvents="none" testID="canopy3d-hud" onLayout={onHudLayout}
       style={[wide ? styles.column : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
       <View style={styles.pill} testID="canopy3d-answers" accessible accessibilityLabel={`${hud.score} of ${hud.target} answers`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.score}/${hud.target}`}</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>ANSWERS</Text>
+        <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.score}/${hud.target}`}</Text>
+        {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>ANSWERS</Text>}
       </View>
       {hud.over ? null : <View style={styles.sum} testID="canopy3d-sum" accessible accessibilityLabel={describeQuestion(hud.question)}>
-        <Text maxFontSizeMultiplier={1.5} style={styles.sumText}>{equation(hud.question)}</Text>
+        <Text maxFontSizeMultiplier={canopySumCap(cap)} style={[styles.sumText, { fontSize: sumSize }]}>{equation(hud.question)}</Text>
       </View>}
       <View style={styles.pill} testID="canopy3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
+        {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>SCORE</Text>}
+        <Text maxFontSizeMultiplier={cap} style={styles.big}>{hud.score}</Text>
       </View>
     </View>
   </View>;
