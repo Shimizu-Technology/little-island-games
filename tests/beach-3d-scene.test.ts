@@ -70,7 +70,8 @@ import {
   type DrawnBounds,
   type PaddleDesignId,
 } from '../src/arcade/games/beach-ball/three';
-import { contrast, hexOf, laid, lightOn, lit, rgb, topTones, type Rgb } from './helpers/crossing-colour';
+import { contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
+import { topTones } from './helpers/beach-tones';
 import { BEACH_DEVICES } from './helpers/beach-devices';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));

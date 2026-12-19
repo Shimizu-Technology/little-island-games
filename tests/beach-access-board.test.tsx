@@ -276,13 +276,16 @@ describe('Reduce Motion on the board', () => {
       expect(spots.size, mode).toBe(1);
       expect([...spots][0], mode).toContain('{"scale":1}');
       // The balls and the paddle still travel, with no trail, rolling spin, gust or loose sparks drawn.
+      // The paddle starts in the middle of its rail, so a held key has real room to slide it.
+      place({ paddles: [{ ...state().paddles[0], x: 250 }, state().paddles[1]] });
+      await frame();
       const { balls } = runtime.frame!;
       await key('keydown', 'ArrowLeft');
       for (let f = 0; f < 12; f++) await frame();
       await key('keyup', 'ArrowLeft');
       const now = runtime.frame!;
       expect(now.balls[0].y, mode).not.toBe(balls[0].y);
-      expect(now.seats[0].x, mode).toBeLessThan(rally.paddles[0].x + 1e-9);
+      expect(now.seats[0].x, mode).toBeLessThan(250 - 40);
       for (const b of now.balls) expect([b.trail, b.spin], mode).toEqual([undefined, undefined]);
       expect(now.gust, mode).toBe(0);
       expect((now.effects ?? []).filter(e => ['confetti', 'wind-streak', 'spark'].includes(e.kind)), mode).toEqual([]);
@@ -292,14 +295,16 @@ describe('Reduce Motion on the board', () => {
 
 describe('the board\'s own words at the largest text', () => {
   /** This is how a line of the board's text draws at twice the system size, with its own cap, padding and place. */
-  function drawnText(id: string) {
+  function drawnText(id: string, scale = 1) {
     const d = all(id)[0], label = d.node.findAll(n => (n.type as unknown) === 'Text')[0], s = flat(label.props.style), box = flat(d.node.props.style);
     const size = (s.fontSize as number) * Math.min(2, label.props.maxFontSizeMultiplier), pad = 2 * ((s.paddingHorizontal as number) ?? 0);
     const left = box.left as number, room = (box.width as number | undefined) ?? board.props.width - left - ((box.right as number) ?? 0);
     // The app draws these words heavier than the measured weight, so each line is taken 8% wider. Nunito has no arrows or discs, so
     // those are measured as its widest capital.
     const lines = nunitoLines(words(id).replace(/[\u2190-\u21ff\u25a0-\u25ff]/g, 'W'), size * 1.08, room - pad), width = Math.min(room, Math.max(...lines.map(l => nunitoWidth(l, size * 1.08))) + pad);
-    return { x: left + (room - width) / 2, y: box.top as number, width, height: lines.length * size * 1.4 + 2 * ((s.paddingVertical as number) ?? 0) };
+    const height = lines.length * size * 1.4 + 2 * ((s.paddingVertical as number) ?? 0);
+    // A scaled line grows about its own middle.
+    return { x: left + (room - width * scale) / 2, y: (box.top as number) - (height * (scale - 1)) / 2, width: width * scale, height: height * scale };
   }
 
   it('keeps the drag hint, "Tap to continue" and the count on the court and off Pause, the scores and Finish, on every screen', async () => {
@@ -309,8 +314,8 @@ describe('the board\'s own words at the largest text', () => {
       resetTip();
       await mount(round, v.mode, { w: v.width, h: v.height });
       const f = await framing();
-      const check = (id: string) => {
-        const r = drawnText(id), tag = `${v.tag} ${round.tag} ${id}`;
+      const check = (id: string, scale = 1) => {
+        const r = drawnText(id, scale), tag = `${v.tag} ${round.tag} ${id}`;
         if (r.x < f.court.x - 1e-6 || r.x + r.width > f.court.x + f.court.width + 1e-6) problems.push(`${tag} runs off the court`);
         if (r.y < f.court.y || r.y + r.height > f.court.y + f.court.height) problems.push(`${tag} runs past the court's end`);
         for (const other of ['beach-pause', 'beach-scores', 'beach-score-0', 'beach-score-1', 'beach-count-by', 'beach-finish']) {
@@ -319,6 +324,9 @@ describe('the board\'s own words at the largest text', () => {
         expect(all(id)[0].node.props.pointerEvents, tag).toBe('none');
       };
       check('beach-tip');
+      // Player 2 reads the same hint turned round at their own end.
+      expect(has('beach-tip-top'), v.tag).toBe(v.mode === 'together');
+      if (v.mode === 'together') check('beach-tip-top');
       place(midRally(round, v.mode));
       await frame();
       await update({ active: false });
@@ -326,7 +334,11 @@ describe('the board\'s own words at the largest text', () => {
       check('beach-tap');
       await key('keydown', 'Space');
       await frame();
-      check('beach-count');
+      // Each number starts at 1.25 times its size and settles, so it is checked at its largest.
+      const { transform } = flat(all('beach-count')[0].node.findAll(n => (n.type as unknown) === 'Text')[0].props.style) as { transform: { scale: number }[] };
+      expect(transform[0].scale, v.tag).toBeGreaterThan(1.2);
+      expect(transform[0].scale, v.tag).toBeLessThanOrEqual(1.25);
+      check('beach-count', 1.25);
     }
     expect(problems).toEqual([]);
   });
