@@ -193,7 +193,7 @@ const pressTab = async (label: string) => {
   const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
   await act(async () => { tabs.findAll(n => textOf(n) === label && typeof n.props.onPress === "function")[0].props.onPress(); });
 };
-/** Opens "Show me" from the card and returns the words under its lesson. */
+/** Opens "Show me" from the card, returns the words under its lesson and presses its button, which starts the round. */
 const showMeWords = async () => {
   await act(async () => { root!.root.findAll(n => textOf(n) === "How to play · show me" && typeof n.props.onPress === "function")[0].props.onPress(); });
   const lesson = root!.root.findAll(n => n.props.testID === "teach-play" && typeof n.props.onTouchEnd === "function");
@@ -201,10 +201,6 @@ const showMeWords = async () => {
   const words = lesson[0].props.accessibilityHint as string;
   await act(async () => { lesson[0].props.onTouchEnd(); });
   return words;
-};
-const skipLesson = async () => {
-  const lesson = root!.root.findAll(n => n.props.testID === "teach-play" && typeof n.props.onTouchEnd === "function");
-  if (lesson.length) await act(async () => { lesson[0].props.onTouchEnd(); });
 };
 const pauseSheet = () => root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto" && textOf(n).includes("Your game is paused"));
 
@@ -328,9 +324,6 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(await showMeWords()).toBe(PATROL_TEACHING);
     expect(PATROL_TEACHING).toMatch(/below your Islander and slide/);
 
-    const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
-    await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
-    await skipLesson();
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     const board = root!.root.findAll(n => String(n.type) === "mock-patrol")[0];
     // The saved outfit carries over into the round, where the grove draws it as its launcher design.
@@ -376,9 +369,6 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(card.findByType(Image).props.source).toBe(TODAY);
     expect(await showMeWords()).toMatch(/^Slide anywhere to move Coco\. Tap to toss\./);
 
-    const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
-    await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
-    await skipLesson();
     expect(root!.root.findAll(n => String(n.type) === "mock-patrol")).toHaveLength(0);
     const board = root!.root.findAll(n => String(n.type) === "mock-palm-2d")[0];
 

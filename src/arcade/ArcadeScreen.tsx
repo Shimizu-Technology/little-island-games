@@ -898,7 +898,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               <Button
                 quiet
                 compact
-                onPress={() => teach(false)}
+                onPress={() => teach(true)}
                 style={{ width: "100%", minHeight: 46, borderRadius: 16, backgroundColor: SHELL_CREAM, borderWidth: 1.5, borderColor: SHELL_BORDER }}
                 textStyle={{ color: SHELL_INK, fontSize: 15, fontWeight: "700" }}
               >

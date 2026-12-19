@@ -161,8 +161,7 @@ async function check(level: string, helper: string) {
   expect(seen.lesson.length).toBeGreaterThan(0);
   expect(new Set(seen.lesson)).toEqual(new Set([level]));
   await press(/I’m ready · let’s play/);
-  // The round has started; the Pause sheet.
-  await press(/Let’s play/);
+  // The lesson's button started the round; the Pause sheet.
   await press(/^Pause$/);
   expect(helperWords()).toEqual([helper]);
   seen.lesson = [];
@@ -190,4 +189,20 @@ it("gives a level-reading entry the level the child chose, and Free Play as endl
   await check("endless", "Slower play. No level stars in free play.");
   expect(seen.helper).toContain("endless");
   expect(seen.helper.every(name => name === "endless" || name === "no level")).toBe(true);
+});
+
+it("starts the round from the level card's lesson, but goes back to the card when the lesson is closed", async () => {
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await wait(50);
+  await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-2" && typeof n.props.onPress === "function")[0].props.onPress(); });
+  const started = () => pressables(/^Pause$/).length > 0;
+
+  await press(/How to play · show me/);
+  await press(/^Close Show me$/);
+  expect(started()).toBe(false);
+  expect(pressables(/How to play · show me/).length).toBeGreaterThan(0);
+
+  await press(/How to play · show me/);
+  await press(/I’m ready · let’s play/);
+  expect(started()).toBe(true);
 });
