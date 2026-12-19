@@ -199,12 +199,13 @@ describe('the words under Show me', () => {
       const want = !three ? '' : learningOf(level) ? words.VOYAGE_TEACHING : words.CARGO_TEACHING;
       for (const together of [false, true]) expect(play.teachingDetail!(learningOf(level), together, level), name(level)).toBe(want);
     }
-    // The arcade's words: tap anywhere to turn, drag anywhere to slide under the lantern light, flick to drop, Deck and the rescue.
-    expect(words.CARGO_TEACHING).toMatch(/^Tap anywhere to turn the bundle\. Drag anywhere to slide it/);
-    expect(words.CARGO_TEACHING).toMatch(/lantern light glows where it will land/);
-    expect(words.CARGO_TEACHING).toMatch(/Flick down to drop it/);
-    expect(words.CARGO_TEACHING).toMatch(/flashes gold and sends a canoe sailing/);
-    expect(words.CARGO_TEACHING).toMatch(/Big Wave Rescue/);
+    // The arcade's words: tap anywhere to turn, drag to slide under the lantern light, flick to drop, Deck and the rescue.
+    expect(words.CARGO_TEACHING).toMatch(/^Tap anywhere to turn\. Drag to slide/);
+    expect(words.CARGO_TEACHING).toMatch(/lantern light glows where it lands/);
+    expect(words.CARGO_TEACHING).toMatch(/Flick down to drop, or pull slowly/);
+    expect(words.CARGO_TEACHING).toMatch(/Full rows flash gold and send canoes sailing/);
+    expect(words.CARGO_TEACHING).toMatch(/Tap Deck to save a bundle/);
+    expect(words.CARGO_TEACHING).toMatch(/If the hold fills, a Big Wave Rescue costs a heart/);
     // Number Voyage's: nothing falls, the row totals change as it slides, and a match sails two canoes.
     expect(words.VOYAGE_TEACHING).toMatch(/^Nothing falls until you drop it\./);
     expect(words.VOYAGE_TEACHING).toMatch(/watch the row totals change/);

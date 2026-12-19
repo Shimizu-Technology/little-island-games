@@ -113,8 +113,11 @@ function lessonLevel(lesson: CargoLessonScript): Cargo3DLevel {
   return { id: lesson.level, world: learn ? 'learn' : 'w2', index: learn ? 2 : 0, name: '', target, seeds: [lesson.seed], goals: ['', '', ''] };
 }
 
-/** Where the lesson's thumb is: the column it is under (fractional), and how far a flick has carried it down (0..1). */
-export type LessonThumb = { readonly col: number; readonly down: number };
+/**
+ * Where the lesson's thumb is: the column it is under (fractional), the whole columns it has slid since it came
+ * down (negative is left), and how far a flick has carried it down (0..1).
+ */
+export type LessonThumb = { readonly col: number; readonly columns: number; readonly down: number };
 
 /**
  * One lesson round: the board's own round on the real rules, moved in whole milliseconds, with each scripted
@@ -146,7 +149,7 @@ export class CargoLessonRound {
     const f = this.finger;
     if (!f) return null;
     const down = f.flickAt === null ? 0 : Math.min(1, (this.ms - f.flickAt) / FLICK_LIFT_MS);
-    return { col: f.col + f.columns, down };
+    return { col: f.col + f.columns, columns: f.columns, down };
   }
   /** `dt` seconds of the lesson. */
   advance(dt: number) {
