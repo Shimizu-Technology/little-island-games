@@ -4,6 +4,8 @@ import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import { TALL_LESSON } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import type { OutfitId } from '../../../progress';
 import { ParadeLessonRound, RAIL_LEARN_LESSON, RAIL_LESSON, type ParadeLessonScript } from './lesson';
 import { ParadeStage } from './scene';
@@ -37,6 +39,8 @@ function show(look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId, 
  */
 export function ParadeLesson({ outfit = 'island', active = true, learning = false }: { outfit?: OutfitId; active?: boolean; learning?: boolean }) {
   const reduced = useReducedMotion();
+  // The picture is sized so all of it shows above the sheet's pinned start button.
+  const { height: pictureHeight } = useLessonBox(TALL_LESSON);
   // Clever Chicks shows one untimed swipe onto the next tile; every other level, the parade's turn into a mango.
   const script = learning ? RAIL_LEARN_LESSON : RAIL_LESSON;
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every
@@ -91,7 +95,7 @@ export function ParadeLesson({ outfit = 'island', active = true, learning = fals
     accessibilityLabel={learning
       ? 'Your Islander waits in the garden. One swipe steps them one square and they wait again; one more swipe steps them onto the 1, and a chick joins the parade.'
       : 'Your Islander leads Rilla and a chick across the garden. A swipe turns them into a mango, and each mango brings one more chick into the parade.'}
-    style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: 420, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
+    style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="parade-lesson-gl"/>}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;

@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { beachFraming, courtToScreen, PADDLE_Y, type BeachMode } from '../src/arcade/games/beach-ball/play/framing';
 import { THUMB_Y } from '../src/arcade/games/beach-ball/play/lesson';
-import { LESSON_END_PAD, LESSON_MAX_H, LESSON_MIN_H, lessonBox, lessonInsets } from '../src/arcade/games/beach-ball/play/lessonLayout';
+import { LESSON_END_PAD, lessonInsets } from '../src/arcade/games/beach-ball/play/lessonLayout';
+import { LESSON_MAX_H, LESSON_MIN_H, lessonBox } from '../src/arcade/lessonBox';
 
 const NONE = { top: 0, bottom: 0 };
 const UPRIGHT = { width: 320, height: 568, insets: NONE, fontScale: 1 };

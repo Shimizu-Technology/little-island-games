@@ -5,6 +5,8 @@ import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import { lessonThumbScale, TALL_LESSON } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import type { OutfitId } from '../../../progress';
 import { groveView } from '../patrol/numberGrove';
 import { patrolView } from '../patrol/view';
@@ -119,6 +121,8 @@ function draw(s: Showing, framing: GroveFraming, outfit: OutfitId, reduced: bool
  */
 export function PalmLesson({ learning = false, outfit = 'island', active = true }: { learning?: boolean; outfit?: OutfitId; active?: boolean }) {
   const reduced = useReducedMotion();
+  // The picture is sized so all of it shows above the sheet's pinned start button.
+  const { height: pictureHeight } = useLessonBox(TALL_LESSON);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
@@ -184,7 +188,7 @@ export function PalmLesson({ learning = false, outfit = 'island', active = true 
     : 'A thumb on the sand below your Islander slides them along the beach and holds to toss coconut nets. A net catches a beetle as it swoops in.';
   const b = hud.badgeSize;
   return <View testID="palm-lesson" accessible accessibilityRole="image" accessibilityLabel={label}
-    style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: 420, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
+    style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6B0' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="palm-lesson-gl"/>}
     {active && hud.prompt ? <View pointerEvents="none" testID="palm-lesson-prompt" style={[styles.prompt, { top: hud.prompt.y }]}>
       <Text maxFontSizeMultiplier={1} style={styles.promptText}>{hud.prompt.text}</Text>
@@ -193,16 +197,16 @@ export function PalmLesson({ learning = false, outfit = 'island', active = true 
       style={[styles.badge, { width: b, height: b, borderRadius: b / 2, left: badge.x - b / 2, top: badge.y - b / 2 }]}>
       <Text maxFontSizeMultiplier={1} style={[styles.badgeText, { fontSize: Math.round(b * 0.56) }]}>{badge.value}</Text>
     </View> : null) : null}
-    {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y} fade={hud.thumb.fade}/> : null}
+    {active && hud.thumb ? <Thumb x={hud.thumb.x} y={hud.thumb.y} fade={hud.thumb.fade} scale={lessonThumbScale(pictureHeight)}/> : null}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;
 }
 
 /** The thumb's touch-point ring (pt) and the thumb itself, a soft rounded shape reaching up from below the picture. */
 const THUMB_PT = 30;
-/** A thumb pressing at (x, y): a ripple ring in the sand round the touch, and the thumb's tip on it. */
-function Thumb({ x, y, fade }: { x: number; y: number; fade: number }) {
-  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 4, opacity: fade, alignItems: 'center' }}>
+/** A thumb pressing at (x, y): a ripple ring in the sand round the touch, and the thumb's tip on it. It shrinks toward the touch, which is above the middle of its box. */
+function Thumb({ x, y, fade, scale }: { x: number; y: number; fade: number; scale: number }) {
+  return <View pointerEvents="none" testID="palm-lesson-thumb" style={{ position: 'absolute', left: x - THUMB_PT, top: y - THUMB_PT, width: THUMB_PT * 2, height: THUMB_PT * 4, opacity: fade, alignItems: 'center', transform: scale < 1 ? [{ translateY: -THUMB_PT * (1 - scale) }, { scale }] : undefined }}>
     <View style={styles.ring}/>
     <View style={styles.thumb}/>
   </View>;
