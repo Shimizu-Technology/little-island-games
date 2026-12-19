@@ -5,7 +5,8 @@
  *
  * After a point the scoring ball's 1.80 s breath runs: the edge splash for its first 0.80 s, the
  * score pop for its first 0.85 s, the Match point ribbon from 0.90 s when a side is at match point,
- * and the drop-in ring for its last 0.80 s. The opening faceoff is only the drop-in ring.
+ * and the drop-in ring for its last 0.80 s. The opening faceoff is only the drop-in ring. A ball held
+ * for a Free Play tier change stands 1.00 s into its breath, and its ring shows once it is let go.
  */
 import { BREATH_TICKS, POP_TICKS, RIBBON_TICKS, RING_SCALE, SERVE_WAIT_TICKS, SPLASH_TICKS } from "./constants";
 import type { Seat } from "./controls";
@@ -38,7 +39,7 @@ export function breathView(s: BeachPlayState, index: number): BreathView {
   // The celebration replaces the breath, and nothing of it shows once the match has ended or stopped.
   if (s.phase !== "play") return { ring: null, scorer: null, splash: null, pop: null };
   const b = s.balls[index],
-    ring = b.wait > 0 && b.wait <= SERVE_WAIT_TICKS ? 1 + ((RING_SCALE - 1) * b.wait) / SERVE_WAIT_TICKS : null;
+    ring = !b.held && b.wait > 0 && b.wait <= SERVE_WAIT_TICKS ? 1 + ((RING_SCALE - 1) * b.wait) / SERVE_WAIT_TICKS : null;
   if (b.point === null) return { ring, scorer: null, splash: null, pop: null };
   const since = BREATH_TICKS - b.wait;
   return {

@@ -151,6 +151,11 @@ export const RING_SCALE = 3;
 export const STAGGER_TICKS = ticksOf(0.6);
 /** After a point the scoring ball waits this long before it is served again (the point breath). */
 export const BREATH_TICKS = ticksOf(1.8);
+/**
+ * When Free Play steps up to its first two-ball tier, the new Ball 2 waits this long: its drop-in
+ * ring starts 0.60 s after the ring of the ball that has just scored.
+ */
+export const JOIN_TICKS = BREATH_TICKS + STAGGER_TICKS;
 /** Within the breath, the edge splash shows from its start for this long. */
 export const SPLASH_TICKS = ticksOf(0.8);
 /** Within the breath, the score pop shows from its start for this long. */

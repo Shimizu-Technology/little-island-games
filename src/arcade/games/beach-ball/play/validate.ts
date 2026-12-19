@@ -12,6 +12,7 @@ import {
   GOAL_POINTS,
   GOAL_TOP,
   HIT_POINTS,
+  JOIN_TICKS,
   LOCK,
   MAX_SCORE,
   MAX_SIN,
@@ -23,6 +24,8 @@ import {
   RING_REACH,
   RING_Y,
   SERVE_SPREAD,
+  SERVE_WAIT_TICKS,
+  STAGGER_TICKS,
   TICK,
   TICK_SLACK,
   TICKS_PER_SECOND,
@@ -33,7 +36,7 @@ import {
   railMin,
 } from "./constants";
 import type { Paddle, Seat } from "./controls";
-import { ringX, serveSpeed, serveSpot, type Court } from "./court";
+import { FREE_STEP, FREE_TIERS, freeTierAt, qualifyingPoints, ringX, serveSpeed, serveSpot, type Court } from "./court";
 import { minVy, speedCap } from "./physics";
 import { BALL_FIELDS, BIBI_FIELDS, FINGER_FIELDS, PADDLE_FIELDS, POINT_FIELDS, STATE_FIELDS } from "./shape";
 import {
@@ -41,7 +44,6 @@ import {
   fingerId,
   isBibi,
   live,
-  longestWait,
   matchPoint,
   openingToward,
   openingWait,
@@ -78,24 +80,84 @@ export function validState(v: unknown): v is BeachPlayState {
   if (!(v.opening === 0 || v.opening === 1) || (v.mode === "solo" && v.opening !== 0)) return false;
   if (!whole(v.count, COUNT_TICKS) || !whole(v.party, PARTY_TICKS)) return false;
   if (!whole(v.tick, MAX_TICKS) || !whole(v.hits) || !whole(v.ballRally) || !whole(v.score) || !whole(v.event)) return false;
-  // A level has one tier. Free Play starts on its first tier, and nothing steps it up yet (BB1.05 does).
-  if (v.tier !== 0) return false;
+  // Free Play has six tiers. The court is read from this one, so its number is checked first.
+  if (!whole(v.tier, FREE_TIERS - 1)) return false;
   if (!whole(v.tideClock, MAX_TICKS)) return false;
   if (!Array.isArray(v.points) || v.points.length !== 2 || !v.points.every((n) => whole(n))) return false;
   if (!Array.isArray(v.paddles) || v.paddles.length !== 2 || !Array.isArray(v.balls)) return false;
   if (!exact(v.bibi, BIBI_FIELDS)) return false;
   const s = v as BeachPlayState;
-  return validClock(s) && validTide(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBibi(s) && validBalls(s);
+  return validClock(s) && validHold(s) && validMatch(s) && validPaddles(s) && validBibi(s) && validBalls(s) && validLadder(s) && validHeld(s) && validTide(s);
+}
+
+/**
+ * The tier follows the points (spec: "Quiet-moment tier transition"). A level has only its first
+ * tier. Free Play plays the tier its points have reached, unless that one is pending: then it plays
+ * the tier just below.
+ */
+function validLadder(s: BeachPlayState): boolean {
+  if (s.level !== "endless") return s.tier === 0 && s.pendingTier === null;
+  const points = qualifyingPoints(s.mode, s.points);
+  if (wonPhase(s.phase)) {
+    // A won match waits for no tier, and kept the one it had before its last tick, which scored one or two points.
+    if (s.pendingTier !== null) return false;
+    return s.tier === freeTierAt(points - 1) || (s.balls.length > 1 && s.tier === freeTierAt(points - 2));
+  }
+  if (s.pendingTier === null) return s.tier === freeTierAt(points);
+  // A pending tier is the next one up, and its points are the ones that just reached it: another
+  // point would end the last live ball, and the tier would apply.
+  if (s.pendingTier !== s.tier + 1 || points !== s.pendingTier * FREE_STEP) return false;
+  // It waits only for a live ball, and the ball that reached it waits in its breath.
+  return s.balls.some(live) && s.balls.some((b) => b.point !== null);
+}
+
+/**
+ * A ball is held only for a tier change, exactly where its drop-in ring would start. It is held
+ * while the tier is pending, and then until its ring is 0.60 s ahead of the ball that has just scored.
+ */
+function validHeld(s: BeachPlayState): boolean {
+  return s.balls.every((b, i) => {
+    if (typeof b.held !== "boolean") return false;
+    // While a tier is pending, no ball that has scored goes past its held moment.
+    if (!b.held) return s.pendingTier === null || b.point === null || b.wait > SERVE_WAIT_TICKS;
+    if (b.point === null || b.wait !== SERVE_WAIT_TICKS) return false;
+    if (s.pendingTier !== null) return true;
+    // Once the tier has applied, the other ball is in the first 0.40 s of its breath, on a tier two
+    // balls stepped up to, and the points are the ones that reached the tier or at most one more.
+    const other = s.balls[1 - i];
+    return (
+      !wonPhase(s.phase) &&
+      s.tier > TWO_BALL_TIER &&
+      other.point !== null &&
+      other.wait > SERVE_WAIT_TICKS + STAGGER_TICKS &&
+      qualifyingPoints(s.mode, s.points) <= s.tier * FREE_STEP + 1
+    );
+  });
 }
 
 /**
  * The tide's own clock runs only while the float ring moves. On a level the tide moves from the
- * first tick, so its clock is the play clock; in Free Play it can start later, never earlier.
+ * first tick, so its clock is the play clock. In Free Play it starts at 0 when the last tier applies.
  */
 function validTide(s: BeachPlayState): boolean {
   if (!courtOf(s).tide) return s.tideClock === 0;
-  return s.level === "endless" ? s.tideClock <= s.tick : s.tideClock === s.tick;
+  if (s.level !== "endless") return s.tideClock === s.tick;
+  // The last tier applies on the tick a ball scores, so until that ball's breath is over the two clocks agree.
+  if (s.tideClock < BREATH_TICKS) return s.balls.some((b) => b.point !== null && b.wait === BREATH_TICKS - s.tideClock);
+  // It cannot have applied before its points could be scored.
+  return s.tick - s.tideClock >= soonest(TWO_BALL_POINTS + (LAST_TIER_POINTS - TWO_BALL_POINTS) / 2);
 }
+
+/** The first Free Play tier with two balls, the points that reach it, and the points that reach the last tier. */
+const TWO_BALL_TIER = 2;
+const TWO_BALL_POINTS = TWO_BALL_TIER * FREE_STEP;
+const LAST_TIER_POINTS = (FREE_TIERS - 1) * FREE_STEP;
+/**
+ * The first tick on which Ball 1 can have scored its `goals`th point: its opening drop-in, at least
+ * one tick of play for each point, and a whole breath between two points. Ball 1 scores every point
+ * before the second ball joins, and one of the two balls scores at least half of those after it.
+ */
+const soonest = (goals: number) => openingWait(0) + goals * (BREATH_TICKS + 1) - BREATH_TICKS;
 
 /** Leftover time is under one tick and is only kept while the match or its celebration runs. */
 function validClock(s: BeachPlayState): boolean {
@@ -215,7 +277,7 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   if (!exact(v, BALL_FIELDS)) return false;
   if (![v.x, v.y, v.vx, v.vy].every((n) => num(n))) return false;
   const court = courtOf(s);
-  if (!whole(v.wait, longestWait(court.balls)) || !whole(v.rally) || (v.rally as number) > s.ballRally || !whole(v.goals)) return false;
+  if (!whole(v.wait, JOIN_TICKS) || !whole(v.rally) || (v.rally as number) > s.ballRally || !whole(v.goals)) return false;
   if (!num(v.spin, -court.spin - EPS, court.spin + EPS)) return false;
   const b = v as Ball,
     speed = Math.hypot(b.vx, b.vy);
@@ -232,6 +294,7 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
     const [x, y] = serveSpot(court, index);
     if (b.x !== x || b.y !== y || b.rally !== 0 || b.spin !== 0 || Math.abs(speed - b.serve) > EPS) return false;
     if (Math.abs(b.vx) > (SERVE_SPREAD / 2) * b.serve + EPS) return false;
+    if (joining(s, index, b)) return validJoin(s, b);
     // A breath lasts 1.80 s and serves toward the side that conceded. The opening drop-in serves
     // Ball 1 toward the opening seat and Ball 2, 0.60 s later, the other way.
     const toward = b.point !== null ? 1 - b.point.seat : openingToward(s.opening, index),
@@ -243,6 +306,21 @@ function validBall(s: BeachPlayState, index: number, v: unknown): v is Ball {
   // It never slows below 0.85 of its serve speed, never angles past 55.1°, and never stalls sideways.
   if (speed < WALL_SPEED_FLOOR * b.serve - EPS || Math.abs(b.vx) > MAX_SIN * speed + EPS) return false;
   return Math.abs(b.vy) >= minVy(s.helper) - EPS;
+}
+
+/** Free Play's second ball, before its first serve: it joined when the first two-ball tier applied. */
+const joining = (s: BeachPlayState, index: number, b: Ball) => s.level === "endless" && index === 1 && b.wait > 0 && b.goals === 0;
+
+/**
+ * The joining ball drops in 0.60 s after the ball whose point brought it in, and is served the other
+ * way. That first ball cannot score again before the second one is served.
+ */
+function validJoin(s: BeachPlayState, b: Ball): boolean {
+  const first = s.balls[0];
+  if (qualifyingPoints(s.mode, s.points) !== TWO_BALL_POINTS) return false;
+  if (first.wait > 0) return b.wait === first.wait + STAGGER_TICKS && b.vy > 0 !== first.vy > 0;
+  // In a solo match the child's own point brought it in, so it is served toward the child.
+  return b.wait <= STAGGER_TICKS && (s.mode === "together" || b.vy > 0);
 }
 
 /**
@@ -258,22 +336,19 @@ function servedFairly(s: BeachPlayState, court: Court, b: Ball): boolean {
   return false;
 }
 
-/**
- * How many balls are in play. A level keeps its court's balls for the whole match. Free Play
- * plays at least one ball and at most its tier's, so a later tier can add Ball 2 mid-match.
- */
-function validBallCount(s: BeachPlayState): boolean {
-  const most = courtOf(s).balls;
-  return s.level === "endless" ? s.balls.length >= 1 && s.balls.length <= most : s.balls.length === most;
-}
-
-/** The court's balls, each one possible. */
+/** The court's balls, each one possible. Free Play's second ball joins on the tick its tier applies. */
 function validBalls(s: BeachPlayState): boolean {
-  if (!validBallCount(s)) return false;
+  if (s.balls.length !== courtOf(s).balls) return false;
   if (!s.balls.every((b, i) => validBall(s, i, b))) return false;
   // Every point was ended by exactly one ball.
   if (s.balls.reduce((n, b) => n + b.goals, 0) !== s.points[0] + s.points[1]) return false;
+  // In Free Play only Ball 1 was in play for the points that led to two balls.
+  if (s.level === "endless" && s.balls.length > 1 && s.balls[0].goals < TWO_BALL_POINTS) return false;
   return s.balls.every((b, i) => {
+    if (s.level === "endless" && i === 1) {
+      // Ball 2 joined no sooner than those points could be scored, and then had its own drop-in.
+      return s.tick + b.wait >= soonest(TWO_BALL_POINTS) + JOIN_TICKS + b.goals * (BREATH_TICKS + 1);
+    }
     // During the opening drop-in, the clock and the ball's wait add up to its whole opening wait.
     if (b.wait > 0 && b.point === null) return s.tick + b.wait === openingWait(i);
     // Each of this ball's points took at least a tick of play after its serve, then a whole breath.
