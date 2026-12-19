@@ -20,6 +20,8 @@ import {
   CONFETTI,
   FLARE_SECONDS,
   RIPPLE_FROM,
+  RIPPLE_SECONDS,
+  RIPPLE_TO,
   SPIN_TRAIL,
   type EffectsFrame,
 } from '../src/arcade/games/beach-ball/play/effects';
@@ -176,6 +178,34 @@ describe('the four Free Play twist objects on Sunny Sands, within 1.0 u of engin
     world.dispose();
   });
 
+  it('ripples a ring bounce outward from 33 u to 44 u over 0.5 s, and shows a calm 0.25 s steady highlight at 33 u under Reduce Motion', () => {
+    for (const reducedMotion of [false, true]) {
+      const d = driver(freeAt(1, [live(180, 180, 0, 300)]), reducedMotion);
+      d.frames(0.6, g => of(g, 'ring-ripple').length > 0);
+      expect(d.heard.some(e => e.cue === 'ring')).toBe(true);
+      const shown: BeachEffectPiece[] = [];
+      for (let t = 0; t < 0.8; t += FRAME) {
+        const g = of(d.frame(), 'ring-ripple');
+        if (g.length) shown.push(g[0]);
+      }
+      const radii = shown.map(r => (r.scale ?? 1) * BALL_R);
+      if (reducedMotion) {
+        expect(new Set(shown.map(r => r.opacity))).toEqual(new Set([0.7]));
+        for (const r of radii) expect(r).toBeCloseTo(RIPPLE_FROM, 6);
+        // The frames after the first one that showed it: the highlight lasts 0.25 s, never longer.
+        expect(shown.length * FRAME).toBeLessThanOrEqual(CALM_SECONDS + 1e-9);
+        expect(shown.length * FRAME).toBeGreaterThan(CALM_SECONDS - 2 * FRAME);
+      } else {
+        for (let k = 1; k < shown.length; k++) {
+          expect(radii[k]).toBeGreaterThanOrEqual(radii[k - 1]);
+          expect(shown[k].opacity!).toBeLessThanOrEqual(shown[k - 1].opacity!);
+        }
+        expect(Math.max(...radii)).toBeLessThanOrEqual(RIPPLE_TO + 1e-9);
+        expect(shown.length * FRAME).toBeLessThanOrEqual(RIPPLE_SECONDS + 1e-9);
+        expect(shown.length * FRAME).toBeGreaterThan(CALM_SECONDS);
+      }
+    }
+  });
   it('starts the moving float ring at x = 180 with tideClock = 0 at Tier 5, then glides it smoothly with the engine', () => {
     // At 19 points on Tier 4, the 20th point leaves no ball live, so Tier 5 applies on that very tick.
     const d = driver(freeAt(4, [goalBall(0, 120), waiting(228, 350)], [19, 0]));
