@@ -29,9 +29,9 @@ describe("AR-00 Arcade boundary table", () => {
     expect(text).not.toContain("UNEXPLAINED");
   });
   it("fails an unexplained drop, a stale note, a reasonless note and a harder Helper", () => {
-    // Rail W2-3 step time made slower than W2-2: no note names it.
-    const slower = edit("rail-parade", "w2-3", "tick", 0.2);
-    expect(boundaryIssues(restBeats, slower)).toContain("Unexplained easing: rail-parade w2-2 → w2-3 tick 0.186 → 0.2");
+    // Rail W2-3 step time made slower than W2-2's steady 0.239 s: no note names it.
+    const slower = edit("rail-parade", "w2-3", "tick", 0.25);
+    expect(boundaryIssues(restBeats, slower)).toContain("Unexplained easing: rail-parade w2-2 → w2-3 tick 0.239 → 0.25");
     // Flight W2-1 target continuity applied: the AR-07 note no longer matches anything.
     const fixed = edit("fruit-bat-flight", "w2-1", "gates", 20);
     expect(boundaryIssues(restBeats, fixed)).toContain("Stale note, no easing here any more: fruit-bat-flight w2-1 gates");
