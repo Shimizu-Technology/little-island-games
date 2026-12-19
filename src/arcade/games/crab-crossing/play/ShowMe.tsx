@@ -4,6 +4,8 @@ import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import { WIDE_LESSON } from '../../../lessonBox';
+import { useLessonBox } from '../../../useLessonBox';
 import type { OutfitId } from '../../../progress';
 import { crossingLevel } from '../crossing/levels';
 import { TICKS_PER_SECOND } from '../crossing/tuning';
@@ -37,6 +39,8 @@ function show(lesson: Lesson, look: ReturnType<typeof useActiveIslanderLook>, ou
  */
 export function CrossingLesson({ learning, outfit = 'island', active = true }: { learning: boolean; outfit?: OutfitId; active?: boolean }) {
   const reduced = useReducedMotion();
+  // The picture is sized so all of it shows above the sheet's pinned start button.
+  const { height: pictureHeight } = useLessonBox(WIDE_LESSON);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every
   // render, and the look can't change while the sheet is open (as in the board).
   const islander = useActiveIslanderLook();
@@ -87,7 +91,7 @@ export function CrossingLesson({ learning, outfit = 'island', active = true }: {
     accessibilityLabel={learning
       ? 'Your Islander walks along the sand and hops onto the stone with 1, then onto the stone with 2.'
       : 'Your Islander waits for a car to pass, hops over the road, rides a log across the water, and hops onto the sand. Kiko follows.'}
-    style={{ width: '100%', aspectRatio: 4 / 3, maxHeight: 360, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6DF' }}>
+    style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#BFE6DF' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="crossing-lesson-gl"/>}
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
   </View>;

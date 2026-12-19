@@ -25,6 +25,7 @@ import { emptyArcade } from '../src/arcade/progress';
 import { beachPlayResult } from '../src/arcade/games/beach-ball/play/engine';
 import { dareMarked } from '../src/arcade/saveAction';
 import { progressFor } from '../src/state/challengeDrafts';
+import { ALL_3D, MIXED_3D, MODES, ROUNDS } from './helpers/beach-rounds';
 import { DARE_SEEDS, ONE_SEED, dareRecord, handed, playDare, playTogether } from './helpers/beach-dares';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -75,6 +76,7 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (i
   <button onClick={() => onLevel('w1-2')}>Choose w1-2</button>
   <button onClick={() => onLevel('w2-1')}>Choose w2-1</button>
   <button onClick={() => onLevel('endless')}>Choose endless</button>
+  {['w1-4', 'w2-3', 'w3-5', 'w4-2', 'w5-6', 'w6-8', 'learn-3', 'learn-6'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
 </> }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
@@ -89,6 +91,8 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPa
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+// Beach Ball's 3D lesson draws a GL surface; here it is a stand-in, so a 3D level's "Show me" still opens its sheet.
+vi.mock('../src/arcade/games/beach-ball/play/ShowMe', () => ({ BeachLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
@@ -182,13 +186,17 @@ const finish = async (r: ReactTestRenderer, winner: 0 | 1 = 0) => {
   expect(board(r)).toBeUndefined();
 };
 
+/** This is every screen in the spec's list, with the short landscape phones last. */
+const EVERY_SCREEN = [[375, 667], [390, 844], [430, 932], [744, 1133], [820, 1180], [1133, 744], [667, 375], [844, 390], [932, 430]] as const;
+
 /** Phone and iPad windows, plus the short-landscape edge at exactly 450 and 451 points high and a square window. */
 const windows = [...[[375, 667], [390, 844], [430, 932], [744, 1133], [820, 1180]].flatMap(([w, h]) => [[w, h], [h, w]]), [844, 450], [844, 451], [450, 450]];
 const shortLandscape = (w: number, h: number) => w > h && h <= 450;
+const beachBallLevels = [...arcadePlays['beach-ball'].levels, 'endless' as const];
 
 describe("Beach Ball's header mode", () => {
   const entry = arcadePlays['beach-ball'];
-  const beachLevels = [...entry.levels, 'endless' as const];
+  const beachLevels = beachBallLevels;
 
   it('is left out on every level, Free Play, window and player count while the 3D switch is empty', () => {
     expect([...BEACH_3D]).toEqual([]);
@@ -212,6 +220,47 @@ describe("Beach Ball's header mode", () => {
     for (const [width, height] of windows) for (const players of [1, 2] as const) {
       const layout = beachFraming(width, height, { top: 47, bottom: 34 }, players === 2 ? 'together' : 'solo').layout;
       expect(entry.headerMode!('endless', { width, height, players }), `${width}x${height} ${players}P`).toBe(layout === 'top-bar' ? 'controls' : 'hidden');
+    }
+  });
+});
+
+// BB1.22 (issue #290) checks the same header, at twice the text size, in every world, Counting Coast and Free Play.
+describe('every way to play, at 2x text', () => {
+  it('gives every round its header mode with all eight worlds on, and leaves a world that is off with today\'s header', () => {
+    beach.on = true;
+    for (const on of [ALL_3D, MIXED_3D]) {
+      beach.worlds = [...on];
+      for (const level of beachBallLevels) for (const [width, height] of EVERY_SCREEN) for (const players of [1, 2] as const) {
+        const name = level === 'endless' ? level : level.id, world = level === 'endless' ? level : level.world;
+        const expected = !on.has(world) ? undefined : players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
+        expect(arcadePlays['beach-ball'].headerMode!(level, { width, height, players }), `${name} ${width}x${height} ${players}P`).toBe(expected);
+      }
+    }
+  });
+
+  for (const round of ROUNDS) it(`${round.tag}: the header never covers the court and Pause is always there, one player and two`, async () => {
+    beach.on = true; beach.worlds = [...ALL_3D];
+    for (const mode of MODES) for (const [width, height] of EVERY_SCREEN) {
+      const tag = `${mode} ${width}x${height}`;
+      Object.assign(viewport, { width, height, fontScale: 2 });
+      const r = await play(round.id, mode === 'together'), header = headerOf(r), given = board(r)!.props as { overlayTop: number; width: number; height: number; level: unknown };
+      expect(given.level === 'endless' ? given.level : (given.level as { id: string }).id, tag).toBe(round.id);
+      const f = beachFraming(given.width, given.height, { top: Math.max(0, given.overlayTop - TOP_BAR_PT), bottom: 0 }, mode);
+      if (mode === 'together' || shortLandscape(width, height)) {
+        // There is no header at all, so the board has the whole safe screen and draws its own Pause.
+        expect([header, given.overlayTop], tag).toEqual([undefined, 0]);
+        await act(async () => { r.root.findAll(n => n.props.testID === 'board-pause')[0].props.onPress(); });
+      } else {
+        expect(flat(header!.props.style), tag).toMatchObject({ position: 'absolute', top: 0, height: 48 });
+        expect(hosts(header!, 'Heading', 'Copy', 'Button', 'Text'), tag).toHaveLength(0);
+        expect([given.overlayTop, f.topReserved], tag).toEqual([48, 48]);
+        expect(f.court.y, tag).toBeGreaterThanOrEqual(48);
+        expect(flat(labelled(header!, 'Pause').props.style), tag).toMatchObject({ width: 44, height: 44 });
+        await act(async () => { labelled(header!, 'Pause').props.onPress(); });
+      }
+      expect(buttonText(r, 'Resume play'), tag).toBeDefined();
+      expect(board(r)!.props.active, tag).toBe(false);
+      await act(async () => { r.unmount(); }); root = undefined;
     }
   });
 });

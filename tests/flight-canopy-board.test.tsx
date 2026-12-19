@@ -26,6 +26,7 @@ const runtime = vi.hoisted(() => ({
   clear: [] as number[],
   meter: false,
   surface: [] as FlightSurfaceProps[],
+  fontScale: 1,
 }));
 vi.mock('react-native', () => {
   class ValueXY {
@@ -40,6 +41,7 @@ vi.mock('react-native', () => {
     Pressable: 'Pressable',
     Platform: { get OS() { return runtime.os; } },
     Animated: { View: 'AnimatedView', ValueXY },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: runtime.fontScale }),
     AccessibilityInfo: {
       isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
       addEventListener: () => ({ remove() {} }),
@@ -87,17 +89,25 @@ const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICK
 const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
-const { describeQuestion, CANOPY_SURFACE_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
-const { HUD_ROW_ESTIMATE } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
+const { describeQuestion, CANOPY_SURFACE_LABEL, ringLabel, sayRight, sayWrong } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
+const { canopyHudFit, canopyHudItems, HUD_STYLE, hudBox, textWidth } = await import('../src/arcade/games/fruit-bat-flight/play/layout');
+const { equation } = await import('../src/arcade/games/scrolling/content');
 
 const FRAME = 1 / 60;
 const L1 = canopyLevel('learn-1')!;
 const SEED = 4242;
 const QS = canopyQuestions(L1.index, SEED, L1.target);
+/** The portrait HUD row's bottom as the rules lay it out (play/layout.ts) for this round under a header of `top`, at text size `font`. */
+function estimateBottom(top: number, font: number) {
+  const widestSum = QS.map(equation).reduce((a, b) => (textWidth(b, 1) > textWidth(a, 1) ? b : a), '');
+  const scr = { width: 390, height: 844, overlayTop: top, fontScale: font, insets: { top: 0, bottom: 0, left: 0, right: 0 }, view: flightView(390, 844) };
+  const fit = canopyHudFit({ target: L1.target, widestSum }, scr);
+  return hudBox(canopyHudItems({ target: L1.target, widestSum, sumSize: fit.sumSize }), scr, fit.cap, fit.bare).y1 + HUD_STYLE.below;
+}
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, meter: false, clear: [], surface: [] });
+  Object.assign(runtime, { os: 'ios', reader: false, said: [], gl: null, view: null, rings: undefined, options: null, disposed: 0, meter: false, clear: [], surface: [], fontScale: 1 });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
@@ -280,6 +290,43 @@ describe('the board', () => {
     expect(all((n) => /canopy3d-ring/.test(String(n.props.testID ?? '')))).toHaveLength(0);
   });
 
+  // p2.11 (#195): the whole world, every level, by ear, through the real board.
+  it.each(Array.from({ length: 8 }, (_, i) => [`learn-${i + 1}` as const]))('%s can be finished by ear: each ring a button, right or wrong said, the question read again', async (id) => {
+    const level = canopyLevel(id)!;
+    const qs = canopyQuestions(level.index, SEED, level.target);
+    runtime.reader = true;
+    const onEnd = vi.fn();
+    await mount({ level, onEnd });
+    await frame();
+    expect(runtime.said[0]).toBe(describeQuestion(qs[0]));
+    for (let q = 0; q < level.target; q++) {
+      await toHover();
+      // On the screen reader's list: the HUD's three items and the three rings, each a button with its place and number.
+      // Tavi is drawn in the forest and is never an element on the list, so it can't stand in front of a ring there.
+      const listed = all((n) => n.props.accessible === true || n.props.accessibilityRole === 'button').map((n) => n.props.testID);
+      expect(listed).toEqual(['canopy3d-ring-0', 'canopy3d-ring-1', 'canopy3d-ring-2', 'canopy3d-answers', 'canopy3d-sum', 'canopy3d-score']);
+      for (const i of [0, 1, 2] as const) {
+        expect(ringButton(i).props.accessibilityRole).toBe('button');
+        expect(ringButton(i).props.accessibilityLabel).toBe(ringLabel(i, qs[q].choices[i]));
+      }
+      const right = answerRing(qs[q]);
+      if (q % 3 === 1) {
+        const wrong = ((right + 1) % 3) as 0 | 1 | 2;
+        await activate(wrong);
+        await frames(3);
+        expect(runtime.said.at(-1)).toBe(sayWrong(qs[q], qs[q].choices[wrong]));
+        // Says it was wrong, then reads the whole question again.
+        expect(runtime.said.at(-1)).toBe(`Not ${qs[q].choices[wrong]}. Try again. ${describeQuestion(qs[q])}`);
+        await toHover();
+      }
+      await activate(right);
+      await frames(3);
+      expect(runtime.said.at(-1)).toBe(sayRight(qs[q], qs[q + 1] ?? null));
+    }
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(runtime.said.at(-1)).toMatch(/All answers found\.$/);
+  });
+
   it('steps up with Space, Up and W and down with Down on the web, wrapping, and not on a repeat or while typing', async () => {
     const listeners: ((e: unknown) => void)[] = [];
     vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
@@ -303,6 +350,43 @@ describe('the board', () => {
     expect(await key('KeyS')).toBe(0);
   });
 
+  // p2.11 (#195): touch and keys on the web in every Number Canopy level.
+  it.each(Array.from({ length: 8 }, (_, i) => [`learn-${i + 1}` as const]))('on the web, %s: the middle ring first, Down and Up wrapping, a tap away stepping, a ring by touch', async (id) => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    await mount({ level: canopyLevel(id)! });
+    await toHover();
+    const key = async (code: string) => {
+      await act(async () => listeners.at(-1)!({ code, repeat: false, preventDefault: () => {}, target: null }));
+      await frame();
+      return runtime.rings!.chosen;
+    };
+    expect(await key('ArrowDown')).toBe(1);
+    expect(await key('ArrowDown')).toBe(2);
+    expect(await key('ArrowDown')).toBe(0);
+    expect(await key('ArrowUp')).toBe(2);
+    expect(await key('KeyW')).toBe(1);
+    expect(await key('Space')).toBe(0);
+    await tapAway();
+    await frame();
+    expect(runtime.rings!.chosen).toBe(2);
+    await press(1);
+    await frame();
+    expect(runtime.rings!.chosen).toBe(1);
+  });
+
+  it('starts at the middle ring with Space too, when nothing is chosen yet', async () => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    await mount();
+    await toHover();
+    await act(async () => listeners.at(-1)!({ code: 'Space', repeat: false, preventDefault: () => {}, target: null }));
+    await frame();
+    expect(runtime.rings!.chosen).toBe(1);
+  });
+
   it('freezes on Pause and carries on with no count, the wait in front of a ring starting again', async () => {
     await mount();
     await toHover();
@@ -324,10 +408,22 @@ describe('the board', () => {
     expect(runtime.view!.phase).toBe('fly');
   });
 
+  // p2.11 (#195) review N-4: at the largest text the sum pill alone is about 59 pt tall; a fixed 56 pt row left it 13 pt into the forest.
+  it("estimates the HUD row from the rules' own layout before it is measured, at the largest text too", async () => {
+    runtime.fontScale = 3;
+    await mount({ overlayTop: 100 });
+    expect(runtime.clear).toHaveLength(1);
+    expect(runtime.clear[0]).toBeCloseTo(estimateBottom(100, 3) / 844, 12);
+    // Six above, the grown sum pill's row (about 59 pt) and four below: never the old fixed 56.
+    expect(estimateBottom(100, 3) - 100).toBeGreaterThanOrEqual(69);
+    expect(estimateBottom(100, 1) - 100).toBeLessThan(estimateBottom(100, 3) - 100);
+  });
+
   it('fixes the header\'s clearance before the first frame and keeps it for the board\'s size, so the camera never moves in a round', async () => {
     await mount({ overlayTop: 100 });
-    // Portrait, before anything is measured: an estimate of the HUD row.
-    expect(runtime.clear).toEqual([(100 + HUD_ROW_ESTIMATE) / 844]);
+    // Portrait, before anything is measured: the rules' estimate of the HUD row (play/layout.ts) at this text size, for this round's widest sum.
+    expect(runtime.clear).toHaveLength(1);
+    expect(runtime.clear[0]).toBeCloseTo(estimateBottom(100, 1) / 844, 12);
     const layout = (y: number, height: number) => act(async () => byId('canopy3d-hud').props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 370, height } } }));
     // Measured before the first frame: that is the one used.
     await layout(106, 46);

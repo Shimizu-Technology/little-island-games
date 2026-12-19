@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Platform, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import type { Atmosphere } from '../../../../atmosphere/palette';
@@ -15,7 +15,9 @@ import { RING_RADIUS, type CanopyCue, type CanopyLevel, type CanopyResult, type 
 import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { flightGlider } from '../three/gliders';
 import type { OutfitId } from '../../../progress';
-import { projectFlightPoint } from '../three/view';
+import { flightView, projectFlightPoint } from '../three/view';
+import { canopyHudFit, canopyHudItems, canopySumCap, HUD_STYLE, hudBox, textWidth } from './layout';
+import { announce, useScreenReader } from './announce';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
 import { canopyKey } from './keys';
@@ -50,25 +52,7 @@ const RESULT_BEAT = 450;
 const RINGS: readonly RingIndex[] = [0, 1, 2];
 /** A ring button is never smaller than this (points) across, so a small ring is still easy to tap. */
 const MIN_TARGET = 48;
-/** The portrait HUD row's bottom below the header before it is measured: 6 above, the sum pill's row, 4 below. */
-export const HUD_ROW_ESTIMATE = 56;
 const sizeKey = (b: { width: number; height: number }) => `${b.width}x${b.height}`;
-
-/** True while VoiceOver or TalkBack is running (the web has no such signal). */
-function useScreenReader(): boolean {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    let live = true;
-    void AccessibilityInfo?.isScreenReaderEnabled?.().then((value) => { if (live) setOn(value); }).catch(() => undefined);
-    const sub = AccessibilityInfo?.addEventListener?.('screenReaderChanged', setOn);
-    return () => {
-      live = false;
-      sub?.remove();
-    };
-  }, []);
-  return on;
-}
 
 /**
  * Number Canopy in 3D (p2.10, issue #194): the child's own Islander glides up to three rings and waits
@@ -96,7 +80,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
 
   const say = useRef(reader);
   useLayoutEffect(() => { say.current = reader; }, [reader]);
-  const speak = useCallback((words: string) => { if (say.current) AccessibilityInfo?.announceForAccessibility?.(words); }, []);
+  const speak = useCallback((words: string) => { if (say.current) announce(words); }, []);
   const onCue = useCallback((cue: CanopyCue, v: CanopyView) => {
     const t = canopyTone(cue);
     if (t) onTone(t.tone, t.haptic);
@@ -192,8 +176,18 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const pick = useCallback((ring: RingIndex) => run.ring(ring), [run]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
+  // The HUD's text grows only as far as it leaves the rings and the Islander clear on this screen (play/layout.ts).
+  const widestSum = useMemo(() => run.questions.map(equation).reduce((a, b) => (textWidth(b, 1) > textWidth(a, 1) ? b : a), ''), [run]);
+  const { fontScale } = useWindowDimensions();
+  const { cap, bare, sumSize, estimate } = useMemo(() => {
+    const screen = { width, height, overlayTop, fontScale, insets: { top: 0, ...inset }, view: flightView(width, height, undefined, wide ? (overlayTop + 4) / Math.max(1, height) : 0) };
+    const fit = canopyHudFit({ target: level.target, widestSum }, screen);
+    // The row's bottom as the rules lay it out at this fit (never smaller than what is drawn), and the room below it.
+    const box = hudBox(canopyHudItems({ target: level.target, widestSum, sumSize: fit.sumSize }), screen, fit.cap, fit.bare);
+    return { ...fit, estimate: box.y1 + HUD_STYLE.below };
+  }, [level.target, widestSum, width, height, overlayTop, fontScale, inset.left, inset.right, inset.bottom, wide]); // eslint-disable-line react-hooks/exhaustive-deps
   // The camera never moves up or down in a round (spec: View). Unlike a flight, a round starts moving on its
-  // first frame, so the header's clearance is set before it: in portrait an estimate of the HUD row until the
+  // first frame, so the header's clearance is set before it: in portrait the rules' estimate of the HUD row until the
   // row is measured, and once a frame of this size is drawn it is kept, so a late or changed measurement (a
   // wider sum wrapping the row) never moves the camera. A new size (turning the device) sets it afresh.
   const hudBottom = useRef<number | null>(null);
@@ -202,8 +196,8 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
   }, [stage]);
   useLayoutEffect(() => {
     if (wide) clearTop((overlayTop + 4) / Math.max(1, height));
-    else clearTop((hudBottom.current ?? overlayTop + HUD_ROW_ESTIMATE) / Math.max(1, height));
-  }, [clearTop, wide, overlayTop, width, height]);
+    else clearTop((hudBottom.current ?? estimate) / Math.max(1, height));
+  }, [clearTop, wide, overlayTop, width, height, estimate]);
   const onHudLayout = useCallback((e: LayoutChangeEvent) => {
     if (wide) return;
     const { y, height: h } = e.nativeEvent.layout;
@@ -218,15 +212,15 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
     <View pointerEvents="none" testID="canopy3d-hud" onLayout={onHudLayout}
       style={[wide ? styles.column : styles.row, { top: overlayTop + 6, left: inset.left + 10 }, !wide && { right: inset.right + 10 }]}>
       <View style={styles.pill} testID="canopy3d-answers" accessible accessibilityLabel={`${hud.score} of ${hud.target} answers`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{`${hud.score}/${hud.target}`}</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>ANSWERS</Text>
+        <Text maxFontSizeMultiplier={cap} style={styles.big}>{`${hud.score}/${hud.target}`}</Text>
+        {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>ANSWERS</Text>}
       </View>
       {hud.over ? null : <View style={styles.sum} testID="canopy3d-sum" accessible accessibilityLabel={describeQuestion(hud.question)}>
-        <Text maxFontSizeMultiplier={1.5} style={styles.sumText}>{equation(hud.question)}</Text>
+        <Text maxFontSizeMultiplier={canopySumCap(cap)} style={[styles.sumText, { fontSize: sumSize }]}>{equation(hud.question)}</Text>
       </View>}
       <View style={styles.pill} testID="canopy3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.small}>SCORE</Text>
-        <Text maxFontSizeMultiplier={1.3} style={styles.big}>{hud.score}</Text>
+        {bare ? null : <Text maxFontSizeMultiplier={cap} style={styles.small}>SCORE</Text>}
+        <Text maxFontSizeMultiplier={cap} style={styles.big}>{hud.score}</Text>
       </View>
     </View>
   </View>;

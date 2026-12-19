@@ -77,8 +77,8 @@ export const BEACH_ACTORS = {
   turtleRim: '#3F5A26',
   turtleSkin: '#A8C67C',
   turtleEye: '#2B3A1E',
-  /** The shrinking drop-in ring, a deep lagoon blue dark enough to read 3:1 unlit on every lit sand. */
-  dropRing: '#075566',
+  /** The shrinking drop-in ring is a deep lagoon ink, dark enough to read 3:1 on every lit sand even while it is still see-through. */
+  dropRing: '#021B24',
   /** Wall flare, surf splash, water-star confetti and wind streaks. */
   wallFlare: '#FFF1B0',
   splash: '#E8FBFF',
