@@ -38,7 +38,7 @@ import { withPalm3D } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { BEACH_3D, playsBeach3D } from "./games/beach-ball/play/choose";
 import { beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
-import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
+import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard, PalmBoard } from "./action/Playfield";
@@ -382,7 +382,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     worldNote: world => beachWorldNote(world),
     goal: (level, together) => beachGoal(level, together) ?? actionInstruction(false, level !== "endless" && level.world === "learn", together),
     Scene: p => <ActionScene palm={false} {...p}/>,
-    Teach: p => <Demo palm={false} learning={p.learning}/>,
+    // "Show me" plays the real 3D game for a level the switch plays in 3D (play/lesson.ts); every other level, and no level, keeps today's lesson.
+    Teach: p => beach3DLesson(p) ?? <Demo palm={false} learning={p.learning}/>,
     teachingDetail: (_, together, level) => beachTeaching(level, together) ?? (together ? "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!" : "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball."),
     // A world that plays in 3D is pictured with the child's Islander and their chosen paddle; every other keeps today's picture.
     heroWithIslander: world => BEACH_3D.has(world),
