@@ -105,8 +105,8 @@ type Shot = { i: number; offset: number; run: number; value: number; rough?: boo
 type Strike = { x: number; speed: number; sine: number; rest: number };
 /** Where it means to wait: at `side`, and from the moment `turn` on the other side of the middle. */
 type Wait = { side: number; turn: number };
-/** One movement that meets two balls: stand at `at`, and land at `to` in `frames`. The closer meeting has `margin` u to spare. */
-type Double = { at: number; to: number; frames: number; margin: number };
+/** One movement for two balls: stand at `at`, and land at `to` in `frames`. The closer meeting has `margin` u to spare, and `sure` is true when it surely meets one of them at least. */
+type Double = { at: number; to: number; frames: number; margin: number; sure: boolean };
 
 /** `n` slants spread over every serve there is, each the sideways share of its speed. A serve's is at most 0.525. */
 const spread = (n: number) => Array.from({ length: n }, (_, i) => (0.52 * (2 * i + 1 - n)) / n);
@@ -139,7 +139,7 @@ const SURE = 3;
 const ENDS = [...Array.from({ length: 18 }, (_, k) => 1.6 - 0.05 * k), 0.6, 0.3, 0];
 /** It likes to have this many u to spare when it goes from one ball to the next: two frames of dragging. */
 const EASE = 2 * DRAG_STEP;
-/** It tries for two balls even when its picture falls this many u short, since the picture is not exact. */
+/** When one ball is sure, it goes for the other as well even when its picture falls this many u short, since the picture is not exact. */
 const HOPE = -25;
 /** In what it remembers of its practice, the wind's swing and the tide's are split into this many parts, and a match's speeding up into this many. */
 const PARTS = 8;
@@ -257,7 +257,7 @@ export class SkilledBot {
   /** Waits with its finger up, and lands it when the moment comes. */
   private land(): BeachPlayInput[] {
     const hand = this.lifted!,
-      [one, two] = this.coming;
+      [one, two] = hand.double ? this.coming : this.worthwhile(this.coming);
     hand.frames--;
     if (hand.double && two) {
       const plan = this.both(one, two, Math.max(0, hand.frames), true);
@@ -274,7 +274,7 @@ export class SkilledBot {
     this.watch(v);
     const fresh = this.news(v);
     this.coming = this.read(v);
-    const [ball, next] = this.coming,
+    const [ball, next] = this.worthwhile(this.coming),
       near = ball !== undefined && ball.time <= START + FRAME,
       wait = near ? MID_X : this.stance(fresh);
     if (busy) this.hand = 0;
@@ -292,6 +292,19 @@ export class SkilledBot {
     } else if (this.lifted === null) to = toward(this.at, this.plan!.at, DRAG_STEP);
     for (const a of this.coming) if (a.time + this.delay(a, to, SURE) < FRAME - 0.003) this.struck[a.i] = true;
     return to;
+  }
+
+  /** Leaves out a ball that comes home first but can no longer be reached, when the one after it still can: one saved is better than none. */
+  private worthwhile(coming: Arrival[]): Arrival[] {
+    const [one, two] = coming,
+      lost = (a: Arrival) => {
+        const late = LATE / a.vy,
+          lift = this.lifted === null ? 0 : Math.max(0, this.lifted.frames) * FRAME,
+          far = Math.abs(inside(a.x + a.vx * late) - this.at) - this.width / 2 - CAP_R,
+          most = this.lifted === null ? reach(a.time + late) : Math.max(0, a.time + late - lift) * GLIDE_SPEED + LOCK;
+        return far > most;
+      };
+    return two !== undefined && lost(one) && !lost(two) ? [two] : coming;
   }
 
   /** Where its finger goes next to strike the ball that is nearly home. */
@@ -334,7 +347,7 @@ export class SkilledBot {
       room = ((two.time - one.time + late) / FRAME - 1) * DRAG_STEP - Math.max(0, Math.abs(inside(two.x + two.vx * late) - one.x) - this.width - CAP_R);
     if (room > EASE) return this.drop();
     const plan = this.both(one, two, LIFT_FRAMES, false);
-    if (plan.margin <= HOPE) return false;
+    if (plan.margin < 0 && (plan.margin <= HOPE || !plan.sure)) return this.drop();
     this.shot = null;
     if (plan.frames === LIFT_FRAMES && Math.abs(plan.at - this.at) < 0.5) this.lifted = { frames: LIFT_FRAMES, to: plan.to, double: true };
     return true;
@@ -354,7 +367,7 @@ export class SkilledBot {
       end = Math.max(one.time + LATE / one.vy, two.time + LATE / two.vy),
       // The frames it takes to drag to a place and lift there.
       ready = (at: number) => Math.ceil(Math.abs(at - this.at) / DRAG_STEP - 1e-6) + LIFT_FRAMES;
-    let best: Double = { at: this.at, to: MID_X, frames: soonest, margin: -Infinity },
+    let best: Double = { at: this.at, to: MID_X, frames: soonest, margin: -Infinity, sure: false },
       score = -Infinity;
     const weigh = (a: Arrival, b: Arrival, at: number, to: number, frames: number, bonus: number) => {
       let first = -Infinity,
@@ -364,10 +377,13 @@ export class SkilledBot {
         first = Math.max(first, this.spare(a, t, me));
         second = Math.max(second, this.spare(b, t, me));
       }
-      const margin = Math.min(first, second, 12);
-      if (margin + bonus <= score) return;
-      score = margin + bonus;
-      best = { at, to, frames, margin };
+      const margin = Math.min(first, second, 12),
+        sure = Math.max(first, second) >= SURE,
+        // Meeting both comes first. When that cannot be done, it must not miss both by going halfway to each.
+        worth = Math.max(-500, margin) + bonus - (margin < 0 && !sure ? 1000 : 0);
+      if (worth <= score) return;
+      score = worth;
+      best = { at, to, frames, margin, sure };
     };
     for (const [a, b] of [
       [one, two],
