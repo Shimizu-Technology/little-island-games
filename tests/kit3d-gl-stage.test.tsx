@@ -77,6 +77,21 @@ describe('GLStage', () => {
     tick(30);
     expect(drawn).toHaveLength(live + 1);
   });
+  it('draws nothing more once it is taken away, even on a frame that comes before React runs its passive effects', async () => {
+    // A lesson frees its scene in a layout effect as its stage goes; a frame after that would build a new one that nothing frees.
+    function Sheet({ open }: { open: boolean }) {
+      React.useLayoutEffect(() => { if (!open) tick(); }, [open]);
+      return open ? stage(true) : null;
+    }
+    await act(async () => { tree = create(<Sheet open/>); });
+    await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    tick(3);
+    const live = drawn.length;
+    expect(live).toBeGreaterThan(0);
+    await act(async () => tree.update(<Sheet open={false}/>));
+    tick(3);
+    expect(drawn).toHaveLength(live);
+  });
   it('follows the live canvas on the web', async () => {
     runtime.os = 'web';
     const gl = { drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} };

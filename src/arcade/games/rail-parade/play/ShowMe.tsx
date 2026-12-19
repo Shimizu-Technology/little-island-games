@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import type { WebGLRenderer } from 'three';
 import { nativeDriver, useReducedMotion } from '../../../../components/motion';
@@ -51,7 +51,9 @@ export function ParadeLesson({ outfit = 'island', active = true, learning = fals
   const showing = useRef<Showing | null>(null);
   // A new look, outfit or motion setting, or coming back from inactive, starts a new showing on the
   // next drawn frame. The veil is lifted too: a fade cut short must not hide what comes next.
-  useEffect(() => () => {
+  // A layout effect, so it runs before that frame: an inactive stage draws its still only once, and must not draw it
+  // from the old showing.
+  useLayoutEffect(() => () => {
     showing.current?.stage.dispose();
     showing.current = null;
     cover.stopAnimation();

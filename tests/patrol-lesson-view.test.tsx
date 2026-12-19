@@ -19,6 +19,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   stages: [] as Stage[],
   reduced: false,
+  eager: false,
   screen: { width: 402, height: 874, fontScale: 1 },
   fades: [] as number[],
   cover: null as null | { value: number; stops: number },
@@ -47,12 +48,17 @@ vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotio
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
-vi.mock('../src/arcade/kit3d/GLStage', () => ({
-  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
-    runtime.gl = p;
-    return null;
-  },
-}));
+vi.mock('../src/arcade/kit3d/GLStage', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      runtime.gl = p;
+      // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
+      useLayoutEffect(() => { if (runtime.eager && !p.active) p.onFrame({} as never, PX.w, PX.h, 0); }, [p.active]);
+      return null;
+    },
+  };
+});
 function stageClass(kind: Stage['kind']) {
   return class {
     me: Stage;
@@ -83,6 +89,7 @@ const PT = { w: 330, h: 440 };
 const framing = () => groveFraming(PT.w, PT.h, { top: 0, bottom: 0 });
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.eager = false;
   runtime.screen = { width: 402, height: 874, fontScale: 1 };
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], cover: null, ratio: 2 });
@@ -198,6 +205,21 @@ describe('the arcade lesson on screen', () => {
     expect(last(stage).view).toEqual(v);
     expect(stage.updates.length).toBe(drawn + 30);
     expect(runtime.fades).toEqual([]);
+  });
+
+  it('shows the still when the setting arrives after the lesson has begun, even if the stage draws it at once', async () => {
+    // The app asks the system for this setting, so every sheet opens without it and hears the answer a moment later.
+    runtime.eager = true;
+    await mount();
+    await frame();
+    runtime.reduced = true;
+    await update({});
+    // The stage has drawn its one frame, and nothing asks it for another: it is the still, in the grove that stays, with its thumb.
+    expect(runtime.stages.map((s) => s.disposed)).toEqual([true, false]);
+    const v = last(runtime.stages[1]).view as PatrolView;
+    expect(v.beetles.some((b) => b.netted !== null)).toBe(true);
+    expect(v.islander.x).toBe(SLIDE_END_X);
+    expect(thumb()).not.toBeNull();
   });
 
   it('has no GL surface while not active, frees its grove, and starts again when active again', async () => {
