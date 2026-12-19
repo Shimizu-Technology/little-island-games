@@ -3,7 +3,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -124,16 +124,30 @@ export function publicPaths() {
  * module's types stay behind, so only the export's tsconfig.json leaves them out of its type check. */
 export const UNCHECKED_IN_EXPORT = ['scripts/export-growth-audio.ts', 'tests/library-discovery-labs-engines.test.ts',
   'tests/pictures-integrity.test.ts', 'tests/pictures.test.ts', 'tests/word-search-pictures.test.ts', 'tests/word-search-starter.test.ts'];
-/** The same files, and the JavaScript ones tsc does not check. The export still lints them: only its eslint.config.js
- * lets these files name the private modules below. Any other unresolved import there is still an error. */
-export const GUARDED_IN_EXPORT = [...UNCHECKED_IN_EXPORT, 'scripts/art/pictures/build.mjs', 'scripts/library/build-index.mjs'];
-const PRIVATE_IMPORTS = ['/words/[\\w-]+\\.mjs$', '/art/pictures/(?:check|render-check)\\.mjs$'];
+/** The same files, and the JavaScript ones tsc does not check, each with the private modules it loads. The export
+ * still lints them: only its eslint.config.js lets each file name exactly these modules. Any other unresolved
+ * import there is still an error. */
+export const GUARDED_IN_EXPORT = {
+  'scripts/art/pictures/build.mjs': ['scripts/words/generated-admission.mjs'],
+  'scripts/export-growth-audio.ts': ['scripts/words/generated-admission.mjs'],
+  'scripts/library/build-index.mjs': ['scripts/words/generated-admission.mjs'],
+  'tests/library-discovery-labs-engines.test.ts': ['scripts/words/artifact-views.mjs', 'scripts/words/density.mjs'],
+  'tests/pictures-integrity.test.ts': ['scripts/art/pictures/check.mjs', 'scripts/art/pictures/render-check.mjs'],
+  'tests/pictures.test.ts': ['scripts/art/pictures/check.mjs'],
+  'tests/word-search-pictures.test.ts': ['scripts/puzzles/words/picture-bindings.mjs'],
+  'tests/word-search-starter.test.ts': ['scripts/puzzles/words/generate.mjs', 'scripts/words/core.mjs'],
+};
+/** The module as the file imports it, matched whole: the rule tests its patterns against the import's own text. */
+const importPattern = (file, module) => {
+  const path = posix.relative(posix.dirname(file), module);
+  return `^${(path.startsWith('.') ? path : `./${path}`).replace(/[.]/g, '\\.')}$`;
+};
 const LINT_OVERRIDE = `  // These files load a private module only where it exists, and the public repository leaves those modules out.
-  {
-    files: ${JSON.stringify(GUARDED_IN_EXPORT)},
-    rules: { "import/no-unresolved": ["error", { ignore: ${JSON.stringify(PRIVATE_IMPORTS)} }] },
+${Object.entries(GUARDED_IN_EXPORT).map(([file, modules]) => `  {
+    files: ${JSON.stringify([file])},
+    rules: { "import/no-unresolved": ["error", { ignore: ${JSON.stringify(modules.map(module => importPattern(file, module)))} }] },
   },
-`;
+`).join('')}`;
 /** The public repository has only `main`, so its catalog checks (scripts/published-refs.mjs) compare with that. */
 export const PUBLIC_REFS = ['origin/main'];
 // A project's own "exclude" replaces expo/tsconfig.base.json's, so the export repeats that list.

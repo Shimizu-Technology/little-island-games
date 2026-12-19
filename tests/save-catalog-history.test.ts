@@ -92,3 +92,16 @@ it('fails closed when a published catalog does not parse',()=>{
   r.git('checkout','-q','work');expect(()=>r.check()).toThrow(/save-catalog\.json at origin\/main .* does not parse/);
  }finally{r.done();}
 });
+it('says so when no published ref has a save catalog yet, and still stops on a missing ref',()=>{
+ const r=published();try{
+  // The release before the first save catalog: both tips exist, neither has the file.
+  r.git('checkout','-q','--orphan','before');r.git('rm','-q','--cached','src/state/save-catalog.json');r.git('commit','-qm','release without a save catalog');publish(r.git);r.git('checkout','-q','-f','work');
+  expect(r.check()).toBe('Save catalog immutable: 0 published catalogs checked (origin/program/4.0, origin/main: no save catalog yet); 2 unpublished banks may still be replaced.\n');
+  // The public repository, which has only main.
+  writeFileSync(join(r.git('rev-parse','--show-toplevel').trim(),'package.json'),JSON.stringify({littleIsland:{publishedRefs:['origin/main']}}));
+  r.git('remote','add','origin','https://example.invalid/public.git');
+  expect(r.check()).toBe('Save catalog immutable: 0 published catalogs checked (origin/main: no save catalog yet); 2 unpublished banks may still be replaced.\n');
+  r.git('update-ref','-d','refs/remotes/origin/main');
+  expect(()=>r.check()).toThrow(/origin\/main cannot be resolved/);
+ }finally{r.done();}
+});

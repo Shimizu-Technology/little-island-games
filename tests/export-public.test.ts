@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -109,16 +109,38 @@ describe('public source export boundary', () => {
 
   it('lints every exported file, and lets only guarded private imports go unresolved', () => {
     const guarded = (publicPaths() as string[]).filter(path => /\.[cm]?[jt]sx?$/.test(path) && privateImports(path).length > 0);
-    expect(guarded.sort()).toEqual([...GUARDED_IN_EXPORT].sort());
-    // The export's config is this one plus a single override, for those files and that rule only.
+    const listed = GUARDED_IN_EXPORT as Record<string, string[]>;
+    expect(guarded.sort()).toEqual(Object.keys(listed).sort());
+    for (const path of guarded) // Each file lists exactly the private modules it imports.
+      expect([...new Set(privateImports(path).map(target => posix.join(posix.dirname(path), target)))].sort(), path).toEqual([...listed[path]].sort());
+    // The export's config is this one plus one override per file, for that file and that rule only.
     const config = readFileSync(join(snapshot, 'eslint.config.js'), 'utf8');
-    const override = /^    files: (\[.*\]),\n    rules: \{ "import\/no-unresolved": \["error", \{ ignore: (\[.*\]) \}\] \},$/m.exec(config)!;
-    expect(JSON.parse(override[1]).sort()).toEqual([...GUARDED_IN_EXPORT].sort());
-    expect(config.match(/no-unresolved/g)).toHaveLength(1);
-    const ignored = (JSON.parse(override[2]) as string[]).map(pattern => new RegExp(pattern));
-    for (const path of guarded) for (const target of privateImports(path)) expect(ignored.some(pattern => pattern.test(target)), `${path}: ${target}`).toBe(true);
-    expect(ignored.some(pattern => pattern.test('./admission.mjs') || pattern.test('../scripts/art/pictures/style.mjs'))).toBe(false);
+    const overrides = [...config.matchAll(/^    files: (\[.*\]),\n    rules: \{ "import\/no-unresolved": \["error", \{ ignore: (\[.*\]) \}\] \},$/gm)];
+    expect(overrides.flatMap(([, files]) => JSON.parse(files) as string[]).sort()).toEqual(Object.keys(listed).sort());
+    expect(config.match(/no-unresolved/g)).toHaveLength(overrides.length);
     if (!exportedTree) expect(readFileSync('eslint.config.js', 'utf8')).not.toContain('no-unresolved');
+  });
+
+  it('still fails lint on a made-up private import in a guarded file', { timeout: slow ?? 120_000 }, () => {
+    // The export's own config and ESLint, on the exported files; it borrows this checkout's packages.
+    const modules = join(snapshot, 'node_modules');
+    const unresolved = (path: string, extra = '') => {
+      const input = readFileSync(join(snapshot, path), 'utf8') + extra;
+      const lint = spawnSync(process.execPath, [resolve('node_modules/eslint/bin/eslint.js'), '--format', 'json', '--stdin', '--stdin-filename', path], { cwd: snapshot, encoding: 'utf8', input });
+      const [{ messages }] = JSON.parse(lint.stdout) as [{ messages: { ruleId: string; severity: number; message: string }[] }];
+      return messages.filter(m => m.ruleId === 'import/no-unresolved' && m.severity === 2).map(m => /'([^']+)'/.exec(m.message)![1]);
+    };
+    symlinkSync(resolve('node_modules'), modules);
+    try {
+      for (const [path, made] of [
+        ['scripts/art/pictures/build.mjs', ['../../words/does-not-exist.mjs', '../../../src/puzzles/words/does-not-exist.mjs']],
+        // The second is private and real elsewhere, but not a module this file may name.
+        ['tests/word-search-starter.test.ts', ['../scripts/words/does-not-exist.mjs', '../scripts/words/density.mjs', '../src/puzzles/words/does-not-exist.mjs']],
+      ] as const) {
+        expect(unresolved(path), path).toEqual([]);
+        expect(unresolved(path, made.map(target => `\nawait import('${target}');`).join('')), path).toEqual(made);
+      }
+    } finally { unlinkSync(modules); }
   });
 
   it('compares the public catalogs with main, the only branch the public repository has', () => {
