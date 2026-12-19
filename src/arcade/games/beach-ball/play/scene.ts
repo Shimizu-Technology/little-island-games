@@ -61,7 +61,7 @@ export function beachScene(s: BeachPlayState, o: SceneOptions): BeachSceneFrame 
   const seat = (i: 0 | 1): BeachSeatFrame => ({
     x: s.paddles[i].x,
     helper: paddleWidth(s, i) === HELPER_PADDLE_W,
-    // Player 2 plays the plain driftwood design until the closet ticket gives Seat 1 a choice; Bibi always does.
+    // The star unlocks are the child's own, so only Seat 0 plays a chosen design. Player 2 and Bibi play plain driftwood.
     design: i === 0 ? o.design : 'island',
     celebrate: o.celebrate?.[i] ?? null,
   });
