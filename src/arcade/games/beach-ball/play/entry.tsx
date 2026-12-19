@@ -4,6 +4,7 @@ import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import type { ArcadeLevel, WorldId } from '../../../types';
 import { freePlayBest } from './best';
 import { BEACH_3D, playsBeach3D } from './choose';
+import { courtFor } from './court';
 import { showFrameMeter } from './meter';
 import { beachScenery } from './scenery';
 
@@ -61,11 +62,13 @@ export function beach3DBoard(p: ArcadeBoardProps, on: Switch = BEACH_3D): React.
 /**
  * Beach Ball's real-engine "Show me" lesson for a level the switch plays in 3D, or null for every other level and
  * for no level at all, which keep today's 2D lesson exactly as it is. The lesson is solo or two-player as the
- * sheet is, and the child's Islander holds their chosen paddle design.
+ * sheet is, and the child's Islander holds their chosen paddle design. Worlds 1 to 6 and Free Play show World 1's
+ * lesson, and Counting Coast shows its own, by twos or by fives as that level's court counts.
  */
 export function beach3DLesson(p: ArcadeTeachProps, on: Switch = BEACH_3D): React.ReactElement | null {
   if (!p.level || !playsBeach3D(p.level, on)) return null;
-  return <Suspense fallback={null}><BeachLessonLazy together={p.together} outfit={p.outfit} active={p.active}/></Suspense>;
+  const { countBy } = courtFor(p.level === 'endless' ? p.level : p.level.id, p.together ? 'together' : 'solo');
+  return <Suspense fallback={null}><BeachLessonLazy together={p.together} countBy={countBy} outfit={p.outfit} active={p.active}/></Suspense>;
 }
 
 /**

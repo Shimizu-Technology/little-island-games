@@ -1,4 +1,7 @@
 /**
+ * BB1.23 (issue #291) adds Counting Coast's four lessons: on learn-1 each splash counts 2 on the board's own HUD, and
+ * on learn-5 each counts 5.
+ *
  * BB1.17 (issue #285): Beach Ball's 3D "Show me" lessons are rounds of the real game (spec-beach-ball: "Real-engine
  * Show me lesson"). Each is a real World 1 match from a fixed seed, moved by `beachPlayStep` and played only by
  * scripted touches in the rules' own input shapes. These tests prove what each lesson shows: solo, the child's
@@ -8,6 +11,9 @@
  * every tick, however the frames cut the time.
  */
 import { describe, expect, it } from 'vitest';
+import { beachFraming } from '../src/arcade/games/beach-ball/play/framing';
+import { drawnHud } from '../src/arcade/games/beach-ball/play/hudView';
+import { courtFor } from '../src/arcade/games/beach-ball/play/court';
 import { breathView } from '../src/arcade/games/beach-ball/play/breath';
 import { MAX_SIN, PADDLE_W, PADDLE_Y, R, SERVE_WAIT_TICKS, SEAT_LINE, TICKS_PER_SECOND } from '../src/arcade/games/beach-ball/play/constants';
 import {
@@ -19,7 +25,12 @@ import {
 } from '../src/arcade/games/beach-ball/play/engine';
 import {
   BeachLessonRound,
+  COUNT_LESSON,
+  COUNT_TOGETHER_LESSON,
+  FIVES_LESSON,
+  FIVES_TOGETHER_LESSON,
   LESSON_FINGER,
+  lessonFor,
   SOLO_FLICK_FROM,
   SOLO_FLICK_TO,
   SOLO_LESSON,
@@ -63,10 +74,25 @@ function replay(script: BeachLessonScript) {
   return byTick;
 }
 
+const ALL_LESSONS = [SOLO_LESSON, TOGETHER_LESSON, COUNT_LESSON, COUNT_TOGETHER_LESSON, FIVES_LESSON, FIVES_TOGETHER_LESSON];
+const named = (script: BeachLessonScript) => `${script.level} ${script.mode}`;
+
 describe('the lessons are real matches', () => {
-  for (const script of [SOLO_LESSON, TOGETHER_LESSON]) {
-    it(`${script.mode}: a W1-1 match at Gentle strength, played only by touches, never a scripted Bibi`, () => {
-      expect(script.level).toBe('w1-1');
+  it("are World 1's two, and Counting Coast's two by twos and two by fives, each the one its sheet shows", () => {
+    expect(ALL_LESSONS.map(named)).toEqual(['w1-1 solo', 'w1-1 together', 'learn-1 solo', 'learn-1 together', 'learn-5 solo', 'learn-5 together']);
+    expect(([1, 2, 5] as const).flatMap(countBy => [lessonFor(countBy, false), lessonFor(countBy, true)])).toEqual(ALL_LESSONS);
+  });
+
+  it('count each point as their own level does', () => {
+    for (const countBy of [1, 2, 5] as const) for (const mode of ['solo', 'together'] as const) {
+      const script = lessonFor(countBy, mode === 'together');
+      expect(script.mode).toBe(mode);
+      expect(courtFor(script.level, mode).countBy).toBe(countBy);
+    }
+  });
+
+  for (const script of ALL_LESSONS) {
+    it(`${named(script)}: a match at Gentle strength, played only by touches, never a scripted Bibi`, () => {
       const kinds = new Set(script.inputs.map(([, input]) => input.type));
       expect([...kinds].every(k => k === 'down' || k === 'move' || k === 'up')).toBe(true);
       // The inputs come in tick order, each from one of the lesson's own thumbs, on that thumb's own end.
@@ -76,7 +102,7 @@ describe('the lessons are real matches', () => {
         expect(LESSON_FINGER).toContain((input as { id: number }).id);
       }
       const { states } = playLesson(script);
-      expect(states[0]).toEqual(createBeachPlay('w1-1', script.seed, false, script.mode, 'gentle', 0));
+      expect(states[0]).toEqual(createBeachPlay(script.level, script.seed, false, script.mode, 'gentle', 0));
       // Every moment is a state the validator accepts as one a real match can reach, and Bibi always moves herself.
       for (const s of states) {
         expect(validBeachPlay(s)).toBe(true);
@@ -86,7 +112,7 @@ describe('the lessons are real matches', () => {
       }
     });
 
-    it(`${script.mode}: every frame's state is the engine's own, tick for tick, however the frames cut the time`, () => {
+    it(`${named(script)}: every frame's state is the engine's own, tick for tick, however the frames cut the time`, () => {
       const truth = replay(script);
       let seed = 7;
       const jittery = () => { seed = (seed * 48271) % 2147483647; return (4 + (seed % 40)) / 1000; };
@@ -214,9 +240,81 @@ describe('the two-player lesson', () => {
   });
 });
 
+describe("Counting Coast's lessons", () => {
+  // The HUD the board itself would draw for each moment, on a phone held upright.
+  const hud = (s: BeachPlayState) => drawnHud(s, beachFraming(390, 763, { top: 0, bottom: 0 }, s.mode));
+
+  // Each lesson is listed with what a splash counts and when its one splash comes, in seconds.
+  const COUNTED = [
+    [COUNT_LESSON, 2, 4.21],
+    [COUNT_TOGETHER_LESSON, 2, 4.21],
+    [FIVES_LESSON, 5, 3.96],
+    [FIVES_TOGETHER_LESSON, 5, 3.96],
+  ] as const;
+  for (const [script, by, splash] of COUNTED) {
+    const { states, heard } = playLesson(script);
+    const hits = heard.filter(e => e.cue === 'paddle');
+    const points = heard.filter(e => e.cue === 'point');
+    const at = (tick: number) => states.find(s => s.tick >= tick)!;
+
+    it(`${named(script)}: a flicked shot leaves at an angle and faster, and gets past the paddle at the far end`, () => {
+      const hit = hits[0], was = states.findLast(s => s.tick < hit.tick)!.balls[0], ball = at(hit.tick).balls[0], speed = Math.hypot(ball.vx, ball.vy);
+      expect([hit.seat, hit.flick]).toEqual([0, true]);
+      expect(Math.abs(ball.vx) / speed).toBeGreaterThan(MAX_SIN * 0.4);
+      expect(speed).toBeGreaterThan(Math.hypot(was.vx, was.vy) * 1.1);
+      expect(points).toHaveLength(1);
+      expect(points[0].seat).toBe(0);
+      // Nobody touched the ball between the flick and the splash, and the far paddle was well short of it.
+      expect(hits.filter(h => h.tick < points[0].tick)).toHaveLength(1);
+      expect(Math.abs(points[0].x - at(points[0].tick).paddles[1].x)).toBeGreaterThan(PADDLE_W / 2 + R + 40);
+      expect(seconds(points[0].tick)).toBeCloseTo(splash, 1);
+    });
+
+    it(`${named(script)}: that splash pops "+${by}" and takes the score from 0 to ${by}, counted by ${by} all along`, () => {
+      const point = points[0].tick;
+      for (const s of states) {
+        const drawn = hud(s);
+        expect(drawn.countBy).toBe(by);
+        expect(drawn.points).toEqual(s.tick < point ? [0, 0] : [by, 0]);
+      }
+      const popped = states.filter(s => hud(s).pops.length > 0);
+      expect(popped.length).toBeGreaterThan(40);
+      expect(popped[0].tick - point).toBeLessThan(10);
+      for (const s of popped) expect(hud(s).pops).toMatchObject([{ value: by, scorer: 0 }]);
+    });
+
+    it(`${named(script)}: the ball comes back on its shrinking drop-in ring, served toward the end that conceded`, () => {
+      const shown = states.filter(s => s.tick > points[0].tick).map(s => breathView(s, 0).ring).filter(ring => ring !== null);
+      expect(shown.length).toBeGreaterThan(40);
+      for (let i = 1; i < shown.length; i++) expect(shown[i]).toBeLessThan(shown[i - 1]);
+      const served = states.find(s => s.tick > points[0].tick && s.balls[0].wait === 0)!;
+      expect(served.balls[0].vy).toBeLessThan(0);
+    });
+
+    it(`${named(script)}: the Reduce Motion still shows the "+${by}" in full, the score at ${by} and the thumbs down`, () => {
+      const round = new BeachLessonRound(script);
+      round.seek(script.still);
+      const drawn = hud(round.state);
+      expect(drawn.points).toEqual([by, 0]);
+      expect(drawn.pops).toMatchObject([{ value: by, opacity: 1, scale: 1 }]);
+      expect(round.thumb(0)).not.toBeNull();
+      expect(round.thumb(1) !== null).toBe(script.mode === 'together');
+    });
+  }
+
+  for (const [script, back] of [[COUNT_TOGETHER_LESSON, 7.03], [FIVES_TOGETHER_LESSON, 6.72]] as const) it(`${named(script)}: Player 2 reaches for the first shot, then sends the next ball back softly`, () => {
+    const { states, heard } = playLesson(script);
+    const hits = heard.filter(e => e.cue === 'paddle');
+    expect(hits.map(h => [h.seat, h.flick])).toEqual([[0, true], [1, false]]);
+    expect(seconds(hits[1].tick)).toBeCloseTo(back, 1);
+    expect(states.at(-1)!.balls[0].vy).toBeGreaterThan(0);
+    expect(states.at(-1)!.points).toEqual([1, 0]);
+  });
+});
+
 describe('the Reduce Motion stills', () => {
-  for (const script of [SOLO_LESSON, TOGETHER_LESSON]) {
-    it(`${script.mode}: seeking the real round to its still gives the engine's own state at that tick`, () => {
+  for (const script of ALL_LESSONS) {
+    it(`${named(script)}: seeking the real round to its still gives the engine's own state at that tick`, () => {
       const truth = replay(script);
       const round = new BeachLessonRound(script);
       round.seek(script.still);

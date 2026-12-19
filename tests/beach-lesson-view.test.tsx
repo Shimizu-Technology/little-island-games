@@ -10,6 +10,9 @@
  * and every frame stays within 120 draw calls and 120,000 triangles. The picture fits above the sheet's pinned start
  * button on a small phone held sideways, with each thumb's ring inside it. The GL surface is a stand-in that hands the
  * lesson frames; the beach, the scene, the effects and the rounds are real.
+ *
+ * BB1.23 (issue #291): Counting Coast's lesson also draws the board's own HUD (Hud.tsx) over the beach: the score, the
+ * "Count +2" and the "+2" of its splash, or "Count +5" and "+5" on the levels that count by fives. No other lesson draws it.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -31,6 +34,7 @@ const runtime = vi.hoisted(() => ({
   cover: null as null | { value: number },
   ratio: 2,
   measure: false,
+  eager: false,
   screen: { width: 320, height: 568, fontScale: 1 },
 }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -41,21 +45,26 @@ vi.mock('react-native', () => {
     stopAnimation() {}
   }
   return {
-    View: 'View',
+    View: 'View', Platform: { OS: 'ios' },
     PixelRatio: { get: () => runtime.ratio },
     useWindowDimensions: () => runtime.screen,
     Animated: { View: 'AnimatedView', Value, timing: (v: { value: number }, o: { toValue: number }) => ({ start: () => { runtime.fades.push(o.toValue); v.value = o.toValue; } }) },
   };
 });
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
 vi.mock('../src/components/motion', () => ({ nativeDriver: true, useReducedMotion: () => runtime.reduced }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ ...(runtime.look as object) }) }));
 vi.mock('../src/arcade/kit3d/GLStage', async () => {
-  const { useEffect } = await import('react');
+  const { useEffect, useLayoutEffect } = await import('react');
   return {
     GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
       runtime.gl = p;
+      // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
+      useLayoutEffect(() => { if (runtime.eager && !p.active) p.onFrame({ render() {}, localClippingEnabled: false } as never, 600, 800, 0); }, [p.active]);
       useEffect(() => () => { runtime.gl = null; }, []);
       return null;
     },
@@ -94,7 +103,7 @@ vi.mock('../src/arcade/games/beach-ball/play/scene', async importOriginal => {
 });
 
 const { BeachLesson, LESSON_FADE } = await import('../src/arcade/games/beach-ball/play/ShowMe');
-const { BeachLessonRound, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
+const { BeachLessonRound, COUNT_LESSON, lessonFor, SOLO_LESSON, TOGETHER_LESSON, THUMB_Y, SOLO_PRESS, SOLO_LIFT } = await import('../src/arcade/games/beach-ball/play/lesson');
 const { BeachWorld } = await import('../src/arcade/games/beach-ball/three/BeachWorld');
 const { gpuResourcesOf } = await import('../src/arcade/games/beach-ball/three/dispose');
 const { beachFraming, courtToScreen } = await import('../src/arcade/games/beach-ball/play/framing');
@@ -125,7 +134,7 @@ const thumbAt = (seat: 0 | 1) => {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false, screen: { width: 320, height: 568, fontScale: 1 } });
+  Object.assign(runtime, { gl: null, worlds: [], states: [], reduced: false, look: { ...defaultLook, hairStyle: hairStyles[2], hat: hats[1] }, fades: [], cover: null, ratio: 2, measure: false, eager: false, screen: { width: 320, height: 568, fontScale: 1 } });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -293,6 +302,23 @@ describe('Reduce Motion', () => {
     });
   }
 
+  for (const countBy of [1, 2, 5] as const) for (const together of [false, true]) it(`${lessonFor(countBy, together).level} ${together ? 'two players' : 'solo'}: shows the still when the setting arrives after the lesson has begun, even if the stage draws it at once`, async () => {
+    // The app asks the system for this setting, so every sheet opens without it and hears the answer a moment later.
+    runtime.eager = true;
+    await mount({ together, countBy });
+    await frames(3);
+    runtime.reduced = true;
+    await act(async () => { root!.update(<BeachLesson together={together} countBy={countBy}/>); });
+    // The stage has drawn its one frame, and nothing asks it for another.
+    const still = lessonFor(countBy, together).still;
+    expect(runtime.states.at(-1)!.tick).toBe(still);
+    expect(thumbAt(0)).not.toBeNull();
+    expect(thumbAt(1) !== null).toBe(together);
+    expect(byTestID('beach-pop')).toHaveLength(countBy === 1 ? 0 : 1);
+    // That frame was drawn on the beach that stays, not on the one that was freed.
+    expect(runtime.worlds.map(w => w.disposed)).toEqual([1, 0]);
+  });
+
   it('without Reduce Motion, keeps the stage drawing and the lesson moving', async () => {
     await mount();
     expect(runtime.gl!.active).toBe(true);
@@ -300,6 +326,72 @@ describe('Reduce Motion', () => {
     expect(runtime.states.at(-1)!.tick).toBeGreaterThan(200);
     const label = String(root!.root.findAll(n => n.props.testID === 'beach-lesson')[0].props.accessibilityLabel);
     expect(label).toMatch(/keeps sliding as it hits/);
+  });
+});
+
+describe("Counting Coast's lesson", () => {
+  const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
+  const words = (id: string) => byTestID(id).map(textOf);
+
+  for (const by of [2, 5] as const) for (const together of [false, true]) {
+    const script = lessonFor(by, together), who = `by ${by}, ${together ? 'two players' : 'solo'}`;
+    it(`${who}: draws the real ${script.level} round, with "Count +${by}" all along and the score going from 0 to ${by} as "+${by}" pops`, async () => {
+      await mount({ together, countBy: by });
+      const truth = new BeachLessonRound(script), scores = new Set<string>();
+      let pops = 0;
+      for (let i = 0; i < LESSON_FRAMES(script); i++) {
+        await frames(1);
+        if (!truth.done) truth.advance(FRAME);
+        expect(runtime.states.at(-1)).toEqual(truth.state);
+        expect(words('beach-count-by')).toEqual([`Count +${by}`]);
+        const points = truth.state.points[0] * by, score = together ? words('beach-score-0')[0] : words('beach-scores')[0];
+        expect(score).toBe(together ? `● ${points}` : `●You${points} · 0Bibi◆`);
+        scores.add(score);
+        const shown = words('beach-pop');
+        pops += shown.length;
+        if (shown.length) expect([points, ...shown]).toEqual([by, `+${by}`]);
+      }
+      expect(scores.size).toBe(2);
+      expect(pops).toBeGreaterThan(40);
+      // A lesson has nothing to press.
+      expect(root!.root.findAll(n => typeof n.props.onPress === 'function')).toHaveLength(0);
+      expect(String(byTestID('beach-lesson')[0].props.accessibilityLabel)).toContain(`The splash counts ${by}, so ${together ? 'Player 1’s' : 'your'} score is ${by}. Then`);
+    });
+
+    it(`${who}: under Reduce Motion is the one still with the "+${by}" showing and the score at ${by}`, async () => {
+      runtime.reduced = true;
+      await mount({ together, countBy: by });
+      expect(runtime.gl!.active).toBe(false);
+      await frames(3, 0);
+      expect(runtime.states.at(-1)!.tick).toBe(script.still);
+      expect(words('beach-pop')).toEqual([`+${by}`]);
+      expect(words('beach-count-by')).toEqual([`Count +${by}`]);
+      expect(together ? words('beach-score-0') : words('beach-scores')).toEqual([together ? `● ${by}` : `●You${by} · 0Bibi◆`]);
+      expect(String(byTestID('beach-lesson')[0].props.accessibilityLabel)).toMatch(new RegExp(`has just splashed past .* The splash counts ${by}, so .* score is ${by}\\.$`));
+    });
+  }
+
+  it('starts the next showing with the score back at 0, and shows no score while not active', async () => {
+    await mount({ countBy: 2 });
+    await frames(LESSON_FRAMES(COUNT_LESSON));
+    expect(words('beach-scores')).toEqual(['●You2 · 0Bibi◆']);
+    let n = 0;
+    while (runtime.fades.length < 2 && n++ < 200) await frames(1);
+    expect(runtime.fades).toEqual([1, 0]);
+    expect(words('beach-scores')).toEqual(['●You0 · 0Bibi◆']);
+    await act(async () => { root!.update(<BeachLesson countBy={2} active={false}/>); });
+    expect(byTestID('beach-hud')).toHaveLength(0);
+    expect(runtime.worlds[0].disposed).toBe(1);
+  });
+
+  it("draws no score over World 1's lessons", async () => {
+    for (const together of [false, true]) {
+      await mount({ together });
+      await frames(240);
+      expect(byTestID('beach-hud')).toHaveLength(0);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
   });
 });
 
@@ -345,7 +437,7 @@ describe('while not active, and when the sheet closes', () => {
   it('frees every geometry, material and texture the beach made when the sheet closes, with no growth over ten opens', async () => {
     const live = new Set<object>();
     for (let open = 0; open < 10; open++) {
-      await mount({ together: open % 2 === 1, outfit: open % 3 === 0 ? 'starlight' : 'island' });
+      await mount({ together: open % 2 === 1, countBy: ([1, 2, 5] as const)[open % 3], outfit: open % 3 === 0 ? 'starlight' : 'island' });
       await frames(90);
       const w = runtime.worlds.at(-1)!, world = w.world as InstanceType<typeof BeachWorld>;
       const { geometries, materials, textures } = gpuResourcesOf(world.scene);
@@ -388,14 +480,14 @@ function heaviestLook(): IslanderLook {
 }
 
 describe('the budget', () => {
-  it('stays within 120 draw calls and 120,000 triangles on every frame of both lessons, with the heaviest Islander', async () => {
+  it('stays within 120 draw calls and 120,000 triangles on every frame of every lesson, with the heaviest Islander', async () => {
     runtime.look = heaviestLook();
     runtime.measure = true;
     const peak = { drawCalls: 0, triangles: 0 };
-    for (const together of [false, true]) for (const reduced of [false, true]) {
+    for (const countBy of [1, 2, 5] as const) for (const together of [false, true]) for (const reduced of [false, true]) {
       runtime.reduced = reduced;
-      await mount({ together, outfit: 'starlight' });
-      await frames(LESSON_FRAMES(together ? TOGETHER_LESSON : SOLO_LESSON));
+      await mount({ together, countBy, outfit: 'starlight' });
+      await frames(LESSON_FRAMES(lessonFor(countBy, together)));
       const stats = runtime.worlds.at(-1)!.stats;
       expect(stats.length).toBeGreaterThan(300);
       for (const s of stats) {
