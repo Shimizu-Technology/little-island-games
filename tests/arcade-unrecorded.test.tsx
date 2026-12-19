@@ -80,10 +80,11 @@ describe('spoken lines and their recordings', () => {
     expect(clips['arcade-rail-intro']).toBe(lines['arcade-rail-intro']);
   });
 
-  it('keeps Clever Chicks\' new intro quiet until both voices speak its words', () => {
+  it('speaks Clever Chicks\' new intro, recorded word for word', () => {
     // Clever Chicks plays in the 3D garden from p1.12: one swipe, one step, onto the answers in order.
     expect(lines['arcade-rail-learn']).toBe('One swipe, one step. Step onto the numbers in order, or spell the picture word. The parade waits for you.');
     expect(lines['arcade-rail-learn']).not.toMatch(/collect|arrow|tap|hurry/i);
-    expect(UNRECORDED.has('arcade-rail-learn')).toBe(true);
+    expect(UNRECORDED.has('arcade-rail-learn')).toBe(false);
+    expect(clips['arcade-rail-learn']).toBe(lines['arcade-rail-learn']);
   });
 });
