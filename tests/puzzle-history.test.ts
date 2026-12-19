@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { verifyHistory } from '../scripts/puzzles/history';
-import { publishedHistory, publishedJson, publishedRefs, publishedTexts } from '../scripts/published-refs.mjs';
+import { publishedHistory, publishedJson, publishedRefs, publishedRefsAt, publishedTexts } from '../scripts/published-refs.mjs';
 import { bakeFamily, type CatalogDirs } from '../scripts/puzzles/pipeline';
+import { exportedTree } from './helpers/exported-tree';
 import { toyCore, toySpec } from './helpers/puzzle-toy';
 
 /**
@@ -48,6 +49,51 @@ function published() {
 
 describe('catalog history: published by contents at the published tips', () => {
   it('the configured refs are program/4.0 and main', () => expect(publishedRefs).toEqual(['origin/program/4.0', 'origin/main']));
+
+  it('only the public export narrows the refs to main, and the checks still hold published work there', { timeout: 60_000 }, () => {
+    if (!exportedTree) expect(publishedRefsAt()).toEqual(publishedRefs);
+    const r = repo(), warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const configure = (refs: unknown) => writeFileSync(join(r.cwd, 'package.json'), JSON.stringify({ littleIsland: { publishedRefs: refs } }));
+    try {
+      configure(['origin/main']);
+      bakeFamily(family('toy', 0), { dirs: r.dirs, sourceSha: 'base' });
+      const base = r.commit('public release');
+      // A new repository with only main and no remote: its own main is what is published, and the check says so.
+      expect(r.check()).toMatchObject({ checked: 1, unpublished: 0, published: ['toy'], refs: ['main'] });
+      expect(warn.mock.calls.flat().join()).toMatch(/has no remote, so its own main stands in for origin\/main/);
+      r.git('checkout', '-q', '-b', 'work');
+      rebake(r, 'toy', 23);
+      expect(() => r.check()).toThrow(/Family toy .*published at main/);
+      // A clone has origin: a missing origin/main stops the check instead of falling back to the local branch.
+      warn.mockClear();
+      r.git('remote', 'add', 'origin', 'https://example.invalid/public.git');
+      expect(() => r.check()).toThrow(/origin\/main cannot be resolved.*git fetch origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/);
+      r.publish('origin/main', base);
+      expect(() => r.check()).toThrow(/Family toy .*published at origin\/main/);
+      expect(warn).not.toHaveBeenCalled();
+      // So does a clone whose only remote has another name: its own main would be compared with itself.
+      r.git('update-ref', '-d', 'refs/remotes/origin/main'); r.git('remote', 'rename', 'origin', 'upstream');
+      r.publish('upstream/main', base);
+      expect(() => r.check()).toThrow(/origin\/main cannot be resolved.*No remote is named origin \(found upstream\).*git remote add origin .*git fetch origin \+refs\/heads\/main:/);
+      expect(warn).not.toHaveBeenCalled();
+      for (const refs of [[], 'origin/main', ['main'], [1], null]) { configure(refs); expect(() => r.check()).toThrow(/must list at least one origin/); }
+    } finally { warn.mockRestore(); r.done(); }
+  });
+
+  it('refuses a published-refs setting where the private word tools are, so this repository never drops program/4.0', { timeout: 60_000 }, () => {
+    const r = published();
+    try {
+      // A stand-in for this repository: the empty folder is what marks it.
+      mkdirSync(join(r.cwd, 'scripts/words'), { recursive: true });
+      expect(publishedRefsAt(r.cwd)).toEqual(publishedRefs);
+      for (const refs of [['origin/main'], publishedRefs, [], null]) {
+        writeFileSync(join(r.cwd, 'package.json'), JSON.stringify({ littleIsland: { publishedRefs: refs } }));
+        expect(() => publishedRefsAt(r.cwd)).toThrow(/only the public export may do\. Remove it: .*origin\/program\/4\.0 and origin\/main/);
+        expect(() => r.check()).toThrow(/only the public export may do/);
+        expect(() => publishedJson('content/root.json', r.cwd)).toThrow(/only the public export may do/);
+      }
+    } finally { r.done(); }
+  });
 
   it("lets a branch re-bake a family no published tip holds (G3's own re-bake)", { timeout: 60_000 }, () => {
     const r = published();
