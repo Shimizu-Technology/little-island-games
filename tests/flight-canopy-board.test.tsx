@@ -339,6 +339,43 @@ describe('the board', () => {
     expect(await key('KeyS')).toBe(0);
   });
 
+  // p2.11 (#195): touch and keys on the web in every Number Canopy level.
+  it.each(Array.from({ length: 8 }, (_, i) => [`learn-${i + 1}` as const]))('on the web, %s: the middle ring first, Down and Up wrapping, a tap away stepping, a ring by touch', async (id) => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    await mount({ level: canopyLevel(id)! });
+    await toHover();
+    const key = async (code: string) => {
+      await act(async () => listeners.at(-1)!({ code, repeat: false, preventDefault: () => {}, target: null }));
+      await frame();
+      return runtime.rings!.chosen;
+    };
+    expect(await key('ArrowDown')).toBe(1);
+    expect(await key('ArrowDown')).toBe(2);
+    expect(await key('ArrowDown')).toBe(0);
+    expect(await key('ArrowUp')).toBe(2);
+    expect(await key('KeyW')).toBe(1);
+    expect(await key('Space')).toBe(0);
+    await tapAway();
+    await frame();
+    expect(runtime.rings!.chosen).toBe(2);
+    await press(1);
+    await frame();
+    expect(runtime.rings!.chosen).toBe(1);
+  });
+
+  it('starts at the middle ring with Space too, when nothing is chosen yet', async () => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    await mount();
+    await toHover();
+    await act(async () => listeners.at(-1)!({ code: 'Space', repeat: false, preventDefault: () => {}, target: null }));
+    await frame();
+    expect(runtime.rings!.chosen).toBe(1);
+  });
+
   it('freezes on Pause and carries on with no count, the wait in front of a ring starting again', async () => {
     await mount();
     await toHover();

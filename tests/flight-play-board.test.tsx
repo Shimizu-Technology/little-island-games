@@ -303,6 +303,31 @@ describe('the board', () => {
     expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(3);
   });
 
+  // p2.11 (#195): touch and keys on the web in every world and in Endless.
+  it.each(['w1-1', 'w2-4', 'w3-8', 'w4-1', 'w5-6', 'w6-8', 'endless'] as const)('on the web, %s lifts by touch and with Space, Up and W', async (id) => {
+    const listeners: ((e: unknown) => void)[] = [];
+    vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
+    runtime.os = 'web';
+    const level = id === 'endless' ? 'endless' : flightLevel(id)!;
+    const tones: string[] = [];
+    await mount({ level, onTone: (t) => tones.push(t) });
+    // A touch (or a click) lifts from "Tap to fly".
+    await frame();
+    expect(runtime.view!.phase).toBe('start');
+    await tap();
+    await frame();
+    expect(runtime.view!.phase).toBe('fly');
+    const key = (code: string) => act(async () => listeners.at(-1)!({ code, repeat: false, preventDefault: () => {}, target: null }));
+    for (const code of ['Space', 'ArrowUp', 'KeyW']) {
+      await frames(0.25);
+      const vy = runtime.view!.vy;
+      await key(code);
+      const v = await frame();
+      expect(v.vy, code).toBeGreaterThan(vy);
+    }
+    expect(tones.filter((t) => t === 'flight3d-lift')).toHaveLength(4);
+  });
+
   it('keeps the playfield below the header and HUD row in portrait, and below the header alone in landscape', async () => {
     await mount({ overlayTop: 120 });
     await act(async () => byId('flight3d-hud').props.onLayout({ nativeEvent: { layout: { x: 10, y: 126, width: 370, height: 40 } } }));
