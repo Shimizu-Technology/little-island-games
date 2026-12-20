@@ -347,7 +347,7 @@ export function LevelMap({
                         </View>
                       )}
                       {node}
-                      <StarDisplay stars={stars} size={18} />
+                      <StarDisplay stars={stars} size={18} decorative />
                     </View>
                   );
                 })}

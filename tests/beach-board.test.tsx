@@ -386,6 +386,48 @@ describe('Pause, the background and turning the device', () => {
     });
   }
 
+  for (const mode of ['solo', 'together'] as const) {
+    it(`goes on from a pause with a screen reader's double tap, and the court's label follows the match (${mode})`, async () => {
+      const swipes = mode === 'solo' ? /^Beach court\. Swipe up to slide your paddle right/ : /^Beach court\. Swipe up to slide the bottom paddle right/;
+      await mount({ mode, names: ['Wren Atoll', mode === 'solo' ? 'Bibi' : 'Juno Reef'] });
+      await frames(1);
+      place({ balls: [ballAt(180, 300, 20, 240, 0, 240, 0, null)] });
+      await frame();
+      expect(surface().label).toMatch(swipes);
+      // A swipe up moves the child's paddle off the middle; a double tap in play then leaves it where it is.
+      await act(async () => surface().slide(1));
+      await frames(0.1);
+      const at = state().paddles[0].x;
+      expect(at).toBeGreaterThan(180);
+      await act(async () => surface().tap());
+      await frames(0.1);
+      expect(state().paddles[0].x).toBe(at);
+      await update({ active: false });
+      expect(surface().label).toBe('Beach court. Paused.');
+      await update({ active: true });
+      expect(surface().label).toBe('Beach court. Double tap to continue.');
+      await act(async () => surface().tap());
+      await frame();
+      expect(text(byId('beach-count'))).toBe('3');
+      expect(surface().label).toBe('Beach court. Get ready.');
+      await frames(1.6);
+      expect(has('beach-count')).toBe(false);
+      expect(surface().label).toMatch(swipes);
+      expect(state().paddles[0].x).toBe(at);
+      place({ points: [4, 2], balls: [goalBall(0)] });
+      await frame();
+      expect(surface().label).toBe('Beach court. The match is over.');
+    });
+  }
+
+  it('gives a browser the pointer\'s words, not a phone\'s swipes', async () => {
+    runtime.os = 'web';
+    vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+    await mount();
+    await frame();
+    expect(surface().label).toBe('Beach court. Drag anywhere to slide your paddle.');
+  });
+
   it('ticks the count in place under Reduce Motion, and pops each number gently with motion on', async () => {
     for (const reduced of [false, true]) {
       runtime.reduced = reduced;

@@ -2,6 +2,7 @@ import React, { createContext } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Svg from "react-native-svg";
 import { ArcadeArt, StarDisplay, StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { OutfitCloset, StickerBook } from "../src/arcade/Collection";
 import { StarReveal } from "../src/arcade/Juice";
@@ -166,6 +167,9 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
         </>,
       );
     });
+    // On its own, with no words beside it, a star row speaks.
+    const spoken = root!.root.findByType(StarDisplay).findByType(Svg).props;
+    expect([spoken.accessible, spoken.accessibilityLabel, spoken["aria-hidden"]]).toEqual([true, "2 of 3 stars", undefined]);
     const serialized = JSON.stringify(root!.toJSON());
     expect(serialized).toContain("#FFCE45");
     expect(serialized).toContain("#F5B425");
@@ -191,6 +195,12 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     expect(heroBanner.findByType(Image).props.source).toBe("assets/art/arcade/canoe-cargo.webp");
     expect(JSON.stringify(root!.toJSON())).not.toContain("#24536A");
     expect(JSON.stringify(root!.toJSON())).not.toContain("#1E4D60");
+    // A level's button says its stars, so a screen reader must not stop on the picture of them as well.
+    expect(root!.root.findByProps({ testID: "level-w1-1" }).props.accessibilityLabel).toMatch(/, 0 stars/);
+    const starRows = root!.root.findAllByType(StarDisplay);
+    expect(starRows).toHaveLength(8);
+    expect(starRows.every(row => row.findByType(Svg).props['aria-hidden'])).toBe(true);
+    for (const row of starRows) expect(row.findAll(n => n.props.accessible === true || !!n.props.accessibilityLabel)).toEqual([]);
 
     // Open W1-1 Start Card
     await act(async () => {
