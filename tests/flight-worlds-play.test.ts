@@ -726,19 +726,7 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
   const FINISH_MAX = 52;
   /** Where the portrait playfield's top may go at most (three/view.ts keeps 70% of the height for it, and leaves below). */
   const CLAMP = 0.28;
-  /**
-   * Where the slot can't stay above the clamp: upright, the header alone ends so low that the slot, at the HUD's top,
-   * ends past it. Worked out from the rules, not named by screen, and pinned (`NO_ROOM_FOR_SLOT`: `*` is every round)
-   * so it can't spread unseen. It must match what the rules work out both ways.
-   */
-  const noRoomForSlot = (s: Screen, header: number) => s.width < s.height && header + HUD_STYLE.top + STILL_CUE_PILL.height > CLAMP * s.height;
-  /**
-   * The smallest phone at the largest text, every round: the header is 136 to 139 pt and the clamp is at 159.
-   * Agreed by the program lead, to be removed by p1.16 (#427).
-   */
-  const NO_ROOM_FOR_SLOT: Record<string, readonly string[]> = { '320x568 largest': ['*'] };
   const roundId = (r: Round) => (r === 'endless' ? 'endless' : r.id);
-  const slotListed = (screen: string, r: Round) => (NO_ROOM_FOR_SLOT[screen] ?? []).some((p) => p === '*' || p === roundId(r));
   const headerOf = (s: Screen, text: 0 | 1, r: Round) => roundHeader(s, r)[text];
   /** The board's HUD for this round on this screen (Reduce Motion's slot in it), at its fitted cap. */
   const hudOf = (s: Screen, text: 0 | 1, r: Round) => {
@@ -771,7 +759,6 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
 
   it('keeps the slot inside the HUD at every size and text size: inside the safe areas, below the header, no taller than a pill, above the portrait clamp, above the bottom and Finish in landscape', () => {
     const fails: string[] = [];
-    const past = new Set<string>();
     for (const s of SCREENS)
       for (const text of [0, 1] as const)
         for (const r of [...flightLevels(), 'endless' as const]) {
@@ -787,20 +774,14 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
             if (endless.y1 > s.height - s.insets.bottom - 12 - FINISH_MAX) fails.push(`${label}: on Endless's Finish`);
           } else {
             const clamp = CLAMP * s.height;
-            if (slot.y1 > clamp) {
-              if (noRoomForSlot(s, header) && slotListed(screen, r)) past.add(label);
-              else fails.push(`${label}: reaches ${slot.y1} pt, past the clamp at ${clamp.toFixed(0)} pt`);
-            }
+            // Every round on every screen at every text size: a new gap fails here, never listed.
+            if (slot.y1 > clamp) fails.push(`${label}: reaches ${slot.y1} pt, past the clamp at ${clamp.toFixed(0)} pt`);
             // Where this test puts the slot is where the board's HUD row starts (play/layout.ts `hudBox`), and the slot fits across it.
             const hud = hudOf(s, text, r);
             if (slot.x0 !== hud.x0 || slot.y0 !== hud.y0 || slot.x1 > hud.x1) fails.push(`${label}: not at the start of the HUD row`);
           }
         }
     expect(fails).toEqual([]);
-    // Every listed round is one: the list is no wider than what the rules work out.
-    const listed = SCREENS.flatMap((s) => [0, 1].flatMap((text) => [...flightLevels(), 'endless' as const]
-      .filter((r) => slotListed(`${s.width}x${s.height} ${text ? 'largest' : 'default'}`, r)).map((r) => `${s.width}x${s.height} ${text ? 'largest' : 'default'} ${roundId(r)}`)));
-    expect([...past].sort(), 'where the slot ends past the clamp').toEqual(listed.sort());
     // The pill holds both cues at their largest, and is no taller than the HUD's own pills.
     expect(STILL_CUE_PILL.height).toBeLessThanOrEqual(HUD_PILL_MAX);
     expect(STILL_CUE_SLOTS.arrow.height).toBeGreaterThanOrEqual(STILL_ARROW_PT.blowing * STILL_ARROW_BOX.height);
@@ -816,7 +797,7 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
     let shown = 0;
     const fails: string[] = [];
     const fail = (what: string) => { if (fails.length < 8) fails.push(what); };
-    // w4-4 with its dare has the tallest header, so the lowest slot (184 pt on the smallest phone at the largest text).
+    // w4-4 with its dare has the tallest usual header, so the lowest slot wherever that header shows (Back and Pause elsewhere, #427).
     for (const id of ['w4-4', 'w4-8', 'w5-8', 'w6-8'] as const) {
       const level = flightLevel(id)!;
       const course = courseFor(level, level.seeds[0]);
