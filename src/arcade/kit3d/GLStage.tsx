@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { PixelRatio, Platform, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import './hermes';
@@ -33,13 +33,14 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
   const frame = useRef(onFrame), live = useRef(active);
   useLayoutEffect(() => { frame.current = onFrame; live.current = active; }, [onFrame, active]);
   const stop = useRef<() => void>(() => {});
-  useEffect(() => () => stop.current(), []);
+  // Layout effects, so no frame falls between a board or lesson freeing its scene as this stage goes and the loop stopping.
+  useLayoutEffect(() => () => stop.current(), []);
   // expo-gl sets the context's drawing size once, when it is made. After a turn only the layout knows
   // the new size, and the native buffer follows the layout in physical pixels. On the web the canvas is live.
   const layout = useRef<{ width: number; height: number } | null>(null);
   const onLayout = (e: LayoutChangeEvent) => { layout.current = { width: PixelRatio.getPixelSizeForLayoutSize(e.nativeEvent.layout.width), height: PixelRatio.getPixelSizeForLayoutSize(e.nativeEvent.layout.height) }; };
   const gone = useRef(false);
-  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  useLayoutEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   const create = (gl: ExpoWebGLRenderingContext) => {
     // The context can arrive after the stage has already unmounted: start nothing then.
     if (gone.current) return;

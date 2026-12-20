@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PixelRatio, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WebGLRenderer } from 'three';
@@ -90,7 +90,9 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
   const mode: HarborMode = learning ? 'number-voyage' : 'normal';
   // A new lesson, look, outfit or motion setting, or coming back from inactive, starts a new showing on the next
   // drawn frame. The veil is lifted too: a fade cut short must not hide what comes next.
-  useEffect(() => () => {
+  // A layout effect, so it runs before that frame: an inactive stage draws its still only once, and must not draw it
+  // from the old showing.
+  useLayoutEffect(() => () => {
     showing.current?.stage.dispose();
     showing.current = null;
     shown.current = EMPTY;
