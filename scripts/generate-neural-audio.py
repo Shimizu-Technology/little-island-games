@@ -70,6 +70,17 @@ def unknown_clips(items, records, root=ROOT):
             unknown.append(f'{voice}/{key}')
     return unknown
 
+def stop_if_unknown(items, records, receipt, root=ROOT):
+    """Stops before anything is written when the receipt would record clips again that already ship."""
+    unknown = unknown_clips(items, records, root)
+    if not unknown: return
+    if not Path(receipt).exists():
+        raise SystemExit(f'{receipt} does not exist, so every clip that already ships would be recorded again. '
+                         'Give the newest full-bank receipt, or pass --record-again to replace them on purpose.')
+    clips = '1 clip that already ships' if len(unknown) == 1 else f'{len(unknown)} clips that already ship'
+    raise SystemExit(f'{receipt} is out of date: it does not know {clips}, such as {unknown[0]}, and would record them again. '
+                     'Start from the newest full-bank receipt, or pass --record-again to replace them on purpose.')
+
 def generate(item):
     import soundfile as sf
     import numpy as np
@@ -125,10 +136,7 @@ def main():
                 old['input']=digest
             if file_matches and old.get('input')==digest:continue
             items.append((voice,key,text,digest))
-    unknown = [] if args.slice or args.record_again else unknown_clips(items, records)
-    if unknown:
-        raise SystemExit(f'{receipt} is out of date: it does not know {len(unknown)} clips that already ship, such as {unknown[0]}, and would record them again. '
-                         'Start from the newest full-bank receipt, or pass --record-again to replace them on purpose.')
+    if not (args.slice or args.record_again): stop_if_unknown(items, records, receipt)
     if args.limit: items=items[:args.limit]
     aliases = {}
     if args.slice:
@@ -164,13 +172,13 @@ def main():
     print(f'PID {os.getpid()}: {len(items)} pending unique clips; {len(speech)} keys per voice',flush=True)
     started=time.time()
     pool = concurrent.futures.ProcessPoolExecutor(max_workers=max(1,min(args.workers,3)),initializer=initialize,initargs=(args.model_dir,args.data_dir))
+    index=0
     try:
         # Keep the queue bounded and fail rather than hang on native inference.
         pending=[]; iterator=iter(items)
         for item in iterator:
             pending.append(pool.submit(generate,item))
             if len(pending)>=max(1,min(args.workers,3))*2: break
-        index=0
         while pending:
             completed, _ = concurrent.futures.wait(pending, timeout=120, return_when=concurrent.futures.FIRST_COMPLETED)
             if not completed: raise TimeoutError('No local inference worker completed within 120 seconds')
@@ -189,6 +197,9 @@ def main():
                 tmp=receipt.with_suffix('.tmp');tmp.write_text(json.dumps(records,sort_keys=True));tmp.replace(receipt)
             if index%50==0:print(f'{index}/{len(items)} clips · {round(time.time()-started)} seconds',flush=True)
     except BaseException:
+        # Keep the clips already finished, so running the same command again carries on instead of stopping on them.
+        if index:
+            tmp=receipt.with_suffix('.tmp');tmp.write_text(json.dumps(records,sort_keys=True));tmp.replace(receipt)
         # Python 3.12 has no public terminate_workers; only this executor's
         # children are retained and stopped, never a shared process-name kill.
         owned=list((pool._processes or {}).values())
