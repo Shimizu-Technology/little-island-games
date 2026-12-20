@@ -4,7 +4,7 @@ import { families } from './families';
 import { verifyHistory } from './history';
 import { bakeFamily, productionDirs, readCatalog, verifyCatalog } from './pipeline';
 import { parseRange, readReservations, saveCatalogPath, slotClaim, slotRangeIssues, slotRangesFile } from './slots';
-import { checkFamilies, sendFamilyCheck } from './verify-jobs';
+import { checkFamilies, printFamilyCheck } from './verify-jobs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name: string) => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
@@ -27,8 +27,8 @@ if (command === 'verify') {
   const exempt = history.unpublished ? `; ${history.unpublished} unpublished families may still be replaced` : '';
   console.log(`Puzzle catalog ok: ${stats.families} families, ${stats.packs} packs, ${stats.replayed} entries replayed through their engines; append-only from ${history.checked} published roots (${history.refs.join(', ')}: ${history.published.join(', ') || 'no families'})${exempt}.`);
 } else if (command === 'verify-family') {
-  // One of `verify`'s own processes; it answers its parent and prints nothing.
-  sendFamilyCheck(rest[0], has('shipping'));
+  // One of `verify`'s own processes; it prints its answer for its parent.
+  printFamilyCheck(rest[0], has('shipping'));
 } else if (command === 'bake') {
   const id = flag('family');
   const spec = families.find(f => f.id === id);
