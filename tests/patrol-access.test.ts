@@ -259,9 +259,9 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
         if (!f.sideHud) {
           // On a tall screen, or an iPad on its side, the hint hides neither the leaf shields nor the launcher under them.
           expect(end, `${prompt} over the shields on the ${s.name}`).toBeLessThanOrEqual(at(SHIELDS_TOP));
-          // A group of ten is one row of ten.
-          for (const g of groups) if (g.length <= 10) expect(dotRows(g, dotsPerRow(hintWidth(p), p.grid)), `${prompt} on the ${s.name}`).toHaveLength(1);
         }
+        // Up to ten dots stay in one row on every screen, so a group never reads as two numbers.
+        for (const g of groups) if (g.length <= 10) expect(dotRows(g, dotsPerRow(hintWidth(p), p.grid)), `${prompt} on the ${s.name}`).toHaveLength(1);
         // Every row of dots fits inside the cream card, which is never wider than HINT_MAX_W (an iPad in portrait).
         const width = hintWidth(p), per = dotsPerRow(width, p.grid);
         expect(width).toBeLessThanOrEqual(Math.min((p.hint ?? p.help).width, HINT_MAX_W));
