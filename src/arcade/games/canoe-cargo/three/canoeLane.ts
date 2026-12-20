@@ -33,8 +33,9 @@ const HULL_CELLS = 1.12;
 /** The lane leaves this share of the open water to the world's own pieces, where that is room enough for one (pt). */
 const SHARE = 0.4;
 const PIECE_ROOM = 20;
-/** Room kept under the lane at the bottom of the screen (pt). */
+/** Room kept under the lane at the bottom of the screen, and over it from a cover such as the button bar (pt). */
 const EDGE = 4;
+const COVER_ROOM = 3;
 
 export function canoeLane(f: HarborFraming, covers: readonly HarborCover[] = []): CanoeLane | null {
   if (f.orientation !== 'portrait') return null;
@@ -58,7 +59,7 @@ function laneAmong(f: HarborFraming, solid: readonly HarborCover[], start: numbe
       const top = Math.max(from, Math.min(keel + HULL_CELLS * c, r.y - tall - Math.min(room - tall, 1.4 * c)));
       best = { top, bottom: top + tall, waterline: top + CANOE_REACH.up * c * scale, scale, stretch: Math.max(1, (f.width / 2 / c + HALF_CANOE * scale) / START_CELLS) };
     }
-    from = Math.max(from, r.y + r.height);
+    from = Math.max(from, r.y + r.height + COVER_ROOM);
   }
   return best;
 }

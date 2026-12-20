@@ -16,13 +16,13 @@ import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
 import { buttonRects } from '../src/arcade/games/canoe-cargo/play/buttonLayout';
 import { barRects, boardCovers } from '../src/arcade/games/canoe-cargo/play/covers';
 import { CargoEffects, CONVOY_GAP, PAIR_SECONDS, SAIL_SECONDS } from '../src/arcade/games/canoe-cargo/play/effects';
-import { finishPlace, hintRect, hintUsualRect, HUD, HUD_SNUG, hudPillWidth, hudRoom, hudRows, hudSize, type HudPill } from '../src/arcade/games/canoe-cargo/play/layout';
+import { finishPlace, hintRect, hintUsualRect, HUD, HUD_SNUG, hudFit, hudPillWidth, hudRoom, hudRows, hudSize, type HudPill } from '../src/arcade/games/canoe-cargo/play/layout';
 import { CargoLessonRound, VOYAGE_LESSONS, voyageLesson } from '../src/arcade/games/canoe-cargo/play/lesson';
 import { cargoRowPreview } from '../src/arcade/games/canoe-cargo/cargo/voyage';
 import { rowPast, rowsLabel, rowWords, rowWordsShort } from '../src/arcade/games/canoe-cargo/play/words';
 import { canoeLane, dockPosts, HarborWorld, HOLD_KEEP_OUT, horizonOf, worldPieceKinds, type HarborWorldId } from '../src/arcade/games/canoe-cargo/three';
 import { FLASH_Z } from '../src/arcade/games/canoe-cargo/three/HarborWorld';
-import { HEADLAND_TOP } from '../src/arcade/games/canoe-cargo/three/pieces';
+import { HEADLAND_TOP, HOLD_FRONT_Z } from '../src/arcade/games/canoe-cargo/three/pieces';
 import { harborFraming, type HarborFraming, type HarborMode, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { headlandRise, LATTE, latteGeometry, OUTRIGGER, OUTRIGGER_LEAN, LATTE_LEAN, outriggerGeometry, pieceBox, worldSpots } from '../src/arcade/games/canoe-cargo/three/worldPieces';
 import { drawnBox } from './helpers/cargo-harbor';
@@ -43,12 +43,12 @@ const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y 
 const meet = (a: Box, b: Box) => a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.y0 < b.y1 - 1e-6 && b.y0 < a.y1 - 1e-6;
 
 /** What no piece may touch, named: the board's own drawing, the hold with its hull, the characters and the canoes' lane. */
-function taken(f: HarborFraming, usualHint: boolean): [string, Box][] {
+function taken(f: HarborFraming, usualText: boolean): [string, Box][] {
   const c = f.cell, h = f.hold, k = HOLD_KEEP_OUT, keel = h.y + h.height;
   const out: [string, Box][] = [
-    ...barRects(f).map((r): [string, Box] => ['the slim bar', boxOf(r)]),
+    ...barRects(f).map((r): [string, Box] => ['the slim bar', boxOf(usualText ? r.brief ?? r : r)]),
     ['Back', { x0: 0, x1: HUD.side, y0: 0, y1: f.overlayTop }], ['Pause', { x0: f.width - HUD.side, x1: f.width, y0: 0, y1: f.overlayTop }],
-    ['the hint', boxOf(usualHint ? hintUsualRect(f) : hintRect(f))],
+    ['the hint', boxOf(usualText ? hintUsualRect(f) : hintRect(f))],
     ['the hold', { x0: h.x - k.side * c, x1: h.x + h.width + k.side * c, y0: h.y - k.top * c, y1: keel }],
     ['the hull', { x0: h.x - k.bow * c, x1: h.x + h.width + k.bow * c, y0: keel - k.bowTop * c, y1: keel + k.bottom * c }],
     ['the Islander', { x0: f.islander.x - f.islander.height * 0.5, x1: f.islander.x + f.islander.height * 0.5, y0: f.islander.footY - f.islander.height, y1: f.islander.footY }],
@@ -72,9 +72,9 @@ describe('each world\'s own pieces: whole or absent', () => {
       for (const world of LATER) {
         const kinds = worldPieceKinds(world), at = `${world} ${w}x${h} ${mode}${buttons ? ' buttons' : ''}`;
         const boxes = worldSpots(f, world, covers).flatMap((spots, i) => spots.map(s => ({ name: kinds[i].name, zone: kinds[i].zone, box: pieceBox(f, kinds[i], s) })));
-        // Only a screen with no room clear of the hint's largest text uses the room beside its usual size.
-        const largest = taken(f, false), usual = taken(f, true);
-        const blocked = boxes.some(p => largest.some(([, b]) => meet(p.box, b))) ? usual : largest;
+        // Only a screen where no piece at all fits clear of the hint and the bar at their largest text uses the room beside their usual size.
+        const strict = worldSpots(f, world, covers.map(r => (r.brief ? { ...r, brief: { x: r.x, y: r.y, width: r.width, height: r.height } } : r)));
+        const blocked = taken(f, strict.every(s => s.length === 0));
         boxes.forEach((p, i) => {
           if (p.box.x0 < 0 || p.box.x1 > w || p.box.y0 < 0 || p.box.y1 > h) wrong.push(`${at}: ${p.name} is cut by the screen's edge`);
           if (p.zone === 'sky' ? p.box.y1 > horizon : p.box.y0 < horizon) wrong.push(`${at}: ${p.name} crosses the horizon`);
@@ -122,9 +122,34 @@ describe('each world\'s own pieces: whole or absent', () => {
         expect(b.maxX).toBeLessThanOrEqual(f.hold.x + f.hold.width + k.bow * c);
         expect(b.minY).toBeGreaterThanOrEqual(f.hold.y - k.top * c);
         expect(b.maxY).toBeLessThanOrEqual(keel + k.bottom * c);
+        // Above the bows only the walls and their poles are left, and they reach out much less.
+        const upper = drawnBox(harbor, mesh, -1, y => y < keel - k.bowTop * c);
+        expect(upper.maxY).toBeGreaterThan(f.hold.y + f.hold.height / 2);
+        expect(upper.minX).toBeGreaterThanOrEqual(f.hold.x - k.side * c);
+        expect(upper.maxX).toBeLessThanOrEqual(f.hold.x + f.hold.width + k.side * c);
       }
     }
     harbor.dispose();
+  });
+
+  it('keeps the slim bar\'s room clear in every round: any target, hearts, score and text size', () => {
+    const over: string[] = [];
+    for (const [w, h] of SWEEP) for (const mode of MODES) {
+      const f = framing(w, h, false, mode), room = hudRoom(f), covers = barRects(f).map(boxOf);
+      for (const target of mode === 'endless' ? [0] : [4, 9, 13, 17]) for (const hearts of mode === 'number-voyage' ? [0] : [3, 5]) for (const score of [0, 999, 4250, 9999]) {
+        // As the board builds its bar: one size for the round's widest pills, and the largest text its pills now have room for.
+        const pills = (big: number, sent: number): HudPill[] => [
+          ...(target ? [{ big: `${sent}/${target}`, small: 'CANOES' }] : []),
+          ...(hearts ? [{ hearts }] : f.orientation === 'portrait' ? [{ small: 'MAKE', big: '21' }] : []), { big: `★ ${big}` }];
+        const now = pills(score, 0), size = hudSize(f, pills(9999, target)), fit = hudFit(f, now, size);
+        const widths = now.map(p => hudPillWidth(p, fit.scale, size));
+        const line = widths.reduce((a, b) => a + b, size.columnGap * (widths.length - 1));
+        const width = fit.rows === 1 ? line : Math.max(...widths);
+        const bar = { x0: room.x + (room.width - width) / 2 + 0.01, x1: room.x + (room.width + width) / 2 - 0.01, y0: room.y + (room.height - fit.height) / 2 + 0.01, y1: room.y + (room.height + fit.height) / 2 - 0.01 };
+        if (!covers.some(c => bar.x0 >= c.x0 && bar.x1 <= c.x1 && bar.y0 >= c.y0 && bar.y1 <= c.y1)) over.push(`${w}x${h} ${mode} 0/${target} ${hearts} hearts ${score}`);
+      }
+    }
+    expect(over).toEqual([]);
   });
 
   it('covers everything the board draws over the harbor', () => {
@@ -275,23 +300,47 @@ describe('a full row\'s sailing canoe is in full view', () => {
     harbor.dispose();
   });
 
-  it('sends the canoes of one clear one behind the other, never across each other, in the same time as before', () => {
+  it('sails every canoe at one speed, so no canoe ever reaches the one ahead, however the clears follow each other', () => {
     const launch = (to: CargoEffects, rows: readonly number[], at: number) => (to as unknown as { launch(rows: readonly number[], at: number): void }).launch(rows, at);
     const fx = new CargoEffects();
     launch(fx, [10, 11, 12, 13], 0);
     const s = createCargo3D('w1-1', 7, false);
-    for (const t of [0, 0.4, SAIL_SECONDS * 0.99]) {
-      const lanes = fx.frame(s, t, false).canoes!.map(c => c.lane!).sort((a, b) => a - b);
-      expect(lanes).toHaveLength(4);
-      for (let i = 1; i < 4; i++) expect(lanes[i] - lanes[i - 1]).toBeGreaterThanOrEqual(CONVOY_GAP - 1e-6);
+    // One canoe alone still crosses in the same time as before.
+    const alone = new CargoEffects();
+    launch(alone, [13], 0);
+    expect(alone.frame(s, SAIL_SECONDS * 0.99, false).canoes).toHaveLength(1);
+    expect(alone.frame(s, SAIL_SECONDS, false).canoes).toEqual([]);
+    // Four rows at once; one or two matching rows, whose second canoes follow; and a small clear just before a big one.
+    const convoys: [string, [readonly number[], number][]][] = [
+      ['four rows', [[[10, 11, 12, 13], 0]]],
+      ['a match', [[[13], 0], [[13], PAIR_SECONDS]]],
+      ['two matches', [[[12, 13], 0], [[12, 13], PAIR_SECONDS]]],
+      ['one row, then three', [[[13], 0], [[11, 12, 13], 0.5]]],
+    ];
+    for (const [name, launches] of convoys) {
+      const convoy = new CargoEffects(), all = launches.reduce((n, [rows]) => n + rows.length, 0), whole = new Set<number>();
+      let done = false;
+      for (const [rows, at] of launches) { convoy.frame(s, at, false); launch(convoy, rows, at); }
+      for (let t = launches.at(-1)![1]; t < 4; t += 0.05) {
+        const canoes = convoy.frame(s, t, false).canoes!, lanes = canoes.map(c => c.lane!).sort((a, b) => a - b);
+        for (let i = 1; i < lanes.length; i++) expect(lanes[i] - lanes[i - 1], `${name} at ${t.toFixed(2)}s`).toBeGreaterThanOrEqual(CONVOY_GAP - 1e-6);
+        // Behind the hold each canoe is gone after its own crossing, even while the lane still shows it.
+        for (const c of canoes) if (c.col !== null) expect(c.col).toBeLessThan(12);
+        whole.add(lanes.length);
+        done = lanes.length === 0;
+      }
+      expect(Math.max(...whole), name).toBe(all);
+      expect(done, name).toBe(true);
     }
-    expect(fx.frame(s, SAIL_SECONDS, false).canoes).toEqual([]);
-    // A matching row's second canoe follows the first.
-    const pair = new CargoEffects();
-    launch(pair, [13], 0);
-    launch(pair, [13], PAIR_SECONDS);
-    const [a, b] = pair.frame(s, PAIR_SECONDS, false).canoes!.map(c => c.lane!);
-    expect(a - b).toBeGreaterThanOrEqual(CONVOY_GAP - 1e-6);
+  });
+
+  it('draws no canoe behind the hold once it has crossed there, and still draws it in the lane', () => {
+    const harbor = new HarborWorld(defaultLook, { world: 'w4', covers: boardCovers }), w = harbor as unknown as { canoeSails: { mesh: InstancedMesh } };
+    for (const [width, height, drawn] of [[390, 844, 1], [844, 390, 0]] as const) {
+      harbor.update({ width, height, overlayTop: 48, board: [], clock: 0, reducedMotion: false, canoes: [{ row: 13, col: null, lane: 4 }] });
+      expect(w.canoeSails.mesh.count, `${width}x${height}`).toBe(drawn);
+    }
+    harbor.dispose();
   });
 });
 
@@ -359,11 +408,13 @@ describe('the slim bar at 390 points', () => {
 });
 
 describe('the gold flash', () => {
-  it('is drawn in front of every detail of every parcel and stuck crate, and behind nothing of the hold', () => {
+  it('is drawn in front of every detail of every parcel, number and stuck crate, and inside the hold\'s front', () => {
     const harbor = new HarborWorld(defaultLook);
-    const w = harbor as unknown as { parcels: Record<string, { lit: { mesh: InstancedMesh } }>; stuck: { lit: { mesh: InstancedMesh } }; badges: { mesh: InstancedMesh }; holdFrame: Mesh };
+    const w = harbor as unknown as { parcels: Record<string, { lit: { mesh: InstancedMesh } }>; stuck: { lit: { mesh: InstancedMesh } }; badges: { mesh: InstancedMesh } };
     const front = (g: BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!.max.z; };
     for (const [name, b] of [...Object.entries(w.parcels), ['stuck', w.stuck] as const]) expect(FLASH_Z, name).toBeGreaterThan(front(b.lit.mesh.geometry));
+    expect(FLASH_Z).toBeGreaterThan(front(w.badges.mesh.geometry));
+    expect(FLASH_Z).toBeLessThan(HOLD_FRONT_Z);
     harbor.dispose();
   });
 });

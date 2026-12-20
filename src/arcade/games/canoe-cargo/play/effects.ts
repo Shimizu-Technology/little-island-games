@@ -39,8 +39,10 @@ export const PAIR_SECONDS = 0.3;
 /** Canoes sail from just left of the hold to well past its right edge (columns). */
 const SAIL_FROM = -2.5;
 const SAIL_TO = 12;
-/** The harbor has four canoes. */
-const MAX_CANOES = 4;
+/** Every canoe sails at this one speed (columns a second), so none ever catches the one ahead. */
+const SAIL_SPEED = (SAIL_TO - SAIL_FROM) / SAIL_SECONDS;
+/** The harbor's canoes (three/HarborWorld.ts `HARBOR_POOLS`): two whole convoys. */
+const MAX_CANOES = 8;
 /**
  * Canoes in the lane under an upright hold (three/canoeLane.ts) all share one line of water, so they sail one behind
  * the other, at least this many columns apart: a canoe is 2.6 columns long.
@@ -112,8 +114,8 @@ const hash = (n: number) => {
 };
 
 type Wake = { col: number; width: number; fromRow: number; toRow: number; at: number };
-/** A sailing canoe: the row it left from, when, and its first and last column in the open lane under an upright hold. */
-type Sail = { row: number; at: number; from: number; to: number };
+/** A sailing canoe: the row it left from, when, and its first column in the open lane under an upright hold. */
+type Sail = { row: number; at: number; from: number };
 /** A clear beat's hold, from the lock that sent the rows: each kept parcel's row before and after the collapse, and the full rows. */
 type Collapse = { loads: number; rows: number[]; moved: { cell: HarborCell; from: number }[]; full: HarborCell[] };
 type Burst = { row: number; col: number; at: number };
@@ -157,8 +159,8 @@ function collapseOf(was: CargoState, next: CargoState): Collapse {
   return { loads: next.loads, rows, moved, full };
 }
 
-/** A canoe's column in the lane at `time`: it crosses in the same time as behind the hold. */
-const laneAt = (c: Sail, time: number) => c.from + ((time - c.at) / SAIL_SECONDS) * (c.to - c.from);
+/** A canoe's column in the lane at `time`. One that starts further back in its convoy takes a little longer to pass. */
+const laneAt = (c: Sail, time: number) => c.from + (time - c.at) * SAIL_SPEED;
 
 export class CargoEffects {
   private wake: Wake | null = null;
@@ -205,8 +207,8 @@ export class CargoEffects {
 
   /** A canoe sets sail at `at` for each of these rows. In the lane they follow one another, behind any canoe still crossing. */
   private launch(rows: readonly number[], at: number) {
-    const behind = Math.min(SAIL_FROM, ...this.sails.filter((c) => at - c.at < SAIL_SECONDS).map((c) => laneAt(c, at) - CONVOY_GAP));
-    rows.forEach((row, i) => this.sails.push({ row, at, from: behind - i * CONVOY_GAP, to: SAIL_TO + (rows.length - 1 - i) * CONVOY_GAP }));
+    const behind = Math.min(SAIL_FROM, ...this.sails.map((c) => laneAt(c, at) - CONVOY_GAP));
+    rows.forEach((row, i) => this.sails.push({ row, at, from: behind - i * CONVOY_GAP }));
   }
 
   /** Poko cheers from `time` seconds of play. */
@@ -239,8 +241,9 @@ export class CargoEffects {
 
   /** The effect parts of the harbor frame at `time` seconds of play. */
   frame(s: CargoState, time: number, reduced: boolean): CargoEffectFrame {
-    this.sails = this.sails.filter((c) => time - c.at < SAIL_SECONDS);
-    const canoes: HarborCanoe[] = this.sails.map((c) => ({ row: c.row, col: SAIL_FROM + ((time - c.at) / SAIL_SECONDS) * (SAIL_TO - SAIL_FROM), lane: laneAt(c, time) }));
+    this.sails = this.sails.filter((c) => laneAt(c, time) < SAIL_TO - 1e-9);
+    // Behind the hold each row has its own water, so every canoe there crosses at once and is gone after SAIL_SECONDS.
+    const canoes: HarborCanoe[] = this.sails.map((c) => ({ row: c.row, col: time - c.at < SAIL_SECONDS ? SAIL_FROM + (time - c.at) * SAIL_SPEED : null, lane: laneAt(c, time) }));
     const w = this.wake && time - this.wake.at < WAKE_SECONDS && !reduced ? this.wake : null;
     const beat = this.beatBoard(s);
     // The hull: one downward offset (cells) from the dip, the swell, the rescue rock or the last heart's settle; never sideways.

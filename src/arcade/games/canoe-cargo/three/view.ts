@@ -98,8 +98,8 @@ export type HarborInsets = { readonly top: number; readonly bottom: number; read
 export type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 /**
  * Something the board draws over the harbor: a card, a button, the hint, the sums, Finish or the slim bar
- * (play/covers.ts). `brief` is for the hint, which is gone once the first bundle lands: the hint's rectangle is the
- * room its text may grow into, and `brief` is what it takes at the usual text size.
+ * (play/covers.ts). The rectangle is the room its text may grow into. `brief`, for the hint and the slim bar, is what
+ * it takes at the usual text size. Of those two only the hint is under the hold, and it goes once the first bundle lands.
  */
 export type HarborCover = Rect & { readonly brief?: Rect };
 export type DockItemId = 'deck' | 'next' | 'target' | 'sums' | 'stats' | 'finish' | 'buttons' | 'pier';

@@ -40,8 +40,8 @@ function toScreen(world: HarborWorld, v: Vector3): { x: number; y: number } {
   return { x: ((p.x + 1) / 2) * f.width, y: ((1 - p.y) / 2) * f.height };
 }
 
-/** Screen box of instance `i` of a mesh (or of a whole mesh), read through the real camera. */
-export function drawnBox(world: HarborWorld, mesh: Mesh | InstancedMesh, i = -1) {
+/** Screen box of instance `i` of a mesh (or of a whole mesh), read through the real camera; `part` keeps only the points at some screen heights. */
+export function drawnBox(world: HarborWorld, mesh: Mesh | InstancedMesh, i = -1, part: (y: number) => boolean = () => true) {
   const m = new Matrix4(), v = new Vector3();
   mesh.updateWorldMatrix(true, true);
   if (i >= 0) (mesh as InstancedMesh).getMatrixAt(i, m); else m.identity();
@@ -50,6 +50,7 @@ export function drawnBox(world: HarborWorld, mesh: Mesh | InstancedMesh, i = -1)
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let k = 0; k < p.count; k++) {
     const s = toScreen(world, v.fromBufferAttribute(p, k).applyMatrix4(m));
+    if (!part(s.y)) continue;
     minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x); minY = Math.min(minY, s.y); maxY = Math.max(maxY, s.y);
   }
   return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, minX, maxX, minY, maxY };

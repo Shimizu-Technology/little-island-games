@@ -83,7 +83,7 @@ import {
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, hint: 4, canoes: 4, pilings: 2 * DOCK_PILINGS_PER_ROW + 2, weather: 56, flash: 4, spray: 32 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, hint: 4, canoes: 8, pilings: 2 * DOCK_PILINGS_PER_ROW + 2, weather: 56, flash: 4, spray: 32 } as const;
 
 /** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
@@ -521,7 +521,9 @@ export class HarborWorld {
     resetOutlined(this.canoeBodies);
     reset(this.canoeSails);
     for (const c of frame.canoes ?? []) {
-      const [x, z, s] = this.canoeAt(c);
+      const at = this.canoeAt(c);
+      if (!at) continue;
+      const [x, z, s] = at;
       pushOutlined(this.canoeBodies, x, WATER_Y, z, 0, 0, 0, s);
       push(this.canoeSails, x, WATER_Y, z, 0, 0, 0, s);
     }
@@ -581,16 +583,17 @@ export class HarborWorld {
     this.updateWeather(frame.clock, frame.reducedMotion);
   }
 
-  /** Where a sailing canoe floats (world x and z) and its size: in the lane under the hold, or behind the hold. */
-  private canoeAt(c: HarborCanoe): [number, number, number] {
-    const lane = this.lane, f = this.framingNow;
+  /** Where a sailing canoe floats (world x and z) and its size: in the lane under the hold, or behind the hold. Null once it has crossed. */
+  private canoeAt(c: HarborCanoe): [number, number, number] | null {
+    const lane = this.lane, f = this.framingNow, col = lane ? c.lane ?? c.col : c.col;
+    if (col === null) return null;
     if (!lane) {
-      const [x, , z] = canoeOnLagoon(c.row, c.col, this.horizonZ);
+      const [x, , z] = canoeOnLagoon(c.row, col, this.horizonZ);
       return [x, z, 1];
     }
     const up = (f.hold.y + f.hold.height / 2 - lane.waterline) / f.cell;
     // On a wide screen the crossing is stretched, so a canoe still comes in from outside the picture.
-    return [cellToWorld(0, c.lane ?? c.col)[0] * lane.stretch, (WATER_Y * COS_PITCH - up) / SIN_PITCH, lane.scale];
+    return [cellToWorld(0, col)[0] * lane.stretch, (WATER_Y * COS_PITCH - up) / SIN_PITCH, lane.scale];
   }
 
   /** The lane the canoes sail in on this screen, or null while they sail behind the hold. */

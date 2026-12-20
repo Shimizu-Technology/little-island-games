@@ -351,7 +351,7 @@ const TRIES = 14;
  */
 export function worldSpots(f: HarborFraming, world: HarborWorldId, covers: readonly HarborCover[] = []): PieceSpot[][] {
   const spots = spotsUnder(f, world, covers);
-  // The smallest phones have room only beside the hint at its usual size, not at the largest its text may grow to.
+  // The smallest phones have room only beside the hint and the slim bar at their usual size, not at the largest their text may grow to.
   return spots.some(s => s.length) ? spots : spotsUnder(f, world, covers.map(r => (r.brief ? { ...r.brief, brief: r.brief } : r)));
 }
 

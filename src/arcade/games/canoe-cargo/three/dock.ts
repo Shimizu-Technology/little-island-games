@@ -1,3 +1,4 @@
+import { WALL_THICK } from './pieces';
 import { HOLD_COLS, harborCameraPose, type HarborFraming } from './view';
 
 /**
@@ -8,8 +9,8 @@ import { HOLD_COLS, harborCameraPose, type HarborFraming } from './view';
 /** Dock posts stand this far apart (cells); each of the two rows holds at most this many (Poko's post takes one slot of the pool's 24). */
 export const PILING_STEP = 2.4;
 export const DOCK_PILINGS_PER_ROW = 11;
-/** The pier in landscape ends at the hold's wall: this far outside its cells. */
-const PIER_END = 0.64;
+/** The pier in landscape ends just outside the hold's wall: this far outside its cells. */
+const PIER_END = WALL_THICK + 0.3;
 
 /** The deck's left and right ends in world x. */
 export function dockSpan(f: HarborFraming): { readonly left: number; readonly right: number } {

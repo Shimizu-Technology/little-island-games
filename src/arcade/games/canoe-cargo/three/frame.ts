@@ -22,8 +22,11 @@ export type HarborCell = {
 
 export type HarborGridPoint = { readonly row: number; readonly col: number };
 
-/** A sailing canoe: its place behind the hold, and `lane`, its column in the open lane under an upright hold (`col` when not given). */
-export type HarborCanoe = HarborGridPoint & { readonly lane?: number };
+/**
+ * A sailing canoe: its place behind the hold (`col` is null once it has crossed there), and `lane`, its column in the
+ * open lane under an upright hold (`col` when not given).
+ */
+export type HarborCanoe = { readonly row: number; readonly col: number | null; readonly lane?: number };
 
 export type HarborSceneFrame = {
   /** Screen size, safe insets and measured header height, in logical points (pt), never pixels. */
