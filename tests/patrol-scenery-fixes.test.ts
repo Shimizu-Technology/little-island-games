@@ -126,6 +126,8 @@ describe('World 6: latte stones', () => {
       // And no stone halfway down a side is cut by the edge of the screen: it stands wholly inside it, or out of sight.
       const sides = boxes({ mesh: latte }).filter((b) => b.y0 > 200);
       expect(sides.filter((b) => b.x0 < view.x0 && b.x1 > view.x0 || b.x0 < view.x1 && b.x1 > view.x1), `${d.label}: cut at a side`).toEqual([]);
+      // Nor does a palm hang over one a child can see.
+      expect(sides.filter((b) => within(b, view) && palms.some((c) => overlap(b, c))), `${d.label}: under a palm`).toEqual([]);
     });
   });
 });
