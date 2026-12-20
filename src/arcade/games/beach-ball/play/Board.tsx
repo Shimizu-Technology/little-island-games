@@ -54,7 +54,7 @@ export type BeachBoard3DProps = {
   opening?: Seat;
   onResult: (result: ArcadeResult, helped?: boolean, winner?: 0 | 1 | null) => void;
   /** The shared screen's `onEnd`: the board passes the result it fixed when the celebration began. */
-  onEnd?: (fixed?: ArcadeFixedResult) => void;
+  onEnd?: (fixed: ArcadeFixedResult) => void;
   /**
    * The shared screen's sound player. The board plays its own beach clips through it, and the player gives
    * each clip's haptic, so the haptics follow the same settings as the sounds.
