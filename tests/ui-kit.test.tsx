@@ -760,6 +760,19 @@ describe("HoldButton", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("opens on Web for a screen reader's click, which comes with no finger or mouse down", async () => {
+    vi.useFakeTimers();
+    env.os = "web";
+    const onComplete = vi.fn();
+    const r = await mount(<HoldButton label="Grown-ups" onComplete={onComplete} />);
+    await hold(r);
+    await release(r);
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(onComplete).not.toHaveBeenCalled();
+    await press(host(r, "button")[0]);
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
   it("opens from Enter or Space on Web, once even with a press event too", async () => {
     env.os = "web";
     env.screenReader = true;

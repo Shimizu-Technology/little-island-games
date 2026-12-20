@@ -20,6 +20,8 @@ const env = vi.hoisted(() => ({
   asked: 0,
   listeners: [] as ((on: boolean) => void)[],
   said: [] as string[],
+  /** The grid's drag handlers, as it last made them. */
+  pan: {} as Record<string, (event: unknown, gesture: unknown) => void>,
 }));
 vi.mock('react-native', () => ({
   AccessibilityInfo: {
@@ -31,7 +33,7 @@ vi.mock('react-native', () => ({
     announceForAccessibility: (words: string) => env.said.push(words),
   },
   Platform: { get OS() { return env.os; } },
-  PanResponder: { create: () => ({ panHandlers: {} }) },
+  PanResponder: { create: (handlers: typeof env.pan) => { env.pan = handlers; return { panHandlers: {} }; } },
   Pressable: 'Cell',
   ScrollView: 'scroll',
   TextInput: 'input',
@@ -40,7 +42,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('react-native-reanimated', async () => {
   const { useRef } = await import('react');
-  return { default: { View: 'AnimatedView' }, useAnimatedStyle: () => ({}), useSharedValue: (value: number) => useRef({ get: () => value, set: () => {} }).current };
+  return { default: { View: 'AnimatedView' }, useAnimatedStyle: (style: () => object) => style(), useSharedValue: (first: number) => { const now = useRef(first); return useRef({ get: () => now.current, set: (next: number) => { now.current = next; } }).current; } };
 });
 vi.mock('react-native-svg', () => ({ default: 'svg', Circle: 'circle', Line: 'line', Path: 'path', SvgXml: 'picture' }));
 vi.mock('../src/components/ui', () => ({ Button: 'button', Copy: 'copy', Heading: 'heading', C: {} }));
@@ -95,6 +97,17 @@ it('follows VoiceOver and TalkBack on a device, and stops listening when it goes
   }
 });
 
+it('ignores an answer that arrives after the screen has gone', async () => {
+  let answer!: (on: boolean) => void;
+  Object.assign(env, { os: 'ios', reader: new Promise<boolean>((done) => { answer = done; }) });
+  heard.length = 0;
+  await show(<Listener />);
+  await act(async () => screen!.unmount());
+  screen = undefined;
+  await act(async () => answer(true));
+  expect(heard).toEqual([false]);
+});
+
 it('announces words, and nothing for empty words', () => {
   announce('Wave 1 of 2.');
   announce('');
@@ -118,13 +131,51 @@ it('Word Search finds a word by dragging in a browser', async () => {
 });
 
 const sudoku: GridSpec = { kind: 'digits', rows: 9, columns: 9, symbols: [...'123456789'], givens: Array(81).fill(0) };
-const grid = () => show(<GridShell spec={sudoku} state={createGrid(sudoku)} active width={333} dispatch={() => {}} />);
-it('a nine-wide grid on a narrow browser offers larger cells, and they work', async () => {
+const dispatch = vi.fn();
+const grid = () => show(<GridShell spec={sudoku} state={createGrid(sudoku)} active width={333} dispatch={dispatch} />);
+const press = (root: ReactTestInstance, label: string) => act(async () => root.findAllByType('button' as React.ElementType).find((one) => one.children.includes(label))!.props.onPress());
+const cellSize = (root: ReactTestInstance) => root.findAllByType('Cell' as React.ElementType)[0].props.style.width;
+const words = (root: ReactTestInstance) => root.findAllByType('copy' as React.ElementType).map((one) => one.children.join('')).join(' ');
+
+it('a nine-wide grid on a narrow browser enlarges its cells and goes back', async () => {
   const root = await grid();
-  expect(buttons(root)).toContain('Enlarge cells');
-  await act(async () => root.findAllByType('button' as React.ElementType).find((one) => one.children.includes('Enlarge cells'))!.props.onPress());
-  expect(buttons(root)).toContain('Fit whole board');
-  expect(buttons(root)).toContain('Return to top left');
+  expect(cellSize(root)).toBe(37);
+  // Nothing else in a browser says which cell is selected, so the caption stays.
+  expect(words(root)).toContain('Selected row 1, column 1');
+  await press(root, 'Enlarge cells');
+  expect(cellSize(root)).toBe(44);
+  expect(words(root)).toContain('Drag to move the board.');
+  await press(root, 'Fit whole board');
+  expect(cellSize(root)).toBe(37);
+});
+
+it('a mouse drags the enlarged board to its last column, and a click there chooses that cell', async () => {
+  const root = await grid();
+  await press(root, 'Enlarge cells');
+  const at = (x: number) => ({ nativeEvent: { locationX: x, locationY: 22 } }), moved = (dx: number) => ({ numberActiveTouches: 1, dx, dy: 0 });
+  dispatch.mockClear();
+  env.pan.onPanResponderGrant(at(300), moved(0));
+  env.pan.onPanResponderMove(at(290), moved(-10));
+  env.pan.onPanResponderMove(at(150), moved(-150));
+  env.pan.onPanResponderRelease(at(150), moved(-150));
+  // Dragging only moves the board. The far edge stops it: 396 of board in 333 of room.
+  expect(dispatch).not.toHaveBeenCalled();
+  env.pan.onPanResponderGrant(at(325), moved(0));
+  env.pan.onPanResponderRelease(at(325), moved(0));
+  expect(dispatch).toHaveBeenCalledWith({ type: 'select', cell: 8 });
+});
+
+it('on a device one finger still chooses a cell on an enlarged board', async () => {
+  Object.assign(env, { os: 'ios', reader: false });
+  const root = await grid();
+  await press(root, 'Enlarge cells');
+  expect(words(root)).toContain('Two fingers move the board.');
+  const at = (x: number) => ({ nativeEvent: { locationX: x, locationY: 22 } }), moved = (dx: number) => ({ numberActiveTouches: 1, dx, dy: 0 });
+  dispatch.mockClear();
+  env.pan.onPanResponderGrant(at(300), moved(0));
+  env.pan.onPanResponderMove(at(150), moved(-150));
+  env.pan.onPanResponderRelease(at(150), moved(-150));
+  expect(dispatch).toHaveBeenCalledWith({ type: 'select', cell: 3 });
 });
 
 it('the same grid on a device stays whole for VoiceOver', async () => {
