@@ -53,7 +53,7 @@ export type FlightCanvasBoardProps = {
   helper: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: ArcadeTone;
   onPause?: () => void;
   debug: boolean;
@@ -246,7 +246,7 @@ export function FlightCanvasBoard(props: FlightCanvasBoardProps) {
 
   // Report terminal result after the brief crash tumble / clear celebration beat.
   const doneRef = useRef(false);
-  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
+  useEffect(() => { if (result) onEnd?.({ result, helped: s.helped }); }, [result, onEnd, s.helped]);
   useEffect(() => {
     if (!result || !active || doneRef.current) return;
     const report = () => {

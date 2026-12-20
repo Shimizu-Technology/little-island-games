@@ -153,6 +153,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   if (tree) await act(async () => { tree!.unmount(); });
   tree = undefined;
 });
@@ -634,6 +635,30 @@ describe("Fruit Bat Flight Skia feel — polyphonic combo chimes & FlightCanvasB
       ["flight-fruit", true],
       ["flight-bump", true],
     ]);
+  });
+
+  it("hands its result over as the flight ends, before the tumble, and gives the card the same one", async () => {
+    vi.useFakeTimers();
+    const onEnd = vi.fn(), onResult = vi.fn();
+    await act(async () => {
+      tree = create(
+        <FlightCanvasBoard level={flightLevels[0]} seed={7} active helper outfit="island" onResult={onResult} onEnd={onEnd} onTone={() => {}} debug={false}/>,
+      );
+    });
+    const touch = tree!.root.findByProps({ testID: "flight-touch" });
+    let n = 0;
+    const tick = () => probe.frame!({ timestamp: ++n * 17, timeSincePreviousFrame: 17, timeSinceFirstFrame: n * 17 });
+    // One flap, then Tavi falls again and again until the hearts are gone.
+    for (let i = 0; i < 40 && !onEnd.mock.calls.length; i++) {
+      await act(async () => { touch.props.onAccessiblePress(); });
+      for (let f = 0; f < 120 && !onEnd.mock.calls.length; f += 10) await act(async () => { for (let k = 0; k < 10; k++) tick(); });
+    }
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(500); });
+    const [result, helped] = onResult.mock.calls[0];
+    expect(helped).toBe(true);
+    expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
   });
 
   it("mounts ONE GameCanvas, climbs combo chimes on consecutive mangoes, and resets combo on crash", async () => {

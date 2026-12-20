@@ -95,6 +95,7 @@ vi.mock("../src/arcade/Input", () => ({
 
 let tree: ReactTestRenderer | undefined;
 afterEach(async () => {
+  vi.useRealTimers();
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
   probe.reduced.mockReset().mockReturnValue(false);
@@ -474,6 +475,23 @@ describe("SongBoard lost round", () => {
     const words = tree!.root.findAll(() => true).flatMap(n => n.children).filter((c): c is string => typeof c === "string");
     expect(words).toContain("So close!");
     expect(words.join(" ")).not.toMatch(/game over/i);
+  });
+  it("hands its result over as the round ends, before the beat, and gives the card the same one", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.useFakeTimers();
+    const won = { ...createSong(songLevel("w1-1"), 42, true), phase: "cleared" as const, helped: true }, onEnd = vi.fn(), onResult = vi.fn();
+    await act(async () => {
+      tree = create(
+        <SongBoard initial={won} active helper outfit="explorer" onResult={onResult} onEnd={onEnd} onTone={vi.fn()} onSay={() => false} width={390} height={782} />,
+      );
+    });
+    expect(onEnd).toHaveBeenCalledWith({ result: expect.objectContaining({ cleared: true }), helped: true });
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(800); });
+    const [result, helped] = onResult.mock.calls[0];
+    expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
   });
 });
 
