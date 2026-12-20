@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { TextLayoutProvider } from "../components/Text";
 import { useReducedMotion } from "../components/motion";
+import { ensureWebModalCover } from "../components/webModalCover";
 import { ensureWebPopStateInterceptor } from "../home/webPopState";
 import { StoreProvider } from "../state/Store";
 import { ActiveLookProvider } from "../islander/ActiveLookProvider";
@@ -29,6 +30,7 @@ export default function Layout() {
   // Register the web popstate dispatcher before Expo Router's useLinking effect attaches createMemoryHistory.
   useLayoutEffect(() => {
     ensureWebPopStateInterceptor();
+    ensureWebModalCover();
   }, []);
   // The platform push shows where a screen came from; Reduce Motion swaps it for a short fade.
   const reduced = useReducedMotion();

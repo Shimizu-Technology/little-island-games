@@ -1,5 +1,5 @@
 /**
- * The round header on a phone at large text, and the screen under an open sheet on the web.
+ * The round header on a phone at large text, and the screen under an open sheet on a phone.
  *
  * 1. While a round plays, ArcadeScreen's usual header (Back, the game's name over the round line, Pause) is at most
  *    120 pt tall in portrait and 80 pt in landscape on every phone at the largest text, safe areas not counted. Both
@@ -7,14 +7,14 @@
  *    text never breaks a word and never draws below its size at text size 1; nothing changes at text size 1, on a
  *    tablet, or before a round starts. The height is laid out here from the app's own Nunito files, as the header lays
  *    it out: 8 pt above and below, Back and Pause 44 pt, the title at Nunito's natural line height, the round line at 16 pt.
- * 2. On the web the hiding props a phone uses do nothing, so the screen under an open sheet is made inert and hidden
- *    there, for every sheet this screen opens. iOS and Android keep exactly what they had.
+ * 2. On iOS and Android the screen under a round's sheet is hidden from screen readers. The web's cover is the whole
+ *    page's, not this screen's (tests/web-modal-cover.test.ts).
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
-import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
+import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
 import { daresFor } from '../src/arcade/dares';
 import { emptySave } from '../src/state/validation';
@@ -25,14 +25,9 @@ import { nunitoWidth } from './helpers/nunito';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
-const platform = vi.hoisted(() => ({ OS: 'ios' as string }));
-// The page's focus, for the web: whether it is inside an open sheet (the browser modal, aria-modal), and who listens.
-const page = vi.hoisted(() => ({ inSheet: true, listeners: [] as (() => void)[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const choice = vi.hoisted(() => ({ level: 'w1-1' as string }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
-// Metro takes underSheet.web.ts for the web and underSheet.ts for iOS and Android; this file picks one per test.
-vi.mock('../src/arcade/underSheet', async () => { const web = await import('../src/arcade/underSheet.web'), native = await vi.importActual<typeof import('../src/arcade/underSheet')>('../src/arcade/underSheet'); return { useUnderSheet: (open: boolean) => (platform.OS === 'web' ? web : native).useUnderSheet(open) }; });
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => viewport, AppState: { addEventListener: () => ({ remove() {} }) } }));
@@ -119,23 +114,16 @@ const hosts = (node: ReactTestInstance, type: string) => node.findAll(n => Strin
 const textOf = (node: ReactTestInstance): string => node.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
 const flat = (style: unknown) => Object.assign({}, ...[style].flat(9).filter(Boolean)) as Record<string, unknown>;
 const under = (r: TestRenderer.ReactTestRenderer) => r.root.findAll(n => n.props.testID === 'arcade-under-sheets' && String(n.type) === 'View')[0];
-const button = (r: TestRenderer.ReactTestRenderer, text: string) => r.root.findAll(n => String(n.type) === 'Button' && textOf(n) === text)[0];
 const labelled = (r: TestRenderer.ReactTestRenderer, label: string) => r.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0];
-const sheets = (r: TestRenderer.ReactTestRenderer) => r.root.findAll(n => String(n.type) === 'Sheet').map(n => n.props.title as string);
 
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
-  vi.stubGlobal('document', {
-    get activeElement() { return { closest: (selector: string) => selector === '[aria-modal="true"]' && page.inSheet ? {} : null }; },
-    addEventListener: (type: string, fn: () => void) => { if (type === 'focusin') page.listeners.push(fn); },
-    removeEventListener: (type: string, fn: () => void) => { page.listeners = page.listeners.filter(l => l !== fn); },
-  });
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; platform.OS = 'ios'; choice.level = 'w1-1'; page.inSheet = true; page.listeners = [];
+  root = undefined; choice.level = 'w1-1';
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
@@ -248,73 +236,11 @@ describe('what does not change', () => {
 
 describe('the screen under an open sheet', () => {
   const reef = () => arcadeGames.find(g => g.id === 'reef-builder')!;
-  const hidden = (r: TestRenderer.ReactTestRenderer) => { const p = under(r).props; return { ariaHidden: p['aria-hidden'], inert: p.inert }; };
-  const atMap = async () => { await act(async () => { root = TestRenderer.create(element(reef())); }); return root!; };
-  /** Every sheet the screen opens, each opened as a child would. */
-  const OPENERS: [string, () => Promise<TestRenderer.ReactTestRenderer>][] = [
-    ['Settings', async () => { const r = await card(reef(), 'w1-1'); await act(async () => { button(r, 'Settings').props.onPress(); }); return r; }],
-    ['the sticker book', async () => { const r = await atMap(); await act(async () => { button(r, 'My sticker book').props.onPress(); }); return r; }],
-    ['the closet', async () => { const r = await atMap(); await act(async () => { press(r, 'Closet'); }); return r; }],
-    ['Show me', async () => { const r = await card(reef(), 'w1-1'); await act(async () => { button(r, 'How to play · show me').props.onPress(); }); return r; }],
-    ['Pause', async () => { const r = await play(reef(), 'w1-1'); await act(async () => { labelled(r, 'Pause').props.onPress(); }); return r; }],
-    ['leave', async () => { const r = await play(reef(), 'w1-1'); await act(async () => { labelled(r, 'Map').props.onPress(); }); return r; }],
-  ];
-
-  for (const [sheet, open] of OPENERS) it(`web: under ${sheet} nothing can be read or reached with Tab`, async () => {
-    platform.OS = 'web';
-    const r = await open();
-    expect(sheets(r), `only ${sheet} is open`).toHaveLength(1);
-    expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
-    // The view keeps its native shape: never collapsed.
-    expect(under(r).props.collapsable).toBe(false);
-  });
-
-  for (const [opener, title] of [['Settings', 'Settings'], ['Open my sticker book', 'Sticker book']]) it(`web: the lobby is covered under ${title}, and the sheet itself is not`, async () => {
-    platform.OS = 'web';
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeLobby/></StoreProvider>); });
-    const r = root!, lobby = () => r.root.findAll(n => n.props.testID === 'lobby-under-sheets' && String(n.type) === 'View')[0];
-    expect(lobby().props.inert).toBeUndefined();
-    await act(async () => { button(r, opener).props.onPress(); });
-    expect(lobby().props).toMatchObject({ 'aria-hidden': true, inert: true });
-    const open = (from: ReactTestInstance) => from.findAll(n => String(n.type) === 'Sheet' && n.props.title === title && n.props.visible !== false);
-    expect(open(r.root)).toHaveLength(1);
-    expect(open(lobby())).toHaveLength(0);
-  });
-
-  it('web: waits for the sheet to hold the focus, so the button that opened it keeps its focus to be given back', async () => {
-    platform.OS = 'web'; page.inSheet = false;
+  it('is hidden from screen readers on a phone while a round is paused', async () => {
     const r = await play(reef(), 'w1-1');
+    const props = () => { const p = under(r).props; return { collapsable: p.collapsable, accessibilityElementsHidden: p.accessibilityElementsHidden, importantForAccessibility: p.importantForAccessibility }; };
+    expect(props()).toEqual({ collapsable: false, accessibilityElementsHidden: false, importantForAccessibility: 'auto' });
     await act(async () => { labelled(r, 'Pause').props.onPress(); });
-    expect(sheets(r)).toEqual(['Your game is paused']);
-    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
-    page.inSheet = true;
-    await act(async () => { for (const l of page.listeners) l(); });
-    expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
-    await act(async () => { button(r, 'Resume play').props.onPress(); });
-    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
-    expect(page.listeners).toEqual([]);
-  });
-
-  it('web: closing each sheet gives everything back', async () => {
-    platform.OS = 'web';
-    const r = await play(reef(), 'w1-1');
-    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
-    await act(async () => { labelled(r, 'Pause').props.onPress(); });
-    expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
-    await act(async () => { button(r, 'Resume play').props.onPress(); });
-    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
-    await act(async () => { labelled(r, 'Map').props.onPress(); });
-    expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
-    await act(async () => { button(r, 'Keep playing').props.onPress(); });
-    expect(hidden(r)).toEqual({ ariaHidden: undefined, inert: undefined });
-  });
-
-  for (const os of ['ios', 'android']) it(`${os}: the screen under a sheet keeps exactly the props it had, and no web ones`, async () => {
-    platform.OS = os;
-    const r = await play(reef(), 'w1-1');
-    const props = () => { const p = under(r).props; return { collapsable: p.collapsable, accessibilityElementsHidden: p.accessibilityElementsHidden, importantForAccessibility: p.importantForAccessibility, ariaHidden: p['aria-hidden'], inert: p.inert }; };
-    expect(props()).toEqual({ collapsable: false, accessibilityElementsHidden: false, importantForAccessibility: 'auto', ariaHidden: undefined, inert: undefined });
-    await act(async () => { labelled(r, 'Pause').props.onPress(); });
-    expect(props()).toEqual({ collapsable: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', ariaHidden: undefined, inert: undefined });
+    expect(props()).toEqual({ collapsable: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
   });
 });
