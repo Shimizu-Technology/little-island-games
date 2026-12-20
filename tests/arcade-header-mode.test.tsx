@@ -204,7 +204,7 @@ describe('header modes, with a test game entry', () => {
     await act(async () => { root!.unmount(); }); root = undefined;
     await playTestGame(undefined);
     expect(testGame.views.length).toBeGreaterThan(0);
-    for (const { level, view } of testGame.views) { expect((level as { id: string }).id).toBe('w1-1'); expect(view).toEqual({ width: 390, height: 844, players: 1 }); }
+    for (const { level, view } of testGame.views) { expect((level as { id: string }).id).toBe('w1-1'); expect(view).toEqual({ width: 390, height: 844, players: 1, fontScale: 1 }); }
   });
 
   it('asks with "endless" in Free Play', async () => {
@@ -217,7 +217,7 @@ describe('header modes, with a test game entry', () => {
     testGame.family = true;
     await mount(testCove, 'w1-1', true);
     expect(testGame.views.length).toBeGreaterThan(0);
-    for (const { view } of testGame.views) expect(view).toEqual({ width: 390, height: 844, players: 2 });
+    for (const { view } of testGame.views) expect(view).toEqual({ width: 390, height: 844, players: 2, fontScale: 1 });
   });
 
   it('no mode keeps the header above the board, as for every game without one', async () => {
@@ -301,7 +301,7 @@ describe('header modes, with a test game entry', () => {
     expect(flat(side.props.style).backgroundColor).toBe('#173D4AAA');
     expect(hosts(side, 'Heading')[0].props.style.color).toBe('#FFFDF8');
     expect(board(r)!.props.overlayTop).toBe(0);
-    expect(testGame.views.map(call => call.view)).toContainEqual({ width: 844, height: 390, players: 1 });
+    expect(testGame.views.map(call => call.view)).toContainEqual({ width: 844, height: 390, players: 1, fontScale: viewport.fontScale });
   });
 
   it('"hidden": no header, and the board keeps the full height', async () => {

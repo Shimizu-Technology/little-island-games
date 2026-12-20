@@ -4,6 +4,11 @@
  * behind the see-through header in portrait and behind only Back and Pause in landscape (`headerMode`), with
  * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, as it ships,
  * the screen shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen.
+ *
+ * p1.16 (#427): upright on a phone where the see-through header would leave the HUD no room, the round has only
+ * Back and Pause too (play/header.ts). The card before the round names the level and the dare; the header swaps
+ * mid-round, when the text size or the window changes, without remounting the board; and VoiceOver goes to Pause
+ * when a sheet closes.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -11,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
+import { arcadeDares } from '../src/arcade/dares';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
@@ -18,16 +24,21 @@ import type { ArcadeGame, WorldId } from '../src/arcade/types';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 2, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+// How many boards have mounted, and where the screen sends VoiceOver or TalkBack when a sheet closes.
+const mounts = vi.hoisted(() => ({ n: 0 }));
+const reader = vi.hoisted(() => ({ sent: [] as unknown[] }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { reader.sent.push(node); } }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
-vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => ({ width: screen.width, height: screen.height, fontScale: screen.fontScale }), AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', Switch: 'Switch', useWindowDimensions: () => ({ width: screen.width, height: screen.height, fontScale: screen.fontScale }), AppState: { addEventListener: () => ({ remove() {} }) } }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => screen.insets }));
-vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect', Circle: 'Circle', Path: 'Path' }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
 vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => null }));
 vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
-vi.mock('../src/components/ui', () => ({ Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null }));
+vi.mock('../src/components/ui', () => ({ C: {}, font: 'Nunito', Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null }));
 vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
 vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
 vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
@@ -51,6 +62,7 @@ vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
   <button onClick={() => onLevel('w1-1')}>Choose w1-1</button>
+  <button onClick={() => onLevel('w1-6')}>Choose w1-6</button>
   <button onClick={() => onLevel('w2-1')}>Choose w2-1</button>
   <button onClick={() => onLevel('endless')}>Choose endless</button>
 </> }));
@@ -73,8 +85,12 @@ vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstru
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
-  // Every real entry as it is, except that its board is a stand-in that records what the screen gives it.
-  const board = (props: object) => React.createElement('audit-board', props);
+  // Every real entry as it is, except that its board is a stand-in that records what the screen gives it, and counts its mounts.
+  function Counted(props: object) {
+    React.useEffect(() => { mounts.n++; }, []);
+    return React.createElement('audit-board', props);
+  }
+  const board = (props: object) => React.createElement(Counted, props);
   return { ...actual, arcadePlays: Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board, Scene: undefined, PauseExtra: undefined }])) };
 });
 
@@ -87,6 +103,7 @@ const press = (root: TestRenderer.ReactTestRenderer, label: string) => root.root
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
+  mounts.n = 0; reader.sent = [];
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Wren', 'wren'), 'wren') });
 });
 afterEach(async () => {
@@ -95,14 +112,18 @@ afterEach(async () => {
 });
 
 type Size = { width: number; height: number; insets: typeof screen.insets };
-/** Opens a level at the given screen and the largest text, reads its card, and starts the round. */
-async function play(game: ArcadeGame, stage: 'w1-1' | 'w2-1' | 'endless', size: Size) {
-  Object.assign(screen, size, { fontScale: 2 });
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+type Options = { fontScale?: number; onCard?: (r: TestRenderer.ReactTestRenderer) => Promise<void> };
+/** Every native node a ref reaches: its label, and the scroll calls the screen makes. */
+const nodeOf = (el: { type: unknown; props: Record<string, unknown> }) => ({ label: el.props.accessibilityLabel ?? String(el.type), scrollTo() {}, scrollToEnd() {} });
+/** Opens a level at the given screen and text size (the largest the header draws, unless given), reads its card, and starts the round. */
+async function play(game: ArcadeGame, stage: 'w1-1' | 'w1-6' | 'w2-1' | 'endless', size: Size, { fontScale = 2, onCard }: Options = {}) {
+  Object.assign(screen, size, { fontScale });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: nodeOf }); });
   const r = root!;
   await act(async () => { press(r, `Choose ${stage}`); });
   const toggle = (label: string) => r.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === label)[0];
   const cardHelper = toggle('Helper')?.props.detail as string | undefined;
+  if (onCard) await onCard(r);
   await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
   await act(async () => { press(r, 'Teach play'); });
   const header = () => r.root.find(n => n.props.testID === 'arcade-header' && String(n.type) === 'View');
@@ -120,7 +141,12 @@ async function play(game: ArcadeGame, stage: 'w1-1' | 'w2-1' | 'endless', size: 
     await act(async () => { b.props.onResult({ cleared: true, outcome: 'cleared', stars: 3, score: 12, detail: '12 palms passed' }, false); });
     return r.root.findAll(n => String(n.type) === 'Heading' && n.props.style?.fontSize === 28)[0]?.props.children as string;
   };
-  return { header, board, under, cardHelper, pauseHelper, clearedTitle };
+  /** Draws the screen again at a new window or text size, as turning the device or changing the text size does. */
+  const resize = async (next: Partial<Size> & { fontScale?: number }) => {
+    Object.assign(screen, next);
+    await act(async () => { r.update(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  };
+  return { header, board, under, cardHelper, pauseHelper, clearedTitle, resize, root: r };
 }
 
 const phone = { width: 390, height: 844, insets: { top: 59, bottom: 34, left: 0, right: 0 } };
@@ -146,7 +172,7 @@ describe('a level the switch plays', () => {
 
   it('in portrait draws under the see-through header, edge to edge, and gives the board the header\'s measured height', async () => {
     served.add('w1');
-    const s = await play(flight, 'w1-1', phone);
+    const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
     expect(flat(s.header().props.style)).toMatchObject({ position: 'absolute', paddingTop: 8 + 59 });
     expect(flat(s.under().props.style)).toMatchObject({ marginTop: -59, marginBottom: -34 });
     expect(s.board().props.overlayInsets).toEqual(phone.insets);
@@ -202,5 +228,86 @@ describe('Lagoon Run, which draws edge to edge from its own route', () => {
     const under = flat(s.under().props.style);
     for (const side of ['marginTop', 'marginBottom', 'marginLeft', 'marginRight']) expect(under[side], side).toBeUndefined();
     expect(s.board().props.overlayInsets).toEqual(phoneSide.insets);
+  });
+});
+
+describe('upright on a phone where the see-through header leaves the HUD no room (#427)', () => {
+  const small = { width: 320, height: 568, insets: { top: 20, bottom: 0, left: 0, right: 0 } };
+  const words = (n: ReactTestInstance) => n.findAll(x => ['Copy', 'Heading', 'Text'].includes(String(x.type))).flatMap(x => x.children.filter(c => typeof c === 'string')) as string[];
+
+  it('shows only Back and Pause, 48 pt below the top safe area, at the largest text on the smallest phone', async () => {
+    served.add('w1');
+    const s = await play(flight, 'w1-1', small, { fontScale: 3.1 });
+    expect(flat(s.header().props.style)).toMatchObject({ position: 'absolute', top: 0, paddingTop: 20, height: 20 + ARCADE_CONTROLS_BAR });
+    expect(s.board().props.overlayTop).toBe(20 + ARCADE_CONTROLS_BAR);
+    expect(s.board().props.overlayInsets).toEqual(small.insets);
+    // The game's name and the round line are not in it.
+    expect(words(s.header())).toEqual([]);
+  });
+
+  it('names the level and the chosen dare on the card before the round, at the largest text on the smallest phone; in the round they leave the screen', async () => {
+    served.add('w1');
+    const dare = arcadeDares.find(d => d.game === 'fruit-bat-flight' && d.level === 'w1-6')!;
+    let card: string[] = [];
+    const s = await play(flight, 'w1-6', small, {
+      fontScale: 3.1,
+      onCard: async r => {
+        // The dare's switch, on the card's own dare choice.
+        await act(async () => { r.root.findAll(n => String(n.type) === 'Switch' && String(n.props.accessibilityLabel).startsWith(`Dare: ${dare.title}`))[0].props.onValueChange(true); });
+        card = words(r.root);
+        expect(flat(r.root.find(n => n.props.testID === `dare-${dare.slot}` && String(n.type) === 'View').props.style).borderWidth, 'chosen').toBe(2);
+      },
+    });
+    expect(card).toContain('Sunset Forest · Level\u00a06');
+    expect(card).toContain(dare.title);
+    // The round: Back and Pause only, and neither the level nor the dare is drawn anywhere on the screen.
+    expect(s.board().props.overlayTop).toBe(20 + ARCADE_CONTROLS_BAR);
+    const shown = words(s.root.root).join(' ');
+    expect(shown).not.toContain('Level\u00a06');
+    expect(shown).not.toContain(dare.title);
+  });
+
+  it('swaps the header mid-round when the text size or the window changes, and the board plays on: never remounted', async () => {
+    served.add('w1');
+    const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
+    const usual = () => flat(s.header().props.style).paddingTop === 8 + 59 && s.header().props.onLayout !== undefined;
+    expect(usual()).toBe(true);
+    expect(mounts.n).toBe(1);
+    // The largest text: Back and Pause.
+    await s.resize({ fontScale: 3.1 });
+    expect(usual()).toBe(false);
+    expect(flat(s.header().props.style)).toMatchObject({ paddingTop: 59, height: 59 + ARCADE_CONTROLS_BAR });
+    expect(s.board().props.overlayTop).toBe(59 + ARCADE_CONTROLS_BAR);
+    // On its side, then upright again at text size 1, then the smallest phone.
+    await s.resize({ ...phoneSide, fontScale: 1 });
+    expect(s.board().props.overlayTop).toBe(phoneSide.insets.top + ARCADE_CONTROLS_BAR);
+    await s.resize({ ...phone, fontScale: 1 });
+    expect(usual()).toBe(true);
+    await act(async () => s.header().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 119 } } }));
+    expect(s.board().props.overlayTop).toBe(119);
+    await s.resize({ ...small, fontScale: 1 });
+    expect(s.board().props.overlayTop).toBe(20 + ARCADE_CONTROLS_BAR);
+    // One board the whole time: its round, score and place stay as they were.
+    expect(mounts.n).toBe(1);
+    expect(s.root.root.findAll(n => String(n.type) === 'audit-board')).toHaveLength(1);
+  });
+
+  for (const [label, size, fontScale] of [['upright, the smallest phone at the largest text', { width: 320, height: 568, insets: { top: 20, bottom: 0, left: 0, right: 0 } }, 3.1], ['upright, the larger phone at the largest text', phone, 3.1], ['on its side', phoneSide, 1]] as const) {
+    it(`sends VoiceOver to Pause when a sheet closes (${label})`, async () => {
+      served.add('w1');
+      const s = await play(flight, 'w1-1', size, { fontScale });
+      expect(s.board().props.overlayTop).toBe(size.insets.top + ARCADE_CONTROLS_BAR);
+      reader.sent = [];
+      await s.pauseHelper();
+      expect(reader.sent).toEqual([{ label: 'Pause', scrollTo: expect.any(Function), scrollToEnd: expect.any(Function) }]);
+    });
+  }
+
+  it('sends VoiceOver to the game\'s name when a sheet closes under the usual header, as before', async () => {
+    served.add('w1');
+    const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
+    reader.sent = [];
+    await s.pauseHelper();
+    expect(reader.sent).toEqual([expect.objectContaining({ label: 'Heading' })]);
   });
 });
