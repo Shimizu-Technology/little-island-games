@@ -218,7 +218,7 @@ export function PalmBoard({
   helper: boolean;
   outfit: OutfitId;
   onResult: (r: ArcadeResult, assisted: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (key: string, haptic?: boolean) => void;
   debug: boolean;
 }) {
@@ -274,7 +274,7 @@ export function PalmBoard({
       keyboard.set({ ...keyboard.value, firing: false });
     }
   }, [active, helper, flags, point, keyboard]);
-  useEffect(() => { if (outcome) onEnd?.(); }, [outcome, onEnd]);
+  useEffect(() => { if (outcome) onEnd?.({ result: outcome, helped: s.helped }); }, [outcome, s.helped, onEnd]);
   useEffect(() => {
     const r = outcome;
     if (r && active && !reported.current) {
@@ -666,7 +666,7 @@ export function BeachBoard({
   active: boolean;
   helper: boolean;
   onResult: (r: ArcadeResult, winner?: 0 | 1 | null) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null }) => void;
   onTone: (key: string, haptic?: boolean) => void;
   debug: boolean;
   names: [string, string];
@@ -830,7 +830,7 @@ export function BeachBoard({
       mapping.set({ owners: [null, null], seats: {} });
     }
   }, [active, helper, input, points, mapping]);
-  useEffect(() => { if (outcome) onEnd?.(); }, [outcome, onEnd]);
+  useEffect(() => { if (outcome) onEnd?.({ result: outcome, helped: false, winner: s.winner }); }, [outcome, s.winner, onEnd]);
   useEffect(() => {
     const r = outcome;
     if (r && active && !reported.current) {

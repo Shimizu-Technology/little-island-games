@@ -26,7 +26,7 @@ import type { FlightCompanionExtra, FlightCompanionSlot, FlightNextOpening } fro
 import type { FlightFruitData } from './frame';
 import { RING_OUTER_H, type FlightRingsExtra } from './rings';
 import { TAVI_COLOURS as C } from './taviLook';
-import { ISLANDER_OVAL_W, WORLD_H } from './view';
+import { ISLANDER_OVAL_W, RIDER_BOX, WORLD_H } from './view';
 
 /** One glider length (world units): the woven leaf, tip to tail, ink included (tests/flight-tavi.test.ts measures it). */
 export const GLIDER_LENGTH = 2.12;
@@ -51,11 +51,8 @@ const LEAST_DEG = 8;
 const EDGE_ROOM = 0.1;
 /** Room kept between Tavi and anything he must not cover (world units): his bob is inside it. */
 export const TAVI_CLEARANCE = 0.12;
-/**
- * The Islander and their glider as drawn, around the drawn centre (world units), ink, nose turns and
- * wobble included, measured across every look a child can choose (tests/flight-tavi.test.ts).
- */
-export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.62 } as const;
+/** The Islander and their glider as drawn (three/view.ts), kept here too for the code that reads it from Tavi. */
+export { RIDER_BOX };
 /** A Number Canopy ring as drawn, from its centre (world units): rim, ink and its grow, glow and pop included. */
 const RING_REACH = 1.5 * RING_OUTER_H * WORLD_H;
 /** A cheer lasts this long (seconds). */

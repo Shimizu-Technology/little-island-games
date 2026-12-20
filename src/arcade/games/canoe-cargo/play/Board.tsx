@@ -47,7 +47,8 @@ export type CargoBoardProps = {
   best: number | null;
   /** `helped` is the engine's own: Helper was on at some point in the round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  /** The round is decided: its result, with the engine's own `helped`, is fixed from this moment. Called once. */
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   /** Where the board frames from below the arena's top: the "controls" bar's height. */
   overlayTop?: number;
@@ -147,8 +148,14 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     meter?.frame(shown?.() ?? now(), dt > 0 && run.active && live(run.state) && !ending(run.state));
   }, [run, stage, reduced, meter]);
 
-  // The round's result is fixed the moment its beat begins; the shared screen hears it then.
-  useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
+  // The round's result is fixed the moment its beat begins; the shared screen hears it then, once, so leaving or the
+  // background during the beat saves the result the child saw.
+  const told = useRef(false);
+  useEffect(() => {
+    if (!ended || told.current) return;
+    told.current = true;
+    onEnd?.({ result: ended, helped: ended.helped });
+  }, [ended, onEnd]);
   const delivered = useRef(false);
   useEffect(() => {
     if (!done || !active || delivered.current) return;

@@ -38,7 +38,7 @@ export type CanopyBoardProps = {
   outfit?: OutfitId;
   /** `helped` is the rules' own: Helper was on, or a ring was wrong, at some point this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   overlayTop?: number;
   overlayInsets?: LagoonInsets;
@@ -153,7 +153,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
     }
   }, [run, stage, reduced, meter, spots]);
 
-  useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);
+  useEffect(() => { if (ending) onEnd?.({ result: flightTerminal(ending), helped: ending.helped }); }, [ending, onEnd]);
   useEffect(() => {
     if (!ending || !active) return;
     const t = setTimeout(() => onResult(flightTerminal(ending), ending.helped), RESULT_BEAT);

@@ -115,10 +115,10 @@ const play = () => createPalm(palmLevels[0], 42);
 async function start(initial: PalmState, reduced = false, width = 360, height = 600) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runtime.reduced = reduced;
-  const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn();
+  const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn(), onEnd = vi.fn();
   await act(async () => {
     tree = create(<Profiler id="palm" onRender={commits}>
-      <PalmBoard initial={initial} active helper={false} outfit="sunhat" debug={false} onTone={onTone} onResult={onResult} width={width} height={height} />
+      <PalmBoard initial={initial} active helper={false} outfit="sunhat" debug={false} onTone={onTone} onResult={onResult} onEnd={onEnd} width={width} height={height} />
     </Profiler>);
   });
   let now = 0;
@@ -133,7 +133,7 @@ async function start(initial: PalmState, reduced = false, width = 360, height = 
   for (const reaction of runtime.reactions) reaction();
   const gesture = tree!.root.find(node => String(node.type) === "GestureDetector").props.gesture;
   const press = (x: number) => { gesture.touch(); gesture.begin({ x, y: 550 }); };
-  return { commits, frames, gesture, press, onTone, onResult };
+  return { commits, frames, gesture, press, onTone, onResult, onEnd };
 }
 
 function mountedActor(kind: PalmActor) {
@@ -189,6 +189,14 @@ it.each([[360, 600], [393, 560], [880, 410]])("preserves ink contact and pads tr
     }
   }
   expect(host("palm-outfit-sunhat")).toBeDefined();
+});
+
+it("hands over the result the card gets as the round ends", async () => {
+  const { frames, onEnd, onResult } = await start({ ...play(), phase: "cleared", helped: true });
+  await frames(3);
+  expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: true }), true);
+  const [result, helped] = onResult.mock.calls[0];
+  expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
 });
 
 it("moves, tosses repeatedly, plays each sound, and settles the recoil with zero React commits", async () => {

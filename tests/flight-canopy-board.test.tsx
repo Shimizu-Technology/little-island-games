@@ -286,6 +286,8 @@ describe('the board', () => {
     expect(onResult).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(450); });
     expect(onResult).toHaveBeenCalledWith({ cleared: true, outcome: 'cleared', stars: 2, score: L1.target, detail: `${L1.target} answers · 1 wrong ring`, facts: { fruit: L1.target } }, true);
+    const [result, helped] = onResult.mock.calls[0];
+    expect(onEnd).toHaveBeenCalledWith({ result, helped });
     // The rings' buttons go with the round.
     expect(all((n) => /canopy3d-ring/.test(String(n.props.testID ?? '')))).toHaveLength(0);
   });
