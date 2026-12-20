@@ -77,7 +77,6 @@ vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null 
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
-vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
