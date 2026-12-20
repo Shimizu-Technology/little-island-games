@@ -54,7 +54,7 @@ describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
     // Rail Parade gives its levels their own words (tests/rail-lesson-text.test.ts), so it is not checked here.
     // Palm Patrol's switch was emptied before the play entries were built (above), so its entry is today's own.
-    expect(palmPrior.worlds).toEqual(["w1", "endless"]);
+    expect(palmPrior.worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     expect(PALM_3D.size).toBe(0);
     expect(arcadePlays["palm-patrol"].helperDetailInFreePlay).toBeUndefined();
     // Canoe Cargo's was emptied the same way, so its entry is today's own too.
