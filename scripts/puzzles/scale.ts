@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { emptySave, parseSave } from '../../src/state/validation';
 import { migrateProfiles, encodeSave } from '../../src/state/profiles';
 import { addLearner } from '../../src/learn/learners';
-import { emptyChallenge, registerSaveContent, validChallengeSession, type SaveCatalog, type ChallengeSession } from '../../src/state/challenge';
+import { emptyChallenge, registerSaveContent, saveCatalog, validChallengeSession, type SaveCatalog, type ChallengeSession } from '../../src/state/challenge';
 import { catalogManifest } from '../../src/state/catalogManifest';
 import { prepareSessionContent } from '../../src/state/sessionContent';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { BYTE_MODEL, modelEntries, verifyByteModel, type ByteModelRow } from './
 import { bakeFamily, familyActual, readCatalog, saveCatalogBanks, verifyCatalog, type CatalogDirs } from './pipeline';
 
 /**
- * Full-scale stand-in for the 62,647-entry catalog: real packing, real manifests and the real
+ * Full-scale stand-in for the 65,083-entry catalog: real packing, real manifests and the real
  * loader, with padded rows at each family's modelled size. It measures the format, not real content.
  */
 type Pad = { text: string };
@@ -66,6 +66,18 @@ export const percentile = (values: readonly number[], p: number) => [...values].
  * preemption decides it. At 60 the three slowest runs fall outside it and a fourth slow run counts.
  */
 export const LAUNCH_SAMPLES = 60;
+
+/**
+ * Empties this process's save catalog and returns what puts it back. The fixture stands in for the whole shipped catalog
+ * and uses the same slots, and importing the save parser has already registered the real banks, which can't be replaced.
+ */
+function setSaveCatalogAside() {
+  const maps = [saveCatalog.banks, saveCatalog.codecs, saveCatalog.dares] as Map<unknown, unknown>[], contexts = saveCatalog.contexts as Set<string>;
+  const shipped = maps.map(map => [...map]), shippedContexts = [...contexts];
+  const clear = () => { for (const map of maps) map.clear(); contexts.clear(); };
+  clear();
+  return () => { clear(); maps.forEach((map, i) => { for (const [key, value] of shipped[i]) map.set(key, value); }); for (const context of shippedContexts) contexts.add(context); };
+}
 
 /** Same structural parser used at startup, plus the single-session work deferred to Continue. */
 async function measurePausedLaunch(dirs:CatalogDirs,root:import('../../src/puzzles/bank').RootIndex,banks:ReturnType<typeof saveCatalogBanks>,metadata:string) {
@@ -152,7 +164,8 @@ export async function measureScale(options: { dirs?: CatalogDirs; keep?: boolean
     launchGc?.();const launchLive=process.memoryUsage().heapUsed-launchBaseline;
     for(let i=0;i<100;i++){const started=performance.now();JSON.parse(launchText);launchParse.push(performance.now()-started);}
     if(!launchParsed)throw new Error('Missing parsed metadata.');
-    const pausedLaunch=await measurePausedLaunch(dirs,root,saveFragment,launchText);
+    const restoreSaveCatalog=setSaveCatalogAside();
+    const pausedLaunch=await measurePausedLaunch(dirs,root,saveFragment,launchText).finally(restoreSaveCatalog);
     const transport = { read: async (asset: string) => readFileSync(join(dirs.content, 'assets', `${asset}.lipuzzle`), 'utf8') };
     const families2 = [...families.values()], samples = options.samples ?? 200;
     const gc = (globalThis as { gc?: () => void }).gc;
