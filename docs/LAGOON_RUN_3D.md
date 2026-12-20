@@ -46,10 +46,15 @@ Every hit goes through `takeHit` in `track/engine.ts`; the numbers are in `track
 | Stars | five, one fewer each second | the same | all five until the crab lets go |
 
 - Only losing the last heart ends a run. If that happens in a catch, the crab keeps hold. `catchRunner` is the one place that says what a catch means. Making a catch end the run would also need `validRun` to allow a stumbled run with hearts left.
-- The Turtle Shield takes a costly hit first. W1-1 costs no heart until its three moves are learned. Number Lagoon has no hits.
-- One mistake never counts twice. The blink after a crash lasts until the runner is clear of what they hit, and a bump in mid-air stretches the jump so it still lands where it would have.
+- The Turtle Shield takes a costly hit first, and sends the crab away. So does picking up a Kite. W1-1 costs no heart until its three moves are learned. Number Lagoon has no hits.
+- The blink after a crash (`touch` in the engine):
+  - Nothing counts while the runner blinks. For its own 2.75 s they pass through everything.
+  - If that time runs out while they are inside something, the blink goes on only until they are clear of it (`through`). Nothing new joins the list: sideways into another obstacle just bounces them back, and anything they have run into by then counts once the blink is over.
+  - One step counts at most one hit. Everything in reach is looked at before anything is decided, so the order of obstacles and sections never matters. A head-on touch wins over a side touch.
+- Jumps and falls run on the trams' clock, which slows with the runner. So height follows the ground covered, and a jump lands in the same place with or without a hit. Slams and the stop after a crash stay on real time.
+- A slowed runner in the air may graze a top by 13 cm (`SLOWED_GRAZE`). They take shorter steps, so a jump that only just clears a hurdle at full speed would otherwise clip its far edge.
 - The crab runs beside the runner because the ground straight behind is below the edge of the screen. In its last 2 s it slips back and its claws sink.
-- During a crash and a grab, the runner, the crab and the stars are drawn over the scenery in a second pass, because the runner passes through the thing they hit.
+- The runner passes through the thing they hit, and it would hide them. So the runner, the crab and the stars are drawn over the scenery in a second pass through the crash, the grab, and for as long as what they hit head-on (`struck`) stands between them and the camera. Their contact shadows stay in the first pass. The runner never blinks off during the stagger or the grab.
 - The stars are small, lilac and four-pointed, unlike the gold stars a child earns. A star passes any one spot 2.5 times a second, under the 3 Hz limit. With Reduce Motion they sit still.
 
 ## Contracts kept
@@ -65,7 +70,11 @@ The level goals now use the 3D shell density: no hits plus 6 shells per trail ma
 - full courses;
 - the first 1.5 km of endless play.
 
-`tests/lagoon-chase-proof.test.ts` then makes every possible mistake along the same routes (swerve left, swerve right, do nothing, every eighth frame). From each first hit, the slowed runner must have a way on with no second hit.
+`tests/lagoon-chase-proof.test.ts` then makes every possible mistake along the same routes: swerve left, swerve right, jump, duck, or do nothing, tried on every frame. From each first hit, the slowed runner must have a way on with no second hit. It covers:
+- every section, at its slowest and fastest, mirrored, with Helper, on Spring Sandals, and for a player in a side lane who leaves every move late;
+- the joins between sections in real generated courses, played on until the crab has gone.
+
+Bumps and crashes are counted apart, and each section needs enough of both. `up-the-ramp` is the one exception, and the test says so: the only place to bump its tram is a lane that crates already close off, so a runner there is stuck with or without the bump.
 
 A section that can trap a careful player fails the suite. Three such traps were found and fixed while authoring.
 
@@ -75,6 +84,7 @@ A section that can trap a careful player fails the suite. Three such traps were 
 - Native frame rate on iPhone 15 and iPad, then Leon's device verdict. The crab and stars take 11 draws while they show; the old crab took 9.
 - Leon to decide, after trying the build, whether a catch should end the run whatever hearts are left.
 - The crab runs through hurdles and crates instead of round them.
+- A runner who swipes into a different tram while blinking is still hidden by that one. Only what they hit is drawn behind them.
 - How the chase sounds and feels on a device, and VoiceOver through a hit and a catch.
 
 ## Retired 2D path
