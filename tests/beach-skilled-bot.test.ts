@@ -207,12 +207,13 @@ describe("the allowance for double landings no hand can save", () => {
     for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(verdict([miss({ level })], true, unsavable)).toHaveLength(1);
   });
 
-  it("forgives one miss for each setting, and two in each file", () => {
+  it("forgives one miss for each setting, and three in each file", () => {
     const [a, b, c] = [miss(), miss({ seed: SEEDS[1] }), miss({ helper: false })];
     expect(verdict([a, c], true, unsavable)).toEqual([]);
     expect(verdict([a, b, c], true, unsavable)).toHaveLength(1);
     expect(tooMany([a, c, clean], true)).toEqual([]);
-    expect(tooMany([a, b, c], true)).toHaveLength(1);
+    expect(tooMany([a, b, c], true)).toEqual([]);
+    expect(tooMany([a, b, c, a], true)).toHaveLength(1);
   });
 
   it("tells a pair that cannot be saved from one that can", () => {

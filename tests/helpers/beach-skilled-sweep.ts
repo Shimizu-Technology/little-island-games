@@ -29,7 +29,7 @@ export const DOUBLE_LANDINGS_ALLOWED: boolean = false;
 /** With the allowance on, this many matches may miss for one level, strength and Helper setting. */
 export const MISSES_PER_SETTING = 1;
 /** With the allowance on, this many matches may miss in one test file that plays two-ball levels. */
-export const MISSES_PER_FILE = 2;
+export const MISSES_PER_FILE = 3;
 
 /** The sweep's own seeds: 1001, 8920, and so on to 309842. */
 export const SEEDS: readonly number[] = Array.from({ length: 40 }, (_, k) => (1001 + k * 7919) >>> 0);

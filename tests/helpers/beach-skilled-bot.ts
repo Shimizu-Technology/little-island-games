@@ -19,6 +19,7 @@
  * two balls in play it also keeps them from coming home to opposite corners at the same moment, by
  * the shots it picks and by the side of the middle it waits on, since Bibi hits away from it. When
  * they do come together, it strikes the first with one end of its paddle and lands under the other.
+ * When it cannot reach both, it makes sure of one rather than going halfway to each and losing two.
  *
  * tests/helpers/beach-skilled-sweep.ts plays the matches.
  */
