@@ -142,7 +142,7 @@ describe('(a) with CARGO_3D empty (the off-switch test)', () => {
     expect(entry).toEqual(today);
   });
 
-  it('ships today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
+  it('keeps today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
     expect(Object.keys(today).sort()).toEqual(ENTRY_KEYS);
     for (const key of ABSENT) expect(today[key], key).toBeUndefined();
     expect(today.fullBleed).toBe(true);
@@ -578,7 +578,7 @@ describe('as it ships, loaded with the real switch (CC1.11)', () => {
         } else {
           // Stars come from hearts kept, so the card counts wave rescues and never bundles.
           expect(level.goals.slice(1), id).toEqual(['Need one wave rescue at most', 'Need no wave rescue']);
-          expect(shipped.goal!(level, false), id).not.toBe(TODAY_GOAL);
+          expect(shipped.goal!(level, false), id).toBe(cargoGoal(cargo3DLevel(level, sw.CARGO_3D)!));
           expect(level.name, id).toBe(engine.cargoLevel(level.id).name);
         }
       } else {
@@ -601,6 +601,8 @@ describe('as it ships, loaded with the real switch (CC1.11)', () => {
     expect(shipped.helperDetailInFreePlay).toBe(true);
     for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const) {
       expect(shipped.heroWithIslander!(world), world).toBe(world === 'w1' || world === 'endless');
+      // No world has a 3D note on the map yet: World 1 keeps today's, and the rest are still 2D.
+      if (world !== 'endless') expect(shipped.worldNote!(world), world).toBeUndefined();
     }
   });
 });
