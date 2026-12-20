@@ -328,9 +328,81 @@ export function sweepOrphans(dirs: CatalogDirs): string[] {
 }
 export type VerifyStats = { families: number; packs: number; entries: number; catalogBytes: number; rootBytes: number; largestFamilyBytes: number; replayed: number; botRuns: number };
 export type VerifyResult = { errors: string[]; stats: VerifyStats };
-/** Re-proves every shipped row through its real engine. Hashes alone would only prove the file is unchanged. */
-export function verifyCatalog(dirs: CatalogDirs, specs: readonly FamilySpec<unknown>[], options: { shipping?: boolean; budget?: number; byteModel?: boolean; promised?: readonly Pick<ByteModelRow, 'family' | 'floor'>[] } = {}): VerifyResult {
-  const errors: string[] = [], { root, families: manifests } = readCatalog(dirs);
+/** One published family's part of the check. Plain data, so another process can do the work and send it back. */
+export type FamilyCheck = { errors: string[]; manifestBytes: number; packs: number; entries: number; bytes: number; replayed: number; botRuns: number; certified: Record<string, number> };
+export type VerifyOptions = { shipping?: boolean; budget?: number; byteModel?: boolean };
+/** Re-proves every shipped row of one family through its real engine. Hashes alone would only prove the file is unchanged. */
+export function verifyFamily(dirs: CatalogDirs, { root, families: manifests }: ReturnType<typeof readCatalog>, id: string, spec: FamilySpec<unknown> | undefined, options: VerifyOptions = {}): FamilyCheck {
+  const errors: string[] = [], result: FamilyCheck = { errors, manifestBytes: 0, packs: 0, entries: 0, bytes: 0, replayed: 0, botRuns: 0, certified: {} };
+  const manifest = manifests.get(id)!, [, asset, hash, entries, packCount, familyBytes] = root.families.find(f => f[0] === id)!;
+  const text = readFileSync(assetFile(dirs, asset), 'utf8');
+  if (sha(text) !== hash) errors.push(`${id}: manifest hash mismatch.`);
+  result.manifestBytes = utf8Bytes(text);
+  if (utf8Bytes(text) > BANK_CAPS.familyBytes) errors.push(`${id}: manifest over limit.`);
+  if (!spec) { errors.push(`${id}: published without a registered family spec.`); return result; }
+  if (manifest.engine !== spec.adapter.engine) errors.push(`${id}: engine mismatch.`);
+  const ctx: CertifyContext = { budget: options.budget ?? 200_000, seenExact: new Set(), seenSemantic: new Set() };
+  let total = 0, bytes = utf8Bytes(text);
+  const templates = new Map<string, Map<string, number>>();
+  for (const row of manifest.packs) {
+    const [slot, , count, packBytes, packHash, bandIndex, rules] = row;
+    const file = assetFile(dirs, packAsset(slot));
+    if (!existsSync(file)) { errors.push(`${id}: pack ${slot} is missing.`); continue; }
+    const packText = readFileSync(file, 'utf8');
+    if (sha(packText) !== packHash || utf8Bytes(packText) !== packBytes) errors.push(`${id}: pack ${slot} hash or length mismatch.`);
+    if (packBytes > BANK_CAPS.packBytes || count > BANK_CAPS.packEntries) errors.push(`${id}: pack ${slot} over caps.`);
+    const parsed = parsePack(packText, row, manifest);
+    if (!parsed) { errors.push(`${id}: pack ${slot} malformed.`); continue; }
+    if (rules !== spec.adapter.rules) errors.push(`${id}: pack ${slot} uses rules ${rules}, not ${spec.adapter.rules}.`);
+    const bandId = manifest.bands[bandIndex], band = spec.bands.find(b => b.id === bandId);
+    if (!band) { errors.push(`${id}: pack ${slot} is in unknown band ${bandId}.`); continue; }
+    let last = '';
+    const certified: CertifiedEntry<unknown>[] = [];
+    for (const line of parsed.rows) {
+      const core = decodeRow<unknown>(line, bandId, spec.adapter);
+      if (!core) { errors.push(`${id}: pack ${slot} has an undecodable row.`); continue; }
+      if (core.layout === last) errors.push(`${id}: pack ${slot} repeats layout ${last}.`);
+      last = core.layout;
+      const checked = certify(spec, band, core, ctx);
+      if (!checked.ok) errors.push(`${id}: pack ${slot} seed ${core.seed} failed ${checked.reason}.`);
+      else {
+        result.replayed++;
+        certified.push(checked.entry);
+        result.botRuns += checked.entry.bots.filter(b => b.ran).length;
+        if (checked.entry.row !== line) errors.push(`${id}: pack ${slot} row is not canonical.`);
+        const perBand = templates.get(bandId) ?? new Map<string, number>();
+        perBand.set(core.template, (perBand.get(core.template) ?? 0) + 1);
+        templates.set(bandId, perBand);
+      }
+    }
+    total += count;
+    bytes += packBytes;
+    result.packs++;
+    if (!manifest.retired.includes(slot)) {
+      result.certified[bandId] = (result.certified[bandId] ?? 0) + certified.length;
+    }
+    const receipt = join(dirs.receipts, id, `slot-${String(slot).padStart(4, '0')}.json`);
+    if (!existsSync(receipt)) errors.push(`${id}: pack ${slot} has no receipt.`);
+    else {
+      // Seeds and proofs can only be compared when every row of the pack certified again.
+      const provenRows = certified.length === parsed.rows.length ? certified : null;
+      const pack = { family: id, engine: spec.adapter.engine, slot, band: bandId, first: row[1], count, rules, text: packText };
+      for (const issue of receiptIssues(readFileSync(receipt, 'utf8'), pack, provenRows, root.revision, !!options.shipping)) errors.push(`${id}: pack ${slot} ${issue}.`);
+    }
+  }
+  for (const [band, counts] of templates) errors.push(...templateIssues(band, counts).map(issue => `${id}: ${issue}`));
+  if (total !== entries || manifest.packs.length !== packCount || bytes !== familyBytes) errors.push(`${id}: root totals disagree with its manifest.`);
+  if (options.byteModel !== false) errors.push(...verifyByteModel([familyActual(dirs, manifest)]));
+  result.entries = total;
+  result.bytes = bytes;
+  return result;
+}
+/**
+ * Checks the whole catalog. `checked` brings in families another process already verified (verify-jobs.ts); any family
+ * it lacks is verified here, so leaving one out can never skip it.
+ */
+export function verifyCatalog(dirs: CatalogDirs, specs: readonly FamilySpec<unknown>[], options: VerifyOptions & { promised?: readonly Pick<ByteModelRow, 'family' | 'floor'>[]; checked?: ReadonlyMap<string, FamilyCheck> } = {}): VerifyResult {
+  const errors: string[] = [], catalog = readCatalog(dirs), { root, families: manifests } = catalog;
   const stats: VerifyStats = { families: root.families.length, packs: 0, entries: 0, catalogBytes: 0, rootBytes: utf8Bytes(readFileSync(rootFile(dirs), 'utf8')), largestFamilyBytes: 0, replayed: 0, botRuns: 0 };
   if (stats.rootBytes > BANK_CAPS.rootBytes) errors.push(`Root index is ${stats.rootBytes} bytes.`);
   errors.push(...catalogIssues(root, manifests.values()));
@@ -339,81 +411,27 @@ export function verifyCatalog(dirs: CatalogDirs, specs: readonly FamilySpec<unkn
     try { errors.push(...slotRangeIssues(readReservations(dirs), [...manifests.values()].flatMap(m => m.packs.map(p => ({ slot: p[0], what: `pack of ${m.family}` }))))); }
     catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
   }
-  const slots = new Set<number>(), certifiedCounts = new Map<string, Map<string, number>>();
-  for (const [id, asset, hash, entries, packCount, familyBytes] of root.families) {
-    const manifest = manifests.get(id)!, text = readFileSync(assetFile(dirs, asset), 'utf8'), spec = specs.find(s => s.id === id);
-    if (sha(text) !== hash) errors.push(`${id}: manifest hash mismatch.`);
-    stats.largestFamilyBytes = Math.max(stats.largestFamilyBytes, utf8Bytes(text));
-    if (utf8Bytes(text) > BANK_CAPS.familyBytes) errors.push(`${id}: manifest over limit.`);
-    if (!spec) { errors.push(`${id}: published without a registered family spec.`); continue; }
-    if (manifest.engine !== spec.adapter.engine) errors.push(`${id}: engine mismatch.`);
-    const ctx: CertifyContext = { budget: options.budget ?? 200_000, seenExact: new Set(), seenSemantic: new Set() };
-    let total = 0, bytes = utf8Bytes(text);
-    const templates = new Map<string, Map<string, number>>();
-    for (const row of manifest.packs) {
-      const [slot, , count, packBytes, packHash, bandIndex, rules] = row;
-      slots.add(slot);
-      const file = assetFile(dirs, packAsset(slot));
-      if (!existsSync(file)) { errors.push(`${id}: pack ${slot} is missing.`); continue; }
-      const packText = readFileSync(file, 'utf8');
-      if (sha(packText) !== packHash || utf8Bytes(packText) !== packBytes) errors.push(`${id}: pack ${slot} hash or length mismatch.`);
-      if (packBytes > BANK_CAPS.packBytes || count > BANK_CAPS.packEntries) errors.push(`${id}: pack ${slot} over caps.`);
-      const parsed = parsePack(packText, row, manifest);
-      if (!parsed) { errors.push(`${id}: pack ${slot} malformed.`); continue; }
-      if (rules !== spec.adapter.rules) errors.push(`${id}: pack ${slot} uses rules ${rules}, not ${spec.adapter.rules}.`);
-      const bandId = manifest.bands[bandIndex], band = spec.bands.find(b => b.id === bandId);
-      if (!band) { errors.push(`${id}: pack ${slot} is in unknown band ${bandId}.`); continue; }
-      let last = '';
-      const certified: CertifiedEntry<unknown>[] = [];
-      for (const line of parsed.rows) {
-        const core = decodeRow<unknown>(line, bandId, spec.adapter);
-        if (!core) { errors.push(`${id}: pack ${slot} has an undecodable row.`); continue; }
-        if (core.layout === last) errors.push(`${id}: pack ${slot} repeats layout ${last}.`);
-        last = core.layout;
-        const result = certify(spec, band, core, ctx);
-        if (!result.ok) errors.push(`${id}: pack ${slot} seed ${core.seed} failed ${result.reason}.`);
-        else {
-          stats.replayed++;
-          certified.push(result.entry);
-          stats.botRuns += result.entry.bots.filter(b => b.ran).length;
-          if (result.entry.row !== line) errors.push(`${id}: pack ${slot} row is not canonical.`);
-          const perBand = templates.get(bandId) ?? new Map<string, number>();
-          perBand.set(core.template, (perBand.get(core.template) ?? 0) + 1);
-          templates.set(bandId, perBand);
-        }
-      }
-      total += count;
-      bytes += packBytes;
-      stats.packs++;
-      if (!manifest.retired.includes(slot)) {
-        const counts = certifiedCounts.get(id) ?? new Map<string, number>();
-        counts.set(bandId, (counts.get(bandId) ?? 0) + certified.length);
-        certifiedCounts.set(id, counts);
-      }
-      const receipt = join(dirs.receipts, id, `slot-${String(slot).padStart(4, '0')}.json`);
-      if (!existsSync(receipt)) errors.push(`${id}: pack ${slot} has no receipt.`);
-      else {
-        // Seeds and proofs can only be compared when every row of the pack certified again.
-        const provenRows = certified.length === parsed.rows.length ? certified : null;
-        const pack = { family: id, engine: spec.adapter.engine, slot, band: bandId, first: row[1], count, rules, text: packText };
-        for (const issue of receiptIssues(readFileSync(receipt, 'utf8'), pack, provenRows, root.revision, !!options.shipping)) errors.push(`${id}: pack ${slot} ${issue}.`);
-      }
-    }
-    for (const [band, counts] of templates) errors.push(...templateIssues(band, counts).map(issue => `${id}: ${issue}`));
-    if (total !== entries || manifest.packs.length !== packCount || bytes !== familyBytes) errors.push(`${id}: root totals disagree with its manifest.`);
-    if (options.byteModel !== false) errors.push(...verifyByteModel([familyActual(dirs, manifest)]));
-    stats.entries += total;
-    stats.catalogBytes += bytes;
+  const slots = new Set([...manifests.values()].flatMap(m => m.packs.map(p => p[0]))), certifiedCounts = new Map<string, Record<string, number>>();
+  for (const [id] of root.families) {
+    const family = options.checked?.get(id) ?? verifyFamily(dirs, catalog, id, specs.find(s => s.id === id), options);
+    errors.push(...family.errors);
+    stats.largestFamilyBytes = Math.max(stats.largestFamilyBytes, family.manifestBytes);
+    stats.packs += family.packs;
+    stats.entries += family.entries;
+    stats.catalogBytes += family.bytes;
+    stats.replayed += family.replayed;
+    stats.botRuns += family.botRuns;
+    certifiedCounts.set(id, family.certified);
   }
   // Registering a family promises its floors. Content nobody has registered is foundation work, invisible
   // here until a shipping build, which also holds the whole promised list to account.
   for (const spec of specs) for (const band of spec.bands) {
-    const n = certifiedCounts.get(spec.id)?.get(band.id) ?? 0;
+    const n = certifiedCounts.get(spec.id)?.[band.id] ?? 0;
     if (n < band.floor) errors.push(`${spec.id}: band ${band.id} has ${n} certified, below its floor of ${band.floor}.`);
   }
   if (options.shipping) for (const { family, floor } of options.promised ?? BYTE_MODEL) {
     if (!specs.some(s => s.id === family)) { errors.push(`${family}: promised for shipping but not registered.`); continue; }
-    const n = [...(certifiedCounts.get(family)?.values() ?? [])].reduce((a, b) => a + b, 0);
+    const n = Object.values(certifiedCounts.get(family) ?? {}).reduce((a, b) => a + b, 0);
     if (n < floor) errors.push(`${family}: ${n} certified, below its shipping floor of ${floor}.`);
   }
   if (stats.catalogBytes > BANK_CAPS.catalogBytes) errors.push(`Catalog is ${stats.catalogBytes} bytes.`);
