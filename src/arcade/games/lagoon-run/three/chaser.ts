@@ -67,6 +67,8 @@ export class Chaser {
     this.lastCaught = s.caught;
     // When the run is over the crab keeps hold; otherwise it lets go and drops back.
     this.grab = Math.max(s.status === 'stumbled' && this.grab > 0 ? Math.min(this.grab, CHASE.grabSeconds / 2) : 0, this.grab - dt);
+    // Nothing holds on to a runner on a kite.
+    if (s.kite > 0) this.grab = 0;
     this.clock += dt;
 
     const held = this.grab > 0, close = s.wobble > 0 && s.kite <= 0, opening = !close && s.status === 'playing' && s.time < CHASE.openingSeconds;

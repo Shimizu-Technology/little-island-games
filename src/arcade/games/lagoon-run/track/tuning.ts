@@ -50,6 +50,11 @@ export const CRASH_SECONDS = .55, RECOVER_SECONDS = 2.2;
  * before the blink ends.
  */
 export const BUMP_PACE = .55, CRASH_PACE = .25, PACE_RECOVERY = .4;
+/**
+ * A slowed runner in the air may graze a top by this much. They cross it in shorter steps than at full speed, so a jump
+ * that only just clears it unhit would otherwise touch its far edge. It is the most a runner falls in one step.
+ */
+export const SLOWED_GRAZE = .13;
 /** After a hit the crab stays close for this long. A second hit inside it is a catch, and costs a heart. */
 export const WOBBLE_SECONDS = 5;
 

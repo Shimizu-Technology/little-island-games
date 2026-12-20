@@ -98,8 +98,9 @@ class RunController {
     const news = chaseNews(before, s);
     if (news === 'caught') { this.arriveAt = Infinity; this.sound('caught'); announce(CHASE_SAYS.caught); }
     else if (news === 'bump' || news === 'crash') { this.arriveAt = s.time + ARRIVE_SECONDS; this.sound(news); }
-    else if (news === 'away') { this.arriveAt = Infinity; announce(CHASE_SAYS.away); }
-    if (s.time >= this.arriveAt && s.status === 'playing') { this.arriveAt = Infinity; this.sound('arrive'); announce(CHASE_SAYS.arrive); }
+    // Sent away before it ever arrived (a kite, the shield): nothing was said about it yet, so nothing is now.
+    else if (news === 'away') { if (this.arriveAt === Infinity) announce(CHASE_SAYS.away); this.arriveAt = Infinity; }
+    if (s.time >= this.arriveAt && s.wobble > 0 && s.status === 'playing') { this.arriveAt = Infinity; this.sound('arrive'); announce(CHASE_SAYS.arrive); }
   }
   private sound(moment: keyof typeof CHASE_SOUND) { for (const [key, haptic] of CHASE_SOUND[moment]) this.onTone(key, haptic); }
 }

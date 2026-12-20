@@ -4,8 +4,8 @@ import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import { lagoonLook } from '../look';
 import { CAR_LENGTH, CRASH_SECONDS, LANE_WIDTH, MARKER_METRES, ROLL_HEIGHT, ROLL_SECONDS, WOBBLE_SECONDS, laneX } from '../track/tuning';
-import { obstacleAt, isLearning, type RunState } from '../track/engine';
-import type { Obstacle } from '../track/course';
+import { obstacleAt, isBlinking, isLearning, type RunState } from '../track/engine';
+import { obstacleSpan, type Obstacle } from '../track/course';
 import { Chaser } from './chaser';
 import { DizzyStars, headTop } from './dizzy';
 import { buildRunner, poseRunner, type RunnerRig } from './runner';
@@ -67,7 +67,7 @@ export class LagoonWorld {
   private dizzy: DizzyStars;
   /** Top of the head (hair and hat too) in the head's own space, and above the feet when standing. */
   private crown = { top: 0, standing: 0 };
-  /** Every mesh of the runner, the crab and the stars. */
+  /** Every mesh of the runner, the crab and the stars, but not their contact shadows: those stay on the ground. */
   private actors: Mesh[] = [];
   /** Draw the actors over the scenery: the runner passes through what they hit, and it must not hide the crash or the grab. */
   private inFront = false;
@@ -97,7 +97,7 @@ export class LagoonWorld {
     this.chaser = new Chaser(mats);
     this.dizzy = new DizzyStars(mats);
     scene.add(this.chaser.root, this.dizzy.root);
-    for (const root of [this.runner.root, this.chaser.root, this.dizzy.root]) root.traverse(o => { if ((o as Mesh).isMesh) this.actors.push(o as Mesh); });
+    for (const root of [this.runner.root, this.chaser.root, this.dizzy.root]) root.traverse(o => { const m = o as Mesh; if (m.isMesh && m.material !== mats.shadow) this.actors.push(m); });
     scene.traverse(o => { if ((o as Light).isLight) o.layers.enable(ACTOR_LAYER); });
   }
 
@@ -151,9 +151,8 @@ export class LagoonWorld {
       roll: s.roll > 0 ? 1 : 0, rollAge: this.rollStart < 0 ? 0 : Math.min(ROLL_SECONDS, s.time - this.rollStart), kite: s.kite > 0,
       crash: this.crashT, stumble: s.wobble > 3 ? 1 : 0, land: 0,
       // Two flashes a second, under the 3 Hz flash limit; Reduce Motion shows the runner steadily.
-      // Never blink the runner away once the run has ended: the game-over stagger must stay visible.
-      // The grab stays in view too.
-      blink: !reduced && !chaser.grabbing && s.status === 'playing' && (s.recover > 0 || s.lives.invulnerable > 0) && Math.floor(s.time * 4) % 2 === 0,
+      // Never blink the runner away once the run has ended, or during a crash's stagger or the grab: those must stay visible.
+      blink: !reduced && this.crashT <= 0 && !chaser.grabbing && s.status === 'playing' && isBlinking(s) && Math.floor(s.time * 4) % 2 === 0,
       heightAboveSupport: s.y - s.support,
     });
     // A lane change is a little sideways hop with a bank into the turn, not a slide.
@@ -166,7 +165,7 @@ export class LagoonWorld {
       runner.root.position.y += hold * .22;
       if (!reduced) runner.root.rotation.z += Math.sin(this.clock * 15) * .14 * hold;
     }
-    const inFront = this.crashT > 0 || chaser.grabbing || s.status === 'stumbled';
+    const inFront = this.crashT > 0 || chaser.grabbing || s.status === 'stumbled' || this.behindStruck(s);
     if (inFront !== this.inFront) { this.inFront = inFront; for (const m of this.actors) m.layers.set(inFront ? ACTOR_LAYER : 0); }
     // Stars ring the crown: over the moving head, above the ball in a roll, and still with Reduce Motion.
     const rolling = s.roll > 0, root = runner.root.position;
@@ -176,7 +175,7 @@ export class LagoonWorld {
       v.set(0, this.crown.top, 0).applyMatrix4(runner.head.matrixWorld);
       crownY = v.y; crownZ = v.z;
     }
-    const dizzy = chaser.grabbing ? WOBBLE_SECONDS : isLearning(s) ? 0 : s.wobble;
+    const dizzy = s.kite > 0 || isLearning(s) ? 0 : chaser.grabbing ? WOBBLE_SECONDS : s.wobble;
     this.dizzy.update(dizzy, chaser.grabbing ? chaser.lettingGo : 1, root.x, crownY, crownZ, dt, reduced);
 
     // Camera: translates (never yaws) toward 73% of the runner's lane offset on a critically damped
@@ -273,13 +272,27 @@ export class LagoonWorld {
     this.bend.value = reduced ? BEND_REDUCED : BEND_NORMAL;
   }
 
+  /** Is what the runner hit head-on still between them and the camera? They pass right through it, and it would hide them. */
+  private behindStruck(s: RunState) {
+    if (s.struck < 0 || s.kite > 0) return false;
+    for (const sec of s.sections) for (const o of sec.obstacles) {
+      if (o.id !== s.struck) continue;
+      const top = obstacleSpan(o, o.length)[1], past = s.distance - obstacleAt(o, s.traffic) - o.length;
+      // Up on its roof, or out to the side, they are in plain view. Past its far end, they are once the line
+      // from the camera down to the ground behind them (where the crab runs) clears the top.
+      return s.y < top && Math.abs(s.x - laneX(o.lane)) < LANE_WIDTH * .6 && past < CAMERA.behind * top / CAMERA.height + 1;
+    }
+    return false;
+  }
+
   render(renderer: WebGLRenderer) {
     renderer.render(this.scene, this.camera);
     if (!this.inFront) return;
     const clears = renderer.autoClear, layers = this.camera.layers;
-    renderer.autoClear = false; renderer.clearDepth(); layers.set(ACTOR_LAYER);
-    renderer.render(this.scene, this.camera);
-    layers.set(0); renderer.autoClear = clears;
+    try {
+      renderer.autoClear = false; renderer.clearDepth(); layers.set(ACTOR_LAYER);
+      renderer.render(this.scene, this.camera);
+    } finally { layers.set(0); renderer.autoClear = clears; }
   }
   /** Free every GPU buffer this world created: pooled props, track, sky, backdrop, runner, crab, shells and shadows. */
   dispose() {

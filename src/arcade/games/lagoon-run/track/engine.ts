@@ -5,7 +5,7 @@ import { buildSection, eligibleTemplates, obstacleSpan, skySection, templateInde
 import {
   BUMP_PACE, COYOTE_SECONDS, CRASH_PACE, CRASH_SECONDS, ENDLESS_MAX, ENDLESS_RAMP_METRES, ENDLESS_START, HELPER_SPEED, INPUT_BUFFER, JUMP_APEX, KEEP_BEHIND, KITE_HEIGHT, LANE_SECONDS_FAST, SUPER_APEX, jumpGravity, jumpSeconds,
   LANE_SECONDS, LANE_WIDTH, LEARN_SPEED, LEVEL_RAMP, MAGNET_REACH, MARKER_METRES, POWER_SECONDS, RECOVER_SECONDS, ROLL_HEIGHT, ROLL_SECONDS, RUNNER_HALF_DEPTH,
-  PACE_RECOVERY, RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SHELLS_PER_MARKER, SLAM_VELOCITY, STEP_UP, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
+  PACE_RECOVERY, RUNNER_HALF_WIDTH, RUNNER_HEIGHT, SHELLS_PER_MARKER, SLAM_VELOCITY, SLOWED_GRAZE, STEP_UP, VIEW_AHEAD, WOBBLE_SECONDS, laneX,
 } from './tuning';
 
 export type RunInput = { type: 'left' | 'right' | 'jump' | 'duck' | 'idle' | 'finish' } | { type: 'lane'; lane: number } | { type: 'helper'; value: boolean };
@@ -29,6 +29,10 @@ export type RunState = {
   buffer: 'none' | 'jump' | 'duck'; bufferTime: number; coyote: number;
   /** `wobble` is how long the crab stays close: a second hit before it runs out is a catch. */
   crash: number; recover: number; wobble: number; bounce: number;
+  /** What the runner was inside when `recover` ran out. The blink goes on until they are clear of it, and nothing joins the list. */
+  through: readonly number[];
+  /** The last thing hit head-on, or -1: the view keeps the runner in sight while they pass through it. */
+  struck: number;
   magnet: number; kite: number; sandals: number; shield: boolean;
   sections: Section[]; nextSection: number; sectionStart: number; lastTemplate: number;
   collected: number[]; taken: number[];
@@ -120,12 +124,15 @@ function fillCourse(s: RunState) {
   }
 }
 
+/** Passing through nothing. Shared, so an ordinary step allocates no list. */
+const CLEAR: readonly number[] = [];
+
 export function createRun(level: RunState['level'], seed: number, helper = false): RunState {
   const s: RunState = {
     version: 3, level, seed: seed >>> 0, helper, helped: helper, lives: createLives(helper), status: 'playing',
     time: 0, distance: 0, speed: 0, traffic: 0, slow: 0, lane: 1, laneFrom: 1, laneTime: 0, x: 0,
     y: 0, vy: 0, gravity: jumpGravity(jumpSeconds(ENDLESS_START), JUMP_APEX), grounded: true, support: 0, superJump: false, laneSeconds: LANE_SECONDS, roll: 0, rollQueued: false, slam: false,
-    buffer: 'none', bufferTime: 0, coyote: 0, crash: 0, recover: 0, wobble: 0, bounce: 0,
+    buffer: 'none', bufferTime: 0, coyote: 0, crash: 0, recover: 0, wobble: 0, bounce: 0, through: CLEAR, struck: -1,
     magnet: 0, kite: 0, sandals: 0, shield: false,
     sections: [], nextSection: 0, sectionStart: 24, lastTemplate: -1, collected: [], taken: [], gates: [],
     shells: 0, score: 0, markers: 0, answers: 0, bumps: 0, stumbles: 0, caught: 0, learned: 0, command: 0, event: 0, cue: 'ready', lastPower: 'none',
@@ -165,7 +172,7 @@ function collides(s: RunState, o: Obstacle, x: number, distance: number, y: numb
   const [bottom, top] = obstacleSpan(o, into);
   // Standing on (or rising with) a walkable surface is not a hit.
   if (walkable(o.kind) && y >= top - STEP_UP) return false;
-  return y < top - .02 && y + height > bottom + .02;
+  return y < top - (s.slow > 0 && !s.grounded ? SLOWED_GRAZE : .02) && y + height > bottom + .02;
 }
 
 function cue(s: RunState, c: Cue) { s.cue = c; s.event++; }
@@ -227,23 +234,16 @@ function loseHeart(s: RunState) {
   if (!s.lives.hearts) s.status = 'stumbled';
 }
 
-/** Slow to `pace` of cruising speed, unless already slower. A hit in the air stretches the jump to match, so it still lands where it would have. */
-function slowTo(s: RunState, pace: number) {
-  const was = 1 - s.slow;
-  if (pace >= was) return;
-  s.slow = 1 - pace;
-  if (!s.grounded) { const k = pace / was; s.vy *= k; s.gravity *= k * k; }
-}
-
 /**
  * Every hit lands here. On its own a side bump only slows the runner and brings the crab in, and a
  * head-on crash costs a heart as well. A second hit of either kind while the crab is close is a catch.
  */
-function takeHit(s: RunState, headOn: boolean) {
+function takeHit(s: RunState, o: Obstacle, headOn: boolean) {
   const caught = s.wobble > 0;
-  if (!headOn && !caught) { s.wobble = WOBBLE_SECONDS; s.stumbles++; slowTo(s, BUMP_PACE); cue(s, 'stumble'); return; }
-  // The Turtle Shield takes a costly hit first, and a side bump it takes sends the crab away.
-  if (s.shield) { s.shield = false; s.recover = 1.4; if (!headOn) s.wobble = 0; cue(s, 'shield'); return; }
+  if (!headOn && !caught) { s.wobble = WOBBLE_SECONDS; s.stumbles++; s.slow = Math.max(s.slow, 1 - BUMP_PACE); cue(s, 'stumble'); return; }
+  if (headOn) s.struck = o.id;
+  // The Turtle Shield takes a costly hit first, and sends the crab away.
+  if (s.shield) { s.shield = false; s.recover = 1.4; s.wobble = 0; cue(s, 'shield'); return; }
   loseHeart(s);
   s.crash = CRASH_SECONDS; s.recover = CRASH_SECONDS + RECOVER_SECONDS; s.slow = 1 - CRASH_PACE;
   s.roll = 0; s.rollQueued = false; s.buffer = 'none';
@@ -254,6 +254,53 @@ function takeHit(s: RunState, headOn: boolean) {
 /** What a catch means: the crab grabs the runner, lets go and drops back. The heart is already counted, so only the last one ends the run. */
 function catchRunner(s: RunState) { s.caught++; s.wobble = 0; cue(s, 'caught'); }
 
+/** Passing through things after a hit: the runner flickers, and nothing they touch counts. */
+export const isBlinking = (s: Pick<RunState, 'recover' | 'lives' | 'through'>) => s.recover > 0 || s.lives.invulnerable > 0 || s.through.length > 0;
+
+const bodyHeight = (s: RunState) => s.roll > 0 ? ROLL_HEIGHT : RUNNER_HEIGHT;
+const nearby = (s: RunState, sec: Section) => sec.start <= s.distance + 70 && sec.start + sec.length + 80 >= s.distance;
+/** Ids of everything the runner is inside right now. */
+function insideNow(s: RunState): readonly number[] {
+  const ids: number[] = [];
+  for (const sec of s.sections) if (nearby(s, sec)) for (const o of sec.obstacles) if (collides(s, o, s.x, s.distance, s.y, bodyHeight(s))) ids.push(o.id);
+  return ids.length ? ids : CLEAR;
+}
+/** Of two things touched in one step, the one that answers for the hit, whatever order they are listed in: the one reaching further ahead. */
+function further(s: RunState, a: Obstacle | null, b: Obstacle) {
+  if (!a) return b;
+  const by = obstacleAt(b, s.traffic) + b.length - obstacleAt(a, s.traffic) - a.length;
+  return by > 0 || by === 0 && b.id < a.id ? b : a;
+}
+
+/**
+ * What the runner touches this step counts as one hit at most, and as none while they blink. Everything in reach is
+ * looked at before anything is decided, so the order of obstacles and sections never matters.
+ */
+function touch(s: RunState, fromX: number) {
+  const height = bodyHeight(s);
+  let side: Obstacle | null = null, front: Obstacle | null = null;
+  for (const sec of s.sections) {
+    if (!nearby(s, sec)) continue;
+    for (const o of sec.obstacles) {
+      if (s.through.includes(o.id) || !collides(s, o, s.x, s.distance, s.y, height)) continue;
+      // A side touch came only from moving sideways.
+      if (s.laneTime > 0 && !collides(s, o, fromX, s.distance, s.y, height)) side = further(s, side, o);
+      else front = further(s, front, o);
+    }
+  }
+  const blinking = s.through.length > 0;
+  // Head-on wins: the runner is still in front of that one after bouncing off the other.
+  if (side && (blinking || !front)) {
+    s.x = fromX; s.lane = Math.round(laneOfX(fromX)); s.laneFrom = laneOfX(fromX); s.laneTime = s.laneSeconds * .8;
+    s.bounce = Math.sign(side.lane - s.lane) || 1;
+    if (!blinking) takeHit(s, side, false);
+  } else if (front && !blinking) takeHit(s, front, true);
+  if (!blinking) return;
+  // Still blinking only for what is left of the list. Anything new they are in by then counts from the next step.
+  const inside = insideNow(s), left = s.through.filter(id => inside.includes(id));
+  s.through = left.length ? left : CLEAR;
+}
+
 const STEP = 1 / 120;
 
 function substep(s: RunState, dt: number) {
@@ -262,7 +309,8 @@ function substep(s: RunState, dt: number) {
   s.coyote = Math.max(0, s.coyote - dt);
   // Speed eases back only once the stop itself is over.
   if (s.crash <= 0) s.slow = Math.max(0, s.slow - PACE_RECOVERY * dt);
-  const recovering = s.recover > 0;
+  // The blink's own time runs out in this step: it goes on only for what the runner is already inside.
+  if ((s.recover > 0 || s.lives.invulnerable > 0) && s.recover <= dt && s.lives.invulnerable <= dt) s.through = insideNow(s);
   s.crash = Math.max(0, s.crash - dt); s.recover = Math.max(0, s.recover - dt); s.wobble = Math.max(0, s.wobble - dt);
   s.bounce = s.bounce > 0 ? Math.max(0, s.bounce - dt * 6) : Math.min(0, s.bounce + dt * 6);
   s.magnet = Math.max(0, s.magnet - dt); s.sandals = Math.max(0, s.sandals - dt);
@@ -271,7 +319,8 @@ function substep(s: RunState, dt: number) {
   if (kiteEnding) { s.recover = Math.max(s.recover, 1.2); s.vy = 0; s.grounded = false; s.gravity = jumpGravity(jumpSeconds(cruiseSpeed(s)), JUMP_APEX); }
   s.lives = stepLives(s.lives, dt);
   s.speed = runSpeed(s);
-  s.traffic += dt * (s.speed / cruiseSpeed(s));
+  const pace = s.speed / cruiseSpeed(s);
+  s.traffic += dt * pace;
   const learn = isLearning(s);
 
   // Lateral: ease-out toward the target lane.
@@ -288,7 +337,9 @@ function substep(s: RunState, dt: number) {
   s.score = Math.min(99999999, Math.floor(s.distance) + s.shells * 10);
 
   // Vertical.
-  const height = () => s.roll > 0 ? ROLL_HEIGHT : RUNNER_HEIGHT;
+  // Jumps and falls keep the trams' clock, so height follows the ground covered: a hit never moves where a jump lands.
+  // Slams and the stop after a crash stay on real time.
+  const fall = s.slam || s.crash > 0 ? dt : dt * pace;
   if (s.kite > 0) {
     s.y += (KITE_HEIGHT - s.y) * Math.min(1, dt * 4); s.vy = 0; s.grounded = false;
   } else {
@@ -298,9 +349,9 @@ function substep(s: RunState, dt: number) {
       else { s.grounded = false; s.vy = 0; s.gravity = jumpGravity(jumpSeconds(cruiseSpeed(s)), JUMP_APEX); }
     }
     if (!s.grounded) {
-      s.vy -= s.gravity * dt;
-      s.y += s.vy * dt;
-      const floor = supportAt(s, s.x, s.distance, Math.max(s.y, s.y - s.vy * dt));
+      s.vy -= s.gravity * fall;
+      s.y += s.vy * fall;
+      const floor = supportAt(s, s.x, s.distance, Math.max(s.y, s.y - s.vy * fall));
       if (s.y <= floor && s.vy <= 0) {
         s.y = floor; s.vy = 0; s.grounded = true; s.superJump = false;
         if (s.rollQueued) { s.roll = ROLL_SECONDS; s.rollQueued = false; }
@@ -312,25 +363,9 @@ function substep(s: RunState, dt: number) {
   }
   if (s.grounded && !s.slam) s.roll = Math.max(0, s.roll - dt);
 
-  // Collisions. Kite and the post-crash blink pass through; learning runs have no hazards.
-  if (!learn && s.kite <= 0 && s.recover <= 0 && !s.lives.invulnerable) {
-    for (const sec of s.sections) {
-      if (sec.start > s.distance + 70 || sec.start + sec.length + 80 < s.distance) continue;
-      for (const o of sec.obstacles) {
-        if (!collides(s, o, s.x, s.distance, s.y, height())) continue;
-        // Side bump: the overlap came only from moving sideways. Bounce back to the old lane.
-        if (s.laneTime > 0 && !collides(s, o, fromX, s.distance, s.y, height())) {
-          s.x = fromX; s.lane = Math.round(laneOfX(fromX)); s.laneFrom = laneOfX(fromX); s.laneTime = s.laneSeconds * .8;
-          s.bounce = Math.sign(o.lane - s.lane) || 1;
-          takeHit(s, false);
-        } else if (recovering) s.recover = dt; // The blink never runs out inside the thing it is passing through.
-        else takeHit(s, true);
-        if (s.status !== 'playing') return;
-        break;
-      }
-      if (s.recover > 0 || s.crash > 0) break;
-    }
-  }
+  // Collisions. Kite and the blink's own time pass through everything; learning runs have no hazards.
+  if (s.kite > 0) s.through = CLEAR;
+  else if (!learn && s.recover <= 0 && !s.lives.invulnerable) { touch(s, fromX); if (s.status !== 'playing') return; }
 
   // Shells, powers, gates, markers.
   const reach = s.magnet > 0 ? MAGNET_REACH : 0;
@@ -355,6 +390,8 @@ function substep(s: RunState, dt: number) {
       if (p.power === 'kite') {
         // A slam or queued roll from before the pickup must not fire when the glide ends.
         s.roll = 0; s.grounded = false; s.slam = false; s.rollQueued = false;
+        // The glide outlasts the crab, so it gives up at once.
+        s.wobble = 0;
         s.sections = [...s.sections, skySection(s.distance + 8, cruiseSpeed(s) * POWER_SECONDS.kite - 14, 900000 + s.nextSection, KITE_HEIGHT)];
       }
       cue(s, 'power');
@@ -430,6 +467,7 @@ export function validRun(v: unknown): v is RunState {
   if (!['playing', 'cleared', 'stumbled', 'rest'].includes(v.status as string) || !uint(v.lane, 2) || !finite(v.laneFrom, 0, 2) || !finite(v.x, -LANE_WIDTH, LANE_WIDTH) || !finite(v.distance, 0, 1e7) || !finite(v.time, 0, 1e7) || !finite(v.traffic, 0, 1e7) || !finite(v.slow, 0, 1) || !finite(v.y, 0, 20)) return false;
   if (!finite(v.laneSeconds, .01, 1) || !finite(v.laneTime, 0, 1) || !finite(v.vy, -100, 100) || !finite(v.gravity, 0, 1000) || !finite(v.support, 0, 20) || !finite(v.speed, 0, 100) || !finite(v.sectionStart, 0, 1e8)) return false;
   if (![v.roll, v.bufferTime, v.coyote, v.crash, v.recover, v.wobble, v.magnet, v.kite, v.sandals].every(n => finite(n, 0, 60)) || !finite(v.bounce, -1, 1)) return false;
+  if (!Array.isArray(v.through) || !v.through.every(n => uint(n)) || !(v.struck === -1 || uint(v.struck))) return false;
   if (![v.grounded, v.superJump, v.rollQueued, v.slam, v.shield].every(b => typeof b === 'boolean') || !['none', 'jump', 'duck'].includes(v.buffer as string) || !CUES.includes(v.cue as Cue) || !['none', ...POWER_KINDS].includes(v.lastPower as string)) return false;
   if (!Array.isArray(v.sections) || !v.sections.every(validSection) || !Array.isArray(v.gates) || !v.gates.every(validGate)) return false;
   if (!Array.isArray(v.collected) || !v.collected.every(n => uint(n)) || !Array.isArray(v.taken) || !v.taken.every(n => uint(n))) return false;
