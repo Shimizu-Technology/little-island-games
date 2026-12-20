@@ -359,18 +359,27 @@ describe('Helper\'s words on the start card and the Pause sheet', () => {
 });
 
 describe('the custom actions VoiceOver offers on the play area', () => {
-  it('are Left, Right, Rotate, Drop and Deck (the name on its card), in that order', () => {
-    expect(CARGO_ACTIONS.map((a) => a.label).join(' ')).toBe('Left Right Rotate Drop Deck');
+  it('are Left, Right, Turn, Drop and Deck, as the buttons and the card name them, in that order', () => {
+    expect(CARGO_ACTIONS.map((a) => a.label).join(' ')).toBe('Left Right Turn Drop Deck');
   });
 
   it('are what the play area tells a reader to use, with no touch move it would swallow; a browser has only the touch moves', () => {
     for (const [endless, sum] of [[false, null], [true, null], [false, 12]] as const) {
-      const said = surfaceLabel(endless, sum);
-      expect(said).toContain('Double tap to turn the bundle.');
-      // A double tap turns it, so Rotate needs no second name.
-      for (const { name, label } of CARGO_ACTIONS) if (name !== 'rotate') expect(said).toMatch(new RegExp(`\\b${label}\\b`));
-      expect(said).not.toMatch(/drag|flick|pull/i);
-      expect(surfaceLabel(endless, sum, true)).toMatch(/Tap to turn the bundle\. Drag sideways/);
+      for (const os of ['ios', 'android']) {
+        const said = surfaceLabel(endless, sum, os);
+        expect(said).toContain('Double tap to turn the bundle.');
+        // A double tap turns it, so Turn needs no second mention.
+        for (const { name, label } of CARGO_ACTIONS) if (name !== 'rotate') expect(said).toMatch(new RegExp(`\\b${label}\\b`));
+        expect(said).not.toMatch(/drag|flick|pull/i);
+        // Android's reader lists the other moves in a menu; only iOS steps through them with a swipe.
+        expect(/Swipe up or down/.test(said)).toBe(os === 'ios');
+        expect(/actions menu/.test(said)).toBe(os === 'android');
+      }
+      expect(surfaceLabel(endless, sum, 'web')).toMatch(/Tap to turn the bundle\. Drag sideways/);
+      // Waiting for Continue, a double tap only wakes the round, and during the count nothing moves.
+      expect(surfaceLabel(endless, sum, 'ios', 'tap')).toMatch(/\. Double tap to keep packing\.$/);
+      expect(surfaceLabel(endless, sum, 'web', 'tap')).toMatch(/\. Tap to keep packing\.$/);
+      expect(surfaceLabel(endless, sum, 'ios', 'count')).toMatch(/\. Get ready\.$/);
     }
     expect(surfaceLabel(false, 12)).toContain('Make rows that add up to 12.');
   });

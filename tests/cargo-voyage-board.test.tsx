@@ -369,6 +369,8 @@ describe('"Tide makes room!" and Continue', () => {
     // VoiceOver moves straight to Continue: no sheet closes here, so nothing else takes the focus.
     expect(runtime.focus).toContain(CONTINUE_NODE);
     expect(byId('cargo3d-hearts')).toEqual([]);
+    // The play area says the same: a double tap there only wakes the round.
+    expect(runtime.surface!.label).toBe(words.surfaceLabel(false, voyageSum('learn-1'), 'ios', 'tap'));
     // The round waits for as long as the child needs.
     const waiting = run().state;
     frames(300, 0.1);
@@ -379,6 +381,8 @@ describe('"Tide makes room!" and Continue', () => {
     expect(run().state.loads).toBe(waiting.loads);
     expect(run().state.piece.turn).toBe(waiting.piece.turn);
     expect(byId('cargo3d-continue-rescue')).toEqual([]);
+    frames(1);
+    expect(runtime.surface!.label).toBe(words.surfaceLabel(false, voyageSum('learn-1')));
   });
 
   it('moves VoiceOver to Continue after a Big Wave Rescue in World 1 too, naming the hearts left, one or more', () => {
@@ -444,12 +448,14 @@ describe('"Tide makes room!" and Continue', () => {
       const props = mount();
       frames(2);
       if (how === 'wave') fillTheHold();
-      // The last row: eight 1s in the bottom row, and an upright plank that drops into its last column, one canoe short of the target.
+      // The last row: eight 1s in the bottom row, and an upright plank that drops into its last column and sends the target.
       const s = run().state, board: (CargoRun['state']['board'][number])[] = s.board.map(() => null);
       for (let c = 0; c < 8; c++) board[13 * 9 + c] = { kind: 'crate', value: 1, stuck: false };
-      const canoes = cargoTarget('learn-1')! - 1;
+      // Two canoes short, or one short after one row that already missed.
+      const target = cargoTarget('learn-1')!, sent = how === 'missed sum' ? { canoes: target - 1, lines: target / 2 } : { canoes: target - 2, lines: (target - 2) / 2 };
+      expect(target % 2).toBe(0);
       act(() => {
-        run().state = { ...s, board, high: false, phase: 'play', beat: 0, pause: 'none', buffer: null, canoes, lines: canoes / 2, piece: { ...s.piece, bundle: 0, turn: 1, value: how === 'missed sum' ? 2 : 1 }, col: 7, row: 0 };
+        run().state = { ...s, board, high: false, phase: 'play', beat: 0, pause: 'none', buffer: null, ...sent, piece: { ...s.piece, bundle: 0, turn: 1, value: how === 'missed sum' ? 2 : 1 }, col: 7, row: 0 };
         run().press('drop');
       });
       frames(120);

@@ -222,7 +222,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       else run.press(action);
     },
   }), [run]);
-  const label = useMemo(() => surfaceLabel(endless, hud.sum, Platform.OS === 'web'), [endless, hud.sum]);
+  const label = surfaceLabel(endless, hud.sum, Platform.OS, hud.count !== null ? 'count' : hud.waiting ? 'tap' : null);
   // After a full hold (a Big Wave Rescue, or Number Voyage's "Tide makes room!" wave), VoiceOver moves
   // to Continue, which names what happened. A Pause opened during the rescue wait closes its sheet when
   // it ends, and the shared screen then sends the reader to its own place first; this effect runs after

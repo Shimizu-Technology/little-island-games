@@ -27,13 +27,13 @@ import { cardBundle, rowsLabel, sailCallout, TIDE_ROOM } from './words';
 /** What a screen reader's custom actions on the play area do: the same five moves as the optional buttons. */
 export type CargoAction = 'left' | 'right' | 'rotate' | 'drop' | 'hold';
 /**
- * The play area's custom actions (spec: "VoiceOver"): Left, Right, Rotate, Drop and Hold (named Deck, as its card is), there
- * whether or not "Show buttons" is on. VoiceOver offers them by swiping up or down on the play area.
+ * The play area's custom actions (spec: "VoiceOver"): Left, Right, Rotate, Drop and Hold, there whether or not
+ * "Show buttons" is on. Rotate and Hold are said as Turn and Deck, as the button and the card are. VoiceOver offers them by swiping up or down on the play area.
  */
 export const CARGO_ACTIONS: readonly { name: CargoAction; label: string }[] = [
   { name: 'left', label: 'Left' },
   { name: 'right', label: 'Right' },
-  { name: 'rotate', label: 'Rotate' },
+  { name: 'rotate', label: 'Turn' },
   { name: 'drop', label: 'Drop' },
   { name: 'hold', label: 'Deck' },
 ];
