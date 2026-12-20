@@ -199,7 +199,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   // Help, the hint and "Try another" are placed so that at the largest text they stay whole and clear (groveFit.ts).
   const place = groveHelpPlace(framing, hud.hint?.groups);
   // In Help's own place the hint takes the button's spot, so a screen reader standing on Help would be left nowhere:
-  // it moves to the hint, which it then reads once. Where Help stays, and in a browser, the hint is said aloud instead.
+  // it moves to the hint, which it then reads once. Where Help stays, the hint is announced instead.
+  // (In a browser neither call does anything yet: react-native-web's announcement is empty.)
   const hintRef = useRef(null);
   const hintSays = hud.hint?.text, movesReader = !place.hint && Platform.OS !== 'web';
   useEffect(() => {
