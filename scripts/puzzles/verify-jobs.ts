@@ -36,5 +36,5 @@ export async function checkFamilies(ids: readonly string[], shipping: boolean, j
 /** The other end: checks one family and sends the answer to the parent. */
 export function sendFamilyCheck(id: string, shipping: boolean) {
   if (!process.send) throw new Error('verify-family only runs inside verify.');
-  process.send(verifyFamily(productionDirs, readCatalog(productionDirs), id, families.find(f => f.id === id), { shipping }), () => process.disconnect());
+  process.send(verifyFamily(productionDirs, readCatalog(productionDirs), id, families.find(f => f.id === id), { shipping }), () => process.disconnect?.());
 }
