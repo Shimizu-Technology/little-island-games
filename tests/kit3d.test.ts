@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Material, Mesh, Scene, type BufferGeometry, type Object3D, type WebGLProgramParametersWithUniforms } from 'three';
+import { Material, Mesh, Raycaster, Scene, Vector3, type BufferGeometry, type Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import {
   accessories,
   brows,
@@ -161,6 +161,28 @@ describe('kit3d Islander rig with face', () => {
     addLights(new Scene());
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('shows tied hair from the front, with and without a hat, so it never reads as short hair', () => {
+    // How much of the view straight ahead (a 2.8 cm grid around the head) this look covers.
+    const frontOf = (look: Partial<IslanderLook>) => {
+      const rig = wearing(look), cells = new Set<string>(), ray = new Raycaster();
+      const head = rig.head.children.filter((o): o is Mesh => o instanceof Mesh && o.material === materials.lit);
+      rig.root.updateMatrixWorld(true);
+      for (let x = -.56; x <= .56; x += .028) for (let y = 1.2; y <= 2; y += .028) {
+        ray.set(new Vector3(x, y, -3), new Vector3(0, 0, 1));
+        if (ray.intersectObjects(head, false).length) cells.add(`${x.toFixed(3)},${y.toFixed(3)}`);
+      }
+      rig.dispose();
+      return cells;
+    };
+    for (const hat of ['none', 'sunhat', 'bookworm-beanie'] as const) {
+      const short = frontOf({ hairStyle: 'crop', hat });
+      for (const [hairStyle, least] of [['ponytail', 30], ['braids', 50], ['pigtails', 50]] as const) {
+        const extra = [...frontOf({ hairStyle, hat })].filter(cell => !short.has(cell)).length;
+        expect(extra, `${hairStyle} + ${hat}`).toBeGreaterThanOrEqual(least);
+      }
+    }
   });
 
   it("leaves the scene's materials and a game's own props alone when it is freed", () => {

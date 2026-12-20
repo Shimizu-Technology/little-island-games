@@ -215,15 +215,29 @@ function hairParts(c: IslanderStyle, face: boolean): BufferGeometry[] {
     case 'top-knot':
       return [frontCap(), ...softBangs(), ...(covered ? [] : [ball(.1, [0, .42, .04], h, 10)])];
     case 'ponytail':
-      return [frontCap(), ...sideSwept(), ball(.05, [0, .25, .22], c.trim, 8), capsule(.065, .2, [0, .08, .27], h, [.35, 0, 0])];
+      // High and to one side, as in the drawn Islander (src/islander/rig/hairArt.ts): tied behind the head it can't be seen
+      // from the front, and the child looks short-haired. Under a hat it is tied lower, clear of the brim.
+      return covered
+        ? [frontCap(), ball(.045, [-.2, .19, .085], c.trim, 7), capsule(.05, .2, [-.214, .055, .095], h, [0, 0, -.02], 8)]
+        : [
+            frontCap(), ...sideSwept(),
+            // Inside the width of the arms: the Rail Parade garden and the Canoe Cargo pier give the Islander no more room.
+            ball(.055, [-.115, .375, .07], c.trim, 7),
+            ball(.062, [-.185, .365, .08], h, 8),
+            capsule(.054, .17, [-.212, .23, .088], h, [0, 0, -.04], 7),
+          ];
     case 'pigtails':
       return [frontCap(), ...softBangs(), ball(.042, [-.19, .18, .09], c.trim, 8), ball(.042, [.19, .18, .09], c.trim, 8), capsule(.055, .16, [-.22, .08, .1], h, [.2, 0, -.4]), capsule(.055, .16, [.22, .08, .1], h, [.2, 0, .4])];
     case 'braids':
       return [
         frontCap(), ...sideSwept(),
-        capsule(.045, .3, [-.12, -.02, .17], h, [.12, 0, -.08]),
-        capsule(.045, .3, [.12, -.02, .17], h, [.12, 0, .08]),
-        ball(.038, [-.13, -.17, .19], c.trim, 7), ball(.038, [.13, -.17, .19], c.trim, 7),
+        // Beside the neck, so both plaits show from the front; straight down the back they hide behind the head.
+        ...[-1, 1].flatMap(side => [
+          ball(.053, [side * .2, .115, .062], h, 7, [1, .95, 1]),
+          ball(.055, [side * .216, .04, .07], h, 7, [1, .9, 1]),
+          ball(.05, [side * .218, -.032, .078], h, 7, [1, .95, 1]),
+          ball(.036, [side * .214, -.088, .084], c.trim, 6),
+        ]),
       ];
     case 'bob':
       // Plush chin-skimming bob: seamless crown + back dome + tucked cheek-framing panels, leaving the face open.
