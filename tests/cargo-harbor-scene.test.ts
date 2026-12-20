@@ -43,6 +43,7 @@ import {
   type HarborSceneFrame,
 } from '../src/arcade/games/canoe-cargo/three';
 import { apart, contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
+import { PEAK_CANOES } from './helpers/cargo-harbor';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -680,7 +681,7 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
                 landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
                 // CC1.20: Helper's golden shimmer on a four-cell hint spot (drawn in Number Voyage only).
                 hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
-                canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
+                canoes: PEAK_CANOES,
                 dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
                 // CC1.09's effects, all at once: a Full Voyage's gold flash, lantern glow, spotlight and spray, the hull moving and Poko cheering.
