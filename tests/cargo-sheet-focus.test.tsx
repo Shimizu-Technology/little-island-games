@@ -61,7 +61,7 @@ vi.mock('react-native', () => {
     },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
-    // Animations take their time on the test's timers (real ones, except where a test holds them) and arrive at the end; a new one, or setValue, stops the one before.
+    // Animations take their time on the test's timers and arrive at the end; a new one, or setValue, stops the one before.
     Animated: {
       createAnimatedComponent: (c: unknown) => c,
       View: 'AnimatedView',
@@ -165,7 +165,8 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown; testID?: string }>): Node & { scrollTo(): void } =>
   ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, testID: element.props.testID, scrollTo() {} });
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
-const wait = (ms: number) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
+/** The test moves the clock itself, so a busy machine can't finish an animation early or late. */
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const tap = (node: ReactTestInstance) => act(async () => { node.props.onPress(); });
 const sent = () => reader.sent.map(s => s.node as Node);
 const byTestID = (id: string) => root!.root.findAll(n => n.props.testID === id && typeof n.type === 'string');
@@ -191,7 +192,8 @@ async function playing(level: string) {
   // A 3D level's lesson sits in the shared frame, whose button starts the round.
   await tap(button(/I’m ready · let’s play/));
   // The board loads lazily, the first time a 3D round needs it.
-  for (let i = 0; i < 200 && !gl.stage; i++) await wait(10);
+  // Loading is real work, not a timer: wait for it, however long this machine takes.
+  while (!gl.stage) await act(async () => { await new Promise(r => setImmediate(r)); });
   expect(byTestID('cargo3d-board')).toHaveLength(1);
   await wait(SHEET_MS);
   // The round moves: a bundle falls, and one is sent down to land.
@@ -203,6 +205,7 @@ async function playing(level: string) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(gl, { stage: null, run: null, surface: null });
@@ -213,6 +216,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -318,7 +322,7 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     await frames(10);
     expect(sent().map(n => n.label)).toEqual(['Pause', rescue, 'Your game is paused']);
     expect(sent().at(-1)).toMatchObject({ type: 'Text' });
-  }, 60_000);
+  });
 
   it('paused again before the board moved the reader, it leaves the reader on the open sheet', async () => {
     await playing('w1-1');
@@ -327,20 +331,14 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     reader.sent = [];
     // Resume, then Pause again in the same moment: the board's move is called off with the round it was for.
     // "The same moment" is held still: timers wait for the test, so a slow host cannot run the board's move
-    // between the two taps (on real timers it could, and the test then failed under load). Advancing past the
-    // sheet afterwards runs every timer still pending. A move that was not called off would find Continue already
+    // between the two taps. Advancing past the sheet afterwards runs every timer still pending. A move that was not called off would find Continue already
     // gone and send the reader nowhere, so this checks where the reader ends up, not the call-off itself.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      await act(async () => { button(/^Resume play$/).props.onPress(); });
-      // The moment under test: Continue is back and only the shared call has gone; the board's move still waits.
-      expect(byTestID('cargo3d-continue')).toHaveLength(1);
-      expect(sent().map(n => n.label)).toEqual(['Pause']);
-      await tap(labelled('Pause'));
-      await act(async () => { await vi.advanceTimersByTimeAsync(SHEET_MS); });
-    } finally {
-      vi.useRealTimers();
-    }
+    await act(async () => { button(/^Resume play$/).props.onPress(); });
+    // The moment under test: Continue is back and only the shared call has gone; the board's move still waits.
+    expect(byTestID('cargo3d-continue')).toHaveLength(1);
+    expect(sent().map(n => n.label)).toEqual(['Pause']);
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS);
     expect(sent().map(n => n.label)).not.toContain('Continue. Then 3, 2, 1.');
     expect(sent().at(-1)).toMatchObject({ type: 'Text', label: 'Your game is paused' });
   });
