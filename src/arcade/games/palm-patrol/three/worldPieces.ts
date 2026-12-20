@@ -319,7 +319,7 @@ const kind = (k: Omit<PropKind, 'lift' | 'motion' | 'renderOrder'> & Partial<Pic
 
 /** Each world's own pieces (none in Coconut Cove). */
 export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
-  const [canopyTop, canopyFront] = PROP_ZONES.canopyY, [shoreTop, shoreBottom] = PROP_ZONES.shoreY, [seaTop] = PROP_ZONES.seaY;
+  const [, canopyFront] = PROP_ZONES.canopyY, [shoreTop, shoreBottom] = PROP_ZONES.shoreY, [seaTop] = PROP_ZONES.seaY;
   const shore = (shoreTop + shoreBottom) / 2, shoreJitter = (shoreBottom - shoreTop) / 2;
   switch (world) {
     case 'w2':

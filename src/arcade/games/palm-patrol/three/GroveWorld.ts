@@ -712,7 +712,6 @@ export class GroveWorld {
   }
 
   private placeScenery(f: GroveFraming, clock: number, rm: boolean): void {
-    const at: [number, number, number] = [0, 0, 0];
     // Pieces are culled by their drawn reach; a few units of slack cover the frond sway.
     const pad = 8;
     const inView = (x0: number, x1: number, y0: number, y1: number) => x1 >= f.viewLeft - pad && x0 <= f.viewRight + pad && y1 >= f.viewTop - pad && y0 <= f.viewBottom + pad;

@@ -64,10 +64,10 @@ const clear = (w: GroveWorld): Box => {
   return { x0: f.viewLeft, x1: f.viewRight, y0: ((f.sideHud ? 0 : f.insets.top + 36) - f.boxTop) / f.scale, y1: f.viewBottom };
 };
 const within = (b: Box, v: Box) => b.x0 >= v.x0 && b.x1 <= v.x1 && b.y0 >= v.y0 && b.y1 <= v.y1;
-function stand(world: GroveWorldId, d: (typeof DEVICES)[number], use: (w: GroveWorld, prop: (name: string) => InstancedMesh) => void) {
+function stand(world: GroveWorldId, d: (typeof DEVICES)[number], look: (w: GroveWorld, prop: (name: string) => InstancedMesh) => void) {
   const w = new GroveWorld(defaultLook, { world });
   w.update(frame(d));
-  use(w, (name) => inside(w).props.batches().find((b) => b.name === `${world}.${name}`)!.mesh);
+  look(w, (name) => inside(w).props.batches().find((b) => b.name === `${world}.${name}`)!.mesh);
   w.dispose();
 }
 

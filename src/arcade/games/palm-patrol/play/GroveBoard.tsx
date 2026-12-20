@@ -20,7 +20,7 @@ import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
 import { stageInsets } from './framing';
 import { BADGE_LIFT, BADGE_MIN_PT, BADGE_U, PROMPT_Y } from './groveLayout';
 import {
-  COLUMN_GAP, DOT_TEXT_MAX, dotRows, dotsPerRow, groveHelpPlace, HELP_LINE, HELP_LINES, HELP_TEXT_MAX, HELP_Y, HINT_FONT, HINT_GAP, HINT_LINE, HINT_LINES, HINT_MAX_W, HINT_PAD, hintWidth,
+  DOT_TEXT_MAX, dotRows, dotsPerRow, groveHelpPlace, HELP_LINE, HELP_LINES, HELP_TEXT_MAX, HELP_Y, HINT_FONT, HINT_GAP, HINT_LINE, HINT_MAX_W, HINT_PAD, hintLines, hintWidth,
   HINT_TEXT_MAX, NOTICE_LINE, NOTICE_Y, SIDE_STATS_TOP, STAT_GAP, STAT_LINE, STAT_TEXT_MAX,
 } from './groveFit';
 import { BeetlePresses, groveKey, groveKeyUp, GroveRun, type GroveEnding, type GroveMoment } from './groveRun';
@@ -203,8 +203,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     <Text maxFontSizeMultiplier={STAT_TEXT_MAX} style={styles.stat} testID="grove-fact" accessibilityLabel={hud.fact}>{hud.fact}</Text>
     <Text maxFontSizeMultiplier={STAT_TEXT_MAX} style={styles.stat} testID="grove-score" accessibilityLabel={`Score ${hud.score}`}>{hud.score}</Text>
   </>;
-  const hint = hud.hint ? <View pointerEvents="none" testID="grove-hint" style={[styles.hint, place.hint ? { position: 'absolute', ...place.hint } : null]}>
-    <Text maxFontSizeMultiplier={HINT_TEXT_MAX} numberOfLines={HINT_LINES} style={styles.hintText}>{hud.hint.text}</Text>
+  const hint = hud.hint ? <View pointerEvents={place.hint ? 'none' : 'auto'} testID="grove-hint" style={[styles.hint, place.hint ? { position: 'absolute', ...place.hint } : null]}>
+    <Text maxFontSizeMultiplier={HINT_TEXT_MAX} numberOfLines={hintLines(place)} adjustsFontSizeToFit style={styles.hintText}>{hud.hint.text}</Text>
     {hud.hint.groups.map((g, i) => <View key={i} testID={`grove-dots-${i + 1}`} accessible accessibilityLabel={`${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`}
       style={[styles.dots, { gap: place.grid.gap }]}>
       {dotRows(g, perRow).map((row, r) => <View key={r} testID="grove-dot-row" style={[styles.dotRow, { gap: place.grid.gap }]}>
@@ -243,11 +243,11 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     {hud.notice ? <View pointerEvents="none" testID="grove-notice" style={[styles.center, { top: place.notice.top, left: boxLeft, width: boxWidth }]}>
       <Text maxFontSizeMultiplier={place.notice.textMax} numberOfLines={1} adjustsFontSizeToFit style={[styles.notice, { paddingVertical: place.notice.padY }]}>{hud.notice}</Text>
     </View> : null}
-    {/* On a tall screen Help and its worked hint share one column, so the hint always stacks below the button. On a
-        short landscape phone the hint sits in the right margin instead, beside the beetles, where it has room. */}
+    {/* On a tall screen the worked hint takes Help's place, so it ends above the leaf shields and the launcher; it
+        keeps its touches, so a second tap on Help tosses nothing. On a short landscape phone the hint sits in the
+        right margin instead, beside the beetles, where it has room, and Help stays. */}
     {!hud.over ? <View pointerEvents="box-none" testID="grove-help" style={[styles.helpColumn, place.help]}>
-      <Button quiet compact disabled={!running || !hud.canHelp} onPress={() => run.help()} maxFontSizeMultiplier={HELP_TEXT_MAX} numberOfLines={HELP_LINES} textStyle={styles.helpText}>Help · count it together</Button>
-      {place.hint ? null : hint}
+      {hint && !place.hint ? hint : <Button quiet compact disabled={!running || !hud.canHelp} onPress={() => run.help()} maxFontSizeMultiplier={HELP_TEXT_MAX} numberOfLines={HELP_LINES} textStyle={styles.helpText}>Help · count it together</Button>}
     </View> : null}
     {!hud.over && place.hint ? hint : null}
     {!hud.tossed && !hud.over ? <View pointerEvents="none" testID="grove-tip" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -271,8 +271,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   badgeGlow: { borderColor: '#FFD34D', borderWidth: 4, shadowColor: '#FFD34D', shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   badgeText: { color: GROVE_ACTORS.badgeDigit, fontWeight: '900', fontVariant: ['tabular-nums'] },
   center: { position: 'absolute', alignItems: 'center' },
-  // Help and the worked hint stack in one column with a gap, as in the 2D grove, so they never overlap.
-  helpColumn: { position: 'absolute', alignItems: 'center', flexDirection: 'column', gap: COLUMN_GAP },
+  // Help, or the worked hint in its place, centred under the beetles.
+  helpColumn: { position: 'absolute', alignItems: 'center' },
   helpText: { lineHeight: HELP_LINE, textAlign: 'center' },
   notice: { color: '#173D4A', fontSize: 20, lineHeight: NOTICE_LINE, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.9)', paddingHorizontal: 16, borderRadius: 18, overflow: 'hidden' },
   hint: { backgroundColor: '#FFF5D8', padding: HINT_PAD, borderRadius: 18, gap: HINT_GAP, maxWidth: HINT_MAX_W },

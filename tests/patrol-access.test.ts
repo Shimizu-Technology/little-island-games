@@ -19,13 +19,14 @@ import { TICKS_PER_SECOND } from '../src/arcade/games/palm-patrol/patrol/tuning'
 import { PatrolRun } from '../src/arcade/games/palm-patrol/play/controller';
 import { stageInsets } from '../src/arcade/games/palm-patrol/play/framing';
 import {
-  COLUMN_GAP, dotRows, dotsPerRow, DOTS_ROOMY, EDGE, groveHelpPlace, helpHeight, hintBottom, hintHeight, hintWidth, HELP_TEXT_MAX, HINT_MAX_W, HINT_PAD, HINT_TEXT_MAX, DOT_TEXT_MAX,
+  dotRows, dotsPerRow, DOTS_ROOMY, EDGE, groveHelpPlace, helpHeight, hintBottom, hintHeight, hintWidth, HELP_TEXT_MAX, HINT_END_Y, HINT_MAX_W, HINT_PAD, HINT_TEXT_MAX, DOT_TEXT_MAX,
   noticeHeight, sideStatsBottom,
 } from '../src/arcade/games/palm-patrol/play/groveFit';
 import { GROVE_HELPER, nextFactWords, SCREEN_HELPER, spokenPrompt } from '../src/arcade/games/palm-patrol/play/numberGrove';
 import { DIVE_WORDS, heartWords, REPAIR_WORDS, REPEAT_TICKS, REST_WORDS, resultWords, TWIN_WORDS, waveWords, PatrolAnnouncer } from '../src/arcade/games/palm-patrol/play/voice';
 import { PATROL_FREE_PLAY_HELPER, PATROL_HELPER } from '../src/arcade/games/palm-patrol/play/words';
-import { groveFraming } from '../src/arcade/games/palm-patrol/three/view';
+import { screenBounds, shieldGeometry } from '../src/arcade/games/palm-patrol/three/pieces';
+import { groveFraming, SHIELD_Y } from '../src/arcade/games/palm-patrol/three/view';
 import { botRound, driveTicks } from './helpers/palm-drive';
 
 type Said = { tick: number; words: string }[];
@@ -218,7 +219,15 @@ function everyHint() {
   return seen;
 }
 
+/** The highest any leaf shield is drawn, read from its own model: above this line there is only sand. */
+const SHIELDS_TOP = SHIELD_Y + Math.min(...([1, 2, 3] as const).map((wear) => { const g = shieldGeometry(wear), top = screenBounds(g).minY; g.dispose(); return top; }));
+
 describe('Number Grove at the largest text (up to 2×), on every screen', () => {
+  it('ends the hint above the drawn leaf shields', () => {
+    expect(HINT_END_Y).toBeLessThanOrEqual(SHIELDS_TOP);
+    expect(SHIELDS_TOP - HINT_END_Y).toBeLessThan(8);
+  });
+
   const hints = everyHint();
 
   it('knows every hint a round can show, the tall subtraction ones included', () => {
@@ -247,6 +256,12 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
         const end = hintBottom(p, groups);
         worst = Math.max(worst, end);
         expect(end, `${prompt} on the ${s.name}`).toBeLessThanOrEqual(bottom);
+        if (!f.sideHud) {
+          // On a tall screen, or an iPad on its side, the hint hides neither the leaf shields nor the launcher under them.
+          expect(end, `${prompt} over the shields on the ${s.name}`).toBeLessThanOrEqual(at(SHIELDS_TOP));
+          // A group of ten is one row of ten.
+          for (const g of groups) if (g.length <= 10) expect(dotRows(g, dotsPerRow(hintWidth(p), p.grid)), `${prompt} on the ${s.name}`).toHaveLength(1);
+        }
         // Every row of dots fits inside the cream card, which is never wider than HINT_MAX_W (an iPad in portrait).
         const width = hintWidth(p), per = dotsPerRow(width, p.grid);
         expect(width).toBeLessThanOrEqual(Math.min((p.hint ?? p.help).width, HINT_MAX_W));
@@ -272,7 +287,7 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
     expect(dotRows(groups[0], perRow).length).toBe(Math.ceil(18 / perRow));
     expect(place.hint!.top + hintHeight(groups, place.hint!.width, place.grid)).toBeLessThanOrEqual(375 - EDGE / 2);
     // Before PP1.14 this hint stacked under Help in the grove's own column, which ran past the bottom edge.
-    const stacked = place.help.top + helpHeight() + COLUMN_GAP + hintHeight(groups, place.help.width, place.grid);
+    const stacked = place.help.top + helpHeight() + 6 + hintHeight(groups, place.help.width, place.grid);
     expect(stacked).toBeGreaterThan(375);
   });
 

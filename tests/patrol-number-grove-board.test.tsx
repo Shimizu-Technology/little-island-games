@@ -71,6 +71,8 @@ const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine'
 const { roundFacts } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
 const { stageInsets } = await import('../src/arcade/games/palm-patrol/play/framing');
+/** Where the leaf shields' drawn tops begin (logical units; tests/patrol-access.test.ts reads it from the model). */
+const SHIELD_TOP = 436;
 const { palmTally, resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
 
 const FRAME = 1 / 60;
@@ -248,44 +250,52 @@ describe('answering', () => {
       hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
     expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
-    expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
+    // The hint has taken the button's place.
+    expect(all(n => (n.type as unknown) === 'Button')).toHaveLength(0);
   });
 
   // On a short landscape phone the hint moves into the right margin instead (PP1.14): see the test after this one.
   for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [375, 667, 68], [1133, 744, 72]] as const)
-    it(`stacks the worked hint below Help in one column, clear of the beetles, at ${w} x ${h} and the largest text`, async () => {
+    it(`puts the worked hint in Help's place, clear of the beetles, the leaf shields and the launcher, at ${w} x ${h} and the largest text`, async () => {
       await mount({ width: w, height: h, overlayTop: top });
       await untilAsking();
       const f = groveFraming(w, h, stageInsets(top));
-      const help = () => all(n => (n.type as unknown) === 'Button')[0];
-      await act(async () => (help().props.onPress as () => void)());
+      const buttons = () => all(n => (n.type as unknown) === 'Button');
+      const kinds = () => (byId('grove-help').children as ReactTestInstance[]).map(k => (typeof k.type === 'string' ? k.type : 'composite'));
+      const beetles = flat(byId('grove-beetle-1').props.style);
+      expect(kinds()).toEqual(['Button']);
+      // The largest text the board allows here: Help at 1.4 times, the hint at 1.3, the dots at 1.2.
+      expect(buttons()[0].props.maxFontSizeMultiplier).toBe(1.4);
+      await act(async () => (buttons()[0].props.onPress as () => void)());
       await frame();
-      const column = byId('grove-help'), hint = byId('grove-hint');
-      const style = flat(column.props.style);
-      // One absolutely placed column under the beetles' tap columns; Help first, then the hint, a gap between.
+      // The hint alone, where the button was: there is no room for both above the shields.
+      expect(buttons()).toHaveLength(0);
+      expect(kinds()).toEqual(['View']);
+      const hint = byId('grove-hint'), style = flat(byId('grove-help').props.style);
+      expect((byId('grove-help').children as ReactTestInstance[])[0]).toBe(hint);
       expect(style.position).toBe('absolute');
       expect(Number(style.top)).toBeCloseTo(f.boxTop + HELP_Y * f.scale, 6);
-      const beetles = flat(byId('grove-beetle-1').props.style);
-      expect(Number(style.top)).toBeGreaterThanOrEqual(Number(beetles.top) + Number(beetles.height) - 1e-6);
-      expect(Number(beetles.top) + Number(beetles.height)).toBeCloseTo(f.boxTop + PICK_BOTTOM * f.scale, 6);
-      expect(style.flexDirection ?? 'column').toBe('column');
-      expect(Number(style.gap)).toBeGreaterThan(0);
-      const kids = column.children as ReactTestInstance[];
-      expect(kids.map(k => (typeof k.type === 'string' ? k.type : 'composite'))).toEqual(['Button', 'View']);
-      expect(kids[0]).toBe(help());
-      expect(kids[1]).toBe(hint);
-      // Neither is placed on its own, so however tall Help grows with the text, the hint starts below it.
-      for (const k of kids) {
-        const own = flat(k.props.style);
-        expect(own.position, k.props.testID).toBeUndefined();
-        expect(own.top, k.props.testID).toBeUndefined();
-      }
-      // The largest text the board allows here: Help and the hint at 1.4 times, the dots at 1.2 times.
-      expect(help().props.maxFontSizeMultiplier).toBe(1.4);
-      const texts = hint.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text');
-      expect(texts.length).toBeGreaterThan(1);
-      for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.4);
       expect(Number(style.width)).toBeCloseTo(Math.max(0, f.boxWidth - 16), 6);
+      expect(Number(beetles.top) + Number(beetles.height)).toBeCloseTo(f.boxTop + PICK_BOTTOM * f.scale, 6);
+      expect(Number(style.top)).toBeGreaterThanOrEqual(Number(beetles.top) + Number(beetles.height) - 1e-6);
+      // Its tallest, from what is drawn: its padding, two lines of words, and every row of fixed cells and gaps.
+      const card = flat(hint.props.style), groups = hint.findAll((n: ReactTestInstance) => /^grove-dots-/.test(String(n.props.testID)) && typeof n.type === 'string');
+      const words = hint.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text')[0];
+      expect([words.props.numberOfLines, words.props.maxFontSizeMultiplier]).toEqual([2, 1.3]);
+      let tall = 2 * Number(card.padding) + 2 * 1.3 * Number(flat(words.props.style).lineHeight);
+      for (const g of groups) {
+        const rows = g.children as ReactTestInstance[], cell = flat((rows[0].children[0] as ReactTestInstance).props.style);
+        tall += Number(card.gap) + rows.length * Number(cell.height) + (rows.length - 1) * Number(flat(g.props.style).gap);
+      }
+      expect(Number(style.top) + tall).toBeLessThanOrEqual(f.boxTop + SHIELD_TOP * f.scale);
+      // It keeps its own touches, so a second tap where Help was never tosses at a beetle.
+      expect(hint.props.pointerEvents).toBe('auto');
+      // Help is back with the next fact.
+      const fact = facts()[0];
+      await press(fact.values.indexOf(fact.answer));
+      await frames(0.7);
+      await untilAsking();
+      expect(kinds()).toEqual(['Button']);
     });
 
   // The served round that reaches a worked hint with more dots in a group than fit across the card soonest.
