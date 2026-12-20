@@ -783,10 +783,10 @@
       "games": [],
       "dimensions": [
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
-        "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult then voluntary the child; 10 min heat."
+        "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult, then the child voluntarily; 10 min heat."
       ],
       "executor": "Leon or named adult; the child only voluntarily",
-      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult then voluntary the child; 10 min heat.",
+      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult, then the child voluntarily; 10 min heat.",
       "savedOutcome": "Committed room matches intended targets; timing and thermal traces meet Home table.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
       "gate": "RC physical",

@@ -15708,7 +15708,7 @@
         "physical iPad mini 6 / iOS 26 / complete named protocol"
       ],
       "executor": "Leon or named adult; the child only voluntarily",
-      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult then voluntary the child; 10 min heat.",
+      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult, then the child voluntarily; 10 min heat.",
       "savedOutcome": "Committed room matches intended targets; timing and thermal traces meet Home table.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
       "gate": "RC physical",

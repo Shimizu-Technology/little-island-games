@@ -2,7 +2,7 @@
 
 ## Scope and acceptance
 
-Private offline family play for the family. Source base: main `1700d54`, 2 November 2026. The supplied v3 COMMON, core BRIEF, Toca SPEC rules 1–63, home audit and native hands-on report define this work. Existing PRD/QA explain recovery and separate family/public release gates. Brain Dump's bounded project search contained no newer Island Home decision. This slice owns pure scene rules and reducer integration; RUNTIME owns native interaction/rendering and RIG owns precise silhouettes and attachment anchors.
+Private offline play for the family. Source base: main `1700d54`, 2 November 2026. The supplied v3 COMMON, core BRIEF, Toca SPEC rules 1–63, home audit and native hands-on report define this work. Existing PRD/QA explain recovery and separate family/public release gates. Brain Dump's bounded project search contained no newer Island Home decision. This slice owns pure scene rules and reducer integration; RUNTIME owns native interaction/rendering and RIG owns precise silhouettes and attachment anchors.
 
 Acceptance is deterministic preview/commit, visible fallback, contained attachment groups, atomic travel/consumption/undo, immutable migration, a passing full engineering gate, audit regression fixtures and a measured resolver benchmark. Browser images establish only the exercised web behavior. Native and physical family acceptance remain with the lead.
 

@@ -4,7 +4,7 @@ For the program/4.0 required coverage, execution protocol and historical observa
 
 The learning-growth/build13 implementation and its remaining device/audio acceptance are recorded in [LEARNING_GROWTH.md](LEARNING_GROWTH.md). This is the historical first-release ledger. Current V2 source/build evidence, remaining integration gates and physical family checks are recorded in [V2_QA.md](V2_QA.md). Leon has explicitly authorized reviewed source integration and an internal beta; physical/child and public-release acceptance remain separate.
 
-Executor: agent for automated/browser/simulator checks; Leon/the child for physical-device usability. Comprehensive first-release scope. Record exact source/build and evidence before calling a scenario passed. Case status includes every required device dimension; browser-only coverage remains partial until native acceptance is recorded.
+Executor: agent for automated/browser/simulator checks; Leon and the child for physical-device usability. Comprehensive first-release scope. Record exact source/build and evidence before calling a scenario passed. Case status includes every required device dimension; browser-only coverage remains partial until native acceptance is recorded.
 
 | ID  | Required journey                              | Expected outcome                                                  | Status                                                           |
 | --- | --------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -99,7 +99,7 @@ This passes beta delivery to the invited account. It does not pass physical inst
 
 ## Family feedback integration, October 19, 2026
 
-Leon explicitly requested review, fixes and merge of PR1 after testing TestFlight build4 on his phone. His screenshots establish adult phone installation, home/Tic/checkers/word play and the reported defects. They do not establish the child/iPad/offline/audio/VoiceOver acceptance. TestFlight installation supersedes device-registration requirements for A15. Earlier blanket PR holds above describe the previous agent's release workflow; the current source-integration gates and execution ledger are in [POLISH_REVIEW.md](POLISH_REVIEW.md). Public release and the unfinished family acceptance matrix remain separate and unpassed.
+Leon explicitly requested review, fixes and merge of PR1 after testing TestFlight build4 on his phone. His screenshots establish adult phone installation, home/Tic/checkers/word play and the reported defects. They do not establish child/iPad/offline/audio/VoiceOver acceptance. TestFlight installation supersedes device-registration requirements for A15. Earlier blanket PR holds above describe the previous agent's release workflow; the current source-integration gates and execution ledger are in [POLISH_REVIEW.md](POLISH_REVIEW.md). Public release and the unfinished family acceptance matrix remain separate and unpassed.
 
 
 ## Math practice and optional practice before play — 26 October 2026

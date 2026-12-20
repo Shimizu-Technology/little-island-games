@@ -6,7 +6,7 @@ Implementation branch: `p4/b12-kitchen-crash-fix-and-beach-floaty-swim`, based o
 
 Sources: Leon and the child's Build 11 physical-device feedback in the implementation brief, `docs/PRD.md`, `docs/QA.md`, `docs/QA_MATRIX.md`, and the existing Home scene engine. Little Island is an offline family game collection. Home edits must remain reversible, versioned and validated; the 180 published save banks are immutable.
 
-Required affected journeys: rapid Kitchen dragging near trash/appliances/portals without unsafe UI-thread calls; floaty-to-friend and friend-to-floaty; move a wearer around either lagoon; take off or swap the ring; free swimming; tap/drop splash; Undo/Redo and reload; Reduce Motion and hidden-room/unmount cleanup. Agent executes automated/browser checks; Leon/the child retain physical iPhone/iPad acceptance.
+Required affected journeys: rapid Kitchen dragging near trash/appliances/portals without unsafe UI-thread calls; floaty-to-friend and friend-to-floaty; move a wearer around either lagoon; take off or swap the ring; free swimming; tap/drop splash; Undo/Redo and reload; Reduce Motion and hidden-room/unmount cleanup. Agent executes automated/browser checks; Leon and the child retain physical iPhone/iPad acceptance.
 
 The floaty's saved relationship uses the existing `holding` field. Runtime scene metadata distinguishes wearing it from holding a hand prop. The character paints the back and front halves around their waist, and a reachable rim still picks the ring independently. Seating a wearer takes it off in the same undoable edit. The additive water-area change accepts higher lagoon positions without changing a save envelope or published bank.
 

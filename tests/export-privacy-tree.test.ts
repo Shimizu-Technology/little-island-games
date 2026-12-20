@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LIBRARY_ITEM_FILES, LIBRARY_RECORD_FILES, heldLibrary, privateNames, publicBytes, publicPaths, publicReadme, scanFile } from '../scripts/export-public.mjs';
 
@@ -39,12 +39,17 @@ describe('public export privacy guard over the source tree', () => {
 
   // docs/ never reaches the export, but this repo is public too. The owner's name stays; the family's may not appear.
   it.skipIf(!existsSync('docs'))('names no family member in docs/ or README.md', () => {
-    const [child, owner, reviewer] = privateNames as string[];
-    expect(owner).toHaveLength(4);
-    const named = new RegExp(`(?<![a-z])(?:${child}|${reviewer})(?![a-z])`, 'i');
-    const pages = (readdirSync('docs', { recursive: true }) as string[]).filter(path => /\.(?:md|json|txt|html|csv|svg)$/.test(path)).map(path => `docs/${path}`);
-    expect(pages.length).toBeGreaterThan(50);
-    const failures = [...pages, 'README.md'].filter(path => named.test(path) || named.test(readFileSync(path, 'utf8')));
+    const owner = ['le', 'on'].join(''), family = (privateNames as string[]).filter(name => name !== owner);
+    expect(family).toHaveLength(privateNames.length - 1);
+    const named = new RegExp(`(?<![a-z])(?:${family.join('|')})(?![a-z])`, 'i');
+    const paths = [...(readdirSync('docs', { recursive: true }) as string[]).map(path => `docs/${path}`), 'README.md'];
+    expect(paths.length).toBeGreaterThan(150);
+    const failures = paths.flatMap((path, i) => {
+      if (named.test(path)) return [`a file or folder name in docs/ (entry ${i})`];
+      const bytes = statSync(path).isFile() ? readFileSync(path) : Buffer.alloc(0);
+      // Pictures and other binary files hold zero bytes; every text file is read, whatever its extension.
+      return !bytes.includes(0) && named.test(bytes.toString('utf8')) ? [path] : [];
+    });
     // A record of what the family decided about the Library, kept as it was written (see the held records above).
     expect(failures).toEqual(['docs/library/review/content-pass/decisions-reconciled.json']);
   });

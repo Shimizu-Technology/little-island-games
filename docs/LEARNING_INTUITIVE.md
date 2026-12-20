@@ -47,7 +47,7 @@ Whether the child actually starts each game without help is the real test and st
 
 ## Continuation — 25 October 2026
 
-The resumed task verified clean integration branch `feat/intuitive-learning` at `4500425`, based on main `e337031`. The required result remains a child being able to find the first action, act, recover, finish and replay in each game, with old rounds preserved. Agent acceptance covers isolated fixtures; physical family and child acceptance stay with Leon/the child.
+The resumed task verified clean integration branch `feat/intuitive-learning` at `4500425`, based on main `e337031`. The required result remains a child being able to find the first action, act, recover, finish and replay in each game, with old rounds preserved. Agent acceptance covers isolated fixtures; physical family and child acceptance stay with Leon and the child.
 
 Final application source is `d854d90` (shared feedback fix `e40829f`); later evidence-only commits do not change the application. Fresh final-source gate: Node 22.22.3, typecheck, lint, 477 tests in 35 files, web export (`bee13cf7c729`, 1,301 offline resources) and Expo Doctor 21/21 passed. Impeccable returned no findings on the learning UI; its web CSS scan is advisory for this React Native app.
 

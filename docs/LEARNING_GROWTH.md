@@ -1,6 +1,6 @@
 # Learning that grows with the family
 
-Authorized 26 October 2026 after Leon/the child's TestFlight12 feedback. Base 992dd03 (application aba07b2), private 1.6.0(12). Family-first offline collection, no accounts, analytics, purchases, live AI or child-data transmission. Prior held PR13/14 and native acceptance gaps are preserved. Integration owner: parent agent. New isolated branch feat/learning-growth.
+Authorized 26 October 2026 after Leon and the child's TestFlight12 feedback. Base 992dd03 (application aba07b2), private 1.6.0(12). Family-first offline collection, no accounts, analytics, purchases, live AI or child-data transmission. Prior held PR13/14 and native acceptance gaps are preserved. Integration owner: parent agent. New isolated branch feat/learning-growth.
 
 ## Contract and acceptance
 
