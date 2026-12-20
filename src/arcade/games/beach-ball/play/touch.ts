@@ -25,7 +25,7 @@ export const SURFACE_ACTIONS = [
   { name: 'decrement', label: 'Slide left' },
 ] as const;
 /**
- * The surface's screen-reader props, the same on every surface that takes them. iOS sends a VoiceOver double tap to
+ * Builds the surface's screen-reader props, which are the same on every surface that takes them. iOS sends a VoiceOver double tap to
  * `onAccessibilityTap` alone and never runs the "activate" action for it; with no handler there, iOS would touch the
  * middle of the court and slide the paddle to it. Android never calls `onAccessibilityTap` and sends "activate", so
  * one double tap runs `tap` once on either. Both send "increment" and "decrement" for an adjustable control.

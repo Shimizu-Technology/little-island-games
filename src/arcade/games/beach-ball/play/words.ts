@@ -15,10 +15,10 @@ export const PAUSE_LABEL = 'Pause';
 /** Solo Free Play ends when the child taps this. */
 export const FINISH = 'Finish';
 
-/** What the court is doing, as far as a screen reader's label needs to know. */
+/** This is what the court is doing, as far as a screen reader's label needs to know. */
 export type CourtNow = { hold?: BeachHold; over?: boolean; web?: boolean };
 /**
- * What a screen reader hears for the touch area: only the moves that work right now. On a phone or iPad the reader
+ * Gives what a screen reader hears for the touch area, which names only the moves that work right now. On a phone or iPad the reader
  * takes every drag for itself, so it names the swipes of an adjustable control (touch.ts `SURFACE_ACTIONS`). They
  * slide Seat 0's paddle alone, and with two players the words say so. A browser (`web`) has no such swipes, and
  * there the pointer drags.

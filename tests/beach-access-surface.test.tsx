@@ -1,5 +1,5 @@
 /**
- * Issue #444: what a screen reader can do on Beach Ball's real touch area, as a phone draws it (Surface.native.tsx)
+ * Issue #444: this checks what a screen reader can do on Beach Ball's real touch area, as a phone draws it (Surface.native.tsx)
  * and in the Node fallback, and what it hears there. Only the gesture library is a stand-in, and it keeps the
  * surface's own touch handlers, so the test can send the touch iOS sends when nothing answers a double tap.
  *
@@ -46,7 +46,7 @@ function touchMiddle() {
   (gesture.on.onTouchesDown as Handler)({ changedTouches: at, allTouches: at }, manager);
   (gesture.on.onTouchesUp as Handler)({ changedTouches: at, allTouches: at }, manager);
 }
-/** A VoiceOver double tap as React Native's iOS view answers it: the tap handler, or else a touch in the middle. */
+/** Sends a VoiceOver double tap the way React Native's iOS view answers it: to the tap handler, or else as a touch in the middle. */
 function iosDoubleTap(view: ReactTestInstance) {
   act(() => {
     if (view.props.onAccessibilityTap) view.props.onAccessibilityTap();
@@ -61,6 +61,8 @@ function expectNoTouch(to: ReturnType<typeof mount>['to']) {
 describe('a screen reader on the phone\'s touch area', () => {
   it('hears an adjustable court with the board\'s own label', () => {
     expect(mount(phone).view.props).toMatchObject({ accessible: true, accessibilityRole: 'adjustable', accessibilityLabel: 'Beach court.' });
+    // TalkBack offers a double tap and the swipes only for actions the view lists, so the list itself is pinned.
+    expect(mount(phone).view.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['activate', 'increment', 'decrement']);
   });
 
   it('runs the reader\'s tap once for an iOS double tap, and no touch reaches the court', () => {
@@ -99,6 +101,8 @@ describe('a screen reader on the phone\'s touch area', () => {
 
 it('follows the same rule in the Node fallback', () => {
   const { view, to } = mount(fallback);
+  expect(view.props).toMatchObject({ accessible: true, accessibilityRole: 'adjustable' });
+  expect(view.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['activate', 'increment', 'decrement']);
   act(() => view.props.onAccessibilityTap());
   expect(to.tap).toHaveBeenCalledTimes(1);
   action(view, 'activate');
@@ -136,6 +140,8 @@ describe('the court\'s label', () => {
       expect(surfaceLabel(mode, { web: true })).not.toMatch(/swipe/i);
       expect(surfaceLabel(mode, { web: true, hold: 'tap' })).toBe('Beach court. Tap to continue.');
       expect(surfaceLabel(mode, { web: true, hold: 'count' })).toBe('Beach court. Get ready.');
+      expect(surfaceLabel(mode, { web: true, hold: 'paused' })).toBe('Beach court. Paused.');
+      expect(surfaceLabel(mode, { web: true, over: true })).toBe('Beach court. The match is over.');
     }
   });
 });
