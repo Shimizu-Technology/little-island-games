@@ -5,6 +5,7 @@ import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
+import { announce } from '../../../../components/screenReader';
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeTone } from '../../../audio';
@@ -15,6 +16,7 @@ import { MARKER_METRES, POWER_SECONDS } from '../track/tuning';
 import { GLStage } from '../../../kit3d/GLStage';
 import { Shell } from '../World';
 import { LagoonWorld } from './LagoonWorld';
+import { ARRIVE_SECONDS, CHASE_SAYS, CHASE_SOUND, chaseNews } from './chaseCues';
 import { swipeReset, swipeStep, swipeTrack } from './laneSwipe';
 import { useActiveIslanderLook } from '../../../../islander/active';
 
@@ -39,10 +41,10 @@ const sameHud = (a: Hud, b: Hud) => { for (const k in a) if (a[k as keyof Hud] !
 /** VoiceOver actions on the track; anything else is ignored rather than guessed. */
 const A11Y_ACTIONS: Record<string, RunInput['type']> = { increment: 'right', decrement: 'left', activate: 'jump', magicTap: 'duck' };
 
-/** Sound and haptic per engine cue. Shell pickups climb in pitch through a quick streak. */
+/** Sound and haptic per engine cue; hits and the crab have their own (chaseCues.ts). Shell pickups climb in pitch through a quick streak. */
 const CUE_SOUND: Partial<Record<RunState['cue'], string>> = {
   step: 'lagoon-lane', jump: 'lagoon-jump', super: 'lagoon-jump', roll: 'lagoon-roll', slam: 'lagoon-roll', land: 'lagoon-land',
-  shell: 'lagoon-shell', power: 'lagoon-power', stumble: 'lagoon-snap', crash: 'lagoon-thump', shield: 'lagoon-splash', edge: 'run-edge', answer: 'clear', try: 'shell-0',
+  shell: 'lagoon-shell', power: 'lagoon-power', shield: 'lagoon-splash', edge: 'run-edge', answer: 'clear', try: 'shell-0',
 };
 
 /**
@@ -54,6 +56,8 @@ class RunController {
   private inputs: RunInput[] = [];
   private lastHud: Hud;
   private streak = { count: 0, at: 0 };
+  /** Run time when the crab pulls up beside the runner; Infinity when it isn't on its way. */
+  private arriveAt = Infinity;
   active = false; helper = false;
   onTone: ArcadeTone = () => {};
   onHud: (hud: Hud) => void = () => {};
@@ -75,6 +79,7 @@ class RunController {
     s = runFrame(s, queued, dt);
     this.state = s;
     if (s.event !== before.event) this.cue(s);
+    this.chase(before, s);
     const next = hudOf(s);
     if (!sameHud(next, this.lastHud)) { this.lastHud = next; this.onHud(next); }
     const end = runResult(s);
@@ -87,8 +92,17 @@ class RunController {
       // Shell pickups climb in pitch through a quick streak.
       const st = this.streak; st.count = s.time - st.at < .5 ? st.count + 1 : 0; st.at = s.time;
       tone.play(key, { combo: Math.min(7, st.count) });
-    } else tone(key, s.cue === 'crash' || s.cue === 'jump' || s.cue === 'power' || s.cue === 'stumble');
+    } else tone(key, s.cue === 'jump' || s.cue === 'power');
   }
+  private chase(before: RunState, s: RunState) {
+    const news = chaseNews(before, s);
+    if (news === 'caught') { this.arriveAt = Infinity; this.sound('caught'); announce(CHASE_SAYS.caught); }
+    else if (news === 'bump' || news === 'crash') { this.arriveAt = s.time + ARRIVE_SECONDS; this.sound(news); }
+    // Sent away before it ever arrived (a kite, the shield): nothing was said about it yet, so nothing is now.
+    else if (news === 'away') { if (this.arriveAt === Infinity) announce(CHASE_SAYS.away); this.arriveAt = Infinity; }
+    if (s.time >= this.arriveAt && s.wobble > 0 && s.status === 'playing') { this.arriveAt = Infinity; this.sound('arrive'); announce(CHASE_SAYS.arrive); }
+  }
+  private sound(moment: keyof typeof CHASE_SOUND) { for (const [key, haptic] of CHASE_SOUND[moment]) this.onTone(key, haptic); }
 }
 
 export function Board3D(props: Board3DProps) {
