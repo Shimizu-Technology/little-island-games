@@ -114,7 +114,7 @@ afterEach(async () => {
 type Size = { width: number; height: number; insets: typeof screen.insets };
 type Options = { fontScale?: number; onCard?: (r: TestRenderer.ReactTestRenderer) => Promise<void> };
 /** Every native node a ref reaches: its label, and the scroll calls the screen makes. */
-const nodeOf = (el: { type: unknown; props: Record<string, unknown> }) => ({ label: el.props.accessibilityLabel ?? String(el.type), scrollTo() {}, scrollToEnd() {} });
+const nodeOf = (el: React.ReactElement) => ({ label: (el.props as { accessibilityLabel?: string }).accessibilityLabel ?? String(el.type), scrollTo() {}, scrollToEnd() {} });
 /** Opens a level at the given screen and text size (the largest the header draws, unless given), reads its card, and starts the round. */
 async function play(game: ArcadeGame, stage: 'w1-1' | 'w1-6' | 'w2-1' | 'endless', size: Size, { fontScale = 2, onCard }: Options = {}) {
   Object.assign(screen, size, { fontScale });
