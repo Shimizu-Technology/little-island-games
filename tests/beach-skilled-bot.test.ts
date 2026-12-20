@@ -190,7 +190,7 @@ describe("the ledger of double landings no hand can save", () => {
     expect(ALLOWED_MOST).toBe(10);
   });
 
-  it("is refused with an entry too many, two on a level, a repeat, a one-ball level or a seed no sweep plays", () => {
+  it("is refused with an entry too many, two on a level, a repeat, a one-ball level, a level the game does not have or a seed no sweep plays", () => {
     const levels = ["w3", "w4"].flatMap((world) => Array.from({ length: 8 }, (_, k) => `${world}-${k + 1}` as LevelId)),
       full = levels.slice(0, ALLOWED_MOST).map((level) => entry(miss({ level }))),
       [first] = full;
@@ -200,6 +200,7 @@ describe("the ledger of double landings no hand can save", () => {
     expect(ledgerFaults([first, { ...first }])).toEqual([expect.stringContaining("listed twice")]);
     expect(ledgerFaults([{ ...first, seed: 7 }])).toEqual([expect.stringContaining("not one of the sweep's seeds")]);
     for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(ledgerFaults([{ ...first, level }])).toEqual([expect.stringContaining("one-ball level")]);
+    for (const level of ["w3-9", "w7-1", "learn-0"] as LevelId[]) expect(ledgerFaults([{ ...first, level }])).toEqual([expect.stringContaining("no such level")]);
   });
 
   it("must match the misses exactly, so a new miss fails and so does an entry that is out of date", () => {
