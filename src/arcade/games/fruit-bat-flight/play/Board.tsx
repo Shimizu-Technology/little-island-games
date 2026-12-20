@@ -43,7 +43,7 @@ export type FlightBoardProps = {
   /** `helped` is the engine's own: Helper was on at some point in this flight. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
   /** The engine has a result: called before the result's beat, so a later Helper switch can't change it. */
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   /** The shared header's height: the forest runs on under it to the screen's edges. */
   overlayTop?: number;
@@ -150,7 +150,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   }, [run, stage, reduced, meter]);
 
   // The round's result is fixed as soon as the engine reports it, before the result's beat.
-  useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);
+  useEffect(() => { if (ending) onEnd?.({ result: flightTerminal(ending), helped: ending.helped }); }, [ending, onEnd]);
   useEffect(() => {
     if (!ending || !active) return;
     const t = setTimeout(() => onResult(flightTerminal(ending), ending.helped), RESULT_BEAT[ending.outcome ?? 'game-over']);

@@ -39,7 +39,7 @@ export type ParadeBoardProps = {
   atmosphere?: Atmosphere;
   /** `helped` is the engine's own: Helper was on at some point in this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   /** Endless: the chosen player's saved best on the family board, which Rilla cheers them past; null when they have none. */
   best?: number | null;
@@ -125,13 +125,14 @@ export function ParadeBoard({ level, seed, helper, active, outfit, atmosphere, o
   }, [run, stage, reduced, meter, arrows, width, height]);
 
   // The round's result is fixed as soon as the engine reports it, before the ending's beat.
-  useEffect(() => { if (ending) onEnd?.(); }, [ending, onEnd]);
+  const fixed = useMemo(() => ending && { result: paradeTerminal(ending.result, ending.collected, ending.bumps, ending.wrong), helped: ending.result.helped }, [ending]);
+  useEffect(() => { if (fixed) onEnd?.(fixed); }, [fixed, onEnd]);
   const delivered = useRef(false);
   useEffect(() => {
-    if (!ending || !done || !active || delivered.current) return;
+    if (!fixed || !done || !active || delivered.current) return;
     delivered.current = true;
-    onResult(paradeTerminal(ending.result, ending.collected, ending.bumps, ending.wrong), ending.result.helped);
-  }, [ending, done, active, onResult]);
+    onResult(fixed.result, fixed.helped);
+  }, [fixed, done, active, onResult]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !running) return;
