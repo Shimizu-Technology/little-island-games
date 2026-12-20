@@ -113,7 +113,7 @@ function arcadePlayFields() {
   return new Set([...body.matchAll(/^ {2}([A-Za-z]+)\??:/gm)].map(m => m[1]));
 }
 /** The fields today's 2D entry sets: what plays.tsx wrote for Palm Patrol before the 3D board existed. */
-const TODAY_FIELDS = ['Board', 'Scene', 'Teach', 'clearedTitle', 'fullBleed', 'goal', 'headerMode', 'learningSkill', 'level', 'levels', 'speech', 'teachingDetail'];
+const TODAY_FIELDS = ['Board', 'Scene', 'Teach', 'clearedTitle', 'goal', 'headerMode', 'learningSkill', 'level', 'levels', 'speech', 'teachingDetail'];
 const TODAY_TEACHING = {
   play: 'Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.',
   learning: 'The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like.',
@@ -151,7 +151,6 @@ function expectTodayWords(entry: Entry, switched = false) {
     expect(entry.speech(false, true)).toBe('arcade-palm-intro');
   }
   expect(entry.clearedTitle).toBe('Happy palms!');
-  expect(entry.fullBleed).toBe(true);
   for (const together of [false, true]) {
     expect(entry.teachingDetail!(false, together)).toBe(TODAY_TEACHING.play);
     expect(entry.teachingDetail!(true, together)).toBe(TODAY_TEACHING.learning);

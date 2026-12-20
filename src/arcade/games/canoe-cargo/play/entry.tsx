@@ -56,7 +56,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
       ? (isVoyageLevel(level) ? VOYAGE_SPEECH : CARGO_SPEECH)
       : today.speech(learning, together, level)),
     // The screen asks for the start line the same way, with the level as the third argument, so it is read here too.
-    startSpeech: (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => (level !== undefined && playsCargo3D(level, on)
+    startSpeech: (learning, together, level) => (level !== undefined && playsCargo3D(level, on)
       ? (isVoyageLevel(level) ? VOYAGE_START_SPEECH : CARGO_START_SPEECH)
       : (today.startSpeech ?? today.speech)(learning, together, level)),
     // "Show me": a 3D level has its own lesson, played by the real round (play/lesson.ts), with its own words under
