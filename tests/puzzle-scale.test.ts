@@ -1,10 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { BANK_CAPS } from '../src/puzzles/bank';
 import { LAUNCH_SAMPLES, measureScale, percentile } from '../scripts/puzzles/scale';
-// The scale model occupies synthetic global ordinals, independent of shipped game banks.
-vi.mock('../src/challenge/registry.generated',()=>({challengeEntries:[]}));
-
-vi.mock('../src/challenge/registry.generated', () => ({ challengeEntries: [] }));
+import { saveCatalog } from '../src/state/challenge';
 
 describe('timing percentile', () => {
   const BUDGET_MS = 150;
@@ -43,7 +40,12 @@ describe('timing percentile', () => {
 
 describe('format at full catalog scale', () => {
   it('holds every boot and manifest limit at 65,083 entries', async () => {
+    // The shipped banks are registered here, as they are under `npm run puzzles:scale`; the fixture takes their slots.
+    const shipped = { banks: [...saveCatalog.banks], codecs: [...saveCatalog.codecs], dares: [...saveCatalog.dares], contexts: [...saveCatalog.contexts] };
     const r = await measureScale({ samples: 20 });
+    expect(shipped.banks.filter(([slot]) => slot < r.packs).length).toBeGreaterThan(0);
+    // They are all back afterwards.
+    expect({ banks: [...saveCatalog.banks], codecs: [...saveCatalog.codecs], dares: [...saveCatalog.dares], contexts: [...saveCatalog.contexts] }).toEqual(shipped);
     expect(r.launch.paused.map(p=>p.sessions)).toEqual([1,8,56]);
     for(const paused of r.launch.paused){
       expect(paused.samples).toBe(LAUNCH_SAMPLES);
