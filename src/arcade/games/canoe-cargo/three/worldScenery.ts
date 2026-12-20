@@ -3,8 +3,8 @@ import type { SceneMaterials } from '../../../kit3d/paint';
 import { finish, makeBatch, push, reset, type Batch } from './batches';
 import type { HarborWorldId } from './look';
 import { WATER_Y } from './pieces';
-import { COS_PITCH, SIN_PITCH, screenToWorld, type HarborFraming } from './view';
-import { pieceSpots, SKY_SWAY, worldPieceKinds, type PieceKind, type PieceSpot } from './worldPieces';
+import { COS_PITCH, SIN_PITCH, screenToWorld, type HarborCover, type HarborFraming } from './view';
+import { SKY_SWAY, worldPieceKinds, worldSpots, type PieceKind, type PieceSpot } from './worldPieces';
 
 /**
  * Each world's own pieces in the harbor, and the scenery's ease from one world to the next (spec:
@@ -29,7 +29,7 @@ export function pieceShareIn(b: HarborScenery, world: HarborWorldId): number {
 const SKY_BEHIND = 6;
 const FACE_CAMERA = -Math.atan2(SIN_PITCH, COS_PITCH);
 
-type Built = { readonly world: HarborWorldId; readonly kind: PieceKind; readonly batch: Batch; readonly seed: number; spots: PieceSpot[] };
+type Built = { readonly world: HarborWorldId; readonly kind: PieceKind; readonly batch: Batch; spots: PieceSpot[] };
 
 /**
  * The pieces of every world a round may show, built once per world and kept for the round. A world's
@@ -41,18 +41,19 @@ export class WorldPieces {
   private readonly all: Built[] = [];
   readonly geometries: BufferGeometry[] = [];
   private framing: HarborFraming | null = null;
+  private covers: readonly HarborCover[] = [];
 
   constructor(private readonly parent: Object3D, private readonly materials: SceneMaterials) {}
 
   /** Build a world's pieces now (a round builds every world it may show before it starts). */
   ensure(world: HarborWorldId): void {
     if (this.built.has(world)) return;
+    const spots = this.framing ? worldSpots(this.framing, world, this.covers) : [];
     const list = worldPieceKinds(world).map((kind, i) => {
       const g = kind.build();
       this.geometries.push(g);
       const batch = makeBatch(`${world}.${kind.name}`, this.parent, g, kind.material === 'glow' ? this.materials.glow : this.materials.lit, kind.most, kind.zone === 'sky' ? -1 : 0);
-      const seed = Number(world.slice(1)) * 10 + i;
-      const b: Built = { world, kind, batch, seed, spots: this.framing ? pieceSpots(this.framing, kind, seed) : [] };
+      const b: Built = { world, kind, batch, spots: spots[i] ?? [] };
       this.all.push(b);
       return b;
     });
@@ -64,10 +65,14 @@ export class WorldPieces {
     return this.all.map(b => b.batch);
   }
 
-  /** The spots each world's pieces take on this screen. */
-  layout(f: HarborFraming): void {
+  /** The spots each world's pieces take on this screen, clear of everything the board draws over it (`covers`). */
+  layout(f: HarborFraming, covers: readonly HarborCover[] = []): void {
     this.framing = f;
-    for (const b of this.all) b.spots = pieceSpots(f, b.kind, b.seed);
+    this.covers = covers;
+    for (const [world, list] of this.built) {
+      const spots = worldSpots(f, world, covers);
+      list.forEach((b, i) => { b.spots = spots[i]; });
+    }
   }
 
   /** Where a world's pieces stand now, for tests: each kind's spots on screen. */
@@ -96,14 +101,14 @@ export class WorldPieces {
             if (kind.zone === 'sky') {
               const z = horizonZ - SKY_BEHIND;
               // Clouds drift slowly to and fro in the breeze, never further than their own open stretch of sky.
-              const sx = kind.motion === 'drift' && !still ? p.x + Math.sin(t * 0.25 + p.phase) * SKY_SWAY * c : p.x;
+              const sx = kind.motion === 'drift' && !still ? p.x + Math.sin(t * 0.25 + p.phase) * SKY_SWAY * c * p.s : p.x;
               const [x, y] = screenToWorld(f, sx, p.y, z);
               push(batch, x, y, z, FACE_CAMERA, 0, 0, s);
             } else {
               // A water piece floats on the lagoon at the depth its feet are drawn at.
               const up = (hy - p.y) / c, z = (WATER_Y * COS_PITCH - up) / SIN_PITCH, x = (p.x - hx) / c;
               const bob = kind.motion === 'bob' && !still ? Math.sin(t * 1.7 + p.phase) : 0;
-              push(batch, x, WATER_Y + 0.04 * bob, z, 0, 0, 0.05 * bob, s);
+              push(batch, x, WATER_Y + 0.04 * bob * s, z, 0, 0, 0.05 * bob, s);
             }
           }
         }

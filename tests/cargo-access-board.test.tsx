@@ -330,7 +330,7 @@ describe('VoiceOver in the six worlds and Free Play', () => {
       expect(words, id).toContain('High water!');
       expect(words, id).toContain('Big Wave Rescue! The top rows washed away. 2 hearts left.');
       expect(runtime.focus, id).toEqual([CONTINUE_NODE]);
-      expect(byId('cargo3d-continue')[0].props.accessibilityLabel, id).toBe('Continue. Big Wave Rescue. 2 hearts left.');
+      expect(byId('cargo3d-continue')[0].props.accessibilityLabel, id).toBe('Continue. Big Wave Rescue! The top rows washed away. 2 hearts left.');
       pressContinue();
       expect(run().state.phase, id).toBe('play');
       // Two more full holds: the last heart, then the result.

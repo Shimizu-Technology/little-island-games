@@ -96,6 +96,12 @@ export const DOCK_SIZES = {
 export type HarborMode = 'normal' | 'endless' | 'number-voyage';
 export type HarborInsets = { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number };
 export type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+/**
+ * Something the board draws over the harbor: a card, a button, the hint, the sums, Finish or the slim bar
+ * (play/covers.ts). `brief` is for the hint, which is gone once the first bundle lands: the hint's rectangle is the
+ * room its text may grow into, and `brief` is what it takes at the usual text size.
+ */
+export type HarborCover = Rect & { readonly brief?: Rect };
 export type DockItemId = 'deck' | 'next' | 'target' | 'sums' | 'stats' | 'finish' | 'buttons' | 'pier';
 export type DockItem = { readonly id: DockItemId; readonly rect: Rect; readonly minWidth: number };
 /** A screen spot for a character: feet at (x, footY), and the tallest it may stand (pt). */

@@ -90,7 +90,7 @@ afterEach(async () => {
   tree = undefined;
   vi.unstubAllGlobals();
 });
-type Props = { learning?: boolean; outfit?: 'island' | 'sunhat' | 'explorer' | 'starlight'; active?: boolean };
+type Props = { learning?: boolean; sum?: number; outfit?: 'island' | 'sunhat' | 'explorer' | 'starlight'; active?: boolean };
 const mount = async (p: Props = {}) => { await act(async () => { tree = create(<CargoLesson outfit="sunhat" {...p}/>); }); };
 const update = async (p: Props) => { await act(async () => tree!.update(<CargoLesson outfit="sunhat" {...p}/>)); };
 const frame = async (dt = FRAME, px = PX) => { await act(async () => runtime.gl!.onFrame({} as never, px.w, px.h, dt)); };
@@ -189,9 +189,9 @@ describe('the Number Voyage lesson on screen', () => {
     expect(textOf(host('cargo-lesson-sum')[0])).toBe('MAKE12');
     const rows = () => host('cargo3d-sums')[0] && host('cargo3d-sums')[0].findAll((n) => (n.type as unknown) === 'Text').map(textOf);
     await until(1300);
-    expect(rows()).toContain('6 so far · 3 left');
+    expect(rows()).toContain('6 so far · 3 spaces left');
     await until(2400);
-    expect(rows()).toEqual(['6 so far · 6 left']);
+    expect(rows()).toEqual(['6 so far · 6 spaces left']);
     await until(VOYAGE_LESSON.still);
     expect(rows()).toEqual(['12 ✓ match · 2 canoes']);
     expect(host('cargo3d-sum-match')).toHaveLength(1);
@@ -200,6 +200,20 @@ describe('the Number Voyage lesson on screen', () => {
     expect(thumb()!.y).toBeGreaterThan(f.sumBand!.y + f.sumBand!.height);
     await until(VOYAGE_LESSON.end);
     expect(last(stage).run.state.canoes).toBe(2);
+  });
+});
+
+describe('the Number Voyage lesson makes the level\'s own sum', () => {
+  it('shows and plays the sum of the level the child opened, for every sum', async () => {
+    for (const [sum, level] of [[9, 'learn-2'], [12, 'learn-3'], [15, 'learn-5'], [18, 'learn-7'], [21, 'learn-8']] as const) {
+      runtime.stages = [];
+      await mount({ learning: true, sum });
+      await frame();
+      expect(last(runtime.stages[0]).run.state.level).toBe(level);
+      expect(textOf(host('cargo-lesson-sum')[0])).toBe(`MAKE${sum}`);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
   });
 });
 

@@ -290,7 +290,7 @@ describe('VoiceOver when the real Pause sheet closes over a timed 3D round', () 
     }
     expect(gl.run!.state.rescues).toBe(1);
     for (let i = 0; i < 600 && gl.run!.currentHud.waiting !== 'rescue'; i++) await frames(1);
-    const rescue = 'Continue. Big Wave Rescue. 2 hearts left.';
+    const rescue = 'Continue. Big Wave Rescue! The top rows washed away. 2 hearts left.';
     expect(byTestID('cargo3d-continue')[0].props.accessibilityLabel).toBe(rescue);
     expect(sent().at(-1)).toMatchObject({ testID: 'cargo3d-continue', label: rescue });
 

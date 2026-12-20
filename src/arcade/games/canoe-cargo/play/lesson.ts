@@ -16,9 +16,13 @@
  * live row total under the hold reads 6, with 3 spaces left; a flick drops it there. Then a Bamboo Plank of 2s comes,
  * and the total reads 6 so far while it hangs over the wrong spot. One slide to the right puts it over the last
  * three spaces, and the total turns gold: 12, a match, 2 canoes. A flick drops it in, and two canoes sail away.
+ *
+ * Each of Number Voyage's other sums has its own round in the same shape (`VOYAGE_LESSONS`), so "Show me" always
+ * makes the sum the child's own level asks for.
  */
 import { bundleCells, type CargoState } from '../cargo/engine';
-import { cargoTarget } from '../cargo/pace';
+import { levelNumber, type LevelId } from '../../../types';
+import { cargoTarget, isVoyage, voyageSum } from '../cargo/pace';
 import { MAX_STEP_SECONDS, TICKS_PER_SECOND } from '../cargo/tuning';
 import type { Cargo3DLevel } from './choose';
 import { CargoRun } from './controller';
@@ -38,7 +42,7 @@ export type LessonStep = readonly [ms: number, gesture: LessonGesture];
 
 export type CargoLessonScript = {
   /** A real level, played with one of the seeds the bot proved for it. */
-  readonly level: 'w2-1' | 'learn-3';
+  readonly level: LevelId;
   readonly seed: number;
   readonly steps: readonly LessonStep[];
   /** The lesson has played out on this millisecond, and then starts again. */
@@ -104,13 +108,53 @@ export const VOYAGE_LESSON: CargoLessonScript = {
 };
 
 /**
+ * A round for each sum Number Voyage asks for, each on a seed the bot proved for that level. Every one drops its
+ * last bundle into the bottom row's last spaces, where the total turns gold, and two canoes sail away.
+ *
+ * - 9 (learn-2): the gap is columns 2 to 5, and only 1s fit the sum. A Corner Basket of 2s is set aside on the
+ *   crates, a Twin Crate of 1s drops in (7 so far, 2 spaces left), and a Lashed Square of 1s makes 9.
+ * - 12 (learn-3): `VOYAGE_LESSON`.
+ * - 15 (learn-5): the gap is columns 5 to 8. A Twin Crate of 3s drops in (11 so far, 2 spaces left), and a Corner
+ *   Basket of 2s makes 15.
+ * - 18 (learn-7): the gap is columns 1 to 4. A Corner Basket of 1s drops straight in (12 so far, 2 spaces left),
+ *   and a Lashed Square of 3s makes 18.
+ * - 21 (learn-8): the gap is columns 2 to 5. A Lashed Square of 3s is set aside on the crates, an Outrigger Boom of
+ *   3s drops in (19 so far, 1 space left), and a tap stands a Twin Crate of 2s on its end to make 21.
+ */
+export const VOYAGE_LESSONS: readonly CargoLessonScript[] = [
+  {
+    level: 'learn-2', seed: 3792567215,
+    steps: [...drag(ms(0.5), -3), ...flick(ms(1.3)), ...drag(ms(2.0), 1), ...flick(ms(2.6)), ...drag(ms(3.5), -1), ...flick(ms(4.3))],
+    end: ms(6.5), still: ms(3.5) + SLIDE_COLUMN_MS + 20,
+  },
+  VOYAGE_LESSON,
+  {
+    level: 'learn-5', seed: 3932824529,
+    steps: [...drag(ms(0.5), 4), ...flick(ms(1.5)), ...drag(ms(2.4), 2), ...flick(ms(3.3))],
+    end: ms(5.5), still: ms(2.4) + 2 * SLIDE_COLUMN_MS + 20,
+  },
+  {
+    level: 'learn-7', seed: 3267933533,
+    steps: [...flick(ms(0.9)), ...drag(ms(1.9), -2), ...flick(ms(2.8))],
+    end: ms(5.0), still: ms(1.9) + 2 * SLIDE_COLUMN_MS + 20,
+  },
+  {
+    level: 'learn-8', seed: 4229345852,
+    steps: [...drag(ms(0.5), -3), ...flick(ms(1.3)), ...drag(ms(2.0), -1), ...flick(ms(2.6)), ...tap(ms(3.4)), ...drag(ms(4.0), 1), ...flick(ms(4.7))],
+    end: ms(6.9), still: ms(4.0) + SLIDE_COLUMN_MS + 20,
+  },
+];
+/** The Number Voyage lesson whose rows make `sum`. Every sum the levels ask for has one (tests/cargo-lesson.test.ts). */
+export const voyageLesson = (sum?: number): CargoLessonScript => VOYAGE_LESSONS.find((l) => voyageSum(l.level) === sum) ?? VOYAGE_LESSON;
+
+/**
  * The level a lesson plays, as the 3D board takes it, with its canoe target and its one proved seed. The round
  * reads only the level's id and target; the name, place and goals are never shown.
  */
 function lessonLevel(lesson: CargoLessonScript): Cargo3DLevel {
-  const learn = lesson.level === 'learn-3', target = cargoTarget(lesson.level);
+  const learn = isVoyage(lesson.level), target = cargoTarget(lesson.level);
   if (target === null) throw new Error(`${lesson.level} has no canoe target`);
-  return { id: lesson.level, world: learn ? 'learn' : 'w2', index: learn ? 2 : 0, name: '', target, seeds: [lesson.seed], goals: ['', '', ''] };
+  return { id: lesson.level, world: learn ? 'learn' : 'w2', index: levelNumber(lesson.level) - 1, name: '', target, seeds: [lesson.seed], goals: ['', '', ''] };
 }
 
 /**

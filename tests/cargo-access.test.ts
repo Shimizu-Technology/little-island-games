@@ -162,7 +162,7 @@ describe('VoiceOver in Number Voyage (story 32)', () => {
     run.press('left');
     settle(run);
     expect(said[1]).toContain('Column 7 of 9. This bundle fills no row yet.');
-    expect(said[1]).toMatch(/Row 1: 2 so far, 7 left\./);
+    expect(said[1]).toMatch(/Row 1: 2 so far, 7 spaces left\./);
   });
 
   it('says a turn, and says the place again when the wall refuses a slide', () => {

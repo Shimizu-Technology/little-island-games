@@ -597,7 +597,7 @@ describe('Canoe Cargo harbor: effect models (motion comes later)', () => {
     expect(glow.maxY).toBeLessThanOrEqual(f.hold.y + 0.1 * f.cell);
     expect(glow.minX).toBeLessThan(f.hold.x);
     expect(glow.maxX).toBeGreaterThan(f.hold.x + f.hold.width);
-    // Canoes sail on the lagoon, behind the hold, each with its waterline on its row's lower edge.
+    // Canoes sail on the lagoon. Held upright they share the open water under the hold (tests/cargo-on-screen-fixes.test.ts).
     const canoe = drawnBox(world, w.canoeBodies.lit.mesh, 0);
     expect(canoe.maxX).toBeLessThan(f.hold.x);
     const m = new Matrix4(), at = new Vector3();
@@ -605,12 +605,16 @@ describe('Canoe Cargo harbor: effect models (motion comes later)', () => {
       w.canoeBodies.lit.mesh.getMatrixAt(i, m);
       return toScreen(world, at.setFromMatrixPosition(m).applyMatrix4(w.canoeBodies.lit.mesh.matrixWorld)).y;
     };
-    expect(waterline(0)).toBeCloseTo(f.hold.y + 5 * f.cell, 3);
-    expect(waterline(1)).toBeCloseTo(f.hold.y + 9 * f.cell, 3);
-    // Every row of the hold, top to bottom, gets its own height on the lagoon, on every screen.
-    for (const dev of DEVICES) {
+    const lane = world.canoeLane!;
+    expect(lane.top).toBeGreaterThanOrEqual(f.hold.y + f.hold.height);
+    expect(waterline(0)).toBeCloseTo(lane.waterline, 3);
+    expect(waterline(1)).toBeCloseTo(lane.waterline, 3);
+    // Held sideways they sail behind the hold, each with its waterline on its row's lower edge: every row of the
+    // hold, top to bottom, gets its own height on the lagoon.
+    for (const dev of DEVICES.filter(v => v.w > v.h)) {
       world.update(frame(dev, { canoes: Array.from({ length: 4 }, (_, i) => ({ row: i * 4 + 1, col: -2 })) }));
       const g = world.framing;
+      expect(world.canoeLane).toBeNull();
       for (let i = 0; i < 4; i++) expect(waterline(i), `${dev.label} row ${i * 4 + 1}`).toBeCloseTo(g.hold.y + (i * 4 + 2) * g.cell, 3);
     }
     world.update(frame(d, { canoes: [{ row: 4, col: -3 }] }));

@@ -51,7 +51,10 @@ export const VOYAGE_START_SPEECH = 'arcade-cargo-sum-goal-3d';
 /** The quiet hint under the hold, until the first bundle lands. */
 export const CARGO_HINT = 'Tap to turn · drag to slide · flick down to land';
 
-/** Continue after a Big Wave Rescue: the bundle waits for as long as the child needs. */
+/** Continue after a Big Wave Rescue: its name, then the prompt. The bundle waits for as long as the child needs. */
+export const RESCUE_TITLE = 'Big Wave Rescue!';
+/** What the rescue did, under its name on the Continue card. */
+export const rescueLine = (hearts: number) => `The top rows washed away. ${hearts} ${hearts === 1 ? 'heart' : 'hearts'} left.`;
 export const RESCUE_CONTINUE = 'Tap anywhere or press Space / Enter to keep packing';
 /** Continue after Pause, before the 3, 2, 1 count. */
 export const PAUSE_CONTINUE = 'Tap or press Space / Enter';
@@ -83,22 +86,26 @@ export function surfaceLabel(endless: boolean, sum: number | null = null): strin
   return `Canoe Cargo${where}. Tap to turn the bundle. Drag sideways to slide it. Pull down slowly to lower it, or flick down to land it.`;
 }
 
+const spaces = (n: number) => `${n} ${n === 1 ? 'space' : 'spaces'}`;
+/** A row still filling whose total has already gone past the sum. */
+export const rowPast = (r: Pick<CargoRowPreview, 'sum' | 'complete'>, sum: number) => !r.complete && r.sum > sum;
 /**
  * One Number Voyage row as the sum band and card show it. A full row that makes the sum is marked
  * with a check mark and the word "match", so it reads without its gold; a full row that misses says
- * so; a row still filling shows its running total and the spaces left.
+ * so; a row still filling shows its running total and how many spaces it has left. A row whose total is
+ * already past the sum says so too, calmly: it can still sail, with one canoe.
  */
 export function rowWords(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>, sum: number): string {
   if (r.match) return `${r.sum} ✓ match · 2 canoes`;
   if (r.complete) return `${r.sum}, not ${sum} · 1 canoe`;
-  return `${r.sum} so far · ${r.missing} left`;
+  return rowPast(r, sum) ? `${r.sum}, past ${sum} · ${spaces(r.missing)}` : `${r.sum} so far · ${spaces(r.missing)} left`;
 }
 
 /** The short form for the 2 by 2 grid of pills (3 or 4 rows), where each pill is half as wide. */
 export function rowWordsShort(r: Pick<CargoRowPreview, 'sum' | 'missing' | 'complete' | 'match'>, sum: number): string {
   if (r.match) return `${r.sum} ✓ match`;
   if (r.complete) return `${r.sum}, not ${sum}`;
-  return `${r.sum}, ${r.missing} left`;
+  return rowPast(r, sum) ? `${r.sum}, past ${sum}` : `${r.sum}, ${spaces(r.missing)}`;
 }
 
 /** The sum band's one line while no bundle is there to place: the level's sum. */
@@ -109,14 +116,14 @@ export function rowsLabel(rows: readonly Pick<CargoRowPreview, 'sum' | 'missing'
   if (!rows.length) return `Make rows that add up to ${sum}.`;
   const done = rows.filter((r) => r.complete).length;
   const head = done ? `This bundle fills ${done} ${done === 1 ? 'row' : 'rows'}.` : 'This bundle fills no row yet.';
-  return `${head} ${rows.map((r, i) => `Row ${i + 1}: ${r.match ? `${r.sum}, matches ${sum}, 2 canoes` : r.complete ? `${r.sum}, not ${sum}, 1 canoe` : `${r.sum} so far, ${r.missing} left`}.`).join(' ')}`;
+  return `${head} ${rows.map((r, i) => `Row ${i + 1}: ${r.match ? `${r.sum}, matches ${sum}, 2 canoes` : r.complete ? `${r.sum}, not ${sum}, 1 canoe` : `${r.sum} so far${rowPast(r, sum) ? `, past ${sum}` : ''}, ${spaces(r.missing)} left`}.`).join(' ')}`;
 }
 
 /** What VoiceOver hears on Continue after a full hold: the rescue and hearts left, or Number Voyage's wave, which costs nothing. */
 export function continueLabel(waiting: 'rescue' | 'pause', wave: boolean, hearts: number): string {
   if (waiting === 'pause') return 'Continue. Then 3, 2, 1.';
   if (wave) return `Continue. ${TIDE_ROOM} The top rows washed away. Keep packing.`;
-  return `Continue. Big Wave Rescue. ${hearts} ${hearts === 1 ? 'heart' : 'hearts'} left.`;
+  return `Continue. ${RESCUE_TITLE} ${rescueLine(hearts)}`;
 }
 
 /** Helper on the start card and Pause sheet for today's 2D board. */

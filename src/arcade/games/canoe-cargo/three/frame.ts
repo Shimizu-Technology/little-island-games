@@ -22,6 +22,9 @@ export type HarborCell = {
 
 export type HarborGridPoint = { readonly row: number; readonly col: number };
 
+/** A sailing canoe: its place behind the hold, and `lane`, its column in the open lane under an upright hold (`col` when not given). */
+export type HarborCanoe = HarborGridPoint & { readonly lane?: number };
+
 export type HarborSceneFrame = {
   /** Screen size, safe insets and measured header height, in logical points (pt), never pixels. */
   readonly width: number;
@@ -44,8 +47,9 @@ export type HarborSceneFrame = {
   /**
    * Sailing canoes on the lagoon behind the hold: `col` across, and each canoe's waterline drawn on
    * `row`'s lower edge (rows may be fractional), so a canoe launched from a cleared row sails level with it.
+   * Where an upright screen has open water under the hold they cross there instead (canoeLane.ts).
    */
-  readonly canoes?: readonly HarborGridPoint[];
+  readonly canoes?: readonly HarborCanoe[];
   /** Sea-foam hard-drop column over cols [col, col + width), from row `fromRow` down to `toRow` (exclusive). */
   readonly dropColumn?: { readonly col: number; readonly width: number; readonly fromRow: number; readonly toRow: number } | null;
   /** High-water warning: the amber glow along the top gunwale. */

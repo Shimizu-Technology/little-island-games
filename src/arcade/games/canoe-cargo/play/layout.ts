@@ -60,6 +60,23 @@ export function hintPlace(f: HarborFraming): HintPlace {
   return { left: f.hold.x + EDGE / 2, width: f.hold.width - EDGE, bottom: f.height - below + EDGE, scale: HINT_TEXT.scale };
 }
 
+/** The hint pill's screen rectangle, as large as its text may grow there. It is centred, and only as wide as its words when they fit one line. */
+export function hintRect(f: HarborFraming): Rect {
+  const { left, width, top, bottom, scale } = hintPlace(f), height = hintHeight(CARGO_HINT, width, scale);
+  const wide = hintLines(CARGO_HINT, width, scale) > 1 ? width : Math.min(width, textWidth(CARGO_HINT, HINT_TEXT.size * scale) + 2 * HINT_TEXT.padX);
+  return { x: left + (width - wide) / 2, y: top ?? f.height - (bottom ?? 0) - height, width: wide, height };
+}
+
+/** The app's rounded font is drawn narrower than the heavy glyphs `textWidth` measures with: about 0.8 of them. */
+const DRAWN_GLYPH = 0.86;
+/** The hint pill at the usual text size, from its own top (or bottom) edge. */
+export function hintUsualRect(f: HarborFraming): Rect {
+  const { left, width, top, bottom } = hintPlace(f), size = HINT_TEXT.size * DRAWN_GLYPH, inner = width - 2 * HINT_TEXT.padX;
+  const lines = wrapLines(CARGO_HINT, size, inner), height = lines * HINT_TEXT.line + 2 * HINT_TEXT.padY;
+  const wide = lines > 1 ? width : textWidth(CARGO_HINT, size) + 2 * HINT_TEXT.padX;
+  return { x: left + (width - wide) / 2, y: top ?? f.height - (bottom ?? 0) - height, width: wide, height };
+}
+
 /** Where the clear room under the hold begins. Number Voyage's sum band sits right under the hold, so it begins under the band. */
 const underHold = (f: HarborFraming) => f.hold.y + f.hold.height + (f.sumBand?.height ?? 0);
 /** Held upright with the buttons off: the thumb zone has room for the hint's two lines, and for Finish under them in Free Play. */
@@ -185,11 +202,9 @@ export const SUM_GAP = 4;
 export const SUM_PAD = 4;
 /** The largest text the sum band allows (its maxFontSizeMultiplier). */
 export const SUM_TEXT_SCALE = 1.3;
-/** A bold character's width as a share of its font size, a little wider than the widest digit. */
-export const SUM_GLYPH_EM = 0.64;
-/** The most characters a full line or a grid pill ever shows (play/words.ts `rowWords` and `rowWordsShort`). */
-export const SUM_LINE_CHARS = 21;
-export const SUM_PILL_CHARS = 10;
+/** The widest words a full line or a grid pill ever shows (play/words.ts `rowWords` and `rowWordsShort`). */
+export const SUM_LINE_WIDEST = '88 so far · 8 spaces left';
+export const SUM_PILL_WIDEST = '88, 8 spaces';
 /** Room inside each line or pill on either side of its words (pt). */
 export const SUM_TEXT_PAD = 6;
 /** The sum text's size range (pt): never larger than a 20 pt row holds at the largest text size. */
@@ -200,9 +215,9 @@ export const SUM_LINE_HEIGHT = 1.2;
 export type SumSlot = { readonly rect: Rect; readonly short: boolean };
 export type SumLayout = { readonly area: Rect; readonly slots: readonly SumSlot[]; readonly font: number; readonly grid: boolean };
 
-/** The font that fits `chars` characters across a `width` slot, inside its padding, at the largest text size, kept inside SUM_FONT. */
-export const sumFont = (width: number, chars: number) =>
-  Math.max(SUM_FONT.min, Math.min(SUM_FONT.max, Math.floor((width - 2 * SUM_TEXT_PAD) / (chars * SUM_GLYPH_EM * SUM_TEXT_SCALE))));
+/** The font that fits `words` across a `width` slot, inside its padding, at the largest text size, kept inside SUM_FONT. */
+export const sumFont = (width: number, words: string) =>
+  Math.max(SUM_FONT.min, Math.min(SUM_FONT.max, Math.floor((width - 2 * SUM_TEXT_PAD) / textWidth(words, SUM_TEXT_SCALE))));
 
 /** Where Number Voyage's row sums go for `count` rows (0 shows one line naming the sum), or null outside Number Voyage. */
 export function sumLayout(f: HarborFraming, count: number): SumLayout | null {
@@ -232,7 +247,7 @@ export function sumLayout(f: HarborFraming, count: number): SumLayout | null {
   }
   // One size for every count on this screen, so the words never change size as rows come and go.
   const gridsHere = f.orientation === 'portrait' || f.showButtons;
-  const font = Math.min(sumFont(area.width, SUM_LINE_CHARS), gridsHere ? sumFont((area.width - SUM_GAP) / 2, SUM_PILL_CHARS) : SUM_FONT.max);
+  const font = Math.min(sumFont(area.width, SUM_LINE_WIDEST), gridsHere ? sumFont((area.width - SUM_GAP) / 2, SUM_PILL_WIDEST) : SUM_FONT.max);
   return { area, slots, font, grid };
 }
 
@@ -258,16 +273,24 @@ export function textWidth(text: string, size: number): number {
  * cards, or above the hold in landscape.
  */
 export const HUD = { big: 16, small: 10, heart: 15, heartSpacing: 1, line: 20, padX: 9, padY: 2, inner: 4, columnGap: 6, rowGap: 2, side: 14 + 44 + 8, scales: [1.2, 1.1, 1] } as const;
+/**
+ * The same pills drawn a little closer, for a bar too narrow to keep them on one line: at 390 points wide, a score
+ * past 1,000 beside two-digit canoe counts or Helper's five hearts. Only the sizes change, never the words.
+ */
+export const HUD_SNUG: HudSize = { big: 15, small: 9, heart: 12, heartSpacing: 0, padX: 6, inner: 3, columnGap: 4 };
+export type HudSize = { readonly big: number; readonly small: number; readonly heart: number; readonly heartSpacing: number; readonly padX: number; readonly inner: number; readonly columnGap: number };
+/** The size the bar's pills are drawn at: the usual one while the round's widest pills fit one line, and the closer one otherwise. */
+export const hudSize = (f: Pick<HarborFraming, 'width' | 'hold' | 'items'>, widest: readonly HudPill[]): HudSize => (hudRows(widest, hudRoom(f).width, 1) === 1 ? HUD : HUD_SNUG);
 /** One pill's words: a large and a small text, or a row of hearts. */
 export type HudPill = { readonly big?: string; readonly small?: string; readonly hearts?: number };
 
 /** A pill's width at `scale` times its text size. */
-export function hudPillWidth(p: HudPill, scale: number): number {
+export function hudPillWidth(p: HudPill, scale: number, size: HudSize = HUD): number {
   const parts: number[] = [];
-  if (p.big !== undefined) parts.push(textWidth(p.big, HUD.big * scale));
-  if (p.small !== undefined) parts.push(textWidth(p.small, HUD.small * scale));
-  if (p.hearts !== undefined) parts.push(p.hearts * (GLYPH_EM.symbol * HUD.heart * scale + HUD.heartSpacing));
-  return 2 * HUD.padX + parts.reduce((a, b) => a + b, 0) + HUD.inner * Math.max(0, parts.length - 1);
+  if (p.big !== undefined) parts.push(textWidth(p.big, size.big * scale));
+  if (p.small !== undefined) parts.push(textWidth(p.small, size.small * scale));
+  if (p.hearts !== undefined) parts.push(p.hearts * (GLYPH_EM.symbol * size.heart * scale + size.heartSpacing));
+  return 2 * size.padX + parts.reduce((a, b) => a + b, 0) + size.inner * Math.max(0, parts.length - 1);
 }
 /** A pill's height at `scale`. */
 export const hudPillHeight = (scale: number) => HUD.line * scale + 2 * HUD.padY;
@@ -283,14 +306,14 @@ export function hudRoom(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>): Rec
 }
 
 /** How many rows the pills wrap into across `width` at `scale`, as a wrapping row lays them out. */
-export function hudRows(pills: readonly HudPill[], width: number, scale: number): number {
+export function hudRows(pills: readonly HudPill[], width: number, scale: number, size: HudSize = HUD): number {
   let rows = 1, used = 0;
   for (const p of pills) {
-    const w = hudPillWidth(p, scale);
-    if (used > 0 && used + HUD.columnGap + w > width) {
+    const w = hudPillWidth(p, scale, size);
+    if (used > 0 && used + size.columnGap + w > width) {
       rows++;
       used = w;
-    } else used += (used > 0 ? HUD.columnGap : 0) + w;
+    } else used += (used > 0 ? size.columnGap : 0) + w;
   }
   return rows;
 }
@@ -301,10 +324,10 @@ export type HudFit = { readonly scale: number; readonly rows: number; readonly h
  * otherwise their own size in as many rows as they need. Any larger system text stops there, so the
  * bar never grows into the Deck and Next cards or the hold.
  */
-export function hudFit(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>, pills: readonly HudPill[]): HudFit {
+export function hudFit(f: Pick<HarborFraming, 'width' | 'hold' | 'items'>, pills: readonly HudPill[], size: HudSize = HUD): HudFit {
   const room = hudRoom(f);
-  const one = HUD.scales.find((s) => hudRows(pills, room.width, s) === 1);
-  const scale = one ?? 1, rows = one ? 1 : hudRows(pills, room.width, 1);
+  const one = HUD.scales.find((s) => hudRows(pills, room.width, s, size) === 1);
+  const scale = one ?? 1, rows = one ? 1 : hudRows(pills, room.width, 1, size);
   return { scale, rows, height: rows * hudPillHeight(scale) + (rows - 1) * HUD.rowGap };
 }
 

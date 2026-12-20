@@ -18,14 +18,14 @@ import {
   hintPlace,
   SUM_FONT,
   SUM_GAP,
-  SUM_GLYPH_EM,
-  SUM_LINE_CHARS,
+  SUM_LINE_WIDEST,
   SUM_LINE_HEIGHT,
-  SUM_PILL_CHARS,
+  SUM_PILL_WIDEST,
   SUM_ROW,
   SUM_TEXT_PAD,
   SUM_TEXT_SCALE,
   sumLayout,
+  textWidth,
 } from '../src/arcade/games/canoe-cargo/play/layout';
 import { rowWords, rowWordsShort, sumGoalLine } from '../src/arcade/games/canoe-cargo/play/words';
 import { VOYAGE_SUMS } from '../src/arcade/games/canoe-cargo/cargo/pace';
@@ -67,16 +67,17 @@ function everyRow() {
   return out;
 }
 
-/** The longest words each slot shape can show, for every level's sum. */
+/** The widest words each slot shape can show, for every level's sum. */
 function longest() {
   let line = '', pill = '';
+  const wide = (words: string) => textWidth(words, 1);
   for (const target of VOYAGE_SUMS) {
     for (const r of everyRow()) {
       const w = rowWords(r, target), s = rowWordsShort(r, target);
-      if ([...w].length > [...line].length) line = w;
-      if ([...s].length > [...pill].length) pill = s;
+      if (wide(w) > wide(line)) line = w;
+      if (wide(s) > wide(pill)) pill = s;
     }
-    if ([...sumGoalLine(target)].length > [...line].length) line = sumGoalLine(target);
+    if (wide(sumGoalLine(target)) > wide(line)) line = sumGoalLine(target);
   }
   return { line, pill };
 }
@@ -137,9 +138,7 @@ function checkSums(f: HarborFraming, label: string) {
       for (const [name, r] of others(f)) expect(overlaps(s.rect, r), `${at} overlaps ${name} ${fmt(r)}`).toBe(false);
       for (const [j, t] of l.slots.entries()) if (j !== i) expect(overlaps(s.rect, t.rect), `${at} overlaps slot ${j + 1}`).toBe(false);
       // The longest words fit across the slot at the largest text size, inside its padding, and one line fits its 20 pt height.
-      const chars = [...(s.short ? words.pill : words.line)].length;
-      expect(chars, at).toBeLessThanOrEqual(s.short ? SUM_PILL_CHARS : SUM_LINE_CHARS);
-      const textW = chars * SUM_GLYPH_EM * l.font * SUM_TEXT_SCALE;
+      const textW = textWidth(s.short ? words.pill : words.line, l.font * SUM_TEXT_SCALE);
       expect(textW, `${at} words ${textW.toFixed(1)} pt wide at font ${l.font}`).toBeLessThanOrEqual(s.rect.width - 2 * SUM_TEXT_PAD);
       expect(Math.round(l.font * SUM_LINE_HEIGHT) * SUM_TEXT_SCALE, at).toBeLessThanOrEqual(SUM_ROW);
       if (s.short) gridW = Math.min(gridW, s.rect.width);
@@ -210,12 +209,12 @@ describe('the words in the sums', () => {
   it('mark a matching row with a check mark and "match", a missed row with the sum it missed, and a filling row with its total and spaces left', () => {
     expect(rowWords({ sum: 9, missing: 0, complete: true, match: true }, 9)).toBe('9 ✓ match · 2 canoes');
     expect(rowWords({ sum: 11, missing: 0, complete: true, match: false }, 9)).toBe('11, not 9 · 1 canoe');
-    expect(rowWords({ sum: 7, missing: 3, complete: false, match: false }, 9)).toBe('7 so far · 3 left');
+    expect(rowWords({ sum: 7, missing: 3, complete: false, match: false }, 9)).toBe('7 so far · 3 spaces left');
     expect(rowWordsShort({ sum: 21, missing: 0, complete: true, match: true }, 21)).toBe('21 ✓ match');
     expect(rowWordsShort({ sum: 20, missing: 0, complete: true, match: false }, 21)).toBe('20, not 21');
-    expect(rowWordsShort({ sum: 14, missing: 4, complete: false, match: false }, 21)).toBe('14, 4 left');
+    expect(rowWordsShort({ sum: 14, missing: 4, complete: false, match: false }, 21)).toBe('14, 4 spaces');
     const { line, pill } = longest();
-    expect([...line].length).toBeLessThanOrEqual(SUM_LINE_CHARS);
-    expect([...pill].length).toBeLessThanOrEqual(SUM_PILL_CHARS);
+    expect(textWidth(line, 1)).toBeLessThanOrEqual(textWidth(SUM_LINE_WIDEST, 1));
+    expect(textWidth(pill, 1)).toBeLessThanOrEqual(textWidth(SUM_PILL_WIDEST, 1));
   });
 });

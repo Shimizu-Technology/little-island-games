@@ -2,9 +2,10 @@
  * Number Voyage's live row sums on the 3D board (spec: "Number Voyage sum bar"). They read the rules'
  * own `cargoRowPreview` through the round's HUD, and never add anything up themselves. Portrait puts
  * them in the fixed 44 pt band under the hold, landscape in the right dock's sum card (layout.ts
- * `sumLayout`). A row that makes the sum glows warm gold and also says "✓ match", so it reads without
- * its colour; VoiceOver hears every row in one sentence when it reads the band, and voice.ts says the
- * rows once the bundle stays put, so the band has no live region of its own.
+ * `sumLayout`). A row that makes the sum glows warm gold and also says "✓ match", and a row already past
+ * it turns pale slate and also says "past", so each reads without its colour; VoiceOver hears every row in
+ * one sentence when it reads the band, and voice.ts says the rows once the bundle stays put, so the band
+ * has no live region of its own.
  */
 import React from 'react';
 import { View, type TextStyle, type ViewStyle } from 'react-native';
@@ -12,7 +13,7 @@ import { Text } from '../../../../components/Text';
 import type { CargoRowPreview } from '../cargo/voyage';
 import type { HarborFraming, Rect } from '../three/view';
 import { SUM_LINE_HEIGHT, SUM_TEXT_PAD, SUM_TEXT_SCALE, sumLayout } from './layout';
-import { rowsLabel, rowWords, rowWordsShort, sumGoalLine } from './words';
+import { rowPast, rowsLabel, rowWords, rowWordsShort, sumGoalLine } from './words';
 
 const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 /** The sum card's border. Its rows are placed inside that border, so they are moved back by it to sit where the layout put them. */
@@ -30,9 +31,10 @@ export function CargoSums({ framing, rows, sum }: { framing: HarborFraming; rows
         ? { ...slot.rect, x: slot.rect.x - card.x - CARD_BORDER, y: slot.rect.y - card.y - CARD_BORDER }
         : { ...slot.rect, x: slot.rect.x - layout.area.x, y: slot.rect.y - layout.area.y };
       const words = r ? (slot.short ? rowWordsShort(r, sum) : rowWords(r, sum)) : sumGoalLine(sum);
-      return <View key={i} testID={r?.match ? 'cargo3d-sum-match' : 'cargo3d-sum-row'} style={[at(place), styles.row, r?.match ? styles.match : r?.complete ? styles.miss : null]}>
+      const past = r !== null && rowPast(r, sum);
+      return <View key={i} testID={r?.match ? 'cargo3d-sum-match' : past ? 'cargo3d-sum-past' : 'cargo3d-sum-row'} style={[at(place), styles.row, r?.match ? styles.match : r?.complete ? styles.miss : past ? styles.past : null]}>
         <Text maxFontSizeMultiplier={SUM_TEXT_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
-          style={text(r?.match ? styles.matchText : styles.rowText)}>{words}</Text>
+          style={text(r?.match ? styles.matchText : past ? styles.pastText : styles.rowText)}>{words}</Text>
       </View>;
     })}
   </View>;
@@ -44,6 +46,9 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   // A full row that makes the sum: warm gold, dark words. A full row that misses: a muted rim.
   match: { backgroundColor: '#FFD15C', borderWidth: 1, borderColor: '#FFF4C7' },
   miss: { borderWidth: 1, borderColor: 'rgba(255,255,255,.45)' },
+  // A row still filling whose total is past the sum: a quiet pale slate, no red and no alarm.
+  past: { backgroundColor: '#C9D6DE', borderWidth: 1, borderColor: '#8FA5B2' },
+  pastText: { color: '#173D4A', fontWeight: '900', fontVariant: ['tabular-nums'], textAlign: 'center' },
   rowText: { color: '#FFF8E8', fontWeight: '900', fontVariant: ['tabular-nums'], textAlign: 'center' },
   matchText: { color: '#173D4A', fontWeight: '900', fontVariant: ['tabular-nums'], textAlign: 'center' },
   target: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },

@@ -133,18 +133,18 @@ describe('the Number Voyage lesson: check the row totals, then sail two canoes',
     expect(r.state.row).toBe(new CargoLessonRound(VOYAGE_LESSON).state.row);
   });
 
-  it('stands the Twin Crate up with a tap, slides it into the gap, and the bottom row reads 6 so far, 3 left', () => {
+  it('stands the Twin Crate up with a tap, slides it into the gap, and the bottom row reads 6 so far, 3 spaces left', () => {
     const r = at(VOYAGE_LESSON, 1300);
     expect(r.state.piece.turn).toBe(1);
     // Stood on its end, it would land in column 3, the gap's first space.
     expect(landingCells(r.state).map(([, c]) => c)).toEqual([3, 3]);
-    expect(words(r)).toContain('6 so far · 3 left');
+    expect(words(r)).toContain('6 so far · 3 spaces left');
   });
 
   it('reads the Bamboo Plank of 2s over the wrong spot as 6 so far, then turns gold at 12 one slide to the right', () => {
     const wrong = at(VOYAGE_LESSON, 2400);
     expect(`${name(wrong)}:${wrong.state.piece.value}`).toBe('bamboo-plank:2');
-    expect(words(wrong)).toEqual(['6 so far · 6 left']);
+    expect(words(wrong)).toEqual(['6 so far · 6 spaces left']);
     const still = at(VOYAGE_LESSON, VOYAGE_LESSON.still);
     expect(words(still)).toEqual(['12 ✓ match · 2 canoes']);
     expect(cargoRowPreview(still.state)[0]).toMatchObject({ row: ROWS - 1, sum: 12, complete: true, match: true, canoes: 2 });
