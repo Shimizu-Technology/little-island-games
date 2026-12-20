@@ -7,7 +7,7 @@
  *
  * p1.16 (#427): upright on a phone where the see-through header would leave the HUD no room, the round has only
  * Back and Pause too (play/header.ts). The card before the round names the level and the dare; the header swaps
- * mid-round, when the text size or the window changes, without remounting the board; and VoiceOver goes to Pause
+ * mid-round, when the text size, the window or the top safe area changes, without remounting the board; and VoiceOver goes to Pause
  * when a sheet closes.
  */
 import React, { createContext } from 'react';
@@ -17,6 +17,7 @@ import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
 import { arcadeDares } from '../src/arcade/dares';
+import { flightRoundHeaderMode, USUAL_HEADER } from '../src/arcade/games/fruit-bat-flight/play/header';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
@@ -290,6 +291,39 @@ describe('upright on a phone where the see-through header leaves the HUD no room
     // One board the whole time: its round, score and place stay as they were.
     expect(mounts.n).toBe(1);
     expect(s.root.root.findAll(n => String(n.type) === 'audit-board')).toHaveLength(1);
+  });
+
+  it('swaps the header mid-round when the top safe area arrives late or moves, and the board plays on: never remounted', async () => {
+    served.add('w1');
+    // A home-button phone at a text size where its 20 pt status bar decides: with no top yet the usual header fits, with it there is no room.
+    const se = { width: 375, height: 667 }, fontScale = 1.4, mode = (top: number) => flightRoundHeaderMode({ ...se, fontScale, topInset: top });
+    expect([mode(0), mode(20)]).toEqual(['overlay', 'controls']);
+    const s = await play(flight, 'w1-1', { ...se, insets: { top: 0, bottom: 0, left: 0, right: 0 } }, { fontScale });
+    expect(s.header().props.onLayout).toBeDefined();
+    expect(mounts.n).toBe(1);
+    // The status bar's 20 pt arrives: Back and Pause below it.
+    await s.resize({ insets: { top: 20, bottom: 0, left: 0, right: 0 } });
+    expect(flat(s.header().props.style)).toMatchObject({ paddingTop: 20, height: 20 + ARCADE_CONTROLS_BAR });
+    expect(s.board().props.overlayTop).toBe(20 + ARCADE_CONTROLS_BAR);
+    // It goes again (the status bar hides): the usual header comes back.
+    await s.resize({ insets: { top: 0, bottom: 0, left: 0, right: 0 } });
+    expect(s.header().props.onLayout).toBeDefined();
+    expect(flat(s.header().props.style).paddingTop).toBe(8);
+    expect(mounts.n).toBe(1);
+    expect(s.root.root.findAll(n => String(n.type) === 'audit-board')).toHaveLength(1);
+  });
+
+  it("draws the usual header with the sizes Fruit Bat's choice counts (play/header.ts USUAL_HEADER)", async () => {
+    served.add('w1');
+    const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
+    const header = s.header(), style = flat(header.props.style);
+    expect(style).toMatchObject({ paddingVertical: USUAL_HEADER.pad, paddingTop: USUAL_HEADER.pad + phone.insets.top });
+    const name = header.findAll(n => String(n.type) === 'Heading')[0], line = header.findAll(n => String(n.type) === 'Copy')[0];
+    expect(flat(name.props.style).fontSize).toBe(USUAL_HEADER.nameSize);
+    expect(flat(line.props.style)).toMatchObject({ fontSize: USUAL_HEADER.lineSize, lineHeight: USUAL_HEADER.lineHeight });
+    for (const label of ['Map', 'Pause']) expect(flat(header.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0].props.style).height).toBe(USUAL_HEADER.row);
+    // The overlaid header has no line under it.
+    expect(style.borderBottomWidth).toBe(0);
   });
 
   for (const [label, size, fontScale] of [['upright, the smallest phone at the largest text', { width: 320, height: 568, insets: { top: 20, bottom: 0, left: 0, right: 0 } }, 3.1], ['upright, the larger phone at the largest text', phone, 3.1], ['on its side', phoneSide, 1]] as const) {

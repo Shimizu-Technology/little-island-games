@@ -181,9 +181,9 @@ export type ArcadePlay = {
   /**
    * The header this game shows while a round plays. Leaving it out, or returning undefined, keeps the
    * header above the board. The view is the window's size, the number of players in the round and, where the screen
-   * gives it, the text size (`fontScale`, 1 when left out).
+   * gives them, the text size (`fontScale`, 1 when left out) and `topInset`: the safe area at the top of the window, in points.
    */
-  headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2; fontScale?: number }) => ArcadeHeaderMode | undefined;
+  headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2; fontScale?: number; topInset?: number }) => ArcadeHeaderMode | undefined;
   /**
    * True when Player 2 in this level's family match can be a saved learner. Family Setup then shows the saved-learner
    * chips and takes a 24-character Player 2 name, and the round's `family.partner` carries Player 2's resolved learner

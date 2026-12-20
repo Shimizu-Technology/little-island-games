@@ -11,10 +11,13 @@
  * header as the shared rule draws it (src/arcade/roundHeaderFit.ts, `roundHeaderText`) for the round's own line
  * and its dare's, the smallest HUD the board can draw (text size 1, numbers alone, Reduce Motion's slot in its
  * row: play/layout.ts `hudBox`), and the highest the playfield may start (play/layout.ts `playfieldTopLimit`,
- * 28% of the height). It switches on a short phone at every text size, and on any phone once the text is
- * large enough that the round line wraps. Normal text on a normal phone keeps today's header.
+ * 28% of the height), under the screen's own top safe area. It switches exactly where today's header leaves the
+ * HUD no room: on the smallest phone at every text size, and on a phone once its text is large enough that the
+ * wrapped header does. A taller phone whose header still fits, even at 2x, keeps it, and so does normal text on a
+ * normal phone.
  *
- * The choice follows the window and the text size, so a change of either mid-round swaps the header and the
+ * The choice follows the window, the text size and the top safe area, so a change of any mid-round (turning the
+ * device, the text size, or a safe area that arrives late or moves with the status bar) swaps the header and the
  * board plays on (ArcadeScreen keeps the board's `key` and place).
  */
 import type { ArcadeHeaderMode } from '../../../plays';
@@ -29,15 +32,21 @@ import { flightHudItems, hudBox, playfieldTopLimit, type HudScreen } from './lay
 import { FLIGHT_DARE_WORDS } from './words';
 
 /**
- * The tallest top safe area a phone held upright has (the Dynamic Island iPhones: 59 to 62 pt). The shared screen
- * gives a game only the window and the text size, so the header is worked out as if under the tallest: a phone
- * whose top is shorter switches no later than it needs to, and never keeps a header that leaves the HUD no room.
+ * The tallest top safe area a phone held upright has (the Dynamic Island iPhones: 59 to 62 pt). Where a caller gives
+ * no top safe area, the header is worked out as if under the tallest: then a phone whose top is shorter switches no
+ * later than it needs to, and never keeps a header that leaves the HUD no room.
  */
 export const UPRIGHT_TOP_INSET_MAX = 62;
 /** The header's text stops at 2x (ArcadeScreen's `headerTextMax`): larger text sizes draw as 2x. */
 const HEADER_TEXT_MAX = 2;
-/** The usual header's sizes (ArcadeScreen and roundHeaderFit.ts): its name over its round line, 8 pt above and below a 44 pt row. */
-const NAME_SIZE = 17, NAME_LINE = 1.364, LINE_SIZE = 12, LINE_HEIGHT = 16, PAD = 8, ROW = 44;
+/**
+ * The usual header's sizes, kept in step with ArcadeScreen and roundHeaderFit.ts (which keeps its own private): the
+ * name over the round line, 8 pt above and below a 44 pt row. Pinned against both, so neither can drift unseen:
+ * tests/flight-controls-header.test.ts (against `roundHeaderText`'s own limit) and tests/flight-play-header.test.tsx
+ * (against the header ArcadeScreen draws).
+ */
+export const USUAL_HEADER = { nameSize: 17, nameLine: 1.364, lineSize: 12, lineHeight: 16, pad: 8, row: 44 } as const;
+const { nameSize: NAME_SIZE, nameLine: NAME_LINE, lineSize: LINE_SIZE, lineHeight: LINE_HEIGHT, pad: PAD, row: ROW } = USUAL_HEADER;
 
 const worldName = (world: string) => flightWorlds.find((w) => w.id === world)?.name ?? '';
 const gameName = () => arcadeGames.find((g) => g.id === 'fruit-bat-flight')?.name ?? '';
@@ -63,12 +72,17 @@ export function flightRoundLines(round: Pick<FlightLevel, 'id' | 'world' | 'inde
  * `line`, under a top safe area `top`: as ArcadeScreen draws it, with the shared rule's text multipliers.
  */
 export function uprightRoundHeader(width: number, height: number, fontScale: number, line: string, top: number) {
-  const name = gameName(), column = width - ROUND_HEADER_CHROME;
+  const name = gameName();
   const caps = roundHeaderText({ width, height, fontScale, name, line, cap: HEADER_TEXT_MAX, headerWidth: width });
-  const scale = Math.max(fontScale || 1, 1), mName = Math.min(scale, caps.name), mLine = Math.min(scale, caps.line);
-  const text = headerLines(name, NAME_SIZE * mName, column, 'name') * Math.ceil(NAME_LINE * NAME_SIZE * mName)
+  const scale = Math.max(fontScale || 1, 1);
+  return top + PAD + Math.max(ROW, usualHeaderText(width, name, line, Math.min(scale, caps.name), Math.min(scale, caps.line))) + PAD;
+}
+
+/** The usual header's two lines, the name at multiplier `mName` over the round line at `mLine`, in a header `width` wide. */
+export function usualHeaderText(width: number, name: string, line: string, mName: number, mLine: number) {
+  const column = width - ROUND_HEADER_CHROME;
+  return headerLines(name, NAME_SIZE * mName, column, 'name') * Math.ceil(NAME_LINE * NAME_SIZE * mName)
     + headerLines(line, LINE_SIZE * mLine, column, 'line') * Math.ceil(LINE_HEIGHT * mLine);
-  return top + PAD + Math.max(ROW, text) + PAD;
 }
 
 /** The smallest HUD round `round` can draw on an upright screen, under a header ending at `overlayTop`. */
@@ -90,26 +104,27 @@ export function uprightHeaderLeavesNoRoom(width: number, height: number, fontSca
   }));
 }
 
-// Worked out once per window and text size: a round redraws often, and the answer changes only when they do.
+// Worked out once per window, text size and top: a round redraws often, and the answer changes only when they do.
 const decided = new Map<string, boolean>();
-const leavesNoRoom = (width: number, height: number, fontScale: number) => {
+const leavesNoRoom = (width: number, height: number, fontScale: number, top: number) => {
   // Text past the header's 2x draws as 2x.
-  const scale = Math.min(Math.max(fontScale || 1, 1), HEADER_TEXT_MAX), key = `${width}x${height}@${scale}`;
+  const scale = Math.min(Math.max(fontScale || 1, 1), HEADER_TEXT_MAX), key = `${width}x${height}@${scale}^${top}`;
   let answer = decided.get(key);
-  if (answer === undefined) decided.set(key, answer = uprightHeaderLeavesNoRoom(width, height, scale));
+  if (answer === undefined) decided.set(key, answer = uprightHeaderLeavesNoRoom(width, height, scale, top));
   return answer;
 };
 
-/** The header every 3D round gets on this window at this text size (1 when left out). */
-export function flightRoundHeaderMode(view: { width: number; height: number; fontScale?: number }): 'controls' | 'overlay' {
+/** What Fruit Bat reads of the window: its size, the text size (1 when left out) and the top safe area (the tallest a phone has, when left out). */
+export type FlightHeaderView = { width: number; height: number; fontScale?: number; topInset?: number };
+
+/** The header every 3D round gets on this window at this text size, under this top safe area. */
+export function flightRoundHeaderMode(view: FlightHeaderView): 'controls' | 'overlay' {
   if (view.width > view.height) return 'controls';
-  return leavesNoRoom(view.width, view.height, view.fontScale ?? 1) ? 'controls' : 'overlay';
+  const top = view.topInset !== undefined && Number.isFinite(view.topInset) ? Math.max(0, view.topInset) : UPRIGHT_TOP_INSET_MAX;
+  return leavesNoRoom(view.width, view.height, view.fontScale ?? 1, top) ? 'controls' : 'overlay';
 }
 
 /** Fruit Bat's header for a round: undefined where today's 2D flight plays, which keeps its own header. */
-export function flightHeaderMode(
-  level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless',
-  view: { width: number; height: number; fontScale?: number }
-): ArcadeHeaderMode | undefined {
+export function flightHeaderMode(level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless', view: FlightHeaderView): ArcadeHeaderMode | undefined {
   return playsFlight3D(level) ? flightRoundHeaderMode(view) : undefined;
 }

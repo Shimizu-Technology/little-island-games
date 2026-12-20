@@ -149,7 +149,9 @@ describe('the HUD at every text size', () => {
   });
 
   it("goes red when the HUD keeps today's 1.3 at the largest text on a phone held upright under the usual header", () => {
-    // The larger phone keeps the usual header for some text sizes past 1 (#427): under it at the largest, 1.3 reaches the playfield.
+    // Pins hudFit's step down from 1.3 under a tall usual header. Taller phones (430x932, 440x956) keep the usual header
+    // even at its 2x and their HUD steps down there. The larger phone switches to Back and Pause from 1.51 (#427), under
+    // which 1.3 fits; this is its usual header at the largest text, which it no longer shows, as the case where 1.3 would reach the playfield.
     const s = SCREENS[0], usual = uprightHeader(s, Infinity, levelLine(flightLevel('w1-1')!)), scr = screenOf(s, 1, [usual, usual], true);
     const items = levelHud(flightLevel('w1-1')!);
     expect(hudBox(items, scr, HUD_TEXT_MAX).y1).toBeGreaterThan(playfieldTopLimit(scr));

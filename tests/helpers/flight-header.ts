@@ -82,8 +82,8 @@ export function uprightHeader(s: HeaderScreen, fontScale: number, line: string) 
   return s.insets.top + 8 + Math.max(44, text) + 8;
 }
 
-/** The header Fruit Bat chooses for its 3D rounds on screen `s` at `fontScale` (every round alike). */
-export const chosenMode = (s: HeaderScreen, fontScale: number) => flightRoundHeaderMode({ width: s.width, height: s.height, fontScale });
+/** The header Fruit Bat chooses for its 3D rounds on screen `s` at `fontScale`, under the screen's own top safe area (every round alike). */
+export const chosenMode = (s: HeaderScreen, fontScale: number) => flightRoundHeaderMode({ width: s.width, height: s.height, fontScale, topInset: s.insets.top });
 
 /**
  * The header over the flight at `fontScale` for round line `line`: the controls bar on its side, and upright where
