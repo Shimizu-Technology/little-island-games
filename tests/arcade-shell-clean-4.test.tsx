@@ -191,6 +191,11 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     expect(heroBanner.findByType(Image).props.source).toBe("assets/art/arcade/canoe-cargo.webp");
     expect(JSON.stringify(root!.toJSON())).not.toContain("#24536A");
     expect(JSON.stringify(root!.toJSON())).not.toContain("#1E4D60");
+    // A level's button says its stars, so a screen reader must not stop on the picture of them as well.
+    expect(root!.root.findByProps({ testID: "level-w1-1" }).props.accessibilityLabel).toMatch(/, 0 stars/);
+    const starRows = root!.root.findAllByType(StarDisplay);
+    expect(starRows).toHaveLength(8);
+    for (const row of starRows) expect(row.findAll(n => n.props.accessible === true || !!n.props.accessibilityLabel)).toEqual([]);
 
     // Open W1-1 Start Card
     await act(async () => {
