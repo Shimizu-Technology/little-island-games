@@ -121,7 +121,7 @@ it("loads each literal Beach Ball WebP only on demand and matches the verified s
 });
 
 it.each([0, 1] as const)("hands over the result and the winner the card gets as the match ends (seat %i wins)", async (winner) => {
-  const { frames, onEnd, onResult } = await start({ ...play("w1-1", false, "together"), phase: winner ? "over" : "cleared", winner });
+  const { frames, onEnd, onResult } = await start({ ...play("w1-1", false, "together"), phase: winner ? "rest" : "cleared", winner });
   await frames(3);
   expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: !winner }), winner);
   expect(onEnd.mock.calls).toEqual([[{ result: onResult.mock.calls[0][0], helped: false, winner }]]);
