@@ -39,8 +39,10 @@ import {
   WORLD_H,
 } from '../src/arcade/games/fruit-bat-flight/three';
 import { RIDER_BOX } from '../src/arcade/games/fruit-bat-flight/three/tavi';
-import { ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { flightView, ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { flightHudItems, hudBox, hudFit, HUD_STYLE, type HudScreen } from '../src/arcade/games/fruit-bat-flight/play/layout';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
+import { FLIGHT_SCREENS, roundHeader } from './helpers/flight-header';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -709,30 +711,39 @@ describe('the gust warning never looks like golden fruit', () => {
 });
 
 describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for them, never in the forest', () => {
-  type Insets = { top: number; bottom: number; left: number; right: number };
   /**
-   * The eight screens, with the shared header's height at text size 1 and at the largest text (the header caps at 2x, the HUD at
-   * 1.3x) and, in portrait, the HUD's bottom under Reduce Motion with its slot. Measured with the board's own HUD (play/Board.tsx)
-   * and the header's layout in a browser (react-native-web), Helper's five hearts showing. Landscape's bar is 48 pt below the top inset.
+   * #381's eight screens. Each round is checked under the tallest header it can show (tests/helpers/flight-header.ts:
+   * the shared header's own rule, #413, for its round line, with its dare where it has one), and under its HUD as the
+   * board lays it out for that header (play/layout.ts), Reduce Motion's slot and Helper's five hearts showing.
+   * Landscape's bar is 48 pt below the top inset.
    */
-  const SCREENS: { width: number; height: number; insets: Insets; header: [number, number]; hudBottom?: [number, number] }[] = [
-    { width: 390, height: 844, insets: { top: 59, bottom: 34, left: 0, right: 0 }, header: [119, 154], hudBottom: [194, 243] },
-    { width: 320, height: 568, insets: { top: 20, bottom: 0, left: 0, right: 0 }, header: [80, 193], hudBottom: [155, 317.5] },
-    { width: 844, height: 390, insets: { top: 0, bottom: 21, left: 59, right: 59 }, header: [48, 48] },
-    { width: 568, height: 320, insets: { top: 0, bottom: 0, left: 0, right: 0 }, header: [48, 48] },
-    { width: 820, height: 1180, insets: { top: 24, bottom: 20, left: 0, right: 0 }, header: [84, 119], hudBottom: [129, 164] },
-    { width: 1180, height: 820, insets: { top: 24, bottom: 20, left: 0, right: 0 }, header: [72, 72] },
-    { width: 1024, height: 1366, insets: { top: 24, bottom: 20, left: 0, right: 0 }, header: [84, 119], hudBottom: [129, 164] },
-    { width: 1366, height: 1024, insets: { top: 24, bottom: 20, left: 0, right: 0 }, header: [72, 72] },
-  ];
+  const SCREENS = FLIGHT_SCREENS;
+  type Screen = (typeof SCREENS)[number];
+  type Round = FlightLevel | 'endless';
   /** The tallest HUD pill at the largest text, rounded up (38.5 pt measured). */
   const HUD_PILL_MAX = 44;
   /** Endless's Finish at the largest text it allows (49.5 pt measured), rounded up. */
   const FINISH_MAX = 52;
   /** Where the portrait playfield's top may go at most (three/view.ts keeps 70% of the height for it, and leaves below). */
   const CLAMP = 0.28;
-  /** The one screen where the shared header alone already reaches past the clamp: the smallest phone at the largest text. */
-  const HEADER_PAST_CLAMP = '320x568 largest';
+  /**
+   * Where the slot can't stay above the clamp: upright, the header alone ends so low that the slot, at the HUD's top,
+   * ends past it. Worked out from the rules, not named by screen, and pinned (`NO_ROOM_FOR_SLOT`: `*` is every round)
+   * so it can't spread unseen. #425 asks the program lead whether it may stay.
+   */
+  const noRoomForSlot = (s: Screen, header: number) => s.width < s.height && header + HUD_STYLE.top + STILL_CUE_PILL.height > CLAMP * s.height;
+  /** The smallest phone at the largest text, every round: the header is 136 to 139 pt and the clamp is at 159. */
+  const NO_ROOM_FOR_SLOT: Record<string, readonly string[]> = { '320x568 largest': ['*'] };
+  const roundId = (r: Round) => (r === 'endless' ? 'endless' : r.id);
+  const slotListed = (screen: string, r: Round) => (NO_ROOM_FOR_SLOT[screen] ?? []).some((p) => p === '*' || p === roundId(r));
+  const headerOf = (s: Screen, text: 0 | 1, r: Round) => roundHeader(s, r)[text];
+  /** The board's HUD for this round on this screen (Reduce Motion's slot in it), at its fitted cap. */
+  const hudOf = (s: Screen, text: 0 | 1, r: Round) => {
+    const scr: HudScreen = { width: s.width, height: s.height, insets: s.insets, overlayTop: headerOf(s, text, r), fontScale: text ? Infinity : 1, slot: true, view: flightView(s.width, s.height, undefined, s.width > s.height ? (headerOf(s, text, r) + 4) / s.height : 0) };
+    const items = flightHudItems({ target: r === 'endless' ? null : r.target, fruitGoal: r === 'endless' ? null : r.fruitGoal, maxHearts: 5, finish: r === 'endless' });
+    const fit = hudFit(items, scr);
+    return hudBox(items, scr, fit.cap, fit.bare);
+  };
   type Rect = { x0: number; x1: number; y0: number; y1: number };
   /** An instanced shape's box in the world: its geometry's box through its own matrix. */
   const boxOf = (b: Batch, e: number[]) => {
@@ -746,39 +757,45 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
   const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
   /** The slot as the board lays it out: first in the portrait row, last in the landscape column (after `above` pills). */
-  const slotOf = (s: (typeof SCREENS)[number], text: 0 | 1, above: number): Rect => {
-    const top = s.header[text] + 6;
+  const slotOf = (s: Screen, text: 0 | 1, r: Round, above: number): Rect => {
+    const top = headerOf(s, text, r) + HUD_STYLE.top;
     const x0 = s.insets.left + 10;
     const y0 = s.width > s.height ? top + above * (HUD_PILL_MAX + 6) : top;
     return { x0, x1: x0 + STILL_CUE_PILL.width, y0, y1: y0 + STILL_CUE_PILL.height };
   };
   /** The playfield's top share as the board sets it: below the portrait HUD, below the header in landscape. */
-  const clearOf = (s: (typeof SCREENS)[number], text: 0 | 1) => (s.hudBottom ? (s.hudBottom[text] + 4) / s.height : (s.header[text] + 4) / s.height);
+  const clearOf = (s: Screen, text: 0 | 1, r: Round) => ((s.width > s.height ? headerOf(s, text, r) : hudOf(s, text, r).y1) + HUD_STYLE.below) / s.height;
 
   it('keeps the slot inside the HUD at every size and text size: inside the safe areas, below the header, no taller than a pill, above the portrait clamp, above the bottom and Finish in landscape', () => {
     const fails: string[] = [];
+    const past = new Set<string>();
     for (const s of SCREENS)
-      for (const text of [0, 1] as const) {
-        const label = `${s.width}x${s.height} ${text ? 'largest' : 'default'}`;
-        const wide = s.width > s.height;
-        // Levels show trees, golden fruit, score and hearts above it in landscape; Endless only the score and hearts, with Finish below.
-        const slot = slotOf(s, text, 4);
-        if (slot.x0 < s.insets.left || slot.x1 > s.width - s.insets.right) fails.push(`${label}: outside the side insets`);
-        if (slot.y0 < s.header[text]) fails.push(`${label}: under the header`);
-        if (wide) {
-          if (slot.y1 > s.height - s.insets.bottom) fails.push(`${label}: below the bottom inset (${slot.y1} pt)`);
-          const endless = slotOf(s, text, 2);
-          if (endless.y1 > s.height - s.insets.bottom - 12 - FINISH_MAX) fails.push(`${label}: on Endless's Finish`);
-        } else {
-          const clamp = CLAMP * s.height;
-          // Where the header alone ends past the clamp nothing below it can stay above it; there the next test's rule holds instead.
-          if (label === HEADER_PAST_CLAMP) {
-            expect(s.header[text] + 6, `${label}: the header now ends above the clamp: tighten this test`).toBeGreaterThan(clamp);
-          } else if (slot.y1 > clamp) fails.push(`${label}: reaches ${slot.y1} pt, past the clamp at ${clamp.toFixed(0)} pt`);
-          if (slot.y1 > s.hudBottom![text]) fails.push(`${label}: taller than the HUD row`);
+      for (const text of [0, 1] as const)
+        for (const r of [...flightLevels(), 'endless' as const]) {
+          const screen = `${s.width}x${s.height} ${text ? 'largest' : 'default'}`, label = `${screen} ${roundId(r)}`;
+          const wide = s.width > s.height, header = headerOf(s, text, r);
+          // Levels show trees, golden fruit, score and hearts above it in landscape; Endless only the score and hearts, with Finish below.
+          const slot = slotOf(s, text, r, 4);
+          if (slot.x0 < s.insets.left || slot.x1 > s.width - s.insets.right) fails.push(`${label}: outside the side insets`);
+          if (slot.y0 < header) fails.push(`${label}: under the header`);
+          if (wide) {
+            if (slot.y1 > s.height - s.insets.bottom) fails.push(`${label}: below the bottom inset (${slot.y1} pt)`);
+            const endless = slotOf(s, text, r, 2);
+            if (endless.y1 > s.height - s.insets.bottom - 12 - FINISH_MAX) fails.push(`${label}: on Endless's Finish`);
+          } else {
+            const clamp = CLAMP * s.height;
+            if (slot.y1 > clamp) {
+              if (noRoomForSlot(s, header) && slotListed(screen, r)) past.add(label);
+              else fails.push(`${label}: reaches ${slot.y1} pt, past the clamp at ${clamp.toFixed(0)} pt`);
+            }
+            if (slot.y1 > hudOf(s, text, r).y1) fails.push(`${label}: taller than the HUD row`);
+          }
         }
-      }
     expect(fails).toEqual([]);
+    // Every listed round is one: the list is no wider than what the rules work out.
+    const listed = SCREENS.flatMap((s) => [0, 1].flatMap((text) => [...flightLevels(), 'endless' as const]
+      .filter((r) => slotListed(`${s.width}x${s.height} ${text ? 'largest' : 'default'}`, r)).map((r) => `${s.width}x${s.height} ${text ? 'largest' : 'default'} ${roundId(r)}`)));
+    expect([...past].sort(), 'where the slot ends past the clamp').toEqual(listed.sort());
     // The pill holds both cues at their largest, and is no taller than the HUD's own pills.
     expect(STILL_CUE_PILL.height).toBeLessThanOrEqual(HUD_PILL_MAX);
     expect(STILL_CUE_SLOTS.arrow.height).toBeGreaterThanOrEqual(STILL_ARROW_PT.blowing * STILL_ARROW_BOX.height);
@@ -792,7 +809,6 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
   it('through whole flights with gusts and the tailwind, on all eight sizes at both text sizes: the forest draws no cue, and the slot never covers an opening still to come or its fruit', () => {
     let frames = 0;
     let shown = 0;
-    let touching = 0;
     const fails: string[] = [];
     const fail = (what: string) => { if (fails.length < 8) fails.push(what); };
     for (const id of ['w4-8', 'w5-8', 'w6-8'] as const) {
@@ -802,9 +818,9 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
         for (const text of [0, 1] as const) {
           const { width, height } = s;
           const label = `${id} ${width}x${height} ${text ? 'largest' : 'default'}`;
-          const slot = slotOf(s, text, 4);
+          const slot = slotOf(s, text, level, 4);
           flyBoard(level, levelSteps(level), {
-            width, height, reduced: true, onStage: (stage) => stage.setClearTop(clearOf(s, text)),
+            width, height, reduced: true, onStage: (stage) => stage.setClearTop(clearOf(s, text, level)),
             visit: ({ run, stage }) => {
               frames++;
               const w = internals(stage);
@@ -822,7 +838,6 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
               const st = run.state;
               const t = seconds(st.time);
               const back = stage.world.rider.root.position.x - RIDER_BOX.back;
-              const front = stage.world.rider.root.position.x + RIDER_BOX.front;
               st.trees.forEach((p, j) => {
                 const tree = course.tree(st.first + j);
                 if ((tree.x + tree.width / 2) * WORLD_H < back) return;
@@ -830,11 +845,7 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
                 const mid = midAt(tree, t, st.x);
                 const open = toScreen((tree.x - tree.width / 2) * WORLD_H, (tree.x + tree.width / 2) * WORLD_H, (mid - half) * WORLD_H, (mid + half) * WORLD_H, 0);
                 if (!overlap(slot, open)) return;
-                // Where the header alone ends past the clamp, the slot may touch the top of the opening the Islander is already in
-                // (as every pill there does, and the header itself); never one still ahead of the Islander.
-                const ahead = (tree.x - tree.width / 2) * WORLD_H > front;
-                if (label.endsWith(HEADER_PAST_CLAMP) && !ahead) touching++;
-                else fail(`${label}: the slot covers tree ${st.first + j}'s opening at ${t.toFixed(2)} s`);
+                fail(`${label}: the slot covers tree ${st.first + j}'s opening at ${t.toFixed(2)} s`);
               });
               for (const b of [w.goldenFruit.ink, w.trailFruit.ink])
                 for (const e of matrices(b)) {
@@ -849,7 +860,7 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
     expect(fails).toEqual([]);
     expect(frames).toBeGreaterThan(20_000);
     expect(shown).toBeGreaterThan(3000);
-    console.log('frames checked under Reduce Motion:', frames, 'with a HUD cue showing:', shown, `; on ${HEADER_PAST_CLAMP}, frames where the slot touches the opening the Islander is in:`, touching);
+    console.log('frames checked under Reduce Motion:', frames, 'with a HUD cue showing:', shown);
   });
 });
 
