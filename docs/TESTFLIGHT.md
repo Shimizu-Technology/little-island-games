@@ -174,7 +174,7 @@ Update Little Island in TestFlight to **1.8.0 (14)**:
 - Classic games now include Coconut Drop, Fishing Nets, Hidden Canoes, Shell Pits and Reef Sweep.
 - Learning games show **Level 1 of 5**; tap any stone to choose.
 
-Physical install, touch and multi-touch comfort, A12 smoothness, audio, VoiceOver and Stassie's own choices remain family acceptance.
+Physical install, touch and multi-touch comfort, A12 smoothness, audio, VoiceOver and the child's own choices remain family acceptance.
 
 ## Arcade feel beta — 1.9.0 (15), available 28 October 2026 Guam time
 
@@ -272,7 +272,7 @@ Not verified: physical 120 Hz smoothness (simulator frame readings were taken un
 
 ## Little Island 2.0 — 2.0.0 (19), available 30 October 2026 Guam time
 
-Stassie asked for unlockable skins ("like a Fortnite locker") and something like Toca Boca. Leon asked for one cohesive character used across every game, badges by subject, an audit of every game, all-ages fun and a premium feel. Plan and record: [ISLANDER_2.md](ISLANDER_2.md); reward spec: [ISLANDER_REWARDS.md](ISLANDER_REWARDS.md).
+The child asked for unlockable skins ("like a Fortnite locker") and something like Toca Boca. Leon asked for one cohesive character used across every game, badges by subject, an audit of every game, all-ages fun and a premium feel. Plan and record: [ISLANDER_2.md](ISLANDER_2.md); reward spec: [ISLANDER_REWARDS.md](ISLANDER_REWARDS.md).
 
 This build includes:
 - **Every child's own Islander**, made with "Make your islander" and styled in **My Locker** (front and back preview, locked items show how to earn them).
@@ -297,7 +297,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build19.json](evidence/testflight-build19.json).
 
-Not verified: physical iPhone and iPad feel, VoiceOver end to end, and Stassie's own acceptance.
+Not verified: physical iPhone and iPad feel, VoiceOver end to end, and the child's own acceptance.
 
 ## Little Island 2.1 — 2.1.0 (20), available 30 October 2026 Guam time
 
@@ -328,7 +328,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build20.json](evidence/testflight-build20.json).
 
-Not verified: physical iPhone and iPad feel, VoiceOver end to end, and Stassie's acceptance.
+Not verified: physical iPhone and iPad feel, VoiceOver end to end, and the child's acceptance.
 
 ## Little Island 2.2 — 2.2.0 (21), available 31 October 2026 Guam time
 
@@ -350,11 +350,11 @@ Delivery:
 
 Receipt: [evidence/testflight-build21.json](evidence/testflight-build21.json).
 
-Not verified: physical iPhone and iPad feel, VoiceOver end to end, and Stassie's acceptance.
+Not verified: physical iPhone and iPad feel, VoiceOver end to end, and the child's acceptance.
 
 ## Little Island 2.3 — 2.3.0 (22), available 31 October 2026 Guam time
 
-Leon's 2.2 feedback: Crab Crossing's angle and zoom made it unplayable; Island Home should zoom and navigate like Toca Boca; Stassie wants to learn coding; and every category needs several games with proper levels from kindergarten to middle school. Record: [ISLANDER_2.md](ISLANDER_2.md#230-22) and [LEARNING_LEVELS.md](LEARNING_LEVELS.md).
+Leon's 2.2 feedback: Crab Crossing's angle and zoom made it unplayable; Island Home should zoom and navigate like Toca Boca; the child wants to learn coding; and every category needs several games with proper levels from kindergarten to middle school. Record: [ISLANDER_2.md](ISLANDER_2.md#230-22) and [LEARNING_LEVELS.md](LEARNING_LEVELS.md).
 
 This build includes:
 - Crossy-style Crab Crossing framing;
@@ -375,7 +375,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build22.json](evidence/testflight-build22.json).
 
-Not verified: physical iPhone and iPad feel, VoiceOver end to end, and Stassie's acceptance.
+Not verified: physical iPhone and iPad feel, VoiceOver end to end, and the child's acceptance.
 
 ## Little Island 2.4: 2.4.0 (23), available 31 October 2026 Guam time
 
@@ -408,7 +408,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build23.json](evidence/testflight-build23.json).
 
-Not verified: physical iPhone and iPad feel, VoiceOver end to end, and Stassie's acceptance.
+Not verified: physical iPhone and iPad feel, VoiceOver end to end, and the child's acceptance.
 
 ## Little Island 2.5: 2.5.0 (24), available 31 October 2026 Guam time
 
@@ -440,7 +440,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build24.json](evidence/testflight-build24.json).
 
-Not verified: physical iPhone and iPad, VoiceOver end to end, nearby multi-device Mystery, and Stassie's acceptance.
+Not verified: physical iPhone and iPad, VoiceOver end to end, nearby multi-device Mystery, and the child's acceptance.
 
 ## Little Island 3.0: 3.0.0 (25) family preview, available 3 November 2026 Guam time
 
@@ -458,7 +458,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build25.json](evidence/testflight-build25.json).
 
-Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, Stassie's acceptance, and Library promotion to approved.
+Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, the child's acceptance, and Library promotion to approved.
 
 ## Little Island 3.0: 3.0.0 (26) from main, available 4 November 2026 Guam time
 
@@ -477,7 +477,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build26.json](evidence/testflight-build26.json).
 
-Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, Stassie's acceptance, and Library promotion to approved.
+Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, the child's acceptance, and Library promotion to approved.
 
 ## Little Island 3.0: 3.0.0 (27) from main, available 6 November 2026 Guam time
 
@@ -495,7 +495,7 @@ Delivery:
 
 Receipt: [evidence/testflight-build27.json](evidence/testflight-build27.json).
 
-Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, Stassie's acceptance, and Library promotion to approved.
+Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, the child's acceptance, and Library promotion to approved.
 
 ## Little Island 3.0: 3.0.0 (28) from main, available 6 November 2026 Guam time
 
@@ -513,4 +513,4 @@ Delivery:
 
 Receipt: [evidence/testflight-build28.json](evidence/testflight-build28.json).
 
-Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, Stassie's acceptance, and Library promotion to approved.
+Not verified: physical iPhone and iPad, real VoiceOver, airplane mode, mid-gesture interruption, narration listening, the child's acceptance, and Library promotion to approved.

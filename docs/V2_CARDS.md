@@ -2,7 +2,7 @@
 
 ## Purpose and acceptance
 
-2026-10-19, inherited source `cbd1107`, approved scope in `docs/V2_RELEASE.md`. Stassie and family need complete offline card rounds on iPhone/iPad and shared web, with readable rules, clear results, honest computer play, private pass-device hands, durable progress and replay. This slice adds Go Fish and original Island Eights; it does not alter shared routes, Store, registry, dependencies or existing games. The existing cream/teal island design supplies controls and text; original shell, leaf, sun and wave marks distinguish suits by shape and color. A full 52-card deck retains 13 ranks and four suits.
+2026-10-19, inherited source `cbd1107`, approved scope in `docs/V2_RELEASE.md`. The family needs complete offline card rounds on iPhone/iPad and shared web, with readable rules, clear results, honest computer play, private pass-device hands, durable progress and replay. This slice adds Go Fish and original Island Eights; it does not alter shared routes, Store, registry, dependencies or existing games. The existing cream/teal island design supplies controls and text; original shell, leaf, sun and wave marks distinguish suits by shape and color. A full 52-card deck retains 13 ranks and four suits.
 
 ## Fixed rules
 

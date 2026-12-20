@@ -39,4 +39,4 @@ Working-session logs: `/tmp/li-v2-check-final6.log`, `/tmp/li-v2-doctor-final.lo
 
 ## Physical family/public acceptance
 
-Unpassed until Leon/operator executes: actual Stassie iPad model/OS and oldest iPhone; real-device airplane launch/audio; sustained performance/battery/thermal behavior; physical touch and heard VoiceOver/focus; observed independent child play including Hangman loss, whole obstacle course, secret-role family game and map discovery. The authorized internal build enables this testing; public distribution remains held for these checks and content/rights/privacy/store review.
+Unpassed until Leon/operator executes: the child's actual iPad model/OS and oldest iPhone; real-device airplane launch/audio; sustained performance/battery/thermal behavior; physical touch and heard VoiceOver/focus; observed independent child play including Hangman loss, whole obstacle course, secret-role family game and map discovery. The authorized internal build enables this testing; public distribution remains held for these checks and content/rights/privacy/store review.

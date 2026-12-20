@@ -43,4 +43,4 @@ These items can't be verified on a simulator:
 - **Offline:** airplane mode, with everything still working.
 - **Interruption:** press Home in the middle of a drag or drawing, then return.
 - **VoiceOver:** a short real-VoiceOver pass in the Library and Home.
-- **Stassie's profile:** the faith and history shelves are on, Explore saves moved into the Library, and her Home and Islander are intact.
+- **The child's profile:** the faith and history shelves are on, Explore saves moved into the Library, and her Home and Islander are intact.

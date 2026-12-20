@@ -4,7 +4,7 @@ The inquiry kit turns a science board into predict → test → explain work aro
 
 ## Why
 
-Leon asked for games that get "progressively harder… for all games" and for real learning for Stassie (2nd grade) and older kids. Before this slice, Star Station's goal text often stated the answer ("Set mass to 18 kg and select the Moon"), the model showed the result while the child was still choosing, and Level 5 asked for the same tapping as Level 1.
+Leon asked for games that get "progressively harder… for all games" and for real learning for a second grader and older kids. Before this slice, Star Station's goal text often stated the answer ("Set mass to 18 kg and select the Moon"), the model showed the result while the child was still choosing, and Level 5 asked for the same tapping as Level 1.
 
 ## The kit (`src/learn/inquiry/`)
 

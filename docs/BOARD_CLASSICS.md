@@ -4,7 +4,7 @@ Implementation worker: Codex, 27 October 2026. Base `0fbd8af` on `origin/feat/is
 
 ## Product and acceptance
 
-Little Island is a private offline family game collection for Stassie (7) and family. The relevant sources are `docs/PRD.md`, `docs/ISLAND_ARCADE.md`, `docs/LEARNING_GROWTH.md`, `docs/QA.md`, and the worker brief `full-w3.md`. There are no accounts, ads, purchases or online opponents. The five additions belong to the Classic games island and use the existing remembered family names and match tally. Public distribution and physical family acceptance remain separate gates.
+Little Island is a private offline family game collection for a young child and family. The relevant sources are `docs/PRD.md`, `docs/ISLAND_ARCADE.md`, `docs/LEARNING_GROWTH.md`, `docs/QA.md`, and the worker brief `full-w3.md`. There are no accounts, ads, purchases or online opponents. The five additions belong to the Classic games island and use the existing remembered family names and match tally. Public distribution and physical family acceptance remain separate gates.
 
 Acceptance A06: reach each board from Home → Classic games, play computer strengths Gentle/Growing/Challenge and a two-player family round to a result, verify the score and exact mid-round reload. Reef Sweep is solo and uses three board sizes. Also verify hints, complete-decision undo where available, first-play demonstration, named starters/alternation, private chart concealment on handoff/reload/interruption, favorites/Continue, phone/tablet/landscape, and corrupt-save recovery. Execution is agent-owned browser QA; no simulators are authorized. Native touch, audio comfort, VoiceOver and child usability remain operator acceptance.
 

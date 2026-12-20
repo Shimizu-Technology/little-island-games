@@ -40,5 +40,5 @@
   "temporary_signing_cleanup_verified": true,
   "original_keychain_search_list_restored": true,
   "physical_install_verified": false,
-  "limits": "Physical family installation, touch, haptics, audio/VoiceOver, CHamoru native review, and whether Stassie chooses the learning games on her own remain operator checks. Browser and native simulator acceptance is recorded in LEARNING_WAVE1.md. Public distribution remains held."
+  "limits": "Physical family installation, touch, haptics, audio/VoiceOver, CHamoru native review, and whether the child chooses the learning games on her own remain operator checks. Browser and native simulator acceptance is recorded in LEARNING_WAVE1.md. Public distribution remains held."
 }

@@ -1,6 +1,6 @@
 # Island races: implementation and integration
 
-2026-10-19. Scope source: `docs/V2_RELEASE.md`, V05. Family-first offline action game for Stassie (7) and family, sharing Little Island's cream/teal/coral visual system. This is an original side-on 2.5D platform racer, not a 3D arena clone. Raised SVG platform faces, shadows and runner depth create the island scene; collision is deliberately two-dimensional and readable.
+2026-10-19. Scope source: `docs/V2_RELEASE.md`, V05. Family-first offline action game for a young child and family, sharing Little Island's cream/teal/coral visual system. This is an original side-on 2.5D platform racer, not a 3D arena clone. Raised SVG platform faces, shadows and runner depth create the island scene; collision is deliberately two-dimensional and readable.
 
 ## Delivered source
 
