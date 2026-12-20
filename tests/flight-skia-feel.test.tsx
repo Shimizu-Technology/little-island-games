@@ -153,6 +153,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   if (tree) await act(async () => { tree!.unmount(); });
   tree = undefined;
 });
@@ -658,7 +659,6 @@ describe("Fruit Bat Flight Skia feel — polyphonic combo chimes & FlightCanvasB
     const [result, helped] = onResult.mock.calls[0];
     expect(helped).toBe(true);
     expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
-    vi.useRealTimers();
   });
 
   it("mounts ONE GameCanvas, climbs combo chimes on consecutive mangoes, and resets combo on crash", async () => {

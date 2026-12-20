@@ -95,6 +95,7 @@ vi.mock("../src/arcade/Input", () => ({
 
 let tree: ReactTestRenderer | undefined;
 afterEach(async () => {
+  vi.useRealTimers();
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
   probe.reduced.mockReset().mockReturnValue(false);
@@ -490,8 +491,7 @@ describe("SongBoard lost round", () => {
     expect(onResult).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(800); });
     const [result, helped] = onResult.mock.calls[0];
-    expect(onEnd).toHaveBeenCalledWith({ result, helped });
-    vi.useRealTimers();
+    expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
   });
 });
 

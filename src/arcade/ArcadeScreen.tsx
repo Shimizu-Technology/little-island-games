@@ -350,9 +350,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // A reef left in play can be continued, but a round that has ended with a fixed result is saved as it is left.
   // After a failed save, leaving gives the finished round up, so the leave sheet must not promise to save it.
   const finishedRound = !finishError && ended?.round === round && !!ended.fixed;
-  // A phone may close the app while it waits in the background, so the fixed result is saved as it goes there.
+  // A phone may close the app while it waits in the background, so the fixed result is saved as it goes there. Going there
+  // can also end a round that was playing out its last moment, so a result fixed in the background is saved as it arrives.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- The save writes the store as the app leaves the screen; state changes only to show a failed save or the two-player tally.
-  useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, saveFixed]);
+  useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, ended, saveFixed]);
   const isLearning = !!level && level !== "endless" && level.world === "learn", levels = play.levels;
   const nextId = level && level !== "endless" ? allLevelIds[allLevelIds.indexOf(level.id) + 1] : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);

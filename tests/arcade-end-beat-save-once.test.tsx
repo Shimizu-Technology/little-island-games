@@ -556,6 +556,11 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
       await act(async () => { stage("crossing-gl")!.onFrame({} as never, 390, 844, 0); });
       expect(crossing().helper).toBe(true);
     } else if (game === "beach-ball") expect(beach.helper).toBe(true);
+    else if (game === "lagoon-run") {
+      await wait(300);
+      await act(async () => { stage("lagoon-gl")!.onFrame({} as never, 390, 844, DT); });
+      expect(lagoon().helper).toBe(true);
+    }
     else expect(root!.root.findAll(n => typeof n.props.onSaveReef === "function")[0].props.helper).toBe(true);
   });
 });
@@ -588,6 +593,21 @@ describe("Beach Ball stand-in: a two-player match counts the win exactly once", 
     await wait(1800);
     expect(tally()).toEqual(["Player 1 1 : 1 Player 2"]);
     expect(saves.finishes).toHaveLength(2);
+  });
+
+  // Rail Parade ends a round this way: Pause or the background cuts its last tumble short, and the result arrives then.
+  it("a result that arrives once the app is in the background is saved there, once", async () => {
+    await startMatch();
+    await background();
+    expect(saves.finishes).toHaveLength(0);
+    await act(async () => { beach.win!(0, 3); });
+    expect(saves.finishes).toHaveLength(1);
+    await foreground();
+    await press(/Resume play/);
+    await wait(200);
+    expect(resultCard()).toHaveLength(1);
+    expect(tally()).toEqual(["Player 1 1 : 0 Player 2"]);
+    expect(saves.finishes).toHaveLength(1);
   });
 
   it("leaving to the map during the celebration adds one win", async () => {
