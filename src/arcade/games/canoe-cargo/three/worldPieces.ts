@@ -233,7 +233,7 @@ const KINDS: Record<Exclude<HarborWorldId, 'w1'>, readonly PieceKind[]> = {
   ],
   w6: [
     {
-      name: 'stars', material: 'glow', zone: 'sky', least: 8, most: 16, motion: 'twinkle',
+      name: 'stars', material: 'glow', zone: 'sky', least: 7, most: 16, motion: 'twinkle',
       build: () => {
         const s = new Shape();
         for (let i = 0; i < 8; i++) {

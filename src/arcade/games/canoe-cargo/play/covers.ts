@@ -4,9 +4,9 @@
  * The harbor keeps each world's own pieces, and the sailing canoes, clear of them. Each rectangle comes from the
  * same layout code that places the thing itself (layout.ts, buttonLayout.ts, three/view.ts), so they cannot drift.
  */
-import type { HarborCover, HarborFraming } from '../three/view';
+import type { HarborCover, HarborFraming, Rect } from '../three/view';
 import { buttonArea } from './buttonLayout';
-import { finishPlace, hintRect, hintUsualRect, HUD, hudFit, hudPillWidth, hudRoom, hudSize, type HudPill } from './layout';
+import { finishPlace, hintRect, hintUsualRect, HUD, hudFit, hudPillHeight, hudPillWidth, hudRoom, hudSize, type HudPill } from './layout';
 
 /** The widest the slim bar's pills ever get in each mode. */
 function widestPills(f: HarborFraming): HudPill[] {
@@ -16,16 +16,25 @@ function widestPills(f: HarborFraming): HudPill[] {
   return [canoes, { hearts: 5 }, { big: '★ 9999' }];
 }
 
-/** The slim bar's pills, in the middle of their room between Back and Pause. */
-export function barRect(f: HarborFraming): HarborCover {
+/**
+ * The room the slim bar's pills take, in the middle of their room between Back and Pause. Where the widest pills
+ * measure two lines the app's own font may still draw them on one, so both shapes are kept clear.
+ */
+export function barRects(f: HarborFraming): Rect[] {
   const pills = widestPills(f), room = hudRoom(f), size = hudSize(f, pills), fit = hudFit(f, pills, size);
-  const row = pills.reduce((n, p) => n + hudPillWidth(p, fit.scale, size), 0) + size.columnGap * (pills.length - 1);
-  const width = fit.rows > 1 ? room.width : Math.min(room.width, row);
-  return { x: room.x + (room.width - width) / 2, y: room.y + (room.height - fit.height) / 2, width, height: fit.height };
+  const centred = (width: number, height: number): Rect => ({ x: room.x + (room.width - width) / 2, y: room.y + (room.height - height) / 2, width, height });
+  // Each line of pills is centred, so the bar is as wide as its widest line.
+  let widest = 0, line = 0;
+  for (const p of pills) {
+    const w = hudPillWidth(p, fit.scale, size);
+    line = line > 0 && line + size.columnGap + w <= room.width ? line + size.columnGap + w : w;
+    widest = Math.max(widest, Math.min(line, room.width));
+  }
+  return [centred(widest, fit.height), ...(fit.rows > 1 ? [centred(room.width, hudPillHeight(fit.scale))] : [])];
 }
 
 export function boardCovers(f: HarborFraming): HarborCover[] {
-  const out: HarborCover[] = [barRect(f)];
+  const out: HarborCover[] = barRects(f);
   // The header's Back and Pause (the shared screen draws them in the bar the board frames below).
   if (f.overlayTop > 0) out.push({ x: 0, y: 0, width: HUD.side, height: f.overlayTop }, { x: f.width - HUD.side, y: 0, width: HUD.side, height: f.overlayTop });
   // The dock items the board draws. The pier is the Islander's and Poko's, and the slim bar shows the stats.

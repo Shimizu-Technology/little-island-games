@@ -14,7 +14,7 @@ import { createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { VOYAGE_SUMS, voyageSum } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
 import { buttonRects } from '../src/arcade/games/canoe-cargo/play/buttonLayout';
-import { barRect, boardCovers } from '../src/arcade/games/canoe-cargo/play/covers';
+import { barRects, boardCovers } from '../src/arcade/games/canoe-cargo/play/covers';
 import { CargoEffects, CONVOY_GAP, PAIR_SECONDS, SAIL_SECONDS } from '../src/arcade/games/canoe-cargo/play/effects';
 import { finishPlace, hintRect, hintUsualRect, HUD, HUD_SNUG, hudPillWidth, hudRoom, hudRows, hudSize, type HudPill } from '../src/arcade/games/canoe-cargo/play/layout';
 import { CargoLessonRound, VOYAGE_LESSONS, voyageLesson } from '../src/arcade/games/canoe-cargo/play/lesson';
@@ -46,7 +46,7 @@ const meet = (a: Box, b: Box) => a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.y
 function taken(f: HarborFraming, usualHint: boolean): [string, Box][] {
   const c = f.cell, h = f.hold, k = HOLD_KEEP_OUT, keel = h.y + h.height;
   const out: [string, Box][] = [
-    ['the slim bar', boxOf(barRect(f))],
+    ...barRects(f).map((r): [string, Box] => ['the slim bar', boxOf(r)]),
     ['Back', { x0: 0, x1: HUD.side, y0: 0, y1: f.overlayTop }], ['Pause', { x0: f.width - HUD.side, x1: f.width, y0: 0, y1: f.overlayTop }],
     ['the hint', boxOf(usualHint ? hintUsualRect(f) : hintRect(f))],
     ['the hold', { x0: h.x - k.side * c, x1: h.x + h.width + k.side * c, y0: h.y - k.top * c, y1: keel }],
@@ -152,9 +152,9 @@ describe('each world looks like its own place', () => {
     for (const [w, h] of SIX) for (const buttons of [false, true]) for (const mode of ['normal', 'endless'] as const) for (const world of LATER) {
       if (Object.values(shown(world, w, h, buttons, mode)).every(n => n === 0)) empty.push(`${world} ${w}x${h} ${mode}${buttons ? ' buttons' : ''}`);
     }
-    // At 375x667 the hold, the hint and Finish take the water, and the two-line slim bar takes the sky.
+    // At 375x667 the hold, the hint and Finish take the water in Free Play, and there is no strip of sky for a cloud or the moon.
     expect(empty).toEqual([
-      'w6 375x667 normal', 'w2 375x667 endless', 'w3 375x667 endless', 'w4 375x667 endless', 'w5 375x667 endless', 'w6 375x667 normal buttons',
+      'w2 375x667 endless', 'w3 375x667 endless', 'w4 375x667 endless', 'w5 375x667 endless',
     ]);
   });
 
