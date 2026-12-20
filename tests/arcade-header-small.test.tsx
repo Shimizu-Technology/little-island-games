@@ -14,7 +14,7 @@ import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
-import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
+import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
 import { daresFor } from '../src/arcade/dares';
 import { emptySave } from '../src/state/validation';
@@ -187,7 +187,7 @@ function measure(header: ReactTestInstance, screen: Screen, fontScale: number) {
   const mName = Math.min(fontScale, name.props.maxFontSizeMultiplier ?? Infinity), mLine = Math.min(fontScale, line.props.maxFontSizeMultiplier ?? Infinity);
   const column = screen.width - screen.insets.left - screen.insets.right - 14 * 2 - 44 * 2 - 8 * 2;
   const nameLines = lines(textOf(name), 17 * mName, column, '800ExtraBold', -0.6), lineLines = lines(textOf(line), 12 * mLine, column, '600SemiBold', 0);
-  return { height: 16 + Math.max(44, nameLines * 17 * mName * 1.364 + lineLines * 16 * mLine), nameLines, lineLines, mName, mLine, text: `${textOf(name)} / ${textOf(line)}` };
+  return { height: 16 + Number(flat(header.props.style).borderBottomWidth ?? 0) + Math.max(44, nameLines * 17 * mName * 1.364 + lineLines * 16 * mLine), nameLines, lineLines, mName, mLine, text: `${textOf(name)} / ${textOf(line)}` };
 }
 const usual = (header: ReactTestInstance | undefined) => !!header && hosts(header, 'Heading').length === 1 && !header.findAll(n => n.props.testID === 'arcade-header-side').length;
 
@@ -215,7 +215,8 @@ describe('the round header on a phone at the largest text', () => {
         if (!Number.isFinite(m.nameLines) || !Number.isFinite(m.lineLines)) fails.push(`${label}: a word breaks`);
         if (m.mName < 1 || m.mLine < 1) fails.push(`${label}: text below its size at text size 1`);
         // The name and the round line grow together: in landscape, where both keep one line, each reaches about 1.6x.
-        if (screen.width > screen.height && Math.min(m.mName, m.mLine) < 1.5) fails.push(`${label}: name ${m.mName}x, round line ${m.mLine}x, not grown together`);
+        // In portrait a long dare line on the smallest phone stops them at about 1.4x.
+        if (Math.min(m.mName, m.mLine) < (screen.width > screen.height ? 1.5 : 1.35)) fails.push(`${label}: name ${m.mName}x, round line ${m.mLine}x, not grown together`);
         for (const b of ['Map', 'Pause']) expect(flat(labelled(r, b).props.style)).toMatchObject({ width: 44, height: 44, minWidth: 44, minHeight: 44 });
       }
       await act(async () => { r.unmount(); }); root = undefined;
@@ -239,7 +240,7 @@ describe('what does not change', () => {
     }
   });
 
-  it('before a round starts, the header and the level card keep their 2x cap on the smallest phone at the largest text', async () => {
+  it('before a round starts, the header keeps its 2x cap on the smallest phone at the largest text', async () => {
     const game = arcadeGames.find(g => g.id === 'fruit-bat-flight')!;
     const r = await card(game, 'w1-1');
     await show(r, game, PHONES[0], LARGEST);
@@ -268,6 +269,18 @@ describe('the screen under an open sheet', () => {
     expect(hidden(r)).toEqual({ ariaHidden: true, inert: true });
     // The view keeps its native shape: never collapsed.
     expect(under(r).props.collapsable).toBe(false);
+  });
+
+  for (const [opener, title] of [['Settings', 'Settings'], ['Open my sticker book', 'Sticker book']]) it(`web: the lobby is covered under ${title}, and the sheet itself is not`, async () => {
+    platform.OS = 'web';
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeLobby/></StoreProvider>); });
+    const r = root!, lobby = () => r.root.findAll(n => n.props.testID === 'lobby-under-sheets' && String(n.type) === 'View')[0];
+    expect(lobby().props.inert).toBeUndefined();
+    await act(async () => { button(r, opener).props.onPress(); });
+    expect(lobby().props).toMatchObject({ 'aria-hidden': true, inert: true });
+    const open = (from: ReactTestInstance) => from.findAll(n => String(n.type) === 'Sheet' && n.props.title === title && n.props.visible !== false);
+    expect(open(r.root)).toHaveLength(1);
+    expect(open(lobby())).toHaveLength(0);
   });
 
   it('web: waits for the sheet to hold the focus, so the button that opened it keeps its focus to be given back', async () => {

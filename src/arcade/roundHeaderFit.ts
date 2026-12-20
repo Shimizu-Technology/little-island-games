@@ -35,8 +35,8 @@ const NAME_TRACKING = -0.6;
 const NAME_SIZE = 17, LINE_SIZE = 12, LINE_HEIGHT = 16;
 /** Back and Pause (44 pt each), the row's two 8 pt gaps and the header's 14 pt sides. */
 export const ROUND_HEADER_CHROME = 44 * 2 + 8 * 2 + 14 * 2;
-/** The header's 8 pt above and below its row. */
-const PADDING = 16;
+/** The header's 8 pt above and below its row, and the 1 pt line some games' headers have under them. */
+const PADDING = 8 * 2 + 1;
 /** Tallest the round header may be on a phone, safe areas not counted. */
 export const ROUND_HEADER_MAX = { portrait: 120, landscape: 80 } as const;
 /** A screen whose short side is under this is a phone. */
@@ -70,7 +70,8 @@ const lineHeight = (line: string, m: number, column: number) => headerLines(line
  * The text multipliers for the round header: `name` for the game's name and `line` for the round line.
  * Each is `cap` (the header's usual 2x) wherever the text at this `fontScale` already fits, so nothing drawn changes
  * there; otherwise it is the largest multiplier that keeps the header within ROUND_HEADER_MAX, never below 1.
- * `width` is the header's own width (the screen less any side safe areas it keeps clear of).
+ * `width` and `height` are the screen's. `headerWidth` is the header's own width (the screen less any side safe areas
+ * it keeps clear of); without it, the screen's.
  */
 export function roundHeaderText(view: { width: number; height: number; fontScale?: number; name: string; line: string; cap: number; headerWidth?: number }) {
   const { width, height, name, line, cap } = view;
