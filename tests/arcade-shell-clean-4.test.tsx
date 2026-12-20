@@ -167,6 +167,9 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
         </>,
       );
     });
+    // On its own, with no words beside it, a star row speaks.
+    const spoken = root!.root.findByType(StarDisplay).findByType(Svg).props;
+    expect([spoken.accessible, spoken.accessibilityLabel, spoken["aria-hidden"]]).toEqual([true, "2 of 3 stars", undefined]);
     const serialized = JSON.stringify(root!.toJSON());
     expect(serialized).toContain("#FFCE45");
     expect(serialized).toContain("#F5B425");

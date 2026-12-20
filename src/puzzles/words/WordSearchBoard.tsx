@@ -1,6 +1,6 @@
 import { BoardTouchView } from '../../gestures/BoardPan';
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
+import { Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent, type TextStyle } from 'react-native';
 import Svg, { Circle, Line, SvgXml } from 'react-native-svg';
 import { Button, C, Copy, Heading } from '../../components/ui';
 import { announce, useScreenReader } from '../../components/screenReader';
@@ -35,6 +35,8 @@ type LetterCellProps = { letter: string; index: number; size: number; selected: 
 const LetterCell = memo(function LetterCell({ letter, index, size, selected, focused, tabStop, tap, focus, described }: LetterCellProps) {
   return <View accessible accessibilityRole="button" accessibilityLabel={described} accessibilityState={{ selected }} onAccessibilityTap={() => tap(index)} {...(web ? webLetter(index, selected, tabStop, tap, focus) : undefined)} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderWidth: selected || focused ? 2 : 0, borderColor: selected ? C.gold : C.blue, borderStyle: selected ? 'solid' : 'dashed' }}><Text maxFontSizeMultiplier={1.15} style={{ color: C.ink, fontSize: size * (letter.length > 1 ? .42 : .5), fontWeight: '700' }}>{letter}</Text></View>;
 });
+/** One unbroken line: in a 1-point box the words would otherwise wrap letter by letter, and some readers then spell them out. */
+const webUnseen = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'none' } as TextStyle;
 /** Some screen readers send a made-up mouse press to the letter before the click. It isn't a drag: the click does the work. */
 const onLetter = (e?: GestureResponderEvent) => {
   if (!web) return false;
@@ -115,6 +117,8 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
     if (!web || !active) return;
     const handler = (e: KeyboardEvent) => { const target = e.target as HTMLElement | null; if (!target?.closest('[data-testid="word-search-keyboard"]') || e.altKey) return;
       if (e.metaKey || e.ctrlKey) { if (e.key.toLowerCase() === 'z') { e.preventDefault(); setNotice(''); dispatch([e.shiftKey ? 'redo' : 'undo']); } }
+      // Holding Enter would press the letter again and again: choose it, cancel it, choose it.
+      else if (e.key === 'Enter' && e.repeat && target.closest('[data-testid="search-grid"]')) e.preventDefault();
       // Space and Enter press whichever button has focus, a letter or Hint, through its own click. Arrows belong to the letters.
       else if ((e.key === 'Escape' || e.key.startsWith('Arrow') && target.closest('[data-testid="search-grid"]')) && keyAction(e.key)) e.preventDefault();
     };
@@ -190,7 +194,7 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
     </View>; });
   const wordList = list !== 'hidden' ? layout.large ? <ScrollView keyboardShouldPersistTaps="handled" horizontal={!layout.beside} style={{ maxWidth: layout.listWidth, maxHeight: layout.beside ? Math.max(layout.size * rows + 2, 180) : undefined, flexGrow: 0 }} contentContainerStyle={{ flexDirection: layout.beside ? 'column' : 'row', gap: 8 }}>{answers}</ScrollView> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{answers}</View> : <Copy maxFontSizeMultiplier={copyCap} style={{ maxWidth: layout.listWidth }}>{p.words.length} hidden words</Copy>;
   // A web live region reads its text, not its label, so there the full words sit in a region nobody sees.
-  const status = <><Copy maxFontSizeMultiplier={cap} {...(web ? { 'aria-hidden': true } : { accessibilityLabel: spoken, accessibilityLiveRegion: 'polite' as const })} style={{ minHeight: 33 }}>{message || (allFound ? 'All found!' : `${state.found.length} of ${p.words.length}`)}</Copy>{web && <Text testID="search-spoken" accessibilityLiveRegion="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden' }}>{spoken}</Text>}</>;
+  const status = <><Copy maxFontSizeMultiplier={cap} {...(web ? { 'aria-hidden': true } : { accessibilityLabel: spoken, accessibilityLiveRegion: 'polite' as const })} style={{ minHeight: 33 }}>{message || (allFound ? 'All found!' : `${state.found.length} of ${p.words.length}`)}</Copy>{web && <Text testID="search-spoken" accessibilityLiveRegion="polite" style={webUnseen}>{spoken}</Text>}</>;
   const hintLabel = ['Hint', 'More hint', 'Show word'][level];
   return <View ref={container} testID="word-search-keyboard" onLayout={e => {
     // A height change alone (including scrolling) must not resize a live board.
