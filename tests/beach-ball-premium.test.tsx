@@ -120,6 +120,13 @@ it("loads each literal Beach Ball WebP only on demand and matches the verified s
   }
 });
 
+it.each([0, 1] as const)("hands over the result and the winner the card gets as the match ends (seat %i wins)", async (winner) => {
+  const { frames, onEnd, onResult } = await start({ ...play("w1-1", false, "together"), phase: winner ? "rest" : "cleared", winner });
+  await frames(3);
+  expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cleared: !winner }), winner);
+  expect(onEnd.mock.calls).toEqual([[{ result: onResult.mock.calls[0][0], helped: false, winner }]]);
+});
+
 const play = (id: Parameters<typeof beachLevel>[0] = "w1-1", helper = false, mode: "solo" | "together" = "solo") =>
   createBeach(beachLevel(id), 42, helper, mode, "gentle");
 
@@ -130,7 +137,7 @@ async function start(
   const { reduced = false, width = 360, height = 600, helper = initial.helper, names = ["Kalani", "Bibi"] } = options;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runtime.reduced = reduced;
-  const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn();
+  const commits = vi.fn(), onTone = vi.fn(), onResult = vi.fn(), onEnd = vi.fn();
   await act(async () => {
     tree = create(
       <Profiler id="beach" onRender={commits}>
@@ -141,6 +148,7 @@ async function start(
           debug={false}
           onTone={onTone}
           onResult={onResult}
+          onEnd={onEnd}
           width={width}
           height={height}
           names={names}
@@ -169,7 +177,7 @@ async function start(
     else gesture.touchUp(payload, manager);
     for (const reaction of runtime.reactions) reaction();
   };
-  return { commits, frames, gesture, drag, onTone, onResult };
+  return { commits, frames, gesture, drag, onTone, onResult, onEnd };
 }
 
 it.each([

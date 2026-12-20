@@ -286,6 +286,7 @@ describe('the board', () => {
     const [result, helped] = onResult.mock.calls[0] as unknown as [Record<string, unknown>, boolean];
     expect(result).toEqual({ cleared: false, outcome: 'stopped', stars: 0, score: 0, detail: '0 chicks gathered · 0 bumps', facts: { streak: 0 }, helped: false });
     expect(helped).toBe(false);
+    expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
     expect(buttons()).toHaveLength(0);
   });
 

@@ -67,10 +67,11 @@ export type ArcadeBoardProps = {
   /**
    * The engine says the round is over (won, cleared, out of hearts or finished). The board may still hold
    * its result for a short beat before `onResult`; the round's result, `helped` included, is fixed from here.
-   * A board that passes that fixed result has it saved exactly once, even when the child leaves for the map or
-   * the app goes to the background during the beat. A board that passes nothing is saved by `onResult` alone.
+   * The board always passes that fixed result, so it is saved exactly once, even when the child leaves for the map
+   * or the app goes to the background during the beat. TypeScript refuses a call that passes nothing;
+   * it cannot notice a board that never calls this at all.
    */
-  onEnd?: (fixed?: ArcadeFixedResult) => void;
+  onEnd?: (fixed: ArcadeFixedResult) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   onSay: (key: string, automatic?: boolean) => boolean;
   debug: boolean;

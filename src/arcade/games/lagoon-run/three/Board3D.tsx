@@ -22,7 +22,7 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 
 export type Board3DProps = {
   atmosphere?: Atmosphere; level: ScrollLevel | 'endless'; seed: number; active: boolean; helper: boolean; outfit: OutfitId;
-  onResult: (result: ArcadeResult, helped: boolean) => void; onEnd?: () => void; onTone: ArcadeTone; overlayTop?: number; overlayInsets?: { left: number; right: number; bottom: number };
+  onResult: (result: ArcadeResult, helped: boolean) => void; onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void; onTone: ArcadeTone; overlayTop?: number; overlayInsets?: { left: number; right: number; bottom: number };
 };
 
 /** What the HUD shows. Published only when a field changes. */
@@ -128,7 +128,7 @@ export function Board3D(props: Board3DProps) {
     world.render(renderer);
   }, [run, world, reduced]);
 
-  useEffect(() => { if (result) onEnd?.(); }, [result, onEnd]);
+  useEffect(() => { if (result) onEnd?.({ result, helped: run.state.helped }); }, [result, onEnd, run]);
   useEffect(() => {
     if (!result || !active) return;
     const t = setTimeout(() => onResult(result, run.state.helped), result.outcome === 'stopped' ? 0 : result.outcome === 'cleared' ? 500 : 900);
