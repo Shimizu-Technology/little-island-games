@@ -36,7 +36,7 @@ import { runFrame, type RunInput, type RunState } from "../src/arcade/games/lago
 import type { Direction } from "../src/arcade/games/grid/rules";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import { PatrolRun } from "../src/arcade/games/palm-patrol/play/controller";
-import { CROWN_BEAT_TICKS } from "../src/arcade/games/palm-patrol/patrol/tuning";
+import { CROWN_BEAT_TICKS, END_BEAT_TICKS } from "../src/arcade/games/palm-patrol/patrol/tuning";
 import type { PatrolSurfaceProps } from "../src/arcade/games/palm-patrol/play/touchSurface";
 import { groveFraming, groveToScreen } from "../src/arcade/games/palm-patrol/three/view";
 import { aimFor, real as patrol } from "./helpers/patrol";
@@ -702,25 +702,34 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
   /** The round being played, and frames of it: a careful player holds a finger under the next beetle. */
   let run: PatrolRun | null = null;
   const frames = (ms: number) => act(async () => { for (let t = 0; t < ms; t += 1000 / 60) stage("patrol-gl")!.onFrame({} as never, 390, 844, 1 / 60); });
-  async function toBeat() {
+  async function start(freePlay = false) {
     run = null;
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const step = PatrolRun.prototype.step;
     vi.spyOn(PatrolRun.prototype, "step").mockImplementation(function (this: PatrolRun, dt: number) { run = this; return step.call(this, dt); });
-    await openGame("palm-patrol"); await pickLevel("palm-patrol", level, false);
+    await openGame("palm-patrol");
+    if (freePlay) await press(/^Play freely$/); else await pickLevel("palm-patrol", level, false);
     await press(/Show me & play/);
     await act(async () => { await import("../src/arcade/games/palm-patrol/play/ShowMe"); await import("../src/arcade/games/palm-patrol/play/Board"); });
     await press(/I.m ready/);
     await frames(1);
+  }
+  /** Plays until the round's end beat starts. With `quit`, the child takes the finger away at the first dive. */
+  async function playOn(quit = false) {
     const width = 390, height = 844, framing = groveFraming(width, height);
-    let down = false;
+    let down = false, sitting = false;
     for (let i = 0; i < 60 * 8 && run!.state.phase === "play"; i++) await act(async () => {
       for (let f = 0; f < 15 && run!.state.phase === "play"; f++) {
-        const aim = aimFor(patrol, run!.state);
+        if (quit && !sitting && run!.state.beetles.some(b => b.mode === "dive")) { sitting = true; gl.sand!.up(1); }
+        const aim = sitting ? null : aimFor(patrol, run!.state);
         if (aim) { const x = groveToScreen(framing, aim.x, 0).x; if (down) gl.sand!.move(1, x); else gl.sand!.down(1, x); down = true; }
         stage("patrol-gl")!.onFrame({} as never, width, height, 1 / 60);
       }
     });
+  }
+  async function toBeat() {
+    await start();
+    await playOn();
     expect(run!.state).toMatchObject({ phase: "clearing", end: "cleared" });
     expect(run!.state.beat).toBeGreaterThan(CROWN_BEAT_TICKS - 10);
     expect(saves.finishes).toHaveLength(0);
@@ -775,6 +784,48 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
     expect(resultCard()).toHaveLength(1);
     expect(cardStars()).toEqual([finish.stars]);
     expect(saved()).toEqual([finish]);
+  });
+
+  it("Helper switched on during the celebration leaves the saved result as it was, and counts from the next round", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    await flip(/^Helper$/, true);
+    expect(helperOn()).toBe(true);
+    await press(/Resume play/);
+    await wait(50);
+    expect(resultCard()).toHaveLength(1);
+    expect(saved()).toEqual([finish]);
+    await press(/^Play again$/);
+    await frames(1);
+    expect(run!.state.helper).toBe(true);
+  });
+
+  /** World 1 has no dives and cannot be lost, so this plays Free Play. The child stops at the first dive: the hearts run out and the one-second ending plays. */
+  async function toLoss() {
+    await start(true);
+    await playOn(true);
+    expect(run!.state).toMatchObject({ phase: "ending", end: "hearts" });
+    expect(run!.state.beat).toBeGreaterThan(END_BEAT_TICKS - 10);
+    expect(saves.finishes).toHaveLength(0);
+    expect(resultCard()).toHaveLength(0);
+  }
+  it("a round that runs out of hearts saves once too, left from Pause or sent to the background during its ending", async () => {
+    await toLoss();
+    await frames(2000);
+    expect(resultCard()).toHaveLength(1);
+    const [finish] = saved();
+    expect(saved()).toHaveLength(1);
+    for (const leave of [async () => { await press(/^Pause$/); await press(/^Back to level map$/); }, background]) {
+      await act(async () => { root!.unmount(); });
+      root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
+      db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
+      vi.restoreAllMocks();
+      await toLoss();
+      await leave();
+      await wait(50);
+      expect(saved()).toEqual([finish]);
+    }
   });
 });
 

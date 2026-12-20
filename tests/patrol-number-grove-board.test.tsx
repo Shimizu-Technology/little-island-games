@@ -23,13 +23,14 @@ const runtime = vi.hoisted(() => ({
   surface: [] as PatrolSurfaceProps[],
   keys: { keydown: [] as ((e: unknown) => void)[], keyup: [] as ((e: unknown) => void)[] },
   said: [] as string[],
+  reader: [] as [unknown, string][],
   clock: 0,
 }));
 vi.mock('react-native', () => ({
   View: 'View',
   Pressable: 'Pressable',
   Platform: { get OS() { return runtime.os; } },
-  AccessibilityInfo: { announceForAccessibility: (s: string) => runtime.said.push(s) },
+  AccessibilityInfo: { announceForAccessibility: (s: string) => runtime.said.push(s), sendAccessibilityEvent: (node: unknown, event: string) => runtime.reader.push([node, event]) },
 }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
@@ -80,7 +81,7 @@ const LEVEL = groveLevel('learn-4')!;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], keys: { keydown: [], keyup: [] }, said: [], clock: 0 });
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], keys: { keydown: [], keyup: [] }, said: [], reader: [], clock: 0 });
   // The clock moves one display frame per drawn frame, however often React itself reads it.
   vi.spyOn(performance, 'now').mockImplementation(() => runtime.clock);
   resetPalmTally();
@@ -98,7 +99,7 @@ let current: Props = {};
 const board = (p: Props) => <NumberGroveBoard {...base} {...p} />;
 async function mount(p: Props = {}) {
   current = p;
-  await act(async () => { tree = create(board(p)); });
+  await act(async () => { tree = create(board(p), { createNodeMock: (e) => e }); });
 }
 async function update(p: Props) {
   current = { ...current, ...p };
@@ -244,8 +245,6 @@ describe('answering', () => {
     await act(async () => (help.props.onPress as () => void)());
     await frame();
     expect(text(byId('grove-hint'))).toContain(hint.text);
-    // VoiceOver on iOS reads no live region by itself, so the board says the worked hint aloud, once.
-    expect(runtime.said.filter(x => x === hint.text)).toHaveLength(1);
     expect(all(n => n.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
       hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
@@ -357,6 +356,39 @@ describe('answering', () => {
       // Every dot row is a fixed number of fixed cells, so the hint's height is known at any text size.
       expect(all(n => n.props.testID === 'grove-dot-row').length).toBeGreaterThan(0);
     });
+
+  for (const os of ['ios', 'android'] as const)
+    it(`moves the screen reader to the worked hint that takes Help's place, which it then reads once, on ${os}`, async () => {
+      runtime.os = os;
+      await mount();
+      await untilAsking();
+      expect(runtime.reader).toEqual([]);
+      const hint = palmWorkedHint(facts()[0]);
+      await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)());
+      for (let i = 0; i < 10; i++) await frame();
+      // The button it stood on is gone; the hint's own words are where it goes, and no announcement says them again.
+      expect(runtime.reader).toHaveLength(1);
+      const [node, event] = runtime.reader[0] as [{ type: unknown; props: { children: unknown } }, string];
+      expect([node.type, node.props.children, event]).toEqual(['Text', hint.text, 'focus']);
+      expect(runtime.said).not.toContain(hint.text);
+    });
+
+  it('says the worked hint aloud, once, where Help stays in its place, and in a browser, and moves no focus', async () => {
+    for (const p of [{ os: 'ios', width: 844, height: 390, overlayTop: 0 }, { os: 'web' }]) {
+      const { os, ...size } = p;
+      Object.assign(runtime, { os, view: null, said: [], reader: [] });
+      vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+      await mount(size);
+      await untilAsking();
+      const hint = palmWorkedHint(facts()[0]);
+      await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)());
+      for (let i = 0; i < 10; i++) await frame();
+      expect(runtime.said.filter(x => x === hint.text), os).toHaveLength(1);
+      expect(runtime.reader, os).toEqual([]);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
 
   it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {
     const results: [unknown, boolean][] = [];

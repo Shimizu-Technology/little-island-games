@@ -4,6 +4,7 @@ import type { WebGLRenderer } from 'three';
 import Constants from 'expo-constants';
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
 import { useReducedMotion } from '../../../../components/motion';
+import { sendReaderTo } from '../../../../components/readerFocus';
 import { Text } from '../../../../components/Text';
 import { Button } from '../../../../components/ui';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -100,8 +101,8 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     const t = m === 'wrong' ? WRONG_ANSWER : m === 'toss' || m === 'net' || m === 'clear' ? patrolTone(m) : null;
     if (t) onTone(t.tone, t.haptic);
     // What a screen reader hears is announced, never left to a live region: VoiceOver on iOS does not read a live
-    // region by itself, and on Android one would say each answer, Help's hint and the next prompt a second time.
-    const say = m === 'help' ? run.view.hint?.text : m === 'ask' ? nextFactWords(run.view.prompt) : SAY[m];
+    // region by itself, and on Android one would say each answer and the next prompt a second time. Help's hint has its own effect.
+    const say = m === 'ask' ? nextFactWords(run.view.prompt) : SAY[m];
     if (say) AccessibilityInfo.announceForAccessibility?.(say);
     if (m === 'net') {
       // The sparkle ring where the beetle was netted; the grove draws none under Reduce Motion.
@@ -197,6 +198,15 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   const promptSize = Math.round(Math.max(26, Math.min(40, 36 * scale)));
   // Help, the hint and "Try another" are placed so that at the largest text they stay whole and clear (groveFit.ts).
   const place = groveHelpPlace(framing, hud.hint?.groups);
+  // In Help's own place the hint takes the button's spot, so a screen reader standing on Help would be left nowhere:
+  // it moves to the hint, which it then reads once. Where Help stays, and in a browser, the hint is said aloud instead.
+  const hintRef = useRef(null);
+  const hintSays = hud.hint?.text, movesReader = !place.hint && Platform.OS !== 'web';
+  useEffect(() => {
+    if (!hintSays) return;
+    if (movesReader) sendReaderTo(hintRef.current);
+    else AccessibilityInfo.announceForAccessibility?.(hintSays);
+  }, [hintSays, movesReader]);
   // The dots are counted to the row for the card's own width, which stops at HINT_MAX_W on a wide column.
   const perRow = dotsPerRow(hintWidth(place), place.grid);
   const stats = <>
@@ -204,7 +214,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
     <Text maxFontSizeMultiplier={STAT_TEXT_MAX} style={styles.stat} testID="grove-score" accessibilityLabel={`Score ${hud.score}`}>{hud.score}</Text>
   </>;
   const hint = hud.hint ? <View pointerEvents={place.hint ? 'none' : 'auto'} testID="grove-hint" style={[styles.hint, place.hint ? { position: 'absolute', ...place.hint } : null]}>
-    <Text maxFontSizeMultiplier={HINT_TEXT_MAX} numberOfLines={hintLines(place)} adjustsFontSizeToFit style={styles.hintText}>{hud.hint.text}</Text>
+    <Text ref={hintRef} maxFontSizeMultiplier={HINT_TEXT_MAX} numberOfLines={hintLines(place)} adjustsFontSizeToFit style={styles.hintText}>{hud.hint.text}</Text>
     {hud.hint.groups.map((g, i) => <View key={i} testID={`grove-dots-${i + 1}`} accessible accessibilityLabel={`${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`}
       style={[styles.dots, { gap: place.grid.gap }]}>
       {dotRows(g, perRow).map((row, r) => <View key={r} testID="grove-dot-row" style={[styles.dotRow, { gap: place.grid.gap }]}>

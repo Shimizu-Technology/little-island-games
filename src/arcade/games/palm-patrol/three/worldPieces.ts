@@ -281,7 +281,7 @@ function latteSet(x: number, y: number, s: number): PropPlace[] {
 /** Where the latte sets stand across the top of the beach: one in the middle of the playfield, the rest to its sides. */
 const LATTE_SET_XS = [-740, -280, 180, 640, 1100] as const;
 /** On a wide screen, one more set stands larger in a clearing on either side of the playfield. */
-const LATTE_SIDE_XS = [-112, 472] as const;
+const LATTE_SIDE_XS = [-130, 490] as const;
 
 /** The rising sun's gold path on the sea: warm ovals that widen toward the shore (about 180 u long). */
 export function sunrisePathGeometry(): BufferGeometry {
@@ -355,7 +355,7 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w6':
       return [
         kind({ name: 'latte', material: 'lit', build: latteGeometry, reach: 36,
-          places: () => [...LATTE_SET_XS.flatMap(x => latteSet(x, 28.1, 0.9)), ...LATTE_SIDE_XS.flatMap(x => latteSet(x, 288, 1.25))] }),
+          places: () => [...LATTE_SET_XS.flatMap(x => latteSet(x, 30, 0.77)), ...LATTE_SIDE_XS.flatMap(x => latteSet(x, 288, 1.25))] }),
         kind({ name: 'sunrisePath', material: 'glow', build: sunrisePathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];
