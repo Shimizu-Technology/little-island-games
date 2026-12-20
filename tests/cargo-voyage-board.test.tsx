@@ -452,9 +452,9 @@ describe('Number Voyage\'s card, Helper words and result line, behind the off sw
     speech: () => 'arcade-cargo-sum',
   } as unknown as ArcadePlay;
 
-  it('ships with "learn" off', () => {
+  it('ships with "learn" on', () => {
     expect(cargoShipped.worlds).not.toBeNull();
-    expect(cargoShipped.worlds).not.toContain('learn');
+    expect(cargoShipped.worlds).toContain('learn');
   });
 
   it('plays today\'s own entry with the switch empty', () => {

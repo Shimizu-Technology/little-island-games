@@ -1,12 +1,13 @@
 /**
  * Which world's harbor the 3D hold shows (spec: "What makes each world different" and "Endless
  * scenery": cycles cleanly to the next world palette and backdrop every 15 cleared rows, without
- * pausing play or changing rules, and stays in Picnic Harbor in the checkpoint build).
+ * pausing play or changing rules; it stayed in Picnic Harbor in the checkpoint build).
  *
  * A level plays in its own world's harbor from start to end. Free Play starts in Picnic Harbor and
  * moves on to the next world every 15 rows sent, then starts again after the last. It sails only
- * through the worlds the off switch plays in 3D, so while only World 1 and Free Play are on (the
- * checkpoint build) Free Play stays in Picnic Harbor, as the spec asks. The move is drawn, never
+ * through the worlds the off switch plays in 3D: with every world on (the gate build, CC1.17) it
+ * sails through all six, and with only World 1 and Free Play on (the checkpoint build) it stays in
+ * Picnic Harbor, as the spec asks. The move is drawn, never
  * played: the harbor eases over two seconds of play while the round goes on, and nothing here is
  * read by the rules.
  *

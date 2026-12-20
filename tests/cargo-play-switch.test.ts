@@ -4,7 +4,8 @@
  * Helper words, board and header, from today's own entry object. The tests switch worlds on by handing
  * withCargo3D a set of their own (this file empties the exported set as it loads): World 1 and Free Play then play the 3D
  * hold with their own cards, goal lines, header and served seeds, and every field decides level by
- * level, so a world left off keeps all of today's. The last tests load the app with the real switch, as it ships.
+ * level, so a world left off keeps all of today's. CC1.17 ships the exported set holding every world, Number Voyage and
+ * Endless (the gate build). The last tests load the app with the real switch, as it ships, and check every level.
  */
 import { readFileSync } from 'node:fs';
 import { Suspense } from 'react';
@@ -31,6 +32,9 @@ import {
   CARGO_TEACHING,
   cargoGoal,
   cargoHelperFor,
+  VOYAGE_HELPER,
+  VOYAGE_SPEECH,
+  VOYAGE_START_SPEECH,
   VOYAGE_TEACHING,
 } from '../src/arcade/games/canoe-cargo/play/words';
 import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
@@ -61,6 +65,8 @@ afterAll(restoreCargoSwitch);
 type El = { type: unknown; props: Record<string, unknown> };
 type On = ReadonlySet<WorldId | 'endless'>;
 const today = arcadePlays['canoe-cargo'];
+/** The gate build's set: all six worlds, Number Voyage and Endless. */
+const GATE = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const switched = (...on: (WorldId | 'endless')[]) => ({ on: new Set(on) as On, play: withCargo3D(today, new Set(on)) });
 
 const props = (level: unknown, over: Record<string, unknown> = {}) => ({
@@ -116,10 +122,12 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
 }
 
 describe('(a) with CARGO_3D empty (the off-switch test)', () => {
-  it('ships with World 1 and Endless switched on, and nothing else', () => {
-    expect(cargoShipped.worlds).toEqual(['w1', 'endless']);
+  it('ships with every world, Number Voyage and Endless switched on (the gate build)', () => {
+    expect(cargoShipped.worlds).toEqual(GATE);
+    // Every world the level list has, and Endless: nothing is left on the 2D board.
+    expect(new Set(cargoShipped.worlds)).toEqual(new Set([...today.levels.map((l) => l.world), 'endless']));
     // The set lives in play/switch.ts (CC1.09 review) and choose.ts re-exports that same set.
-    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\['w1', 'endless'\]\);/);
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\);/);
     expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export \{ CARGO_3D, type Cargo3DSwitch \};/);
   });
 
@@ -466,12 +474,18 @@ function credit(save: Save, skill: string, config: Parameters<typeof applyWarmup
 }
 
 describe("Number Voyage's learning credit, behind the off switch", () => {
-  it("ships today's credit: the app ships with Number Voyage off, so every one of its levels credits today's sum", () => {
+  it("ships the new credit: the app ships with Number Voyage on, so every one of its levels credits its new sum's skill", () => {
     // `cargoShipped` holds what the app ships; this file's own switch is emptied as it loads.
     expect(cargoShipped.worlds).not.toBeNull();
-    expect(cargoShipped.worlds).not.toContain('learn');
+    expect(cargoShipped.worlds).toContain('learn');
     const ships = withCargo3D(today, new Set(cargoShipped.worlds as (WorldId | 'endless')[]));
-    for (const l of VOYAGE_LEVELS) expect(ships.learningSkill(l), l.id).toEqual(today.learningSkill(l));
+    for (const l of VOYAGE_LEVELS) {
+      expect(ships.learningSkill(ships.level(l.id))?.skill, l.id).toBe(voyageSkill(l.id));
+      // Only the skill moves: the practice settings are today's.
+      expect(ships.learningSkill(ships.level(l.id))?.config, l.id).toEqual(today.learningSkill(l)?.config);
+    }
+    // Every other world's level keeps today's credit.
+    for (const l of today.levels.filter((l) => l.world !== 'learn')) expect(ships.learningSkill(ships.level(l.id)), l.id).toEqual(today.learningSkill(l));
     // Today's 2D sums are 9, 12, 15, 18, 12, 15, 18 and 21, so learn-2 credits adding within 20.
     expect(VOYAGE_LEVELS.map((l) => today.learningSkill(l)?.skill)).toEqual([
       "num.add-within-10",
@@ -537,68 +551,85 @@ describe("Number Voyage's learning credit, behind the off switch", () => {
   });
 });
 
-describe('as it ships, loaded with the real switch (CC1.11)', () => {
-  it('plays World 1 and Endless in 3D, and Worlds 2 to 6 and Number Voyage exactly as today', async () => {
+// This block runs last in the file: it reloads the app's modules with the real switch, so it must not come before a test
+// that reads the modules this file loaded at the top.
+describe('as it ships, loaded with the real switch (CC1.17)', () => {
+  it('plays every arcade level, every Number Voyage level and Endless in 3D, with their own cards, goals, seeds, lessons, headers, notes, intros and Pause sheet', async () => {
     vi.doUnmock('../src/arcade/games/canoe-cargo/play/switch');
     vi.resetModules();
     const sw = await import('../src/arcade/games/canoe-cargo/play/switch');
-    expect([...sw.CARGO_3D]).toEqual(['w1', 'endless']);
+    expect([...sw.CARGO_3D]).toEqual(GATE);
     // Everything below comes from the same fresh load, so each part can be compared by identity.
     const shipped = (await import('../src/arcade/plays')).arcadePlays['canoe-cargo'];
-    const engine = await import('../src/arcade/games/canoe-cargo/engine');
     const lazy = await import('../src/arcade/games/canoe-cargo/play/lazy');
     const entry = await import('../src/arcade/games/canoe-cargo/play/entry');
-    const { CargoBoard: Board2D } = await import('../src/arcade/games/canoe-cargo/View');
+    const choose = await import('../src/arcade/games/canoe-cargo/play/choose');
+    const notes = await import('../src/arcade/games/canoe-cargo/play/notes');
+    const { cargoWorlds } = await import('../src/arcade/registry');
+    const pace = await import('../src/arcade/games/canoe-cargo/cargo/pace');
+    expect(shipped).not.toBe(today);
     const extra = (level: ArcadeLevel | 'endless') => (shipped.PauseExtra as unknown as (p: object) => El | null)({ level });
     const teach = (level: ArcadeLevel | 'endless') => (shipped.Teach as unknown as (p: object) => El | null)({ learning: level !== 'endless' && level.world === 'learn', together: false, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active: true, level });
     const start = shipped.startSpeech as (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => string;
-    const seen = { three: [] as string[], two: 0 };
+    const seen = { arcade: 0, voyage: [] as string[] };
     for (const level of [...shipped.levels, 'endless' as const]) {
       const id = level === 'endless' ? level : level.id, voyage = level !== 'endless' && level.world === 'learn';
+      // The 3D board under the slim "controls" bar, with the Pause sheet's controls and meter, and the real-engine lesson.
       const board = shipped.Board(props(level) as never) as unknown as El;
-      if (level === 'endless' || level.world === 'w1') {
-        seen.three.push(id);
-        expect(board.type, id).toBe(lazy.LazyCargoBoard3D);
-        expect(board.props.scenery, id).toEqual(['w1']);
-        expect(shipped.headerMode!(level, VIEW), id).toBe('controls');
-        expect(extra(level)!.type, id).toBe(lazy.CargoPauseExtra);
-        expect(extra(level)!.props, id).toEqual({ level, on: sw.CARGO_3D });
-        expect(shipped.ownLesson!(level), id).toBe(true);
-        expect((teach(level)!.props.children as El).type, id).toBe(entry.CargoLesson3D);
-        expect(shipped.teachingDetail!(false, false, level), id).toBe(CARGO_TEACHING);
-        expect(shipped.speech(false, false, level), id).toBe('arcade-cargo-intro-3d');
-        expect(start(false, false, level), id).toBe('arcade-cargo-goal-3d');
-        expect(helperOf(shipped, false, level), id).toBe(level === 'endless' ? CARGO_FREE_PLAY_HELPER : CARGO_HELPER);
-        if (level === 'endless') {
-          expect(shipped.goal!(level, false)).toBe(cargoGoal('endless'));
-        } else {
-          // Stars come from hearts kept, so the card counts wave rescues and never bundles.
-          expect(level.goals.slice(1), id).toEqual(['Need one wave rescue at most', 'Need no wave rescue']);
-          expect(shipped.goal!(level, false), id).toBe(cargoGoal(cargo3DLevel(level, sw.CARGO_3D)!));
-          expect(level.name, id).toBe(engine.cargoLevel(level.id).name);
-        }
+      expect(board.type, id).toBe(lazy.LazyCargoBoard3D);
+      expect(shipped.headerMode!(level, VIEW), id).toBe('controls');
+      expect(shipped.headerMode!(level, { width: 844, height: 390, players: 1 }), id).toBe('controls');
+      // CargoPauseExtra holds "Show buttons", "Drag feel" and the frame meter (play/pauseControls.tsx).
+      expect(extra(level)!.type, id).toBe(lazy.CargoPauseExtra);
+      expect(extra(level)!.props, id).toEqual({ level, on: sw.CARGO_3D });
+      expect(shipped.ownLesson!(level), id).toBe(true);
+      const lesson = teach(level)!.props.children as El;
+      expect(lesson.type, id).toBe(entry.CargoLesson3D);
+      expect(lesson.props.learning, id).toBe(voyage);
+      // Number Voyage's lesson makes the level's own sum; the arcade's has none.
+      expect(lesson.props.sum, id).toBe(voyage ? pace.voyageSum(id as never) : undefined);
+      expect(shipped.teachingDetail!(voyage, false, level), id).toBe(voyage ? VOYAGE_TEACHING : CARGO_TEACHING);
+      expect(shipped.speech(voyage, false, level), id).toBe(voyage ? VOYAGE_SPEECH : 'arcade-cargo-intro-3d');
+      expect(start(voyage, false, level), id).toBe(voyage ? VOYAGE_START_SPEECH : 'arcade-cargo-goal-3d');
+      expect(helperOf(shipped, voyage, level), id).toBe(level === 'endless' ? CARGO_FREE_PLAY_HELPER : voyage ? VOYAGE_HELPER : CARGO_HELPER);
+      if (level === 'endless') {
+        expect(shipped.goal!(level, false)).toBe(cargoGoal('endless'));
+        // Free Play moves through all six worlds' harbors.
+        expect(board.props.scenery).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+        continue;
+      }
+      // The level's own card: today's id and name, its canoe target and its proved seeds, served from that pool.
+      const own = choose.cargo3DLevel(level, sw.CARGO_3D)!;
+      expect(level, id).toEqual(own);
+      expect(shipped.level(level.id), id).toEqual(own);
+      expect(board.props.level, id).toEqual(own);
+      expect(board.props.scenery, id).toEqual([voyage ? 'w1' : level.world]);
+      expect(own.seeds, id).toEqual(provedCargo.levels[id]);
+      expect(own.seeds.length, id).toBeGreaterThan(0);
+      expect(own.seeds, id).toContain(choose.cargoScoredSeed(own, 3141592653));
+      expect(shipped.goal!(level, false), id).toBe(cargoGoal(own));
+      if (voyage) {
+        seen.voyage.push(id);
+        // Number Voyage's goals never mention hearts.
+        expect(level.goals, id).toEqual(choose.voyageGoals(cargoTarget(id as never)!, pace.voyageSum(id as never)));
       } else {
-        seen.two++;
-        expect(level, id).toBe(engine.cargoLevel(level.id));
-        expect(shipped.level(level.id), id).toBe(engine.cargoLevel(level.id));
-        expect(board.type, id).toBe(Board2D);
-        expect(shipped.headerMode!(level, VIEW), id).toBeUndefined();
-        expect(extra(level), id).toBeNull();
-        expect(shipped.ownLesson!(level), id).toBe(false);
-        expect(teach(level), id).toBeNull();
-        expect(shipped.teachingDetail!(voyage, false, level), id).toBe('');
-        expect(shipped.goal!(level, false), id).toBe(voyage ? TODAY_SUM : TODAY_GOAL);
-        expect(shipped.speech(voyage, false, level), id).toBe(voyage ? 'arcade-cargo-sum' : 'arcade-cargo-intro');
-        expect(start(voyage, false, level), id).toBe(voyage ? 'arcade-cargo-sum-goal' : 'arcade-cargo-goal');
-        expect(helperOf(shipped, voyage, level), id).toBe(CARGO_HELPER_2D);
+        seen.arcade++;
+        // Stars come from hearts kept, so the card counts wave rescues and never bundles.
+        expect(level.goals.slice(1), id).toEqual(['Need one wave rescue at most', 'Need no wave rescue']);
       }
     }
-    expect(seen).toEqual({ three: ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8', 'endless'], two: 48 });
+    expect(seen).toEqual({ arcade: 48, voyage: ['learn-1', 'learn-2', 'learn-3', 'learn-4', 'learn-5', 'learn-6', 'learn-7', 'learn-8'] });
     expect(shipped.helperDetailInFreePlay).toBe(true);
-    for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const) {
-      expect(shipped.heroWithIslander!(world), world).toBe(world === 'w1' || world === 'endless');
-      // No world has a 3D note on the map yet: World 1 keeps today's, and the rest are still 2D.
-      if (world !== 'endless') expect(shipped.worldNote!(world), world).toBeUndefined();
+    for (const world of GATE as (WorldId | 'endless')[]) expect(shipped.heroWithIslander!(world), world).toBe(true);
+    // With no level the screen hears today's intros (#360); each of them is recorded too.
+    expect([shipped.speech(false), shipped.speech(true)]).toEqual(['arcade-cargo-intro', 'arcade-cargo-sum']);
+    // World notes: each later world shows its 3D note; Picnic Harbor and Number Voyage keep the registry's own.
+    for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) {
+      const note = shipped.worldNote!(w);
+      expect(note, w).toBe(notes.cargoWorldNote(w, new Set<WorldId | 'endless'>([w])));
+      expect(note, w).toBeTruthy();
+      expect(note, w).not.toBe(cargoWorlds.find((x) => x.id === w)!.detail);
     }
+    for (const w of ['w1', 'learn'] as const) expect(shipped.worldNote!(w), w).toBeUndefined();
   });
 });

@@ -66,12 +66,12 @@ describe("the dare words", () => {
     }
   });
 
-  it("as the app ships at the checkpoint, say \"bundle\" in World 1 and keep today's words in World 5", async () => {
+  it("as the app ships (every world on), say \"bundle\" in World 1 and World 5", async () => {
     vi.doUnmock("../src/arcade/games/canoe-cargo/play/switch");
     vi.resetModules();
     const d = await import("../src/arcade/dares");
     expect(words(d, "w1-6")).toEqual(HOLD["w1-6"]);
-    expect(words(d, "w5-2")).toEqual(TODAY["w5-2"]);
+    expect(words(d, "w5-2")).toEqual(HOLD["w5-2"]);
   });
 
   it("move no frozen Challenge field and no hash, with the switch empty, on or mixed", async () => {

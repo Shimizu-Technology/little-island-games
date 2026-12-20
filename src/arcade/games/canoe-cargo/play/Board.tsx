@@ -79,7 +79,7 @@ export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voya
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
- * World 1 and Free Play in 3D (spec: "Checkpoint build"). The child's own Islander and Poko stand on
+ * Every world, Number Voyage and Free Play in 3D (spec: "What ships at the gate"). The child's own Islander and Poko stand on
  * the dock above a carved canoe hold. The round lives outside React (controller.ts); React draws the
  * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
  * 3, 2, 1 count and Finish from what the round publishes.

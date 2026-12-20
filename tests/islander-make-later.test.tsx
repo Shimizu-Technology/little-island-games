@@ -302,4 +302,15 @@ describe.skipIf(!inGit)('a save written after "Make it later", read by the 4.0.0
     expect(previous.parseSave(raw).settings.islanderLater).toBe('nova');
     expect(() => previous.parseSave(JSON.stringify({ ...JSON.parse(testBuild), settings: { ...JSON.parse(testBuild).settings, sound: 'loud' } }))).toThrow();
   });
+
+  // Canoe Cargo (CC1.17, issue #265): the 4.0.0 (21) build predates its two Pause-sheet settings.
+  it('loads a save with Canoe Cargo\'s "Show buttons" and "Drag feel" set by this build, and keeps both when it saves', async () => {
+    await launchTestBuild();
+    await act(async () => { store.settings({ showCargoButtons: true, cargoDragFeel: 'snappy' }); });
+    await quit();
+    const raw = db.raw!, old = previous.parseSave(raw);
+    expect(JSON.parse(raw).settings).toEqual({ ...JSON.parse(testBuild).settings, showCargoButtons: true, cargoDragFeel: 'snappy' });
+    expect(old.settings).toMatchObject({ showCargoButtons: true, cargoDragFeel: 'snappy' });
+    expect(previous.encodeSave(old)).toBe(raw);
+  });
 });
