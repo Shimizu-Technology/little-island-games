@@ -18,7 +18,7 @@ export type BoardProps = {
   helper: boolean;
   outfit: OutfitId;
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: ArcadeTone;
   onPause?: () => void;
   debug: boolean;

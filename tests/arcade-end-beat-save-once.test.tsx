@@ -11,8 +11,8 @@
  * Crab Crossing and Reef Builder play on their real boards with real taps and drawn frames. Beach Ball's 3D board is not
  * built yet (BB1.13), so a small stand-in board takes its place: it fixes its result with `onEnd(fixed)` and runs a 1.60 s
  * celebration that freezes while paused and finishes at once on Resume, the way the spec says Beach Ball's will. Lagoon
- * Run still calls `onEnd()` with nothing, and it saves and leaves exactly as before. Every save is counted where it
- * reaches the store, so a second save would show even where the store itself would refuse a repeated round.
+ * Run plays on its real board with its own controls. Every save is counted where it reaches the store, so a second save
+ * would show even where the store itself would refuse a repeated round.
  */
 import React, { createContext, useEffect, useRef } from "react";
 import { readFileSync } from "node:fs";
@@ -248,7 +248,7 @@ async function foreground() { await act(async () => { app.foreground!(true); });
 /** What a saved round adds up to, without its round id: the same for every path, interrupted or not. */
 const saved = () => saves.finishes.map(({ round: _round, ...rest }) => rest);
 /** The dare's completion in the learner's Challenge progress: 2 is helped, 5 is independent. */
-function dareCompletion(save: Save, gameId: "crab-crossing" | "reef-builder" | "beach-ball", level: string) {
+function dareCompletion(save: Save, gameId: "crab-crossing" | "reef-builder" | "beach-ball" | "lagoon-run", level: string) {
   const owner = save.learning!.active, dare = daresFor(gameId, level as never)[0];
   const bank = progressFor(save, owner)?.banks.find(b => b[0] === arcadeDareBank[gameId]);
   return { marked: dareMarked(save, owner, dare.slot), completion: bank ? unpack(bank[1], 2, 3)![dareRef(dare).puzzle] : 0 };
@@ -368,7 +368,7 @@ async function runToEnd() {
 }
 
 // ── The games with a beat, each played to the moment its result is fixed ───────────────────────
-type Beat = { game: "crab-crossing" | "reef-builder" | "beach-ball"; level: string; beatMs: number; toBeat: () => Promise<void> };
+type Beat = { game: "crab-crossing" | "reef-builder" | "beach-ball" | "lagoon-run"; level: string; beatMs: number; toBeat: () => Promise<void> };
 const games: Beat[] = [
   {
     game: "crab-crossing", level: "w2-2", beatMs: 450,
@@ -395,6 +395,16 @@ const games: Beat[] = [
       vi.spyOn(Math, "random").mockReturnValue(0.5);
       await openGame("beach-ball"); await pickLevel("beach-ball", "w2-1"); await showMeAndPlay();
       await act(async () => { beach.win!(0, 7); });
+    },
+  },
+  {
+    game: "lagoon-run", level: "w1-3", beatMs: 500,
+    async toBeat() {
+      // The round's entropy: Lagoon Run then plays seed 0x80000000.
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      await openGame("lagoon-run"); await pickLevel("lagoon-run", "w1-3"); await showMeAndPlay();
+      await runToEnd();
+      expect(lagoon().status).toBe("cleared");
     },
   },
 ];
@@ -546,6 +556,11 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
       await act(async () => { stage("crossing-gl")!.onFrame({} as never, 390, 844, 0); });
       expect(crossing().helper).toBe(true);
     } else if (game === "beach-ball") expect(beach.helper).toBe(true);
+    else if (game === "lagoon-run") {
+      await wait(300);
+      await act(async () => { stage("lagoon-gl")!.onFrame({} as never, 390, 844, DT); });
+      expect(lagoon().helper).toBe(true);
+    }
     else expect(root!.root.findAll(n => typeof n.props.onSaveReef === "function")[0].props.helper).toBe(true);
   });
 });
@@ -578,6 +593,21 @@ describe("Beach Ball stand-in: a two-player match counts the win exactly once", 
     await wait(1800);
     expect(tally()).toEqual(["Player 1 1 : 1 Player 2"]);
     expect(saves.finishes).toHaveLength(2);
+  });
+
+  // Rail Parade ends a round this way: Pause or the background cuts its last tumble short, and the result arrives then.
+  it("a result that arrives once the app is in the background is saved there, once", async () => {
+    await startMatch();
+    await background();
+    expect(saves.finishes).toHaveLength(0);
+    await act(async () => { beach.win!(0, 3); });
+    expect(saves.finishes).toHaveLength(1);
+    await foreground();
+    await press(/Resume play/);
+    await wait(200);
+    expect(resultCard()).toHaveLength(1);
+    expect(tally()).toEqual(["Player 1 1 : 0 Player 2"]);
+    expect(saves.finishes).toHaveLength(1);
   });
 
   it("leaving to the map during the celebration adds one win", async () => {
@@ -835,38 +865,5 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
       expect(resultCard()).toHaveLength(1);
       expect(saved()).toEqual([finish]);
     }
-  });
-});
-
-describe("Lagoon Run calls onEnd() with nothing, and saves and leaves exactly as before", () => {
-  async function toBeat() {
-    // The round's entropy: Lagoon Run then plays seed 0x80000000.
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
-    await openGame("lagoon-run"); await pickLevel("lagoon-run", "w1-3"); await showMeAndPlay();
-    await runToEnd();
-    expect(lagoon().status).toBe("cleared");
-    expect(resultCard()).toHaveLength(0);
-  }
-
-  it("going to the background during the beat saves nothing until Resume, then saves once", async () => {
-    await toBeat();
-    await background();
-    await foreground();
-    expect(saves.finishes).toHaveLength(0);
-    await press(/Resume play/);
-    await wait(800);
-    expect(resultCard()).toHaveLength(1);
-    expect(saves.finishes).toHaveLength(1);
-    expect(saves.finishes[0]).toMatchObject({ game: "lagoon-run", level: "w1-3", helped: false });
-  });
-
-  it("leaving to the map during the beat saves nothing, as before", async () => {
-    await toBeat();
-    await press(/^Pause$/);
-    await press(/^Back to level map$/);
-    await wait(800);
-    expect(onMap()).toBe(true);
-    expect(saves.finishes).toHaveLength(0);
-    expect(person().rounds).toHaveLength(0);
   });
 });
