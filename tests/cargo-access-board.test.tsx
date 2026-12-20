@@ -228,7 +228,7 @@ function nearlyFull() {
 
 describe('VoiceOver plays Number Voyage end to end with the play area\'s custom actions alone', () => {
   it('offers Left, Right, Rotate, Drop and Hold on the play area with "Show buttons" off, and they move the bundle', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     await mount({ level: level('learn-1') });
     frames(1);
     expect(byId('cargo3d-buttons')).toEqual([]);
@@ -248,7 +248,7 @@ describe('VoiceOver plays Number Voyage end to end with the play area\'s custom 
   });
 
   it('finishes every Number Voyage level, hearing the sum, each bundle\'s value, its column, the live row totals, the Deck, clears, bonus canoes and the result', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     for (let n = 1; n <= 8; n++) {
       const l = level(`learn-${n}`);
       runtime.said = [];
@@ -270,7 +270,7 @@ describe('VoiceOver plays Number Voyage end to end with the play area\'s custom 
   });
 
   it('says the Deck swap, then "Tide makes room!", moves to Continue, and plays on from its activation', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     await mount({ level: level('learn-5') });
     frames(1);
     const next = run().state.next[0];
@@ -297,7 +297,7 @@ describe('VoiceOver plays Number Voyage end to end with the play area\'s custom 
 
 describe('VoiceOver in the six worlds and Free Play', () => {
   it('hears the bundle, its moves, the Deck, a Double Sail, high water, a Big Wave Rescue with hearts left, Continue in focus, and the result', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     for (const id of ['w1-3', 'w2-3', 'w3-3', 'w4-3', 'w5-3', 'w6-3', 'endless']) {
       runtime.said = [];
       runtime.focus = [];
@@ -349,7 +349,7 @@ describe('VoiceOver in the six worlds and Free Play', () => {
   });
 
   it('moves to Continue after a paused timed round comes back, and Continue starts the 3, 2, 1 count', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     const { update } = await mount({ level: level('w3-5') });
     frames(20);
     update({ active: false });
@@ -365,7 +365,9 @@ describe('VoiceOver in the six worlds and Free Play', () => {
     expect(tree!.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLiveRegion && n.props.testID !== 'cargo3d-count')).toEqual([]);
   });
 
-  it('says nothing while no screen reader is on', async () => {
+  // The web reports a screen reader for every visitor, so there the board takes none to be on.
+  it.each([['ios', false], ['web', true]] as const)('says nothing while no screen reader is on (%s)', async (os, reader) => {
+    Object.assign(runtime, { os, reader });
     await mount({ level: level('w2-2') });
     frames(1);
     send('voice', 'right');
@@ -683,7 +685,7 @@ describe('VoiceOver\'s custom moves while the round cannot take a move', () => {
   }
 
   it('offers none and changes nothing during Pause, the 3, 2, 1 count and the ending, and keeps them while Continue waits', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     const { update } = await mount({ level: level('w3-5') });
     frames(20);
     expect(surface().act).toBeTypeOf('function');
