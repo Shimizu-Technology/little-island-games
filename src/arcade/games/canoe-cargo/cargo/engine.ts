@@ -236,12 +236,11 @@ export const voyageMissed = (s: Pick<CargoState, "level" | "lines" | "canoes">) 
 
 export function createCargo3D(level: CargoLevelId, seed: number, helper = false): CargoState {
   if (!validCargoLevel(level)) throw new Error(`${String(level)} is not a cargo level`);
-  const numbered = isVoyage(level);
-  let draw = drawBundle(seed >>> 0, [], numbered);
+  let draw = drawBundle(seed >>> 0, [], level);
   const piece = draw.piece,
     next: CargoPiece[] = [];
   for (let i = 0; i < nextCount(level); i++) {
-    draw = drawBundle(draw.seed, draw.bag, numbered);
+    draw = drawBundle(draw.seed, draw.bag, level);
     next.push(draw.piece);
   }
   return {
@@ -295,7 +294,7 @@ export function createCargo3D(level: CargoLevelId, seed: number, helper = false)
 
 /** Bring the next bundle in at the top (spawnRow, SPAWN_COL); the caller has checked it fits. */
 function spawn(s: CargoState) {
-  const draw = drawBundle(s.seed, s.bag, isVoyage(s.level));
+  const draw = drawBundle(s.seed, s.bag, s.level);
   s.seed = draw.seed;
   s.bag = draw.bag;
   s.piece = s.next[0];
@@ -539,7 +538,7 @@ function reduceIn(s: CargoState, input: CargoInput): CargoState {
       if (s.held) next.piece = incoming;
       else {
         // The first swap brings the next bundle in early; it is not a load.
-        const draw = drawBundle(s.seed, s.bag, isVoyage(s.level));
+        const draw = drawBundle(s.seed, s.bag, s.level);
         next.seed = draw.seed;
         next.bag = draw.bag;
         next.piece = s.next[0];

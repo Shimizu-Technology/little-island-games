@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { decodeInputs, encodeInputs, realEngine, replay, type BotInput, type CargoEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
 import { cargoResult, createCargo3D, validCargo3D, voyageMissed, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
-import { POOL, proveVoyageRun, timingProblems, VOYAGE_LEVELS, voyageProblems } from "../src/arcade/games/canoe-cargo/cargo/prove";
+import { dealtValues, EASY_AVERAGE_UNDER, EASY_FIRST_BUNDLES, EASY_MOST_BUNDLES, EASY_VOYAGE_LEVELS, easyDealProblems, easyPoolProblems, POOL, proveVoyageRun, timingProblems, VOYAGE_LEVELS, voyageProblems } from "../src/arcade/games/canoe-cargo/cargo/prove";
 import { provedCargo } from "../src/arcade/games/canoe-cargo/cargo/proved";
 import { cargoTarget, voyageSum } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
@@ -102,5 +103,53 @@ describe("Number Voyage's proved seed pool", () => {
         expect(s.board.filter(Boolean)).toHaveLength(5);
         expect(voyageSum(level)).toBeGreaterThanOrEqual(9);
       }
+  });
+});
+
+describe("levels 1 to 4 are a short, easy start (issue #439)", () => {
+  const EASY = ["learn-1", "learn-2", "learn-3", "learn-4"] as const;
+
+  it("holds exactly levels 1 to 4 to 24 bundles at most, under 18 on average, and a 2 or 3 among the first six", () => {
+    expect(EASY_VOYAGE_LEVELS).toEqual(EASY);
+    expect([EASY_MOST_BUNDLES, EASY_AVERAGE_UNDER, EASY_FIRST_BUNDLES]).toEqual([24, 18, 6]);
+  });
+
+  it.each(EASY)("%s: every served deal is within the limits, Helper off and on (replayed)", (level) => {
+    for (const helper of [false, true]) {
+      const loads = provedCargo.levels[level].map((seed) => replay(realEngine, createCargo3D(level, seed, helper), runOf(proofs.levels[level][seed], helper)).loads);
+      expect(loads).toHaveLength(POOL);
+      expect(Math.max(...loads)).toBeLessThanOrEqual(24);
+      expect(loads.reduce((n, v) => n + v, 0) / POOL).toBeLessThan(18);
+      expect(easyPoolProblems(level, loads)).toEqual([]);
+    }
+    for (const seed of provedCargo.levels[level]) {
+      const first = dealtValues(level, seed, 6),
+        s = createCargo3D(level, seed);
+      expect(first.some((v) => v > 1), `${level}:${seed}`).toBe(true);
+      // The values are the round's own: its first bundle and its two Next previews.
+      expect(first.slice(0, 3)).toEqual([s.piece, ...s.next].map((p) => p.value));
+    }
+  });
+
+  it("the proof itself turns down a three-star deal that is too long or opens with six 1s (broken cases)", () => {
+    // Both of these earn three stars, so only the new limits stop them.
+    const long = proveVoyageRun("learn-1", 22, false),
+      ones = proveVoyageRun("learn-4", 5, false);
+    expect([cargoResult(long.state)?.stars, long.ok, long.problems]).toEqual([3, false, ["28 bundles, more than 24"]]);
+    expect([cargoResult(ones.state)?.stars, ones.ok, ones.problems]).toEqual([3, false, ["no 2 or 3 in the first 6 bundles"]]);
+    expect(easyDealProblems("learn-1", 24, [1, 1, 1, 1, 1, 2])).toEqual([]);
+    expect(easyDealProblems("learn-1", 25, [1, 1, 1, 1, 1, 1, 2])).toHaveLength(2);
+    expect(easyPoolProblems("learn-3", [17, 18])).toEqual([]);
+    expect(easyPoolProblems("learn-3", [18, 18])).toEqual(["18 bundles a deal on average, not under 18"]);
+    // Levels 5 to 8 keep the deals they have, which may run longer.
+    expect([...easyDealProblems("learn-5", 31, [1, 1, 1, 1, 1, 1]), ...easyPoolProblems("learn-8", [31])]).toEqual([]);
+  });
+
+  it("levels 5 to 8, every world and Free Play keep the deals they had", () => {
+    const others = Object.entries(provedCargo.levels).filter(([level]) => !(EASY as readonly string[]).includes(level));
+    expect(others).toHaveLength(52);
+    expect(provedCargo.levels["learn-5"]).toEqual([15451683, 2462381350, 450005581, 4257195848, 3520668167, 3132323770, 3932824529, 3984657148]);
+    // A fingerprint of every other level's pool as it was before this change. Update it only when those levels are proved again on purpose.
+    expect(createHash("sha256").update(JSON.stringify([others, provedCargo.endless])).digest("hex")).toBe("fbbf912009e879a0afd7a95bd92d4c497adf00ffa71dcf7751dd7f2f2beec46a");
   });
 });

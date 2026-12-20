@@ -16,7 +16,7 @@ const blocked = (s: CargoState): CargoState => ({
 describe("Deck (Hold)", () => {
   it("first swap tucks the bundle away and brings the next one in early, without counting a load", () => {
     const s = createCargo3D("w1-1", 11),
-      draw = drawBundle(s.seed, s.bag, false);
+      draw = drawBundle(s.seed, s.bag, "w1-1");
     const h = press(s, { type: "hold" });
     expect(h.held).toEqual({ ...s.piece, turn: 0 });
     expect(h.piece).toEqual(s.next[0]);

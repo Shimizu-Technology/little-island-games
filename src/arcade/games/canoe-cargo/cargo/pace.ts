@@ -21,6 +21,14 @@ export const ENDLESS_TIER_ROWS = 10;
 export const VOYAGE_SUMS = [9, 9, 12, 12, 15, 15, 18, 21] as const;
 /** Canoes to send in Number Voyage, learn-1..learn-8. A row that makes the sum sails two. */
 export const VOYAGE_TARGETS = [4, 4, 5, 5, 6, 6, 7, 7] as const;
+/** How many bundles in a hundred are worth 1, 2 and 3. */
+export type ValueShares = readonly [ones: number, twos: number, threes: number];
+/**
+ * The shares of 1s, 2s and 3s Number Voyage deals, learn-1..learn-8, or null where the three are
+ * equally likely. A row has 9 spaces, so a sum of 9 needs nine 1s and a sum of 12 mostly 1s; the first
+ * four levels deal more 1s so that fewer bundles have to be stacked out of the way (issue #439).
+ */
+export const VOYAGE_SHARES: readonly (ValueShares | null)[] = [[60, 25, 15], [60, 25, 15], [50, 35, 15], [50, 35, 15], null, null, null, null];
 /** Number Voyage opens with one row of numbered stuck crates around a 4-wide gap, as today's game does. */
 export const VOYAGE_OPENING_ROWS = 1;
 
@@ -28,6 +36,7 @@ export const validCargoLevel = (v: unknown): v is CargoLevelId => v === "endless
 /** Number Voyage: untimed, numbered parcels, matching rows sail twice. */
 export const isVoyage = (level: CargoLevelId) => level !== "endless" && worldOf(level) === "learn";
 export const voyageSum = (level: CargoLevelId) => (isVoyage(level) ? VOYAGE_SUMS[levelNumber(level as LevelId) - 1] : 0);
+export const voyageShares = (level: CargoLevelId): ValueShares | null => (isVoyage(level) ? VOYAGE_SHARES[levelNumber(level as LevelId) - 1] : null);
 /**
  * The number on each of a Number Voyage level's opening crates: the sum divided by the 9 columns,
  * rounded down and kept to 1..3, as in today's game (1 for sums 9 to 15, 2 for 18 and 21). Every other

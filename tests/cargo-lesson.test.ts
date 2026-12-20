@@ -49,10 +49,10 @@ describe('the lessons play proved seeds of real levels', () => {
     expect(bottomRow(arcade).map((p) => (p ? 'x' : '.')).join('')).toBe('x....xxxx');
     expect(name(arcade)).toBe('bamboo-plank');
     const voyage = new CargoLessonRound(VOYAGE_LESSON);
-    expect(voyage.state.level).toBe('learn-3');
-    expect(voyageSum('learn-3')).toBe(12);
-    expect(bottomRow(voyage).map((p) => (p ? p.value : '.')).join('')).toBe('111....11');
-    expect([voyage.state.piece, ...voyage.state.next].map((p) => `${bundles[p.bundle].id}:${p.value}`)).toEqual(['twin-crate:1', 'bamboo-plank:2', 'outrigger-boom:3']);
+    expect(voyage.state.level).toBe('learn-4');
+    expect(voyageSum('learn-4')).toBe(12);
+    expect(bottomRow(voyage).map((p) => (p ? p.value : '.')).join('')).toBe('1111....1');
+    expect([voyage.state.piece, ...voyage.state.next].map((p) => `${bundles[p.bundle].id}:${p.value}`)).toEqual(['bamboo-plank:2', 'canoe-mast:1', 'corner-basket:2']);
   });
 
   it('gives the same round however the time is cut into frames, and the same still however it is reached', () => {
@@ -133,18 +133,20 @@ describe('the Number Voyage lesson: check the row totals, then sail two canoes',
     expect(r.state.row).toBe(new CargoLessonRound(VOYAGE_LESSON).state.row);
   });
 
-  it('stands the Twin Crate up with a tap, slides it into the gap, and the bottom row reads 6 so far, 3 spaces left', () => {
-    const r = at(VOYAGE_LESSON, 1300);
-    expect(r.state.piece.turn).toBe(1);
-    // Stood on its end, it would land in column 3, the gap's first space.
-    expect(landingCells(r.state).map(([, c]) => c)).toEqual([3, 3]);
-    expect(words(r)).toContain('6 so far · 3 spaces left');
+  it('slides the Bamboo Plank of 2s into the gap, and the bottom row reads 11 so far, 1 space left', () => {
+    const before = at(VOYAGE_LESSON, 480), r = at(VOYAGE_LESSON, 1100);
+    expect(`${name(before)}:${before.state.piece.value}`).toBe('bamboo-plank:2');
+    expect(words(before)).toEqual(['6 so far · 6 spaces left']);
+    // It would land in columns 4 to 6, the gap's first three spaces.
+    expect(landingCells(r.state)).toEqual([4, 5, 6].map((c) => [ROWS - 1, c]));
+    expect(words(r)).toEqual(['11 so far · 1 space left']);
+    expect(bottomRow(at(VOYAGE_LESSON, 1900)).map((p) => (p ? p.value : '.')).join('')).toBe('1111222.1');
   });
 
-  it('reads the Bamboo Plank of 2s over the wrong spot as 6 so far, then turns gold at 12 one slide to the right', () => {
+  it('stands the Canoe Mast of 1s up over the wrong spot, with no row making the sum, then turns gold at 12 over the last space', () => {
     const wrong = at(VOYAGE_LESSON, 2400);
-    expect(`${name(wrong)}:${wrong.state.piece.value}`).toBe('bamboo-plank:2');
-    expect(words(wrong)).toEqual(['6 so far · 6 spaces left']);
+    expect(`${name(wrong)}:${wrong.state.piece.value}:${wrong.state.piece.turn}`).toBe('canoe-mast:1:1');
+    expect(words(wrong)).toEqual(Array(4).fill('1 so far · 8 spaces left'));
     const still = at(VOYAGE_LESSON, VOYAGE_LESSON.still);
     expect(words(still)).toEqual(['12 ✓ match · 2 canoes']);
     expect(cargoRowPreview(still.state)[0]).toMatchObject({ row: ROWS - 1, sum: 12, complete: true, match: true, canoes: 2 });

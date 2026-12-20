@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BufferGeometry, InstancedMesh, Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
-import { createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
+import { bundles, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { VOYAGE_SUMS, voyageSum } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
 import { buttonRects } from '../src/arcade/games/canoe-cargo/play/buttonLayout';
@@ -350,6 +350,13 @@ describe('Number Voyage\'s "Show me" makes the level\'s own sum', () => {
     expect(VOYAGE_LESSONS.map(l => voyageSum(l.level))).toEqual([...new Set(VOYAGE_SUMS)]);
     for (const l of VOYAGE_LESSONS) expect(provedCargo.levels[l.level as 'learn-3'], l.level).toContain(l.seed);
     for (const l of VOYAGE_LESSONS) expect(cargoLevel(l.level).id).toBe(l.level);
+  });
+
+  it('still deals the sum of 9 its three bundles: 2s set aside, then 1s that read 7 so far before they make 9', () => {
+    const nine = new CargoLessonRound(voyageLesson(9));
+    expect([nine.state.piece, ...nine.state.next].map(p => `${bundles[p.bundle].id}:${p.value}`)).toEqual(['corner-basket:2', 'twin-crate:1', 'lashed-square:1']);
+    nine.seek(2500);
+    expect(cargoRowPreview(nine.state).map(r => rowWords(r, 9))).toContain('7 so far · 2 spaces left');
   });
 
   it('ends every one on a gold match of that sum that sends two canoes, with the match as its still', () => {

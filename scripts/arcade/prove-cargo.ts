@@ -17,7 +17,9 @@
  * rescue from a rescue forced after every possible number of loads, Helper off and on. Endless is
  * proved on a fixed list of seeds, none skipped. Number Voyage (VOYAGE_LEVELS, CC1.13) keeps the first
  * POOL seeds on which the bot earns an actual three-star result, Helper off and on: no "Tide makes
- * room!" wave and every full row making the level's sum. Nothing depends on the clock or on what was saved before (a stage that does
+ * room!" wave and every full row making the level's sum. Levels 1 to 4, which deal more 1s, also need
+ * a short deal: at most 24 bundles, under 18 on average over the level's pool, and a 2 or 3 among the
+ * first six (issue #439). The script stops if a pool misses the average. Nothing depends on the clock or on what was saved before (a stage that does
  * not run keeps its saved entries as they are), so running it twice writes byte-identical files.
  *
  * It writes src/arcade/games/canoe-cargo/cargo/proved.ts (the served seed pool) and
@@ -41,6 +43,7 @@ import { encodeInputs } from "../../src/arcade/games/canoe-cargo/cargo/bot";
 import {
   candidates,
   DARE_ROWS,
+  easyPoolProblems,
   ENDLESS_PROOF_ROWS,
   HELPERS,
   POOL,
@@ -124,12 +127,14 @@ export function proveLevel(level: LevelId): LevelProof {
 
 /**
  * Prove one Number Voyage level: the first POOL candidates on which the bot earns three stars with no
- * wave and no missed sum, Helper off and on. Its candidates follow the arcade levels' in SERVED_LEVELS.
+ * wave and no missed sum, Helper off and on, and on levels 1 to 4 a deal within their limits
+ * (prove.ts `easyDealProblems`). It throws if the pool's average is over the limit. Its candidates follow the arcade levels' in SERVED_LEVELS.
  */
 export function proveVoyage(level: LevelId): VoyageProof {
   const n = SERVED_LEVELS.indexOf(level),
     seeds: number[] = [],
-    runs: Record<string, Pair> = {};
+    runs: Record<string, Pair> = {},
+    loads: number[][] = HELPERS.map(() => []);
   let tried = 0,
     skipped = 0;
   for (const seed of candidates(0xca60 + n * 977)) {
@@ -142,7 +147,10 @@ export function proveVoyage(level: LevelId): VoyageProof {
     }
     seeds.push(seed);
     runs[seed] = { off: encodeInputs(off.inputs), on: encodeInputs(on.inputs) };
+    [off, on].forEach((run, i) => loads[i].push(run.state.loads));
   }
+  const problems = loads.flatMap((n) => easyPoolProblems(level, n));
+  if (problems.length) throw new Error(`${level}: ${problems.join("; ")}`);
   return { level, seeds, tried, skipped, runs };
 }
 
@@ -181,7 +189,7 @@ async function proveLevels(levels: readonly LevelId[], workers: number, log: (li
   const out: (LevelProof | VoyageProof)[] = [];
   const done = (p: LevelProof | VoyageProof) => {
     if (isVoyageProof(p)) {
-      log(`${p.level}: proved ${p.seeds.length} of ${p.tried} seeds (skipped ${p.skipped} short of three stars: a wave or a missed sum)`);
+      log(`${p.level}: proved ${p.seeds.length} of ${p.tried} seeds (skipped ${p.skipped} short of three stars, or over the limits of levels 1 to 4)`);
       return;
     }
     log(
