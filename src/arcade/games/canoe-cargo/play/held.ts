@@ -55,6 +55,11 @@ const stillLive = (s: Pick<CargoState, 'token' | 'phase' | 'pause'>, token: numb
  */
 export class CargoPresses {
   private readonly held = new Map<string, Held>();
+  /**
+   * Escape went down on the board, so its keyup opens Pause (keys.ts). Letting go of every press forgets it, so an
+   * Escape whose keyup never came back (the window lost focus, Pause opened another way) opens nothing later.
+   */
+  escape = false;
 
   constructor(private readonly run: CargoRun) {}
 
@@ -128,6 +133,7 @@ export class CargoPresses {
 
   /** Lets go of every press: on Pause, a turn of the device, when the window loses focus and when the board goes. */
   releaseAll() {
+    this.escape = false;
     for (const id of [...this.held.keys()]) this.up(id);
   }
 
