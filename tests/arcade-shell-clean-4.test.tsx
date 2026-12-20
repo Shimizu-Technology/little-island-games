@@ -2,6 +2,7 @@ import React, { createContext } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Svg from "react-native-svg";
 import { ArcadeArt, StarDisplay, StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { OutfitCloset, StickerBook } from "../src/arcade/Collection";
 import { StarReveal } from "../src/arcade/Juice";
@@ -195,6 +196,7 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     expect(root!.root.findByProps({ testID: "level-w1-1" }).props.accessibilityLabel).toMatch(/, 0 stars/);
     const starRows = root!.root.findAllByType(StarDisplay);
     expect(starRows).toHaveLength(8);
+    expect(starRows.every(row => row.findByType(Svg).props['aria-hidden'])).toBe(true);
     for (const row of starRows) expect(row.findAll(n => n.props.accessible === true || !!n.props.accessibilityLabel)).toEqual([]);
 
     // Open W1-1 Start Card

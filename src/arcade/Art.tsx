@@ -290,7 +290,7 @@ export function ArcadeIsland({ size = 100 }: { size?: number }) {
 export function StarDisplay({ stars, size = 30, decorative = false }: { stars: number; size?: number; decorative?: boolean }) {
   const uid = useId().replace(/:/g, "");
   return (
-    <Svg width={size * 3 + 12} height={size + 6} viewBox="0 0 108 36" accessibilityLabel={decorative ? undefined : `${stars} of 3 stars`} accessible={!decorative}>
+    <Svg width={size * 3 + 12} height={size + 6} viewBox="0 0 108 36" accessibilityLabel={decorative ? undefined : `${stars} of 3 stars`} accessible={!decorative} aria-hidden={decorative || undefined}>
       <Defs>
         <LinearGradient id={`star-gold-${uid}`} x1="0" y1="0" x2="0.2" y2="1">
           <Stop offset="0" stopColor="#FFE066" />
