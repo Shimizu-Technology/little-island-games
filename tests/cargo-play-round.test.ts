@@ -10,9 +10,10 @@ import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
 import { cargoReduce, spawnRow, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { COLS, CLEAR_MS, BREATH_MS, END_MS, RESCUE_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { cargo3DLevel, cargoScoredSeed, CARGO_3D, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
-import { CargoRun, type CargoCue, type CargoHud, type CargoResult } from '../src/arcade/games/canoe-cargo/play/controller';
+import { CargoRun, ending, type CargoCue, type CargoHud, type CargoResult } from '../src/arcade/games/canoe-cargo/play/controller';
 import { FLICK_DISTANCE, panStart, panStep, panTap, readDrag, TAP_MS, TAP_SLOP } from '../src/arcade/games/canoe-cargo/play/gesture';
 import { holdOf, idx, parcel } from './helpers/cargo';
+import { beatLeft, botPlay, realEngine } from '../src/arcade/games/canoe-cargo/cargo/bot';
 
 const ON = new Set(['w1', 'endless'] as const);
 const W1 = (n: number) => cargo3DLevel(cargoLevel(`w1-${n}` as const), ON)!;
@@ -292,6 +293,46 @@ describe('Pause', () => {
 });
 
 describe('the end of a round', () => {
+  /** The proving bot's round, played through the run's own controls, up to the moment the round is decided. */
+  function playToEnding(run: CargoRun, goal: Parameters<typeof botPlay>[2] = {}, decided = true) {
+    const { inputs } = botPlay(realEngine, run.state, goal);
+    const runTo = (tick: number) => {
+      for (let s = run.state; s.tick < tick && !ending(s) && s.phase !== 'wait' && s.pause === 'none'; s = run.state)
+        run.step((s.phase === 'play' ? Math.min(tick - s.tick, 50) : Math.min(tick - s.tick, beatLeft(s))) / 1000);
+    };
+    for (const [tick, action] of inputs) {
+      runTo(tick);
+      if (ending(run.state)) break;
+      if (action === 'continue') run.wake(); else if (action === 'hold') run.deck(); else run.press(action);
+    }
+    if (!decided) return;
+    for (let i = 0; i < 200 && !ending(run.state); i++) runTo(run.state.tick + 50);
+    expect(ending(run.state)).toBe(true);
+  }
+  it('gives onEnd, once, the very result the end of the beat gives, in every mode, Helper switched on during the beat included', () => {
+    const voyage = cargo3DLevel(cargoLevel('learn-3'), new Set(['learn'] as const))!;
+    const W2 = cargo3DLevel(cargoLevel('w2-1'), new Set(['w2'] as const))!;
+    const rounds: [string, Cargo3DLevel | 'endless', Parameters<typeof botPlay>[2] | 'finish'][] = [
+      ['a won World 1 level', W1(3), {}], ['a won World 2 level', W2, {}], ['a World 1 dare', W1(6), { rows: 2 }],
+      ['Number Voyage', voyage, {}], ['a lost Free Play', 'endless', { pileUp: () => true }], ['a Free Play ended with Finish', 'endless', 'finish'],
+    ];
+    for (const [name, level, goal] of rounds) for (const helperDuringBeat of [false, true]) {
+      const t = start(level);
+      if (goal === 'finish') {
+        playToEnding(t.run, { until: (s) => s.loads >= 6 }, false);
+        expect(t.log.ends, name).toHaveLength(0);
+        t.run.finish();
+      } else playToEnding(t.run, goal);
+      expect(t.log.ends, name).toHaveLength(1);
+      const helped = t.run.state.helped;
+      if (helperDuringBeat) t.configure(true, true);
+      frames(t.run, END_MS / 1000 + 0.1);
+      expect(t.log.dones, name).toHaveLength(1);
+      expect(t.log.dones[0], name).toEqual(t.log.ends[0]);
+      expect(t.log.ends[0].helped, name).toBe(helped);
+      expect(t.log.ends, name).toHaveLength(1);
+    }
+  });
   it('calls onEnd when the sail-out begins, with the result that is then saved after the beat', () => {
     const t = start(W1(1));
     const board = holdOf('###..####');

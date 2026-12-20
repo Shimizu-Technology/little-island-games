@@ -1,9 +1,11 @@
 /**
  * Web keyboard controls for 3D Canoe Cargo (spec: "Controls, accessibility and sound"). The arrow
  * keys move, turn and lower the bundle, X turns it too, Space lands it during play, H, C or Shift use
- * the Deck, and P or Escape open Pause. While the round waits for Continue (after a Big Wave Rescue,
- * or back from Pause) Space and Enter only choose Continue: the waking press never lands a bundle,
- * and a Space still held through the 3, 2, 1 count lands nothing either.
+ * the Deck, and P or Escape open Pause. P opens it as it goes down; Escape opens it as it comes up, because
+ * the web's sheet closes on Escape's keyup: opened on the way down, the same press would close it again. While
+ * the round waits for Continue (after a Big Wave Rescue, or back from Pause) Space and Enter only choose
+ * Continue: the waking press never lands a bundle, and a Space still held through the 3, 2, 1 count lands
+ * nothing either.
  *
  * The board listens only while it is active, so no key acts while the Pause sheet or any other sheet
  * is open. Held keys press through held.ts, as the buttons do, so Left and Right repeat with the same
@@ -112,6 +114,8 @@ export function keepKeysOnGame(e: ClickLike, focused: unknown): boolean {
   return true;
 }
 
+const isEscape = (e: Pick<KeyboardEvent, 'key' | 'code'>) => e.code === 'Escape' || e.key === 'Escape';
+
 /** The id a held key presses under, apart from the buttons' ids. */
 const keyId = (e: Pick<KeyboardEvent, 'key' | 'code'>) => `key-${e.code || e.key}`;
 
@@ -124,6 +128,16 @@ export function handleCargoKey(run: CargoRun, presses: CargoPresses, onPause: ((
   const action = cargoKey(e);
   if (action === null) return false;
   if (e.type === 'keyup') {
+    if (action === 'pause' && isEscape(e)) {
+      // A keyup with no keydown here (one that closed a sheet) opens nothing, nor does one that has become a
+      // browser shortcut or moved into a text field since.
+      const ours = presses.escape && !notOurs(e, action);
+      presses.escape = false;
+      if (!ours) return false;
+      e.preventDefault();
+      onPause?.();
+      return true;
+    }
     const id = keyId(e);
     if (!presses.holding(id)) return false;
     presses.up(id);
@@ -135,7 +149,8 @@ export function handleCargoKey(run: CargoRun, presses: CargoPresses, onPause: ((
   if (e.repeat) return true;
   if (action === 'pause') {
     presses.releaseAll();
-    onPause?.();
+    if (isEscape(e)) presses.escape = true;
+    else onPause?.();
     return true;
   }
   if (wakeable(run.state)) {
