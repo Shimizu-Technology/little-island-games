@@ -1,10 +1,10 @@
 /**
- * CC1.06: Canoe Cargo's off switch (spec: "Off switch"). With CARGO_3D empty, as it ships, every
+ * CC1.06: Canoe Cargo's off switch (spec: "Off switch"). With CARGO_3D empty, every
  * world, Number Voyage and Free Play play today's 2D Canoe Cargo: today's levels, cards, goal lines,
  * Helper words, board and header, from today's own entry object. The tests switch worlds on by handing
  * withCargo3D a set of their own (this file empties the exported set as it loads): World 1 and Free Play then play the 3D
  * hold with their own cards, goal lines, header and served seeds, and every field decides level by
- * level, so a world left off keeps all of today's.
+ * level, so a world left off keeps all of today's. The last tests load the app with the real switch, as it ships.
  */
 import { readFileSync } from 'node:fs';
 import { Suspense } from 'react';
@@ -86,8 +86,8 @@ const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'help
 /** ArcadePlay fields Canoe Cargo has never set. */
 const ABSENT = ['Teach', 'teachingDetail', 'ownLesson', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /**
- * The fields withCargo3D swaps when a world is on, each deciding by level, except the two spoken intros, which the
- * screen asks for with no level (CC1.16; see the comment at `speech` in play/entry.tsx).
+ * The fields withCargo3D swaps when a world is on, each deciding by level, the two spoken intros included: the screen
+ * passes them the level too (see the comment at `speech` in play/entry.tsx).
  */
 const SWAPPED = [
   'Board', 'PauseExtra', 'Teach', 'goal', 'headerMode', 'helperDetail', 'heroWithIslander', 'level', 'levels', 'onMap', 'ownLesson', 'speech',
@@ -117,11 +117,11 @@ function expectToday(play: ArcadePlay, level: ArcadeLevel | 'endless') {
   expectOldBoard(play, level, true);
 }
 
-describe('(a) with CARGO_3D empty, as it ships', () => {
-  it('ships with no world switched on', () => {
-    expect(cargoShipped.worlds).toEqual([]);
+describe('(a) with CARGO_3D empty (the off-switch test)', () => {
+  it('ships with World 1 and Endless switched on, and nothing else', () => {
+    expect(cargoShipped.worlds).toEqual(['w1', 'endless']);
     // The set lives in play/switch.ts (CC1.09 review) and choose.ts re-exports that same set.
-    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\);/);
+    expect(readFileSync('src/arcade/games/canoe-cargo/play/switch.ts', 'utf8')).toMatch(/export const CARGO_3D: Cargo3DSwitch = new Set<WorldId \| 'endless'>\(\['w1', 'endless'\]\);/);
     expect(readFileSync('src/arcade/games/canoe-cargo/play/choose.ts', 'utf8')).toMatch(/export \{ CARGO_3D, type Cargo3DSwitch \};/);
   });
 
@@ -142,7 +142,7 @@ describe('(a) with CARGO_3D empty, as it ships', () => {
     expect(entry).toEqual(today);
   });
 
-  it('ships today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
+  it('keeps today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
     expect(Object.keys(today).sort()).toEqual(ENTRY_KEYS);
     for (const key of ABSENT) expect(today[key], key).toBeUndefined();
     expect(today.fullBleed).toBe(true);
@@ -538,5 +538,71 @@ describe("Number Voyage's learning credit, behind the off switch", () => {
     expect(next.practiceNotes?.["num.add-within-10"]).toEqual({ independent: 1, helped: 0 });
     expect(JSON.stringify({ notes: next.practiceNotes?.["num.add-within-20"], learning: next.learning })).toBe(kept);
     expect(Object.keys(next.practiceNotes ?? {}).sort()).toEqual(["num.add-within-10", "num.add-within-20"]);
+  });
+});
+
+describe('as it ships, loaded with the real switch (CC1.11)', () => {
+  it('plays World 1 and Endless in 3D, and Worlds 2 to 6 and Number Voyage exactly as today', async () => {
+    vi.doUnmock('../src/arcade/games/canoe-cargo/play/switch');
+    vi.resetModules();
+    const sw = await import('../src/arcade/games/canoe-cargo/play/switch');
+    expect([...sw.CARGO_3D]).toEqual(['w1', 'endless']);
+    // Everything below comes from the same fresh load, so each part can be compared by identity.
+    const shipped = (await import('../src/arcade/plays')).arcadePlays['canoe-cargo'];
+    const engine = await import('../src/arcade/games/canoe-cargo/engine');
+    const lazy = await import('../src/arcade/games/canoe-cargo/play/lazy');
+    const entry = await import('../src/arcade/games/canoe-cargo/play/entry');
+    const { CargoBoard: Board2D } = await import('../src/arcade/games/canoe-cargo/View');
+    const extra = (level: ArcadeLevel | 'endless') => (shipped.PauseExtra as unknown as (p: object) => El | null)({ level });
+    const teach = (level: ArcadeLevel | 'endless') => (shipped.Teach as unknown as (p: object) => El | null)({ learning: level !== 'endless' && level.world === 'learn', together: false, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active: true, level });
+    const start = shipped.startSpeech as (learning: boolean, together?: boolean, level?: ArcadeLevel | 'endless') => string;
+    const seen = { three: [] as string[], two: 0 };
+    for (const level of [...shipped.levels, 'endless' as const]) {
+      const id = level === 'endless' ? level : level.id, voyage = level !== 'endless' && level.world === 'learn';
+      const board = shipped.Board(props(level) as never) as unknown as El;
+      if (level === 'endless' || level.world === 'w1') {
+        seen.three.push(id);
+        expect(board.type, id).toBe(lazy.LazyCargoBoard3D);
+        expect(board.props.scenery, id).toEqual(['w1']);
+        expect(shipped.headerMode!(level, VIEW), id).toBe('controls');
+        expect(extra(level)!.type, id).toBe(lazy.CargoPauseExtra);
+        expect(extra(level)!.props, id).toEqual({ level, on: sw.CARGO_3D });
+        expect(shipped.ownLesson!(level), id).toBe(true);
+        expect((teach(level)!.props.children as El).type, id).toBe(entry.CargoLesson3D);
+        expect(shipped.teachingDetail!(false, false, level), id).toBe(CARGO_TEACHING);
+        expect(shipped.speech(false, false, level), id).toBe('arcade-cargo-intro-3d');
+        expect(start(false, false, level), id).toBe('arcade-cargo-goal-3d');
+        expect(helperOf(shipped, false, level), id).toBe(level === 'endless' ? CARGO_FREE_PLAY_HELPER : CARGO_HELPER);
+        if (level === 'endless') {
+          expect(shipped.goal!(level, false)).toBe(cargoGoal('endless'));
+        } else {
+          // Stars come from hearts kept, so the card counts wave rescues and never bundles.
+          expect(level.goals.slice(1), id).toEqual(['Need one wave rescue at most', 'Need no wave rescue']);
+          expect(shipped.goal!(level, false), id).toBe(cargoGoal(cargo3DLevel(level, sw.CARGO_3D)!));
+          expect(level.name, id).toBe(engine.cargoLevel(level.id).name);
+        }
+      } else {
+        seen.two++;
+        expect(level, id).toBe(engine.cargoLevel(level.id));
+        expect(shipped.level(level.id), id).toBe(engine.cargoLevel(level.id));
+        expect(board.type, id).toBe(Board2D);
+        expect(shipped.headerMode!(level, VIEW), id).toBeUndefined();
+        expect(extra(level), id).toBeNull();
+        expect(shipped.ownLesson!(level), id).toBe(false);
+        expect(teach(level), id).toBeNull();
+        expect(shipped.teachingDetail!(voyage, false, level), id).toBe('');
+        expect(shipped.goal!(level, false), id).toBe(voyage ? TODAY_SUM : TODAY_GOAL);
+        expect(shipped.speech(voyage, false, level), id).toBe(voyage ? 'arcade-cargo-sum' : 'arcade-cargo-intro');
+        expect(start(voyage, false, level), id).toBe(voyage ? 'arcade-cargo-sum-goal' : 'arcade-cargo-goal');
+        expect(helperOf(shipped, voyage, level), id).toBe(CARGO_HELPER_2D);
+      }
+    }
+    expect(seen).toEqual({ three: ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8', 'endless'], two: 48 });
+    expect(shipped.helperDetailInFreePlay).toBe(true);
+    for (const world of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const) {
+      expect(shipped.heroWithIslander!(world), world).toBe(world === 'w1' || world === 'endless');
+      // No world has a 3D note on the map yet: World 1 keeps today's, and the rest are still 2D.
+      if (world !== 'endless') expect(shipped.worldNote!(world), world).toBeUndefined();
+    }
   });
 });

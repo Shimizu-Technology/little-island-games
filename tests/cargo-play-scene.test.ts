@@ -3,7 +3,7 @@
  * landing light on uneven stacks and under overhanging bundles, stuck tide crates in Free Play, the
  * active bundle in the ceiling rows, the Islander's live motion, framing from the "controls" bar,
  * the draw budget during play, and no GPU growth over ten rounds. World 1 and Endless are switched
- * on with this test's own set; the exported CARGO_3D stays empty.
+ * on with this test's own set, the same two the app ships.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Line, LineDashedMaterial, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type Texture } from 'three';

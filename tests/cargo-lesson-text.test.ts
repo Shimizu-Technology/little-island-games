@@ -185,7 +185,7 @@ describe('the spoken lines', () => {
 });
 
 describe('the words under Show me', () => {
-  it('keep today\'s (none: CargoTeaching draws its own) for every level and for no level with the switch empty, as it ships', async () => {
+  it('keep today\'s (none: CargoTeaching draws its own) for every level and for no level with the switch empty', async () => {
     const { play } = await withWorlds();
     expect(play.teachingDetail).toBeUndefined();
     expect(play.Teach).toBeUndefined();

@@ -5,7 +5,7 @@
  * harbor, with numbers). For each, every parcel kind, the stuck crates, the lantern landing light, the
  * number badges and their numerals are measured on the real `HarborWorld`, lit by that sky, against
  * both tones of the hold's back planks. The lowest value of each is printed for the PR, and each must
- * keep its floor. Worlds are drawn straight through `HarborWorld`; the exported CARGO_3D stays empty.
+ * keep its floor. Worlds are drawn straight through `HarborWorld`, whichever are switched on.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { InstancedMesh, Material, MeshBasicMaterial, Mesh } from 'three';
