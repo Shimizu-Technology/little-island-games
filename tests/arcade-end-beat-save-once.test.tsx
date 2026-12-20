@@ -696,180 +696,6 @@ describe("Reef Builder: a won reef left during its beat, and the reef still in p
   });
 });
 
-describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its result exactly once", () => {
-  const level = "w1-8", BEAT_MS = 1200;
-  /** The round being played, and frames of it: a careful player holds a finger under the next beetle. */
-  let run: PatrolRun | null = null;
-  const frames = (ms: number) => act(async () => { for (let t = 0; t < ms; t += 1000 / 60) stage("patrol-gl")!.onFrame({} as never, 390, 844, 1 / 60); });
-  async function start(freePlay = false) {
-    run = null;
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
-    const step = PatrolRun.prototype.step;
-    vi.spyOn(PatrolRun.prototype, "step").mockImplementation(function (this: PatrolRun, dt: number) { run = this; return step.call(this, dt); });
-    await openGame("palm-patrol");
-    if (freePlay) await press(/^Play freely$/); else await pickLevel("palm-patrol", level, false);
-    await press(/Show me & play/);
-    await act(async () => { await import("../src/arcade/games/palm-patrol/play/ShowMe"); await import("../src/arcade/games/palm-patrol/play/Board"); });
-    await press(/I.m ready/);
-    await frames(1);
-  }
-  /** Plays until the round's end beat starts. With `quit`, the child takes the finger away at the first dive. */
-  async function playOn(quit = false) {
-    const width = 390, height = 844, framing = groveFraming(width, height);
-    let down = false, sitting = false;
-    for (let i = 0; i < 60 * 8 && run!.state.phase === "play"; i++) await act(async () => {
-      for (let f = 0; f < 15 && run!.state.phase === "play"; f++) {
-        if (quit && !sitting && run!.state.beetles.some(b => b.mode === "dive")) { sitting = true; gl.sand!.up(1); }
-        const aim = sitting ? null : aimFor(patrol, run!.state);
-        if (aim) { const x = groveToScreen(framing, aim.x, 0).x; if (down) gl.sand!.move(1, x); else gl.sand!.down(1, x); down = true; }
-        stage("patrol-gl")!.onFrame({} as never, width, height, 1 / 60);
-      }
-    });
-  }
-  async function toBeat() {
-    await start();
-    await playOn();
-    expect(run!.state).toMatchObject({ phase: "clearing", end: "cleared" });
-    expect(run!.state.beat).toBeGreaterThan(CROWN_BEAT_TICKS - 10);
-    expect(saves.finishes).toHaveLength(0);
-    expect(resultCard()).toHaveLength(0);
-  }
-  async function uninterrupted() {
-    await toBeat();
-    // A third of the way from its end, the celebration still holds the card.
-    await frames(BEAT_MS * 2 / 3);
-    expect(resultCard()).toHaveLength(0);
-    await frames(BEAT_MS / 2);
-    expect(resultCard()).toHaveLength(1);
-    const finish = saved()[0];
-    expect(saved()).toHaveLength(1);
-    expect(finish).toMatchObject({ game: "palm-patrol", level });
-    expect(finish.stars).toBeGreaterThan(0);
-    expect(cardStars()).toEqual([finish.stars]);
-    return finish;
-  }
-  async function baseline() {
-    const finish = await uninterrupted();
-    await act(async () => { root!.unmount(); });
-    root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
-    db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
-    vi.restoreAllMocks();
-    return finish;
-  }
-
-  it("leaving from the Pause sheet saves the fixed result once", async () => {
-    const finish = await baseline();
-    await toBeat();
-    await press(/^Pause$/);
-    expect(saves.finishes).toHaveLength(0);
-    await press(/^Back to level map$/);
-    expect(onMap()).toBe(true);
-    expect(saved()).toEqual([finish]);
-    expect(person().games["palm-patrol"]!.stars[level]).toBe(finish.stars);
-    await wait(BEAT_MS * 2);
-    expect(saves.finishes).toHaveLength(1);
-  });
-
-  it("the background saves it once, and Resume then opens the card with the same stars", async () => {
-    const finish = await baseline();
-    await toBeat();
-    await background();
-    expect(saved()).toEqual([finish]);
-    await foreground();
-    expect(resultCard()).toHaveLength(0);
-    // The celebration finishes at once on the way back, with no count.
-    await press(/Resume play/);
-    await wait(50);
-    expect(resultCard()).toHaveLength(1);
-    expect(cardStars()).toEqual([finish.stars]);
-    expect(saved()).toEqual([finish]);
-  });
-
-  it("Helper switched on during the celebration leaves the finished round unhelped, and counts from the next round", async () => {
-    const finish = await baseline();
-    await toBeat();
-    await press(/^Pause$/);
-    await flip(/^Helper$/, true);
-    expect(helperOn()).toBe(true);
-    await press(/Resume play/);
-    await wait(50);
-    expect(resultCard()).toHaveLength(1);
-    expect(saved()).toEqual([finish]);
-    // Only a dare's save says whether a round was helped, and no World 1 dare level ends in a beat: the round itself tells.
-    expect(run!.state).toMatchObject({ helper: false, helped: false });
-    await press(/^Play again$/);
-    await frames(1);
-    expect(run!.state.helper).toBe(true);
-  });
-
-  /** World 1 has no dives and cannot be lost, so this plays Free Play. The child stops at the first dive: the hearts run out and the one-second ending plays. */
-  async function toLoss() {
-    await start(true);
-    await playOn(true);
-    expect(run!.state).toMatchObject({ phase: "ending", end: "hearts" });
-    expect(run!.state.beat).toBeGreaterThan(END_BEAT_TICKS - 10);
-    expect(saves.finishes).toHaveLength(0);
-    expect(resultCard()).toHaveLength(0);
-  }
-  it("a round that runs out of hearts saves once too, left from Pause or sent to the background during its ending", async () => {
-    await toLoss();
-    await frames(2000);
-    expect(resultCard()).toHaveLength(1);
-    const [finish] = saved();
-    expect(saved()).toHaveLength(1);
-    for (const leave of [async () => { await press(/^Pause$/); await press(/^Back to level map$/); }, background]) {
-      await act(async () => { root!.unmount(); });
-      root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
-      db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
-      vi.restoreAllMocks();
-      await toLoss();
-      await leave();
-      await wait(50);
-      expect(saved()).toEqual([finish]);
-      if (leave !== background) continue;
-      // Coming back and finishing the beat opens the card and saves nothing more.
-      await foreground();
-      await press(/Resume play/);
-      await wait(50);
-      expect(resultCard()).toHaveLength(1);
-      expect(saved()).toEqual([finish]);
-    }
-  });
-});
-
-describe("Lagoon Run calls onEnd() with nothing, and saves and leaves exactly as before", () => {
-  async function toBeat() {
-    // The round's entropy: Lagoon Run then plays seed 0x80000000.
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
-    await openGame("lagoon-run"); await pickLevel("lagoon-run", "w1-3"); await showMeAndPlay();
-    await runToEnd();
-    expect(lagoon().status).toBe("cleared");
-    expect(resultCard()).toHaveLength(0);
-  }
-
-  it("going to the background during the beat saves nothing until Resume, then saves once", async () => {
-    await toBeat();
-    await background();
-    await foreground();
-    expect(saves.finishes).toHaveLength(0);
-    await press(/Resume play/);
-    await wait(800);
-    expect(resultCard()).toHaveLength(1);
-    expect(saves.finishes).toHaveLength(1);
-    expect(saves.finishes[0]).toMatchObject({ game: "lagoon-run", level: "w1-3", helped: false });
-  });
-
-  it("leaving to the map during the beat saves nothing, as before", async () => {
-    await toBeat();
-    await press(/^Pause$/);
-    await press(/^Back to level map$/);
-    await wait(800);
-    expect(onMap()).toBe(true);
-    expect(saves.finishes).toHaveLength(0);
-    expect(person().rounds).toHaveLength(0);
-  });
-});
-
 // ── Canoe Cargo (CC1.19, issue #431) ───────────────────────────────────────────────────────────
 // Canoe Cargo's 3D board (World 1 and Free Play, as the app ships them) and its older 2D board (Worlds 2 to 6 and Number
 // Voyage) both fix their result with `onEnd(fixed)` when the round is decided. The 3D board's round is played by the
@@ -1155,5 +981,179 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     expect(saved()).toEqual([finish]);
     expect(credits()).toBe(1);
     expect(notes()).toBe(learned);
+  });
+});
+
+describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its result exactly once", () => {
+  const level = "w1-8", BEAT_MS = 1200;
+  /** The round being played, and frames of it: a careful player holds a finger under the next beetle. */
+  let run: PatrolRun | null = null;
+  const frames = (ms: number) => act(async () => { for (let t = 0; t < ms; t += 1000 / 60) stage("patrol-gl")!.onFrame({} as never, 390, 844, 1 / 60); });
+  async function start(freePlay = false) {
+    run = null;
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const step = PatrolRun.prototype.step;
+    vi.spyOn(PatrolRun.prototype, "step").mockImplementation(function (this: PatrolRun, dt: number) { run = this; return step.call(this, dt); });
+    await openGame("palm-patrol");
+    if (freePlay) await press(/^Play freely$/); else await pickLevel("palm-patrol", level, false);
+    await press(/Show me & play/);
+    await act(async () => { await import("../src/arcade/games/palm-patrol/play/ShowMe"); await import("../src/arcade/games/palm-patrol/play/Board"); });
+    await press(/I.m ready/);
+    await frames(1);
+  }
+  /** Plays until the round's end beat starts. With `quit`, the child takes the finger away at the first dive. */
+  async function playOn(quit = false) {
+    const width = 390, height = 844, framing = groveFraming(width, height);
+    let down = false, sitting = false;
+    for (let i = 0; i < 60 * 8 && run!.state.phase === "play"; i++) await act(async () => {
+      for (let f = 0; f < 15 && run!.state.phase === "play"; f++) {
+        if (quit && !sitting && run!.state.beetles.some(b => b.mode === "dive")) { sitting = true; gl.sand!.up(1); }
+        const aim = sitting ? null : aimFor(patrol, run!.state);
+        if (aim) { const x = groveToScreen(framing, aim.x, 0).x; if (down) gl.sand!.move(1, x); else gl.sand!.down(1, x); down = true; }
+        stage("patrol-gl")!.onFrame({} as never, width, height, 1 / 60);
+      }
+    });
+  }
+  async function toBeat() {
+    await start();
+    await playOn();
+    expect(run!.state).toMatchObject({ phase: "clearing", end: "cleared" });
+    expect(run!.state.beat).toBeGreaterThan(CROWN_BEAT_TICKS - 10);
+    expect(saves.finishes).toHaveLength(0);
+    expect(resultCard()).toHaveLength(0);
+  }
+  async function uninterrupted() {
+    await toBeat();
+    // A third of the way from its end, the celebration still holds the card.
+    await frames(BEAT_MS * 2 / 3);
+    expect(resultCard()).toHaveLength(0);
+    await frames(BEAT_MS / 2);
+    expect(resultCard()).toHaveLength(1);
+    const finish = saved()[0];
+    expect(saved()).toHaveLength(1);
+    expect(finish).toMatchObject({ game: "palm-patrol", level });
+    expect(finish.stars).toBeGreaterThan(0);
+    expect(cardStars()).toEqual([finish.stars]);
+    return finish;
+  }
+  async function baseline() {
+    const finish = await uninterrupted();
+    await act(async () => { root!.unmount(); });
+    root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
+    db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
+    vi.restoreAllMocks();
+    return finish;
+  }
+
+  it("leaving from the Pause sheet saves the fixed result once", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    expect(saves.finishes).toHaveLength(0);
+    await press(/^Back to level map$/);
+    expect(onMap()).toBe(true);
+    expect(saved()).toEqual([finish]);
+    expect(person().games["palm-patrol"]!.stars[level]).toBe(finish.stars);
+    await wait(BEAT_MS * 2);
+    expect(saves.finishes).toHaveLength(1);
+  });
+
+  it("the background saves it once, and Resume then opens the card with the same stars", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await background();
+    expect(saved()).toEqual([finish]);
+    await foreground();
+    expect(resultCard()).toHaveLength(0);
+    // The celebration finishes at once on the way back, with no count.
+    await press(/Resume play/);
+    await wait(50);
+    expect(resultCard()).toHaveLength(1);
+    expect(cardStars()).toEqual([finish.stars]);
+    expect(saved()).toEqual([finish]);
+  });
+
+  it("Helper switched on during the celebration leaves the finished round unhelped, and counts from the next round", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    await flip(/^Helper$/, true);
+    expect(helperOn()).toBe(true);
+    await press(/Resume play/);
+    await wait(50);
+    expect(resultCard()).toHaveLength(1);
+    expect(saved()).toEqual([finish]);
+    // Only a dare's save says whether a round was helped, and no World 1 dare level ends in a beat: the round itself tells.
+    expect(run!.state).toMatchObject({ helper: false, helped: false });
+    await press(/^Play again$/);
+    await frames(1);
+    expect(run!.state.helper).toBe(true);
+  });
+
+  /** World 1 has no dives and cannot be lost, so this plays Free Play. The child stops at the first dive: the hearts run out and the one-second ending plays. */
+  async function toLoss() {
+    await start(true);
+    await playOn(true);
+    expect(run!.state).toMatchObject({ phase: "ending", end: "hearts" });
+    expect(run!.state.beat).toBeGreaterThan(END_BEAT_TICKS - 10);
+    expect(saves.finishes).toHaveLength(0);
+    expect(resultCard()).toHaveLength(0);
+  }
+  it("a round that runs out of hearts saves once too, left from Pause or sent to the background during its ending", async () => {
+    await toLoss();
+    await frames(2000);
+    expect(resultCard()).toHaveLength(1);
+    const [finish] = saved();
+    expect(saved()).toHaveLength(1);
+    for (const leave of [async () => { await press(/^Pause$/); await press(/^Back to level map$/); }, background]) {
+      await act(async () => { root!.unmount(); });
+      root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
+      db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
+      vi.restoreAllMocks();
+      await toLoss();
+      await leave();
+      await wait(50);
+      expect(saved()).toEqual([finish]);
+      if (leave !== background) continue;
+      // Coming back and finishing the beat opens the card and saves nothing more.
+      await foreground();
+      await press(/Resume play/);
+      await wait(50);
+      expect(resultCard()).toHaveLength(1);
+      expect(saved()).toEqual([finish]);
+    }
+  });
+});
+
+describe("Lagoon Run calls onEnd() with nothing, and saves and leaves exactly as before", () => {
+  async function toBeat() {
+    // The round's entropy: Lagoon Run then plays seed 0x80000000.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    await openGame("lagoon-run"); await pickLevel("lagoon-run", "w1-3"); await showMeAndPlay();
+    await runToEnd();
+    expect(lagoon().status).toBe("cleared");
+    expect(resultCard()).toHaveLength(0);
+  }
+
+  it("going to the background during the beat saves nothing until Resume, then saves once", async () => {
+    await toBeat();
+    await background();
+    await foreground();
+    expect(saves.finishes).toHaveLength(0);
+    await press(/Resume play/);
+    await wait(800);
+    expect(resultCard()).toHaveLength(1);
+    expect(saves.finishes).toHaveLength(1);
+    expect(saves.finishes[0]).toMatchObject({ game: "lagoon-run", level: "w1-3", helped: false });
+  });
+
+  it("leaving to the map during the beat saves nothing, as before", async () => {
+    await toBeat();
+    await press(/^Pause$/);
+    await press(/^Back to level map$/);
+    await wait(800);
+    expect(onMap()).toBe(true);
+    expect(saves.finishes).toHaveLength(0);
+    expect(person().rounds).toHaveLength(0);
   });
 });
