@@ -83,7 +83,8 @@ describe("when bubbles drop", () => {
           frame: TICK * 5,
           onState: (x) => {
             expect(x.bubbles).toEqual([]);
-            expect([x.twin, x.cue === "drop", x.phase === "clearing"]).toEqual([0, false, false]);
+            // Only W1-8's Crown has a clear beat here: its own celebration (tests/patrol-crown-end.test.ts).
+            expect([x.twin, x.cue === "drop", x.phase === "clearing" && l.id !== "w1-8"]).toEqual([0, false, false]);
           },
         });
     }

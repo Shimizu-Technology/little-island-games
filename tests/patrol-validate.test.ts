@@ -495,12 +495,14 @@ describe("damaged states", () => {
     // The ends of play: bubbles fade, glide or are gone.
     ["bubbles after Finish", (s, e) => e === fromFour && s.phase === "stopped" && s.wave > 1, (s) => Object.assign(s, { bubbles: [{ kind: "twin", wave: s.wave - 1, x: 180, y: 300 }] })],
     ["bubbles in the ending beat", (s, e) => e === fromFour && s.phase === "ending" && s.wave > 1, (s) => Object.assign(s, { bubbles: [{ kind: "twin", wave: s.wave - 1, x: 180, y: 300 }] })],
-    ["a clear beat with nothing gliding", (s) => s.phase === "clearing", (s) => Object.assign(s, { bubbles: [] })],
+    ["a clear beat with nothing gliding", (s, e) => e === quickLevel && s.phase === "clearing", (s) => Object.assign(s, { bubbles: [] })],
     ["a clear beat in Endless", (s) => s.level === "endless" && s.stage === "break" && living(s).length === 0 && s.bubbles.length > 0 && playing(s), (s) =>
       Object.assign(s, { phase: "clearing", end: "cleared", beat: 10, carry: 0, finger: null, target: null, buffered: false, twin: 0 })],
     ["a beat with no end", (s) => s.phase === "clearing", (s) => Object.assign(s, { end: null })],
     ["a beat clock in play", playing, (s) => Object.assign(s, { beat: 5 })],
-    ["a clear beat longer than 0.6 s", (s) => s.phase === "clearing", (s) => Object.assign(s, { beat: 181 })],
+    ["a clear beat longer than 0.6 s", (s, e) => e === quickLevel && s.phase === "clearing", (s) => Object.assign(s, { beat: 181 })],
+    ["a Crown's celebration longer than 1.2 s", (s) => s.phase === "clearing" && s.level === "w1-8", (s) => Object.assign(s, { beat: 361 })],
+    ["a Crown's celebration for a Crown netted earlier", (s) => s.phase === "clearing" && s.level === "w1-8", (s) => Object.assign(s, { beat: 100, beetles: s.beetles.map((b) => ({ ...b, left: b.left - 1 })) })],
     ["an ending beat longer than 1.0 s", (s) => s.phase === "ending", (s) => Object.assign(s, { beat: 301 })],
     ["an ending beat with no time", (s) => s.phase === "ending", (s) => Object.assign(s, { beat: 0 })],
     ["a paused beat with no time", (s) => s.phase === "paused" && s.back === "ending", (s) => Object.assign(s, { beat: 0 })],

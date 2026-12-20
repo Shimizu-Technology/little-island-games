@@ -6,6 +6,8 @@
  * and back, or the app going to the background and never coming back. Every path saves the round exactly once, with the
  * same stars, score, facts, Helper flag and dare credit as a round that finished with nothing in the way.
  *
+ * Palm Patrol's Crown celebration (PP1.18, issue #421) is the same kind of beat, on a level with no dare.
+ *
  * Crab Crossing and Reef Builder play on their real boards with real taps and drawn frames. Beach Ball's 3D board is not
  * built yet (BB1.13), so a small stand-in board takes its place: it fixes its result with `onEnd(fixed)` and runs a 1.60 s
  * celebration that freezes while paused and finishes at once on Resume, the way the spec says Beach Ball's will. Lagoon
@@ -33,9 +35,14 @@ import { REACTION_TICKS, TICKS_PER_SECOND } from "../src/arcade/games/crab-cross
 import { runFrame, type RunInput, type RunState } from "../src/arcade/games/lagoon-run/track/engine";
 import type { Direction } from "../src/arcade/games/grid/rules";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
+import { PatrolRun } from "../src/arcade/games/palm-patrol/play/controller";
+import { CROWN_BEAT_TICKS } from "../src/arcade/games/palm-patrol/patrol/tuning";
+import type { PatrolSurfaceProps } from "../src/arcade/games/palm-patrol/play/touchSurface";
+import { groveFraming, groveToScreen } from "../src/arcade/games/palm-patrol/three/view";
+import { aimFor, real as patrol } from "./helpers/patrol";
 import type { ArcadeResult } from "../src/arcade/types";
 
-const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[], crossing: null as null | { state: unknown }, lagoon: null as unknown }));
+const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[], crossing: null as null | { state: unknown }, lagoon: null as unknown, sand: null as null | PatrolSurfaceProps }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const app = vi.hoisted(() => ({ foreground: null as null | ((value: boolean) => void) }));
 // Every finish that reaches the store, in order. The store would also refuse a repeated round, so this is the count to trust.
@@ -184,6 +191,13 @@ vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({
   LagoonWorld: class { update(state: unknown) { gl.lagoon = state; } render() {} dispose() {} },
 }));
 
+// Palm Patrol's real board and rules; the grove draws nothing and the touch surface is kept for the test's finger.
+vi.mock("../src/arcade/games/palm-patrol/play/scene", () => ({
+  PatrolStage: class { grove = { setAtmosphere() {} }; update() {} render() {} dispose() {} },
+}));
+vi.mock("../src/arcade/games/palm-patrol/play/Surface", () => ({ PatrolSurface: (p: PatrolSurfaceProps) => { gl.sand = p; return null; } }));
+vi.mock("../src/arcade/games/palm-patrol/play/ShowMe", () => ({ PalmLesson: () => null }));
+
 /** The recorded W1-4 solution (tests/fixtures/puzzle-feel.json): seed 42, ten moves, the dare met. */
 const reefFixture = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef.find(f => f.id === "w1-4")!;
 
@@ -198,7 +212,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
+  gl.stages = []; gl.crossing = null; gl.lagoon = null; gl.sand = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
   // A child on their own profile, with Helper off.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
@@ -681,6 +695,87 @@ describe("Reef Builder: a won reef left during its beat, and the reef still in p
     expect(root!.root.findAll(n => String(n.type) === "Text" && /could not be saved/.test(textOf(n)))).toHaveLength(0);
     expect(pressables(/Try saving again|Save my result/)).toHaveLength(0);
     expect(saves.finishes).toHaveLength(0);
+  });
+});
+
+describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its result exactly once", () => {
+  const level = "w1-8", BEAT_MS = 1200;
+  /** The round being played, and frames of it: a careful player holds a finger under the next beetle. */
+  let run: PatrolRun | null = null;
+  const frames = (ms: number) => act(async () => { for (let t = 0; t < ms; t += 1000 / 60) stage("patrol-gl")!.onFrame({} as never, 390, 844, 1 / 60); });
+  async function toBeat() {
+    run = null;
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const step = PatrolRun.prototype.step;
+    vi.spyOn(PatrolRun.prototype, "step").mockImplementation(function (this: PatrolRun, dt: number) { run = this; return step.call(this, dt); });
+    await openGame("palm-patrol"); await pickLevel("palm-patrol", level, false);
+    await press(/Show me & play/);
+    await act(async () => { await import("../src/arcade/games/palm-patrol/play/ShowMe"); await import("../src/arcade/games/palm-patrol/play/Board"); });
+    await press(/I.m ready/);
+    await frames(1);
+    const width = 390, height = 844, framing = groveFraming(width, height);
+    let down = false;
+    for (let i = 0; i < 60 * 8 && run!.state.phase === "play"; i++) await act(async () => {
+      for (let f = 0; f < 15 && run!.state.phase === "play"; f++) {
+        const aim = aimFor(patrol, run!.state);
+        if (aim) { const x = groveToScreen(framing, aim.x, 0).x; if (down) gl.sand!.move(1, x); else gl.sand!.down(1, x); down = true; }
+        stage("patrol-gl")!.onFrame({} as never, width, height, 1 / 60);
+      }
+    });
+    expect(run!.state).toMatchObject({ phase: "clearing", end: "cleared" });
+    expect(run!.state.beat).toBeGreaterThan(CROWN_BEAT_TICKS - 10);
+    expect(saves.finishes).toHaveLength(0);
+    expect(resultCard()).toHaveLength(0);
+  }
+  async function uninterrupted() {
+    await toBeat();
+    // A third of the way from its end, the celebration still holds the card.
+    await frames(BEAT_MS * 2 / 3);
+    expect(resultCard()).toHaveLength(0);
+    await frames(BEAT_MS / 2);
+    expect(resultCard()).toHaveLength(1);
+    const finish = saved()[0];
+    expect(saved()).toHaveLength(1);
+    expect(finish).toMatchObject({ game: "palm-patrol", level });
+    expect(finish.stars).toBeGreaterThan(0);
+    expect(cardStars()).toEqual([finish.stars]);
+    return finish;
+  }
+  async function baseline() {
+    const finish = await uninterrupted();
+    await act(async () => { root!.unmount(); });
+    root = undefined; saves.finishes = []; latest.save = null; gl.sand = null; gl.stages = [];
+    db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
+    vi.restoreAllMocks();
+    return finish;
+  }
+
+  it("leaving from the Pause sheet saves the fixed result once", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await press(/^Pause$/);
+    expect(saves.finishes).toHaveLength(0);
+    await press(/^Back to level map$/);
+    expect(onMap()).toBe(true);
+    expect(saved()).toEqual([finish]);
+    expect(person().games["palm-patrol"]!.stars[level]).toBe(finish.stars);
+    await wait(BEAT_MS * 2);
+    expect(saves.finishes).toHaveLength(1);
+  });
+
+  it("the background saves it once, and Resume then opens the card with the same stars", async () => {
+    const finish = await baseline();
+    await toBeat();
+    await background();
+    expect(saved()).toEqual([finish]);
+    await foreground();
+    expect(resultCard()).toHaveLength(0);
+    // The celebration finishes at once on the way back, with no count.
+    await press(/Resume play/);
+    await wait(50);
+    expect(resultCard()).toHaveLength(1);
+    expect(cardStars()).toEqual([finish.stars]);
+    expect(saved()).toEqual([finish]);
   });
 });
 

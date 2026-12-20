@@ -7,12 +7,16 @@ import type { ArcadeResult, LevelId } from "../../../types";
 import { courseFor, patrolLevel, type Course, type PatrolLevel, type PatrolWave } from "./levels";
 import {
   BUBBLE_SPEED,
+  CLEAR_BEAT_TICKS,
+  CROWN_BEAT_TICKS,
+  END_BEAT_TICKS,
   ENTRY_TICKS,
   HELPER_ENTRY_TICKS,
   HELPER_TELEGRAPH_TICKS,
   HUSK_SPEED,
   MAX_SCORE,
   NET_RISE,
+  NET_TICKS,
   POINTS_PER_BEETLE,
   RETURN_SPEED,
   SHIELD_BUMPS,
@@ -23,8 +27,9 @@ import {
 
 /**
  * play: the round runs (its `stage` says which part). paused: frozen. ready: back from a pause
- * mid-wave, "Tap to continue". count: the 3, 2, 1 count. clearing: the 0.6 s clear beat, while a
- * cleared level's falling bubbles glide to the Islander. ending: the 1.0 s ending beat once the hearts
+ * mid-wave, "Tap to continue". count: the 3, 2, 1 count. clearing: the clear beat, 0.6 s while a
+ * cleared level's falling bubbles glide to the Islander, or 1.2 s of celebration when its last beetle
+ * was the Crown. ending: the 1.0 s ending beat once the hearts
  * are gone. Then cleared, over or stopped. The round's result is fixed when a beat starts.
  */
 export type PatrolPhase = "play" | "paused" | "ready" | "count" | "clearing" | "ending" | "cleared" | "over" | "stopped";
@@ -207,6 +212,15 @@ export function ctxOf(s: Pick<PatrolState, "level" | "seed">): Ctx {
 export const living = (b: Beetle) => b.mode !== "net";
 export const livingIds = (s: Pick<PatrolState, "beetles">) => s.beetles.filter(living).map((b) => b.id);
 export const kindOf = (wave: PatrolWave, b: Beetle) => wave.slots[b.id].kind;
+/**
+ * In a level's clear beat: its last beetle was the Crown. A beat freezes the beetles on the tick it starts, so the
+ * one netted on that tick still has its whole float left, and nothing more needs keeping in the state.
+ */
+export const crownLast = (wave: PatrolWave, s: Pick<PatrolState, "beetles">) =>
+  s.beetles.some((b) => b.mode === "net" && b.left === NET_TICKS && kindOf(wave, b) === "crown");
+/** How long a beat runs, in ticks: a clear beat started by the Crown lasts its whole 1.2 s celebration. */
+export const beatTicks = (beat: PatrolBeat, wave: PatrolWave, s: Pick<PatrolState, "beetles">) =>
+  beat === "ending" ? END_BEAT_TICKS : crownLast(wave, s) ? CROWN_BEAT_TICKS : CLEAR_BEAT_TICKS;
 export const entryTicksFor = (helper: boolean) => (helper ? HELPER_ENTRY_TICKS : ENTRY_TICKS);
 export const telegraphTicksFor = (helper: boolean) => (helper ? HELPER_TELEGRAPH_TICKS : TELEGRAPH_TICKS);
 /** A shield that began the round empty (a W5–W6 gap) stays empty. */

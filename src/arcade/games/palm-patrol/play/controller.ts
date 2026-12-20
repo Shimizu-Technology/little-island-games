@@ -9,7 +9,7 @@
  * and then the 3, 2, 1 count; a break or a breather goes straight on; a clear or ending beat finishes at
  * once and the result card shows.
  */
-import { createPatrol, patrolAim, patrolReduce, patrolResult, patrolStep, playOver, type PatrolInput, type PatrolResult, type PatrolState } from '../patrol/engine';
+import { createPatrol, patrolAim, patrolFixed, patrolReduce, patrolResult, patrolStep, playOver, type PatrolInput, type PatrolResult, type PatrolState } from '../patrol/engine';
 import type { PatrolLevel } from '../patrol/levels';
 import { RAIL_MAX, RAIL_MIN } from '../patrol/tuning';
 import { patrolView, type PatrolView } from '../patrol/view';
@@ -39,7 +39,7 @@ export class PatrolRun {
   /** Each moment since the last state, in order: two that happen together are both told (moments.ts). */
   onCue: (moment: PatrolMoment, s: PatrolState) => void = () => {};
   /** Play is over (a beat began, or the round ended): the round's result, `helped` included, is fixed from here. */
-  onEnd: () => void = () => {};
+  onEnd: (fixed: PatrolEnding) => void = () => {};
   /** The round has ended: the result card may show. */
   onDone: (end: PatrolEnding) => void = () => {};
   /**
@@ -76,7 +76,7 @@ export class PatrolRun {
     helper: boolean;
     onHud: (hud: PatrolHud) => void;
     onCue: (moment: PatrolMoment, s: PatrolState) => void;
-    onEnd: () => void;
+    onEnd: (fixed: PatrolEnding) => void;
     onDone: (end: PatrolEnding) => void;
     onSay?: ((words: string) => void) | null;
   }) {
@@ -216,13 +216,17 @@ export class PatrolRun {
       // The round's result is fixed as soon as play is over: at the start of a clear or ending beat.
       this.ended = true;
       this.release();
-      this.onEnd();
+      this.onEnd(this.ending(patrolFixed(s)!));
     }
     const result = patrolResult(s);
     if (result && !this.done) {
       this.done = true;
       this.onSay?.(resultWords(result, s.caught, this.endless));
-      this.onDone({ result, caught: s.caught, aim: patrolAim(s), heartsLost: s.lives.hit });
+      this.onDone(this.ending(result));
     }
+  }
+  private ending(result: PatrolResult): PatrolEnding {
+    const s = this.state;
+    return { result, caught: s.caught, aim: patrolAim(s), heartsLost: s.lives.hit };
   }
 }

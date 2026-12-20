@@ -12,7 +12,7 @@
  * - A leaf shield bounce: the shield rustles and a few leaf bits flutter off it.
  * - A lost heart: the Islander dips gently for 0.6 s.
  * - The clear beat: each falling bubble glides smoothly to the Islander, reaching them three quarters of the way
- *   through the 0.6 s beat, and pops there with a catch sparkle.
+ *   through the beat (0.6 s, or the Crown's 1.2 s celebration), and pops there with a catch sparkle.
  *
  * Under Reduce Motion the grove draws no sparkle, ring, confetti or rustle (see three/bursts.ts); the flash,
  * the armor's cracked gold and pips, the net wrap, the dip and the glide all stay.
@@ -33,7 +33,7 @@ export const SPARKLE_SECONDS = BURST_SECONDS.ring;
 export const CONFETTI_SECONDS = BURST_SECONDS.confetti;
 /** A leaf shield's rustle after a bounce. */
 export const RUSTLE_SECONDS = BURST_SECONDS.rustle;
-/** How far through the 0.6 s clear beat a gliding bubble reaches the Islander and pops. */
+/** How far through the clear beat a gliding bubble reaches the Islander and pops. */
 export const CLEAR_ARRIVE = 0.75;
 /** Where a leaf shield's rustling leaf bits start: the top of the shield. */
 const SHIELD_TOP = SHIELD_Y - 26;
@@ -118,7 +118,8 @@ export class Effects {
         this.glide = { from: s.bubbles.map((b) => ({ kind: b.kind, x: b.x, y: b.y })), popped: false };
         this.chimed = false;
       }
-      if (!this.glide.popped && v.beat.progress >= CLEAR_ARRIVE) {
+      // The Crown's celebration may have no bubble at all: nothing pops and nothing chimes.
+      if (this.glide.from.length && !this.glide.popped && v.beat.progress >= CLEAR_ARRIVE) {
         this.glide.popped = true;
         this.chimed = popped = true;
         for (const b of this.glide.from) this.burst(b.kind === 'twin' ? 'catch-twin' : 'catch-repair', v.islander.x, RAIL_Y, now);

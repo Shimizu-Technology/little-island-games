@@ -44,7 +44,8 @@ export type PatrolBoardProps = {
   atmosphere?: Atmosphere;
   /** `helped` is the engine's own: Helper was on at some point in this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
-  onEnd?: () => void;
+  /** Play is over: the result is fixed and passed on, so leaving during the clear or ending beat still saves it. */
+  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   onTone: (tone: string, haptic?: boolean) => void;
   /** Where the board's framing starts below its top (the header's "controls" bar, or 0 beside a "side" header). */
   overlayTop?: number;
@@ -58,6 +59,8 @@ export type PatrolBoardProps = {
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** An ended round as the shared screen saves it and its card shows it. */
+const fixedOf = (e: PatrolEnding) => ({ result: patrolTerminal(e.result, e.caught, e.aim, e.heartsLost), helped: e.result.helped });
 /** Room the "controls" bar keeps for Back and Pause at either end. */
 const BAR_SIDE = 66;
 
@@ -88,7 +91,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [effects] = useState(() => new Effects());
   const [hud, setHud] = useState(() => run.currentHud);
-  const [ended, setEnded] = useState(false);
+  const [ended, setEnded] = useState<PatrolEnding | null>(null);
   const [ending, setEnding] = useState<PatrolEnding | null>(null);
   const [tip, setTip] = useState(() => (tipGone() ? 0 : 1));
   const running = active && !ended;
@@ -109,7 +112,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     if (reason) cheer.current = { reason, at: clock.current };
   }, [onTone, effects, run]);
   useLayoutEffect(() => {
-    run.configure({ active, helper, onHud: setHud, onCue, onEnd: () => setEnded(true), onDone: setEnding, onSay: reader ? announce : null });
+    run.configure({ active, helper, onHud: setHud, onCue, onEnd: setEnded, onDone: setEnding, onSay: reader ? announce : null });
   }, [run, active, helper, onCue, reader]);
 
   // Turning the device (or any change of size) freezes the round as Pause does. The arena's opening layout is
@@ -152,13 +155,19 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
     meter?.frame(shown?.() ?? now(), dt > 0 && s.phase === 'play');
   }, [run, stage, reduced, meter, effects, best, width, height, overlayTop, atmosphere, launcher, onTone]);
 
-  // The round's result, `helped` included, is fixed the moment play is over, before any beat plays.
-  useEffect(() => { if (ended) onEnd?.(); }, [ended, onEnd]);
+  // The round's result, `helped` included, is fixed the moment play is over, before any beat plays. It is told once.
+  const told = useRef(false);
+  useEffect(() => {
+    if (!ended || told.current) return;
+    told.current = true;
+    onEnd?.(fixedOf(ended));
+  }, [ended, onEnd]);
   const delivered = useRef(false);
   useEffect(() => {
     if (!ending || !active || delivered.current) return;
     delivered.current = true;
-    onResult(patrolTerminal(ending.result, ending.caught, ending.aim, ending.heartsLost), ending.result.helped);
+    const { result, helped } = fixedOf(ending);
+    onResult(result, helped);
   }, [ending, active, onResult]);
 
   useEffect(() => {

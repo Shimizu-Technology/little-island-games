@@ -8,8 +8,10 @@ import { exact, integer } from "../../grid/rules";
 import {
   BEATS,
   beatOf,
+  beatTicks,
   BEETLE_KEYS,
   BUBBLE_STEP,
+  crownLast,
   fingerId,
   playOver,
   ctxOf,
@@ -36,8 +38,8 @@ import {
   BUBBLE_TOP,
   BURST_TICKS,
   CATCH_BOTTOM,
-  CLEAR_BEAT_TICKS,
   COUNT_TICKS,
+  CROWN_BEAT_TICKS,
   END_BEAT_TICKS,
   ENTRY_TICKS,
   FIRE_TICKS,
@@ -92,7 +94,7 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   if (!PHASES.includes(v.phase as PatrolPhase) || !STAGES.includes(v.stage as PatrolStage) || !CUES.includes(v.cue as PatrolCue)) return false;
   if (!(v.back === null || v.back === "play" || v.back === "queued" || BEATS.includes(v.back as PatrolPhase)) || !(v.end === null || ENDS.includes(v.end as PatrolEnd))) return false;
   if (!integer(v.tick, MAX_TICKS) || !integer(v.count, COUNT_TICKS) || !integer(v.event) || !integer(v.rng, 0xffffffff)) return false;
-  if (!integer(v.twin, TWIN_TICKS) || !integer(v.beat, END_BEAT_TICKS) || !Array.isArray(v.bubbles)) return false;
+  if (!integer(v.twin, TWIN_TICKS) || !integer(v.beat, CROWN_BEAT_TICKS) || !Array.isArray(v.bubbles)) return false;
   if (!num(v.carry, (-2 * TICK_SLACK) / TICKS_PER_SECOND, 1 / TICKS_PER_SECOND) || v.carry >= 1 / TICKS_PER_SECOND) return false;
   if (![v.wave, v.entry, v.entryTotal, v.burst, v.wait, v.form, v.diveClock, v.cooldown, v.shots, v.landed, v.caught, v.score].every((n) => integer(n))) return false;
   if (!num(v.marchX, -400, 400) || !num(v.marchY, 0, 400) || !(v.marchDir === 1 || v.marchDir === -1)) return false;
@@ -104,13 +106,13 @@ export function validState(v: unknown, given?: Ctx): v is PatrolState {
   if ((s.wave - 1) * BREAK_TICKS > s.tick) return false;
   const wave = ctx.course.wave(s.wave);
   // Beetles first: the clocks measure the formation by the beetles' ids. Pickups so far bound the husks and breeze.
-  if (!validPhase(ctx, s) || !validBeetles(s, wave) || !validClocks(ctx, s, wave) || !validTouch(s)) return false;
+  if (!validBeetles(s, wave) || !validPhase(ctx, s, wave) || !validClocks(ctx, s, wave) || !validTouch(s)) return false;
   const ups = validPowerUps(ctx, s, wave);
   return ups !== null && validHusks(s, ups) && validCounts(ctx, s, wave, ups) && validDefense(ctx, s, ups);
 }
 
 /** The phase, why the round ended, the hearts and the cue tell one story. */
-function validPhase(ctx: Ctx, s: PatrolState): boolean {
+function validPhase(ctx: Ctx, s: PatrolState, wave: PatrolWave): boolean {
   const lives = s.lives;
   if ((s.phase === "paused") !== (s.back !== null)) return false;
   // A round's end is fixed when a beat starts, and stays through the beat to the result.
@@ -121,8 +123,8 @@ function validPhase(ctx: Ctx, s: PatrolState): boolean {
   if (s.phase === "stopped" ? s.end !== "finish" || ctx.level !== null : s.end === "finish") return false;
   // With the rules above, "over" and the ending beat can only end on hearts or Helper.
   if (s.carry !== 0 && s.phase !== "play" && s.phase !== "count" && !BEATS.includes(s.phase)) return false;
-  // A beat's clock runs only in that beat: 0.6 s to clear, 1.0 s to end.
-  if (beat ? s.beat < 1 || s.beat > (beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS) : s.beat !== 0) return false;
+  // A beat's clock runs only in that beat: 0.6 s to clear (1.2 s when the Crown went last), 1.0 s to end.
+  if (beat ? s.beat < 1 || s.beat > beatTicks(beat, wave, s) : s.beat !== 0) return false;
   // Only Helper switched off in the Pause sheet queues an ending beat, and a queued beat hasn't run any of its time.
   if (s.back === "queued" && (s.end !== "helper" || s.beat !== END_BEAT_TICKS)) return false;
   if ((s.count > 0) !== (s.phase === "count")) return false;
@@ -306,9 +308,9 @@ function validPowerUps(ctx: Ctx, s: PatrolState, wave: PatrolWave): number | nul
   // Twin Toss needs a pickup, and ends with play.
   if (s.twin > 0 && (gone < 1 || playOver(s))) return null;
   const beat = beatOf(s);
-  // Bubbles fade on Finish and the last heart; they glide in a clear beat, which only runs for them.
+  // Bubbles fade on Finish and the last heart; they glide in a clear beat, which only runs for them or for the Crown.
   if ((TERMINAL.includes(s.phase) || beat === "ending") && s.bubbles.length) return null;
-  if (beat === "clearing" && !s.bubbles.length) return null;
+  if (beat === "clearing" && !s.bubbles.length && !crownLast(wave, s)) return null;
   return gone;
 }
 

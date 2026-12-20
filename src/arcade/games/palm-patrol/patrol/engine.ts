@@ -5,7 +5,7 @@
  * `step` and is simulated in whole ticks of 1/300 s, so how the caller cuts time into steps never
  * changes the round.
  *
- * Power-ups (Twin Toss, Leaf Repair), the 0.6 s clear beat and the 1.0 s ending beat follow
+ * Power-ups (Twin Toss, Leaf Repair), the clear beat (0.6 s, or 1.2 s after the Crown) and the 1.0 s ending beat follow
  * spec-palm-patrol "Power-ups", "Hit, capture" and "Pausing and Helper mid-round". Within a tick the
  * order settles every same-frame question: a heart is lost before a bubble is caught, so a pickup on
  * the tick of the last heart is ignored; a pickup on any other tick still counts.
@@ -16,6 +16,7 @@ import { aimSlope, diveStep, diveTicks, diveX, entryAt, marchCap, rxOf, ryOf, sl
 import { courseFor, droppedIn, hpOf, type Course, type PatrolLevel, type PatrolWave } from "./levels";
 import {
   BUBBLE_STEP,
+  crownLast,
   ctxOf,
   fingerId,
   entryTicksFor,
@@ -31,6 +32,7 @@ import {
   startShields,
   telegraphTicksFor,
   beatOf,
+  beatTicks,
   TERMINAL,
   volleysInFlight,
   type Beetle,
@@ -51,9 +53,7 @@ import {
   CATCH_BOTTOM,
   CATCH_REACH,
   CATCH_TOP,
-  CLEAR_BEAT_TICKS,
   COUNT_TICKS,
-  END_BEAT_TICKS,
   FIRE_TICKS,
   FLOOR_TOP,
   HEART_BREEZE_TICKS,
@@ -357,7 +357,7 @@ function defend(wave: PatrolWave, s: PatrolState) {
   s.breeze = { kind: "heart", left: HEART_BREEZE_TICKS };
   regroup(s);
   emit(s, "heart");
-  if (s.lives.hearts === 0) beginBeat(s, "ending", "hearts");
+  if (s.lives.hearts === 0) beginBeat(s, "ending", "hearts", wave);
 }
 
 /** Bubbles fall straight down in every stage (breaks and breathers too); past the catch band they are gone. */
@@ -439,8 +439,10 @@ function advanceStage(ctx: Ctx, s: PatrolState) {
   }
   if (s.stage !== "break" && !s.beetles.some(living)) {
     if (ctx.course.waves !== null && s.wave >= ctx.course.waves) {
-      // A bubble still falling glides to the Islander in a 0.6 s clear beat; otherwise the level clears at once.
-      if (s.bubbles.length) return beginBeat(s, "clearing", "cleared");
+      // A bubble still falling glides to the Islander in a 0.6 s clear beat, and the Crown netted last celebrates for
+      // 1.2 s; otherwise the level clears at once.
+      const last = ctx.course.wave(s.wave);
+      if (s.bubbles.length || crownLast(last, s)) return beginBeat(s, "clearing", "cleared", last);
       return finish(s, "cleared", "cleared", "clear");
     }
     s.stage = "break";
@@ -541,19 +543,20 @@ function finish(s: PatrolState, phase: "cleared" | "over" | "stopped", end: Patr
  * An ending beat begun while paused (Helper switched off in the Pause sheet) is queued: the round stays paused
  * and locked, and the beat plays in full once the sheet closes, with its cue then.
  */
-function beginBeat(s: PatrolState, beat: PatrolBeat, end: PatrolEnd) {
+function beginBeat(s: PatrolState, beat: PatrolBeat, end: PatrolEnd, wave: PatrolWave) {
   const queued = s.phase === "paused";
   stopPlay(s, end);
   s.phase = queued ? "paused" : beat;
   s.back = queued ? "queued" : null;
-  s.beat = beat === "clearing" ? CLEAR_BEAT_TICKS : END_BEAT_TICKS;
+  s.beat = beatTicks(beat, wave, s);
   if (beat === "ending") s.bubbles = [];
   if (!queued) emit(s, beat === "clearing" ? "clear" : "over");
 }
 function endBeat(s: PatrolState) {
   const beat = s.phase === "paused" ? s.back : s.phase;
-  // The clear beat ends as the gliding bubbles pop at the Islander; the ending beat's cue played when it began.
-  if (beat === "clearing") finish(s, "cleared", "cleared", "pop");
+  // The clear beat ends as the gliding bubbles pop at the Islander (none in a celebration with no bubble falling);
+  // the ending beat's cue played when it began.
+  if (beat === "clearing") finish(s, "cleared", "cleared", s.bubbles.length ? "pop" : null);
   else finish(s, "over", s.end!, null);
 }
 
@@ -632,7 +635,7 @@ function reduceIn(ctx: Ctx, s: PatrolState, input: PatrolInput): PatrolState {
       // Hits already taken still count: switching Helper off after three or more ends the round.
       const lives = configureLives(s.lives, input.value),
         next: PatrolState = { ...s, helper: input.value, helped: s.helped || input.value, lives };
-      if (lives.hearts === 0) beginBeat(next, "ending", "helper");
+      if (lives.hearts === 0) beginBeat(next, "ending", "helper", ctx.course.wave(s.wave));
       return next;
     }
     case "finish": {
@@ -718,6 +721,11 @@ export function patrolStars(s: PatrolState, level: PatrolLevel | null = levelOf(
   return hit === 0 && s.shots > 0 && s.landed * 100 >= level.aim * s.shots ? 3 : hit <= 1 ? 2 : 1;
 }
 export const patrolResult = (s: PatrolState) => resultIn(levelOf(s), s);
+/** The result of a round whose play is over, as it was fixed when its beat began: the same one the beat's end gives. */
+export function patrolFixed(s: PatrolState): PatrolResult | null {
+  const beat = beatOf(s);
+  return patrolResult(beat ? { ...s, phase: beat === "clearing" ? "cleared" : "over" } : s);
+}
 function resultIn(level: PatrolLevel | null, s: PatrolState): PatrolResult | null {
   if (!TERMINAL.includes(s.phase) || !s.end) return null;
   const cleared = s.phase === "cleared",
