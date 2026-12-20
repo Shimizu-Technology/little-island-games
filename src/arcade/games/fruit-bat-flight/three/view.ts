@@ -11,6 +11,12 @@ export const WORLD_H = 10;
 /** Shared contract: the Islander's touch oval is 0.06 H wide and 0.06 H tall. */
 export const ISLANDER_OVAL_W = 0.06;
 export const ISLANDER_OVAL_H = 0.06;
+/**
+ * The Islander and their glider as drawn, around the drawn centre (world units), ink, nose turns and
+ * wobble included, measured across every look a child can choose (tests/flight-tavi.test.ts). It lives here,
+ * with no 3D code, so the HUD's layout (play/layout.ts) and the round's header choice (play/header.ts) load none.
+ */
+export const RIDER_BOX = { back: 1.45, front: 1.5, below: 1.05, above: 1.62 } as const;
 
 /** Spec top flight speed: W6-8 / Endless 0.28 H/s plus 3.5% Dawn Canopy tailwind pulse. */
 export const MAX_BASE_SPEED_H = 0.28;
