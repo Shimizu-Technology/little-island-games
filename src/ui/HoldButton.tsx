@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useRef } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import Svg, { Circle } from "react-native-svg";
 import Animated, { Easing, ReduceMotion, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
+import { useScreenReader } from "../components/screenReader";
 import { Icon } from "./Icon";
 import type { IconGlyph } from "./Icon";
 import { PressTarget } from "./PressTarget";
@@ -15,18 +16,6 @@ const STROKE = 4;
 const RADIUS = (RING - STROKE) / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-
-/** True while VoiceOver or TalkBack is running, when a timed hold is not a fair ask. */
-function useScreenReader() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (live) setOn(value); }).catch(() => undefined);
-    const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setOn);
-    return () => { live = false; sub.remove(); };
-  }, []);
-  return on;
-}
 
 /**
  * Two-second hold gate (the Grown-ups door). Hold the button while the ring fills; letting go early starts over.

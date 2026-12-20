@@ -1,9 +1,10 @@
 import { boardPanResponder as PanResponder, BoardPanView } from '../../gestures/BoardPan';
 import { C, Button, Copy } from "../../board/WarmUI";
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { useScreenReader } from '../../components/screenReader';
 import { Text } from '../../components/Text';
 import { LARGE_TEXT, atLarge, wordFitMultiplier, wordsFit } from '../../components/wordFit';
 import { acceptTouch, gridGeometry, moveSelection, nearestCell, paintLine, type GridAction, type GridSpec, type GridState } from './model';
@@ -81,8 +82,7 @@ export function GridShell({ spec, state, dispatch, width: outer, active, mistake
   // At accessibility sizes the board, its clue gutters and the keys share one height budget; below them it is the base share of the window.
   const viewportMax = schoolLayout ? Math.max(schoolLayout.height, schoolLayout.minimumCell * spec.rows) : gridViewportMax(boardRoom({ windowWidth, windowHeight: height, fontScale, chrome, pad: true, sentence: status }), height, spec.rows, frame?.size ?? 0);
   const [zoom, setZoom] = useState(() => spec.kind !== 'digits' && gridGeometry(width, viewportMax, spec, false).needsZoom), [first, setFirst] = useState(numberFirst), [line, setLine] = useState<number[]>([]);
-  const [screenReader, setScreenReader] = useState(false);
-  useEffect(() => { let live = true; void AccessibilityInfo?.isScreenReaderEnabled().then(on => { if (live) setScreenReader(on); }); const subscription = AccessibilityInfo?.addEventListener('screenReaderChanged', setScreenReader); return () => { live = false; subscription?.remove(); }; }, []);
+  const screenReader = useScreenReader();
   const layoutWidth = schoolLayout ? Math.max(width, schoolLayout.minimumCell * spec.columns) : width;
   const fit = gridGeometry(layoutWidth, viewportMax, spec, false);
   const fitCorners = useMemo(() => cornerClues?.(fit.cell, fontScale ?? 1), [cornerClues, fit.cell, fontScale]);
