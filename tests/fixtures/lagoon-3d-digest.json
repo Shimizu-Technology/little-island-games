@@ -3,19 +3,19 @@
     "id": "w1-default-portrait",
     "meshCount": 99,
     "bend": 0.00055,
-    "digest": "9aed096ef0d4871643f927d80b624a1ac869616ed7d023fec39d2ddc7655a582"
+    "digest": "4f45231ef8c55b2b227af57cbe15e2569df4ab02a205dadc02411e3eefca78f3"
   },
   {
     "id": "w3-sundress-landscape",
-    "meshCount": 87,
+    "meshCount": 86,
     "bend": 0.00055,
-    "digest": "4e8402af2b6da3cd78ef7dfb47c009b1025da310ba94f8e8f87b6a465893934d"
+    "digest": "53d3ea5816092278cddf1384f944b65baf629c6ef1426a0460e872b6508fcd0b"
   },
   {
     "id": "w6-hoodie-reduced-kite",
-    "meshCount": 124,
+    "meshCount": 120,
     "bend": 0.0003,
-    "digest": "4b29b926fe1eb737b2d279e83465b62c0e7382cdb749349d409fdc1975cba2ec"
+    "digest": "68318ef5494dad3cb90f0447e8f0c69be4691da8fa5ed39d64d70591bafbbf94"
   },
   {
     "id": "learn-mix-glasses",

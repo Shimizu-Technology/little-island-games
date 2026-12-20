@@ -44,7 +44,13 @@ export const SHELLS_PER_MARKER = 6;
 
 /** After a crash Kai keeps running through obstacles while blinking. */
 export const CRASH_SECONDS = .55, RECOVER_SECONDS = 2.2;
-/** A second side bump inside this window costs a heart. */
+/**
+ * A hit slows Kai at once to this share of cruising speed: a side bump is a stagger, a head-on crash nearly a stop.
+ * Speed then eases back by PACE_RECOVERY a second: 1.1 s after a bump, 1.9 s after a crash's stop, which is
+ * before the blink ends.
+ */
+export const BUMP_PACE = .55, CRASH_PACE = .25, PACE_RECOVERY = .4;
+/** After a hit the crab stays close for this long. A second hit inside it is a catch, and costs a heart. */
 export const WOBBLE_SECONDS = 5;
 
 export const POWER_SECONDS = { magnet: 10, kite: 7.5, sandals: 11 } as const;
