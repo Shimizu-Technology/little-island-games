@@ -60,9 +60,10 @@ function expectNoTouch(to: ReturnType<typeof mount>['to']) {
 
 describe('a screen reader on the phone\'s touch area', () => {
   it('hears an adjustable court with the board\'s own label', () => {
-    expect(mount(phone).view.props).toMatchObject({ accessible: true, accessibilityRole: 'adjustable', accessibilityLabel: 'Beach court.' });
+    const { view } = mount(phone);
+    expect(view.props).toMatchObject({ accessible: true, accessibilityRole: 'adjustable', accessibilityLabel: 'Beach court.' });
     // TalkBack offers a double tap and the swipes only for actions the view lists, so the list itself is pinned.
-    expect(mount(phone).view.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['activate', 'increment', 'decrement']);
+    expect(view.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['activate', 'increment', 'decrement']);
   });
 
   it('runs the reader\'s tap once for an iOS double tap, and no touch reaches the court', () => {
