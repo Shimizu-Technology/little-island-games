@@ -111,11 +111,11 @@ type Double = { at: number; to: number; frames: number; margin: number; sure: bo
 
 /** `n` slants spread over every serve there is, each the sideways share of its speed. A serve's is at most 0.525. */
 const spread = (n: number) => Array.from({ length: n }, (_, i) => (0.52 * (2 * i + 1 - n)) / n);
-/** It tells every shot the first few ways, this many of the best as far as the second number, and then this many of those as far as the third. */
+/** It tells every shot the first number of ways and keeps the second number of them, and so on down to the one it plays. */
 const TELLINGS = [
-  [Infinity, 4],
-  [12, 12],
-  [4, 32],
+  [4, 12],
+  [12, 4],
+  [32, 1],
 ] as const;
 /** It tells the last of them this many more ways in steps this much finer, since Bibi may only just meet a ball or only just miss it. */
 const CLOSER = 4;
@@ -986,35 +986,36 @@ export class SkilledBot {
     const sort = () => tried.sort((a, b) => b.shot.value - a.shot.value);
     sort();
     if (rough || this.belief.balls.length === 1) return tried[0].shot;
-    // Every shot is told a few ways, and the better it does the more ways it is told.
+    // Every shot is told a few ways, and the better it does the more ways it is told. Trouble only ever lowers what a shot
+    // is worth, so it stops telling one as soon as too many others are sure to beat it, which never changes what it picks.
     const worlds: World[] = [],
-      sums = new Map(tried.map((c) => [c, 0]));
-    let told = 0;
-    for (const [keep, tellings] of TELLINGS) {
-      tried.length = Math.min(tried.length, keep);
-      for (const c of tried) {
-        if (c.strike === null) continue;
-        let sum = sums.get(c)!;
-        for (let k = told; k < tellings; k++) {
-          const { strike, at } = c.ways[(k >> 1) % c.ways.length];
-          sum += this.peril((worlds[k] ??= ahead((even(k, 0.618) - 0.5) * SERVE_SPREAD)), ball.i, strike, at, k);
+      sums = new Map(tried.map((c) => [c, { sum: 0, told: 0 }]));
+    for (const [tellings, keep] of TELLINGS) {
+      const done: number[] = [],
+        most = (c: (typeof tried)[number]) => c.seen - c.cost - (SERVE_FEAR * sums.get(c)!.sum) / tellings;
+      for (const c of [...tried].sort((a, b) => most(b) - most(a))) {
+        const so = sums.get(c)!,
+          beaten = () => done.length >= keep && c.shot.value < done[keep - 1];
+        c.shot.value = most(c);
+        if (c.strike === null || beaten()) continue;
+        for (; so.told < tellings && !beaten(); so.told++) {
+          const k = so.told,
+            { strike, at } = c.ways[(k >> 1) % c.ways.length];
+          so.sum += this.peril((worlds[k] ??= ahead((even(k, 0.618) - 0.5) * SERVE_SPREAD)), ball.i, strike, at, k);
+          c.shot.value = most(c);
         }
-        sums.set(c, sum);
-        c.shot.value = c.seen - c.cost - (SERVE_FEAR * sum) / tellings;
+        if (keep === 1)
+          for (let k = 0; k < CLOSER && !beaten(); k++) {
+            const { strike, at } = c.ways[(k >> 1) % c.ways.length];
+            c.shot.value -= (SERVE_FEAR * this.peril(worlds[k], ball.i, strike, at, k, CLOSER)) / CLOSER;
+          }
+        if (beaten()) continue;
+        done.push(c.shot.value);
+        done.sort((a, b) => b - a);
       }
-      told = tellings;
       sort();
+      tried.length = Math.min(tried.length, keep);
     }
-    for (const c of tried) {
-      if (c.strike === null) continue;
-      let sum = 0;
-      for (let k = 0; k < CLOSER; k++) {
-        const { strike, at } = c.ways[(k >> 1) % c.ways.length];
-        sum += this.peril(worlds[k], ball.i, strike, at, k, CLOSER);
-      }
-      c.shot.value -= (SERVE_FEAR * sum) / CLOSER;
-    }
-    sort();
     return tried[0].shot;
   }
 }
