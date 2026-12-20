@@ -148,8 +148,9 @@ describe('the HUD at every text size', () => {
       }
   });
 
-  it("goes red when the HUD keeps today's 1.3 at the largest text on a phone held upright", () => {
-    const s = SCREENS[0], scr = screenOf(s, 1, roundHeader(s, flightLevel('w1-1')!), true);
+  it("goes red when the HUD keeps today's 1.3 at the largest text on a phone held upright under the usual header", () => {
+    // The larger phone keeps the usual header for some text sizes past 1 (#427): under it at the largest, 1.3 reaches the playfield.
+    const s = SCREENS[0], usual = uprightHeader(s, Infinity, levelLine(flightLevel('w1-1')!)), scr = screenOf(s, 1, [usual, usual], true);
     const items = levelHud(flightLevel('w1-1')!);
     expect(hudBox(items, scr, HUD_TEXT_MAX).y1).toBeGreaterThan(playfieldTopLimit(scr));
     expect(hudFit(items, scr).cap).toBeLessThan(HUD_TEXT_MAX);
@@ -262,12 +263,12 @@ describe('"Tap to fly" and the count while the forest stands still, and Endless\
     const fails: string[] = [];
     const seen: Seen = { stills: 0, counts: 0, finishes: 0, frames: 0, smaller: new Set() };
     for (const text of [0, 1] as const)
-      // w4-4 with its dare has the tallest level header: Trade Wind Ridge's two-line title on the larger phone, the dare's on the smallest.
+      // w4-4 with its dare has the tallest level header wherever the usual header shows: Trade Wind Ridge's two-line title, or the dare's.
       for (const level of [flightLevel('w1-1')!, flightLevel('w4-4')!, flightLevel('w4-8')!, 'endless' as const]) flyAndCheck(level, s, text, fails, seen);
     console.log(`${s.width}x${s.height}:`, seen);
-    // "Tap to fly" keeps its full size everywhere but in Endless on the smallest phone at the largest text, where the 1.6 label
-    // finds no clear spot: there it takes 1.3 (play/layout.ts `stillSpots`), and still never covers the HUD.
-    expect([...seen.smaller]).toEqual(`${s.width}x${s.height}` === '320x568' ? ['endless 320x568 largest 1.3'] : []);
+    // "Tap to fly" keeps its full size everywhere: under Back and Pause (#427) even Endless on the smallest phone at the
+    // largest text has a clear spot for the 1.6 label, which took 1.3 under the usual header (play/layout.ts `stillSpots`).
+    expect([...seen.smaller]).toEqual([]);
     expect(fails).toEqual([]);
     expect(seen.stills).toBeGreaterThan(100);
     expect(seen.counts).toBeGreaterThan(100);

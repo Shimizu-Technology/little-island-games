@@ -797,7 +797,7 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
     let shown = 0;
     const fails: string[] = [];
     const fail = (what: string) => { if (fails.length < 8) fails.push(what); };
-    // w4-4 with its dare has the tallest header, so the lowest slot (184 pt on the smallest phone at the largest text).
+    // w4-4 with its dare has the tallest usual header, so the lowest slot wherever that header shows (Back and Pause elsewhere, #427).
     for (const id of ['w4-4', 'w4-8', 'w5-8', 'w6-8'] as const) {
       const level = flightLevel(id)!;
       const course = courseFor(level, level.seeds[0]);
