@@ -49,10 +49,10 @@ describe('the lessons play proved seeds of real levels', () => {
     expect(bottomRow(arcade).map((p) => (p ? 'x' : '.')).join('')).toBe('x....xxxx');
     expect(name(arcade)).toBe('bamboo-plank');
     const voyage = new CargoLessonRound(VOYAGE_LESSON);
-    expect(voyage.state.level).toBe('learn-4');
-    expect(voyageSum('learn-4')).toBe(12);
-    expect(bottomRow(voyage).map((p) => (p ? p.value : '.')).join('')).toBe('1111....1');
-    expect([voyage.state.piece, ...voyage.state.next].map((p) => `${bundles[p.bundle].id}:${p.value}`)).toEqual(['bamboo-plank:2', 'canoe-mast:1', 'corner-basket:2']);
+    expect(voyage.state.level).toBe('learn-3');
+    expect(voyageSum('learn-3')).toBe(12);
+    expect(bottomRow(voyage).map((p) => (p ? p.value : '.')).join('')).toBe('111....11');
+    expect([voyage.state.piece, ...voyage.state.next].map((p) => `${bundles[p.bundle].id}:${p.value}`)).toEqual(['outrigger-boom:3', 'bamboo-plank:2', 'corner-basket:1']);
   });
 
   it('gives the same round however the time is cut into frames, and the same still however it is reached', () => {
@@ -133,20 +133,27 @@ describe('the Number Voyage lesson: check the row totals, then sail two canoes',
     expect(r.state.row).toBe(new CargoLessonRound(VOYAGE_LESSON).state.row);
   });
 
-  it('slides the Bamboo Plank of 2s into the gap, and the bottom row reads 11 so far, 1 space left', () => {
-    const before = at(VOYAGE_LESSON, 480), r = at(VOYAGE_LESSON, 1100);
-    expect(`${name(before)}:${before.state.piece.value}`).toBe('bamboo-plank:2');
-    expect(words(before)).toEqual(['6 so far · 6 spaces left']);
-    // It would land in columns 4 to 6, the gap's first three spaces.
-    expect(landingCells(r.state)).toEqual([4, 5, 6].map((c) => [ROWS - 1, c]));
-    expect(words(r)).toEqual(['11 so far · 1 space left']);
-    expect(bottomRow(at(VOYAGE_LESSON, 1900)).map((p) => (p ? p.value : '.')).join('')).toBe('1111222.1');
+  it('sets the 3s aside on the crates: over the gap they would take the bottom row past 12', () => {
+    const before = at(VOYAGE_LESSON, 480), aside = at(VOYAGE_LESSON, 1200);
+    expect(`${name(before)}:${before.state.piece.value}`).toBe('outrigger-boom:3');
+    expect(words(before)).toContain('14, past 12 · 1 space');
+    expect(words(aside)).toContain('9 so far · 6 spaces left');
+    expect(landingCells(aside.state).every(([row, col]) => row < ROWS - 1 && col < 3)).toBe(true);
   });
 
-  it('stands the Canoe Mast of 1s up over the wrong spot, with no row making the sum, then turns gold at 12 over the last space', () => {
-    const wrong = at(VOYAGE_LESSON, 2400);
-    expect(`${name(wrong)}:${wrong.state.piece.value}:${wrong.state.piece.turn}`).toBe('canoe-mast:1:1');
-    expect(words(wrong)).toEqual(Array(4).fill('1 so far · 8 spaces left'));
+  it('drops the Bamboo Plank of 2s into the gap, where the bottom row reads 11 so far, 1 space left', () => {
+    const r = at(VOYAGE_LESSON, 2200);
+    expect(`${name(r)}:${r.state.piece.value}`).toBe('bamboo-plank:2');
+    // It lands in columns 3 to 5, the gap's first three spaces.
+    expect(landingCells(r.state)).toEqual([3, 4, 5].map((c) => [ROWS - 1, c]));
+    expect(words(r)).toEqual(['11 so far · 1 space left']);
+    expect(bottomRow(at(VOYAGE_LESSON, 3000)).map((p) => (p ? p.value : '.')).join('')).toBe('111222.11');
+  });
+
+  it('turns the Corner Basket of 1s over the wrong spot, where no row makes the sum, then turns gold at 12 over the last space', () => {
+    const wrong = at(VOYAGE_LESSON, 3500);
+    expect(`${name(wrong)}:${wrong.state.piece.value}:${wrong.state.piece.turn}`).toBe('corner-basket:1:1');
+    expect(words(wrong)).toEqual(['5 so far · 6 spaces left', '10 so far · 5 spaces left']);
     const still = at(VOYAGE_LESSON, VOYAGE_LESSON.still);
     expect(words(still)).toEqual(['12 ✓ match · 2 canoes']);
     expect(cargoRowPreview(still.state)[0]).toMatchObject({ row: ROWS - 1, sum: 12, complete: true, match: true, canoes: 2 });
@@ -162,14 +169,14 @@ describe('the Number Voyage lesson: check the row totals, then sail two canoes',
     expect(r.state.canoes).toBe(2);
     expect(r.state.helped).toBe(false);
     expect(sailing).toBe(2);
-    expect(VOYAGE_LESSON.end / 1000).toBeGreaterThanOrEqual(3.3 + PAIR_SECONDS + SAIL_SECONDS);
+    expect(VOYAGE_LESSON.end / 1000).toBeGreaterThanOrEqual(4.4 + PAIR_SECONDS + SAIL_SECONDS);
   });
 });
 
 describe('canoes on the lagoon follow the rules\' count (play/effects.ts)', () => {
   it('sails one canoe for an arcade row, one for a Number Voyage row that misses the sum, and two for a row that makes it', () => {
     // The lesson's own match, as above, and the same hold with the plank's 2s read as a miss.
-    const before = at(VOYAGE_LESSON, 3299), after = at(VOYAGE_LESSON, 3400);
+    const before = at(VOYAGE_LESSON, 4399), after = at(VOYAGE_LESSON, 4500);
     expect(after.state.canoes - before.state.canoes).toBe(2);
     const fx = new CargoEffects();
     fx.note(before.state, after.state, 10);
