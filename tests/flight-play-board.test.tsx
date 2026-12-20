@@ -266,6 +266,7 @@ describe('the board', () => {
     expect(helped).toBe(true);
     expect(result).toEqual({ cleared: false, outcome: 'game-over', stars: 0, score: expect.any(Number), detail: expect.stringMatching(/palms passed · \d+ golden fruit · 5 hits$/), facts: { fruit: expect.any(Number) } });
     expect(Object.keys(result)).not.toContain('end');
+    expect(onEnd.mock.calls).toEqual([[{ result, helped }]]);
   });
 
   // p2.11 (#195): Helper switched on the Pause sheet in the middle of a flight, then off again.
