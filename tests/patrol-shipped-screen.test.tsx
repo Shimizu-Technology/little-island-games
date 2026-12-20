@@ -5,7 +5,8 @@
  * Pause sheet its meter, and the result card the launcher. Number Grove's round also records its learning: on its own
  * as independent, with Help or Helper as helped, in a save the previous version's rules accept.
  *
- * The boards are stand-ins that hand back results from the real rules; everything from `onResult` on is real.
+ * The boards are stand-ins: Number Grove's hands back results from the real rules, and Worlds 2 to 6 a written one.
+ * Everything from `onResult` on is real.
  */
 import React, { createContext } from "react";
 import { View } from "react-native";
@@ -136,7 +137,7 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: (props: Record<string, unknown>) => React.createElement("mock-demo-2d", props), actionInstruction: () => "" }));
+vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: (props: Record<string, unknown>) => React.createElement("mock-palm-2d", props) }));
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
@@ -179,7 +180,7 @@ function slimBar(board: ReactTestInstance) {
   expect(textOf(header)).toBe("");
   expect(board.props.overlayTop).toBe(ARCADE_CONTROLS_BAR);
 }
-/** Pauses, checks the sheet shows the meter for this round, and goes back to play. */
+/** Pauses and checks the sheet shows the meter for this round. */
 async function pauseShowsMeter(id: LevelId) {
   await pressLabel("Pause");
   await act(async () => { await new Promise(r => setTimeout(r, 0)); });
@@ -244,7 +245,7 @@ describe("Number Grove on the arcade screen, as the game ships", () => {
 
   for (const [id, skill] of [["learn-1", "num.add-within-20"], ["learn-4", "num.subtract-within-20"]] as const)
     it(`${id}: 3D card, lesson, board and result, and one independent record for ${skill}`, async () => {
-      const lesson = await startLevel(id), end = played(id);
+      const lesson = await startLevel(id), end = played(id, {}, all("mock-grove")[0].props.helper as boolean);
       expect(end.helped).toBe(false);
       expect(lesson.card.text).toContain(GROVE_GOAL);
       expect(lesson.words).toBe(GROVE_TEACHING);
@@ -272,8 +273,11 @@ describe("Number Grove on the arcade screen, as the game ships", () => {
   it("records the round as helped when Helper was on", async () => {
     saveWith(true);
     await startLevel("learn-7");
-    const end = played("learn-7", {}, true);
+    // The round plays with the Helper the screen gave the board, not one written here.
+    const end = played("learn-7", {}, all("mock-grove")[0].props.helper as boolean);
+    expect(end.helped).toBe(true);
     await finish("learn-7", end);
     expect(tester().notes[note("num.subtract-within-20")]).toMatchObject({ independent: 0, helped: 1, days: [], rounds: [] });
+    expect(previous.validArcade(saved().arcade)).toBe(true);
   });
 });
