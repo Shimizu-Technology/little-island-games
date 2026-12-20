@@ -194,6 +194,6 @@ describe('Lagoon Run: the chase is the same however it is played back', () => {
   it('checks its new fields before trusting a state', () => {
     const s = createRun(runLevel('w2-2'), 3);
     expect(validRun(s)).toBe(true);
-    for (const bad of [{ slow: 1.2 }, { slow: undefined }, { traffic: -1 }, { traffic: undefined }, { caught: .5 }, { caught: undefined }]) expect(validRun({ ...s, ...bad })).toBe(false);
+    for (const bad of [{ slow: 1.2 }, { slow: undefined }, { traffic: -1 }, { traffic: undefined }, { caught: .5 }, { caught: undefined }, { through: undefined }, { through: [-1] }, { through: 'x' }, { struck: -2 }, { struck: undefined }]) expect(validRun({ ...s, ...bad })).toBe(false);
   });
 });

@@ -52,6 +52,12 @@ describe('Lagoon Run: the blink after a crash', () => {
       expect(s.distance - RUNNER_HALF_DEPTH, order).toBeCloseTo(100, 0);
       expect(hearts(s)).toBe(1);
     }
+    // And not before: with ten metres in both, nothing counts until the first is behind.
+    for (const [order, groups] of listings(tram(1, 40, 60), tram(1, 90, 120))) {
+      const s = until(until(course(groups), x => x.bumps > 0), x => x.bumps > 1);
+      expect(s.distance - RUNNER_HALF_DEPTH, order).toBeGreaterThanOrEqual(100);
+      expect(s.distance - RUNNER_HALF_DEPTH, order).toBeLessThan(100.5);
+    }
   });
   it('gives no free pass through a tram first touched on the very step it ends', () => {
     const crates = thing('stack', 1, 40, 1.4);
@@ -107,6 +113,10 @@ describe('Lagoon Run: hits in any order', () => {
       expect({ order, stumbles: both.stumbles, bumps: both.bumps, caught: both.caught }).toEqual({ order, stumbles: 0, bumps: 1, caught: 0 });
     }
   });
+  it('of two things hit head-on at once, the longer one is the one that counts as hit', () => {
+    const short = tram(1, 40, 11), long = tram(1, 40, 44);
+    for (const [order, groups] of listings(short, long)) expect(until(course(groups), x => x.bumps > 0).struck, order).toBe(long.id);
+  });
   it('random crowded courses play out the same however their things are listed, and no hit counts mid-blink', () => {
     let seed = 7;
     const r = () => { seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x6d2b79f5 | 0; return ((seed ^ seed >>> 13) >>> 0) / 4294967296; };
@@ -123,7 +133,7 @@ describe('Lagoon Run: hits in any order', () => {
           const n = runFrame(s, input, DT);
           if (watch) {
             // Only the step that ends the blink, clear of all it was passing through, may count one.
-            if (hits(n) > hits(s)) { counted++; expect(hits(n)).toBe(hits(s) + 1); if (isBlinking(s)) expect(s.recover).toBeLessThanOrEqual(DT + 1e-9); }
+            if (hits(n) > hits(s)) { counted++; expect(hits(n)).toBe(hits(s) + 1); if (isBlinking(s)) { expect(s.recover).toBeLessThanOrEqual(DT + 1e-9); expect(s.through).toEqual([]); } }
             if (s.recover <= 0 && isBlinking(s) && isBlinking(n) && n.recover <= 0) extended++;
           }
           s = n;
