@@ -38,7 +38,7 @@ vi.mock('react-native', () => ({
   AccessibilityInfo: {
     announceForAccessibility: (s: string) => runtime.said.push(s),
     // A reader sent to a text reads that text.
-    sendAccessibilityEvent: (node: { props: { children: string } }) => runtime.said.push(node.props.children),
+    sendAccessibilityEvent: (node: { props: { children: string } }, event: string) => { if (event === 'focus') runtime.said.push(node.props.children); },
     isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
     addEventListener: () => ({ remove() {} }),
   },

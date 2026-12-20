@@ -29,6 +29,19 @@ const DEVICES = [
   { label: '1133x744', w: 1133, h: 744, top: 24, bottom: 20 },
   { label: '844x390', w: 844, h: 390, top: 0, bottom: 21 },
 ] as const;
+/** More sizes for pieces that stand in sets: some screen always ends where a set stands. */
+const MORE = [
+  { label: '430x932', w: 430, h: 932, top: 59, bottom: 34 },
+  { label: '667x375', w: 667, h: 375, top: 0, bottom: 0 },
+  { label: '932x430', w: 932, h: 430, top: 0, bottom: 21 },
+  { label: '768x1024', w: 768, h: 1024, top: 24, bottom: 0 },
+  { label: '820x1180', w: 820, h: 1180, top: 24, bottom: 20 },
+  { label: '1180x820', w: 1180, h: 820, top: 24, bottom: 20 },
+  { label: '1024x1366', w: 1024, h: 1366, top: 24, bottom: 20 },
+  { label: '1366x1024', w: 1366, h: 1024, top: 24, bottom: 20 },
+  // A window on an iPad or the web can be any width.
+  ...[600, 700, 800, 900, 1000, 1100, 1200, 1300].map((w) => ({ label: `${w}x900`, w, h: 900, top: 24, bottom: 20 })),
+];
 type Batch = { mesh: InstancedMesh };
 type Inside = { crowns: Batch; weather: Batch; gardenRain: Batch; bubbles: Batch; bubbleMat: { opacity: number; color: Color }; props: { batches(): readonly { name: string; mesh: InstancedMesh }[] } };
 const inside = (w: GroveWorld) => w as unknown as Inside;
@@ -64,7 +77,7 @@ const clear = (w: GroveWorld): Box => {
   return { x0: f.viewLeft, x1: f.viewRight, y0: ((f.sideHud ? 0 : f.insets.top + 36) - f.boxTop) / f.scale, y1: f.viewBottom };
 };
 const within = (b: Box, v: Box) => b.x0 >= v.x0 && b.x1 <= v.x1 && b.y0 >= v.y0 && b.y1 <= v.y1;
-function stand(world: GroveWorldId, d: (typeof DEVICES)[number], look: (w: GroveWorld, prop: (name: string) => InstancedMesh) => void) {
+function stand(world: GroveWorldId, d: { w: number; h: number; top: number; bottom: number }, look: (w: GroveWorld, prop: (name: string) => InstancedMesh) => void) {
   const w = new GroveWorld(defaultLook, { world });
   w.update(frame(d));
   look(w, (name) => inside(w).props.batches().find((b) => b.name === `${world}.${name}`)!.mesh);
@@ -116,7 +129,7 @@ describe('World 6: latte stones', () => {
       expect(front[0].y).toBeGreaterThan(back[0].y);
       expect(front.map((p) => p.x)).toEqual(back.map((p) => p.x));
     }
-    for (const d of DEVICES) stand('w6', d, (w, prop) => {
+    for (const d of [...DEVICES, ...MORE]) stand('w6', d, (w, prop) => {
       const latte = prop('latte'), view = clear(w), palms = boxes(inside(w).crowns);
       const seen = boxes({ mesh: latte }).filter((b) => within(b, view) && !palms.some((c) => overlap(b, c)));
       expect(seen.length, d.label).toBeGreaterThanOrEqual(size);
@@ -127,6 +140,9 @@ describe('World 6: latte stones', () => {
       const shown = boxes({ mesh: latte }).filter((b) => b.x1 > view.x0 && b.x0 < view.x1);
       expect(shown.filter((b) => !within(b, view)), `${d.label}: cut off`).toEqual([]);
       expect(shown.filter((b) => palms.some((c) => overlap(b, c))), `${d.label}: under a palm`).toEqual([]);
+      // A set shows all ten stones or none, and a screen on its side shows the two at its sides as well.
+      expect(latte.count % size, d.label).toBe(0);
+      if (d.w > d.h * 1.3) expect(latte.count, d.label).toBe(size * 3);
     });
   });
 });

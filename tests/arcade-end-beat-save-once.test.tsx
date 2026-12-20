@@ -786,7 +786,7 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
     expect(saved()).toEqual([finish]);
   });
 
-  it("Helper switched on during the celebration leaves the saved result as it was, and counts from the next round", async () => {
+  it("Helper switched on during the celebration leaves the finished round unhelped, and counts from the next round", async () => {
     const finish = await baseline();
     await toBeat();
     await press(/^Pause$/);
@@ -796,6 +796,8 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
     await wait(50);
     expect(resultCard()).toHaveLength(1);
     expect(saved()).toEqual([finish]);
+    // Only a dare's save says whether a round was helped, and no World 1 dare level ends in a beat: the round itself tells.
+    expect(run!.state).toMatchObject({ helper: false, helped: false });
     await press(/^Play again$/);
     await frames(1);
     expect(run!.state.helper).toBe(true);
@@ -824,6 +826,13 @@ describe("Palm Patrol W1-8: leaving during the Crown's celebration saves its res
       await toLoss();
       await leave();
       await wait(50);
+      expect(saved()).toEqual([finish]);
+      if (leave !== background) continue;
+      // Coming back and finishing the beat opens the card and saves nothing more.
+      await foreground();
+      await press(/Resume play/);
+      await wait(50);
+      expect(resultCard()).toHaveLength(1);
       expect(saved()).toEqual([finish]);
     }
   });

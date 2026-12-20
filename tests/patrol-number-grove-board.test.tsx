@@ -374,7 +374,7 @@ describe('answering', () => {
     });
 
   it('says the worked hint aloud, once, where Help stays in its place, and in a browser, and moves no focus', async () => {
-    for (const p of [{ os: 'ios', width: 844, height: 390, overlayTop: 0 }, { os: 'web' }]) {
+    for (const p of [{ os: 'ios', width: 844, height: 390, overlayTop: 0 }, { os: 'android', width: 844, height: 390, overlayTop: 0 }, { os: 'web' }]) {
       const { os, ...size } = p;
       Object.assign(runtime, { os, view: null, said: [], reader: [] });
       vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
@@ -385,6 +385,32 @@ describe('answering', () => {
       for (let i = 0; i < 10; i++) await frame();
       expect(runtime.said.filter(x => x === hint.text), os).toHaveLength(1);
       expect(runtime.reader, os).toEqual([]);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('says a hint once only, though the device is turned while it is open, in play or under Pause, and the next hint again', async () => {
+    const upright = { width: 390, height: 844, overlayTop: 48 }, sideways = { width: 844, height: 390, overlayTop: 0 };
+    for (const [from, to] of [[upright, sideways], [sideways, upright]]) {
+      Object.assign(runtime, { view: null, said: [], reader: [] });
+      await mount(from);
+      const heard = (words: string) => runtime.said.filter(x => x === words).length + (runtime.reader as [{ props: { children: unknown } }, string][]).filter(([n]) => n.props.children === words).length;
+      const help = async () => { await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)()); await frame(); };
+      await untilAsking();
+      const [first, second] = facts().map(f => palmWorkedHint(f).text);
+      await help();
+      expect(heard(first)).toBe(1);
+      await update(to); await frame();
+      await update(from); await frame();
+      await update({ active: false }); await update(to); await update(from); await update({ active: true }); await frame();
+      expect(text(byId('grove-hint'))).toContain(first);
+      expect(heard(first)).toBe(1);
+      // The next fact's Help is a new hint.
+      await press(facts()[0].values.indexOf(facts()[0].answer));
+      for (let i = 0; i < 600 && !(runtime.view!.ready && !has('grove-hint')); i++) await frame();
+      await help();
+      expect(heard(second)).toBe(second === first ? 2 : 1);
       await act(async () => tree!.unmount());
       tree = undefined;
     }

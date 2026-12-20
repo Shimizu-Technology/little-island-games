@@ -26,8 +26,11 @@ type V3 = [number, number, number];
 /** How a piece moves: sways in the breeze, bobs on the water, flickers as a light, or holds still. */
 export type PropMotion = 'sway' | 'bob' | 'flicker' | 'still';
 
-/** One placed piece: where it stands on the sand (logical x, y), its turn, its size, and its own phase. */
-export type PropPlace = { readonly x: number; readonly y: number; readonly ry: number; readonly s: number; readonly phase: number };
+/**
+ * One placed piece: where it stands on the sand (logical x, y), its turn, its size, and its own phase. A piece of a
+ * set also carries how far the set is drawn across (`set`, left and right): it shows only while all of that is on screen.
+ */
+export type PropPlace = { readonly x: number; readonly y: number; readonly ry: number; readonly s: number; readonly phase: number; readonly set?: readonly [number, number] };
 
 export type PropKind = {
   readonly name: string;
@@ -273,15 +276,18 @@ export function latteGeometry(): BufferGeometry {
 
 /** A latte set: two parallel rows of five stones each, the way a Chamorro latte house stood. x and y are its middle. */
 export const LATTE_SET = { pairs: 5, apart: 32, rows: 25 } as const;
+/** How far an end stone is drawn past its own middle at size 1: its capstone on the left, its shade on the right. */
+export const LATTE_EDGE = [9.5, 13] as const;
 function latteSet(x: number, y: number, s: number): PropPlace[] {
-  const out: PropPlace[] = [];
-  for (const row of [-0.5, 0.5]) for (let i = 0; i < LATTE_SET.pairs; i++) out.push({ x: x + (i - (LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart * s, y: y + row * LATTE_SET.rows * s, ry: 0, s, phase: 0 });
+  const out: PropPlace[] = [], half = ((LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart;
+  const set = [x - (half + LATTE_EDGE[0]) * s, x + (half + LATTE_EDGE[1]) * s] as const;
+  for (const row of [-0.5, 0.5]) for (let i = 0; i < LATTE_SET.pairs; i++) out.push({ x: x + (i - (LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart * s, y: y + row * LATTE_SET.rows * s, ry: 0, s, phase: 0, set });
   return out;
 }
 /** The latte set across the top of the beach, in the middle of the playfield. None stands farther out: the screen's edge would cut it. */
 const LATTE_SET_XS = [180] as const;
 /** On a wide screen, one more set stands larger in a clearing on either side of the playfield. */
-const LATTE_SIDE_XS = [-118, 478] as const;
+const LATTE_SIDE_XS = [-120, 479] as const;
 
 /** The rising sun's gold path on the sea: warm ovals that widen toward the shore (about 180 u long). */
 export function sunrisePathGeometry(): BufferGeometry {
@@ -355,7 +361,7 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w6':
       return [
         kind({ name: 'latte', material: 'lit', build: latteGeometry, reach: 36,
-          places: () => [...LATTE_SET_XS.flatMap(x => latteSet(x, 30, 0.77)), ...LATTE_SIDE_XS.flatMap(x => latteSet(x, 288, 1.1))] }),
+          places: () => [...LATTE_SET_XS.flatMap(x => latteSet(x, 30, 0.77)), ...LATTE_SIDE_XS.flatMap(x => latteSet(x, 288, 1.04))] }),
         kind({ name: 'sunrisePath', material: 'glow', build: sunrisePathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];

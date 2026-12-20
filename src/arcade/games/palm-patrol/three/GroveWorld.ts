@@ -739,7 +739,7 @@ export class GroveWorld {
     finishOutlined(this.sprouts);
 
     // Each world's own pieces: its canoes, lanterns, trees, leaves, stones and paths on the sea.
-    this.props.place(this.sceneryNow, inView, clock, rm);
+    this.props.place(this.sceneryNow, inView, f, clock, rm);
 
     // High cloud and leaf shadows drifting down the beach.
     reset(this.drift);

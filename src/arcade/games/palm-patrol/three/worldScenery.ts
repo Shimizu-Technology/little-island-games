@@ -76,8 +76,8 @@ export class WorldProps {
     return this.all;
   }
 
-  /** Place this frame's pieces for the scenery now, skipping every piece out of view. */
-  place(scenery: GroveScenery, inView: (x0: number, x1: number, y0: number, y1: number) => boolean, clock: number, reducedMotion: boolean): void {
+  /** Place this frame's pieces for the scenery now, skipping every piece out of view, and every set the screen's sides would cut. */
+  place(scenery: GroveScenery, inView: (x0: number, x1: number, y0: number, y1: number) => boolean, across: { viewLeft: number; viewRight: number }, clock: number, reducedMotion: boolean): void {
     for (const b of this.all) reset(b);
     const worlds = scenery.from === scenery.to ? [scenery.from] : [scenery.from, scenery.to];
     for (const world of worlds) {
@@ -85,6 +85,7 @@ export class WorldProps {
       if (share <= 1e-4) continue;
       for (const { kind, batch, places } of this.ensure(world)) {
         for (const p of places) {
+          if (p.set && (p.set[0] < across.viewLeft || p.set[1] > across.viewRight)) continue;
           const reach = kind.reach * p.s;
           if (!inView(p.x - reach, p.x + reach, p.y - reach, p.y + reach)) continue;
           const t = reducedMotion ? 0 : clock;

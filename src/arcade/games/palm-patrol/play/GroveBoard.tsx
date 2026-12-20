@@ -203,8 +203,12 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   // (In a browser neither call does anything yet: react-native-web's announcement is empty.)
   const hintRef = useRef(null);
   const hintSays = hud.hint?.text, movesReader = !place.hint && Platform.OS !== 'web';
+  // Once for each hint: turning the device while it is open neither says it again nor pulls the reader back to it.
+  const hintTold = useRef(false);
   useEffect(() => {
-    if (!hintSays) return;
+    const before = hintTold.current;
+    hintTold.current = !!hintSays;
+    if (!hintSays || before) return;
     if (movesReader) sendReaderTo(hintRef.current);
     else AccessibilityInfo.announceForAccessibility?.(hintSays);
   }, [hintSays, movesReader]);
