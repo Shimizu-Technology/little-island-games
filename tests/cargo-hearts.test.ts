@@ -193,9 +193,11 @@ describe("Endless Finish", () => {
     }
   });
 
-  it("does nothing in a level", () => {
-    const s = createCargo3D("w1-3", 3);
-    expect(press(s, { type: "finish" })).toBe(s);
+  it("does nothing in a level or in Number Voyage", () => {
+    for (const level of ["w1-3", "learn-1", "learn-8"] as const) {
+      const s = createCargo3D(level, 3);
+      expect(press(s, { type: "finish" }), level).toBe(s);
+    }
   });
 });
 
@@ -219,6 +221,20 @@ describe("Helper switched mid-round", () => {
           expect(validCargo3D(off)).toBe(true);
           expect(cargoResult(off)).toMatchObject({ cleared: false, outcome: "game-over", stars: 0, helped: true });
         }
+  });
+
+  it("never ends a Number Voyage round or gives it hearts, however many waves came, paused or not", () => {
+    for (const rescues of [0, 2, 3, 6])
+      for (const paused of [false, true]) {
+        let s: CargoState = { ...createCargo3D("learn-3", 4, true), rescues };
+        if (paused) s = press(s, { type: "pause" });
+        const off = press(s, { type: "helper", value: false });
+        expect([off.phase, off.hearts, off.rescues, off.helper, off.helped, off.pause], `${rescues}`).toEqual(["play", 0, rescues, false, true, paused ? "paused" : "none"]);
+        expect(validCargo3D(off)).toBe(true);
+        expect(cargoResult(off)).toBeNull();
+        const on = press(off, { type: "helper", value: true });
+        expect([on.phase, on.hearts, on.rescues]).toEqual(["play", 0, rescues]);
+      }
   });
 
   it("changes fall time, lock delay and soft-drop speed by the next tick, and stays marked helped", () => {

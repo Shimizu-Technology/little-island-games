@@ -138,11 +138,11 @@ const cargo = arcadeGames.find(g => g.id === "canoe-cargo")!;
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 const all = (type: string) => root!.root.findAll(n => String(n.type) === type);
 const pressLabel = (label: string) => act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === "function")[0].props.onPress(); });
-/** Lazily loaded modules (the board, its lesson and the Pause controls) arrive; waiting for them is no tap. */
-async function loaded(until: () => boolean) {
-  for (let i = 0; i < 200 && !until(); i++) await act(async () => { await new Promise(r => setTimeout(r, 10)); });
-  expect(until()).toBe(true);
-}
+/** A lazily loaded module (the board, its lesson or the Pause controls) arrives, however slow the computer is. */
+const loaded = (load: () => Promise<unknown>) => act(async () => { await load(); });
+const loadBoard = () => loaded(() => import("../src/arcade/games/canoe-cargo/play/SavedBoard"));
+const loadLesson = () => loaded(() => import("../src/arcade/games/canoe-cargo/play/ShowMe"));
+const loadPause = () => loaded(() => import("../src/arcade/games/canoe-cargo/play/pauseControls"));
 
 /** A made-up child with every world open, saved as the app saves them. */
 function saveWith(helper = false) {
@@ -162,14 +162,14 @@ async function startLevel(id: LevelId) {
   const card = textOf(root!.root.findByProps({ testID: "arcade-start-card" }).parent!);
   heard.said = [];
   await act(async () => { root!.root.findAll(n => textOf(n) === "How to play · show me" && typeof n.props.onPress === "function")[0].props.onPress(); });
-  await loaded(() => all("mock-lesson").length > 0);
+  await loadLesson();
   const frame = root!.root.findAll(n => n.props.testID === "teach-play" && typeof n.props.onTouchEnd === "function")[0];
   const words = frame.props.accessibilityHint as string;
   const lessons = frame.findAll(n => String(n.type) === "mock-lesson").map(n => n.props);
   await act(async () => { frame.props.onTouchStart(); });
   await act(async () => { frame.props.onTouchEnd(); });
   // The 3D board is loaded the first time a round shows it.
-  await loaded(() => all("mock-cargo").length + all("mock-cargo-2d").length > 0);
+  await loadBoard();
   return { map, card, words, lessons, said: [...heard.said] };
 }
 /** The bar over the round: only Back and Pause, with the board's framing starting below it. */
@@ -183,7 +183,7 @@ function slimBar(board: ReactTestInstance) {
 /** Pauses, checks the sheet shows "Show buttons", "Drag feel" and the meter for this round, and resumes. */
 async function pauseSheet(id: LevelId) {
   await pressLabel("Pause");
-  await loaded(() => all("mock-meter").length > 0);
+  await loadPause();
   const sheet = textOf(root!.root);
   for (const words of ["Show buttons", SHOW_BUTTONS_DETAIL, "Drag feel", DRAG_FEEL_DETAIL, "Gentle 0.80×", "Standard 1.00×", "Snappy 1.25×"]) expect(sheet, words).toContain(words);
   expect(all("mock-meter").map(m => (m.props.level as { id: string }).id)).toEqual([id]);
@@ -251,7 +251,8 @@ describe("Number Voyage on the arcade screen, as the game ships", () => {
     const run = botPlay(realEngine, s, how === "wave" ? { pileUp: sight => sight.rescues === 0 } : {});
     expect(run.ok, run.reason).toBe(true);
     expect(run.state.phase).toBe("cleared");
-    if (how === "wave") expect(run.state.rescues).toBeGreaterThan(0);
+    // Each round is helped for its own reason alone, so neither can stand in for the other.
+    expect({ missed: voyageMissed(run.state) > 0, wave: run.state.rescues > 0 }).toEqual({ missed: how === "missed sum", wave: how === "wave" });
     return { result: cargoResult(run.state)!, state: run.state };
   }
   async function finish(id: LevelId, end: End) {

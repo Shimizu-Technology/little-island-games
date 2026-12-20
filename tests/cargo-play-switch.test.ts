@@ -601,6 +601,7 @@ describe('as it ships, loaded with the real switch (CC1.17)', () => {
       // The level's own card: today's id and name, its canoe target and its proved seeds, served from that pool.
       const own = choose.cargo3DLevel(level, sw.CARGO_3D)!;
       expect(level, id).toEqual(own);
+      expect(level.name, id).toBe(old.cargoLevel(level.id).name);
       expect(shipped.level(level.id), id).toEqual(own);
       expect(board.props.level, id).toEqual(own);
       expect(board.props.scenery, id).toEqual([voyage ? 'w1' : level.world]);

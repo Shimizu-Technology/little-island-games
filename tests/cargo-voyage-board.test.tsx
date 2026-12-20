@@ -67,7 +67,7 @@ const { withCargo3D } = await import('../src/arcade/games/canoe-cargo/play/entry
 const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
 const { cargoResult, cellsAt, createCargo3D, landingRow } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { cargoRowPreview } = await import('../src/arcade/games/canoe-cargo/cargo/voyage');
-const { voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
+const { cargoTarget, voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const words = await import('../src/arcade/games/canoe-cargo/play/words');
 const { finishPlace, HUD, HUD_SNUG, sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
@@ -437,6 +437,30 @@ describe('"Tide makes room!" and Continue', () => {
     expect(result.stars).toBe(1);
     expect(result.detail).toBe('6 canoes sailed · 3 matching sums');
     expect(result.detail).not.toMatch(/heart|rescue/i);
+  });
+
+  it('hands the screen the round as the rules ended it: helped after a wave or a row that missed the sum, not helped after a clean round', () => {
+    for (const how of ['clean', 'missed sum', 'wave'] as const) {
+      const props = mount();
+      frames(2);
+      if (how === 'wave') fillTheHold();
+      // The last row: eight 1s in the bottom row, and an upright plank that drops into its last column, one canoe short of the target.
+      const s = run().state, board: (CargoRun['state']['board'][number])[] = s.board.map(() => null);
+      for (let c = 0; c < 8; c++) board[13 * 9 + c] = { kind: 'crate', value: 1, stuck: false };
+      const canoes = cargoTarget('learn-1')! - 1;
+      act(() => {
+        run().state = { ...s, board, high: false, phase: 'play', beat: 0, pause: 'none', buffer: null, canoes, lines: canoes / 2, piece: { ...s.piece, bundle: 0, turn: 1, value: how === 'missed sum' ? 2 : 1 }, col: 7, row: 0 };
+        run().press('drop');
+      });
+      frames(120);
+      const helped = how !== 'clean';
+      expect(run().state, how).toMatchObject({ phase: 'cleared', helped });
+      const result = cargoResult(run().state)!;
+      expect(props.onEnd, how).toHaveBeenCalledExactlyOnceWith({ result, helped });
+      expect(props.onResult, how).toHaveBeenCalledExactlyOnceWith(result, helped);
+      act(() => tree?.unmount());
+      tree = undefined;
+    }
   });
 });
 
