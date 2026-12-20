@@ -307,7 +307,7 @@ describe("Leaf Repair", () => {
     for (const l of patrolLevels.filter((x) => x.world === "w5" || x.world === "w6")) {
       const e = over(courseFor(l, 3)),
         s = { ...e.create(3), breeze: null },
-        gap = l.shieldGap;
+        gap = l.shieldGap as 0 | 1 | 2;
       gaps.add(gap);
       const worn = ([0, 1, 2] as const).map((i) => (i === gap ? 0 : 1));
       // The Islander stands right under the gap, so nearest-shield never explains the choice.
