@@ -124,9 +124,11 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 const latest = { save: null as Save | null };
 function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
-const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
+/** The test moves the clock itself, so a busy machine can't end the clear beat before the child leaves. */
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // The round's entropy: the screen's seed is then the fixture's.
@@ -136,10 +138,14 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = undefined;
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  try {
+    if (root) await act(async () => { root!.unmount(); });
+  } finally {
+    root = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
 
 const pressables = (label: RegExp) => root!.root.findAll(n => typeof n.props.onPress === "function" && !n.props.disabled && (label.test(textOf(n)) || label.test(String(n.props.accessibilityLabel ?? ""))));

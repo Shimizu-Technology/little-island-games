@@ -18,7 +18,7 @@ describe.skipIf(exportedTree)("island picture dictionary files", () => {
     expect(problems).toEqual([]);
     expect(count).toBeGreaterThanOrEqual(400);
     expect(totalBytes).toBeLessThanOrEqual(1024 * 1024);
-  }, 60000);
+  });
 
   it("accepts the kit's own output and rejects what the style guide forbids", () => {
     expect(checkPicture(good)).toEqual([]);
