@@ -99,8 +99,6 @@ const { proveLevelRun } = await import('../src/arcade/games/rail-parade/parade/p
 const { COUNT_MS } = await import('../src/arcade/games/rail-parade/parade/tuning');
 const { surfaceAction } = await import('../src/arcade/games/rail-parade/play/touchSurface');
 const { START_WORDS } = await import('../src/arcade/games/rail-parade/play/voice');
-const { railLevel } = await import('../src/arcade/games/rail-parade/engine');
-const choose = await import('../src/arcade/games/rail-parade/play/choose');
 const { BOTTOM_REACH, SIDE_REACH } = await import('../src/arcade/games/rail-parade/three/camera');
 const { PAD_HEIGHT, PAD_WIDTH } = await import('../src/arcade/games/rail-parade/play/Arrows');
 
@@ -109,12 +107,8 @@ const W1 = paradeLevel('w1-1')!;
 let size = { width: 390, height: 844 };
 /** The screen's pixels per point: the GL surface reports its buffer in pixels, as a real device's does. */
 let dpr = 3;
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const served = choose.RAIL_3D as Set<string>, shipped = [...served];
-const restoreRail = () => { served.clear(); for (const w of shipped) served.add(w); };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
-  served.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { os: 'ios', gl: null, state: null, arrows: [], framing: null, reduced: [], surface: [], keys: [], reader: false, readerListeners: [], said: [], settings: {}, written: [], reduceMotion: false, clock: 0 });
   size = { width: 390, height: 844 };
@@ -124,7 +118,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  restoreRail();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -278,62 +271,39 @@ describe('the "Show arrows" switch', () => {
     expect((await frame()).queue.length).toBeGreaterThan(0);
   });
 
-  it('is a switch on the Pause sheet of a 3D level, off by default, saved as Rail Parade\'s own setting', async () => {
-    (choose.RAIL_3D as Set<string>).add('w1');
-    (choose.RAIL_3D as Set<string>).add('endless');
+  it('is a switch on the Pause sheet, off by default, saved as Rail Parade\'s own setting', async () => {
     let sheet!: ReactTestRenderer;
-    await act(async () => { sheet = create(<RailPauseExtra level={W1} />); });
+    await act(async () => { sheet = create(<RailPauseExtra />); });
     const row = sheet.root.findByType('ToggleRow' as never);
     expect(row.props.label).toBe('Show arrows');
     expect(row.props.value).toBe(false);
     await act(async () => row.props.onChange(true));
     expect(runtime.written).toEqual([{ railArrows: true }]);
     runtime.settings = { railArrows: true };
-    await act(async () => sheet.update(<RailPauseExtra level="endless" />));
+    await act(async () => sheet.update(<RailPauseExtra />));
     expect(sheet.root.findByType('ToggleRow' as never).props.value).toBe(true);
     // Crab Crossing's own arrows setting does not move it.
     runtime.settings = { crossingArrows: true };
-    await act(async () => sheet.update(<RailPauseExtra level="endless" />));
+    await act(async () => sheet.update(<RailPauseExtra />));
     expect(sheet.root.findByType('ToggleRow' as never).props.value).toBe(false);
     await act(async () => sheet.unmount());
   });
 
-  it('is what plays.tsx\'s lazy Pause piece draws once it loads, on a switched-on level only', async () => {
-    (choose.RAIL_3D as Set<string>).add('w1');
+  it('is what plays.tsx\'s lazy Pause piece draws once it loads', async () => {
     runtime.settings = { railArrows: true };
     let sheet!: ReactTestRenderer;
-    await act(async () => { sheet = create(<LazyRailPauseExtra level={W1} />); });
+    await act(async () => { sheet = create(<LazyRailPauseExtra />); });
     // The real piece arrives with its import, a moment after the sheet first draws.
     for (let i = 0; i < 20 && !sheet.root.findAll((n: ReactTestInstance) => n.type === ('ToggleRow' as never)).length; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     const row = sheet.root.findByType('ToggleRow' as never);
     expect(row.props.label).toBe('Show arrows');
     expect(row.props.value).toBe(true);
-    await act(async () => sheet.update(<LazyRailPauseExtra level={railLevel('w2-1')} />));
-    expect(sheet.toJSON()).toBeNull();
     await act(async () => sheet.unmount());
   });
 
-  it('shows nothing on a switched-off level\'s Pause sheet while World 1 and Endless are switched on', async () => {
-    (choose.RAIL_3D as Set<string>).add('w1');
-    (choose.RAIL_3D as Set<string>).add('endless');
-    for (const settings of [{}, { railArrows: true }]) {
-      runtime.settings = settings;
-      let sheet!: ReactTestRenderer;
-      await act(async () => { sheet = create(<RailPauseExtra level={railLevel('w2-1')} />); });
-      expect(sheet.toJSON(), `w2-1 ${JSON.stringify(settings)}`).toBeNull();
-      await act(async () => sheet.update(<RailPauseExtra level={railLevel('learn-1')} />));
-      expect(sheet.toJSON(), `learn-1 ${JSON.stringify(settings)}`).toBeNull();
-      // The switched-on world beside it still shows the switch.
-      await act(async () => sheet.update(<RailPauseExtra level={railLevel('w1-1')} />));
-      expect(sheet.root.findByType('ToggleRow' as never).props.label).toBe('Show arrows');
-      await act(async () => sheet.unmount());
-    }
-  });
-
-  it('leaves a switched-off level\'s Pause sheet as it was, and never changes Crab Crossing\'s default', async () => {
+  it('never changes Crab Crossing\'s default', async () => {
     let sheet!: ReactTestRenderer;
-    await act(async () => { sheet = create(<RailPauseExtra level={railLevel('w1-1')} />); });
-    expect(sheet.toJSON()).toBeNull();
+    await act(async () => { sheet = create(<CrossingPauseExtra level={crossingLevel('w1-1')!} />); });
     for (const settings of [{}, { railArrows: true }, { railArrows: false }]) {
       runtime.settings = settings;
       await act(async () => sheet.update(<CrossingPauseExtra level={crossingLevel('w1-1')!} />));
@@ -600,7 +570,7 @@ describe('#392 on the web, and under the Pause sheet', () => {
   /** The Pause sheet's "Show arrows" switch, turned to `on`, as the store saves it. */
   async function showArrows(on: boolean) {
     let sheet!: ReactTestRenderer;
-    await act(async () => { sheet = create(<RailPauseExtra level={W1} />); });
+    await act(async () => { sheet = create(<RailPauseExtra />); });
     await act(async () => sheet.root.findByType('ToggleRow' as never).props.onChange(on));
     await act(async () => sheet.unmount());
     runtime.settings = { ...runtime.settings, ...runtime.written.at(-1) };
@@ -609,7 +579,6 @@ describe('#392 on the web, and under the Pause sheet', () => {
   }
 
   it('hides the pad on the web by default, though React Native Web says a screen reader is on, and the switch turns it on and off', async () => {
-    (choose.RAIL_3D as Set<string>).add('w1');
     webPage();
     // React Native Web 0.21 answers isScreenReaderEnabled() with true for every visitor.
     runtime.reader = true;

@@ -7,7 +7,6 @@ import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { CARGO_3D } from "./games/canoe-cargo/play/switch";
-import { railWholeGame } from "./games/rail-parade/play/switch";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
@@ -54,8 +53,8 @@ export type ClosetWords = {
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and, wherever a world plays the 3D canoe hold, pictures Poko himself in each outfit in place of the canoe
  * picture and its outfit badge; with the switch empty its closet is today's. Rail Parade's closet keeps
- * today's words ("Dress Rilla") and, once every mode plays the 3D parade, pictures the child's Islander
- * leading Rilla in each outfit, with her chicks behind; until then its closet is today's. Beach Ball's unlocks
+ * the words "Dress Rilla" and pictures the child's Islander leading Rilla in each outfit, with her
+ * chicks behind. Beach Ball's unlocks
  * are the paddle designs the child's Islander uses, wherever a world plays the 3D beach, each pictured by
  * itself; with the switch empty its closet is today's "Dress Bibi", whatever the registry calls its hero.
  */
@@ -77,7 +76,7 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
   } : outfitWords({ hero: "Bibi" }),
-  "rail-parade": game => railWholeGame() ? { ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" } : undefined,
+  "rail-parade": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" }),
 };
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */

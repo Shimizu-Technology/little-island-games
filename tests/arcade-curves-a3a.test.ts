@@ -1,20 +1,21 @@
 /**
- * A3a Arcade curves (AR-02 Shell Song, AR-03 Rail Parade, AR-05 Palm Patrol), and Crab Crossing's curve on the boundary table.
- * Crab Crossing's own seeds, proofs and world rules are held by tests/crossing-levels.test.ts and tests/crossing-proofs.test.ts.
+ * A3a Arcade curves (AR-02 Shell Song, AR-05 Palm Patrol), and Rail Parade's and Crab Crossing's curves on the boundary table.
+ * Rail Parade's own seeds, proofs and world rules are held by tests/parade-*.test.ts; Crab Crossing's by
+ * tests/crossing-levels.test.ts and tests/crossing-proofs.test.ts.
  * Continuity itself is enforced by the AR-00 boundary table (tests/arcade-boundaries.test.ts); these
  * tests hold each row's own acceptance: witnesses for every scored seed, Helper off and on at 60 Hz.
  */
 import { describe, expect, it } from "vitest";
 import { createSong, noteDuration, songLevel, songLevels, songMotifUnits, songResult, songStep, songTransition, SONG_PHRASE_STEP } from "../src/arcade/games/shell-song/engine";
-import { createRail, railLevel, railLevels, railScoredSeed, railTick } from "../src/arcade/games/rail-parade/engine";
+import { allParadeLevels } from "../src/arcade/games/rail-parade/play/allLevels";
+import { endlessSeeds, paradeServedSeed } from "../src/arcade/games/rail-parade/parade/levels";
 import { allCrossingLevels, crossingSeed } from "../src/arcade/games/crab-crossing/crossing/levels";
 import { createPalm, palmLevel, palmLevels, palmStep, palmTransition, palmWorkload, validPalm, PALM_BURST_LIMIT, PALM_SAFE_ROW, PALM_WAVE_BREAK, type PalmLevel, type PalmState } from "../src/arcade/games/palm-patrol/engine";
 import { boundaryTables, easings } from "../src/arcade/boundaries";
 import { allLevelIds, type ArcadeId, type LevelId } from "../src/arcade/types";
 import { arcadeTransition, emptyArcade, validArcade, type ArcadeSave } from "../src/arcade/progress";
 import { readFileSync } from "node:fs";
-import { pilotRun, railWitness } from "./helpers/arcade-pilots";
-import { certified as railCertified } from "../src/arcade/games/rail-parade/certified";
+import { pilotRun } from "./helpers/arcade-pilots";
 import { certified as palmCertified } from "../src/arcade/games/palm-patrol/certified";
 import { palmDamaged, palmOverlaps, palmParsFromReplays, palmProbe, palmReplay, PALM_SEEDS, type PalmPilot } from "./helpers/palm-replay";
 import { exportedTree } from "./helpers/exported-tree";
@@ -72,31 +73,17 @@ describe("AR-02 Shell Song: motif units, new phrases, paired echoes, a long fina
   });
 });
 
-describe("AR-03 Rail Parade: tick continuity and a certified scored seed pool", () => {
-  it("never slows the step at a world entry, start or peak, and keeps the old top speed", () => {
+describe("Rail Parade: the step never slows, and every round plays only proved seeds", () => {
+  it("never slows the step at a world entry, start or peak", () => {
     const r = rows("rail-parade");
     for (let i = 1; i < r.length; i++) { expect(r[i].values.tick!).toBeLessThanOrEqual(r[i - 1].values.tick!); expect(r[i].values.tickPeak!).toBeLessThanOrEqual(r[i - 1].values.tickPeak!); }
-    expect(railLevel("w6-8").tick).toBeCloseTo(0.113, 6);
-    expect(railLevel("w4-1").tick).toBeLessThan(railLevel("w3-8").tick);
   });
-  it("plays scored levels only from the pool and leaves Endless free", () => {
-    for (const l of railLevels) {
-      expect(l.seeds).toEqual(railCertified.levels[l.id].seeds);
-      expect(new Set(l.seeds).size).toBe(8);
-      for (const entropy of [0, 1, 7, 8, 0xffffffff, 123456789]) expect(l.seeds).toContain(railScoredSeed(l, entropy));
+  it("plays every level and Endless only from their eight proved seeds", () => {
+    for (const l of allParadeLevels) {
+      expect(new Set(l.seeds).size, l.id).toBe(8);
+      for (const entropy of [0, 1, 7, 8, 0xffffffff, 123456789]) expect(l.seeds).toContain(paradeServedSeed(l, entropy));
     }
-    expect(railScoredSeed("endless", 987654)).toBe(987654);
-  });
-  it.each(railLevels.map(l => [l.id] as const))("%s: every pooled seed has a no-bump witness within par, Helper off and on", id => {
-    const l = railLevel(id);
-    for (const seed of l.seeds) for (const helper of [false, true]) {
-      const run = railWitness(l, seed, helper);
-      expect(run.helper).toBe(helper);
-      expect(run.result?.cleared, `${id} seed ${seed} helper ${helper}`).toBe(true);
-      expect(run.bumps).toBe(0);
-      expect(run.moves).toBeLessThanOrEqual(l.par);
-      expect(run.result?.stars).toBe(3);
-    }
+    expect(endlessSeeds).toContain(paradeServedSeed("endless", 987654));
   });
 });
 
@@ -421,11 +408,9 @@ describe("A3a dares and saves", () => {
     }
   });
   it("versions every changed descriptor, so a round says which curve it played", () => {
-    for (const l of [...songLevels, ...railLevels, ...palmLevels]) expect(l.rulesVersion, l.id).toBe(2);
-    // Crab Crossing's levels are version 3: the 3D crossing with distance, rest share and shell goals.
-    for (const l of allCrossingLevels) expect(l.rulesVersion, l.id).toBe(3);
+    for (const l of [...songLevels, ...palmLevels]) expect(l.rulesVersion, l.id).toBe(2);
+    // Rail Parade's and Crab Crossing's levels are version 3: the 3D parade and the 3D crossing.
+    for (const l of [...allParadeLevels, ...allCrossingLevels]) expect(l.rulesVersion, l.id).toBe(3);
     expect(createSong(songLevel("w6-1"), 3).level).toMatchObject({ rulesVersion: 2 });
-    expect(createRail(railLevel("w2-1"), railLevel("w2-1").seeds[0]).level).toMatchObject({ rulesVersion: 2 });
-    expect(railTick(createRail(railLevel("w4-1"), 1))).toBeCloseTo(railLevel("w4-1").tick, 9);
   });
 });

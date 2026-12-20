@@ -37,8 +37,8 @@ export const arcadeFeel: Record<string, Feel> = {
   'lagoon-land': 'medium', 'lagoon-splash': 'medium', 'lagoon-shell': 'tap', 'lagoon-thump': 'heavy',
   'lagoon-power': 'success', 'run-near': 'warning', 'run-edge': 'warning',
   'clear': 'success', 'sticker': 'success', 'checkpoint': 'success', 'star': 'success',
-  'rail-step': 'tap', 'rail-chirp': 'tap', 'rail-nest': 'success', 'coral': 'heavy', 'bump': 'heavy',
-  // The 3D garden: a light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest, a soft thud on a bump.
+  'coral': 'heavy', 'bump': 'heavy',
+  // Rail Parade's garden: a light tick on a turn, a crisp pop on a pickup, a warm pulse at the nest, a soft thud on a bump.
   'rail-swoosh-up': 'select', 'rail-swoosh-right': 'select', 'rail-swoosh-down': 'select', 'rail-swoosh-left': 'select',
   'rail-mango': 'tap', 'rail-cozy': 'success', 'rail-bonk': 'soft',
   // Palm Patrol's 3D grove: the lightest tick on a toss, a crisp pop on a net, a warm pulse on a power-up caught,
