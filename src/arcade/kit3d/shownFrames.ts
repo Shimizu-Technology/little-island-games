@@ -23,8 +23,9 @@ export type ShownFrames = () => number[] | undefined;
 
 /**
  * A reader for one GL surface, or undefined where expo-gl has no getter (web, Android, an older build).
- * The getter is first called by the first `shown()`, so a build with no frame meter never calls it. That
- * first call only marks the start, and settles for good whether this surface has a log.
+ * This reader first calls the getter at the first `shown()` (GLStage's backlog reads the count on its own
+ * each tick, so that never moves what a meter sees). That first call only marks the start, and settles for
+ * good whether this surface has a log.
  */
 export function shownFrames(contextId: number, read: ReadPresented | null | undefined): ShownFrames | undefined {
   if (!read) return undefined;
