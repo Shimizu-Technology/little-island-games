@@ -17,21 +17,13 @@ import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { GLIDER_LENGTH } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { flightView, ISLANDER_OVAL_W, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { FLIGHT_SCREENS, roundHeader } from './helpers/flight-header';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
-/** #381's eight screens (tests/flight-worlds-play.test.ts): the shared header's height at text size 1 and at the largest text. */
-const SCREENS = [
-  { width: 390, height: 844, header: [119, 154] },
-  { width: 320, height: 568, header: [80, 193] },
-  { width: 844, height: 390, header: [48, 48] },
-  { width: 568, height: 320, header: [48, 48] },
-  { width: 820, height: 1180, header: [84, 119] },
-  { width: 1180, height: 820, header: [72, 72] },
-  { width: 1024, height: 1366, header: [84, 119] },
-  { width: 1366, height: 1024, header: [72, 72] },
-] as const;
+/** #381's eight screens (tests/helpers/flight-header.ts). Each level is played under its own header, from the shared header's rule. */
+const SCREENS = FLIGHT_SCREENS;
 type Rect = { x0: number; x1: number; y0: number; y1: number };
 const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 const p = new Vector3();
@@ -136,10 +128,10 @@ describe('Tavi in Number Canopy, on every screen, at every text size', () => {
     const report: Record<string, string> = {};
     const fails: string[] = [];
     for (const text of [0, 1] as const) {
-      const header = size.header[text];
       const tally: Tally = { frames: 0, ahead: 0, nearest: Infinity, wallAt: -1e9 };
       for (let l = 0; l < canopyLevels.length; l++) {
         // Answering at once and after two seconds' thought (fewer levels for the slower child: the same moments, longer).
+        const header = roundHeader(size, canopyLevels[l])[text];
         playLevel(header, text, l, size, 0, l % 2 === 1, tally, fails);
         if (l % 4 === 0) playLevel(header, text, l, size, 2, false, tally, fails);
       }
