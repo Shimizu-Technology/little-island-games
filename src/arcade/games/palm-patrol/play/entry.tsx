@@ -49,7 +49,7 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     // With no level, Number Grove's intro is the 3D one only while Number Grove is on, and the arcade's only while an
     // arcade world or Endless is on. With every world on (the gate build), every level hears the 3D intro.
     speech: (learning, together, level) => (level !== undefined ? playsPalm3D(level, on) : learning ? on.has('learn') : [...on].some(world => world !== 'learn'))
-      ? (learning ? GROVE_SPEECH : PATROL_SPEECH)
+      ? ((level !== undefined ? isGrove(level) : learning) ? GROVE_SPEECH : PATROL_SPEECH)
       : today.speech(learning, together, level),
     // With no level given, today's words stay; the shared screen passes the level it shows. A 3D level's words
     // match its lesson: the arcade's slide and hold, or Number Grove's direct tap.

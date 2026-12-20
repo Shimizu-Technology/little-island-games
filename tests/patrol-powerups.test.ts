@@ -17,6 +17,8 @@ import {
   PALM_Y,
   RAIL_Y,
   REPAIR_BREEZE_TICKS,
+  SHIELD_BUMPS,
+  SHIELD_X,
   SHIELD_Y,
   TICKS_PER_SECOND,
   TWIN_TICKS,
@@ -298,6 +300,25 @@ describe("Leaf Repair", () => {
     expect(viewIn(e.course(full), full).breeze).toEqual({ kind: "repair", seconds: 3 });
     // Its 3.0 s runs out with the palms clear.
     expect(ticks(e, { ...full, diveClock: 0, beetles: full.beetles.map((b) => ({ ...b })) }, REPAIR_BREEZE_TICKS + 1).breeze).toBe(null);
+  });
+
+  it("leaves the gap open on every level of Worlds 5 and 6, whichever shield is missing, and mends the worn ones", () => {
+    const gaps = new Set<number>();
+    for (const l of patrolLevels.filter((x) => x.world === "w5" || x.world === "w6")) {
+      const e = over(courseFor(l, 3)),
+        s = { ...e.create(3), breeze: null },
+        gap = l.shieldGap;
+      gaps.add(gap);
+      const worn = ([0, 1, 2] as const).map((i) => (i === gap ? 0 : 1));
+      // The Islander stands right under the gap, so nearest-shield never explains the choice.
+      let t = catchRepair(e, { ...s, shields: worn }, worn, SHIELD_X[gap]);
+      expect([t.shields[gap], t.shields.reduce((a, b) => a + b)], l.id).toEqual([0, 3]);
+      const full = worn.map((n) => n * SHIELD_BUMPS);
+      t = catchRepair(e, s, full, SHIELD_X[gap]);
+      expect(t.shields, l.id).toEqual(full);
+      expect(t.breeze, l.id).toEqual({ kind: "repair", left: REPAIR_BREEZE_TICKS });
+    }
+    expect([...gaps].sort()).toEqual([0, 1, 2]);
   });
 
   it("blows a diver back through the gap lane; it can't dive again until it has settled in its slot", () => {

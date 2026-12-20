@@ -121,7 +121,7 @@ describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
       expect(card.goals, level.id).toHaveLength(3);
       expect(card.goals.join(' '), level.id).not.toMatch(/under|\ds\b|second|time/i);
     }
-    // Number Grove has no 3D levels yet and keeps today's cards.
+    // Number Grove is not in this test's set, so it keeps today's cards.
     for (const level of today.levels.filter(l => l.world === 'learn')) expectToday(on, level);
   });
 

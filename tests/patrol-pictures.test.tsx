@@ -9,7 +9,7 @@
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -35,12 +35,14 @@ import type { LevelId } from "../src/arcade/types";
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+const shipped = vi.hoisted(() => ({ worlds: [] as string[] }));
 
 // The checkpoint's worlds, World 1 and Endless, set here on their own so this file keeps testing a world still
 // switched off. The app ships every world on since PP1.16 (tests/patrol-switch.test.ts checks that set).
 vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
   const on = real.PALM_3D as Set<string>;
+  shipped.worlds = [...on];
   on.clear();
   on.add("w1");
   on.add("endless");
@@ -213,6 +215,12 @@ afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
   vi.unstubAllGlobals();
+});
+
+afterAll(() => {
+  const on = PALM_3D as Set<string>;
+  on.clear();
+  for (const world of shipped.worlds) on.add(world);
 });
 
 describe("Coco's launcher designs", () => {

@@ -70,7 +70,7 @@ const CROWN_WIDE = 480;
 const CROWN_NARROW = 290;
 
 /**
- * World 1 and Endless in 3D (spec: Off switch): the child's own Islander slides along the beach with Coco,
+ * The six arcade worlds and Endless in 3D (spec: Off switch): the child's own Islander slides along the beach with Coco,
  * tossing nets at the beetles. The round lives outside React (controller.ts) and the grove draws on each
  * frame; React draws the slim bar, the words over the grove, the Crown's arrival banner and pip bar, and Finish
  * from what the round publishes. Every hit, net, catch and bump is drawn in the grove itself (effects.ts), and
