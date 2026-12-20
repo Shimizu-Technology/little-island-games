@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { emptyRoot, manifestAsset, packAsset, validFamily, type FamilyManifest, type PackRow, type RootFamily } from '../src/puzzles/bank';
 import { pickFromManifest } from '../src/puzzles/today';
-import { bakeFamily, generatedAssets, productionDirs, readCatalog, sweepOrphans, verifyCatalog, type CatalogDirs } from '../scripts/puzzles/pipeline';
+import { bakeFamily, generatedAssets, productionDirs, readCatalog, sweepOrphans, verifyCatalog, verifyFamily, type CatalogDirs } from '../scripts/puzzles/pipeline';
 import { logicProofFamily, mazeProofFamily } from '../scripts/puzzles/proof-families';
 import { families } from '../scripts/puzzles/families';
 import { BYTE_MODEL } from '../scripts/puzzles/byte-model';
@@ -324,6 +324,15 @@ describe('R7: allocation is a whole-catalog invariant', () => {
     bakeFamily(two, { dirs: d });
     return { d, one, two };
   };
+  it('adds up families checked elsewhere as if it had checked them, and checks any it was not given', () => {
+    const { d, one, two: baked } = twoFamilies(), two = { ...baked, adapter: { ...baked.adapter, engine: 'other' } }, specs = [one, two] as never[];
+    const here = verify(d, specs), check = (id: string, spec: unknown) => verifyFamily(d, readCatalog(d), id, spec as FamilySpec<unknown>, { byteModel: false });
+    expect(here.errors.join()).toMatch(/toy-two: engine mismatch/);
+    const checks = new Map([['toy', check('toy', one)], ['toy-two', check('toy-two', two)]]);
+    expect(verify(d, specs, { checked: checks })).toEqual(here);
+    checks.delete('toy-two');
+    expect(verify(d, specs, { checked: checks })).toEqual(here);
+  });
   it('reports counters behind the published ranges', () => {
     const d = dirs(), spec = toy(16);
     bakeFamily(spec, { dirs: d });
