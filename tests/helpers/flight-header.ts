@@ -10,6 +10,10 @@
  *   overlaid header has no line under it.
  * - On its side it is only Back and Pause: the controls bar, 48 pt below the top inset at every text size
  *   (ARCADE_CONTROLS_BAR, which tests/flight-play-header.test.tsx pins as the board's `overlayTop`).
+ * - Upright on a phone where the usual header would leave the HUD no room (#427), it is that controls bar too: the
+ *   header the board gets is the one Fruit Bat's own choice gives (play/header.ts `flightRoundHeaderMode`), so the
+ *   flight's tests check the HUD and the slot under it. tests/flight-controls-header.test.ts checks that choice
+ *   against the rules worked out here, with each screen's own top inset.
  */
 import { arcadeGames, flightWorlds } from '../../src/arcade/registry';
 import { arcadeDares } from '../../src/arcade/dares';
@@ -17,6 +21,7 @@ import { flightLevels } from '../../src/arcade/games/fruit-bat-flight/flight/lev
 import { canopyLevels } from '../../src/arcade/games/fruit-bat-flight/flight/canopy';
 import { FLIGHT_DARE_WORDS } from '../../src/arcade/games/fruit-bat-flight/play/words';
 import { headerLines, PHONE_SHORT_SIDE, ROUND_HEADER_CHROME, ROUND_HEADER_MAX, roundHeaderText } from '../../src/arcade/roundHeaderFit';
+import { flightRoundHeaderMode } from '../../src/arcade/games/fruit-bat-flight/play/header';
 
 export type Insets = { top: number; bottom: number; left: number; right: number };
 export type HeaderScreen = { width: number; height: number; insets: Insets };
@@ -77,9 +82,15 @@ export function uprightHeader(s: HeaderScreen, fontScale: number, line: string) 
   return s.insets.top + 8 + Math.max(44, text) + 8;
 }
 
-/** The header over the flight at `fontScale` for round line `line`: the usual header upright, the controls bar on its side. */
+/** The header Fruit Bat chooses for its 3D rounds on screen `s` at `fontScale`, under the screen's own top safe area (every round alike). */
+export const chosenMode = (s: HeaderScreen, fontScale: number) => flightRoundHeaderMode({ width: s.width, height: s.height, fontScale, topInset: s.insets.top });
+
+/**
+ * The header over the flight at `fontScale` for round line `line`: the controls bar on its side, and upright where
+ * Fruit Bat chooses it; else the usual header.
+ */
 export const flightHeader = (s: HeaderScreen, fontScale: number, line: string) =>
-  s.width > s.height ? s.insets.top + CONTROLS_BAR : uprightHeader(s, fontScale, line);
+  chosenMode(s, fontScale) === 'controls' ? s.insets.top + CONTROLS_BAR : uprightHeader(s, fontScale, line);
 
 /** The two text sizes the flight's tests check: 1, and the largest there is (iOS's largest is over 3x; every cap is below it). */
 export const TEXT_SCALES = [1, Infinity] as const;

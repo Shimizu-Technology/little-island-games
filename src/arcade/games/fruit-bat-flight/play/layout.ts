@@ -16,8 +16,7 @@
  * row at text size 1 would still wrap too far (the smallest phone), the pills drop their words and keep their
  * numbers, as Crab Crossing's HUD drops "ROWS"; the spoken labels keep every word.
  */
-import { WORLD_H, LEAVES_MIN_SCREEN, projectFlightPoint, type FlightView as ScreenView } from '../three/view';
-import { RIDER_BOX } from '../three/tavi';
+import { WORLD_H, LEAVES_MIN_SCREEN, projectFlightPoint, RIDER_BOX, type FlightView as ScreenView } from '../three/view';
 import { STILL_CUE_PILL } from './stillCueLook';
 
 export type Box = { x0: number; y0: number; x1: number; y1: number };
