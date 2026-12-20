@@ -1,8 +1,9 @@
 import { BoardTouchView } from '../../gestures/BoardPan';
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
+import { Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
 import Svg, { Circle, Line, SvgXml } from 'react-native-svg';
 import { Button, C, Copy, Heading } from '../../components/ui';
+import { announce, useScreenReader } from '../../components/screenReader';
 import { Text } from '../../components/Text';
 import { useSoundControls } from '../../components/Audio';
 import { SearchPicturesContext } from './picture-context';
@@ -37,7 +38,7 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
   useEffect(() => { if (!active) keyboard.current?.blur(); }, [active]);
   const cap = atLarge(fontScale, 1.3), copyCap = atLarge(fontScale, 1.5);
   const feedback = useContext(GridFeedback), interaction = useContext(GridInteraction), sound = useSoundControls(active);
-  const [first, setFirst] = useState<[number | null, number | null]>([null, null]), [previews, setPreviews] = useState<Pointer[]>([]), [zoom, setZoom] = useState(false), [notice, setNotice] = useState(''), [screenReader, setScreenReader] = useState(false);
+  const [first, setFirst] = useState<[number | null, number | null]>([null, null]), [previews, setPreviews] = useState<Pointer[]>([]), [zoom, setZoom] = useState(false), [notice, setNotice] = useState(''), screenReader = useScreenReader();
   const pointers = useRef(new Map<string, Pointer>()), frame = useRef<View>(null), accepted = useRef(state.edits), firstRef = useRef(first);
   const rows = p.cells.length, columns = p.cells[0].length, pictures = useContext(SearchPicturesContext);
   // Easy boards offer a picture beside any word that has one; picture rounds show them for every word.
@@ -49,7 +50,6 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
   const interactionRef = useRef(interaction);
   useLayoutEffect(() => {interactionRef.current=interaction;},[interaction]);
   useEffect(() => { if (state.edits > accepted.current) feedback(); accepted.current = state.edits; }, [state.edits, feedback]);
-  useEffect(() => { void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader); const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader); return () => sub.remove(); }, []);
   const cancel = () => { pointers.current.clear(); setPreviews([]); interaction(false); };
   // Geometry/identity changes cancel native touches before another endpoint can be accepted.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Synchronize the external touch session at this boundary.
@@ -76,7 +76,7 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
   const lastSpoken = useRef(''), announcedFound = useRef(state.found.map(([i]) => i));
   useEffect(() => {
     const added = state.found.filter(([i]) => !announcedFound.current.includes(i));
-    if (screenReader && spoken !== lastSpoken.current) AccessibilityInfo.announceForAccessibility?.(added.length ? `Found ${added.map(([i]) => p.words[i].spelling).join(', ')}. ${spoken}` : spoken);
+    if (screenReader && spoken !== lastSpoken.current) announce(added.length ? `Found ${added.map(([i]) => p.words[i].spelling).join(', ')}. ${spoken}` : spoken);
     announcedFound.current = state.found.map(([i]) => i); lastSpoken.current = spoken;
   }, [spoken, screenReader, state.found, p]);
   const keyAction = useCallback((key: string) => {

@@ -1,6 +1,6 @@
 {
-  "source": "e799849 (Clean 4 warm GridShell palette; gestures and corner implementation unchanged)",
-  "gestureHash": "479698d0c25cbf505fd11df56cb773b97841b9ac3b306f102a06f4740916f996",
+  "source": "e799849 (Clean 4 warm GridShell palette; gestures and corner implementation unchanged); gesture pin renewed for the web-only drag in #416",
+  "gestureHash": "2b79add933050bcc155922b83314a30a9e1972933c9cbb3f5f32bb8ad25908f2",
   "cornerHash": "5a45bdc4d53862c748481bdd27b476991b778ca35d4c1a824a95bae10522933c",
   "cases": {
     "Cove/sudoku/393/1": "f24f4e6fc4b42d73bff4200b4c60257f8511c0ec2e6211e6a82d8ec107f0f1ed",
