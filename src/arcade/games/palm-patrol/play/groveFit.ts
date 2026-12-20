@@ -65,13 +65,16 @@ export const EDGE = 8;
 export type DotGrid = { readonly cell: number; readonly gap: number; readonly glyph: number };
 export const DOTS_ROOMY: DotGrid = { cell: 28, gap: 5, glyph: 20 };
 export const DOTS_SNUG: DotGrid = { cell: 22, gap: 3, glyph: 15 };
-/** For a margin too narrow for ten snug dots: a group broken over two rows would read as two numbers. */
-export const DOTS_SMALL: DotGrid = { cell: 16, gap: 2, glyph: 12 };
-/** A group of ten is counted as ten, so it always stays on one row. */
+/** A group of ten is counted as ten, so it always stays on one row, and a bigger group shows its ten first. */
 export const TEN = 10;
+/** For a margin too narrow for ten snug dots, the biggest that fit ten: a group broken over two rows would read as two numbers. */
+export function smallDots(width: number): DotGrid {
+  const gap = 1, cell = Math.max(1, Math.min(DOTS_SNUG.cell, Math.floor((width - 2 * HINT_PAD - (TEN - 1) * gap) / TEN)));
+  return { cell, gap, glyph: Math.round(cell * 0.75) };
+}
 
-/** How many dots fit in one row of a hint this wide. */
-export const dotsPerRow = (width: number, grid: DotGrid) => Math.max(1, Math.floor((width - 2 * HINT_PAD + grid.gap) / (grid.cell + grid.gap)));
+/** How many dots go in one row of a hint this wide: as many as fit, and never more than ten. */
+export const dotsPerRow = (width: number, grid: DotGrid) => Math.max(1, Math.min(TEN, Math.floor((width - 2 * HINT_PAD + grid.gap) / (grid.cell + grid.gap))));
 
 /** A group of dots split into rows of at most `perRow`, in order. */
 export function dotRows<T>(group: readonly T[], perRow: number): T[][] {
@@ -125,7 +128,7 @@ export function groveHelpPlace(f: GroveFraming, groups: readonly (readonly unkno
     return hintBottom(roomy, groups) <= at(HINT_END_Y) && dotsPerRow(hintWidth(roomy), DOTS_ROOMY) >= TEN ? roomy : { ...roomy, grid: DOTS_SNUG };
   }
   const hint: Box = { left: f.boxLeft + f.boxWidth + EDGE, top: sideStatsBottom() + EDGE, width: Math.max(0, f.sideMargin - 2 * EDGE) };
-  const grid = dotsPerRow(hint.width, DOTS_SNUG) >= TEN ? DOTS_SNUG : DOTS_SMALL;
+  const grid = dotsPerRow(hint.width, DOTS_SNUG) >= TEN ? DOTS_SNUG : smallDots(hint.width);
   return { help, hint, grid, notice: { top: at(NOTICE_Y), textMax: NOTICE_SIDE_TEXT_MAX, padY: NOTICE_SIDE_PAD_Y } };
 }
 

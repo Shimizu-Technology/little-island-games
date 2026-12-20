@@ -231,7 +231,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   </View> : null;
   return <View style={styles.fill} testID="grove-board">
     <GLStage onFrame={frame} active={active} testID="grove-gl"/>
-    <PatrolSurface active={running} label={groveSurfaceLabel(Platform.OS === 'web')} {...touch}/>
+    <PatrolSurface active={running} label={groveSurfaceLabel(Platform.OS === 'web')} quiet {...touch}/>
     {side
       ? <View pointerEvents="none" testID="grove-hud" style={[styles.sideHud, { width: sideWidth }]} accessible>{stats}</View>
       : <View pointerEvents="none" testID="grove-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible>{stats}</View>}

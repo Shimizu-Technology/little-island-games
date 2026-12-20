@@ -67,7 +67,7 @@ const { resetTip } = await import('../src/arcade/games/palm-patrol/play/tip');
 const { patrolLevel } = await import('../src/arcade/games/palm-patrol/patrol/levels');
 const { BREATHER_NOTICE, TAP_TO_CONTINUE } = await import('../src/arcade/games/palm-patrol/patrol/view');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
-const { TOSS_TIP } = await import('../src/arcade/games/palm-patrol/play/words');
+const { surfaceLabel, TOSS_TIP } = await import('../src/arcade/games/palm-patrol/play/words');
 
 const FRAME = 1 / 60;
 const W1 = patrolLevel('w1-1')!;
@@ -221,6 +221,9 @@ describe('Pause and turning the device', () => {
   it('freezes on Pause, comes back to "Tap to continue", then counts 3, 2, 1', async () => {
     await mount();
     await frames(0.4);
+    // What a screen reader hears on the grove follows the round: its moves, the wait, the count, and its moves again.
+    expect(surface().quiet).toBeFalsy();
+    expect(surface().label).toBe(surfaceLabel(false));
     await update({ active: false });
     expect(surface().active).toBe(false);
     const frozen = await frame();
@@ -228,13 +231,16 @@ describe('Pause and turning the device', () => {
     await update({ active: true });
     await frame();
     expect(text(byId('patrol-notice'))).toBe(TAP_TO_CONTINUE);
+    expect(surface().label).toBe(surfaceLabel(false, false, 'tap'));
     await act(async () => { surface().down(2, 20); surface().up(2); });
     await frame();
+    expect(surface().label).toBe(surfaceLabel(false, false, 'count'));
     expect(has('patrol-notice')).toBe(false);
     expect(text(byId('patrol-count'))).toBe('3');
     await frames(1.6);
     expect(has('patrol-count')).toBe(false);
     expect(runtime.view!.phase).toBe('play');
+    expect(surface().label).toBe(surfaceLabel(false));
   });
 
   it('holds the round when the device turns, and shows "Tap to continue"', async () => {

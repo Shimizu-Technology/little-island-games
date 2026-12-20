@@ -203,6 +203,10 @@ describe('what a screen reader hears on the play area and Help', () => {
     for (const endless of [false, true]) {
       expect(surfaceLabel(endless)).toMatch(/Swipe up to slide your Islander right, or down to slide left\. Double tap to toss a net\.$/);
       expect(surfaceLabel(endless, true)).toMatch(/Slide anywhere to move your Islander\. Hold to keep tossing nets\.$/);
+      // Waiting after Pause, a double tap only starts the count, and during the count nothing moves.
+      expect([surfaceLabel(endless, false, 'tap'), surfaceLabel(endless, true, 'tap'), surfaceLabel(endless, false, 'count')].map((l) => l.split('. ')[1]))
+        .toEqual(['Double tap to keep playing.', 'Tap to keep playing.', 'Get ready.']);
+      expect(surfaceLabel(endless)).toMatch(endless ? /^Palm grove, Free Play\. / : /^Palm grove\. /);
     }
     expect(groveSurfaceLabel()).toBe('Number Grove beach. Find the beetle with the answer, and double tap it.');
     expect(groveSurfaceLabel(true)).toContain('press to toss a net');
@@ -225,6 +229,7 @@ const SCREENS = [
   { name: 'large phone landscape', w: 932, h: 430, top: 0, bottom: 21 },
   { name: 'standard phone landscape', w: 844, h: 390, top: 0, bottom: 21 },
   { name: 'compact phone landscape', w: 667, h: 375, top: 0, bottom: 0 },
+  { name: 'small Android landscape', w: 640, h: 360, top: 0, bottom: 0 },
 ] as const;
 const overlayTopOf = (s: (typeof SCREENS)[number]) => (s.w > s.h && s.h <= 450 ? 0 : s.top + 48);
 
@@ -278,8 +283,8 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
           // On a tall screen, or an iPad on its side, the hint hides neither the leaf shields nor the launcher under them.
           expect(end, `${prompt} over the shields on the ${s.name}`).toBeLessThanOrEqual(at(SHIELDS_TOP));
         }
-        // Up to ten dots stay in one row on every screen, so a group never reads as two numbers.
-        for (const g of groups) if (g.length <= 10) expect(dotRows(g, dotsPerRow(hintWidth(p), p.grid)), `${prompt} on the ${s.name}`).toHaveLength(1);
+        // Every row holds ten, or what is left: up to ten dots never read as two numbers, and eighteen reads as ten and eight.
+        for (const g of groups) expect(dotRows(g, dotsPerRow(hintWidth(p), p.grid)).map((r) => r.length), `${prompt} on the ${s.name}`).toEqual(g.length <= 10 ? [g.length] : [10, g.length - 10]);
         // Every row of dots fits inside the cream card, which is never wider than HINT_MAX_W (an iPad in portrait).
         const width = hintWidth(p), per = dotsPerRow(width, p.grid);
         expect(width).toBeLessThanOrEqual(Math.min((p.hint ?? p.help).width, HINT_MAX_W));
@@ -314,10 +319,10 @@ describe('Number Grove at the largest text (up to 2×), on every screen', () => 
       const f = groveFraming(w, h, stageInsets(72));
       const groups = palmWorkedHint({ prompt: '18 − 9 = ?', answer: 9 }).groups;
       const place = groveHelpPlace(f, groups);
-      // Help's column is wider than the card here, so the old count of dots to a row ran past the card's edges.
+      // Help's column is wider than the card here, and would hold all eighteen in one row: the card and the cap of ten make it two.
       expect(place.hint).toBeNull();
       expect(place.help.width).toBeGreaterThan(HINT_MAX_W + 100);
-      expect(dotsPerRow(place.help.width, DOTS_ROOMY)).toBeGreaterThanOrEqual(18);
+      expect(18 * DOTS_ROOMY.cell + 17 * DOTS_ROOMY.gap + 2 * HINT_PAD).toBeLessThanOrEqual(place.help.width);
       expect(hintWidth(place)).toBe(HINT_MAX_W);
       const per = dotsPerRow(hintWidth(place), place.grid);
       expect(per * place.grid.cell + (per - 1) * place.grid.gap + 2 * HINT_PAD).toBeLessThanOrEqual(HINT_MAX_W);

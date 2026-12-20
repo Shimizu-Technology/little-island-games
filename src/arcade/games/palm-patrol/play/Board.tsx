@@ -15,7 +15,7 @@ import { playOver } from '../patrol/engine';
 import type { PatrolLevel } from '../patrol/levels';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
-import { CROWN_NOTICE } from '../patrol/view';
+import { CROWN_NOTICE, TAP_TO_CONTINUE } from '../patrol/view';
 import { announce, useScreenReader } from './announce';
 import { passedBest } from './best';
 import { PatrolRun, type PatrolEnding } from './controller';
@@ -214,7 +214,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   }), [run, toBeach]);
 
   const endless = level === 'endless';
-  const label = useMemo(() => surfaceLabel(endless, Platform.OS === 'web'), [endless]);
+  // Changes only as the round waits and starts again, so a new score still never re-renders the gesture.
+  const label = surfaceLabel(endless, Platform.OS === 'web', hud.countdown !== null ? 'count' : hud.notice === TAP_TO_CONTINUE ? 'tap' : null);
   const side = framing.sideHud;
   // The side stats keep inside the margin beside the grove, however narrow a short web window makes it.
   const sideWidth = Math.max(0, framing.sideMargin - 16);

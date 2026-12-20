@@ -7,7 +7,7 @@ import type React from 'react';
 export type PatrolSurfaceProps = {
   children?: React.ReactNode;
   active: boolean;
-  /** Constant for the round, so a new score never re-renders the gesture. */
+  /** Constant while the round plays, so a new score never re-renders the gesture. */
   label: string;
   down: (id: number, x: number) => void;
   move: (id: number, x: number) => void;
@@ -17,12 +17,29 @@ export type PatrolSurfaceProps = {
   tap: () => void;
   /** A screen reader's adjust actions: one step left or right. */
   slide: (dir: -1 | 1) => void;
+  /**
+   * Number Grove's beach: the beetles are the screen reader's buttons, so the beach offers it no moves, and a double
+   * tap there does nothing. Left to itself, iOS would touch the middle of the beach, and toss at whatever beetle is there.
+   */
+  quiet?: boolean;
 };
 export const SURFACE_ACTIONS = [
   { name: 'activate', label: 'Toss' },
   { name: 'increment', label: 'Slide right' },
   { name: 'decrement', label: 'Slide left' },
 ] as const;
+/**
+ * The surface's screen-reader props. iOS sends a double tap to `onAccessibilityTap` alone, never to an "activate" action,
+ * and without it would touch the middle of the surface instead. Android sends "activate". Both slide by "increment" and
+ * "decrement", a swipe up and down on an adjustable control.
+ */
+export function readerProps({ tap, slide, quiet }: Pick<PatrolSurfaceProps, 'tap' | 'slide' | 'quiet'>) {
+  if (quiet) return { accessible: true, onAccessibilityTap: () => {} } as const;
+  return {
+    accessible: true, accessibilityRole: 'adjustable', accessibilityActions: [...SURFACE_ACTIONS], onAccessibilityTap: tap,
+    onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => surfaceAction(e.nativeEvent.actionName, { tap, slide }),
+  } as const;
+}
 /** Runs a screen reader's action on the surface. */
 export function surfaceAction(name: string, p: Pick<PatrolSurfaceProps, 'tap' | 'slide'>) {
   if (name === 'activate') p.tap();
