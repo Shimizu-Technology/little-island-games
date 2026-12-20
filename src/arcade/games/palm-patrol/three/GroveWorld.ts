@@ -25,7 +25,7 @@ import { BURST_PIECES, burstParticle, dizzyAt, DIZZY_STARS, type BurstParticle, 
 import { disposeGrove } from './dispose';
 import type { GroveSceneFrame, GroveShield } from './frame';
 import { launcherBarrelGeometry, launcherCartGeometry, launcherDesignFor, LAUNCHER_HANDLE, type BarrelMount, type LauncherDesignId } from './launcher';
-import { GROVE_ACTORS as A, resolveGroveLook, WEATHER_COLOURS, type GroveWorldId, type ResolvedGroveLook } from './look';
+import { GARDEN_RAIN, GROVE_ACTORS as A, resolveGroveLook, WEATHER_COLOURS, type GroveWorldId, type ResolvedGroveLook } from './look';
 import {
   armoredBeetleGeometry,
   beetleGeometry,
@@ -89,7 +89,7 @@ import {
   type GroveFraming,
 } from './view';
 import { groveLookOf } from './worlds';
-import { crownSwayOf, SceneryMixer, WorldProps, type GroveScenery } from './worldScenery';
+import { crownSwayOf, palmStandsIn, SceneryMixer, shareIn, WorldProps, type GroveScenery } from './worldScenery';
 
 /** Altitudes the grove draws each actor at (u). Every one is altitude-compensated (see view.ts). */
 export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, weather: 150 } as const;
@@ -98,7 +98,7 @@ export const GROVE_ALT = { beetle: 64, husk: 24, powerUp: 52, swoopGlow: 140, we
 export const GROVE_SHADOW_LIFT = 0.35;
 
 /** Pool sizes: the spec's maximum load (15 beetles, 12 husks, 3 power-ups) with room to spare. */
-export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72, stars: 160, leaves: 80, confetti: 48, blossoms: 16 } as const;
+export const GROVE_POOLS = { beetles: 15, crowns: 2, husks: 12, powerUps: 3, shadows: 48, palms: 96, sprouts: 8, drift: 10, weather: 72, gardenRain: 60, stars: 160, leaves: 80, confetti: 48, blossoms: 16 } as const;
 
 /** Where the grove draws the catch sparkle round the Islander, and a leaf shield's rustle (altitudes, u). */
 export const FX_ALT = { catch: 40, rustle: 22 } as const;
@@ -125,7 +125,7 @@ export function driftShadowAt(i: number, clock: number, reducedMotion: boolean):
   const col = i % 3, row = Math.floor(i / 3) % 3;
   const base = (row * DRIFT_SPAN) / 3 + (col * DRIFT_SPAN) / 9 + (hash01(i * 7 + 3) - 0.5) * 20;
   const y = DRIFT_TOP + ((((base + driftOffset(clock, reducedMotion)) % DRIFT_SPAN) + DRIFT_SPAN) % DRIFT_SPAN);
-  return { x: -560 + (1480 * (col + 0.5)) / 3 + (hash01(i * 7 + 4) - 0.5) * 40, y, scale: 70 + hash01(i * 7 + 5) * 50, turn: hash01(i) * 3 };
+  return { x: -560 + (1480 * (col + 0.5)) / 3 + (hash01(i * 7 + 4) - 0.5) * 40, y, scale: 70 + hash01(i * 7 + 5) * 50, turn: (hash01(i) - 0.5) * 0.7 };
 }
 
 /** Put a new geometry on a mesh, freeing the one it replaces (a placeholder, or one already freed). */
@@ -134,20 +134,21 @@ function swap(mesh: Mesh | InstancedMesh, g: BufferGeometry): void {
   mesh.geometry = g;
 }
 
-type Palm = { x: number; y: number; ry: number; s: number; phase: number };
+/** `stands`: in the row across the top of the beach, or halfway down a side, where a world's own scenery may need its place. */
+type Palm = { x: number; y: number; ry: number; s: number; phase: number; stands?: 'top' | 'side' };
 
 /** Tall palms: a canopy row across the top of the beach and groves down both side margins. */
 function groveTrees(): Palm[] {
   const palms: Palm[] = [];
   let k = 0;
   for (let x = -960; x <= 1320; x += 76, k++) {
-    palms.push({ x: x + hash01(k) * 18, y: -12 + hash01(k + 50) * 10, ry: k % 2 ? 0.18 : Math.PI - 0.18, s: 0.92 + hash01(k + 90) * 0.16, phase: hash01(k + 130) * 6.28 });
+    palms.push({ x: x + hash01(k) * 18, y: -12 + hash01(k + 50) * 10, ry: k % 2 ? 0.18 : Math.PI - 0.18, s: 0.92 + hash01(k + 90) * 0.16, phase: hash01(k + 130) * 6.28, stands: 'top' });
   }
   for (const y of [136, 330, 520]) {
     for (let c = 0; c < 6; c++, k++) {
-      const jitter = (hash01(k) - 0.5) * 30;
-      palms.push({ x: -96 - c * 165 + jitter, y: y + (c % 2) * 40, ry: Math.PI, s: 0.9 + hash01(k + 7) * 0.2, phase: hash01(k + 9) * 6.28 });
-      palms.push({ x: PLAYFIELD_W + 96 + c * 165 - jitter, y: y + ((c + 1) % 2) * 40, ry: 0, s: 0.9 + hash01(k + 11) * 0.2, phase: hash01(k + 13) * 6.28 });
+      const jitter = (hash01(k) - 0.5) * 30, stands = y === 330 ? 'side' : undefined;
+      palms.push({ x: -96 - c * 165 + jitter, y: y + (c % 2) * 40, ry: Math.PI, s: 0.9 + hash01(k + 7) * 0.2, phase: hash01(k + 9) * 6.28, stands });
+      palms.push({ x: PLAYFIELD_W + 96 + c * 165 - jitter, y: y + ((c + 1) % 2) * 40, ry: 0, s: 0.9 + hash01(k + 11) * 0.2, phase: hash01(k + 13) * 6.28, stands });
     }
   }
   return palms;
@@ -182,7 +183,7 @@ export class GroveWorld {
   private readonly props: WorldProps;
 
   // Extra materials the kit set does not have: see-through, soft-edged and glowing pieces.
-  private readonly bubbleMat = new MeshBasicMaterial({ color: '#DFF8FF', transparent: true, opacity: 0.32, depthWrite: false });
+  private readonly bubbleMat = new MeshBasicMaterial({ color: '#DFF8FF', transparent: true, opacity: 0.24, depthWrite: false });
   private readonly fadeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   private readonly driftMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.12 });
   private readonly breezeMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide });
@@ -217,6 +218,8 @@ export class GroveWorld {
   private sprouts!: OutlinedBatch;
   private drift!: Batch;
   private weather!: Batch;
+  /** The Rain Garden's own light rain, shown while the Home sky is clear. */
+  private gardenRain!: Batch;
   private readonly palms = groveTrees();
 
   // Actors.
@@ -286,6 +289,7 @@ export class GroveWorld {
     this.sprouts = { lit: makeBatch('sprout.lit', this.scene, new BufferGeometry(), m.lit, GROVE_POOLS.sprouts), ink: makeBatch('sprout.ink', this.scene, new BufferGeometry(), m.ink, GROVE_POOLS.sprouts) };
     this.drift = makeBatch('driftShadow', this.scene, own(driftShadowGeometry()), this.driftMat, GROVE_POOLS.drift, -1);
     this.weather = makeBatch('weather', this.scene, new BufferGeometry(), m.glow, GROVE_POOLS.weather, 4);
+    this.gardenRain = makeBatch('gardenRain', this.scene, own(rainGeometry(GARDEN_RAIN)), m.glow, GROVE_POOLS.gardenRain, 4);
 
     // Actors.
     this.shadows = makeBatch('shadow', this.scene, own(softShadowGeometry()), this.fadeMat, GROVE_POOLS.shadows, -1);
@@ -717,12 +721,15 @@ export class GroveWorld {
     // Some worlds' crowns toss further in the breeze (Breezy Palms most of all).
     const toss = crownSwayOf(this.sceneryNow);
     for (const p of this.palms) {
-      const cx = p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * p.s, cz = p.y / SIN_EL - Math.sin(p.ry) * PALM_CROWN_AT[0] * p.s;
-      const cy = worldToGrove(cx, PALM_CROWN_AT[1] * p.s, cz).y;
-      if (!inView(Math.min(p.x, cx) - 95 * p.s, Math.max(p.x, cx) + 95 * p.s, Math.min(p.y, cy) - 95 * p.s, Math.max(p.y, cy) + 95 * p.s)) continue;
-      push(this.trunks, p.x, 0, p.y / SIN_EL, 0, p.ry, 0, p.s);
+      // A palm standing where a world's own trees or stones go sinks away as they grow, and comes back as they leave.
+      const s = p.s * (p.stands ? palmStandsIn(this.sceneryNow, p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * p.s, p.stands) : 1);
+      if (s <= 1e-4) continue;
+      const cx = p.x + Math.cos(p.ry) * PALM_CROWN_AT[0] * s, cz = p.y / SIN_EL - Math.sin(p.ry) * PALM_CROWN_AT[0] * s;
+      const cy = worldToGrove(cx, PALM_CROWN_AT[1] * s, cz).y;
+      if (!inView(Math.min(p.x, cx) - 95 * s, Math.max(p.x, cx) + 95 * s, Math.min(p.y, cy) - 95 * s, Math.max(p.y, cy) + 95 * s)) continue;
+      push(this.trunks, p.x, 0, p.y / SIN_EL, 0, p.ry, 0, s);
       const sway = rm ? 0 : Math.sin(clock * 0.9 + p.phase) * 0.05 * toss;
-      push(this.crowns, cx, PALM_CROWN_AT[1] * p.s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035 * toss, p.ry, sway, p.s);
+      push(this.crowns, cx, PALM_CROWN_AT[1] * s, cz, rm ? 0 : Math.cos(clock * 0.7 + p.phase) * 0.035 * toss, p.ry, sway, s);
     }
     finish(this.trunks);
     finish(this.crowns);
@@ -745,23 +752,31 @@ export class GroveWorld {
     }
     finish(this.drift);
 
-    // Weather, drifting high above the beetles across the whole screen.
-    reset(this.weather);
-    const w = this.look.atmosphere.weather;
-    if (w !== 'clear') {
+    // Weather, drifting high above the beetles across the whole screen: the Home's, or, under a clear Home sky,
+    // the Rain Garden's own light, warm rain, which comes and goes with that world's share of the scenery.
+    const w = this.look.atmosphere.weather, garden = w === 'clear' ? shareIn(this.sceneryNow, 'w5') : 0;
+    this.placeWeather(this.weather, w, w === 'clear' ? 0 : GROVE_POOLS.weather, f, clock, rm);
+    this.placeWeather(this.gardenRain, 'rain', Math.round(garden * GROVE_POOLS.gardenRain), f, clock, rm);
+  }
+
+  /** The first `n` pieces of one weather, falling or floating over the whole screen; still under Reduce Motion. */
+  private placeWeather(batch: Batch, w: Atmosphere['weather'], n: number, f: GroveFraming, clock: number, rm: boolean): void {
+    const at: [number, number, number] = [0, 0, 0];
+    reset(batch);
+    if (n > 0) {
       const t = rm ? 0 : clock, spanX = f.viewRight - f.viewLeft + 40, spanY = f.viewBottom - f.viewTop + 40;
       const fall = w === 'rain' ? 240 : w === 'snow' ? 36 : w === 'leaves' ? 28 : 0;
-      for (let i = 0; i < GROVE_POOLS.weather; i++) {
+      for (let i = 0; i < n; i++) {
         let x = f.viewLeft - 20 + hash01(i * 13 + 1) * spanX;
         let y = f.viewTop - 20 + ((hash01(i * 13 + 2) * spanY + t * fall * (0.8 + hash01(i) * 0.4)) % spanY);
         if (w === 'snow' || w === 'leaves') x += Math.sin(t * 0.8 + i) * 10;
         if (w === 'fireflies') { x += Math.sin(t * 0.6 + i * 1.7) * 14; y += Math.cos(t * 0.5 + i * 2.3) * 10; }
         const s = w === 'fireflies' ? (rm ? 1 : 0.7 + 0.3 * Math.sin(t * 3 + i)) : 1;
         groveToWorld(x, y, GROVE_ALT.weather, at);
-        push(this.weather, at[0], at[1], at[2], 0, w === 'leaves' ? t * 1.5 + i : 0, w === 'leaves' ? Math.sin(t + i) * 0.6 : 0, s);
+        push(batch, at[0], at[1], at[2], 0, w === 'leaves' ? t * 1.5 + i : 0, w === 'leaves' ? Math.sin(t + i) * 0.6 : 0, s);
       }
     }
-    finish(this.weather);
+    finish(batch);
   }
 
   /** Draw calls and triangles this frame would cost, read from the scene graph. */

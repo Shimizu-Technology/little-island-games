@@ -76,13 +76,13 @@ const MOONLIT_DAY: GroveSky = {
   sunPosition: [5, 9, 3],
 };
 
-/** Breadfruit Ridge: golden upland sand over red limestone soil, a teal sea and deep broad-leaf greens. */
+/** Breadfruit Ridge: warm clay-tinted sand under the ridge's red earth, a teal sea and deep broad-leaf greens. */
 const RIDGE_DAY: GroveSky = {
   background: '#7CC9B5',
-  sand: '#F9DDA2',
-  sandRipple: '#ECCB8A',
-  groveFloor: '#B98A5A',
-  wetSand: '#D8B07A',
+  sand: '#FBD9A6',
+  sandRipple: '#EFC08C',
+  groveFloor: '#B4583A',
+  wetSand: '#D89A6C',
   foam: '#FFF6E6',
   shallows: '#58D0B8',
   sea: '#1FA39A',
@@ -95,7 +95,7 @@ const RIDGE_DAY: GroveSky = {
   frondDeep: '#2F7430',
   coconut: '#6E4C26',
   sprout: '#4E9A36',
-  plantedStrip: '#D6B886',
+  plantedStrip: '#D99E72',
   driftShadow: 0.12,
   hemiSky: '#EEF6EA',
   hemiGround: '#B88A5C',

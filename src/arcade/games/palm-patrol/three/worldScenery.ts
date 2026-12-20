@@ -3,7 +3,7 @@ import type { SceneMaterials } from '../../../kit3d/paint';
 import { finish, makeBatch, push, reset, type Batch } from './batches';
 import type { GroveWorldId } from './look';
 import { SIN_EL } from './view';
-import { CROWN_SWAY, worldPropKinds, type PropKind, type PropPlace } from './worldPieces';
+import { CROWN_SWAY, palmGivesWay, worldPropKinds, type PropKind, type PropPlace } from './worldPieces';
 
 /**
  * Each world's own pieces in the grove, and the scenery's ease from one world to the next (spec: Endless,
@@ -29,6 +29,16 @@ export const propShareIn = (b: GroveScenery, world: GroveWorldId) => {
 
 /** How far the palm crowns toss in the breeze, eased with the scenery. */
 export const crownSwayOf = (b: GroveScenery) => CROWN_SWAY[b.from] * (1 - b.t) + CROWN_SWAY[b.to] * b.t;
+
+/**
+ * How big a palm stands now, 0 to 1, by the x its crown hangs at: none where a world's own pieces stand. Like those
+ * pieces, the palms of the world eased from sink away over the first half and the next world's grow over the second,
+ * so a palm and the tree or stone that takes its place never stand there together.
+ */
+export function palmStandsIn(b: GroveScenery, crownX: number, stands: 'top' | 'side'): number {
+  const from = palmGivesWay(b.from, crownX, stands) ? 0 : 1, to = palmGivesWay(b.to, crownX, stands) ? 0 : 1;
+  return from === to ? from : b.t < 0.5 ? from * (1 - 2 * b.t) : to * (2 * b.t - 1);
+}
 
 type Built = { readonly kind: PropKind; readonly batch: Batch; readonly places: readonly PropPlace[] };
 

@@ -84,11 +84,13 @@ export const GROVE_ACTORS = {
   /** Power-up bubbles: golden coconut (Twin Toss) and emerald frond (Leaf Repair). */
   bubble: '#DFF8FF',
   bubbleRim: '#FFFFFF',
+  /** The bubble's outline: at least 3:1 on the lit sand of every world under every sky and weather. */
+  bubbleEdge: '#08434F',
   goldenCoconut: '#F2B632',
   goldenCoconutDeep: '#C98A12',
   goldenShine: '#FFF4C2',
-  emeraldFrond: '#1FA35A',
-  emeraldFrondLight: '#7BE08F',
+  emeraldFrond: '#0B6B38',
+  emeraldFrondLight: '#15803F',
   emeraldMidrib: '#F4F0C8',
   /** Glows: breeze shield (teal), swoop warning (warm amber), dive telegraph rim (gold). */
   breeze: '#4FE3D2',
@@ -237,6 +239,9 @@ export const WEATHER_COLOURS: Record<Exclude<Atmosphere['weather'], 'clear'>, re
   snow: ['#FFFFFF'],
   fireflies: ['#FFF27A'],
 };
+
+/** The Rain Garden's own rain: warmer and deeper than the Home's, so a few drops show on its pale sand. */
+export const GARDEN_RAIN = '#7CAFC0';
 
 export type ResolvedGroveLook = GroveLook & {
   readonly atmosphere: Atmosphere;
