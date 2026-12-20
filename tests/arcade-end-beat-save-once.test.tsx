@@ -197,7 +197,7 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
@@ -206,11 +206,13 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = undefined;
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  // The screen goes while its timers are still this clock's, and the next test starts clean even if it can't go.
+  try { if (root) await act(async () => { root!.unmount(); }); } finally {
+    root = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
 
 // ── The screen, as a child uses it ─────────────────────────────────────────────────────────────
