@@ -19,6 +19,7 @@ const runtime = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   stages: [] as Stage[],
   reduced: false,
+  eager: false,
   fades: [] as number[],
   ratio: 2,
 }));
@@ -44,12 +45,17 @@ vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 // Like a fresh profile's look: equal each time, but a new object on every render.
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ look: 'look' }) }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-vi.mock('../src/arcade/kit3d/GLStage', () => ({
-  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
-    runtime.gl = p;
-    return null;
-  },
-}));
+vi.mock('../src/arcade/kit3d/GLStage', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      runtime.gl = p;
+      // The real stage draws its one still on the first frame after it goes inactive, which can come before React runs its passive effects.
+      useLayoutEffect(() => { if (runtime.eager && !p.active) runtime.gl!.onFrame({} as never, PX.w, PX.h, 0); }, [p.active]);
+      return null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/canoe-cargo/play/scene', () => ({
   CargoStage: class {
     me: Stage;
@@ -75,6 +81,7 @@ const PT = { w: 330, h: 440 };
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
+  runtime.eager = false;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { gl: null, stages: [], reduced: false, fades: [], ratio: 2 });
 });
@@ -221,6 +228,19 @@ describe('Reduce Motion, activity and size', () => {
     await frame();
     expect(last(runtime.stages[0]).ms).toBe(VOYAGE_LESSON.still);
     expect(host('cargo3d-sum-match')).toHaveLength(1);
+  });
+
+  it('shows the still when the setting arrives after the lesson has begun, even if the stage draws it at once', async () => {
+    // The app asks the system for this setting, so every sheet opens without it and hears the answer a moment later.
+    runtime.eager = true;
+    await mount();
+    await frame();
+    runtime.reduced = true;
+    await update({});
+    // The stage has drawn its one frame, and nothing asks it for another: it is the still, in the harbor that stays, with its thumb.
+    expect(runtime.stages.map((s) => s.disposed)).toEqual([true, false]);
+    expect(last(runtime.stages[1]).ms).toBe(CARGO_LESSON.still);
+    expect(thumb()).not.toBeNull();
   });
 
   it('has no GL surface while not active, frees the harbor, and starts again from the beginning when active again', async () => {

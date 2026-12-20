@@ -125,8 +125,11 @@
     "audio/a1-arcade-dare-offer.m4a": "6eea1bda1a6088e8ad68d1a67143538a01eaa77472c966fb3290cb9ec8be2eb5",
     "audio/a1-arcade-dare-waiting.m4a": "b01ba2c7e8d2d0dbfc8183e5fb3e53ce91ff02dd667998d0664b390dc68eb828",
     "audio/apple.m4a": "823c3ba19b0c408aa97922dffbc35445159c96b5976ad3faf944b23cadc346fb",
+    "audio/arcade-beach-count-3d.m4a": "f77a046568bce317fcdf08537f99b9a0fba4d37616f174d11fa7d5d5dd10d98c",
     "audio/arcade-beach-count.m4a": "eb6383a4d8e756f7f453097c847efe9a0a1b46b55b15d7c10dee6121fc598ebe",
+    "audio/arcade-beach-intro-3d.m4a": "dac87ca95b29a9d90581c551f8aed872c623dfb7a4b512cca7a6aff224b4598c",
     "audio/arcade-beach-intro.m4a": "5c938466582b84ad7db993dcabb7df44e16315de2e90ccac6e691c121e5aae06",
+    "audio/arcade-beach-together-3d.m4a": "94005d3684cac4bce19e2cf1a578af3395385e4b592e7de7eb914b3247780bd6",
     "audio/arcade-beach-together.m4a": "fe0cbe84478077c099ee8b468c7cee1772315e636ac8a1e979a648fcd8b47b11",
     "audio/arcade-cargo-goal-3d.m4a": "ce1f7a7dd50414c3e41940ce155b98ce67a7aabc613c3fc73e81bb0866daeb49",
     "audio/arcade-cargo-goal.m4a": "56378ffc2b09d2e0b9c88cb36dfd7787f45ee4f58f47ec169c9a2a229fee800e",
@@ -364,8 +367,11 @@
     "audio/calm/a1-arcade-dare-offer.m4a": "7064624656dc8d435c75943f956e51d563be1e29a4ace1f26dba5da5152f1dab",
     "audio/calm/a1-arcade-dare-waiting.m4a": "347e460eced9a4154f4ad2dc874e51a8ec26f821b393f0bda005d5fb98f3694a",
     "audio/calm/apple.m4a": "3da7ca18950ad6ed214762bdf40cb6d35667ac70f2e8c4c08012d41dc02e7399",
+    "audio/calm/arcade-beach-count-3d.m4a": "cc98d99876f16f21f0b99b52796010fbdb6a835566500bb33343d1344f3231a1",
     "audio/calm/arcade-beach-count.m4a": "2ca2f31e3e35a01d83f3a4182565f9e1b8f3d6e1e5aea913278ee908ee0d8381",
+    "audio/calm/arcade-beach-intro-3d.m4a": "002e2e80e563bf5c668898729b80c4b1d69184440c7aee24c1588f70f94be1d5",
     "audio/calm/arcade-beach-intro.m4a": "52a7bdb5c846802aabc213fd45588679ca8b611c3614fdae35278bbb6e4275bd",
+    "audio/calm/arcade-beach-together-3d.m4a": "2c7c4cef1d135431d502119a084720860ac7fb5dcb172be0e0e19978cd96bb29",
     "audio/calm/arcade-beach-together.m4a": "838f378113638a7effc8b63b535692ac608e8270b22bdb4807cde24b7b32e099",
     "audio/calm/arcade-cargo-goal-3d.m4a": "c2b6bfab1ff8a6ac516d34dc71959b4e20eb322f98afcc6448895d1b965746c2",
     "audio/calm/arcade-cargo-goal.m4a": "a1f8f81cb1cfc34664b34ebceba32ff9c3327a7d4c24c876b7aa40d9ea32b112",
@@ -7187,15 +7193,15 @@
     "runtime": "kokoro-onnx 0.6.1 / MIT",
     "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    "scriptManifestSHA256": "1b59696808a8ef0d7a80441e96374be9161168731dd2c7c55ebbd5547df4e848",
+    "scriptManifestSHA256": "37b9510cb1b24c58d1c25a070aee636a8043d6ec98edf18b0cbac6f73a17e104",
     "voices": {
       "warm": "af_heart",
       "calm": "af_bella"
     },
-    "keysPerVoice": 3530,
+    "keysPerVoice": 3533,
     "secondsByVoice": {
-      "warm": 15515.59,
-      "calm": 15774.51
+      "warm": 15531.8,
+      "calm": 15791.27
     },
     "networkPlayback": false,
     "normalization": "-20 LUFS, -3 dBTP, LRA7; 24kHz mono AAC48k",
