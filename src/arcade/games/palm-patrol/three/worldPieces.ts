@@ -278,8 +278,8 @@ function latteSet(x: number, y: number, s: number): PropPlace[] {
   for (const row of [-0.5, 0.5]) for (let i = 0; i < LATTE_SET.pairs; i++) out.push({ x: x + (i - (LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart * s, y: y + row * LATTE_SET.rows * s, ry: 0, s, phase: 0 });
   return out;
 }
-/** Where the latte sets stand across the top of the beach: one in the middle of the playfield, the rest to its sides. */
-const LATTE_SET_XS = [-740, -280, 180, 640, 1100] as const;
+/** The latte set across the top of the beach, in the middle of the playfield. None stands farther out: the screen's edge would cut it. */
+const LATTE_SET_XS = [180] as const;
 /** On a wide screen, one more set stands larger in a clearing on either side of the playfield. */
 const LATTE_SIDE_XS = [-118, 478] as const;
 
