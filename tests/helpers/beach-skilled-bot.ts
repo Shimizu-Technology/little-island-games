@@ -1004,11 +1004,16 @@ export class SkilledBot {
           so.sum += this.peril((worlds[k] ??= ahead((even(k, 0.618) - 0.5) * SERVE_SPREAD)), ball.i, strike, at, k);
           c.shot.value = most(c);
         }
-        if (keep === 1)
+        if (keep === 1) {
+          // The closer looks are summed first and taken off once, so the value comes out to the last bit as it did unpruned.
+          const base = c.shot.value;
+          let closer = 0;
           for (let k = 0; k < CLOSER && !beaten(); k++) {
             const { strike, at } = c.ways[(k >> 1) % c.ways.length];
-            c.shot.value -= (SERVE_FEAR * this.peril(worlds[k], ball.i, strike, at, k, CLOSER)) / CLOSER;
+            closer += this.peril(worlds[k], ball.i, strike, at, k, CLOSER);
+            c.shot.value = base - (SERVE_FEAR * closer) / CLOSER;
           }
+        }
         if (beaten()) continue;
         done.push(c.shot.value);
         done.sort((a, b) => b - a);

@@ -19,11 +19,16 @@
  * Every match must be clean except the few listed in tests/helpers/beach-skilled-allowed.ts, under the
  * family's ruling beach-ball-skilled-bot-1. Each of those is won with 2 stars, after one point lost to
  * a double landing that no hand could save.
+ *
+ * Its CPU budget is 720 s for all 11 sweep files and about 2 CPU-minutes for any one file, measured through
+ * the real test files (575 s in all and 77 s for the slowest when the ledger was made). Timing is not
+ * asserted here, because a loaded machine would make such a test flaky; a change that slows the sweep
+ * must say its new figures in its pull request.
  */
 import { CAP_R, CAP_REACH, CONTACT_Y, GLIDE_SPEED, LOCK, MID_X, NEAR_TOUCH, PADDLE_Y, TICK, TICKS_PER_SECOND, WALL_HI, WALL_LO, railMax, railMin } from "../../src/arcade/games/beach-ball/play/constants";
 import { clampRail } from "../../src/arcade/games/beach-ball/play/controls";
 import { beachPlayReduce, beachPlayResult, beachPlayStep, courtOf, createBeachPlay, paddleWidth, type BeachPlayInput, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
-import type { LevelId } from "../../src/arcade/types";
+import { validLevelId, type LevelId } from "../../src/arcade/types";
 import { ALLOWED_MISSES, ALLOWED_MOST, type AllowedMiss } from "./beach-skilled-allowed";
 import { FRAME, SkilledBot } from "./beach-skilled-bot";
 
@@ -260,11 +265,14 @@ export function verdict(matches: readonly Match[], ledger: readonly AllowedMiss[
       if (listed) found.push(`${named(m)}: this match is clean now, so remove its entry from ${LEDGER} in the same pull request`);
       continue;
     }
-    const why = barred(m, short);
+    // The shortfall replays the whole match, so it is measured at most once for each miss.
+    let measured: number | undefined;
+    const shortOnce = (x: Match) => (measured ??= short(x)),
+      why = barred(m, shortOnce);
     if (why !== null) found.push(`${wrong}, and ${why}, so fix the cause and do not list it in ${LEDGER}`);
     else if (!listed)
       found.push(
-        `${wrong}, and no hand could have saved it (${short(m).toFixed(1)} u short), so either fix the cause or add it to ${LEDGER} in a pull request that says why; the list may hold at most ${ALLOWED_MOST} matches and one for each level`,
+        `${wrong}, and no hand could have saved it (${shortOnce(m).toFixed(1)} u short), so either fix the cause or add it to ${LEDGER} in a pull request that says why; the list may hold at most ${ALLOWED_MOST} matches and one for each level`,
       );
   }
   return found;
@@ -278,7 +286,9 @@ export function ledgerFaults(ledger: readonly AllowedMiss[] = ALLOWED_MISSES): s
     const before = ledger.slice(0, k);
     if (before.some((other) => same(other, entry))) found.push(`${named(entry)}: it is listed twice`);
     else if (before.some((other) => other.level === entry.level)) found.push(`${named(entry)}: its level already has an entry`);
-    if (ballsIn(entry) !== 2) found.push(`${named(entry)}: it is on a one-ball level`);
+    // A level the game does not have would never be played, so its entry could never be found out of date either.
+    if (!validLevelId(entry.level)) found.push(`${named(entry)}: the game has no such level`);
+    else if (ballsIn(entry) !== 2) found.push(`${named(entry)}: it is on a one-ball level`);
     // The sweep would never play such a match, so its entry could never be found out of date.
     if (!SEEDS.includes(entry.seed)) found.push(`${named(entry)}: it is not one of the sweep's seeds`);
   });
