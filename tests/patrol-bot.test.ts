@@ -160,14 +160,14 @@ describe("the proved 48-level pool", () => {
     }
   });
 
-  it("leaves today's 2D certified seeds alone, and the 3D pool serves only World 1 and Endless at the checkpoint", () => {
+  it("leaves today's 2D certified seeds alone, and the 3D pool serves every world and Endless for the gate build", () => {
     const script = readFileSync("scripts/arcade/prove-patrol.ts", "utf8");
     expect(script).not.toMatch(/certified\.ts["'`]/);
     expect(script).toContain('"src/arcade/games/palm-patrol/patrol/proved.ts"');
-    // The switch lives in play/switch.ts, which imports nothing; play/choose.ts re-exports it. PP1.11 ships it
-    // holding World 1 and Endless, so only those draw on the 3D pool; every other world keeps today's seeds.
+    // The switch lives in play/switch.ts, which imports nothing; play/choose.ts re-exports it. PP1.16 ships it
+    // holding every world, Number Grove and Endless, so every arcade level and Endless draw on the 3D pool.
     const swtch = "src/arcade/games/palm-patrol/play/switch.ts";
-    if (existsSync(swtch)) expect(readFileSync(swtch, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\['w1', 'endless'\]\)/);
+    if (existsSync(swtch)) expect(readFileSync(swtch, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\)/);
   });
 
   for (const level of patrolLevels.filter((l) => l.world === "w1"))

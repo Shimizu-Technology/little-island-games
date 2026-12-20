@@ -476,14 +476,16 @@ describe('the frame meter and the grove\'s memory', () => {
     expect(shown?.props.testID).toBe('palm-frame-meter');
     expect(JSON.stringify(shown)).toMatch(/Frame meter \(test build\)/);
     expect(JSON.stringify(shown)).toMatch(/% of frames slower than 33 ms/);
-    // The checkpoint ships the switch with World 1 and Endless (PP1.11), so both show the meter as the app runs,
-    // and a world the switch leaves on the 2D board (World 2, Number Grove) shows nothing.
-    expect((await sheet(W1))?.props.testID).toBe('palm-frame-meter');
-    expect((await sheet('endless'))?.props.testID).toBe('palm-frame-meter');
+    // The gate build ships the switch with every world, Number Grove and Endless (PP1.16), so each shows the meter
+    // as the app runs. A world a test's own set leaves on the 2D board (World 2 and Number Grove, with only World 1
+    // and Endless on) shows nothing.
     const { palmLevel } = await import('../src/arcade/games/palm-patrol/engine');
-    expect(await sheet(patrolLevel('w2-1')!)).toBeNull();
-    expect(await sheet(palmLevel('w2-1'))).toBeNull();
-    expect(await sheet(palmLevel('learn-1'))).toBeNull();
+    for (const level of [W1, 'endless' as const, patrolLevel('w2-1')!, patrolLevel('w6-8')!, palmLevel('w2-1'), palmLevel('learn-1'), palmLevel('learn-8')]) {
+      expect((await sheet(level))?.props.testID, level === 'endless' ? level : level.id).toBe('palm-frame-meter');
+    }
+    expect(await sheet(patrolLevel('w2-1')!, ON)).toBeNull();
+    expect(await sheet(palmLevel('w2-1'), ON)).toBeNull();
+    expect(await sheet(palmLevel('learn-1'), ON)).toBeNull();
     // Paused frames never count.
     await update({ active: false });
     const paused = palmTally().frames;

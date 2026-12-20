@@ -148,7 +148,7 @@ describe('the breather', () => {
 });
 
 describe('Endless and the world around it', () => {
-  it('drops no power-ups in Endless Waves 1 to 3, one from Wave 4, and plays Endless in Coconut Cove while only World 1 is on', () => {
+  it('drops no power-ups in Endless Waves 1 to 3, one from Wave 4, plays Endless in Coconut Cove while only World 1 is on, and through all six worlds as it ships', () => {
     const course = courseFor('endless', 3);
     for (const w of [1, 2, 3]) expect(course.wave(w).drop).toBeNull();
     for (const w of [4, 5, 9, 16]) expect(course.wave(w).drop).toBe(3);
@@ -156,7 +156,8 @@ describe('Endless and the world around it', () => {
     const checkpoint = new Set(['w1', 'endless'] as const);
     expect(sceneryCycle('endless', checkpoint)).toEqual(['w1']);
     expect(sceneryCycle(patrolLevel('w1-3')!, checkpoint)).toEqual(['w1']);
-    expect(sceneryCycle('endless')).toEqual(['w1']);
+    // The gate build ships every world on (PP1.16), so Endless moves through all six.
+    expect(sceneryCycle('endless')).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     for (const o of outfitIds) expect(launcherFor(o)).toBe(o);
   });
 

@@ -26,7 +26,7 @@ export const GROVE_TEACHING =
   'You can also slide below a beetle and tap. A wrong number bounces the net back gently. No timer and no lost hearts.';
 /**
  * The spoken intro for the 3D arcade, a key in scripts/arcade-speech.json. It has its own key, so today's 2D intro
- * keeps its words and its recorded clips; src/arcade/unrecorded.ts lists it until the lead records both voices.
+ * keeps its words and its recorded clips; both voices are recorded (src/content/neuralAudio.ts).
  */
 export const PATROL_SPEECH = 'arcade-palm-intro-3d';
 /** The spoken intro for the 3D Number Grove, kept apart from today's in the same way. */
