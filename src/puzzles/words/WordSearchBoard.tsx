@@ -1,6 +1,6 @@
 import { BoardTouchView } from '../../gestures/BoardPan';
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
+import { Platform, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent, type TextStyle } from 'react-native';
 import Svg, { Circle, Line, SvgXml } from 'react-native-svg';
 import { Button, C, Copy, Heading } from '../../components/ui';
 import { announce, useScreenReader } from '../../components/screenReader';
@@ -21,9 +21,28 @@ function WordPicture({ spelling, size = 64, optional = false, hasAudio = true }:
   if (optional && !id) return null;
   return loaded && loaded.id===id ? <SvgXml xml={loaded.xml} width={size} height={size} accessible={false}/> : <View accessible accessibilityLabel={hasAudio ? 'Picture unavailable. Use Hear word.' : 'Picture unavailable.'} style={{ width: size, height: size, borderRadius: 12, backgroundColor: C.sand, alignItems: 'center', justifyContent: 'center' }}><Text maxFontSizeMultiplier={1}>◇</Text></View>;
 }
-const LetterCell = memo(function LetterCell({ letter, index, size, selected, focused, tap, described }: { letter: string; index: number; size: number; selected: boolean; focused: boolean; tap: (i: number) => void; described: string }) {
-  return <View accessible accessibilityRole="button" accessibilityLabel={described} accessibilityState={{ selected }} onAccessibilityTap={() => tap(index)} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderWidth: selected || focused ? 2 : 0, borderColor: selected ? C.gold : C.blue, borderStyle: selected ? 'solid' : 'dashed' }}><Text maxFontSizeMultiplier={1.15} style={{ color: C.ink, fontSize: size * (letter.length > 1 ? .42 : .5), fontWeight: '700' }}>{letter}</Text></View>;
+const web = Platform.OS === 'web';
+/**
+ * A letter on the web is a real <button>: `click` and `focus` are DOM events that React Native's types leave out.
+ * A finger or mouse never reaches a letter (the grid takes the press), so a click here came from a screen reader, or from
+ * Space or Enter on the letter that has focus. The grid is one Tab stop; arrows move inside it.
+ */
+const webLetter = (index: number, selected: boolean, tabStop: boolean, tap: (i: number) => void, focus: (i: number) => void) => ({
+  tabIndex: tabStop ? 0 : -1, 'aria-pressed': selected, onFocus: () => focus(index),
+  onClick: () => tap(index),
+}) as object;
+type LetterCellProps = { letter: string; index: number; size: number; selected: boolean; focused: boolean; tabStop: boolean; tap: (i: number) => void; focus: (i: number) => void; described: string };
+const LetterCell = memo(function LetterCell({ letter, index, size, selected, focused, tabStop, tap, focus, described }: LetterCellProps) {
+  return <View accessible accessibilityRole="button" accessibilityLabel={described} accessibilityState={{ selected }} onAccessibilityTap={() => tap(index)} {...(web ? webLetter(index, selected, tabStop, tap, focus) : undefined)} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderWidth: selected || focused ? 2 : 0, borderColor: selected ? C.gold : C.blue, borderStyle: selected ? 'solid' : 'dashed' }}><Text maxFontSizeMultiplier={1.15} style={{ color: C.ink, fontSize: size * (letter.length > 1 ? .42 : .5), fontWeight: '700' }}>{letter}</Text></View>;
 });
+/** One unbroken line: in a 1-point box the words would otherwise wrap letter by letter, and some readers then spell them out. */
+const webUnseen = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'none' } as TextStyle;
+/** Some screen readers send a made-up mouse press to the letter before the click. It isn't a drag: the click does the work. */
+const onLetter = (e?: GestureResponderEvent) => {
+  if (!web) return false;
+  const node = e?.target as unknown as Node | null | undefined, element = node?.nodeType === 3 ? node.parentElement : node as HTMLElement | null | undefined;
+  return !!element?.closest?.('[data-testid="search-grid"] [role="button"]');
+};
 type Pointer = { start: number; last: number; direction: Direction | null; cells: number[]; hunter: 0 | 1; moved: boolean; origin: { x: number; y: number } };
 export type WordSearchBoardProps = { state: State; dispatch: (a: Action) => void; active: boolean; width: number; together?: boolean; resetKey?: string };
 /** Each native pointer has its own ray and hunter. No score or race is computed. */
@@ -72,7 +91,7 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
   // Ring and direction come only from hints the engine has accepted (and so recorded as help).
   const target = hintWord(p, state.found), level = target < 0 ? 0 : state.hints[target], hinting = level > 0 ? hintFor(p, state.found, level as 1 | 2) : null, message = notice || hinting?.text || '';
   const askHint = () => { if (!active || target < 0) return; setNotice(''); dispatch(level === 2 ? ['help'] : ['hint']); };
-  const spoken = `${state.found.length === p.words.length ? 'Every word found.' : `${state.found.length} of ${p.words.length} words found.`}${message ? ` ${message}` : ''}`;
+  const spoken = `${state.found.length === p.words.length ? 'Every word found.' : `${state.found.length} of ${p.words.length} words found.`}${message ? ` ${message}` : ''}${hinting && !notice ? ` Row ${Math.floor(hinting.cell / columns) + 1}, column ${hinting.cell % columns + 1}.` : ''}`;
   const lastSpoken = useRef(''), announcedFound = useRef(state.found.map(([i]) => i));
   useEffect(() => {
     const added = state.found.filter(([i]) => !announcedFound.current.includes(i));
@@ -84,16 +103,24 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'Escape'].includes(key)) return false;
     setKeyboardMode(true);
     const delta: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
-    if (key in delta) { setCursor(c => Math.max(0, Math.min(rows * columns - 1, c + delta[key]))); return true; }
+    if (key in delta) {
+      const next = Math.max(0, Math.min(rows * columns - 1, cursor + delta[key]));
+      setCursor(next);
+      if (web) (frame.current as unknown as HTMLElement | null)?.querySelectorAll<HTMLElement>('[role="button"]')[next]?.focus();
+      return true;
+    }
     if (key === ' ' || key === 'Enter') { tap(cursor); return true; }
     if (key === 'Escape') { chooseFirst(currentHunter, null); setNotice(''); return true; }
     return false;
   }, [active, columns, rows, tap, cursor, chooseFirst, currentHunter]);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active) return;
+    if (!web || !active) return;
     const handler = (e: KeyboardEvent) => { const target = e.target as HTMLElement | null; if (!target?.closest('[data-testid="word-search-keyboard"]') || e.altKey) return;
       if (e.metaKey || e.ctrlKey) { if (e.key.toLowerCase() === 'z') { e.preventDefault(); setNotice(''); dispatch([e.shiftKey ? 'redo' : 'undo']); } }
-      else if (keyAction(e.key)) e.preventDefault();
+      // Holding Enter would press the letter again and again: choose it, cancel it, choose it.
+      else if (e.key === 'Enter' && e.repeat && target.closest('[data-testid="search-grid"]')) e.preventDefault();
+      // Space and Enter press whichever button has focus, a letter or Hint, through its own click. Arrows belong to the letters.
+      else if ((e.key === 'Escape' || e.key.startsWith('Arrow') && target.closest('[data-testid="search-grid"]')) && keyAction(e.key)) e.preventDefault();
     };
     document.addEventListener('keydown', handler); return () => document.removeEventListener('keydown', handler);
   }, [active, keyAction, dispatch]);
@@ -154,8 +181,8 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
   const answerMax = atLarge(fontScale, Math.min(ceiling, ...p.words.map(w => Math.max(1, Math.floor(fitWidth * .92 / (wordWidth(`✓ ${w.spelling}`) * answerSize) * 100) / 100))));
   const board = <ScrollView keyboardShouldPersistTaps="handled" horizontal scrollEnabled={zoom && panning} style={{ maxWidth: layout.boardWidth, flexGrow: 0 }}>
     <ScrollView keyboardShouldPersistTaps="handled" scrollEnabled={zoom && panning} style={{ maxHeight: zoom ? layout.size * rows + 2 : undefined }}>
-    <BoardTouchView multiTouch={tablet && together} enabled={active && !screenReader && !panning}><View ref={frame} testID="search-grid" onStartShouldSetResponder={() => active && !screenReader && !panning} onMoveShouldSetResponder={() => active && !screenReader && !panning} onResponderGrant={begin} onResponderStart={begin} onResponderMove={move} onResponderEnd={end} onResponderRelease={end} onResponderTerminate={cancel} onResponderTerminationRequest={() => false} style={{ ...(Platform.OS === 'web' && !panning ? { touchAction: 'none' as const } : {}), width: size * columns + 2, height: size * rows + 2, backgroundColor: '#FFFDF5', borderRadius: 12, borderWidth: 1, borderColor: '#D7DBCC', overflow: 'hidden' }}>
-      <View pointerEvents={screenReader ? 'auto' : 'none'} style={{ width: size * columns, flexDirection: 'row', flexWrap: 'wrap' }}>{p.cells.flat().map((letter, i) => <LetterCell key={i} letter={letter} index={i} size={size} selected={first.includes(i)} focused={keyboardMode && cursor === i} tap={tap} described={`Row ${Math.floor(i / columns) + 1}, column ${i % columns + 1}, ${letter}${state.found.some(([w]) => p.words[w].cells.includes(i)) ? ', found trail' : ''}`}/>)}</View>
+    <BoardTouchView multiTouch={tablet && together} enabled={active && !screenReader && !panning}><View ref={frame} testID="search-grid" onStartShouldSetResponder={e => active && !screenReader && !panning && !onLetter(e)} onMoveShouldSetResponder={e => active && !screenReader && !panning && !onLetter(e)} onResponderGrant={begin} onResponderStart={begin} onResponderMove={move} onResponderEnd={end} onResponderRelease={end} onResponderTerminate={cancel} onResponderTerminationRequest={() => false} style={{ ...(web && !panning ? { touchAction: 'none' as const } : {}), width: size * columns + 2, height: size * rows + 2, backgroundColor: '#FFFDF5', borderRadius: 12, borderWidth: 1, borderColor: '#D7DBCC', overflow: 'hidden' }}>
+      <View pointerEvents={screenReader ? 'auto' : 'none'} style={{ width: size * columns, flexDirection: 'row', flexWrap: 'wrap' }}>{p.cells.flat().map((letter, i) => <LetterCell key={i} letter={letter} index={i} size={size} selected={first.includes(i)} focused={keyboardMode && cursor === i} tabStop={Math.min(cursor, rows * columns - 1) === i} tap={tap} focus={setCursor} described={`Row ${Math.floor(i / columns) + 1}, column ${i % columns + 1}, ${letter}${state.found.some(([w]) => p.words[w].cells.includes(i)) ? ', found trail' : ''}${hinting?.cell === i ? ', the hint starts here' : ''}`}/>)}</View>
       <View pointerEvents="none" accessible={false} style={{ position: 'absolute', left: 1, top: 1 }}><Svg width={size * columns} height={size * rows}>{state.found.map(([w, h]) => path(p.words[w].cells, h, `found-${w}`))}{previews.map((v, i) => path(v.cells, v.hunter, `pointer-${i}`, true))}{first.flatMap((cell,h) => cell === null ? [] : [path([cell], h as 0 | 1, `first-${h}`, true)])}{hintMark()}</Svg></View>
     </View></BoardTouchView></ScrollView>
   </ScrollView>;
@@ -166,7 +193,8 @@ export function WordSearchBoard({ state, dispatch, active, width, together = fal
       {w.audio && <Button maxFontSizeMultiplier={cap} quiet compact disabled={!active} label={`Hear ${w.spelling}`} onPress={() => { if (sound.play(w.audio!)) { if (!state.heard) dispatch(['hear', i]); } else setNotice('Could not play that. Your puzzle is kept.'); }}>Hear word</Button>}</View>
     </View>; });
   const wordList = list !== 'hidden' ? layout.large ? <ScrollView keyboardShouldPersistTaps="handled" horizontal={!layout.beside} style={{ maxWidth: layout.listWidth, maxHeight: layout.beside ? Math.max(layout.size * rows + 2, 180) : undefined, flexGrow: 0 }} contentContainerStyle={{ flexDirection: layout.beside ? 'column' : 'row', gap: 8 }}>{answers}</ScrollView> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{answers}</View> : <Copy maxFontSizeMultiplier={copyCap} style={{ maxWidth: layout.listWidth }}>{p.words.length} hidden words</Copy>;
-  const status = <Copy maxFontSizeMultiplier={cap} accessibilityLabel={spoken} accessibilityLiveRegion="polite" style={{ minHeight: 33 }}>{message || (allFound ? 'All found!' : `${state.found.length} of ${p.words.length}`)}</Copy>;
+  // A web live region reads its text, not its label, so there the full words sit in a region nobody sees.
+  const status = <><Copy maxFontSizeMultiplier={cap} {...(web ? { 'aria-hidden': true } : { accessibilityLabel: spoken, accessibilityLiveRegion: 'polite' as const })} style={{ minHeight: 33 }}>{message || (allFound ? 'All found!' : `${state.found.length} of ${p.words.length}`)}</Copy>{web && <Text testID="search-spoken" accessibilityLiveRegion="polite" style={webUnseen}>{spoken}</Text>}</>;
   const hintLabel = ['Hint', 'More hint', 'Show word'][level];
   return <View ref={container} testID="word-search-keyboard" onLayout={e => {
     // A height change alone (including scrolling) must not resize a live board.
