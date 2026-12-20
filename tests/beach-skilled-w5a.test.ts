@@ -6,7 +6,9 @@
  */
 import { describe, expect, it } from "vitest";
 import type { LevelId } from "../src/arcade/types";
-import { sweepLevel, sweepSeeds, verdict } from "./helpers/beach-skilled-sweep";
+import { fastSweep } from "./helpers/beach-skilled-fast";
+
+const { sweepLevel, sweepSeeds, verdict } = await fastSweep();
 
 describe("the skilled bot in World 5, levels 1 to 4", () => {
   for (let n = 1; n <= 4; n++)
