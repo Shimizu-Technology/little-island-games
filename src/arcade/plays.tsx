@@ -11,10 +11,9 @@ import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing
 import { allParadeLevels } from "./games/rail-parade/play/allLevels";
 import { paradeLevel } from "./games/rail-parade/parade/levels";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
-import { LazyRailPauseExtra } from "./games/rail-parade/play/lazy";
+import { LazyParadeLesson, LazyRailPauseExtra } from "./games/rail-parade/play/lazy";
 import { resetRailTally } from "./games/rail-parade/play/meter";
 import { LEARN_HELPER, LEARN_TEACHING, learnGoal, PARADE_HELPER, paradeGoal, paradeTeaching } from "./games/rail-parade/play/words";
-import { LazyParadeLesson } from "./games/rail-parade/play/lazy";
 import { paradeBest } from "./games/rail-parade/play/cheers";
 import { lockRailUpright } from "./games/rail-parade/play/upright";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";

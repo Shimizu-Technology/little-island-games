@@ -7,8 +7,7 @@
  * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes. PP1.11
  * ships the set holding World 1 and Endless (the checkpoint), so the app shows the Launchers closet; each
  * test here starts from an empty set and the shipped worlds are put back afterwards.
- * Rail Parade ships with every mode on (p1.12): its closet keeps program/4.0's words and pictures the child's Islander
- * leading Rilla; with its switch emptied in a test, it is program/4.0's byte for byte.
+ * Rail Parade has only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
  */
 import { createHash } from "node:crypto";
 import React from "react";
