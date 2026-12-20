@@ -4,6 +4,7 @@
  * after a pause and the controls the board must offer.
  */
 import type { Mode } from './controls';
+import type { BeachHold } from './state';
 
 /** The first-touch hint under the child's paddle. It fades for good after the first touch. */
 export const DRAG_TIP = '← Drag ● →';
@@ -14,9 +15,24 @@ export const PAUSE_LABEL = 'Pause';
 /** Solo Free Play ends when the child taps this. */
 export const FINISH = 'Finish';
 
-/** What a screen reader hears for the touch area: what it is and how to move the paddle. */
-export function surfaceLabel(mode: Mode): string {
+/** This is what the court is doing, as far as a screen reader's label needs to know. */
+export type CourtNow = { hold?: BeachHold; over?: boolean; web?: boolean };
+/**
+ * Gives what a screen reader hears for the touch area, which names only the moves that work right now. On a phone or iPad the reader
+ * takes every drag for itself, so it names the swipes of an adjustable control (touch.ts `SURFACE_ACTIONS`). They
+ * slide Seat 0's paddle alone, and with two players the words say so. A browser (`web`) has no such swipes, and
+ * there the pointer drags.
+ */
+export function surfaceLabel(mode: Mode, { hold = 'none', over = false, web = false }: CourtNow = {}): string {
+  return `Beach court. ${courtWords(mode, hold, over, web)}`;
+}
+function courtWords(mode: Mode, hold: BeachHold, over: boolean, web: boolean): string {
+  if (over) return 'The match is over.';
+  if (hold === 'paused') return 'Paused.';
+  if (hold === 'tap') return web ? `${TAP_TO_CONTINUE}.` : 'Double tap to continue.';
+  if (hold === 'count') return 'Get ready.';
+  if (web) return mode === 'solo' ? 'Drag anywhere to slide your paddle.' : 'Each player drags in their own half to slide their paddle.';
   return mode === 'solo'
-    ? 'Beach court. Drag anywhere to slide your paddle, or swipe up or down to slide it.'
-    : 'Beach court. Each player drags in their own half to slide their paddle.';
+    ? 'Swipe up to slide your paddle right, or down to slide it left.'
+    : 'Swipe up to slide the bottom paddle right, or down to slide it left. Swipes do not move the top paddle.';
 }

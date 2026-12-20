@@ -140,9 +140,11 @@ export function dictionaryReachable(root = ROOT) {
  * the directory in LITTLE_ISLAND_PICTURE_W1_QUEUES); allowlist.json is never taken as proof.
  * Without the queues the result says `membership: 'not checked'`, and that is a failure once
  * app code imports the dictionary.
- * @param {{ w1?: { queues: Record<string, object[]>, policy: object } | null, reachable?: boolean }} [options]
+ * Finding `stale` files redraws every picture, nearly all of the time this takes; a caller that checks
+ * several times can find them once and pass them in.
+ * @param {{ w1?: { queues: Record<string, object[]>, policy: object } | null, reachable?: boolean, stale?: string[] }} [options]
  */
-export function checkDictionary({ w1 = w1FromEnv(), reachable = dictionaryReachable() } = {}) {
+export function checkDictionary({ w1 = w1FromEnv(), reachable = dictionaryReachable(), stale = staleOutputs() } = {}) {
   const problems = [];
   const manifest = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'));
   const sources = JSON.parse(readFileSync(join(OUT, 'sources.json'), 'utf8'));
@@ -186,7 +188,6 @@ export function checkDictionary({ w1 = w1FromEnv(), reachable = dictionaryReacha
   if (total > LIMITS.totalBytes) problems.push(`total ${total} bytes is over ${LIMITS.totalBytes}`);
   if (sources.pictures.length !== ids.length || approvals.pictures.length !== ids.length) problems.push('sources/approvals do not cover every picture');
   for (const a of approvals.pictures) if (!a.reviewer) problems.push(`${a.id}: no reviewer record`); else if (a.reviewer.decision !== null && !['approved', 'redraw', 'drop'].includes(a.reviewer.decision)) problems.push(`${a.id}: unknown decision`);
-  const stale = staleOutputs();
   if (stale.length) problems.push(`generated files are out of date: ${stale.slice(0, 5).join(', ')}`);
   return { problems, count: ids.length, totalBytes: total, membership, reachable };
 }
