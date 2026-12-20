@@ -6,6 +6,8 @@ export * from './poko';
 export * from './stance';
 export * from './batches';
 export * from './dispose';
+export * from './dock';
+export * from './canoeLane';
 export * from './HarborWorld';
 export * from './worlds';
 export * from './worldPieces';

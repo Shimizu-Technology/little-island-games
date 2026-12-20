@@ -43,6 +43,7 @@ import {
   type HarborSceneFrame,
 } from '../src/arcade/games/canoe-cargo/three';
 import { apart, contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
+import { PEAK_CANOES } from './helpers/cargo-harbor';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -597,7 +598,7 @@ describe('Canoe Cargo harbor: effect models (motion comes later)', () => {
     expect(glow.maxY).toBeLessThanOrEqual(f.hold.y + 0.1 * f.cell);
     expect(glow.minX).toBeLessThan(f.hold.x);
     expect(glow.maxX).toBeGreaterThan(f.hold.x + f.hold.width);
-    // Canoes sail on the lagoon, behind the hold, each with its waterline on its row's lower edge.
+    // Canoes sail on the lagoon. Held upright they share the open water under the hold (tests/cargo-on-screen-fixes.test.ts).
     const canoe = drawnBox(world, w.canoeBodies.lit.mesh, 0);
     expect(canoe.maxX).toBeLessThan(f.hold.x);
     const m = new Matrix4(), at = new Vector3();
@@ -605,12 +606,16 @@ describe('Canoe Cargo harbor: effect models (motion comes later)', () => {
       w.canoeBodies.lit.mesh.getMatrixAt(i, m);
       return toScreen(world, at.setFromMatrixPosition(m).applyMatrix4(w.canoeBodies.lit.mesh.matrixWorld)).y;
     };
-    expect(waterline(0)).toBeCloseTo(f.hold.y + 5 * f.cell, 3);
-    expect(waterline(1)).toBeCloseTo(f.hold.y + 9 * f.cell, 3);
-    // Every row of the hold, top to bottom, gets its own height on the lagoon, on every screen.
-    for (const dev of DEVICES) {
+    const lane = world.canoeLane!;
+    expect(lane.top).toBeGreaterThanOrEqual(f.hold.y + f.hold.height);
+    expect(waterline(0)).toBeCloseTo(lane.waterline, 3);
+    expect(waterline(1)).toBeCloseTo(lane.waterline, 3);
+    // Held sideways they sail behind the hold, each with its waterline on its row's lower edge: every row of the
+    // hold, top to bottom, gets its own height on the lagoon.
+    for (const dev of DEVICES.filter(v => v.w > v.h)) {
       world.update(frame(dev, { canoes: Array.from({ length: 4 }, (_, i) => ({ row: i * 4 + 1, col: -2 })) }));
       const g = world.framing;
+      expect(world.canoeLane).toBeNull();
       for (let i = 0; i < 4; i++) expect(waterline(i), `${dev.label} row ${i * 4 + 1}`).toBeCloseTo(g.hold.y + (i * 4 + 2) * g.cell, 3);
     }
     world.update(frame(d, { canoes: [{ row: 4, col: -3 }] }));
@@ -676,7 +681,7 @@ describe('Canoe Cargo harbor: budget and disposal', () => {
                 landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
                 // CC1.20: Helper's golden shimmer on a four-cell hint spot (drawn in Number Voyage only).
                 hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
-                canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
+                canoes: PEAK_CANOES,
                 dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
                 highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
                 // CC1.09's effects, all at once: a Full Voyage's gold flash, lantern glow, spotlight and spray, the hull moving and Poko cheering.

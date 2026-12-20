@@ -13,7 +13,8 @@ import { allLevelIds, type LevelId } from "../../../types";
 import { cargoCadence as todayCadence, cargoLevel as todayLevel, cargoStep as stepToday, createCargo as createToday } from "../engine";
 import { advance, beatLeft, botPlay, realEngine, replay, REACTION_MS, ACTION_MS, type BotInput, type BotRun, type CargoEngine } from "./bot";
 import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, voyageMissed, type CargoParcel, type CargoState } from "./engine";
-import { ENDLESS_TIER_MS, ENDLESS_TIER_ROWS, endlessTier, fallMs, tideRule, type CargoLevelId } from "./pace";
+import { drawBundle } from "./bundles";
+import { ENDLESS_TIER_MS, ENDLESS_TIER_ROWS, endlessTier, fallMs, tideRule, voyageShares, type CargoLevelId } from "./pace";
 import { CLOCK_PER_TICK, COLS, COUNT_MS, HELPER_LOCK_MS, LOCK_MS, MAX_LOCK_RESETS, RESCUE_ROWS, ROWS, SHIFT_STEP, SPAWN_COL } from "./tuning";
 
 export const HELPERS = [false, true] as const;
@@ -77,10 +78,44 @@ export function voyageProblems(level: LevelId, helper: boolean, s: CargoState): 
   if (!level.startsWith("learn-")) out.push(`${level} is not a Number Voyage level`);
   return out;
 }
-/** The bot plays one Number Voyage seed and must earn an actual three-star result. */
+/** The Number Voyage levels that deal more 1s (learn-1 to learn-4), whose served deals must also be short (issue #439). */
+export const EASY_VOYAGE_LEVELS: readonly LevelId[] = VOYAGE_LEVELS.filter((level) => voyageShares(level));
+/** The most bundles the bot may need for three stars on a served deal of those levels. */
+export const EASY_MOST_BUNDLES = 24;
+/** Each of those levels' served deals must average fewer bundles than this. */
+export const EASY_AVERAGE_UNDER = 18;
+/** One of a served deal's first bundles, this many, must be a 2 or a 3, so a child still has to check the numbers. */
+export const EASY_FIRST_BUNDLES = 6;
+/** The numbers on the first `count` bundles a seed deals, in order, whatever the child does with them. */
+export function dealtValues(level: CargoLevelId, seed: number, count: number): number[] {
+  const out: number[] = [];
+  let bag: number[] = [];
+  seed >>>= 0;
+  while (out.length < count) {
+    const draw = drawBundle(seed, bag, level);
+    ({ seed, bag } = draw);
+    out.push(draw.piece.value);
+  }
+  return out;
+}
+/** Problems with how long a deal of learn-1 to learn-4 is and how it starts; none on any other level. */
+export function easyDealProblems(level: LevelId, loads: number, values: readonly number[]): string[] {
+  if (!EASY_VOYAGE_LEVELS.includes(level)) return [];
+  const out: string[] = [];
+  if (loads > EASY_MOST_BUNDLES) out.push(`${loads} bundles, more than ${EASY_MOST_BUNDLES}`);
+  if (values.slice(0, EASY_FIRST_BUNDLES).every((v) => v === 1)) out.push(`no 2 or 3 in the first ${EASY_FIRST_BUNDLES} bundles`);
+  return out;
+}
+/** Problems with a level's whole served pool, from the bundles each deal took: learn-1 to learn-4 must average under EASY_AVERAGE_UNDER. */
+export function easyPoolProblems(level: LevelId, loads: readonly number[]): string[] {
+  if (!EASY_VOYAGE_LEVELS.includes(level)) return [];
+  const average = loads.reduce((n, v) => n + v, 0) / loads.length;
+  return average < EASY_AVERAGE_UNDER ? [] : [`${average} bundles a deal on average, not under ${EASY_AVERAGE_UNDER}`];
+}
+/** The bot plays one Number Voyage seed and must earn an actual three-star result, on a short enough deal where the level asks for one. */
 export function proveVoyageRun(level: LevelId, seed: number, helper: boolean, engine: CargoEngine = realEngine): Proof {
   const run = botPlay(engine, createCargo3D(level, seed, helper));
-  return proof(run, voyageProblems(level, helper, run.state));
+  return proof(run, [...voyageProblems(level, helper, run.state), ...easyDealProblems(level, run.state.loads, dealtValues(level, seed, EASY_FIRST_BUNDLES))]);
 }
 
 /**

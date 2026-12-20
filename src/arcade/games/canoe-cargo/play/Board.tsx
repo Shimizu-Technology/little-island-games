@@ -25,14 +25,14 @@ import { CargoRun, ending, live, wakeable, type CargoCue, type CargoResult } fro
 import { dragScale } from './feel';
 import { CargoPresses, type PressAction } from './held';
 import { handleCargoKey, keepKeysOnGame } from './keys';
-import { finishPlace, HINT_TEXT, hintPlace, HUD, hudFit, hudRoom, miniCell, nextCell, PROMPT, promptWidth, type HudPill } from './layout';
+import { finishPlace, HINT_TEXT, hintPlace, HUD, hudFit, hudRoom, hudSize, miniCell, nextCell, PROMPT, promptWidth, type HudPill } from './layout';
 import { FrameClock, showFrameMeter } from './meter';
 import { CargoStage, type CargoView } from './scene';
 import { harborWorldOf } from './scenery';
 import { cargoSounds } from './sounds';
 import { CargoSums, SumTarget } from './Sums';
 import { CargoSurface, type CargoAction } from './Surface';
-import { CARGO_HINT, continueLabel, PAUSE_CONTINUE, RESCUE_CONTINUE, streakBadge, surfaceLabel, TIDE_ROOM } from './words';
+import { CARGO_HINT, continueLabel, PAUSE_CONTINUE, RESCUE_CONTINUE, RESCUE_TITLE, rescueLine, streakBadge, surfaceLabel, TIDE_ROOM } from './words';
 
 export type CargoBoardProps = {
   level: Cargo3DLevel | 'endless';
@@ -259,24 +259,27 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
   if (!endless) pills.push({ big: `${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`, small: 'CANOES' });
   if (voyage) { if (framing.orientation === 'portrait') pills.push({ small: 'MAKE', big: `${hud.sum}` }); } else pills.push({ hearts: hud.max });
   pills.push({ big: `★ ${hud.score}` });
-  const room = hudRoom(framing), barScale = hudFit(framing, pills).scale;
-  const hearts = <Text maxFontSizeMultiplier={barScale} style={styles.hearts}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
+  // A bar too narrow for the round's widest pills draws them closer from the start, so the score never drops to a second line.
+  const widest = pills.map(p => (p.small === 'CANOES' ? { ...p, big: `${hud.target}/${hud.target}` } : p.big?.startsWith('★') ? { big: `★ ${Math.max(9999, hud.score)}` } : p));
+  const size = hudSize(framing, widest), room = hudRoom(framing), barScale = hudFit(framing, pills, size).scale;
+  const snug = size === HUD ? null : { pill: { paddingHorizontal: size.padX, gap: size.inner }, big: { fontSize: size.big }, small: { fontSize: size.small }, hearts: { fontSize: size.heart, letterSpacing: size.heartSpacing } };
+  const hearts = <Text maxFontSizeMultiplier={barScale} style={[styles.hearts, snug?.hearts]}>{'♥'.repeat(hud.hearts)}<Text style={styles.lost}>{'♥'.repeat(Math.max(0, hud.max - hud.hearts))}</Text></Text>;
   return <View style={styles.fill} testID="cargo3d-board">
     <GLStage onFrame={frame} active={active} testID="cargo3d-gl"/>
     <CargoSurface active={playing} cell={framing.cell} feel={dragScale(dragFeel)} label={label} top={overlayTop} {...touch} act={moving ? touch.act : undefined}/>
     {/* The slim bar: canoes (or Free Play's score), hearts and score, between the header's Back and Pause. */}
-    <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { left: room.x, width: room.width, height: room.height }]}>
-      {endless ? null : <View style={styles.pill} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
-        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
-        <Text maxFontSizeMultiplier={barScale} style={styles.small}>CANOES</Text>
+    <View pointerEvents="none" testID="cargo3d-hud" style={[styles.bar, { left: room.x, width: room.width, height: room.height, columnGap: size.columnGap }]}>
+      {endless ? null : <View style={[styles.pill, snug?.pill]} testID="cargo3d-canoes" accessible accessibilityLabel={`${Math.min(hud.canoes, hud.target ?? 0)} of ${hud.target} canoes`}>
+        <Text maxFontSizeMultiplier={barScale} style={[styles.big, snug?.big]}>{`${Math.min(hud.canoes, hud.target ?? 0)}/${hud.target}`}</Text>
+        <Text maxFontSizeMultiplier={barScale} style={[styles.small, snug?.small]}>CANOES</Text>
       </View>}
       {/* Number Voyage has no hearts. In portrait its sum takes their place; in landscape the right dock's own pill shows it. */}
-      {voyage ? framing.orientation === 'portrait' ? <View style={styles.pill} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
-        <Text maxFontSizeMultiplier={barScale} style={styles.small}>MAKE</Text>
-        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`${hud.sum}`}</Text>
-      </View> : null : <View style={styles.pill} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>}
-      <View style={styles.pill} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
-        <Text maxFontSizeMultiplier={barScale} style={styles.big}>{`★ ${hud.score}`}</Text>
+      {voyage ? framing.orientation === 'portrait' ? <View style={[styles.pill, snug?.pill]} testID="cargo3d-sum" accessible accessibilityLabel={`Make rows that add up to ${hud.sum}`}>
+        <Text maxFontSizeMultiplier={barScale} style={[styles.small, snug?.small]}>MAKE</Text>
+        <Text maxFontSizeMultiplier={barScale} style={[styles.big, snug?.big]}>{`${hud.sum}`}</Text>
+      </View> : null : <View style={[styles.pill, snug?.pill]} testID="cargo3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.max} hearts`}>{hearts}</View>}
+      <View style={[styles.pill, snug?.pill]} testID="cargo3d-score" accessible accessibilityLabel={`Score ${hud.score}`}>
+        <Text maxFontSizeMultiplier={barScale} style={[styles.big, snug?.big]}>{`★ ${hud.score}`}</Text>
       </View>
     </View>
     <DeckCard rect={deck.rect} held={hud.held} used={hud.holdUsed} cell={mini} disabled={!playing} onPress={() => run.deck()} numbered={voyage}/>
@@ -292,7 +295,8 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     </View> : null}
     {hud.waiting && !hud.ending ? <View pointerEvents="box-none" style={styles.center} testID={`cargo3d-continue-${hud.waiting}`}>
       <View pointerEvents="box-none" style={[styles.prompt, { maxWidth: promptWidth(framing) }]}>
-        {hud.wave ? <Text maxFontSizeMultiplier={PROMPT.titleScale} style={styles.tideTitle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{TIDE_ROOM}</Text> : null}
+        {hud.waiting === 'rescue' ? <Text testID="cargo3d-rescue-title" maxFontSizeMultiplier={PROMPT.titleScale} style={styles.tideTitle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{hud.wave ? TIDE_ROOM : RESCUE_TITLE}</Text> : null}
+        {hud.waiting === 'rescue' && !hud.wave ? <Text maxFontSizeMultiplier={PROMPT.scale} style={styles.promptText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{rescueLine(hud.hearts)}</Text> : null}
         <PressableScale testID="cargo3d-continue" accessibilityRole="button" onPress={() => { run.wake(); }} style={styles.go}
           {...{ ref: continueRef }}
           accessibilityLabel={continueLabel(hud.waiting, hud.wave, hud.hearts)}>
@@ -309,7 +313,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
     {/* While Number Voyage's wave washes the top rows, its words float over the hold; then Continue says them. */}
     {hud.wave && !hud.waiting && !hud.ending ? <View pointerEvents="none" testID="cargo3d-tide" accessibilityLabel={TIDE_ROOM}
       style={[styles.callout, { left: framing.hold.x, width: framing.hold.width, top: framing.hold.y + framing.hold.height * 0.2 }]}>
-      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.calloutText, { fontSize: calloutSize(framing.hold.width, false) }]}>{TIDE_ROOM}</Text>
+      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.calloutText, styles.tideText, { fontSize: calloutSize(framing.hold.width, false) }]}>{TIDE_ROOM}</Text>
     </View> : null}
     {/* The celebration words and streak badge float over the top of the hold and never take a touch. */}
     {callout ? <View pointerEvents="none" testID="cargo3d-callout"
@@ -346,6 +350,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   tideTitle: { color: '#FFE08A', fontSize: PROMPT.title, fontWeight: '900', textAlign: 'center' },
   callout: { position: 'absolute', alignItems: 'center', gap: 6 },
   calloutText: { color: '#FFE08A', fontSize: 30, fontWeight: '900', textAlign: 'center', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 } },
+  // Over the wave's white foam the words need their own dark ground.
+  tideText: { backgroundColor: 'rgba(16,47,57,.88)', paddingHorizontal: 14, paddingVertical: 4, borderRadius: 18, overflow: 'hidden' },
   voyage: { color: '#FFC89A', fontSize: 34 },
   streak: { color: '#173D4A', fontSize: 15, fontWeight: '900', backgroundColor: '#FFD15C', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.8)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 } },

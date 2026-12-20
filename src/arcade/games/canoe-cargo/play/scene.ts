@@ -18,6 +18,7 @@ import type { HarborWorldId } from '../three/look';
 import type { HarborMode } from '../three/view';
 import type { HarborScenery } from '../three/worldScenery';
 import type { CargoRun } from './controller';
+import { boardCovers } from './covers';
 import { SceneryEase } from './scenery';
 
 /**
@@ -99,7 +100,7 @@ export class CargoStage {
   constructor(look: IslanderLook, outfit: OutfitId, atmosphere?: Atmosphere, worlds: readonly HarborWorldId[] = ['w1']) {
     this.outfit = outfit;
     this.ease = new SceneryEase(worlds);
-    this.world = new HarborWorld(look, { outfit, atmosphere, world: worlds[0] ?? 'w1', worlds });
+    this.world = new HarborWorld(look, { outfit, atmosphere, world: worlds[0] ?? 'w1', worlds, covers: boardCovers });
   }
   /** The frame last drawn, for tests. */
   get frame() {

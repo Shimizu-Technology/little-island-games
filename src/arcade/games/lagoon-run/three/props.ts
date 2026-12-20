@@ -140,24 +140,38 @@ export function pickup(kind: 'magnet' | 'kite' | 'sandals' | 'shield'): BufferGe
 }
 
 /**
- * The chasing coconut crab: a big, round, friendly crab that scuttles right behind Kai at the
- * start of a run and after a side bump. Body only; the legs and claws are separate so they can move.
+ * The chasing coconut crab: a big, round, friendly crab that scuttles up beside Kai at the start of a
+ * run and after a hit. The body stands alone; legs, claws and the claws' thumbs are separate so they can move.
  */
 export function crabBody(): BufferGeometry {
   return merge([
-    ball(.95, [0, .95, 0], '#4D5FB0', 12, [1.15, .62, 1]),
-    ball(.9, [0, 1.08, -.05], '#6478D0', 12, [1.05, .45, .92]),
-    ball(.2, [-.32, 1.55, -.55], '#FFFFFF', 8), ball(.2, [.32, 1.55, -.55], '#FFFFFF', 8),
-    ball(.1, [-.32, 1.57, -.72], '#1D2340', 6), ball(.1, [.32, 1.57, -.72], '#1D2340', 6),
-    cyl(.05, .05, .35, [-.32, 1.35, -.5], '#4D5FB0', 5), cyl(.05, .05, .35, [.32, 1.35, -.5], '#4D5FB0', 5),
+    ball(.95, [0, .95, 0], '#4D5FB0', 14, [1.15, .62, 1]),
+    ball(.9, [0, 1.08, -.05], '#6E84E0', 14, [1.05, .45, .92]),
+    // Pale spots on the shell, which is the side the camera sees.
+    ball(.15, [-.42, 1.36, .3], '#B9C6FF', 8, [1, .5, 1]), ball(.19, [.08, 1.43, .25], '#B9C6FF', 8, [1, .5, 1]), ball(.13, [.5, 1.36, .2], '#B9C6FF', 8, [1, .5, 1]),
+    ball(.22, [-.32, 1.75, -.5], '#FFFFFF', 10), ball(.22, [.32, 1.75, -.5], '#FFFFFF', 10),
+    ball(.11, [-.32, 1.77, -.69], '#1D2340', 6), ball(.11, [.32, 1.77, -.69], '#1D2340', 6),
+    cyl(.06, .07, .55, [-.32, 1.42, -.45], '#4D5FB0', 6), cyl(.06, .07, .55, [.32, 1.42, -.45], '#4D5FB0', 6),
     ball(.5, [0, .8, -.75], '#F2A07A', 8, [1.1, .5, .4]),
   ]);
 }
-export function crabLeg(): BufferGeometry {
-  return merge([cyl(.09, .07, .9, [0, -.45, 0], '#3E4E96', 6), ball(.1, [0, -.9, 0], '#3E4E96', 5)]);
+/** Three of the six legs, as one piece: the two sets step in turn. Origin at hip height. */
+export function crabLegs(gait: number): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    if (i % 2 !== gait) continue;
+    const side = i < 3 ? -1 : 1, z = -.35 + (i % 3) * .42;
+    parts.push(cyl(.1, .09, .5, [side * 1.14, .1, z], '#3E4E96', 6, [0, 0, side * -1.1]), cyl(.09, .04, .75, [side * 1.42, -.33, z], '#3E4E96', 6, [0, 0, side * .25]), ball(.12, [side * 1.34, .1, z], '#5366BE', 6));
+  }
+  return merge(parts);
 }
+/** Arm, palm and fixed finger, reaching up from the shoulder. */
 export function crabClaw(): BufferGeometry {
-  return merge([cyl(.12, .1, .8, [0, -.4, 0], '#4D5FB0', 6), ball(.32, [0, -.9, 0], '#E8553F', 8, [1, 1.3, .8]), cone(.14, .4, [.12, -1.25, 0], '#E8553F', 5)]);
+  return merge([cyl(.11, .14, .6, [0, .28, 0], '#4D5FB0', 7), ball(.34, [0, .78, 0], '#F0623F', 12, [1, 1.1, .75]), cone(.19, .62, [-.17, 1.22, 0], '#F0623F', 8, [0, 0, .12]), cone(.06, .16, [-.21, 1.5, 0], '#FFE3C8', 6, [0, 0, .12])]);
+}
+/** The claw's thumb, hinged at its base so the claw can snap. */
+export function crabFinger(): BufferGeometry {
+  return merge([cone(.14, .52, [0, .24, 0], '#FF7F57', 8), cone(.05, .14, [0, .45, 0], '#FFE3C8', 6)]);
 }
 
 /** Stroke digits for the learning arches: rounded tubes that read at a distance. */

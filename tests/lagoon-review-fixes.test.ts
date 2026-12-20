@@ -43,8 +43,9 @@ describe('Lagoon Run review fixes', () => {
     expect(template).toBeGreaterThanOrEqual(0);
     const section = buildSection(template, false, s.distance + 150, 1, 0);
     expect(section.obstacles.some(o => o.speed > 0)).toBe(true);
-    expect(placeSection({ ...s, crash: .5 }, section)).not.toEqual(section);
-    expect(placeSection({ ...s, crash: .5 }, section)).toEqual(placeSection(s, section));
+    const slowed: RunState = { ...s, crash: .5, slow: .75 };
+    expect(placeSection(slowed, section)).not.toEqual(section);
+    expect(placeSection(slowed, section)).toEqual(placeSection(s, section));
   });
 
   it('validRun accepts real runs and rejects states that would crash the engine', () => {

@@ -16,7 +16,7 @@ import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { ArcadeLevel } from '../../../types';
 import { cargoBest } from './best';
-import { voyageSkill } from '../cargo/pace';
+import { voyageSkill, voyageSum } from '../cargo/pace';
 import { CARGO_3D, cargo3DLevel, cargoHeaderMode, playsCargo3D, type Cargo3DSwitch } from './choose';
 import { CargoPauseExtra, LazyCargoBoard3D } from './lazy';
 import { resetCargoTally } from './meter';
@@ -64,7 +64,7 @@ export function withCargo3D(today: ArcadePlay, on: Cargo3DSwitch = CARGO_3D): Ar
     // and buttons), because `ownLesson` says false for it. With no level given, today's words stay.
     ownLesson: (level) => playsCargo3D(level, on),
     Teach: (p) => (p.level && playsCargo3D(p.level, on)
-      ? <Suspense fallback={null}><CargoLesson3D learning={isVoyageLevel(p.level)} outfit={p.outfit} active={p.active} goal={p.goal}/></Suspense>
+      ? <Suspense fallback={null}><CargoLesson3D learning={isVoyageLevel(p.level)} sum={voyageSum(p.level === 'endless' ? p.level : p.level.id) || undefined} outfit={p.outfit} active={p.active} goal={p.goal}/></Suspense>
       : null),
     teachingDetail: (learning, together, level) => (level && playsCargo3D(level, on)
       ? (isVoyageLevel(level) ? VOYAGE_TEACHING : CARGO_TEACHING)

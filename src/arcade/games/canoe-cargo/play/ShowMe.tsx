@@ -10,7 +10,7 @@ import type { OutfitId } from '../../../progress';
 import { voyageSum } from '../cargo/pace';
 import { cargoRowPreview, type CargoRowPreview } from '../cargo/voyage';
 import { FRAME_CELLS, harborFraming, type HarborMode } from '../three/view';
-import { CargoLessonRound, CARGO_LESSON, VOYAGE_LESSON } from './lesson';
+import { CargoLessonRound, CARGO_LESSON, voyageLesson } from './lesson';
 import { lessonBox, lessonReach, lessonSums, lessonThumb, THUMB_PT } from './lessonLayout';
 import { CargoStage, type CargoView } from './scene';
 import { harborWorldOf } from './scenery';
@@ -44,8 +44,8 @@ const sameHud = (a: LessonHud, b: LessonHud) =>
 
 type Showing = { round: CargoLessonRound; stage: CargoStage; rest: number; covered: boolean };
 
-function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId): Showing {
-  const lesson = learning ? VOYAGE_LESSON : CARGO_LESSON;
+function show(learning: boolean, sum: number | undefined, look: ReturnType<typeof useActiveIslanderLook>, outfit: OutfitId): Showing {
+  const lesson = learning ? voyageLesson(sum) : CARGO_LESSON;
   const round = new CargoLessonRound(lesson);
   // Each lesson plays in its own level's harbor, as a round of that level does.
   const world = harborWorldOf(round.run.level === 'endless' ? 'w1' : round.run.level.world);
@@ -69,12 +69,12 @@ function draw(s: Showing, width: number, height: number, mode: HarborMode, reduc
  * outfit. In the arcade a thumb slides a bundle into a gap, taps to turn the next one, slides it over the last
  * space while the lantern light glows there, and flicks it down; the row flashes gold and a canoe sails away. In
  * Number Voyage the live row totals under the hold change as the thumb slides, and a row that makes the sum turns
- * gold and sails two canoes. It loops with a soft fade and makes no sounds. With Reduce Motion it is one still,
+ * gold and sails two canoes; its round makes the same `sum` as the level the child opened. It loops with a soft fade and makes no sounds. With Reduce Motion it is one still,
  * drawn once. Nothing is built until the sheet draws it, and everything goes when the sheet closes. While not
  * active (the app in the background, or the sheet closing) there is no GL surface at all, and becoming active
  * again starts the lesson from the beginning.
  */
-export function CargoLesson({ learning = false, outfit = 'island', active = true, goal = '' }: { learning?: boolean; outfit?: OutfitId; active?: boolean; goal?: string }) {
+export function CargoLesson({ learning = false, sum, outfit = 'island', active = true, goal = '' }: { learning?: boolean; sum?: number; outfit?: OutfitId; active?: boolean; goal?: string }) {
   const reduced = useReducedMotion();
   // The picture leaves the sheet room for its words and its buttons (lessonLayout.ts).
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions(), { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
@@ -99,7 +99,7 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
     setHud(EMPTY);
     cover.stopAnimation();
     cover.setValue(0);
-  }, [learning, look, outfit, reduced, active, cover]);
+  }, [learning, sum, look, outfit, reduced, active, cover]);
   const fade = useCallback((to: number) => {
     Animated.timing(cover, { toValue: to, duration: LESSON_FADE * 1000, useNativeDriver: nativeDriver }).start();
   }, [cover]);
@@ -114,7 +114,7 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
     const width = w / ratio, height = h / ratio;
     let s = showing.current;
     if (!s) {
-      s = showing.current = show(learning, look, outfit);
+      s = showing.current = show(learning, sum, look, outfit);
       // One still: the rules run straight to it, and it is drawn once.
       if (reduced) s.round.seek(s.round.lesson.still);
     } else if (!reduced && s.round.done) {
@@ -124,7 +124,7 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
         fade(1);
       } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
         s.stage.dispose();
-        s = showing.current = show(learning, look, outfit);
+        s = showing.current = show(learning, sum, look, outfit);
         fade(0);
       }
     }
@@ -133,7 +133,7 @@ export function CargoLesson({ learning = false, outfit = 'island', active = true
     const next = draw(s, width, height, mode, reduced);
     s.stage.render(renderer);
     publish(next);
-  }, [learning, look, outfit, reduced, mode, fade, publish]);
+  }, [learning, sum, look, outfit, reduced, mode, fade, publish]);
 
   const framing = useMemo(() => (hud.width > 0 ? harborFraming(hud.width, hud.height, NO_INSETS, OVERLAY_TOP, false, mode) : null), [hud.width, hud.height, mode]);
   const deck = framing?.items.find((i) => i.id === 'deck')?.rect;
