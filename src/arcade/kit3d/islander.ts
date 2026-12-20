@@ -217,14 +217,15 @@ function hairParts(c: IslanderStyle, face: boolean): BufferGeometry[] {
     case 'ponytail':
       // High and to one side, as in the drawn Islander (src/islander/rig/hairArt.ts): tied behind the head it can't be seen
       // from the front, and the child looks short-haired. Under a hat it is tied lower, clear of the brim.
+      // The tail hangs a little behind the ear, so a headband passes in front of it, and ends above the shoulder. It keeps
+      // the default look no wider than its arms: Rail Parade sizes the Islander by that width.
       return covered
-        ? [frontCap(), ball(.045, [-.2, .19, .085], c.trim, 7), capsule(.05, .2, [-.214, .055, .095], h, [0, 0, -.02], 8)]
+        ? [frontCap(), ball(.045, [-.19, .185, .115], c.trim, 7), capsule(.05, .11, [-.21, .085, .135], h, undefined, 8)]
         : [
             frontCap(), ...sideSwept(),
-            // Inside the width of the arms: the Rail Parade garden and the Canoe Cargo pier give the Islander no more room.
-            ball(.055, [-.115, .375, .07], c.trim, 6),
-            ball(.062, [-.185, .365, .08], h, 7),
-            capsule(.054, .17, [-.212, .23, .088], h, [0, 0, -.04], 6),
+            ball(.055, [-.115, .375, .09], c.trim, 6),
+            ball(.062, [-.18, .365, .115], h, 7),
+            capsule(.054, .17, [-.21, .23, .15], h, undefined, 6),
           ];
     case 'pigtails':
       return [frontCap(), ...softBangs(), ball(.042, [-.19, .18, .09], c.trim, 8), ball(.042, [.19, .18, .09], c.trim, 8), capsule(.055, .16, [-.22, .08, .1], h, [.2, 0, -.4]), capsule(.055, .16, [.22, .08, .1], h, [.2, 0, .4])];
@@ -232,11 +233,12 @@ function hairParts(c: IslanderStyle, face: boolean): BufferGeometry[] {
       return [
         frontCap(), ...sideSwept(),
         // Beside the neck, so both plaits show from the front; straight down the back they hide behind the head.
+        // They end above the shoulders, so a raised arm or a lifted chin doesn't push one into the other.
         ...[-1, 1].flatMap(side => [
-          ball(.053, [side * .2, .115, .062], h, 7, [1, .95, 1]),
-          ball(.055, [side * .216, .04, .07], h, 7, [1, .9, 1]),
-          ball(.05, [side * .218, -.032, .078], h, 7, [1, .95, 1]),
-          ball(.036, [side * .214, -.088, .084], c.trim, 6),
+          ball(.048, [side * .2, .135, .095], h, 8, [1, .9, 1]),
+          ball(.048, [side * .214, .075, .1], h, 8, [1, .9, 1]),
+          ball(.043, [side * .216, .018, .104], h, 8, [1, .9, 1]),
+          ball(.031, [side * .213, -.026, .106], c.trim, 6),
         ]),
       ];
     case 'bob':
