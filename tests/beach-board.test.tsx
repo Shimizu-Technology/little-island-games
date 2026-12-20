@@ -85,7 +85,7 @@ const { resetTip } = await import('../src/arcade/games/beach-ball/play/tip');
 const { resetOpening } = await import('../src/arcade/games/beach-ball/play/opening');
 const { beachFraming, courtToScreen } = await import('../src/arcade/games/beach-ball/play/framing');
 const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene');
-const { DRAG_TIP, TAP_TO_CONTINUE } = await import('../src/arcade/games/beach-ball/play/words');
+const { DRAG_TIP, TAP_TO_CONTINUE, surfaceLabel } = await import('../src/arcade/games/beach-ball/play/words');
 const { ballAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { coralIslander } = await import('../src/arcade/familyLearners');
 const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
@@ -385,6 +385,47 @@ describe('Pause, the background and turning the device', () => {
       expect(state().tick).toBeGreaterThan(held.tick);
     });
   }
+
+  for (const mode of ['solo', 'together'] as const) {
+    it(`goes on from a pause with a screen reader's double tap, and the court's label follows the match (${mode})`, async () => {
+      await mount({ mode, names: ['Wren Atoll', mode === 'solo' ? 'Bibi' : 'Juno Reef'] });
+      await frames(1);
+      place({ balls: [ballAt(180, 300, 20, 240, 0, 240, 0, null)] });
+      await frame();
+      expect(surface().label).toBe(surfaceLabel(mode));
+      // A swipe up moves the child's paddle off the middle; a double tap in play then leaves it where it is.
+      await act(async () => surface().slide(1));
+      await frames(0.1);
+      const at = state().paddles[0].x;
+      expect(at).toBeGreaterThan(180);
+      await act(async () => surface().tap());
+      await frames(0.1);
+      expect(state().paddles[0].x).toBe(at);
+      await update({ active: false });
+      expect(surface().label).toBe(surfaceLabel(mode, { hold: 'paused' }));
+      await update({ active: true });
+      expect(surface().label).toBe(surfaceLabel(mode, { hold: 'tap' }));
+      await act(async () => surface().tap());
+      await frame();
+      expect(text(byId('beach-count'))).toBe('3');
+      expect(surface().label).toBe(surfaceLabel(mode, { hold: 'count' }));
+      await frames(1.6);
+      expect(has('beach-count')).toBe(false);
+      expect(surface().label).toBe(surfaceLabel(mode));
+      expect(state().paddles[0].x).toBe(at);
+      place({ points: [4, 2], balls: [goalBall(0)] });
+      await frame();
+      expect(surface().label).toBe(surfaceLabel(mode, { over: true }));
+    });
+  }
+
+  it('gives a browser the pointer\'s words, not a phone\'s swipes', async () => {
+    runtime.os = 'web';
+    vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+    await mount();
+    await frame();
+    expect(surface().label).toBe(surfaceLabel('solo', { web: true }));
+  });
 
   it('ticks the count in place under Reduce Motion, and pops each number gently with motion on', async () => {
     for (const reduced of [false, true]) {

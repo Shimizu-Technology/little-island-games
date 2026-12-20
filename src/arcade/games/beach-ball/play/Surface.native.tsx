@@ -2,7 +2,7 @@ import React, { memo, useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { SURFACE_ACTIONS, feedTouches, managerStep, packTouches, surfaceAction, type BeachSurfaceProps, type TouchKind } from './touch';
+import { feedTouches, managerStep, packTouches, readerProps, type BeachSurfaceProps, type TouchKind } from './touch';
 
 /**
  * Raw multi-touch. The gesture's callbacks run on the UI thread, which owns the manager; every finger
@@ -38,8 +38,7 @@ export const BeachSurface = memo(function BeachSurface({ children, active, label
       scheduleOnRN(feed, 'finalize', []);
     }), [active, feed]);
   return <GestureDetector gesture={gesture}>
-    <View testID="beach-touch" collapsable={false} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityActions={[...SURFACE_ACTIONS]}
-      onAccessibilityAction={e => surfaceAction(e.nativeEvent.actionName, { tap, slide })}
+    <View testID="beach-touch" collapsable={false} accessibilityLabel={label} {...readerProps({ tap, slide })}
       style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>{children}</View>
   </GestureDetector>;
 });
