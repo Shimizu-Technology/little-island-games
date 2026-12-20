@@ -88,7 +88,6 @@ vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => n
 vi.mock("../src/arcade/games/fruit-bat-flight/FlightCanvasBoard", () => ({ FlightCanvasBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
-vi.mock("../src/arcade/games/crab-crossing/audioRuntime", () => ({ useCrabCues: () => () => {} }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
 vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));

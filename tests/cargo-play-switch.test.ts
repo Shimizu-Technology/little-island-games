@@ -80,7 +80,7 @@ const TODAY_SUM = 'Pack a row that makes the sum.';
 const VIEW = { width: 390, height: 844, players: 1 as const };
 const ALL = [...old.cargoLevels, 'endless' as const];
 /** Today's entry: exactly the 2D fields it had before the switch existed. */
-const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'fullBleed', 'goal', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
+const ENTRY_KEYS = ['Board', 'Scene', 'clearedTitle', 'goal', 'helperDetail', 'learningSkill', 'level', 'levels', 'speech', 'startSpeech'];
 /** ArcadePlay fields Canoe Cargo has never set. */
 const ABSENT = ['Teach', 'teachingDetail', 'ownLesson', 'familyMatch', 'worldNote', 'heroWithIslander', 'islanderAlone', 'PauseExtra', 'onMap', 'headerMode'] as const;
 /**
@@ -143,7 +143,6 @@ describe('(a) with CARGO_3D empty (the off-switch test)', () => {
   it('keeps today\'s whole entry: every ArcadePlay field, each one checked against today\'s', () => {
     expect(Object.keys(today).sort()).toEqual(ENTRY_KEYS);
     for (const key of ABSENT) expect(today[key], key).toBeUndefined();
-    expect(today.fullBleed).toBe(true);
     expect(today.clearedTitle).toBe('Cargo away, captain!');
     expect(today.helperDetail).toBe(CARGO_HELPER_2D);
     expect(today.levels).toBe(old.cargoLevels);
@@ -182,7 +181,6 @@ describe('(a) with CARGO_3D empty (the off-switch test)', () => {
     expect(today.speech(true)).toBe('arcade-cargo-sum');
     expect(today.startSpeech!(false)).toBe('arcade-cargo-goal');
     expect(today.startSpeech!(true)).toBe('arcade-cargo-sum-goal');
-    expect(today.fullBleed).toBe(true);
     // No mode: the shared screen keeps today's non-overlaid header above the board.
     expect(today.headerMode).toBeUndefined();
     expect(today.PauseExtra).toBeUndefined();
