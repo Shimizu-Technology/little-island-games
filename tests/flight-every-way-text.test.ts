@@ -235,12 +235,15 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
     } else if (level === 'endless') {
       // Endless: a careless child who taps only from a hover, so it hits trees and hovers often.
       if (st.phase === 'start' || st.phase === 'hover' || st.phase === 'ready') run.tap();
-    } else {
+    } else if (st.phase === 'ready') {
+      // Back from a pause: this tap starts the count. The proved flight's own taps wait until it flies again, so a
+      // pause that lands on a lift's tick never spends that lift on the count.
+      run.tap();
+    } else if (st.phase !== 'count') {
       while (k < steps.length && steps[k].time <= st.time) {
         run.tap();
         k++;
       }
-      if (st.phase === 'ready') run.tap();
     }
     const ticks = level !== 'endless' && k < steps.length ? Math.max(1, Math.min(4, steps[k].time - st.time)) : 4;
     drawFlightFrame(run, stage, ticks * DT, s.width, s.height, true);
