@@ -45,9 +45,6 @@ vi.mock('../src/arcade/loop',()=>({useArcadeForeground:()=>true,useArcadeLoop:({
 vi.mock('../src/arcade/plays',async()=>{const {crossingLevel:level,allCrossingLevels:levels}=await import('../src/arcade/games/crab-crossing/crossing/levels');return {arcadePlays:{'crab-crossing':{level,levels,speech:()=>'',goal:()=>'Look, hop, ride.',Board:()=>null,Scene:()=>null}}};});
 vi.mock('../src/arcade/Sprite',()=>({ArcadeSprite:'ArcadeSprite'}));
 vi.mock('../src/arcade/LivesHud',()=>({HeartsHud:()=>null,HitReaction:({children}:{children:React.ReactNode})=>children}));
-vi.mock('../src/arcade/games/grid/Feedback',()=>({GridFeedback:()=>null}));
-vi.mock('../src/arcade/games/grid/Art',()=>({GridHero:()=>null,GridObject:()=>null}));
-vi.mock('../src/arcade/games/grid/Controls',()=>({GridBudget:()=>null,Shake:({children}:{children:React.ReactNode})=>children,useGridInput:()=>({}),useGridTouch:()=>({handlers:{},touching:false})}));
 
 // iPhone 15 at the largest accessibility size (AX5): text grows about 3.12x.
 const LARGEST=3.12;

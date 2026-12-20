@@ -25,9 +25,8 @@ export const restBeats: readonly EasingNote[] = [
   beat("shell-song", "w3-1", "units", 12.5, "a fifth shell", "The new voice is easier to learn on a phrase one unit shorter."),
   beat("shell-song", "w4-1", "units", 22.3, "new phrases", "Each round is a new phrase instead of a growing song, so the longest starts two units shorter."),
   beat("shell-song", "w5-1", "units", 11.2, "paired echoes", "Each unit is now a pair of taps, so the longest phrase starts one unit shorter."),
-  // Rail Parade (AR-03, p1.04, p1.12): step time never slows at a world entry, on today's board or the new
-  // parade (each level reads the version it plays). Clever Chicks in the 3D garden keeps the same tiles as
-  // today's board (five numbers at level 4, three letters at level 5), so its rest beat stays.
+  // Rail Parade (p1.04, p1.12): the parade's step time never slows at a world entry. Clever Chicks counts
+  // five numbers at level 4 and spells three letters from level 5, so its rest beat stays.
   beat("rail-parade", "learn-5", "food", 40, "spelling words", "Learn levels 5–8 switch from counting to spelling three-sound words, so there are three stops instead of five."),
   // Crab Crossing (p1.05): distance and rest share never ease, and neither does each world's longest
   // hazard run. Rainy Coast's (World 5) average road speed is lower than World 4's (2.26 vs 2.58 sq/s)

@@ -1,6 +1,6 @@
 # Arcade 3D kit (`src/arcade/kit3d/`)
 
-Shared three.js + `expo-gl` building blocks for Little Island's 3D arcade games (Lagoon Run and Crab Crossing).
+Shared three.js + `expo-gl` building blocks for Little Island's 3D arcade games, among them Lagoon Run, Crab Crossing and Rail Parade.
 
 ## Files
 

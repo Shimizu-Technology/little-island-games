@@ -69,7 +69,7 @@ export function framePoints(w: number, h: number, width: number, height: number)
 }
 
 /**
- * Every world, Clever Chicks and Endless in 3D (spec: Off switch): the child's own Islander leads Rilla and the chicks
+ * Every world, Clever Chicks and Endless: the child's own Islander leads Rilla and the chicks
  * through the garden. The round lives outside React (controller.ts); React draws the slim top bar,
  * "Tap to go", the 3, 2, 1 count and Finish from what the round publishes.
  */

@@ -1,23 +1,20 @@
 /**
  * p1.05: Rail Parade's two dares in the 3D garden (spec: Goals, score, saves and dares; Protection).
- * Both keep every field the Challenge catalogue froze. With its world switched on, a dare is earned
- * by gathering that many chicks in a row without a bump, and a soft regroup under protection never
- * breaks the run. With the switch empty, both dares play on the old board exactly as today.
+ * Both keep every field the Challenge catalogue froze. A dare is earned by gathering that many chicks
+ * in a row without a bump, and a soft regroup under protection never breaks the run.
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
 import { pilotRun } from './helpers/arcade-pilots';
-import { railPath, railUpcoming } from './grid-fixtures';
 import { arcadeDareBank, arcadeDareCatalog, arcadeDares, dareMeaning, dareMet, dareRef, daresFor } from '../src/arcade/dares';
-import * as old from '../src/arcade/games/rail-parade/engine';
 import { advance, botPlay } from '../src/arcade/games/rail-parade/parade/bot';
 import { createParade, live, paradeBumps, paradeIn, paradeResult, type Direction, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
-import type { ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
+import { paradeLevel, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
 import { HELPERS, proveLevelRun, regroupAfter } from '../src/arcade/games/rail-parade/parade/prove';
-import { RAIL_3D, rail3DLevel } from '../src/arcade/games/rail-parade/play/choose';
 import { catalogManifest } from '../src/state/catalogManifest';
-import type { LevelId, WorldId } from '../src/arcade/types';
+import { validTerminalResult } from '../src/arcade/terminal';
+import type { LevelId } from '../src/arcade/types';
 
 /** What the Challenge catalogue froze for Rail Parade (src/state/save-catalog.json, bank 502). */
 const FROZEN = [
@@ -27,14 +24,9 @@ const FROZEN = [
 const DARES = FROZEN.map((f) => [f.level, f.value] as const);
 const dareOf = (id: LevelId) => daresFor('rail-parade', id)[0];
 
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const served = RAIL_3D as Set<WorldId | 'endless'>, shipped = [...served];
-beforeEach(() => served.clear());
-afterEach(() => { served.clear(); for (const w of shipped) served.add(w); });
-/** The level as Rail Parade serves it once its world is switched on, the way tests/rail-play-switch.test.ts does. */
-function switchedOn(id: LevelId): ParadeLevel {
-  served.add(old.railLevel(id).world);
-  const level = rail3DLevel(old.railLevel(id))!;
+/** The level as Rail Parade serves it. */
+function served(id: LevelId): ParadeLevel {
+  const level = paradeLevel(id)!;
   expect(level.rulesVersion).toBe(3);
   return level;
 }
@@ -56,9 +48,9 @@ describe('the frozen details', () => {
     expect(JSON.stringify(catalogManifest(arcadeDareCatalog()))).toBe(JSON.stringify(catalogManifest(previous.arcadeDareCatalog())));
   });
 
-  it('follow the level\'s id, so switching its world on moves nothing', () => {
+  it('follow the level\'s id, so the 3D level keeps them', () => {
     const before = FROZEN.map((f) => dareOf(f.level));
-    for (const f of FROZEN) expect(daresFor('rail-parade', switchedOn(f.level).id)).toEqual([before[FROZEN.indexOf(f)]]);
+    for (const f of FROZEN) expect(daresFor('rail-parade', served(f.level).id)).toEqual([before[FROZEN.indexOf(f)]]);
     expect(JSON.stringify(catalogManifest(arcadeDareCatalog()))).toBe(JSON.stringify(catalogManifest(previous.arcadeDareCatalog())));
   });
 });
@@ -90,9 +82,9 @@ function finishFrom(level: ParadeLevel, s: ParadeState) {
   return run.state;
 }
 
-describe('in the new garden, with the world switched on', () => {
+describe('in the 3D garden', () => {
   it.each(DARES)('%s needs %i: a round with no bump gathers the whole line in a row, on every served seed, Helper off and on', (id, value) => {
-    const level = switchedOn(id), dare = dareOf(id);
+    const level = served(id), dare = dareOf(id);
     expect(level.seeds).toHaveLength(8);
     expect(level.target).toBeGreaterThanOrEqual(value);
     for (const seed of level.seeds) for (const helper of HELPERS) {
@@ -104,7 +96,7 @@ describe('in the new garden, with the world switched on', () => {
   });
 
   it.each(DARES)('%s needs %i: a bump starts the count again, so the dare needs that many before it or after it', (id, value) => {
-    const level = switchedOn(id), dare = dareOf(id), seen = new Set<boolean>();
+    const level = served(id), dare = dareOf(id), seen = new Set<boolean>();
     for (const helper of HELPERS) for (const seed of level.seeds.slice(0, 4)) for (let chicks = 0; chicks < level.target; chicks++) {
       const start = regrouped(level, seed, helper, chicks);
       if (!start) continue;
@@ -121,7 +113,7 @@ describe('in the new garden, with the world switched on', () => {
   });
 
   it.each(DARES)('%s needs %i: a soft regroup under protection keeps the run going', (id, value) => {
-    const level = switchedOn(id), engine = paradeIn(level, level.id), dare = dareOf(id);
+    const level = served(id), engine = paradeIn(level, level.id), dare = dareOf(id);
     // `carried`: the run after the bump, through the soft regroup, is the longest and earns the dare on its own.
     let softs = 0, carried = 0;
     for (const seed of level.seeds) for (let chicks = 0; chicks < level.target; chicks++) {
@@ -169,45 +161,16 @@ function touchSoftly(level: ParadeLevel, s: ParadeState): ParadeState | null {
   return null;
 }
 
-describe('with the switch empty', () => {
-  const tick = { type: 'tick' } as const;
-  /** Today's board, bumped into the top fence once `chicks` are gathered, then led home by the old route fixture. */
-  function oldRound(id: LevelId, chicks: number) {
-    const level = old.railLevel(id);
-    let s = old.createRail(level, old.railScoredSeed(level, 120), false), bumpedAt = -1;
-    for (let move = 0; move < 3000 && s.phase === 'play'; move++) {
-      if (bumpedAt < 0 && s.collected >= chicks) {
-        for (let n = 0; n < 12 && s.bumps === 0; n++) s = old.railMove(s, 'up');
-        bumpedAt = s.collected;
-      }
-      for (let f = 0; f < 600 && s.respawn > 0; f++) s = old.railStep(s, tick, 1 / 60);
-      if (!railPath(s).length) break;
-      const turn = railUpcoming(s);
-      if (turn) s = old.railTransition(s, { type: 'turn', direction: turn });
-      const before = s.moves;
-      for (let f = 0; f < 30 && s.moves === before && s.phase === 'play' && s.respawn === 0; f++) s = old.railStep(s, tick, 1 / 60);
-    }
-    return { s, bumpedAt };
-  }
-
-  it.each(DARES)('%s needs %i: the old board plays it, and its own streak earns the dare as today', (id, value) => {
-    expect([...RAIL_3D]).toEqual([]);
-    expect(rail3DLevel(old.railLevel(id))).toBeNull();
-    expect(old.railLevel(id).rulesVersion).toBe(2);
-    const dare = dareOf(id), target = old.railLevel(id).target;
+describe("the arcade's dare pilot (tests/helpers/arcade-pilots.ts)", () => {
+  it.each(DARES)('%s needs %i: plays the served seed with the planning bot and earns the dare, Helper off and on', (id) => {
+    const level = served(id), dare = dareOf(id);
     for (const helper of HELPERS) {
-      const r = pilotRun('rail-parade', id, undefined, helper).result!;
-      expect(r).toMatchObject({ cleared: true, facts: { streak: target } });
+      const run = pilotRun('rail-parade', id, undefined, helper), r = run.result!;
+      expect(run.helper).toBe(helper);
+      expect(r).toMatchObject({ cleared: true, facts: { streak: level.target } });
+      // The very result the board hands the app, so the arcade's dare witnesses accept it.
+      expect(validTerminalResult(r)).toBe(true);
       expect(dareMet(dare, r.cleared, r.facts)).toBe(true);
     }
-    // Today's bump starts the count again too.
-    const met = [1, target - value + 1].map((chicks) => {
-      const { s, bumpedAt } = oldRound(id, chicks), r = old.railResult(s)!, inRow = Math.max(bumpedAt, target - bumpedAt);
-      expect(s.bumps).toBe(1);
-      expect(r).toMatchObject({ cleared: true, facts: { streak: inRow } });
-      expect(dareMet(dare, r.cleared, r.facts)).toBe(inRow >= value);
-      return inRow >= value;
-    });
-    expect(met).toEqual([true, false]);
   });
 });

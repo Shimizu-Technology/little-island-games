@@ -17,7 +17,6 @@ import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
-const rail = vi.hoisted(() => ({ on: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 // The test game's choices: its header mode, whether its board draws its own Pause, and what its board's
 // control in the middle of the top bar has been tapped.
@@ -69,27 +68,15 @@ vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null 
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
-vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
-vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// These headers were recorded with Rail Parade's 3D off switch empty, so this file empties it before the game
-// list loads and puts its worlds back at the end. The flag turns its first world and Free Play on, so the
-// overlaid 3D parade header is recorded too.
-const railPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock('../src/arcade/games/rail-parade/play/choose', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/rail-parade/play/choose')>();
-  const served = actual.RAIL_3D as Set<string>;
-  railPrior.worlds = [...served]; served.clear();
-  return { ...actual, playsRail3D: (level: Parameters<typeof actual.playsRail3D>[0]) => rail.on ? level === 'endless' || level.world === 'w1' : actual.playsRail3D(level) };
-});
 // These headers were recorded with Palm Patrol's 3D off switch empty too, so this file empties it the same way
 // before the game list loads and puts its worlds back at the end (PP1.11 ships World 1 and Endless on). Palm
 // Patrol's 3D header is held by tests/patrol-switch.test.ts.
@@ -139,7 +126,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; rail.on = false;
+  root = undefined;
   Object.assign(testGame, { mode: undefined, boardPause: false, views: [], finishTaps: 0, lagoonMode: undefined, family: false }); reader.sent = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
@@ -147,8 +134,6 @@ afterEach(async () => {
 
 afterAll(restoreCargoSwitch);
 afterAll(async () => {
-  const served = (await import('../src/arcade/games/rail-parade/play/choose')).RAIL_3D as Set<string>;
-  served.clear(); for (const w of railPrior.worlds) served.add(w);
   const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
   palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
 });
@@ -193,13 +178,6 @@ describe('every 3D off switch as it is: each header renders exactly as before th
     it(`${game.id} · ${stage} · ${view.label}`, async () => {
       Object.assign(viewport, { width: view.width, height: view.height, fontScale: view.fontScale }); Object.assign(safe, view.insets);
       expect(await record(game, stage)).toMatchSnapshot();
-    });
-  }
-  for (const view of views) for (const stage of ['w1-1', 'endless'] as const) {
-    it(`rail-parade · 3D parade · ${stage} · ${view.label}`, async () => {
-      Object.assign(viewport, { width: view.width, height: view.height, fontScale: view.fontScale }); Object.assign(safe, view.insets);
-      rail.on = true;
-      expect(await record(arcadeGames.find(g => g.id === 'rail-parade')!, stage)).toMatchSnapshot();
     });
   }
 });

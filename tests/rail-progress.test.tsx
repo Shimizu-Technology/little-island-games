@@ -12,17 +12,15 @@ import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
-import * as old from '../src/arcade/games/rail-parade/engine';
 import { botPlay } from '../src/arcade/games/rail-parade/parade/bot';
 import { createParade, paradeBumps, paradeIn, paradeResult, type ParadeResult, type ParadeState } from '../src/arcade/games/rail-parade/parade/engine';
-import { ENDLESS_GARDEN, endlessSeeds, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
+import { ENDLESS_GARDEN, endlessSeeds, paradeLevel, paradeLevels, type ParadeLevel } from '../src/arcade/games/rail-parade/parade/levels';
 import { proveLevelRun, regroupAfter } from '../src/arcade/games/rail-parade/parade/prove';
-import { RAIL_3D, rail3DLevel } from '../src/arcade/games/rail-parade/play/choose';
 import { paradeTerminal } from '../src/arcade/games/rail-parade/play/words';
 import { arcadeLearner, arcadeTransition, gameProgress, type ArcadeSave } from '../src/arcade/progress';
 import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
 import { validTerminalResult } from '../src/arcade/terminal';
-import { starCount, worldIds, type LevelId, type WorldId } from '../src/arcade/types';
+import { starCount, type LevelId } from '../src/arcade/types';
 import { selectLearner } from '../src/learn/learners';
 import { encodeSave, projectProfile } from '../src/state/profiles';
 import { StoreProvider, useStore } from '../src/state/Store';
@@ -46,11 +44,6 @@ const fixture = (name: string) => readFileSync(`tests/fixtures/rail-saves/${name
 const testBuild = fixture('test-4.0.0-21.json'), familyBuild = fixture('family-3.0.0-28.json');
 const SIX = 4016, TWELVE = 4017, OUTFITS = ['island', 'sunhat', 'explorer', 'starlight'];
 
-/** Every world of the new game, as the switch-on PR will set it. */
-const ALL: (WorldId | 'endless')[] = [...worldIds.filter((w) => w !== 'learn'), 'endless'];
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const served = RAIL_3D as Set<WorldId | 'endless'>, shipped = [...served];
-const switchOn = (worlds: (WorldId | 'endless')[]) => { served.clear(); for (const w of worlds) served.add(w); };
 
 let store: ReturnType<typeof useStore>, root: ReturnType<typeof TestRenderer.create> | undefined;
 function Probe() { const s = useStore(); useLayoutEffect(() => { store = s; }, [s]); return null; }
@@ -62,8 +55,8 @@ async function open(raw: string) {
   return store.save;
 }
 async function close() { await act(async () => { root?.unmount(); root = undefined; }); }
-beforeEach(() => { served.clear(); Object.assign(db, { raw: null, preserved: [], writes: 0 }); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
-afterEach(async () => { await close(); vi.unstubAllGlobals(); switchOn(shipped); });
+beforeEach(() => { Object.assign(db, { raw: null, preserved: [], writes: 0 }); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
+afterEach(async () => { await close(); vi.unstubAllGlobals(); });
 
 const rail = (save: Save, id: string) => gameProgress(arcadeLearner(save.arcade, id), 'rail-parade');
 /** What a child sees of their Rail Parade progress. */
@@ -86,10 +79,10 @@ function finish(save: Save, id: string, level: LevelId | 'endless', { r, collect
   expect(next.arcade, `${round} was saved`).not.toBe(save.arcade);
   return next;
 }
-/** The served level once its world is switched on. */
+/** The served level. */
 function level(id: LevelId): ParadeLevel {
-  const l = rail3DLevel(old.railLevel(id));
-  expect(l, `${id} is switched on`).not.toBeNull();
+  const l = paradeLevel(id);
+  expect(l, id).toBeDefined();
   return l!;
 }
 /** The bot's round with no bump. */
@@ -122,8 +115,7 @@ describe('a save from an earlier version', () => {
     expect(sha(readFileSync('tests/fixtures/crossing-saves/previous-rules.mjs', 'utf8'))).toBe('43f6a44798364ef9083c71b0d04a2312bc01f471d833f244eeaa5811e0419895');
   });
 
-  it.each([['empty', []], ['on for every world', ALL]] as const)('opens the last test build\'s save, with the switch %s, with every star, best, outfit, sticker and dare mark, and writes nothing', async (_name, worlds) => {
-    switchOn([...worlds]);
+  it('opens the last test build\'s save, made on the 2D board, with every star, best, outfit, sticker and dare mark, and writes nothing', async () => {
     const save = await open(testBuild);
     expect(seen(save, 'nova')).toEqual({ stars: 98, levels: 33, best: 1200, outfit: 'explorer', outfits: OUTFITS, stickers: ['island-flower', 'tiny-rail'], chest: 'w3-1', dares: [SIX, TWELVE] });
     expect(seen(save, 'pip')).toEqual({ stars: 22, levels: 8, best: 360, outfit: 'sunhat', outfits: ['island', 'sunhat'], stickers: [], chest: null, dares: [SIX] });
@@ -135,8 +127,7 @@ describe('a save from an earlier version', () => {
     expect(encodeSave(save)).toBe(testBuild);
   });
 
-  it.each([['empty', []], ['on for every world', ALL]] as const)('upgrades the 3.0.0 family save once, with the switch %s, with its Arcade progress untouched, then writes nothing', async (_name, worlds) => {
-    switchOn([...worlds]);
+  it('upgrades the 3.0.0 family save, made on the 2D board, once, with its Arcade progress untouched, then writes nothing', async () => {
     const before = JSON.parse(familyBuild) as { arcade: ArcadeSave }, save = await open(familyBuild);
     expect(seen(save, 'nova')).toEqual({ stars: 98, levels: 33, best: 1200, outfit: 'explorer', outfits: OUTFITS, stickers: ['island-flower', 'tiny-rail'], chest: 'w3-1', dares: [] });
     expect(seen(save, 'pip')).toEqual({ stars: 22, levels: 8, best: 360, outfit: 'sunhat', outfits: ['island', 'sunhat'], stickers: [], chest: null, dares: [] });
@@ -158,7 +149,6 @@ describe('a save from an earlier version', () => {
  * Pip, and Family's first 6-in-a-row with a bump and no Helper.
  */
 function playOn(raw: string) {
-  switchOn(ALL);
   let save = parseSave(raw);
   const w11 = clean('w1-1'), short = endless(5), missed = bumped('w1-5', 3), twelve = clean('w4-3', true), long = endless(60), six = bumped('w1-5', 0);
   expect(w11.r).toMatchObject({ cleared: true, stars: 3, helped: false });
@@ -198,18 +188,16 @@ describe('playing on in the 3D garden from an earlier save', () => {
   });
 
   it('keeps no round in the middle: Rail Parade has no saved session', () => {
-    switchOn(ALL);
     const save = parseSave(testBuild), arcade = save.arcade!;
     const state = createParade(level('w1-1'), level('w1-1').seeds[0], false);
     expect(arcadeTransition(arcade, 'nova', { type: 'save-round', session: { version: 1, game: 'rail-parade', round: 'mid-1', state } as never })).toBe(arcade);
     for (const f of ['play/Board.tsx', 'play/controller.ts']) expect(readFileSync(`src/arcade/games/rail-parade/${f}`, 'utf8'), f).not.toMatch(/save-round|onSaveReef|storage/);
   });
 
-  it('serves rules version 3 on switched-on levels and keeps 2 on the rest', () => {
-    switchOn(['w1', 'endless']);
-    expect(rail3DLevel(old.railLevel('w1-5'))!.rulesVersion).toBe(3);
-    expect(rail3DLevel(old.railLevel('w4-3'))).toBeNull();
-    expect(old.railLevel('w4-3').rulesVersion).toBe(2);
+  it('serves rules version 3 on every level, and a 2D record still counts', () => {
+    for (const l of paradeLevels) expect(l.rulesVersion, l.id).toBe(3);
+    // The test build's stars were earned on the 2D board, under rules version 2; they stay.
+    expect(rail(parseSave(testBuild), 'nova').stars['w1-1']).toBe(2);
   });
 });
 

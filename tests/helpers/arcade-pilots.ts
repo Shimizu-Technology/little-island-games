@@ -9,13 +9,16 @@
  * Pilots only send real inputs to the real transitions: no state is patched. Every
  * pilot creates its engine in the requested Helper mode and reports the mode it ran in.
  * Rail and Crab pilots start where real play starts: the requested seed picks from the level's
- * certified (Rail, AR-03) or bot-proved (Crab) pool. `railWitness` takes a raw seed for certification.
- * Crab plays the crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
+ * bot-proved pool. Rail plays its planning bot (parade/prove.ts), as the proof does; Crab plays the
+ * crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
  */
 import { readFileSync } from "node:fs";
 import * as reef from "../../src/arcade/games/reef-builder/engine";
 import * as song from "../../src/arcade/games/shell-song/engine";
-import * as rail from "../../src/arcade/games/rail-parade/engine";
+import { paradeBumps, paradeResult } from "../../src/arcade/games/rail-parade/parade/engine";
+import { paradeLevel, paradeServedSeed } from "../../src/arcade/games/rail-parade/parade/levels";
+import { proveLevelRun } from "../../src/arcade/games/rail-parade/parade/prove";
+import { paradeTerminal } from "../../src/arcade/games/rail-parade/play/words";
 import { createCrossing, crossingResult } from "../../src/arcade/games/crab-crossing/crossing/engine";
 import { crossingLevel, crossingSeed } from "../../src/arcade/games/crab-crossing/crossing/levels";
 import * as palm from "../../src/arcade/games/palm-patrol/engine";
@@ -25,7 +28,6 @@ import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content"
 import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
 import * as cargo from "../../src/arcade/games/canoe-cargo/engine";
 import type { ArcadeId, ArcadeResult, LevelId } from "../../src/arcade/types";
-import { railPath, railUpcoming } from "../grid-fixtures";
 import { steadyRun } from "./crossing-player";
 import { palmReplay } from "./palm-replay";
 
@@ -36,27 +38,13 @@ const fixtures = JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf
 export type PilotRun = { result: ArcadeResult | null; helper: boolean };
 const ran = (result: ArcadeResult | null, state: { helper: boolean }): PilotRun => ({ result, helper: state.helper });
 
-/** The Rail witness on one raw seed. Scored play only meets seeds from the level's certified pool. */
-export function railWitness(level: rail.RailLevel, seed: number, helper: boolean): PilotRun & { moves: number; bumps: number } {
-  const s = railPilotState(level, seed, helper);
-  return { ...ran(rail.railResult(s), s), moves: s.moves, bumps: s.bumps };
-}
-function railPilot(level: rail.RailLevel, seed: number, helper: boolean): PilotRun {
-  const s = railPilotState(level, rail.railScoredSeed(level, seed), helper);
-  return ran(rail.railResult(s), s);
-}
-function railPilotState(level: rail.RailLevel, seed: number, helper: boolean): rail.RailState {
-  let s = rail.createRail(level, seed, helper);
-  for (let move = 0; move < 700 && s.phase === "play"; move++) {
-    const path = railPath(s); if (!path.length) break;
-    if (level.world === "learn") s = rail.railMove(s, path[0]);
-    else {
-      const turn = railUpcoming(s); if (turn) s = rail.railTransition(s, { type: "turn", direction: turn });
-      const before = s.moves;
-      for (let f = 0; f < 30 && s.moves === before && s.phase === "play" && s.respawn === 0; f++) s = rail.railStep(s, tick, 1 / 60);
-    }
-  }
-  return s;
+/** Rail plays the arcade worlds with its planning bot, on the served seed the requested one picks. */
+function railPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
+  const level = paradeLevel(id);
+  if (!level || level.learn) throw new Error(`Rail Parade's pilot plays the arcade worlds, not ${id}`);
+  // The terminal result the board hands the app (play/words.ts), as every other pilot reports.
+  const run = proveLevelRun(level, paradeServedSeed(level, seed), helper), r = paradeResult(run.state);
+  return ran(r && paradeTerminal(r, run.state.collected, paradeBumps(run.state)), run.state);
 }
 /** Crab Crossing: the steady player crosses one of the level's proved seeds without stopping to be hit. */
 function crabPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
@@ -175,7 +163,7 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "reef-builder": return reefPilot(id, seed, helper);
     case "canoe-cargo": return cargoPilot(id, seed, helper, rows);
     case "shell-song": return songPilot(id, s, helper);
-    case "rail-parade": return railPilot(rail.railLevel(id), s, helper);
+    case "rail-parade": return railPilot(id, s, helper);
     case "crab-crossing": return crabPilot(id, s, helper);
     case "palm-patrol": return palmPilot(palm.palmLevel(id), s, helper);
     case "beach-ball": return beachPilot(beach.beachLevel(id), s, helper);

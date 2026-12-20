@@ -10,7 +10,6 @@ import type React from "react";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
@@ -25,7 +24,6 @@ vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null 
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
-vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseExtra", () => ({ CrossingPauseExtra: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
@@ -33,7 +31,6 @@ vi.mock("../src/arcade/games/rail-parade/play/Board", () => ({ ParadeBoard: () =
 vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
-vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
@@ -55,19 +52,15 @@ const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    // Rail Parade gives its switched-on levels their own words (tests/rail-lesson-text.test.ts), so its switch is
-    // emptied here, as it was when these words were recorded, and its worlds are put back afterwards. Palm Patrol's
-    // was emptied before the play entries were built (above), so its entry is today's own.
+    // Rail Parade gives its levels their own words (tests/rail-lesson-text.test.ts), so it is not checked here.
+    // Palm Patrol's switch was emptied before the play entries were built (above), so its entry is today's own.
     expect(palmPrior.worlds).toEqual(["w1", "endless"]);
     expect(PALM_3D.size).toBe(0);
     expect(arcadePlays["palm-patrol"].helperDetailInFreePlay).toBeUndefined();
     // Canoe Cargo's was emptied the same way, so its entry is today's own too.
     expect(CARGO_3D.size).toBe(0);
     expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
-    const served = RAIL_3D as Set<string>, prior = [...served];
-    served.clear();
-    let helped: Set<string>;
-    try { helped = checkEveryGame(); } finally { served.clear(); for (const w of prior) served.add(w); }
+    const helped = checkEveryGame();
     // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("palm-patrol endless alone")).toBe(true);
     expect(helped.has("palm-patrol endless together")).toBe(true);
@@ -81,7 +74,7 @@ describe("lesson and Helper copy by level", () => {
 function checkEveryGame() {
   let checked = 0;
   const helped = new Set<string>();
-  for (const game of arcadeGames) {
+  for (const game of arcadeGames.filter(g => g.id !== "rail-parade")) {
     const play = arcadePlays[game.id];
     const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
     for (const level of levels) {
@@ -110,7 +103,7 @@ function checkEveryGame() {
       }
     }
   }
-  // Every game, its 56 levels and Free Play, alone and together.
-  expect(checked).toBe(arcadeGames.length * 57 * 2);
+  // Every game but Rail Parade, its 56 levels and Free Play, alone and together.
+  expect(checked).toBe((arcadeGames.length - 1) * 57 * 2);
   return helped;
 }

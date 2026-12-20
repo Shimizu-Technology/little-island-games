@@ -1,5 +1,4 @@
 import React from "react";
-import { View } from "react-native";
 import type { PracticeSettings } from "../practice/types";
 import type { ArcadeSceneProps } from "./PlayScene";
 import type { ArcadeTeachProps } from "./PlayTeaching";
@@ -8,10 +7,9 @@ import { Scenery } from "./games/scrolling/Art";
 import { Rehearsal } from "./games/scrolling/Teaching";
 import { ScrollBoard, type LagoonInsets } from "./games/scrolling/Board";
 import { flightLevel, flightLevels, runLevel, runLevels } from "./games/scrolling/content";
-import { createRail, railLevel, railLevels, railScoredSeed } from "./games/rail-parade/engine";
-import { RailBoard } from "./games/rail-parade/View";
 import { allCrossingLevels, crossingLevel } from "./games/crab-crossing/crossing/levels";
-import { RAIL_3D, rail3DLevel, playsRail3D } from "./games/rail-parade/play/choose";
+import { allParadeLevels } from "./games/rail-parade/play/allLevels";
+import { paradeLevel } from "./games/rail-parade/parade/levels";
 import { ParadeBoard } from "./games/rail-parade/play/Board";
 import { LazyRailPauseExtra } from "./games/rail-parade/play/lazy";
 import { resetRailTally } from "./games/rail-parade/play/meter";
@@ -31,7 +29,6 @@ import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
-import { GridTeaching } from "./games/grid/Teaching";
 import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
 import { palmHeaderMode } from "./games/palm-patrol/play/header";
 import { withPalm3D } from "./games/palm-patrol/play/entry";
@@ -203,11 +200,6 @@ export type ArcadePlay = {
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
-/** Preserve the grid screens' safe-area sizing without letting a scroll view swallow swipes. */
-function gridSize(p: ArcadeBoardProps) {
-  const wide = p.width > p.height;
-  return { wide, size: Math.max(160, Math.min(p.width - (wide ? 275 : 20), p.height - (wide ? 53 : 208), 830)) };
-}
 const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trails from level 5" : undefined;
 /**
  * One entry per playable game. Adding a game means adding an entry here; the shared
@@ -301,32 +293,29 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     Board: p => <ScrollBoard game="lagoon-run" {...p} level={p.level === "endless" ? p.level : runLevel(p.level.id)}/>,
   },
   "rail-parade": {
-    // A world switched on in play/choose.ts plays the 3D parade with its own cards, goals and rules; every other keeps today's.
-    levels: railLevels.map(l => rail3DLevel(l) ?? l), level: id => { const l = railLevel(id); return rail3DLevel(l) ?? l; },
+    // Every world, Clever Chicks and Endless play the 3D parade (parade/ rules, three/ garden, play/ app join).
+    levels: allParadeLevels, level: id => paradeLevel(id)!,
     speech: learning => `arcade-rail-${learning ? "learn" : "intro"}`,
     clearedTitle: "Parade party!", fullBleed: true,
-    // The 3D levels draw under the header; the old 2D levels keep the header above them.
-    headerMode: level => playsRail3D(level) ? "overlay" : undefined,
-    goal: level => level !== "endless" && level.world === "learn" ? playsRail3D(level) ? learnGoal(railLevel(level.id).word) : railLevel(level.id).word ? `Spell ${railLevel(level.id).word}. Find each letter.` : "Collect the numbers in order." : playsRail3D(level) ? paradeGoal(level === "endless" ? level : rail3DLevel(level)!) : "Lead the chicks home. Watch for the tree snake!",
+    // The garden draws under the see-through header.
+    headerMode: () => "overlay",
+    goal: level => level !== "endless" && level.world === "learn" ? learnGoal(paradeLevel(level.id)?.learn?.word) : paradeGoal(level === "endless" ? level : paradeLevel(level.id)!),
     Scene: p => <GridBackdrop crab={false} {...p}/>,
-    // "Show me", its words and the Helper line follow the level: a switched-on level shows the 3D lesson; every other, and no level, keeps today's.
-    Teach: p => p.level && playsRail3D(p.level) ? <LazyParadeLesson outfit={p.outfit} active={p.active} {...(p.level !== "endless" && p.level.world === "learn" ? { learning: true } : {})}/> : <GridTeaching learning={p.learning}/>,
-    teachingDetail: (learning, _together, level) => level && playsRail3D(level) ? learning ? LEARN_TEACHING : paradeTeaching(level) : learning ? "The world waits for your next swipe. Take all the time you need." : "Mama walks on her own. Swipe or tap to turn. Avoid the edge, the parade, and the brown tree snake.",
-    helperDetail: (learning, level) => level && playsRail3D(level) ? learning ? LEARN_HELPER : PARADE_HELPER : "Slower play. Five hearts. Same stars.",
-    learningSkill: level => { const word = railLevel(level.id).word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
+    // "Show me" is a short round of the real game: the child's Islander leads Rilla and a chick (play/lesson.ts).
+    Teach: p => <LazyParadeLesson outfit={p.outfit} active={p.active} {...((p.level ? p.level !== "endless" && p.level.world === "learn" : p.learning) ? { learning: true } : {})}/>,
+    // With no level chosen, the words are Endless's, which name the snake.
+    teachingDetail: (learning, _together, level) => learning ? LEARN_TEACHING : paradeTeaching(level ?? "endless"),
+    helperDetail: learning => learning ? LEARN_HELPER : PARADE_HELPER,
+    learningSkill: level => { const word = paradeLevel(level.id)?.learn?.word; return { skill: word ? wordEntry(word)!.skill : "num.count-on", config: practice(word ? "reading" : "math") }; },
     PauseExtra: LazyRailPauseExtra, onMap: resetRailTally,
-    // Where the child's Islander leads Rilla and the chicks, the pictures around the round show them together.
-    heroWithIslander: world => RAIL_3D.has(world),
-    // While any world plays the 3D parade, a phone stays upright across the whole screen, the old worlds included.
+    // The child's Islander leads Rilla and the chicks in every world, so the pictures around the round show them together.
+    heroWithIslander: () => true,
+    // A phone stays upright across the whole Rail Parade screen (play/upright.ts).
     lockUpright: lockRailUpright,
     Board: p => {
-      if (playsRail3D(p.level)) {
-        // The 3D parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
-        const level = p.level === "endless" ? p.level : rail3DLevel(p.level)!;
-        return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} best={level === "endless" ? paradeBest(p.scores, p.family.names[0] ?? "") : null} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
-      }
-      // Scored levels play a certified garden from the level's pool (AR-03); Endless keeps free RNG.
-      const level = p.level === "endless" ? p.level : railLevel(p.level.id); return <View style={{ flex: 1, paddingHorizontal: 7, paddingBottom: 8 }}><RailBoard initial={createRail(level, railScoredSeed(level, p.seed), p.helper)} {...p} {...gridSize(p)} onResult={result => p.onResult(result, result.stars < 3)}/></View>;
+      // The parade reports `helped` itself: Helper was on at some point in the round, never a guess from the stars.
+      const level = p.level === "endless" ? p.level : paradeLevel(p.level.id)!;
+      return <ParadeBoard level={level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} best={level === "endless" ? paradeBest(p.scores, p.family.names[0] ?? "") : null} overlayTop={p.overlayTop} width={p.width} height={p.height}/>;
     },
   },
   "crab-crossing": {
