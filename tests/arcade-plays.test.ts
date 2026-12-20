@@ -37,7 +37,6 @@ describe("one play table for the arcade", () => {
         // As it ships, no round draws out past the safe areas: `edgeToEdge` is each game's own per-level choice.
         expect(play.edgeToEdge?.(level) ?? false).toBe(false);
       }
-      expect(play.fullBleed).toBe(true);
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {
         expect(play.level(level.id)).toEqual(level);
