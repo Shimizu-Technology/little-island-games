@@ -27,6 +27,8 @@ import { router, useNavigation } from "expo-router";
 import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
 import { Settings } from "../components/Settings";
 import { LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
+import { roundHeaderText } from "./roundHeaderFit";
+import { useUnderSheet } from "./underSheet";
 import { Text, TextFit, entryRegion } from "../components/Text";
 import { SaveStatus } from "../components/SaveStatus";
 import { Icon } from "../components/Icon";
@@ -100,7 +102,7 @@ function LearnerSentence({ name, stickers, large }: { name: string; stickers: nu
 
 export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }) {
   const store = useStore(), learner = activeLearner(store.save.learning), person = arcadeLearner(store.save.arcade, learner.id);
-  const [sheet, setSheet] = useState<"book" | "settings" | null>(null);
+  const [sheet, setSheet] = useState<"book" | "settings" | null>(null), underSheet = useUnderSheet(!!sheet);
   const lobbyHeading = nunitoLoaded
     ? { fontFamily: theme.fontFamily["800"], fontWeight: "normal", color: lobbyInk } as const
     : { fontWeight: "800", color: lobbyInk } as const;
@@ -108,8 +110,9 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
   const { width, fontScale } = useWindowDimensions(), large = fontScale >= LARGE_TEXT, line = Math.min(width, 1000) - 40;
   // On a narrow row the title starts below the favorite button, retaining the full width beside the art.
   const compactRow = !large && line < 380;
+  // The sheets are drawn beside the screen they cover, never inside it: what is inert takes everything in it along.
   return <TextFit.Provider value={entryRegion(fontScale, line)}>
-    <View style={{ flex: 1, backgroundColor: "#FFF4DE" }}>
+    <View testID="lobby-under-sheets" {...underSheet} style={{ flex: 1, backgroundColor: "#FFF4DE" }}>
       <View pointerEvents="none" style={{ position: "absolute", inset: 0, opacity: 0.28 }}>
         <ArcadeScene game="reef-builder" active={!sheet}/>
       </View>
@@ -157,9 +160,9 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
         <Button quiet onPress={() => setSheet("book")}>Open my sticker book</Button>
         <Copy style={{ textAlign: "center", fontSize: 13, color: lobbyInk }}>No timers to wait for. No purchases. Your own little island.</Copy>
       </ScrollView>
-      <Sheet visible={sheet === "book"} title="Sticker book" onClose={() => setSheet(null)}><StickerBook person={person}/></Sheet>
-      <Settings visible={sheet === "settings"} onClose={() => setSheet(null)}/>
     </View>
+    <Sheet visible={sheet === "book"} title="Sticker book" onClose={() => setSheet(null)}><StickerBook person={person}/></Sheet>
+    <Settings visible={sheet === "settings"} onClose={() => setSheet(null)}/>
   </TextFit.Provider>;
 }
 
@@ -405,6 +408,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const pauseOpen = playing && paused && !sheet;
   const covered = pauseOpen || sheet === "leave" || sheet === "teach";
+  // On the web every sheet here, not only the round's own, is a browser modal over the screen (underSheet.web.ts).
+  const underSheet = useUnderSheet(pauseOpen || !!sheet);
   // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
   // where a swipe is also how the child plays.
   const navigation = useNavigation<{ setOptions(options: { gestureEnabled: boolean }): void }>(), mayLeave = !playing && !covered;
@@ -420,6 +425,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // The header's pieces, shared by every header mode.
   const roundLine = level === "endless" ? "Free play" : `${game.worlds.find(w => w.id === level?.world)?.name ?? ""} · Level\u00a0${level?.index}${roundDare !== null ? `\u00a0· Dare: ${arcadeDare(roundDare)?.title ?? ""}` : ""}`;
+  // On a phone at large text the usual header keeps to 120 pt in portrait and 80 pt in landscape during a round
+  // (roundHeaderFit.ts): the name and the round line grow together. Elsewhere, and wherever it already fits, both stop at 2x.
+  const roundText = playing && level && (headerMode === undefined || overlaid)
+    ? roundHeaderText({ width, height, fontScale, name: game.name, line: roundLine, cap: headerTextMax, headerWidth: width - insets.left - insets.right })
+    : { name: headerTextMax, line: headerTextMax };
   const backButton = (
     <PressableScale
       accessibilityRole="button"
@@ -471,7 +481,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // Never collapsed: hiding it from screen readers would otherwise make it a real native view each time a sheet opens,
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
-  return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
+  return <><View testID="arcade-under-sheets" collapsable={false} accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"} {...underSheet} style={[{ flex: 1, backgroundColor: playing ? game.color : SHELL_BG }, lagoonGame && !playing && {
     paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right,
   }, edgeToEdge && {
     marginTop: -insets.top, marginBottom: -insets.bottom, marginLeft: -insets.left, marginRight: -insets.right,
@@ -559,11 +569,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         {backButton}
 
         <View style={{ flex: 1, alignItems: "center" }}>
-          <Heading ref={gameName} maxFontSizeMultiplier={headerTextMax} style={{ ...headingFace, fontSize: playing ? 17 : 19, color: headerInk, textAlign: "center" }}>
+          <Heading ref={gameName} maxFontSizeMultiplier={roundText.name} style={{ ...headingFace, fontSize: playing ? 17 : 19, color: headerInk, textAlign: "center" }}>
             {game.name}
           </Heading>
           {playing && (
-            <Copy maxFontSizeMultiplier={headerTextMax} style={[{ color: headerSubInk, fontSize: 12, lineHeight: 16, textAlign: "center" }]}>
+            <Copy maxFontSizeMultiplier={roundText.line} style={[{ color: headerSubInk, fontSize: 12, lineHeight: 16, textAlign: "center" }]}>
               {roundLine}
             </Copy>
           )}

@@ -191,9 +191,11 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 const latest = { save: null as Save | null, store: null as null | ReturnType<typeof useStore> };
 function SaveProbe() { const store = useStore(), { save } = store; useEffect(() => { latest.save = save; latest.store = store; }, [save, store]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
-const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
+// The clock moves only here. On the real one, a busy machine could run out a 220 ms beat before the test looked inside it.
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   gl.stages = []; gl.crossing = null; gl.lagoon = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
@@ -202,10 +204,13 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = undefined;
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  // The screen goes while its timers are still this clock's, and the next test starts clean even if it can't go.
+  try { if (root) await act(async () => { root!.unmount(); }); } finally {
+    root = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
 
 // ── The screen, as a child uses it ─────────────────────────────────────────────────────────────
