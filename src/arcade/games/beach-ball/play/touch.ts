@@ -8,7 +8,7 @@ import type React from 'react';
 export type BeachSurfaceProps = {
   children?: React.ReactNode;
   active: boolean;
-  /** This stays the same for the whole match, so a new score never redraws the gesture. */
+  /** This changes only as the match waits and starts again, so a new score never redraws the gesture. */
   label: string;
   down: (id: number, x: number, y: number) => void;
   move: (id: number, x: number, y: number) => void;
@@ -24,6 +24,21 @@ export const SURFACE_ACTIONS = [
   { name: 'increment', label: 'Slide right' },
   { name: 'decrement', label: 'Slide left' },
 ] as const;
+/**
+ * Builds the surface's screen-reader props, which are the same on every surface that takes them. iOS sends a VoiceOver double tap to
+ * `onAccessibilityTap` alone and never runs the "activate" action for it; with no handler there, iOS would touch the
+ * middle of the court and slide the paddle to it. Android never calls `onAccessibilityTap` and sends "activate", so
+ * one double tap runs `tap` once on either. Both send "increment" and "decrement" for an adjustable control.
+ */
+export function readerProps({ tap, slide }: Pick<BeachSurfaceProps, 'tap' | 'slide'>) {
+  return {
+    accessible: true,
+    accessibilityRole: 'adjustable',
+    accessibilityActions: [...SURFACE_ACTIONS],
+    onAccessibilityTap: tap,
+    onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => surfaceAction(e.nativeEvent.actionName, { tap, slide }),
+  } as const;
+}
 /** Runs a screen reader's action on the surface. */
 export function surfaceAction(name: string, p: Pick<BeachSurfaceProps, 'tap' | 'slide'>) {
   if (name === 'activate') p.tap();

@@ -226,7 +226,8 @@ export function BeachBoard3D({
       run.readerSlide(dir);
     },
   }), [run, framing, firstTouch]);
-  const label = useMemo(() => surfaceLabel(mode), [mode]);
+  // The label changes only as the match waits, counts down, plays and ends, and the gesture never depends on it.
+  const label = surfaceLabel(mode, { hold: hud.hold, over: hud.over, web: Platform.OS === 'web' });
 
   // The header picks its mode from the window, and gives the board an overlay top of 0 only when it is hidden
   // (two players, or a short landscape window). A header that is there keeps its own Pause, even over a short
