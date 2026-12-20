@@ -1,9 +1,8 @@
 /**
- * p1.11 (issue #220): Rail Parade holds phones upright (spec: Phone orientation). While any world plays
- * the 3D parade, opening Rail Parade on a phone locks it to upright portrait for the whole screen, and
- * leaving the screen, however the player leaves, gives back the app's default rotation. iPads and the web
- * never lock, no other game locks, and with the switch empty no orientation code runs. A refused lock or
- * unlock is ignored. The orientation module is a stand-in for this file only; the screen, the play table
+ * p1.11 (issue #220), p1.13 (issue #222): Rail Parade holds phones upright (spec: Phone orientation).
+ * Opening Rail Parade on a phone locks it to upright portrait for the whole screen, and leaving the
+ * screen, however the player leaves, gives back the app's default rotation. iPads and the web never
+ * lock, and no other game locks. A refused lock or unlock is ignored. The orientation module is a stand-in for this file only; the screen, the play table
  * and Rail Parade's lock are the app's own.
  */
 import React, { createContext } from 'react';
@@ -13,7 +12,6 @@ import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
-import { RAIL_3D } from '../src/arcade/games/rail-parade/play/choose';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 
@@ -85,7 +83,6 @@ vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null 
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
-vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => React.createElement('rail-board') }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => React.createElement('parade-board') }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
@@ -93,14 +90,12 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
-vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 
 const PORTRAIT_UP = 'lock 3';
 const rail = arcadeGames.find((g) => g.id === 'rail-parade')!;
-const served = RAIL_3D as Set<string>, shipped = [...served];
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
 let root: TestRenderer.ReactTestRenderer | undefined;
@@ -114,14 +109,13 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
-  served.clear(); for (const w of shipped) served.add(w);
   vi.unstubAllGlobals();
 });
 
 const press = (label: string) => root!.root.findAllByType('button').find((n) => n.children.includes(label))!.props.onClick();
 const labelled = (label: string) => root!.root.findAll((n) => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0] as ReactTestInstance | undefined;
 const buttonText = (text: string) => root!.root.findAll((n) => String(n.type) === 'Button' && n.props.children === text)[0] as ReactTestInstance | undefined;
-const boards = () => root!.root.findAll((n) => String(n.type) === 'rail-board' || String(n.type) === 'parade-board');
+const boards = () => root!.root.findAll((n) => String(n.type) === 'parade-board');
 
 async function open(game = rail) {
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
@@ -144,9 +138,8 @@ async function leave() {
   await settle();
 }
 
-describe('Rail Parade on an iPhone, as it ships with every mode on', () => {
+describe('Rail Parade on an iPhone', () => {
   it('locks upright as soon as the screen opens, before any round, and holds it through the map, the card, the rounds and Pause', async () => {
-    expect([...RAIL_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     await open();
     expect(orient.calls).toEqual([PORTRAIT_UP]);
     // World 2 stays upright too, so the phone never flips between levels.
@@ -223,16 +216,6 @@ describe('where Rail Parade never locks', () => {
     expect(orient.calls).toEqual([]);
   });
 
-  it('runs no orientation code with the switch empty', async () => {
-    served.clear();
-    await open();
-    await play('w1-1');
-    await leave();
-    expect(orient.calls).toEqual([]);
-    expect(arcadePlays['rail-parade'].lockUpright!()).toBeUndefined();
-    // Whether the module loads at all is proved on a fresh module graph below ("loads nothing with the switch empty").
-  });
-
   it('makes no lock or unlock for any other game, and no other game asks for one', async () => {
     for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade')) {
       expect(arcadePlays[game.id].lockUpright, game.id).toBeUndefined();
@@ -246,9 +229,8 @@ describe('where Rail Parade never locks', () => {
 describe('Rail Parade\'s lock on its own', () => {
   async function fresh() {
     vi.resetModules();
-    const choose = await import('../src/arcade/games/rail-parade/play/choose');
     const upright = await import('../src/arcade/games/rail-parade/play/upright');
-    return { set: choose.RAIL_3D as Set<string>, upright };
+    return { upright };
   }
 
   it('locks an Android phone and leaves an Android tablet alone', async () => {
@@ -272,15 +254,10 @@ describe('Rail Parade\'s lock on its own', () => {
     }
   });
 
-  it('loads nothing with the switch empty, even on a phone', async () => {
-    const { set, upright } = await fresh();
-    set.clear();
-    const before = orient.loaded;
-    expect(upright.holdsUpright()).toBe(false);
-    expect(upright.lockRailUpright()).toBeUndefined();
-    await settle();
-    expect(orient.loaded).toBe(before);
-    expect(orient.calls).toEqual([]);
+  it('locks every phone, whichever level is chosen: the lock never asks which level plays', async () => {
+    const { upright } = await fresh();
+    expect(upright.holdsUpright()).toBe(true);
+    expect(upright.lockRailUpright.length).toBe(0);
   });
 
   it('does not lock when the screen closes before the module is ready, and still restores rotation', async () => {

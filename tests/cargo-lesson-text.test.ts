@@ -25,7 +25,6 @@ vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null 
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: function Rehearsal() { return null; } }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
-vi.mock('../src/arcade/games/rail-parade/View', () => ({ RailBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
 vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
@@ -33,7 +32,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: function CrossingLesson() { return null; } }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
-vi.mock('../src/arcade/games/grid/Teaching', () => ({ GridTeaching: function GridTeaching() { return null; } }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
@@ -185,7 +183,7 @@ describe('the spoken lines', () => {
 });
 
 describe('the words under Show me', () => {
-  it('keep today\'s (none: CargoTeaching draws its own) for every level and for no level with the switch empty, as it ships', async () => {
+  it('keep today\'s (none: CargoTeaching draws its own) for every level and for no level with the switch empty', async () => {
     const { play } = await withWorlds();
     expect(play.teachingDetail).toBeUndefined();
     expect(play.Teach).toBeUndefined();

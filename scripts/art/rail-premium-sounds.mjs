@@ -1,7 +1,6 @@
-// Original Rail Parade ko'ko' bird, leaf-step, and cozy nest cues, and the 3D garden's own moments.
+// Rail Parade's garden sounds: original ko'ko' peeps, mango and nest moments, turn swooshes and bumps.
 // Synthesized here with no samples. Run with node from anywhere to regenerate the bundled WAVs, then
-// refresh their hashes in scripts/public-audio-receipt.json. The first three cues are the old 2D
-// version's and stay byte for byte as they were.
+// refresh their hashes in scripts/public-audio-receipt.json.
 import { Buffer } from 'node:buffer';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,22 +60,7 @@ function swoosh(lift) {
 }
 
 const cues = [
-  // Crisp soft wood-tap + leaf turn cue (~4.2 KB).
-  ['step', 0.095, t => 0.34 * marimba(t, 587.33, 34)
-    + 0.16 * sine(320 * t + 720 * t * t) * envelope(t, 0.003, 44)],
-  // Cheerful baby ko'ko' double-chirp + sunny marimba sparkle (~9.3 KB).
-  ['chirp', 0.21, t => 0.36 * peep(t, 920, 2600, 28)
-    + 0.34 * peep(t - 0.072, 1140, 2400, 24)
-    + 0.16 * marimba(t - 0.02, 783.99, 14)],
-  // Cozy glowing nest arrival chord + celebratory chick trill (~21.2 KB).
-  ['nest', 0.48, t => 0.28 * marimba(t, 523.25, 9)
-    + 0.26 * marimba(t - 0.055, 659.25, 9.5)
-    + 0.28 * marimba(t - 0.11, 783.99, 10)
-    + 0.22 * marimba(t - 0.165, 1046.50, 9.5)
-    + 0.16 * peep(t - 0.215, 1080, 1900, 22)
-    + 0.14 * peep(t - 0.295, 1280, 1700, 18)],
-
-  // The 3D garden. Every cue starts sounding on its first sample: nothing waits.
+  // Every cue starts sounding on its first sample: nothing waits.
   // A round, juicy pluck as a mango is caught.
   ['mango', 0.16, () => {
     const body = voice();
@@ -113,12 +97,10 @@ const cues = [
   ['cheer', 0.42, () => t => 0.3 * peep(t, 1050, 2600, 16) + 0.28 * peep(t - 0.09, 1250, 2800, 16)
     + 0.26 * peep(t - 0.18, 1480, 3200, 14) + 0.12 * marimba(t - 0.18, 1046.5, 10)],
 ];
-// The old cues are plain sample functions; the new ones build one with its own running state.
-const SHARED = new Set(['step', 'chirp', 'nest']);
-
 mkdirSync(output, { recursive: true });
 for (const [name, duration, cue] of cues) {
-  const sample = SHARED.has(name) ? cue : cue();
+  // Each cue builds its own sample function, with its own running state.
+  const sample = cue();
   const count = Math.round(duration * rate);
   const bytes = count * 2;
   const wav = Buffer.alloc(44 + bytes);

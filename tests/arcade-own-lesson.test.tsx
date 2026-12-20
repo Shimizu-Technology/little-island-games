@@ -17,7 +17,6 @@ import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
-import { RAIL_3D } from "../src/arcade/games/rail-parade/play/choose";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
@@ -36,10 +35,6 @@ const emptied = vi.hoisted(() => [] as string[]);
 vi.mock("../src/arcade/games/crab-crossing/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/crab-crossing/play/choose")>();
   (real.CROSSING_3D as Set<string>).clear(); emptied.push("crab-crossing"); return real;
-});
-vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
-  const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
-  (real.RAIL_3D as Set<string>).clear(); emptied.push("rail-parade"); return real;
 });
 vi.mock("../src/arcade/games/fruit-bat-flight/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/fruit-bat-flight/play/choose")>();
@@ -133,9 +128,7 @@ vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }
 vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
-vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
-vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
@@ -178,8 +171,8 @@ const showMe = () => {
 
 describe("ownLesson opt-in on the real arcade screen", () => {
   it("runs with every 3D switch empty from before the play entries are built", () => {
-    expect([...emptied].sort()).toEqual(["beach-ball", "canoe-cargo", "crab-crossing", "fruit-bat-flight", "palm-patrol", "rail-parade"]);
-    for (const set of [CROSSING_3D, RAIL_3D, FLIGHT_3D, CARGO_3D, PALM_3D, BEACH_3D]) expect(set.size).toBe(0);
+    expect([...emptied].sort()).toEqual(["beach-ball", "canoe-cargo", "crab-crossing", "fruit-bat-flight", "palm-patrol"]);
+    for (const set of [CROSSING_3D, FLIGHT_3D, CARGO_3D, PALM_3D, BEACH_3D]) expect(set.size).toBe(0);
   });
 
   it("leaves every play entry without ownLesson, so no game changes in this step", () => {

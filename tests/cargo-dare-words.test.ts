@@ -8,7 +8,7 @@
  * and a save holding words from the dares still loads.
  *
  * Each case loads the app afresh with its own switch: the dares and the word list are made as the app
- * loads, so a test's switch must be in place before then. The exported switch itself stays empty.
+ * loads, so a test's switch must be in place before then. One test reads the switch the app ships.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -64,6 +64,14 @@ describe("the dare words", () => {
         expect(words(d, level), `${label} ${level}`).toEqual(on.includes(world) ? HOLD[level] : TODAY[level]);
       }
     }
+  });
+
+  it("as the app ships at the checkpoint, say \"bundle\" in World 1 and keep today's words in World 5", async () => {
+    vi.doUnmock("../src/arcade/games/canoe-cargo/play/switch");
+    vi.resetModules();
+    const d = await import("../src/arcade/dares");
+    expect(words(d, "w1-6")).toEqual(HOLD["w1-6"]);
+    expect(words(d, "w5-2")).toEqual(TODAY["w5-2"]);
   });
 
   it("move no frozen Challenge field and no hash, with the switch empty, on or mixed", async () => {

@@ -7,8 +7,8 @@
  * hears the worlds and Free Play; touch and the web keyboard finish every world, Free Play and every
  * Number Voyage level; turning the device mid-fall freezes the hold as Pause does and changes no rule;
  * Helper, "Show buttons" and "Drag feel" switch on the Pause sheet mid-round; Reduce Motion plays the
- * same rules; and nothing reaches the network. Worlds are switched on with this test's own set; the
- * exported CARGO_3D stays empty.
+ * same rules; and nothing reaches the network. Worlds are switched on with this test's own set,
+ * never by changing the exported CARGO_3D.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';

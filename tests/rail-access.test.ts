@@ -2,7 +2,7 @@
  * p1.09 Every way to play, World 1 and Endless (#218), below React: what a screen reader hears
  * through a real round (the start, turns, chick counts, the snake row, bumps, hearts and the
  * result), Rail Parade's own arrows setting and how saves carry it, the on-screen arrows' presses,
- * and the guard on what `choose.ts` may import.
+ * and the guard on what the level list (`play/allLevels.ts`) may import.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -350,16 +350,12 @@ function moduleSpecifiers(file: string, src: string): string[] {
   return found;
 }
 
-describe('choose.ts', () => {
-  const FILE = 'src/arcade/games/rail-parade/play/choose.ts';
-  it('imports only level data and its import-free switch file, and keeps its comment', () => {
+describe('the level list', () => {
+  const FILE = 'src/arcade/games/rail-parade/play/allLevels.ts';
+  it('imports only level data, and keeps its comment', () => {
     const src = readFileSync(FILE, 'utf8');
-    expect(moduleSpecifiers(FILE, src)).toEqual(['../../../types', '../parade/levels', './switch']);
-    // The switch file (p1.12) imports nothing at all, so the shelf and Home icon can read it.
-    const SWITCH = 'src/arcade/games/rail-parade/play/switch.ts';
-    expect(moduleSpecifiers(SWITCH, readFileSync(SWITCH, 'utf8'))).toEqual([]);
-    expect(src).toMatch(/^import type \{ ArcadeLevel, WorldId \} from '\.\.\/\.\.\/\.\.\/types';$/m);
-    expect(src).toContain('it ships empty until the family asks to try Rail Parade');
+    expect(moduleSpecifiers(FILE, src)).toEqual(['../../../types', '../parade/levels']);
+    expect(src).toContain('Imports only level data');
   });
 
   it('Rail Parade\'s Pause piece is in no other game\'s import graph: plays.tsx reaches it only through the lazy piece', () => {
@@ -376,12 +372,12 @@ describe('choose.ts', () => {
       .map(({ file, src }) => ({ file, specs: moduleSpecifiers(file, src) }))
       .filter(({ file, specs }) => specs.some((spec) => spec.startsWith('.') && join(dirname(file), spec).replace(/\.tsx?$/, '') === PIECE))
       .map(({ file }) => file);
-    // Only Rail Parade's own lazy piece names it, and loads it with import() when a 3D Pause sheet is drawn.
+    // Only Rail Parade's own lazy piece names it, and loads it with import() when a Pause sheet is drawn.
     expect(importers).toEqual(['src/arcade/games/rail-parade/play/lazy.tsx']);
     const lazy = readFileSync('src/arcade/games/rail-parade/play/lazy.tsx', 'utf8');
     expect(lazy).toMatch(/lazy\(\(\) => import\('\.\/PauseExtra'\)/);
     // The same file also lazy-loads the lesson (./ShowMe, from p1.08); nothing else it imports is heavy.
-    expect(moduleSpecifiers('lazy.tsx', lazy).filter((spec) => spec !== './PauseExtra' && spec !== './ShowMe')).toEqual(['react', '../../../progress', '../../../types', './choose']);
+    expect(moduleSpecifiers('lazy.tsx', lazy).filter((spec) => spec !== './PauseExtra' && spec !== './ShowMe')).toEqual(['react', '../../../progress']);
     const plays = moduleSpecifiers('src/arcade/plays.tsx', readFileSync('src/arcade/plays.tsx', 'utf8'));
     expect(plays).toContain('./games/rail-parade/play/lazy');
   });

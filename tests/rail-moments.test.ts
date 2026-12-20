@@ -4,7 +4,7 @@
  * the sounds and Rilla do comes out.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Matrix4, Vector3, type BufferAttribute, type InstancedMesh, type Mesh } from 'three';
 import { defaultLook, hairStyles, hats, type IslanderLook } from '../src/islander/look';
@@ -171,10 +171,11 @@ describe('the garden\'s own sounds', () => {
     expect(hashes.size).toBe(files.length);
     for (const name of ['mango', 'chick', 'cozy', 'bonk', 'boop', 'rustle', 'cheer']) expect(exporter).toContain(`'${name}'`);
     expect(exporter).toContain('arcade/rail-sfx/swoosh-${n}.wav');
-    // The old 2D version's three cues are unchanged, byte for byte.
-    expect(receipt.sha256['arcade/rail-sfx/step.wav']).toBe('8900b28463e7a4ff0dd53ba7d5dd466eeddc0ed27b13f9c0ba7c23455ff65a9f');
-    expect(receipt.sha256['arcade/rail-sfx/chirp.wav']).toBe('565cc0ff3d22d58a1d57377d1e3340a8f76cf9392b480d1560108b8fd0072b63');
-    expect(receipt.sha256['arcade/rail-sfx/nest.wav']).toBe('ccfad570898a48020a76faea3ad5cc40401f509454e57dd94ac8a9c3dbfc56c5');
+    // The old 2D version's three cues are gone from the receipt, the export list and the folder.
+    for (const gone of ['step', 'chirp', 'nest']) {
+      expect(receipt.sha256[`arcade/rail-sfx/${gone}.wav`], gone).toBeUndefined();
+      expect(existsSync(`assets/arcade/rail-sfx/${gone}.wav`), gone).toBe(false);
+    }
   });
 
   it('asks for each sound on the very frame its moment happens', () => {

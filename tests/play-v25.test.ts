@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { nextStarGoal } from "../src/arcade/presentation";
 import { createRaceSession, startRace, stepRace, RACE_LIMIT_TICKS, validRaceSession } from "../src/racer/engine";
 import { createMysterySession, applyMysteryIntent, tickMystery, BELL, PUMP, validMysterySession } from "../src/mystery/engine";
-import { createRail, railLevel, railStep, railTransition } from "../src/arcade/games/rail-parade/engine";
+import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
+import { paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { createReef, reefLevel, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import { createPalm, palmLevel, palmWorkedHint, palmTransition } from "../src/arcade/games/palm-patrol/engine";
 import { createCargo, cargoLevel, cargoRowPreview, cargoTransition, COLS, ROWS } from "../src/arcade/games/canoe-cargo/engine";
@@ -44,11 +45,16 @@ describe("2.5 play guidance and comfortable pacing", () => {
     expect(s.result).toBeNull(); expect(s.sabotage?.left).toBe(60); expect(validMysterySession(s)).toBe(true);
   });
   it("Rail waits indefinitely for a first direction, including straight ahead", () => {
-    const s = createRail(railLevel("w1-1"), 1);
-    expect(railStep(s, { type: "tick" }, .1)).toBe(s);
-    let next = railTransition(s, { type: "turn", direction: "right" });
-    for (let i = 0; i < 5; i++) next = railStep(next, { type: "tick" }, .1);
-    expect(next.moves).toBeGreaterThan(0);
+    const level = paradeLevel("w1-1")!, s = createParade(level, level.seeds[0]);
+    let waited = s;
+    for (let i = 0; i < 600; i++) waited = paradeStep(waited, { type: "tick" }, .1);
+    expect(waited.phase).toBe("wait");
+    expect(waited.body).toEqual(s.body);
+    // The parade already faces right: a swipe straight ahead starts it.
+    expect(s.direction).toBe("right");
+    let next = paradeStep(waited, { type: "turn", direction: "right" }, 0);
+    for (let i = 0; i < 5; i++) next = paradeStep(next, { type: "tick" }, .1);
+    expect(next.body[0]).not.toEqual(s.body[0]);
   });
   it("Reef rejection includes the attempted sum without spending a move", () => {
     const s = createReef(reefLevel("learn-8"), 1, false);

@@ -1,14 +1,13 @@
 /**
  * p1.04: Rail Parade's six worlds as data (spec: Speed, "What makes each world different", Goals,
  * Fairness). Each world matches the spec table, no world is ever easier than the one before it,
- * Helper is never harder, every garden keeps the layout rules, and the new proved seeds are kept
- * apart from today's certified pools.
+ * Helper is never harder, every garden keeps the layout rules, and every level serves only its own
+ * proved pool.
  */
 import { describe, expect, it } from "vitest";
 import { createLives } from "../src/arcade/lives";
-import { certified } from "../src/arcade/games/rail-parade/certified";
-import { railLevel, railLevels } from "../src/arcade/games/rail-parade/engine";
-import { createParade, graceMsFor } from "../src/arcade/games/rail-parade/parade/engine";
+import { allLevelIds } from "../src/arcade/types";
+import { graceMsFor } from "../src/arcade/games/rail-parade/parade/engine";
 import { FOUR, inside, isHedge, openSquares, stepMsFor, toward, type ParadeGarden } from "../src/arcade/games/rail-parade/parade/garden";
 import { ENDLESS_GARDEN, PARADE_WORLDS, paradeLevel, paradeLevels, type ParadeLevel, learnLevels } from "../src/arcade/games/rail-parade/parade/levels";
 import { proved } from "../src/arcade/games/rail-parade/parade/proved";
@@ -24,7 +23,11 @@ const SPEC = {
   w6: { chicks: [21, 24], hedges: 14, snake: { row: 2, span: 6 }, step: [176, 172] },
 } as const;
 const WORLDS = Object.keys(SPEC) as (keyof typeof SPEC)[];
-const ordinary = railLevels.filter((l) => l.world !== "learn");
+const ordinary = allLevelIds.filter((id) => !id.startsWith("learn-"));
+/** Level names as the 2D game had them, by a level's place in its world (the third was "Follow Mama"). */
+const TODAY_NAMES = ["First little chick", "Garden party", "Follow Mama", "Around the flowers", "Little explorers", "Parade day", "A growing family", "Home together"];
+/** Chicks to the nest as the 2D game had them: 6 at World 1's first level, 3 more each world, one more every second level. */
+const todayTarget = (world: number, index: number) => 6 + 3 * (world - 1) + Math.floor((index - 1) / 2);
 
 /** One row of the difficulty table: a smaller step is harder; more chicks, hedges or snake is harder. */
 type Row = { id: string; step: number; chicks: number; hedges: number; snake: number };
@@ -71,11 +74,11 @@ function layoutBreaks(g: ParadeGarden): string[] {
 
 describe("the six worlds", () => {
   it("are the 48 levels of today, with their ids, names and chick targets (each world's third level now follows the leader)", () => {
-    expect(paradeLevels.map((l) => l.id)).toEqual(ordinary.map((l) => l.id));
+    expect(paradeLevels.map((l) => l.id)).toEqual(ordinary);
     for (const l of paradeLevels) {
-      const old = railLevel(l.id);
-      expect([l.world, l.index, l.target], l.id).toEqual([old.world, old.index, old.target]);
-      expect(l.name, l.id).toBe(l.index === 3 ? "Follow the leader" : old.name);
+      expect(l.id, l.id).toBe(`${l.world}-${l.index}`);
+      expect(l.target, l.id).toBe(todayTarget(Number(l.world.slice(1)), l.index));
+      expect(l.name, l.id).toBe(l.index === 3 ? "Follow the leader" : TODAY_NAMES[l.index - 1]);
       expect(l.goals).toEqual([`Bring ${l.target} chicks to the nest`, "At most 1 bump", "No bumps"]);
       expect(l.rulesVersion, l.id).toBe(3);
       expect([l.cols, l.rows]).toEqual([12, 16]);
@@ -182,14 +185,4 @@ describe("proved seeds kept apart", () => {
     }
   });
 
-  it("today's levels keep their own certified seeds, par and rules version, untouched by the new pools", () => {
-    for (const old of ordinary) {
-      expect(old.seeds, old.id).toEqual(certified.levels[old.id].seeds);
-      expect(old.par, old.id).toBe(certified.levels[old.id].par);
-      expect(old.rulesVersion).toBe(2);
-      // An old seed the new rules never proved is refused by the new engine.
-      const unproved = old.seeds.find((s) => !paradeLevel(old.id)!.seeds.includes(s));
-      if (unproved !== undefined) expect(() => createParade(paradeLevel(old.id)!, unproved)).toThrow(/not proved/);
-    }
-  });
 });

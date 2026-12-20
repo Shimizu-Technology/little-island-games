@@ -1,8 +1,8 @@
 /**
  * CC1.19 (#257): the saved Drag feel, the optional buttons' held presses (DAS 170 ms, ARR 50 ms, and
  * the piece token that stops a held button on lock) and the web keyboard, on the real 3D engine.
- * World 1 and Free Play are switched on with a set of this test's own; the exported CARGO_3D stays
- * empty.
+ * World 1 and Free Play are switched on with a set of this test's own, the same two the
+ * app ships.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
@@ -39,7 +39,7 @@ function roomy(run: CargoRun) {
 }
 
 describe('the exported switch', () => {
-  it('ships empty', () => expect(CARGO_3D.size).toBe(0));
+  it('ships with World 1 and Endless on', () => expect([...CARGO_3D]).toEqual(['w1', 'endless']));
 });
 
 describe('Drag feel', () => {

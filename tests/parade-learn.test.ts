@@ -12,7 +12,6 @@ import { FOUR, manhattan, same, toward } from "../src/arcade/games/rail-parade/p
 import { legalMoves, placeTiles, unfoldRow } from "../src/arcade/games/rail-parade/parade/learn";
 import { learnLevels, paradeLevel, paradeLevels, type LearnLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { LEARN_STEP_MS, UNFOLD_ROWS } from "../src/arcade/games/rail-parade/parade/tuning";
-import { railLevel } from "../src/arcade/games/rail-parade/engine";
 import type { LevelId } from "../src/arcade/types";
 
 const sq = (col: number, row: number): Square => ({ col, row });
@@ -60,15 +59,27 @@ function standing(e: Checked, body: Square[], collected: number, target: Square,
   return s;
 }
 
+/** Clever Chicks' names, tiles and words as the 2D game had them (the old game's own levels, pinned here). */
+const TODAY: Record<string, { name: string; sequence: string[]; word?: string }> = {
+  "learn-1": { name: "Counting chicks", sequence: ["1", "2", "3", "4"] },
+  "learn-2": { name: "Counting chicks", sequence: ["1", "2", "3", "4"] },
+  "learn-3": { name: "Two by two", sequence: ["2", "4", "6", "8", "10"] },
+  "learn-4": { name: "Fives in the garden", sequence: ["5", "10", "15", "20", "25"] },
+  "learn-5": { name: "Spell cat", sequence: ["c", "a", "t"], word: "cat" },
+  "learn-6": { name: "Spell hat", sequence: ["h", "a", "t"], word: "hat" },
+  "learn-7": { name: "Spell hen", sequence: ["h", "e", "n"], word: "hen" },
+  "learn-8": { name: "Spell pig", sequence: ["p", "i", "g"], word: "pig" },
+};
+
 describe("the eight levels", () => {
-  it("keep today's sequences and words, in a 10 by 10 garden with the new rules version", () => {
+  it("keep the 2D game's sequences and words, in a 10 by 10 garden with the new rules version", () => {
     expect(learnLevels.map((l) => l.id)).toEqual(Array.from({ length: 8 }, (_, i) => `learn-${i + 1}`));
     for (const l of learnLevels) {
-      const old = railLevel(l.id);
+      const old = TODAY[l.id];
       expect(l.learn.sequence, l.id).toEqual(old.sequence);
       expect(l.learn.word ?? undefined, l.id).toBe(old.word);
       expect(l.name, l.id).toBe(old.name);
-      expect(l.target, l.id).toBe(old.target);
+      expect(l.target, l.id).toBe(old.sequence.length);
       expect(l).toMatchObject({ world: "learn", cols: 10, rows: 10, hedges: [], snake: null, stepMs: LEARN_STEP_MS, rulesVersion: 3 });
       expect(l.goals.slice(1)).toEqual(["At most one wrong tile", "No wrong tiles"]);
       expect(paradeLevel(l.id)).toBe(l);

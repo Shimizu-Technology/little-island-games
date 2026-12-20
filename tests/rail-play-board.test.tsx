@@ -70,17 +70,11 @@ const { ParadeBoard } = await import('../src/arcade/games/rail-parade/play/Board
 const { RailPauseMeter } = await import('../src/arcade/games/rail-parade/play/PauseMeter');
 const { railTally, resetRailTally } = await import('../src/arcade/games/rail-parade/play/meter');
 const { paradeLevel } = await import('../src/arcade/games/rail-parade/parade/levels');
-const { railLevel } = await import('../src/arcade/games/rail-parade/engine');
-const choose = await import('../src/arcade/games/rail-parade/play/choose');
 
 const FRAME = 1 / 60;
 const W1 = paradeLevel('w1-1')!;
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const served = choose.RAIL_3D as Set<string>, shipped = [...served];
-const restoreRail = () => { served.clear(); for (const w of shipped) served.add(w); };
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
-  served.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(runtime, { os: 'ios', gl: null, state: null, stages: [], surface: [], keys: [], clock: 0, meter: true });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
@@ -89,7 +83,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  restoreRail();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -359,16 +352,12 @@ describe('the frame meter', () => {
     expect(railTally().frames).toBe(before + 10);
   });
 
-  it('counts playing frames over restarts until the map, and shows only on the Pause sheet of a 3D level in a test build', async () => {
-    const sheet = async (level: React.ComponentProps<typeof RailPauseMeter>['level']) => {
+  it('counts playing frames over restarts until the map, and shows only on the Pause sheet in a test build', async () => {
+    const sheet = async () => {
       let r!: ReactTestRenderer;
-      await act(async () => { r = create(<RailPauseMeter level={level} />); });
+      await act(async () => { r = create(<RailPauseMeter />); });
       return r.toJSON() as { props: { testID?: string } } | null;
     };
-    // With the switch empty, the Pause sheet has nothing new.
-    expect(await sheet(W1)).toBeNull();
-    expect(await sheet('endless')).toBeNull();
-    (choose.RAIL_3D as Set<string>).add('w1');
     await mount();
     swipe(0, -18);
     await frames(0.5);
@@ -386,12 +375,10 @@ describe('the frame meter', () => {
     expect(railTally().frames).toBeGreaterThan(first);
     // The board itself never shows it.
     expect(has('rail-frame-meter')).toBe(false);
-    expect((await sheet(W1))?.props.testID).toBe('rail-frame-meter');
-    // Not for a level the old board plays, nor outside a test build.
-    expect(await sheet(railLevel('w2-1'))).toBeNull();
-    expect(await sheet('endless')).toBeNull();
+    expect((await sheet())?.props.testID).toBe('rail-frame-meter');
+    // Never outside a test build.
     runtime.meter = false;
-    expect(await sheet(W1)).toBeNull();
+    expect(await sheet()).toBeNull();
     resetRailTally();
     expect(railTally()).toEqual({ frames: 0, slow: 0, ms: 0 });
   });
