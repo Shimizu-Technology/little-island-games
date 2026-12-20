@@ -36,7 +36,7 @@ import {
   type HarborSceneFrame,
 } from '../src/arcade/games/canoe-cargo/three';
 import { contrast, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
-import { heaviestKind, heaviestLook } from './helpers/cargo-harbor';
+import { PEAK_CANOES, heaviestKind, heaviestLook } from './helpers/cargo-harbor';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -413,7 +413,7 @@ describe('the Number Voyage frame budget', () => {
             active: [{ row: -3, col: 3, kind: heaviest, value: 3 }, { row: -2, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 3, kind: heaviest, value: 3 }, { row: -1, col: 4, kind: heaviest, value: 3 }],
             landing: [{ row: 0, col: 3 }, { row: 1, col: 3 }, { row: 2, col: 3 }, { row: 2, col: 4 }],
             hint: { cells: [{ row: 4, col: 0 }, { row: 4, col: 1 }, { row: 5, col: 0 }, { row: 5, col: 1 }], glow: 1 },
-            canoes: [{ row: 2, col: -3 }, { row: 5, col: -6 }, { row: 8, col: 11 }, { row: 11, col: 14 }],
+            canoes: PEAK_CANOES,
             dropColumn: { col: 3, width: 2, fromRow: -3, toRow: 3 },
             highWater: true, rescue: { row: 3 }, islander: { wave: 1, steer: 0.5, lift: 0.5 },
             flash: { rows: [10, 11, 12, 13], sweep: 1, glow: 1 }, lanternGlow: 1, spotlight: 1, amber: 0.8, hull: 0.05, poko: { cheer: 1 },

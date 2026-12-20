@@ -42,11 +42,14 @@ type Box = { x0: number; x1: number; y0: number; y1: number };
 const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y + r.height });
 const meet = (a: Box, b: Box) => a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.y0 < b.y1 - 1e-6 && b.y0 < a.y1 - 1e-6;
 
+/** Finish with its text at 1.4 times its size: 21 points on a line, inside the button's padding and border. */
+const largestFinish = (r: Rect): Rect => ({ ...r, height: r.height + 6 });
+
 /** What no piece may touch, named: the board's own drawing, the hold with its hull, the characters and the canoes' lane. */
 function taken(f: HarborFraming, usualText: boolean): [string, Box][] {
   const c = f.cell, h = f.hold, k = HOLD_KEEP_OUT, keel = h.y + h.height;
   const out: [string, Box][] = [
-    ...barRects(f).map((r): [string, Box] => ['the slim bar', boxOf(usualText ? r.brief ?? r : r)]),
+    ...barRects(f).map((r): [string, Box] => ['the slim bar', boxOf(r)]),
     ['Back', { x0: 0, x1: HUD.side, y0: 0, y1: f.overlayTop }], ['Pause', { x0: f.width - HUD.side, x1: f.width, y0: 0, y1: f.overlayTop }],
     ['the hint', boxOf(usualText ? hintUsualRect(f) : hintRect(f))],
     ['the hold', { x0: h.x - k.side * c, x1: h.x + h.width + k.side * c, y0: h.y - k.top * c, y1: keel }],
@@ -58,7 +61,7 @@ function taken(f: HarborFraming, usualText: boolean): [string, Box][] {
   if (f.sumBand) out.push(['the sum band', boxOf(f.sumBand)]);
   for (const r of buttonRects(f) ?? []) out.push(['a button', boxOf(r)]);
   const finish = finishPlace(f);
-  if (finish) out.push(['Finish', boxOf(finish)]);
+  if (finish) out.push(['Finish', boxOf(largestFinish(finish))]);
   const lane = canoeLane(f, boardCovers(f));
   if (lane) out.push(['the canoes\' lane', { x0: 0, x1: f.width, y0: lane.top, y1: lane.bottom }]);
   return out;
@@ -136,17 +139,22 @@ describe('each world\'s own pieces: whole or absent', () => {
     const over: string[] = [];
     for (const [w, h] of SWEEP) for (const mode of MODES) {
       const f = framing(w, h, false, mode), room = hudRoom(f), covers = barRects(f).map(boxOf);
-      for (const target of mode === 'endless' ? [0] : [4, 9, 13, 17]) for (const hearts of mode === 'number-voyage' ? [0] : [3, 5]) for (const score of [0, 999, 4250, 9999]) {
+      for (const target of mode === 'endless' ? [0] : [4, 9, 13, 17]) for (const hearts of mode === 'number-voyage' ? [0] : [3, 5]) for (const sent of target ? [0, target] : [0]) for (const score of mode === 'endless' ? [0, 999, 9999, 99999] : [0, 999, 4250, 9999]) {
         // As the board builds its bar: one size for the round's widest pills, and the largest text its pills now have room for.
-        const pills = (big: number, sent: number): HudPill[] => [
-          ...(target ? [{ big: `${sent}/${target}`, small: 'CANOES' }] : []),
+        const pills = (big: number, done: number): HudPill[] => [
+          ...(target ? [{ big: `${done}/${target}`, small: 'CANOES' }] : []),
           ...(hearts ? [{ hearts }] : f.orientation === 'portrait' ? [{ small: 'MAKE', big: '21' }] : []), { big: `★ ${big}` }];
-        const now = pills(score, 0), size = hudSize(f, pills(9999, target)), fit = hudFit(f, now, size);
-        const widths = now.map(p => hudPillWidth(p, fit.scale, size));
-        const line = widths.reduce((a, b) => a + b, size.columnGap * (widths.length - 1));
-        const width = fit.rows === 1 ? line : Math.max(...widths);
+        const now = pills(score, sent), size = hudSize(f, pills(Math.max(9999, score), target)), fit = hudFit(f, now, size);
+        // The pills wrap as the board's row does, and the bar is as wide as its widest line.
+        const lines: number[] = [];
+        for (const p of now) {
+          const pill = hudPillWidth(p, fit.scale, size), last = lines.length - 1, joined = (lines[last] ?? Infinity) + size.columnGap + pill;
+          if (joined <= room.width) lines[last] = joined; else lines.push(pill);
+        }
+        expect(lines).toHaveLength(fit.rows);
+        const width = Math.max(...lines);
         const bar = { x0: room.x + (room.width - width) / 2 + 0.01, x1: room.x + (room.width + width) / 2 - 0.01, y0: room.y + (room.height - fit.height) / 2 + 0.01, y1: room.y + (room.height + fit.height) / 2 - 0.01 };
-        if (!covers.some(c => bar.x0 >= c.x0 && bar.x1 <= c.x1 && bar.y0 >= c.y0 && bar.y1 <= c.y1)) over.push(`${w}x${h} ${mode} 0/${target} ${hearts} hearts ${score}`);
+        if (!covers.some(c => bar.x0 >= c.x0 && bar.x1 <= c.x1 && bar.y0 >= c.y0 && bar.y1 <= c.y1)) over.push(`${w}x${h} ${mode} ${sent}/${target} ${hearts} hearts ${score}`);
       }
     }
     expect(over).toEqual([]);
@@ -160,7 +168,9 @@ describe('each world\'s own pieces: whole or absent', () => {
       for (const r of buttonRects(f) ?? []) within(r, 'a button');
       if (f.sumBand) within(f.sumBand, 'the sum band');
       const finish = finishPlace(f);
-      if (finish) within(finish, 'Finish');
+      if (finish) within(largestFinish(finish), 'Finish');
+      // The lane leaves out the covers with a `brief` size, so under the hold that may only ever be the hint.
+      expect(boardCovers(f).filter(c => c.brief && c.y + c.height > f.hold.y + f.hold.height).length, at).toBeLessThanOrEqual(1);
       within(hintRect(f), 'the hint');
     }
   });
@@ -302,8 +312,6 @@ describe('a full row\'s sailing canoe is in full view', () => {
 
   it('sails every canoe at one speed, so no canoe ever reaches the one ahead, however the clears follow each other', () => {
     const launch = (to: CargoEffects, rows: readonly number[], at: number) => (to as unknown as { launch(rows: readonly number[], at: number): void }).launch(rows, at);
-    const fx = new CargoEffects();
-    launch(fx, [10, 11, 12, 13], 0);
     const s = createCargo3D('w1-1', 7, false);
     // One canoe alone still crosses in the same time as before.
     const alone = new CargoEffects();
@@ -410,10 +418,10 @@ describe('the slim bar at 390 points', () => {
 describe('the gold flash', () => {
   it('is drawn in front of every detail of every parcel, number and stuck crate, and inside the hold\'s front', () => {
     const harbor = new HarborWorld(defaultLook);
-    const w = harbor as unknown as { parcels: Record<string, { lit: { mesh: InstancedMesh } }>; stuck: { lit: { mesh: InstancedMesh } }; badges: { mesh: InstancedMesh } };
+    const w = harbor as unknown as { parcels: Record<string, { lit: { mesh: InstancedMesh } }>; stuck: { lit: { mesh: InstancedMesh } }; badges: { mesh: InstancedMesh }; digits: { mesh: InstancedMesh }[] };
     const front = (g: BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!.max.z; };
     for (const [name, b] of [...Object.entries(w.parcels), ['stuck', w.stuck] as const]) expect(FLASH_Z, name).toBeGreaterThan(front(b.lit.mesh.geometry));
-    expect(FLASH_Z).toBeGreaterThan(front(w.badges.mesh.geometry));
+    for (const b of [w.badges, ...w.digits]) expect(FLASH_Z).toBeGreaterThan(front(b.mesh.geometry));
     expect(FLASH_Z).toBeLessThan(HOLD_FRONT_Z);
     harbor.dispose();
   });
