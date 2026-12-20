@@ -21,6 +21,7 @@ import { drawnHosts, overlayTopOf } from './beach-hud';
 import { ALL_3D, shownNames, type BeachRound } from './beach-rounds';
 
 export const runtime = {
+  os: 'web',
   reduced: false,
   readerOn: false,
   gl: null as null | { onFrame: GLFrame; active: boolean },
@@ -34,7 +35,7 @@ export const runtime = {
 
 export const reactNative = {
   View: 'View',
-  Platform: { OS: 'web' },
+  Platform: { get OS() { return runtime.os; } },
   AccessibilityInfo: {
     isScreenReaderEnabled: () => Promise.resolve(runtime.readerOn),
     addEventListener: () => ({ remove() {} }),
@@ -66,7 +67,7 @@ let tree: ReactTestRenderer | undefined;
 /** Call this before each test for a clean board, a clean keyboard, and no network. */
 export function setUp() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { reduced: false, readerOn: false, gl: null, frame: null, state: null, said: [], net: [], keys: {}, clock: 0 });
+  Object.assign(runtime, { os: 'web', reduced: false, readerOn: false, gl: null, frame: null, state: null, said: [], net: [], keys: {}, clock: 0 });
   vi.spyOn(performance, 'now').mockImplementation(() => (runtime.clock += 16));
   vi.stubGlobal('window', {
     addEventListener: (type: string, fn: (e: unknown) => void) => { (runtime.keys[type] ??= []).push(fn); },

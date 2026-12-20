@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useRef } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import Svg, { Circle } from "react-native-svg";
 import Animated, { Easing, ReduceMotion, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
+import { useScreenReader } from "../components/screenReader";
 import { Icon } from "./Icon";
 import type { IconGlyph } from "./Icon";
 import { PressTarget } from "./PressTarget";
@@ -16,22 +17,11 @@ const RADIUS = (RING - STROKE) / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-/** True while VoiceOver or TalkBack is running, when a timed hold is not a fair ask. */
-function useScreenReader() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (live) setOn(value); }).catch(() => undefined);
-    const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setOn);
-    return () => { live = false; sub.remove(); };
-  }, []);
-  return on;
-}
-
 /**
  * Two-second hold gate (the Grown-ups door). Hold the button while the ring fills; letting go early starts over.
  * A haptic marks the finish. The hold is never the only way in: with a screen reader on, a plain activate confirms;
- * Switch Control and VoiceOver also get a "Confirm without holding" custom action; on Web, Enter or Space confirms.
+ * Switch Control and VoiceOver also get a "Confirm without holding" custom action; on Web, Enter, Space
+ * or a screen reader's own click confirms.
  * The ring is a progress meter rather than decoration, so it fills even under Reduce Motion.
  */
 export function HoldButton({ label, holdLabel = "Hold to open", confirmLabel = "Confirm without holding", glyph = LockSimple, ms = theme.hold.ms, onComplete, disabled, testID }: {
@@ -49,6 +39,8 @@ export function HoldButton({ label, holdLabel = "Hold to open", confirmLabel = "
   const progress = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const done = useRef(false);
+  /** When a finger or the mouse last let go; Infinity while one is down. */
+  const touched = useRef(-Infinity);
   const onCompleteRef = useRef(onComplete);
   useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
   const disabledRef = useRef(!!disabled);
@@ -79,6 +71,7 @@ export function HoldButton({ label, holdLabel = "Hold to open", confirmLabel = "
   }, [progress]);
 
   const start = () => {
+    touched.current = Infinity;
     if (disabled || done.current) return;
     progress.set(0);
     progress.set(withTiming(1, { duration: ms, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
@@ -106,8 +99,12 @@ export function HoldButton({ label, holdLabel = "Hold to open", confirmLabel = "
         if (event.nativeEvent.actionName === "magicTap" || event.nativeEvent.actionName === "activate") finish();
       }}
       onPressIn={start}
-      onPressOut={() => { if (!done.current) reset(); }}
-      onPress={() => { if (screenReader) finish(); }}
+      onPressOut={() => { touched.current = Date.now(); if (!done.current) reset(); }}
+      onPress={() => {
+        // On the web a screen reader presses without a finger or a mouse going down first; that confirms, as a key does.
+        const untouched = Platform.OS === "web" && Date.now() - touched.current > 500;
+        if (screenReader || untouched) finish();
+      }}
       style={styles.button}
       {...webKeys}
     >

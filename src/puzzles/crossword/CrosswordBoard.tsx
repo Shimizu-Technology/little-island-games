@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
+  Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
+import { announce, useScreenReader } from '../../components/screenReader';
 import { TextFit } from '../../components/Text';
 import { CHROME_MAX, LARGE_TEXT, wordFitMultiplier } from '../../components/wordFit';
 import { Button } from '../../ui/Button';
@@ -224,20 +225,8 @@ function keyboardAction(event: KeyboardEvent): CrosswordAction | undefined {
 }
 
 function useCrosswordAnnouncements(active: boolean, clue: string, status: string) {
-  const [screenReader, setScreenReader] = useState(false);
+  const screenReader = useScreenReader();
   const last = useRef({ clue: '', status: '' });
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    let listening = true;
-    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
-    void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
-      if (listening) setScreenReader(enabled);
-    });
-    return () => {
-      listening = false;
-      subscription.remove();
-    };
-  }, []);
   useEffect(() => {
     if (!active || !screenReader) return;
     const announcement = [
@@ -245,7 +234,7 @@ function useCrosswordAnnouncements(active: boolean, clue: string, status: string
       clue !== last.current.clue && clue,
     ].filter(Boolean).join(' ');
     last.current = { clue, status };
-    if (announcement) AccessibilityInfo.announceForAccessibility(announcement);
+    announce(announcement);
   }, [active, clue, status, screenReader]);
 }
 

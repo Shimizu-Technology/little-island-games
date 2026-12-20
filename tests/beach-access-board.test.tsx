@@ -1,8 +1,8 @@
 /**
  * BB1.22 (issue #290), every way to play: the 3D Beach Ball board as the arcade mounts it on the web build, in all
  * six worlds, Counting Coast by twos and by fives, and Free Play. Whole real matches are played from the first serve
- * to the result by touch and by keyboard, one player and two, on every listed phone and iPad, with a screen reader
- * on and the network refused. It also covers Space and Enter after a pause, Helper switched on and off mid-rally
+ * to the result by touch and by keyboard, one player and two, on every listed phone and iPad, with the network
+ * refused. The touch matches run with a screen reader on, as a device (the web never reports one: screenReader.ts). It also covers Space and Enter after a pause, Helper switched on and off mid-rally
  * and during the 1.60 s celebration, Reduce Motion reaching the beach with the count in place, and the board's own
  * words at the largest text. Rotation is in tests/beach-access-turn.test.tsx. All names here are made up.
  */
@@ -68,19 +68,21 @@ function finishedCleanly(tag: string) {
   }
   // The board has put its own words, notices and Finish away.
   for (const id of ['beach-tap', 'beach-count', 'beach-tip', 'beach-finish']) expect(has(id), `${tag} ${id}`).toBe(false);
+  const { said } = runtime;
+  if (runtime.os === 'web') return expect(said, tag).toEqual([]);
   // The screen reader heard the match start, every point, and the result last.
-  const { said } = runtime, names = mode === 'solo' ? 'Wren Atoll against Bibi, Gentle' : 'Wren Atoll against Juno Reef';
+  const names = mode === 'solo' ? 'Wren Atoll against Bibi, Gentle' : 'Wren Atoll against Juno Reef';
   expect(said[0], tag).toContain(names);
   expect(said.join(' ').match(/scores!/g), tag).toHaveLength(s.points[0] + s.points[1]);
   expect(said.at(-1), tag).toContain(target === null ? `Your score is ${s.score}.` : `Wren Atoll wins the match, ${target * round.countBy} to ${s.points[1] * round.countBy}!`);
 }
 
-describe('whole matches by touch on the web build, offline, with a screen reader on', () => {
+describe('whole matches by touch, offline, with a screen reader on', () => {
   ROUNDS.forEach((round, i) => MODES.forEach((mode, k) => {
     // Every listed screen takes its turn, once for one player and once for two.
     const d = BEACH_DEVICES[(i + k * 4) % BEACH_DEVICES.length];
     it(`${round.tag}, ${who(mode)}, at ${d.label}`, async () => {
-      runtime.readerOn = true;
+      Object.assign(runtime, { os: 'ios', readerOn: true });
       await mount(round, mode, { w: d.w, h: d.h - d.top - d.bottom });
       const f = await framing();
       for (const seat of seatsOf(mode)) {
