@@ -37,7 +37,7 @@ Agent executes automated tests and actual native/browser journeys. Physical fami
 
 ## Family/public acceptance still requiring operator
 
-Stassie completes representative games including a Hangman loss, whole obstacle course, secret-role family game and map discovery without persistent confusion. Verify actual oldest supported hardware performance, airplane-mode launch/audio, VoiceOver, touch controls and sustained battery/thermal behavior. Obtain actual model/OS before claiming compatibility beyond documented minimum. No source merge, screenshot or automated test substitutes for this evidence.
+The child completes representative games including a Hangman loss, whole obstacle course, secret-role family game and map discovery without persistent confusion. Verify actual oldest supported hardware performance, airplane-mode launch/audio, VoiceOver, touch controls and sustained battery/thermal behavior. Obtain actual model/OS before claiming compatibility beyond documented minimum. No source merge, screenshot or automated test substitutes for this evidence.
 
 ## Delivery order
 

@@ -4,7 +4,7 @@ Implementation branch: `p4/b11-1-global-atmosphere-and-splash`, from `program/4.
 
 ## Context and acceptance
 
-Little Island is an offline family game collection. Stassie should see the sky chosen in Home throughout the island, especially Fruit Bat Flight, and be able to change it from the map. The product and acceptance references are `docs/PRD.md`, `docs/QA.md`, Home's validated personalization model, and the Build 10 playtest request. The older portfolio note in Brain Dump predates the AB-1 icon merge; the specified source commit is the implementation baseline.
+Little Island is an offline family game collection. The child should see the sky chosen in Home throughout the island, especially Fruit Bat Flight, and be able to change it from the map. The product and acceptance references are `docs/PRD.md`, `docs/QA.md`, Home's validated personalization model, and the Build 10 playtest request. The older portfolio note in Brain Dump predates the AB-1 icon merge; the specified source commit is the implementation baseline.
 
 The active Islander's existing `HomeStateV2.atmosphere` remains the only saved sky. The hook reads it without migration or writes on render. Map edits use Home's reducer, bounded undo history, and the learner/epoch-fenced Store personalization transaction. No schema, catalog, game engine, score, collision, or protected test changes are introduced.
 

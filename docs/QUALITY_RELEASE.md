@@ -1,6 +1,6 @@
 # Quality release contract — 20 October 2026
 
-Leon authorizes re-review, all audit repairs/redesign, development cycle, merge to main, next internal TestFlight. No public release or live-AI backend. Baseline main9d568b4, current beta1.1.0(6). Family-first: Stassie7, parents; phone/iPad offline + approved nearby family.
+Leon authorizes re-review, all audit repairs/redesign, development cycle, merge to main, next internal TestFlight. No public release or live-AI backend. Baseline main9d568b4, current beta1.1.0(6). Family-first: a child, parents; phone/iPad offline + approved nearby family.
 
 Sources: conversation feedback/screenshots, PRD, V2_RELEASE, V2_QA, local full review in sibling little-island-games-artifacts/reviews/2026-10-20/review-report.md and detailed reports. BrainDump future-builds.md identifies family learning tools. Current Git main clean; target origin/main verified. Branch-protection API403 (private-plan limitation); CI Validate/check and independent review remain required. CodeRabbit advisory per AGENTS, unavailable review must be named.
 

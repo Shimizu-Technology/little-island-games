@@ -2,7 +2,7 @@
 
 25 October 2026. Leon asked for fun learning games across reading, math and science, with solo, together and versus play, CHamoru words, and everything fitting the app. Research: sibling `little-island-games-artifacts/reviews/2026-10-25-learning-games-research.md`; plan and decisions: `…/2026-10-25-learning-games-plan.md`. Baseline main `237f812` (TestFlight 1.3.0 (9)).
 
-Leon's decisions: Home with islands and Try today; we write the stories (checked by a decodability tool); grown-up practice view; CHamoru as text and pictures only — no CHamoru audio. About Stassie: sounds out short words, rushes when reading alone, reads well with someone; enjoys math; curious about science.
+Leon's decisions: Home with islands and Try today; we write the stories (checked by a decodability tool); grown-up practice view; CHamoru as text and pictures only — no CHamoru audio. About the child: sounds out short words, rushes when reading alone, reads well with someone; enjoys math; curious about science.
 
 ## Design rules
 - The learning action is the game action; no quiz gates, timers, coins, unlocks, streaks or lures.
@@ -38,6 +38,6 @@ Saves stay version 1; new fields are optional and validated. Old saves load unch
 | L08 | Native Release on owned iPhone and iPad simulators | Pass — Release build on owned iPhone 16 Pro and iPad mini (A17 Pro) simulators, iOS 18.5, no Metro: Maestro 49-step flow on both (Home, Try today, islands, a full Turtle Tales page read word by word, every learning game opened, Continue) plus iPad landscape Home and Island Market |
 | L09 | Independent final-code review | Pass with fixes — CodeRabbit (Free plan) gave summaries only. Greptile found four issues (leaf tiles, identical mat/rug and cup/mug, an equal compare order, a Tide Pool validator throw), fixed in 96dd43f. Codex review was unavailable (usage limit until 31 October), so a fresh Claude reviewer did the independent final-code review at a026486: no blocker or material findings after fuzzing 180,000 malformed saves, random legal play of every engine, content and CHamoru checks. Its minor findings were fixed: Tide Pool missions now need a relevant change, practice credit comes from comprehension and I-spy finds only, solo rounds can't inherit a two-player starter, revisions count from the last accepted save, and two stray text nodes were removed. Not fixed (minor): Crab Commands scores a whole run when home is reached early; a few controls stay tappable while a sheet is open (harmless) |
 
-Physical family devices, VoiceOver speech, audio quality, and whether Stassie chooses these games on her own remain operator checks after TestFlight.
+Physical family devices, VoiceOver speech, audio quality, and whether the child chooses these games on her own remain operator checks after TestFlight.
 
 Delivered to the internal Leon TestFlight group as **1.4.0 (10)** from merge `3ae0936`; Apple build `7b4956fb-9e22-41d7-b1c2-f39c5e544162` is VALID / IN_BETA_TESTING. See [TESTFLIGHT.md](TESTFLIGHT.md).

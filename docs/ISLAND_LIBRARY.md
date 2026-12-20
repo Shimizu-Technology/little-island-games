@@ -4,7 +4,7 @@ Design baseline, 2 November 2026, approved for the 3.1 engineering build by `v3/
 
 ## Product and acceptance brief
 
-Stassie, seven, should be able to enter by picture or a question, find a familiar subject despite a spelling error, read or listen without time pressure, follow a meaningful link, make a page, keep it and return. A caregiver chooses what each child can see. Little ones get one image and one repeatable spoken label with an obvious grown-up exit; infancy remains caregiver-led, not an independent screen-learning programme.
+A child of seven should be able to enter by picture or a question, find a familiar subject despite a spelling error, read or listen without time pressure, follow a meaningful link, make a page, keep it and return. A caregiver chooses what each child can see. Little ones get one image and one repeatable spoken label with an obvious grown-up exit; infancy remains caregiver-led, not an independent screen-learning programme.
 
 Sources: [PRD](PRD.md), [QA limits](QA.md), [existing Explore](V2_EXPLORE.md), current `src/explore/content.ts`, `progress.ts`, `rights.ts`, `src/hub/Landmarks.tsx`, and the approved worker brief. The external research package is at `/Users/leonshimizu/Desktop/ShimizuTechnology/little-island-games-artifacts/v3-research/`: `kidnet/REPORT.md` (full report, particularly the concrete plan and parent controls) and `landscape/REPORT.md` (age bands, decoding versus listening). A fresh Brain Dump search found only the unrelated podcast note already identified by that research. These briefs, not old TestFlight paragraphs in the PRD, define current intent. Source base and native Expo 57/RN 0.86.3 dependencies were verified; this worker has not verified a deployed 3.0 build.
 
@@ -83,7 +83,7 @@ The validator enforces declared provenance, paths and hashes, not whether a voic
 - Verify exact edition, each illustration and recording license; keep offline credits; distinguish our changes. Do not import an attractive online recording without its own permission.
 - Hear every recorded sentence in both promised voices, including names/greetings and sentence boundaries. Sound off must retain the text and clear recovery.
 - Follow all authored links under each child’s collection choices. Search, related links, recents, shelf and restored/direct routes must apply the same availability policy.
-- Read with large text and VoiceOver, turn pages without swiping, stop midway, return and recover a save failure. Family review must include Stassie’s independent discovery and a caregiver-led little-one interaction.
+- Read with large text and VoiceOver, turn pages without swiping, stop midway, return and recover a save failure. Family review must include the child’s independent discovery and a caregiver-led little-one interaction.
 
 ## Offline search and visibility
 

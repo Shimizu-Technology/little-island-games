@@ -31,7 +31,7 @@ The previous agent added a blanket merge hold while preparing family release. Le
 | P06 | Export to a confirmed native Files destination, select and restore that file; retain recovery copy                  | Owned simulator Files provider and SQLite verification                | PASSED |
 | P07 | Larger text and keyboard/screen-reader semantics expose filters, help, boards and controls; no clipping             | Native accessibility text and focus where supported; browser keyboard | PASSED |
 
-Run the full engineering gate, advisory design scan and independent final-code review. Record exact source/build, actions, saved results, failures/retests and environment limits below. Family hardware airplane-mode/audio, actual VoiceOver speech, Stassie’s usability and unknown iPad model/OS remain separate release checks.
+Run the full engineering gate, advisory design scan and independent final-code review. Record exact source/build, actions, saved results, failures/retests and environment limits below. Family hardware airplane-mode/audio, actual VoiceOver speech, the child’s usability and unknown iPad model/OS remain separate release checks.
 
 ## Additional physical feedback
 

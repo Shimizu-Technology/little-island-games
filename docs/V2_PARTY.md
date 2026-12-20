@@ -1,6 +1,6 @@
 # Secret-word Imposter
 
-2026-10-19. Implements V04 from `docs/V2_RELEASE.md`: an offline family game for 3–8 people sharing one device. The intended audience includes Stassie (7), with pictures and short instructions to support readers. It is separate from the character-based Imposter game and uses no network, microphone, AI or backend.
+2026-10-19. Implements V04 from `docs/V2_RELEASE.md`: an offline family game for 3–8 people sharing one device. The intended audience includes a child of seven, with pictures and short instructions to support readers. It is separate from the character-based Imposter game and uses no network, microphone, AI or backend.
 
 ## Fixed house rules
 
@@ -52,6 +52,6 @@ This is casual same-device privacy, not encryption or protection from someone in
 
 Agent-executed automated scope: 12 tests covering all packs, 3–8 players, one/two clue circles, normalized unique names, stale/duplicate/wrong actor/phase intents, illegal/self votes, family and Imposter wins, tied runoff, second-tie escape, every intermediate save round-trip, fresh rematch, and forged imports/results. Full-worktree typecheck and lint pass, and all 100 tests pass (including 12 party tests).
 
-Root owns actual UI QA. Still **not run in this worktree**: native/browser private role reveals and accessibility tree, hide/pass under rapid taps, background/foreground and covered routes, resumed secret concealment, private vote choices and runoff, large text, narrow phones/tablet landscape, keyboard focus, result/replay, backup replacement and cold launch. Stassie's ability to understand the picture/clue/vote flow remains a family acceptance check. No screenshots or engine test counts substitute for these journeys.
+Root owns actual UI QA. Still **not run in this worktree**: native/browser private role reveals and accessibility tree, hide/pass under rapid taps, background/foreground and covered routes, resumed secret concealment, private vote choices and runoff, large text, narrow phones/tablet landscape, keyboard focus, result/replay, backup replacement and cold launch. The child's ability to understand the picture/clue/vote flow remains a family acceptance check. No screenshots or engine test counts substitute for these journeys.
 
 SDK57 index and RN0.86 AppState/TextInput documentation were checked before API edits. No dependencies, package/config, shared Store, registry, routes or type files changed. No runtime resources were started.

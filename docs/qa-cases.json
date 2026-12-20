@@ -663,7 +663,7 @@
         "**Family hardware/child**, operator. At least one session now and a separate voluntary return; no compulsory second-day reward."
       ],
       "executor": "Lead native, then Leon/operator where specified",
-      "steps": "Stassie independently chooses a stretch, uses/ignores a dare, gets stuck, finds one-step help, changes puzzle, returns to her draft and finishes. Leon records what she said/did, not inferred ability.",
+      "steps": "The child independently chooses a stretch, uses/ignores a dare, gets stuck, finds one-step help, changes puzzle, returns to her draft and finishes. Leon records what she said/did, not inferred ability.",
       "savedOutcome": "Written voluntary observation of what the child said/did and whether her own draft returned; no inferred skill score.",
       "evidenceRequired": "Frame/recording and ledger with source SHA, build/bundle hash, manifest, device/OS, fixture, actual visible result and saved diff; record each required dimension and both passes.",
       "gate": "Observation",
@@ -753,7 +753,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Three 60 s W1-8 runs; Low Power on/off; iPad; 240 fps swipe video. Apply Lagoon report protocol."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Three 60 s W1-8 runs; Low Power on/off; iPad; 240 fps swipe video. Apply Lagoon report protocol.",
       "savedOutcome": "Stable 60 Hz and repeatable input response; saved records match accepted clear.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -769,7 +769,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Identical complete scenes, baked views vs Skia; LG-S4 pass table."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Identical complete scenes, baked views vs Skia; LG-S4 pass table.",
       "savedOutcome": "Renderer choice supported by physical frame/CPU/memory results; no state loss.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -783,10 +783,10 @@
       "games": [],
       "dimensions": [
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
-        "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult then voluntary Stassie; 10 min heat."
+        "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult, then the child voluntarily; 10 min heat."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
-      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult then voluntary Stassie; 10 min heat.",
+      "executor": "Leon or named adult; the child only voluntarily",
+      "steps": "Input-to-display p95 ≤50 ms; ≥19/20 correct planned touches adult, then the child voluntarily; 10 min heat.",
       "savedOutcome": "Committed room matches intended targets; timing and thermal traces meet Home table.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
       "gate": "RC physical",
@@ -801,7 +801,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Oldest iPad; 10 min warm maximum-load play."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Oldest iPad; 10 min warm maximum-load play.",
       "savedOutcome": "No throttling; p95 one 16.7 ms refresh, p99 two; work survives interruption.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -817,7 +817,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "9×9 phone and 9.5 mm child targets, real thumbs."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "9×9 phone and 9.5 mm child targets, real thumbs.",
       "savedOutcome": "Intended cells/actions match saved edits; no accidental neighbours.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -833,7 +833,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Speech/token joins, Bluetooth, lock, interruptions, airplane mode, no Metro."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Speech/token joins, Bluetooth, lock, interruptions, airplane mode, no Metro.",
       "savedOutcome": "Comfortable audible output, queue cancelled across owner changes, sound choice retained.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -849,7 +849,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Maximum boards and controls on both family devices."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Maximum boards and controls on both family devices.",
       "savedOutcome": "Actions/announcements match saved edits and completion; no trapped focus.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -865,7 +865,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Export/import via Files, storage pressure, installed 3.0.x→candidate update."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Export/import via Files, storage pressure, installed 3.0.x→candidate update.",
       "savedOutcome": "Exact originals and accepted saves preserved; errors recoverable and no cross-owner loss.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -881,7 +881,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Oldest iPad private Release; frozen ≥100 seeds/configuration and 30 load/resume trials; airplane/no Metro."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Oldest iPad private Release; frozen ≥100 seeds/configuration and 30 load/resume trials; airplane/no Metro.",
       "savedOutcome": "Hint/AI ≤100 ms, round start <150 ms, bank ≤100 ms warm/250 ms cold; ≤8 ms search slices; recorded redraw budget/fallback and exact resumed draft.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -897,7 +897,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Word Search two hunters and Jigsaw two hands on real iPad."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Word Search two hunters and Jigsaw two hands on real iPad.",
       "savedOutcome": "Independent contacts/colours, one found-word credit, correct final piece/draft saved.",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -913,7 +913,7 @@
         "iPhone 15 / iOS 18; iPad mini 6 / iOS 26; separate dev app first, then RC",
         "Å, Ñ, glota in small cells; CH/NG as one cell; keyboard."
       ],
-      "executor": "Leon or named adult; Stassie only voluntarily",
+      "executor": "Leon or named adult; the child only voluntarily",
       "steps": "Å, Ñ, glota in small cells; CH/NG as one cell; keyboard.",
       "savedOutcome": "Exact source-backed display and saved text; no folding å; no fluent-reader approval inferred (D3).",
       "evidenceRequired": "Video or written physical result, exact tested SHA/build, device/OS, frozen fixture and saved diff; simulator/host evidence is context only.",
@@ -1064,7 +1064,7 @@
         "family iPhone 15 and iPad mini 6; Release, default/large text, Reduced Motion where relevant"
       ],
       "executor": "Leon / named adult on family hardware; lead simulator rehearsal is context only; A10 voluntary child observation",
-      "steps": "Stassie independently stages breakfast, seats family, feeds one character, carries a basket to another room, changes lamp, decorates and undoes a mistake. Record observed confusion and recovery; do not score reading speed. Younger sibling access requires later age-appropriate observation with a caregiver.",
+      "steps": "The child independently stages breakfast, seats family, feeds one character, carries a basket to another room, changes lamp, decorates and undoes a mistake. Record observed confusion and recovery; do not score reading speed. Younger sibling access requires later age-appropriate observation with a caregiver.",
       "savedOutcome": "One complete ownership graph; intended entity, attachment, room camera and accepted transaction survive reopen; no duplication, orphan or lost prop. Record voluntary observation only; no skill or reading-speed score.",
       "evidenceRequired": "Video of the complete Home acceptance, tested SHA/build, physical device/OS, fixture and independently read saved room.",
       "gate": "Observation",
