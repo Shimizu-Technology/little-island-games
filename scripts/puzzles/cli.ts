@@ -4,6 +4,7 @@ import { families } from './families';
 import { verifyHistory } from './history';
 import { bakeFamily, productionDirs, readCatalog, verifyCatalog } from './pipeline';
 import { parseRange, readReservations, saveCatalogPath, slotClaim, slotRangeIssues, slotRangesFile } from './slots';
+import { checkFamilies, sendFamilyCheck } from './verify-jobs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name: string) => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
@@ -11,7 +12,8 @@ const has = (name: string) => rest.includes(`--${name}`);
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 
 if (command === 'verify') {
-  const { errors, stats } = verifyCatalog(productionDirs, families, { shipping: has('shipping') });
+  const checked = await checkFamilies(readCatalog(productionDirs).root.families.map(f => f[0]), has('shipping'));
+  const { errors, stats } = verifyCatalog(productionDirs, families, { shipping: has('shipping'), checked });
   // Inline banks share the slot space: each lies in a reservation and never on another family's pack.
   if (!existsSync(slotRangesFile(productionDirs))) errors.push(`${slotRangesFile(productionDirs)} is missing.`);
   else {
@@ -23,7 +25,10 @@ if (command === 'verify') {
   const history = verifyHistory();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   const exempt = history.unpublished ? `; ${history.unpublished} unpublished families may still be replaced` : '';
-  console.log(`Puzzle catalog ok: ${stats.families} families, ${stats.packs} packs, ${stats.entries} entries replayed through their engines; append-only from ${history.checked} published roots (${history.refs.join(', ')}: ${history.published.join(', ') || 'no families'})${exempt}.`);
+  console.log(`Puzzle catalog ok: ${stats.families} families, ${stats.packs} packs, ${stats.replayed} entries replayed through their engines; append-only from ${history.checked} published roots (${history.refs.join(', ')}: ${history.published.join(', ') || 'no families'})${exempt}.`);
+} else if (command === 'verify-family') {
+  // One of `verify`'s own processes; it answers its parent and prints nothing.
+  sendFamilyCheck(rest[0], has('shipping'));
 } else if (command === 'bake') {
   const id = flag('family');
   const spec = families.find(f => f.id === id);

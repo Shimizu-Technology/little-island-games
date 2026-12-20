@@ -62,7 +62,7 @@ A bake gets its slots one of two ways:
 
 ## Quality gates
 
-`certify` runs on every candidate, and again on every shipped row during verify.
+`certify` runs on every candidate, and again on every shipped row during verify. `verify` checks each family in a process of its own, up to four at a time (`verify-jobs.ts`); a process that fails or ends without an answer fails the whole check.
 
 1. Strict decode, exact revisions, row round trip, no input mutation, replay twice with the same evidence.
 2. A witness replayed through the real engine, through states its own `validState` accepts, inside the same limits a player gets. Every limit and the solver's metric must really be measured: a missing, negative or fractional value is `metric-missing`, never zero. The solver's bounds must contain the witness's measured cost. Where one answer is promised, two independent counts must both say exactly one.
