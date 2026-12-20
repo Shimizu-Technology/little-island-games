@@ -28,7 +28,7 @@ import { BeetlePresses, groveKey, groveKeyUp, GroveRun, type GroveEnding, type G
 import { NumberGroveStage } from './groveScene';
 import { launcherFor } from './launchers';
 import { FrameClock, showFrameMeter } from './meter';
-import { beetleLabel, GROVE_DONE, GROVE_SURFACE_LABEL, GROVE_TIP, groveServedSeed, groveTerminal, nextFactWords, spokenPrompt } from './numberGrove';
+import { beetleLabel, dotsLabel, GROVE_DONE, GROVE_TIP, groveServedSeed, groveSurfaceLabel, groveTerminal, nextFactWords, spokenPrompt } from './numberGrove';
 import { cheerFor, patrolTone, WRONG_ANSWER } from './reactions';
 import { PatrolSurface } from './Surface';
 
@@ -220,7 +220,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   </>;
   const hint = hud.hint ? <View pointerEvents={place.hint ? 'none' : 'auto'} testID="grove-hint" style={[styles.hint, place.hint ? { position: 'absolute', ...place.hint } : null]}>
     <Text ref={hintRef} maxFontSizeMultiplier={HINT_TEXT_MAX} numberOfLines={hintLines(place)} adjustsFontSizeToFit style={styles.hintText}>{hud.hint.text}</Text>
-    {hud.hint.groups.map((g, i) => <View key={i} testID={`grove-dots-${i + 1}`} accessible accessibilityLabel={`${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`}
+    {hud.hint.groups.map((g, i) => <View key={i} testID={`grove-dots-${i + 1}`} accessible accessibilityLabel={dotsLabel(g)}
       style={[styles.dots, { gap: place.grid.gap }]}>
       {dotRows(g, perRow).map((row, r) => <View key={r} testID="grove-dot-row" style={[styles.dotRow, { gap: place.grid.gap }]}>
         {row.map((v, j) => <View key={j} style={[styles.cell, { width: place.grid.cell, height: place.grid.cell }]}>
@@ -231,7 +231,7 @@ export function NumberGroveBoard({ level, seed, helper, active, outfit, atmosphe
   </View> : null;
   return <View style={styles.fill} testID="grove-board">
     <GLStage onFrame={frame} active={active} testID="grove-gl"/>
-    <PatrolSurface active={running} label={GROVE_SURFACE_LABEL} {...touch}/>
+    <PatrolSurface active={running} label={groveSurfaceLabel(Platform.OS === 'web')} {...touch}/>
     {side
       ? <View pointerEvents="none" testID="grove-hud" style={[styles.sideHud, { width: sideWidth }]} accessible>{stats}</View>
       : <View pointerEvents="none" testID="grove-hud" style={[styles.bar, { top: Math.max(0, overlayTop - HUD_BAR_PT), height: HUD_BAR_PT }]} accessible>{stats}</View>}

@@ -43,9 +43,15 @@ export const PATROL_HELPER = 'Slower beetles and dives, longer dive warnings and
 export const PATROL_FREE_PLAY_HELPER = 'Slower beetles and dives, longer dive warnings and five hearts. No level stars in free play.';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
-/** What a screen reader hears on the grove itself. */
-export const surfaceLabel = (endless: boolean) =>
-  `Palm grove${endless ? ', Endless' : ''}. Slide anywhere to move your Islander. Hold to keep tossing nets.`;
+/**
+ * What a screen reader hears on the grove itself. On a phone or iPad the reader takes every drag and hold for itself,
+ * so it names the moves that work there (touchSurface.ts `SURFACE_ACTIONS`). A browser (`web`) has only the touch moves.
+ */
+export const surfaceLabel = (endless: boolean, web = false) => {
+  const moves = web ? 'Slide anywhere to move your Islander. Hold to keep tossing nets.'
+    : 'Swipe up to slide your Islander right, or down to slide left. Double tap to toss a net.';
+  return `Palm grove${endless ? ', Endless' : ''}. ${moves}`;
+};
 
 /** "Wave 2/3" in a level, "Wave 7" in Endless. */
 export const waveLine = (wave: number, waves: number | null) => (waves === null ? `Wave ${wave}` : `Wave ${wave}/${waves}`);

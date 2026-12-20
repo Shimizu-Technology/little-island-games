@@ -214,7 +214,7 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   }), [run, toBeach]);
 
   const endless = level === 'endless';
-  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  const label = useMemo(() => surfaceLabel(endless, Platform.OS === 'web'), [endless]);
   const side = framing.sideHud;
   // The side stats keep inside the margin beside the grove, however narrow a short web window makes it.
   const sideWidth = Math.max(0, framing.sideMargin - 16);

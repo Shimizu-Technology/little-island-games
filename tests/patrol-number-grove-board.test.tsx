@@ -67,7 +67,7 @@ const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y } 
 const { groveLevel, groveLevels, HOVER_Y, PICK_BOTTOM, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
 const { DOTS_ROOMY, dotsPerRow, HINT_MAX_W, HINT_PAD } = await import('../src/arcade/games/palm-patrol/play/groveFit');
 const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
-const { groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
+const { dotsLabel, groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine');
 const { roundFacts } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
@@ -246,7 +246,7 @@ describe('answering', () => {
     await frame();
     expect(text(byId('grove-hint'))).toContain(hint.text);
     expect(all(n => n.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
-      hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
+      hint.groups.map(dotsLabel));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
     expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
     // The hint has taken the button's place.

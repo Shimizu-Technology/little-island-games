@@ -22,9 +22,10 @@ import {
   dotRows, dotsPerRow, DOTS_ROOMY, EDGE, groveHelpPlace, helpHeight, hintBottom, hintHeight, hintWidth, HELP_TEXT_MAX, HINT_END_Y, HINT_MAX_W, HINT_PAD, HINT_TEXT_MAX, DOT_TEXT_MAX,
   noticeHeight, sideStatsBottom,
 } from '../src/arcade/games/palm-patrol/play/groveFit';
-import { GROVE_HELPER, nextFactWords, SCREEN_HELPER, spokenPrompt } from '../src/arcade/games/palm-patrol/play/numberGrove';
+import { dotsLabel, GROVE_HELPER, groveSurfaceLabel, nextFactWords, SCREEN_HELPER, spokenPrompt } from '../src/arcade/games/palm-patrol/play/numberGrove';
 import { DIVE_WORDS, heartWords, REPAIR_WORDS, REPEAT_TICKS, REST_WORDS, resultWords, TWIN_WORDS, waveWords, PatrolAnnouncer } from '../src/arcade/games/palm-patrol/play/voice';
-import { PATROL_FREE_PLAY_HELPER, PATROL_HELPER } from '../src/arcade/games/palm-patrol/play/words';
+import { PATROL_FREE_PLAY_HELPER, PATROL_HELPER, surfaceLabel } from '../src/arcade/games/palm-patrol/play/words';
+import { SURFACE_ACTIONS } from '../src/arcade/games/palm-patrol/play/touchSurface';
 import { screenBounds, shieldGeometry } from '../src/arcade/games/palm-patrol/three/pieces';
 import { groveFraming, SHIELD_Y } from '../src/arcade/games/palm-patrol/three/view';
 import { botRound, driveTicks } from './helpers/palm-drive';
@@ -192,6 +193,23 @@ describe('Helper\'s line on the card and the Pause sheet matches what Helper doe
       const tele = bot.states.flatMap((s) => s.beetles).find((b) => b.mode === 'tele');
       expect(tele?.total, `Helper ${helper}`).toBe(Math.round((helper ? 0.75 : 0.6) * TICKS_PER_SECOND));
     }
+  });
+});
+
+describe('what a screen reader hears on the play area and Help', () => {
+  it('names the moves that work with a reader on, and no touch move it would swallow; a browser has only the touch moves', () => {
+    // Swiping up is "increment" and down is "decrement", as iOS and Android read an adjustable control.
+    expect(Object.fromEntries(SURFACE_ACTIONS.map((a) => [a.name, a.label]))).toEqual({ activate: 'Toss', increment: 'Slide right', decrement: 'Slide left' });
+    for (const endless of [false, true]) {
+      expect(surfaceLabel(endless)).toMatch(/Swipe up to slide your Islander right, or down to slide left\. Double tap to toss a net\.$/);
+      expect(surfaceLabel(endless, true)).toMatch(/Slide anywhere to move your Islander\. Hold to keep tossing nets\.$/);
+    }
+    expect(groveSurfaceLabel()).toBe('Number Grove beach. Find the beetle with the answer, and double tap it.');
+    expect(groveSurfaceLabel(true)).toContain('press to toss a net');
+  });
+
+  it('counts Help\'s dots in plain words, one or more', () => {
+    expect([dotsLabel([true]), dotsLabel([true, true]), dotsLabel([false, false, true]), dotsLabel([false])]).toEqual(['1 object', '2 objects', '1 object, 2 crossed out', '0 objects, 1 crossed out']);
   });
 });
 
