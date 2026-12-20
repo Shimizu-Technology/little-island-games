@@ -10,6 +10,7 @@ import { exportedTree } from "./helpers/exported-tree";
 
 // The dictionary and render checkers need the private word tools, which the public export leaves out. The loader case still runs there.
 const { checkDictionary, checkPicture, dictionaryReachable } = (exportedTree ? {} : await import("../scripts/art/pictures/check.mjs")) as typeof import("../scripts/art/pictures/check.mjs");
+const { staleOutputs } = (exportedTree ? {} : await import("../scripts/art/pictures/build.mjs")) as typeof import("../scripts/art/pictures/build.mjs");
 const { renderPicture, renderPlan, rowFailures } = (exportedTree ? {} : await import("../scripts/art/pictures/render-check.mjs")) as typeof import("../scripts/art/pictures/render-check.mjs");
 // Groups that run those checkers skip in the public export.
 const describeChecker = describe.skipIf(exportedTree);
@@ -50,32 +51,35 @@ describeChecker("W1 membership is read from the queues, not from allowlist.json 
     return { queues, policy: { exact: [] as string[], lemmas: [] as string[], scan: [] as string[] } };
   };
   const words = Object.keys(allow);
+  // These cases change the queues, never the pictures, so the pictures are redrawn and compared once for all of them.
+  let redrawn: string[] | undefined;
+  const stale = () => (redrawn ??= staleOutputs());
 
   it("passes when every word is in the supplied W1 queues with the committed record", () => {
-    const result = checkDictionary({ w1: fixture(words) });
+    const result = checkDictionary({ stale: stale(), w1: fixture(words) });
     expect(result.membership).toBe("checked");
     expect(result.problems).toEqual([]);
-  }, 60000);
+  });
 
   it("fails a word that allowlist.json claims but no W1 queue holds", () => {
-    const result = checkDictionary({ w1: fixture(words.filter((w) => w !== "DOG")) });
+    const result = checkDictionary({ stale: stale(), w1: fixture(words.filter((w) => w !== "DOG")) });
     expect(result.problems.join("\n")).toMatch(/DOG: not in any W1 queue/);
-  }, 60000);
+  });
 
   it("fails when the committed record differs from the queue record or W1 policy blocks the word", () => {
-    const changed = checkDictionary({ w1: fixture(words, (r) => (r.spelling === "DOG" ? { ...r, readerLevel: "Strong" } : r)) });
+    const changed = checkDictionary({ stale: stale(), w1: fixture(words, (r) => (r.spelling === "DOG" ? { ...r, readerLevel: "Strong" } : r)) });
     expect(changed.problems.join("\n")).toMatch(/DOG: allowlist\.json differs from W1/);
     const blocked = fixture(words);
     blocked.policy.exact = ["DOG"];
-    expect(checkDictionary({ w1: blocked }).problems.join("\n")).toMatch(/DOG: answerAllowed/);
-  }, 60000);
+    expect(checkDictionary({ stale: stale(), w1: blocked }).problems.join("\n")).toMatch(/DOG: answerAllowed/);
+  });
 
   it("says membership was not checked without the queues, and requires it once app code imports the dictionary", () => {
-    const unchecked = checkDictionary({ w1: null, reachable: false });
+    const unchecked = checkDictionary({ stale: stale(), w1: null, reachable: false });
     expect(unchecked.membership).toBe("not checked");
     expect(unchecked.problems).toEqual([]);
-    expect(checkDictionary({ w1: null, reachable: true }).problems.join("\n")).toMatch(/reachable from app code/);
-  }, 60000);
+    expect(checkDictionary({ stale: stale(), w1: null, reachable: true }).problems.join("\n")).toMatch(/reachable from app code/);
+  });
 
   it("finds app code that imports the dictionary", () => {
     const root = mkdtempSync(join(tmpdir(), "pictures-reach-"));

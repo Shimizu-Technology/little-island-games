@@ -3,6 +3,7 @@
  * boxes through the real camera, the tones a model shows the camera, the heaviest Islander, and the
  * peak of CC1.09's effects.
  */
+import { createHash } from 'node:crypto';
 import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh } from 'three';
 import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../../src/islander/look';
 import { cargoKinds, type CargoKind } from '../../src/arcade/games/canoe-cargo/engine';
@@ -77,6 +78,18 @@ export function drawnCentre(world: HarborWorld, mesh: InstancedMesh, i: number):
  * rasterised along the 8° view (instances are scaled by ROW_STRETCH vertically), nearest face winning.
  */
 export function visibleTones(g: BufferGeometry): { rgb: Rgb; share: number }[] {
+  // Worlds and skies share most models. The answer depends only on these numbers, so the same ones are drawn once.
+  // They are read as drawTones reads them, however the model stores them.
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), read: number[] = [g.index ? g.index.count : -1];
+  for (let i = 0; i < p.count; i++) read.push(p.getX(i), p.getY(i), p.getZ(i), c.getX(i), c.getY(i), c.getZ(i));
+  if (g.index) for (let i = 0; i < g.index.count; i++) read.push(g.index.getX(i));
+  const key = createHash('sha1').update(Float64Array.from(read)).digest('hex'), known = drawnTones.get(key);
+  const tones = known ?? drawTones(g);
+  if (!known) drawnTones.set(key, tones);
+  return tones.map(t => ({ rgb: [...t.rgb], share: t.share }));
+}
+const drawnTones = new Map<string, { rgb: Rgb; share: number }[]>();
+function drawTones(g: BufferGeometry): { rgb: Rgb; share: number }[] {
   const geo = g.index ? g.toNonIndexed() : g;
   const p = geo.getAttribute('position'), c = geo.getAttribute('color'), res = 120;
   const pts: [number, number, number][] = [];
