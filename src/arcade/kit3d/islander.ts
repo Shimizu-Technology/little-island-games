@@ -222,9 +222,9 @@ function hairParts(c: IslanderStyle, face: boolean): BufferGeometry[] {
         : [
             frontCap(), ...sideSwept(),
             // Inside the width of the arms: the Rail Parade garden and the Canoe Cargo pier give the Islander no more room.
-            ball(.055, [-.115, .375, .07], c.trim, 7),
-            ball(.062, [-.185, .365, .08], h, 8),
-            capsule(.054, .17, [-.212, .23, .088], h, [0, 0, -.04], 7),
+            ball(.055, [-.115, .375, .07], c.trim, 6),
+            ball(.062, [-.185, .365, .08], h, 7),
+            capsule(.054, .17, [-.212, .23, .088], h, [0, 0, -.04], 6),
           ];
     case 'pigtails':
       return [frontCap(), ...softBangs(), ball(.042, [-.19, .18, .09], c.trim, 8), ball(.042, [.19, .18, .09], c.trim, 8), capsule(.055, .16, [-.22, .08, .1], h, [.2, 0, -.4]), capsule(.055, .16, [.22, .08, .1], h, [.2, 0, .4])];
