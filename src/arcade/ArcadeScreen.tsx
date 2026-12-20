@@ -372,7 +372,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const islanderAlone = !withIslander && !!level && !!play.islanderAlone?.(level === "endless" ? "endless" : level.world);
   const heroPicture = withIslander ? "pair" : islanderAlone ? "islander" : undefined;
   // Each game chooses its header for the round from its own play entry; before and after a round the header sits above.
-  const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1 }) : undefined;
+  const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1, fontScale }) : undefined;
   const overlaid = headerMode === "overlay", headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;

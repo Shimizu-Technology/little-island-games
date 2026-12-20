@@ -18,6 +18,7 @@ import { paradeBest } from "./games/rail-parade/play/cheers";
 import { lockRailUpright } from "./games/rail-parade/play/upright";
 import { CrossingBoard } from "./games/crab-crossing/play/Board";
 import { canopy3DLevel, flight3DLevel, flightWholeGame, playsFlight3D } from "./games/fruit-bat-flight/play/choose";
+import { flightHeaderMode } from "./games/fruit-bat-flight/play/header";
 import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
@@ -179,9 +180,10 @@ export type ArcadePlay = {
   onMap?: () => void;
   /**
    * The header this game shows while a round plays. Leaving it out, or returning undefined, keeps the
-   * header above the board. The view is the window's size and the number of players in the round.
+   * header above the board. The view is the window's size, the number of players in the round and, where the screen
+   * gives it, the text size (`fontScale`, 1 when left out).
    */
-  headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2 }) => ArcadeHeaderMode | undefined;
+  headerMode?: (level: ArcadeLevel | "endless", view: { width: number; height: number; players: 1 | 2; fontScale?: number }) => ArcadeHeaderMode | undefined;
   /**
    * True when Player 2 in this level's family match can be a saved learner. Family Setup then shows the saved-learner
    * chips and takes a 24-character Player 2 name, and the round's `family.partner` carries Player 2's resolved learner
@@ -252,9 +254,10 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     // glider beside the Islander already there. Once every mode plays it (step 2), every picture does, so Tavi wears no hat anywhere.
     heroWithIslander: world => flightWholeGame() || playsFlight3D(world === "endless" ? world : { id: `${world}-1`, world }),
     // The 3D flight draws behind the header to the screen's edges: in portrait under the see-through header, and in
-    // landscape under only Back and Pause, so the highest openings are never covered at any text size.
+    // landscape under only Back and Pause, so the highest openings are never covered at any text size. Upright on a
+    // phone where the see-through header would leave the HUD no room, it too has only Back and Pause (play/header.ts).
     edgeToEdge: level => playsFlight3D(level),
-    headerMode: (level, { width, height }) => playsFlight3D(level) ? (width > height ? "controls" : "overlay") : undefined,
+    headerMode: flightHeaderMode,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
     Teach: p => teachesFlight3D(p.level) ? <LazyFlightLesson learning={p.level !== "endless" && p.level?.world === "learn"} active={p.active}/> : <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,

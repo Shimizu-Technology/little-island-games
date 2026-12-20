@@ -2,8 +2,9 @@
  * p2.11 (issue #195), larger text: at every text size the app supports, no text or button hides the flight (the
  * Islander and the openings that matter) or another button, on the eight screens #381 measured.
  *
- * The header over the flight is the shared one, worked out with its own rule (#413, src/arcade/roundHeaderFit.ts)
- * for every round line Fruit Bat can show, at its tallest on each screen (tests/helpers/flight-header.ts).
+ * The header over the flight is the one the board gets (tests/helpers/flight-header.ts): the shared one, worked out
+ * with its own rule (#413, src/arcade/roundHeaderFit.ts) for every round line Fruit Bat can show, at its tallest on
+ * each screen; or, on its side and upright wherever the shared one would leave the HUD no room (#427), Back and Pause.
  *
  * The board's own rules decide (play/layout.ts): the HUD's text cap for the screen and the header's measured
  * height (Endless's Finish is a button in the HUD, the whole flight), and the spots where "Tap to fly" and the
@@ -28,7 +29,7 @@ import {
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { flightView, projectFlightPoint } from '../src/arcade/games/fruit-bat-flight/three/view';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
-import { CANOPY_ROUND_LINES, FLIGHT_SCREENS, flightHeader, headerLimit, levelLine, roundHeader, tallestHeader, TEXT_SCALES } from './helpers/flight-header';
+import { CANOPY_ROUND_LINES, FLIGHT_SCREENS, flightHeader, headerLimit, levelLine, roundHeader, roundLines, tallestHeader, TEXT_SCALES, uprightHeader } from './helpers/flight-header';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -75,33 +76,6 @@ const fittedBox = (items: ReturnType<typeof levelHud>, scr: HudScreen) => {
 };
 const roundId = (level: FlightLevel | 'endless') => (level === 'endless' ? 'endless' : level.id);
 
-/**
- * Where the header leaves the HUD no room above the playfield: upright, even at text size 1 with numbers alone, the
- * HUD ends past the highest the playfield can start (three/view.ts keeps 70% of the height for it, and the leaves
- * below). No fitting of the HUD can keep the rules there. Worked out from the rules, not named by screen.
- */
-const noRoomForHud = (items: ReturnType<typeof levelHud>, scr: HudScreen) => !scr.view.landscape && hudBox(items, scr, 1, true).y1 > playfieldTopLimit(scr) + 1e-9;
-/**
- * Every round where that happens, pinned so it can't spread unseen (`w4-*` is every level of W4, `*` every round,
- * Endless's included), with Reduce Motion and without. It must match what the rules work out both ways: every round
- * the rules find is listed, and every listed round is one the rules find, with Reduce Motion and without.
- * - The larger phone at the largest text, where the round line runs to two lines (Trade Wind Ridge, Rainforest
- *   Falls, and Sunset Forest's Level 6 with its dare): the header is 178 pt, the playfield may start at 236, and
- *   the HUD needs two rows.
- * - The smallest phone at text size 1, under a dare's round line (w1-6, w4-4): the header is 92 pt, the playfield
- *   may start at 159.
- * - The smallest phone at the largest text, every round: the header is 136 to 139 pt, and the playfield may start at
- *   159, 20 pt below it; one row of the HUD is 32 pt at text size 1.
- *
- * Agreed by the program lead, to be removed by p1.16 (#427).
- */
-const NO_ROOM_FOR_HUD: Record<string, readonly string[]> = {
-  '390x844 largest': ['w1-6', 'w4-*', 'w5-*'],
-  '320x568 default': ['w1-6', 'w4-4'],
-  '320x568 largest': ['*'],
-};
-const noRoomListed = (screen: string, round: string) =>
-  (NO_ROOM_FOR_HUD[screen] ?? []).some((p) => p === '*' || p === round || (p.endsWith('-*') && round.startsWith(p.slice(0, -1))));
 
 describe('the shared header over the flight', () => {
   it("follows the shared rule: within ROUND_HEADER_MAX on a phone, and as #381 measured it wherever #413 changed nothing", () => {
@@ -112,8 +86,9 @@ describe('the shared header over the flight', () => {
         expect(s.header[text], `${label}: past the shared header's limit`).toBeLessThanOrEqual(headerLimit(s));
         // Number Canopy's lines are among the flying worlds' lengths: never a taller header.
         expect(tallestHeader(s, CANOPY_ROUND_LINES)[text], label).toBeLessThanOrEqual(s.header[text]);
-        // The worked-out height of the header #381 measured: the same where it was within the limit, lower where it was past it.
-        const worked = flightHeader(s, TEXT_SCALES[text], sunset1);
+        // The worked-out height of the header #381 measured (the usual one upright): the same where it was within the
+        // limit, lower where it was past it.
+        const worked = s.width > s.height ? flightHeader(s, TEXT_SCALES[text], sunset1) : uprightHeader(s, TEXT_SCALES[text], sunset1);
         if (measured <= headerLimit(s)) expect(worked, label).toBe(measured);
         else expect(worked, label).toBeLessThan(measured);
       }
@@ -124,7 +99,6 @@ describe('the HUD at every text size', () => {
   it("never reaches the flight: in portrait it ends above the playfield's highest top, on its side left of the Islander", () => {
     const fails: string[] = [];
     const caps: Record<string, string> = {};
-    const noRoom = new Set<string>();
     for (const s of SCREENS)
       for (const text of [0, 1] as const)
         // Every level (two with a dare: w1-6, w4-4) and Endless.
@@ -142,22 +116,26 @@ describe('the HUD at every text size', () => {
               if (box.x1 + KEEP > riderBackX(scr)) fails.push(`${label}: the HUD column reaches the Islander (${box.x1.toFixed(0)} > ${riderBackX(scr).toFixed(0)})`);
               if (box.y1 > s.height - s.insets.bottom) fails.push(`${label}: the HUD column runs off the bottom`);
             } else if (box.y1 > playfieldTopLimit(scr) + 1e-9) {
-              if (!noRoomForHud(items, scr) || !noRoomListed(label, roundId(level))) fails.push(`${round}: the HUD ends at ${box.y1.toFixed(0)}, past the playfield's top at ${playfieldTopLimit(scr).toFixed(0)}`);
-              else {
-                noRoom.add(round);
-                // Even there its text is fitted: no cap fits, so it keeps text size 1 with numbers alone.
-                expect(fit, round).toEqual({ cap: 1, bare: true, fits: false });
-              }
+              // Upright, every round on every screen at every text size: a new gap fails here, never listed.
+              fails.push(`${round}: the HUD ends at ${box.y1.toFixed(0)}, past the playfield's top at ${playfieldTopLimit(scr).toFixed(0)}`);
             } else expect(fit.fits, round).toBe(true);
             if (box.x0 < s.insets.left || (!wide && box.x1 > s.width - s.insets.right)) fails.push(`${label}: outside the side insets`);
           }
     console.log('HUD text caps:', caps);
     expect(fails).toEqual([]);
-    // Every listed round is one, with Reduce Motion and without: the list is no wider than what the rules work out.
-    const listed = SCREENS.flatMap((s) => [0, 1].flatMap((text) => [...flightLevels(), 'endless' as const]
-      .filter((l) => noRoomListed(`${s.width}x${s.height} ${TEXT[text]}`, roundId(l)))
-      .flatMap((l) => ['', ' RM'].map((rm) => `${s.width}x${s.height} ${TEXT[text]} ${roundId(l)}${rm}`))));
-    expect([...noRoom].sort(), 'where the header leaves the HUD no room').toEqual(listed.sort());
+  });
+
+  it("goes red under the usual header where Fruit Bat chooses Back and Pause: the smallest phone at the largest text", () => {
+    // The switch never firing: the usual header upright, every round, even with the HUD at text size 1 and numbers alone.
+    const s = SCREENS[1];
+    expect(`${s.width}x${s.height}`).toBe('320x568');
+    for (const level of [...flightLevels(), 'endless' as const]) {
+      const usual = Math.max(...roundLines(level).map((line) => uprightHeader(s, Infinity, line)));
+      const scr = screenOf(s, 1, [usual, usual], true);
+      expect(hudBox(levelHud(level), scr, 1, true).y1, roundId(level)).toBeGreaterThan(playfieldTopLimit(scr));
+      // The header the board gets leaves it room.
+      expect(roundHeader(s, level)[1], roundId(level)).toBeLessThan(usual);
+    }
   });
 
   it("measures text no narrower than #381's measurements of the real HUD in a browser", () => {
@@ -259,10 +237,10 @@ function flyAndCheck(level: FlightLevel | 'endless', s: (typeof SCREENS)[number]
       const keep = flightKeepBoxes(sv, { x: v.x, y: v.y, openings: v.next ? [v.next] : [] }, s.width, s.height);
       keep.forEach((kb, i) => { if (meets(hud, kb)) fail(`the HUD ${fmt(hud)} covers ${i === 0 ? 'the Islander' : 'the next opening'} ${fmt(kb)}`); });
       if (finish && !inside(finish, hud)) fail(`Finish ${fmt(finish)} outside the HUD ${fmt(hud)}`);
-    } else if (hud.y1 > sv.playfieldTopScreenY * s.height + 1e-6 && !(noRoomForHud(levelHud(level), scr) && noRoomListed(`${s.width}x${s.height} ${TEXT[text]}`, roundId(level)))) {
+    } else if (hud.y1 > sv.playfieldTopScreenY * s.height + 1e-6) {
       fail(`the HUD ends at ${hud.y1.toFixed(0)}, under the playfield's top ${(sv.playfieldTopScreenY * s.height).toFixed(0)}`);
     }
-    // Finish never covers the Islander or the next opening, upright too, even where the HUD reaches past the playfield's top (NO_ROOM_FOR_HUD).
+    // Finish never covers the Islander or the next opening, upright too.
     if (finish) {
       const v = run.view();
       flightKeepBoxes(sv, { x: v.x, y: v.y, openings: v.next ? [v.next] : [] }, s.width, s.height)
