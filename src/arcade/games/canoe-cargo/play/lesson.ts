@@ -11,12 +11,11 @@
  * its corner points down, a slide takes it over the last space with the lantern landing light glowing in that
  * space, and a flick drops it in. The bottom row is full, so it flashes gold and a canoe sails away.
  *
- * The Number Voyage lesson plays learn-3, whose rows must make 12, with an opening row of five crates worth 1 and a
- * gap of four. A slide sets an Outrigger Boom of 3s aside on the crates. A Bamboo Plank of 2s comes in over the gap,
- * the live row total under the hold reads 11, with 1 space left, and a flick drops it there. Then a tap turns a Corner
- * Basket of 1s so its corner points down, over the plank, where no row makes the sum. A slide to the right puts that
- * corner over the last space, and the total turns gold: 12, a match, 2 canoes. A flick drops it in, and two canoes
- * sail away.
+ * The Number Voyage lesson plays learn-4, whose rows must make 12, with an opening row of five crates worth 1 and a
+ * gap of four. A Bamboo Plank of 2s hangs over the wrong spot, where the live row total under the hold reads 6 so far.
+ * A slide takes it into the gap, the total reads 11, with 1 space left, and a flick drops it there. Then a tap stands
+ * a Canoe Mast of 1s up on its end. A slide to the right puts it over the last space, and the total turns gold: 12, a
+ * match, 2 canoes. A flick drops it in, and two canoes sail away.
  *
  * Each of Number Voyage's other sums has its own round in the same shape (`VOYAGE_LESSONS`), so "Show me" always
  * makes the sum the child's own level asks for.
@@ -92,20 +91,19 @@ export const CARGO_LESSON: CargoLessonScript = {
 };
 
 /**
- * learn-3, as the bot proved it. Bundles in Number Voyage wait for the child, so nothing falls on its own. The
- * gap in the opening row is columns 3 to 6. The Outrigger Boom of 3s comes first, and 3s would take the bottom row
- * past 12, so a drag of three columns sets it aside on the crates at columns 0 to 2. The Bamboo Plank of 2s comes in
- * over columns 3 to 5, where the bottom row reads 11 with 1 space left, and a flick drops it in. The Corner Basket
- * of 1s comes next: a tap turns it so its single corner crate points down, a drag of three columns takes that crate
- * over column 6, the last open space, the bottom row's total turns gold, 12, a match for 2 canoes, and a flick drops
- * it in. The still is that gold match, with the thumb still down after the slide.
+ * learn-4, as the bot proved it. Bundles in Number Voyage wait for the child, so nothing falls on its own. The
+ * gap in the opening row is columns 4 to 7. The Bamboo Plank of 2s comes first, over columns 3 to 5, where it would
+ * sit on a crate and its row reads 6 so far. A drag of one column takes it to columns 4 to 6, the bottom row reads 11
+ * with 1 space left, and a flick drops it in. The Canoe Mast of 1s comes next: a tap stands it on its end over column
+ * 5, a drag of two columns takes it over column 7, the last open space, the bottom row's total turns gold, 12, a match
+ * for 2 canoes, and a flick drops it in. The still is that gold match, with the thumb still down after the slide.
  */
 export const VOYAGE_LESSON: CargoLessonScript = {
-  level: 'learn-3',
-  seed: 2874711783,
-  steps: [...drag(ms(0.5), -3), ...flick(ms(1.3)), ...flick(ms(2.3)), ...tap(ms(3.1)), ...drag(ms(3.6), 3), ...flick(ms(4.4))],
-  end: ms(6.6),
-  still: ms(3.6) + 3 * SLIDE_COLUMN_MS + 20,
+  level: 'learn-4',
+  seed: 2684178054,
+  steps: [...drag(ms(0.5), 1), ...flick(ms(1.3)), ...tap(ms(2.1)), ...drag(ms(2.6), 2), ...flick(ms(3.4))],
+  end: ms(5.8),
+  still: ms(2.6) + 2 * SLIDE_COLUMN_MS + 20,
 };
 
 /**
@@ -114,7 +112,7 @@ export const VOYAGE_LESSON: CargoLessonScript = {
  *
  * - 9 (learn-2): the gap is columns 2 to 5, and only 1s fit the sum. A Corner Basket of 2s is set aside on the
  *   crates, a Twin Crate of 1s drops in (7 so far, 2 spaces left), and a Lashed Square of 1s makes 9.
- * - 12 (learn-3): `VOYAGE_LESSON`.
+ * - 12 (learn-4): `VOYAGE_LESSON`.
  * - 15 (learn-5): the gap is columns 5 to 8. A Twin Crate of 3s drops in (11 so far, 2 spaces left), and a Corner
  *   Basket of 2s makes 15.
  * - 18 (learn-7): the gap is columns 1 to 4. A Corner Basket of 1s drops straight in (12 so far, 2 spaces left),

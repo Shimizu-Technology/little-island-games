@@ -188,13 +188,11 @@ describe('the Number Voyage lesson on screen', () => {
     expect(stage.worlds).toEqual(['w1']);
     expect(textOf(host('cargo-lesson-sum')[0])).toBe('MAKE12');
     const rows = () => host('cargo3d-sums')[0] && host('cargo3d-sums')[0].findAll((n) => (n.type as unknown) === 'Text').map(textOf);
-    expect(rows()).toContain('14, past 12 · 1 space');
+    expect(rows()).toEqual(['6 so far · 6 spaces left']);
     await until(1200);
-    expect(rows()).toContain('9 so far · 6 spaces left');
-    await until(2200);
     expect(rows()).toEqual(['11 so far · 1 space left']);
-    await until(3500);
-    expect(rows()).toEqual(['5 so far · 6 spaces left', '10 so far · 5 spaces left']);
+    await until(2500);
+    expect(rows()).toEqual(Array(4).fill('1, 8 spaces'));
     await until(VOYAGE_LESSON.still);
     expect(rows()).toEqual(['12 ✓ match · 2 canoes']);
     expect(host('cargo3d-sum-match')).toHaveLength(1);
@@ -208,7 +206,7 @@ describe('the Number Voyage lesson on screen', () => {
 
 describe('the Number Voyage lesson makes the level\'s own sum', () => {
   it('shows and plays the sum of the level the child opened, for every sum', async () => {
-    for (const [sum, level] of [[9, 'learn-2'], [12, 'learn-3'], [15, 'learn-5'], [18, 'learn-7'], [21, 'learn-8']] as const) {
+    for (const [sum, level] of [[9, 'learn-2'], [12, 'learn-4'], [15, 'learn-5'], [18, 'learn-7'], [21, 'learn-8']] as const) {
       runtime.stages = [];
       await mount({ learning: true, sum });
       await frame();
