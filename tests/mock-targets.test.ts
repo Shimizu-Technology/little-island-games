@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createRequire, isBuiltin } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
  * The modules a file replaces with `vi.mock` or `vi.doMock`. Some tests name them in a list or a constant and pass a
  * variable, so a file that does that has every relative path written in it checked
  * (except a folder's, which ends in a slash).
+ * A package in such a list isn't checked, nor is a path put together while the test runs.
  */
 function mockTargets(file: string, text: string): { line: number; target: string }[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
@@ -37,12 +39,11 @@ function mockTargets(file: string, text: string): { line: number; target: string
   return byName ? [...found.filter(m => !m.target.startsWith('.')), ...paths] : found;
 }
 
-/** A relative target must be a file in the repo; any other must be Node's own or in an installed package. */
+/** A relative target must be a file in the repo; any other must be Node's own or found in an installed package. */
 function resolves(file: string, target: string): boolean {
   if (target.startsWith('.')) return ENDINGS.some(end => isFile(resolve(dirname(file), target) + end));
-  if (target.startsWith('node:')) return true;
-  const name = target.split('/').slice(0, target.startsWith('@') ? 2 : 1).join('/');
-  return existsSync(join(ROOT, 'node_modules', name, 'package.json'));
+  if (isBuiltin(target)) return true;
+  try { createRequire(file).resolve(target); return true; } catch { return false; }
 }
 
 const files = readdirSync(join(ROOT, 'tests'), { recursive: true, encoding: 'utf8' })
@@ -72,6 +73,10 @@ describe('stand-ins in tests', () => {
     expect(resolves(at, '../src/arcade/games')).toBe(false);
     expect(resolves(at, '../src/arcade/gone')).toBe(false);
     expect(resolves(at, 'react-native')).toBe(true);
-    expect(resolves(at, 'no-such-package/part')).toBe(false);
+    expect(resolves(at, 'no-such-package')).toBe(false);
+    expect(resolves(at, 'three/examples/jsm/utils/BufferGeometryUtils.js')).toBe(true);
+    expect(resolves(at, 'three/examples/jsm/utils/Gone.js')).toBe(false);
+    expect(resolves(at, 'fs')).toBe(true);
+    expect(resolves(at, 'node:not-a-module')).toBe(false);
   });
 });
