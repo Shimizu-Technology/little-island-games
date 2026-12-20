@@ -350,7 +350,7 @@ describe('finishing by keyboard on the web: a level in every world, Endless and 
 describe('VoiceOver plays Number Grove end to end', () => {
   for (const level of groveLevels) {
     it(`reads the prompt and the three beetle buttons, tosses on activate and says each answer and the end (${level.id})`, async () => {
-      runtime.reader = true;
+      Object.assign(runtime, { os: 'ios', reader: true });
       const run = await mountGrove(level.id);
       for (let fact = 0; fact < level.facts; fact++) {
         for (let i = 0; i < 300 && !run.view.ready; i++) await frame();
@@ -381,7 +381,7 @@ describe('VoiceOver plays Number Grove end to end', () => {
   }
 
   it('says a wrong answer, and Help\'s "count it together" worked hint, and still finishes', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     const run = await mountGrove('learn-4');
     for (let i = 0; i < 300 && !run.view.ready; i++) await frame();
     const right = run.view.beetles.findIndex((b) => b.value === solvePrompt(run.view.prompt)), wrong = (right + 1) % 3;
@@ -412,7 +412,7 @@ describe('VoiceOver in the arcade grove', () => {
   const crownW1 = patrolLevels.find((l) => l.id.startsWith('w1') && Array.from({ length: l.waves }, (_, i) => courseFor(l, 1).wave(i + 1)).some((w) => w.formation === 'crown'))!;
 
   it('hears each wave, the Crown\'s arrival and the result, and the bar is read when focused, never on every net', async () => {
-    runtime.reader = true;
+    Object.assign(runtime, { os: 'ios', reader: true });
     const run = await mountPatrol(crownW1);
     // The screen reader's state arrives after the first render.
     await frame();
@@ -427,7 +427,7 @@ describe('VoiceOver in the arcade grove', () => {
 
   it('hears the dive warnings in a later world, and nothing at all while no screen reader is on', async () => {
     for (const reader of [true, false]) {
-      runtime.reader = reader;
+      Object.assign(runtime, { os: 'ios', reader });
       runtime.said = [];
       const level = patrolLevel('w2-6')!;
       const run = await mountPatrol(level);

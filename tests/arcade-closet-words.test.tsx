@@ -220,6 +220,13 @@ describe("with a world switched on in the test's own set, starting from an empty
 });
 
 describe("with a Canoe Cargo world switched on in the test's own set, starting from an empty set", () => {
+  it("draws Poko himself in each outfit as it ships at the checkpoint (World 1 and Endless)", async () => {
+    expect(holdShipped).toEqual(["w1", "endless"]);
+    for (const w of holdShipped) hold.add(w);
+    expect(closetTitle(arcadeGames.find(g => g.id === "canoe-cargo")!)).toBe("Dress Poko");
+    expect((await closet("canoe-cargo")).pokos).toEqual(outfitIds.map(id => `cargo-poko-art-${id}`));
+  });
+
   it("keeps \"Dress Poko\" and today's outfit words, and draws Poko himself in each outfit in place of the canoe and its badge", async () => {
     for (const on of ["w1", "endless", "learn"]) {
       hold.clear();

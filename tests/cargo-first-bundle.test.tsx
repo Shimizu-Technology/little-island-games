@@ -1,6 +1,6 @@
 /**
- * CC1.16 (issue #264) on the real screen, with World 1 switched on in this file only (the app ships with the switch
- * empty), so the switch is mixed: World 1 plays the 3D hold, and Worlds 2 to 6, Number Voyage and Free Play play
+ * CC1.16 (issue #264) on the real screen, with only World 1 switched on in this file (the app ships with
+ * Free Play on too), so the switch is mixed: World 1 plays the 3D hold, and Worlds 2 to 6, Number Voyage and Free Play play
  * today's 2D game.
  *
  * Journey 1, "First voyage": a child on a profile that has never played Canoe Cargo opens it and plays W1-1. From
@@ -31,7 +31,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 switched on for this file only: the app ships with the set empty.
+// Only World 1 switched on, for this file: the app ships with Endless on too.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', () => ({ CARGO_3D: new Set(['w1']) }));
 vi.mock('../src/state/storage', () => ({
   storage: {
@@ -235,9 +235,9 @@ describe('the switch', () => {
     expect([...CARGO_3D]).toEqual(['w1']);
   });
 
-  it('ships empty', async () => {
+  it('ships with World 1 and Endless on', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
-    expect(actual.CARGO_3D.size).toBe(0);
+    expect([...actual.CARGO_3D]).toEqual(['w1', 'endless']);
   });
 });
 

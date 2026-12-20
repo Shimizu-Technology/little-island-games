@@ -2,7 +2,7 @@
  * CC1.19 (#257): the 3D Canoe Cargo board's optional buttons, saved Drag feel and web keyboard as React
  * mounts them. The GL surface, the harbor and the touch surface are stand-ins that record what the
  * board asks of them; the round itself is real, on a proved seed. World 1 and Free Play are switched
- * on with a set of this test's own; the exported CARGO_3D stays empty.
+ * on with a set of this test's own, the same two the app ships.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';

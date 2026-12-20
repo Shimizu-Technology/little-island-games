@@ -1,9 +1,10 @@
 import { boardPanResponder as PanResponder, BoardPanView } from '../../gestures/BoardPan';
 import { C, Button, Copy } from "../../board/WarmUI";
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { useScreenReader } from '../../components/screenReader';
 import { Text } from '../../components/Text';
 import { LARGE_TEXT, atLarge, wordFitMultiplier, wordsFit } from '../../components/wordFit';
 import { acceptTouch, gridGeometry, moveSelection, nearestCell, paintLine, type GridAction, type GridSpec, type GridState } from './model';
@@ -81,8 +82,7 @@ export function GridShell({ spec, state, dispatch, width: outer, active, mistake
   // At accessibility sizes the board, its clue gutters and the keys share one height budget; below them it is the base share of the window.
   const viewportMax = schoolLayout ? Math.max(schoolLayout.height, schoolLayout.minimumCell * spec.rows) : gridViewportMax(boardRoom({ windowWidth, windowHeight: height, fontScale, chrome, pad: true, sentence: status }), height, spec.rows, frame?.size ?? 0);
   const [zoom, setZoom] = useState(() => spec.kind !== 'digits' && gridGeometry(width, viewportMax, spec, false).needsZoom), [first, setFirst] = useState(numberFirst), [line, setLine] = useState<number[]>([]);
-  const [screenReader, setScreenReader] = useState(false);
-  useEffect(() => { let live = true; void AccessibilityInfo?.isScreenReaderEnabled().then(on => { if (live) setScreenReader(on); }); const subscription = AccessibilityInfo?.addEventListener('screenReaderChanged', setScreenReader); return () => { live = false; subscription?.remove(); }; }, []);
+  const screenReader = useScreenReader();
   const layoutWidth = schoolLayout ? Math.max(width, schoolLayout.minimumCell * spec.columns) : width;
   const fit = gridGeometry(layoutWidth, viewportMax, spec, false);
   const fitCorners = useMemo(() => cornerClues?.(fit.cell, fontScale ?? 1), [cornerClues, fit.cell, fontScale]);
@@ -180,7 +180,9 @@ export function GridShell({ spec, state, dispatch, width: outer, active, mistake
     },
     onPanResponderMove: (e, g) => {
       const d = drag.current; if (!d || !live.current.active) return;
-      if (g.numberActiveTouches >= 2 && !d.pan) { d.pan = true; d.px = panX.get(); d.py = panY.get(); d.dx = g.dx; d.dy = g.dy; setLine([]); }
+      // A mouse has no second finger, so on the web dragging an enlarged number board moves it.
+      const dragged = Platform.OS === 'web' && enlarged && spec.kind === 'digits' && Math.hypot(g.dx, g.dy) > 8;
+      if ((g.numberActiveTouches >= 2 || dragged) && !d.pan) { d.pan = true; d.px = panX.get(); d.py = panY.get(); d.dx = g.dx; d.dy = g.dy; setLine([]); }
       if (d.pan) {
         panX.set(Math.min(0, Math.max(width - geometry.width, d.px + g.dx - d.dx)));
         panY.set(Math.min(0, Math.max(viewportMax - geometry.height, d.py + g.dy - d.dy))); cursorOn.set(0); return;
@@ -203,7 +205,7 @@ export function GridShell({ spec, state, dispatch, width: outer, active, mistake
     onPanResponderTerminate: () => { interaction(false); drag.current = null; cursorOn.set(0); setLine([]); },
     onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => true,
-  }), [active, spec, zoom, cell, panX, panY, cursorX, cursorY, cursorOn, width, viewportMax, geometry.width, geometry.height, interaction, send]);
+  }), [active, spec, zoom, enlarged, cell, panX, panY, cursorX, cursorY, cursorOn, width, viewportMax, geometry.width, geometry.height, interaction, send]);
   const panStyle = useAnimatedStyle(() => ({ transform: [{ translateX: panX.get() }, { translateY: panY.get() }] }));
   const cursorStyle = useAnimatedStyle(() => ({ opacity: cursorOn.get(), transform: [{ translateX: cursorX.get() }, { translateY: cursorY.get() }] }));
   // Below the accessibility sizes the zoom controls sit between the board and the keys, as they always did. At them the keys
@@ -212,16 +214,17 @@ export function GridShell({ spec, state, dispatch, width: outer, active, mistake
   const eraseRoom = padWidth - 12; // 4-pt padding and 2-pt border on each side
   const eraseMax = wordFitMultiplier('Erase', 15, eraseRoom, 1.3);
   const eraseIcon = !wordsFit('Erase', 15 * Math.min(fontScale ?? 1, eraseMax), eraseRoom);
-  const zoomControls = geometry.needsZoom && !screenReader && <>{noteZoom ? <Copy maxFontSizeMultiplier={buttonMax}>Larger cells keep the clues and notes clear.</Copy> : <Button quiet compact maxFontSizeMultiplier={buttonMax} selected={zoom} onPress={() => setZoom(!zoom)}>{zoom ? 'Fit whole board' : 'Enlarge cells'}</Button>}{enlarged && <><Copy maxFontSizeMultiplier={atLarge(fontScale, 1.5)}>Two fingers move the board. One finger selects or paints.</Copy><Button quiet compact maxFontSizeMultiplier={buttonMax} onPress={() => { panX.set(0); panY.set(0); }}>Return to top left</Button></>}</>;
+  const zoomControls = geometry.needsZoom && !screenReader && <>{noteZoom ? <Copy maxFontSizeMultiplier={buttonMax}>Larger cells keep the clues and notes clear.</Copy> : <Button quiet compact maxFontSizeMultiplier={buttonMax} selected={zoom} onPress={() => setZoom(!zoom)}>{zoom ? 'Fit whole board' : 'Enlarge cells'}</Button>}{enlarged && <><Copy maxFontSizeMultiplier={atLarge(fontScale, 1.5)}>{Platform.OS === 'web' && spec.kind === 'digits' ? 'Drag to move the board.' : 'Two fingers move the board. One finger selects or paints.'}</Copy><Button quiet compact maxFontSizeMultiplier={buttonMax} onPress={() => { panX.set(0); panY.set(0); }}>Return to top left</Button></>}</>;
   return <View testID="cove-grid-keyboard" style={{ gap: 10 }}>
     {Platform.OS === 'ios' && <TextInput ref={nativeKeyboard} testID="cove-native-keyboard" accessible={false} importantForAccessibility="no-hide-descendants" showSoftInputOnFocus={false} caretHidden contextMenuHidden autoCorrect={false} autoCapitalize="none" value="" onKeyPress={e => keyAction(e.nativeEvent.key)} onChangeText={() => nativeKeyboard.current?.clear()} style={{ position: 'absolute', width: 1, height: 1, opacity: 0, fontSize: 18 }}/>}
 
-    {/* The selected cell is already marked on the board; the caption speaks for VoiceOver and for notes. */}
-    {(screenReader || !!state.notes[state.selected]) && <Copy>Selected row {Math.floor(state.selected / spec.columns) + 1}, column {state.selected % spec.columns + 1}{state.notes[state.selected] ? ` · Notes: ${spec.symbols.filter((_, i) => state.notes[state.selected] & 1 << i).join(', ')}` : ''}</Copy>}
+    {/* The selected cell is already marked on the board; the caption speaks for VoiceOver and for notes.
+        The web can't tell whether a screen reader is on, and nothing else there says which cell is selected, so it always shows. */}
+    {(screenReader || Platform.OS === 'web' || !!state.notes[state.selected]) && <Copy>Selected row {Math.floor(state.selected / spec.columns) + 1}, column {state.selected % spec.columns + 1}{state.notes[state.selected] ? ` · Notes: ${spec.symbols.filter((_, i) => state.notes[state.selected] & 1 << i).join(', ')}` : ''}</Copy>}
     <View style={frame ? { alignSelf: 'center', padding: frame.size * cell } : { alignSelf: 'center' }}>
     {frame && <View pointerEvents="none" accessible={false} style={{ position: 'absolute', left: 0, top: 0, width: (spec.columns + 2 * frame.size) * cell, height: (spec.rows + 2 * frame.size) * cell }}>{frame.layer(cell, frame.size * cell)}</View>}
     <Framed on={!!feel}>
-    <View {...(schoolLayout ? { testID: schoolLayout.testID, onLayout: schoolLayout.onLayout } : {})} style={{ width: Math.min(layoutWidth, geometry.width), alignSelf: 'center', height: Math.min(geometry.height, viewportMax), overflow: 'hidden', borderRadius: 8, ...(Platform.OS === 'web' ? { touchAction: spec.kind === 'paint' || zoom ? 'none' as const : 'auto' as const } : {}) }}>
+    <View {...(schoolLayout ? { testID: schoolLayout.testID, onLayout: schoolLayout.onLayout } : {})} style={{ width: Math.min(layoutWidth, geometry.width), alignSelf: 'center', height: Math.min(geometry.height, viewportMax), overflow: 'hidden', borderRadius: 8, ...(Platform.OS === 'web' ? { touchAction: spec.kind === 'paint' || enlarged ? 'none' as const : 'auto' as const } : {}) }}>
       <Animated.View style={[{ width: geometry.width, height: geometry.height }, panStyle]}>
         {Array.from({ length: spec.rows }, (_, r) => <View key={r} style={{ flexDirection: 'row' }}>{Array.from({ length: spec.columns }, (_, c) => { const i = r * spec.columns + c; return <Cell key={i} index={i} value={state.values[i]} notes={state.notes[i]} selected={state.selected === i} conflict={mistakes === 'Friendly' && conflicts.includes(i)} given={!!spec.givens[i]} cell={cell} columns={spec.columns} symbols={spec.symbols} paint={spec.kind === 'paint'} select={stableSelect} tint={tints?.get(i) ?? 0} words={cellWords?.(i)} corner={corners?.get(i)} peer={peerOf(i)} {...(schoolLayout ? { school: true } : {})}/>; })}</View>)}
         {line.map(i => <View key={`stroke-${i}`} testID={`stroke-${i}`} pointerEvents="none" accessible={false} style={{ position: 'absolute', left: i % spec.columns * cell, top: Math.floor(i / spec.columns) * cell, width: cell, height: cell, backgroundColor: state.tool === 1 ? '#246858' : '#FFFDF7', opacity: .7, borderWidth: 2, borderColor: C.gold }}/>) }

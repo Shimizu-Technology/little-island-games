@@ -5,7 +5,7 @@
  * Pause-sheet controls, "Show me" lesson and its words, and pictures (the child's Islander with Poko,
  * `heroWithIslander`), and spoken lines; every other world, Number Voyage and Free Play keep all of today's,
  * field by field and level by level.
- * With the switch empty, as it ships, the entry is today's own object, unchanged.
+ * With the switch empty the entry is today's own object, unchanged.
  *
  * Nothing here or in what it imports runs at load: the 3D board, meter and lesson load lazily (lazy.tsx and
  * `CargoLesson3D` below), the
