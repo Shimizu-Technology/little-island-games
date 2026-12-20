@@ -1,5 +1,5 @@
-import { BufferGeometry, CircleGeometry, Color, Float32BufferAttribute } from 'three';
-import { ball, box, cone, cyl, merge } from '../../../kit3d/paint';
+import { BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, LatheGeometry, Shape, ShapeGeometry, SphereGeometry, Vector2 } from 'three';
+import { ball, box, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import type { GroveWorldId } from './look';
 import { hash01, SHORE_Y } from './pieces';
 
@@ -11,9 +11,11 @@ import { hash01, SHORE_Y } from './pieces';
  * - Breezy Palms: outrigger sailing canoes out on the lagoon and dune grass bent by the sea breeze; its palm
  *   crowns toss further in the wind.
  * - Moonlit Grove: bamboo lantern posts with warm lights, and the moon's silver path on the sea.
- * - Breadfruit Ridge: breadfruit trees heavy with green fruit among the palms, and pale limestone rocks.
- * - Rain Garden: clumps of big taro leaves with red ginger, and rain puddles on the sand.
- * - Sunrise Palms: pairs of latte stones along the beach, and the rising sun's gold path on the sea.
+ * - Breadfruit Ridge: breadfruit trees heavy with green fruit along the top, in place of palms, and pale limestone rocks.
+ * - Rain Garden: clumps of big taro leaves with red ginger, rain puddles on the sand, and a light rain of its own
+ *   (GroveWorld.ts) while the Home sky is clear.
+ * - Sunrise Palms: latte sets, two parallel rows of stones standing in clearings, and the rising sun's gold path on
+ *   the sea. Latte stones are Chamorro heritage: they only ever stand, and are never hit, broken or collected.
  *
  * Units are logical units (u); every piece stands on the sand at its origin with up +y, and every
  * builder returns fresh geometry that the caller owns and frees.
@@ -24,8 +26,11 @@ type V3 = [number, number, number];
 /** How a piece moves: sways in the breeze, bobs on the water, flickers as a light, or holds still. */
 export type PropMotion = 'sway' | 'bob' | 'flicker' | 'still';
 
-/** One placed piece: where it stands on the sand (logical x, y), its turn, its size, and its own phase. */
-export type PropPlace = { readonly x: number; readonly y: number; readonly ry: number; readonly s: number; readonly phase: number };
+/**
+ * One placed piece: where it stands on the sand (logical x, y), its turn, its size, and its own phase. A piece of a
+ * set also carries how far the set is drawn across (`set`, left and right): it shows only while all of that is on screen.
+ */
+export type PropPlace = { readonly x: number; readonly y: number; readonly ry: number; readonly s: number; readonly phase: number; readonly set?: readonly [number, number] };
 
 export type PropKind = {
   readonly name: string;
@@ -169,22 +174,40 @@ export function moonPathGeometry(): BufferGeometry {
 // Breadfruit Ridge
 // ---------------------------------------------------------------------------------------------
 
-/** A breadfruit tree: a stout trunk, a dome of big lobed leaves and round green fruit hanging under it. */
-export function breadfruitTreeGeometry(): BufferGeometry {
-  const bark = '#6E5034', leafDeep = '#2F7A3A', leaf = '#3F8F44', leafLight = '#6CBF55', fruit = '#A8D45A';
-  const parts: BufferGeometry[] = [cyl(4.2, 6.4, 56, [0, 28, 0], bark, 6)];
-  const dome: [number, number, number, number, string][] = [
-    [0, 72, 0, 24, leaf], [-17, 62, 4, 16, leafDeep], [17, 62, -3, 16, leafDeep],
-  ];
-  for (const [x, y, z, r, c] of dome) parts.push(ball(r, [x, y, z], c, 4, [1, 0.78, 1]));
-  // Big lobed leaves lying over the dome's edge.
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.4;
-    parts.push(box(18, 1.6, 8, [0, 0, 0], i % 2 ? leafLight : leaf).rotateZ(-0.18).rotateY(-a).translate(Math.cos(a) * 24, 60, Math.sin(a) * 24));
+/** One big breadfruit leaf, deeply lobed, growing out along +x and drooping to its tip. */
+function breadfruitLeaf(len: number, colour: string): BufferGeometry {
+  const half = len * 0.42, out: [number, number][] = [[0, 0]], back: [number, number][] = [];
+  // Three pairs of finger lobes, then the tip.
+  for (const [t, w] of [[0.24, 0.8], [0.33, 0.3], [0.52, 1], [0.6, 0.32], [0.8, 0.8], [0.84, 0.28]] as const) {
+    out.push([t * len, w * half]);
+    back.unshift([t * len, -w * half]);
   }
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.3;
-    parts.push(ball(4.6, [Math.cos(a) * 15, 50 + (i % 2) * 4, Math.sin(a) * 15], fruit, 4));
+  const s = new Shape();
+  [...out, [len, 0] as const, ...back].forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
+  const g = merge([paint(new ShapeGeometry(s).rotateX(-Math.PI / 2), colour)]);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { const t = p.getX(i) / len; p.setY(i, p.getY(i) - len * 0.42 * t * t); }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The fruit's bright pale green, plain to see against the crown's deep leaves. */
+export const BREADFRUIT_GREEN = '#B4DC62';
+/** Where a breadfruit tree's crown sits above its foot: high enough that the steep camera still sees the trunk under it. */
+export const BREADFRUIT_CROWN_Y = 118;
+/** Its big round fruit, pale green: [turn round the crown (0 faces the camera), distance out, height from the crown's middle]. */
+const FRUIT_AT: readonly V3[] = [[-1.05, 25, -4], [-0.2, 27, -6], [0.85, 26, -5], [-2.3, 20, 3], [1.9, 19, 3]];
+
+/** A breadfruit tree: a stout trunk, a round crown of big lobed leaves, and large pale-green fruit all over it. */
+export function breadfruitTreeGeometry(): BufferGeometry {
+  const bark = '#7A5A3C', under = '#1D4F2A', deep = '#2A6B35', mid = '#3A8A3F', light = '#57A84A', H = BREADFRUIT_CROWN_Y;
+  const parts: BufferGeometry[] = [paint(new CylinderGeometry(4.6, 7, H, 6, 1, true).translate(0, H / 2, 0), bark), paint(new SphereGeometry(1, 7, 4).scale(22, 13, 22).translate(0, H - 3, 0), under)];
+  // Three tiers of leaves, the widest lowest, each turned to fill the gaps of the one under it.
+  for (const [n, len, y, turn, colour] of [[8, 38, H, 0, deep], [6, 29, H + 7, 0.35, mid], [4, 19, H + 13, 0.1, light]] as const)
+    for (let i = 0; i < n; i++) parts.push(breadfruitLeaf(len, colour).rotateY(turn + (i / n) * Math.PI * 2).translate(0, y, 0));
+  for (const [a, r, y] of FRUIT_AT) {
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    parts.push(paint(new SphereGeometry(7.6, 7, 5).scale(0.94, 1.06, 0.94).translate(x, H + y, z), BREADFRUIT_GREEN), cone(1.5, 2.4, [x, H + y + 8.4, z], '#5F7F33', 4));
   }
   return merge(parts);
 }
@@ -192,9 +215,9 @@ export function breadfruitTreeGeometry(): BufferGeometry {
 /** A cluster of pale limestone rocks from the ridge, with moss on their tops. */
 export function limestoneGeometry(): BufferGeometry {
   return merge([
-    ball(1, [0, 6, 0], '#D9D1BD', 4, [13, 9, 10]),
-    ball(1, [12, 4, 5], '#BEB39A', 4, [8, 6, 7]),
-    ball(1, [-2, 13.5, -1], '#7FA05A', 4, [7, 2, 5]),
+    ball(1, [0, 6, 0], '#EAE4D6', 6, [13, 9, 9]),
+    ball(1, [12, 4, 3], '#D2C9B6', 5, [8, 6, 6]),
+    ball(1, [-3, 13.2, -2], '#7FA05A', 5, [6, 2, 4]),
   ]);
 }
 
@@ -226,16 +249,45 @@ export function puddleGeometry(): BufferGeometry {
 // Sunrise Palms
 // ---------------------------------------------------------------------------------------------
 
-/** A pair of latte stones: two tapering stone pillars, each crowned with its bowl-shaped capstone. */
+/**
+ * How far a latte stone leans back from the steep camera, so it is drawn as a child standing on the beach would see
+ * it: the tall tapering pillar (haligi) in full, and the rounded capstone (tasa) above it with its flat side up.
+ * Upright, the capstone would hide its own pillar from 70° and the stone would read as a mushroom.
+ */
+export const LATTE_LEAN = 0.72;
+
+/** One latte stone: a tall four-sided limestone pillar, wider at its foot, under a half-round capstone, flat side up. */
 export function latteGeometry(): BufferGeometry {
-  const pillar = '#C9B79C', cap = '#DCCBB0', shade = '#A8967C';
-  const parts: BufferGeometry[] = [];
-  for (const x of [-11, 11]) {
-    parts.push(cyl(3.6, 5.4, 24, [x, 12, 0], pillar, 4, [0, Math.PI / 4, 0]));
-    parts.push(cyl(9, 5, 7, [x, 27.5, 0], cap, 8), cyl(9.2, 9.2, 0.8, [x, 31.2, 0], shade, 8));
-  }
-  return merge(parts);
+  const pillar = '#DEDDD8', bowl = '#C6C4BE', top = '#FFFFFF';
+  const R = 8.4, foot = 17;
+  // The capstone: the lower half of a ball, its rim the widest part, closed by its flat top.
+  const round = [0.45, 0.85, 1.22, Math.PI / 2].map(a => new Vector2(Math.sin(a) * R, foot + R * 0.85 * (1 - Math.cos(a))));
+  const stone = merge([
+    paint(new CylinderGeometry(4.6, 7, foot + 1, 4, 1, true).rotateY(Math.PI / 4).scale(1, 1, 0.8).translate(0, (foot + 1) / 2, 0), pillar),
+    paint(new LatheGeometry([...round, new Vector2(R, foot + R * 0.85 + 1)], 12), bowl),
+    paint(new CircleGeometry(R, 12).rotateX(-Math.PI / 2).translate(0, foot + R * 0.85 + 1, 0), top),
+  ]);
+  // Only its shape leans: the light still falls on it as on an upright stone, brightest on its flat top.
+  const at = stone.getAttribute('position'), c = Math.cos(LATTE_LEAN), n = Math.sin(LATTE_LEAN);
+  for (let i = 0; i < at.count; i++) { const y = at.getY(i), z = at.getZ(i); at.setXYZ(i, at.getX(i), y * c + z * n, z * c - y * n); }
+  // Its own soft shade on the sand, so it stands on the ground.
+  return merge([flatDisc(8, '#B98472', '#D8A58E').scale(8.5, 1, 3.4).translate(2.5, 0.3, 0), stone]);
 }
+
+/** A latte set: two parallel rows of five stones each, the way a Chamorro latte house stood. x and y are its middle. */
+export const LATTE_SET = { pairs: 5, apart: 32, rows: 25 } as const;
+/** How far an end stone is drawn past its own middle at size 1: its capstone on the left, its shade on the right. */
+export const LATTE_EDGE = [9.5, 13] as const;
+function latteSet(x: number, y: number, s: number): PropPlace[] {
+  const out: PropPlace[] = [], half = ((LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart;
+  const set = [x - (half + LATTE_EDGE[0]) * s, x + (half + LATTE_EDGE[1]) * s] as const;
+  for (const row of [-0.5, 0.5]) for (let i = 0; i < LATTE_SET.pairs; i++) out.push({ x: x + (i - (LATTE_SET.pairs - 1) / 2) * LATTE_SET.apart * s, y: y + row * LATTE_SET.rows * s, ry: 0, s, phase: 0, set });
+  return out;
+}
+/** The latte set across the top of the beach, in the middle of the playfield. None stands farther out: the screen's edge would cut it. */
+const LATTE_SET_XS = [180] as const;
+/** On a wide screen, one more set stands larger in a clearing on either side of the playfield. */
+const LATTE_SIDE_XS = [-120, 479] as const;
 
 /** The rising sun's gold path on the sea: warm ovals that widen toward the shore (about 180 u long). */
 export function sunrisePathGeometry(): BufferGeometry {
@@ -251,6 +303,19 @@ export function sunrisePathGeometry(): BufferGeometry {
 // Each world's pieces and where they stand
 // ---------------------------------------------------------------------------------------------
 
+/** The breadfruit trees along the top of the ridge: two stand whole inside a phone held upright. */
+const BREADFRUIT_XS = Array.from({ length: 20 }, (_, k) => -900 + k * 108 + 45);
+
+/**
+ * Which palms step aside for a world's own scenery, by the x their crowns hang at and whether they stand in the row
+ * across the top of the beach or halfway down a side: Breadfruit Ridge's trees take the whole top row, and Sunrise
+ * Palms' latte sets stand in clearings.
+ */
+export function palmGivesWay(world: GroveWorldId, crownX: number, stands: 'top' | 'side'): boolean {
+  if (world === 'w4') return stands === 'top';
+  return world === 'w6' && (stands === 'top' ? LATTE_SET_XS : LATTE_SIDE_XS).some(x => Math.abs(crownX - x) < 118);
+}
+
 /** How far each world's palm crowns toss in the breeze, as a multiple of Coconut Cove's sway. */
 export const CROWN_SWAY: Record<GroveWorldId, number> = { w1: 1, w2: 2.4, w3: 0.8, w4: 1, w5: 1.2, w6: 1 };
 
@@ -260,7 +325,7 @@ const kind = (k: Omit<PropKind, 'lift' | 'motion' | 'renderOrder'> & Partial<Pic
 
 /** Each world's own pieces (none in Coconut Cove). */
 export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
-  const [canopyTop, canopyFront] = PROP_ZONES.canopyY, [shoreTop, shoreBottom] = PROP_ZONES.shoreY, [seaTop] = PROP_ZONES.seaY;
+  const [, canopyFront] = PROP_ZONES.canopyY, [shoreTop, shoreBottom] = PROP_ZONES.shoreY, [seaTop] = PROP_ZONES.seaY;
   const shore = (shoreTop + shoreBottom) / 2, shoreJitter = (shoreBottom - shoreTop) / 2;
   switch (world) {
     case 'w2':
@@ -282,9 +347,9 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w4':
       return [
         kind({ name: 'breadfruit', material: 'lit', build: breadfruitTreeGeometry, reach: 95, motion: 'sway',
-          places: () => [...row(41, -922, 1282, 280, canopyTop + 22, 10, [1, 1.2]), ...sides(42, [250], [1, 1.15])] }),
+          places: () => [...BREADFRUIT_XS.map((x, k) => ({ x, y: 34 - 10 * (k % 2), ry: (hash01(410 + k) - 0.5) * 0.5, s: 1 + 0.08 * hash01(430 + k), phase: hash01(450 + k) * 6.28 })), ...sides(42, [250], [1, 1.15]).map(p => ({ ...p, ry: 0 }))] }),
         kind({ name: 'limestone', material: 'lit', build: limestoneGeometry, reach: 26,
-          places: () => [...row(44, -900, 1260, 220, shore, shoreJitter, [0.5, 0.65]), ...sides(45, [90, 430], [1, 1.4])] }),
+          places: () => [...row(44, -900, 1260, 150, shore, shoreJitter, [0.5, 0.65]), ...sides(45, [90, 430], [1, 1.4])].map(p => ({ ...p, ry: p.ry > Math.PI ? 0.3 : -0.3 })) }),
       ];
     case 'w5':
       return [
@@ -296,7 +361,7 @@ export function worldPropKinds(world: GroveWorldId): readonly PropKind[] {
     case 'w6':
       return [
         kind({ name: 'latte', material: 'lit', build: latteGeometry, reach: 36,
-          places: () => [...row(61, -960, 1320, 132, canopyFront - 6, 3, [1, 1.1]), ...row(62, -900, 1260, 180, shore, shoreJitter, [0.75, 0.85], x => x > -40 && x < 400), ...sides(63, SIDE_YS, [1.1, 1.3])].map(p => ({ ...p, ry: 0 })) }),
+          places: () => [...LATTE_SET_XS.flatMap(x => latteSet(x, 30, 0.77)), ...LATTE_SIDE_XS.flatMap(x => latteSet(x, 288, 1.04))] }),
         kind({ name: 'sunrisePath', material: 'glow', build: sunrisePathGeometry, reach: 200, lift: 0.5, renderOrder: -1,
           places: () => [{ x: 180, y: seaTop + 4, ry: 0, s: 1, phase: 0 }] }),
       ];

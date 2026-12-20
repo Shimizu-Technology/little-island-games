@@ -190,6 +190,25 @@ describe('the Crown Beetle', () => {
   });
 });
 
+describe('the Crown banner on a phone held upright', () => {
+  const flat = (style: unknown): Record<string, number | undefined> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  it.each([[375, 667], [390, 844], [430, 932]])('keeps at least 24 pt of clear sand on both sides at %i x %i, its words on two even lines', async (width, height) => {
+    await mount({ level: patrolLevel('w1-8')!, width, height });
+    const down = { current: false };
+    for (let i = 0; i < 60 * 90 && !byId('patrol-crown-banner').length; i++) await aim(await frame(), down);
+    const row = byId('patrol-crown-banner')[0], place = flat(row.props.style), words = (row.children as ReactTestInstance[])[0], box = flat(words.props.style);
+    expect([place.left, place.right]).toEqual([0, 0]);
+    // The widest the banner can be drawn, however large its words: its own limit, or the row inside its margins.
+    const widest = Math.min(box.maxWidth ?? Infinity, width - 2 * (place.paddingHorizontal ?? 0));
+    expect((width - widest) / 2).toBeGreaterThanOrEqual(24);
+    // "Here comes the Crown" is 254 pt at this size: with no room for it, "Crown Beetle!" stays together on the second line.
+    const inside = widest - 2 * (box.paddingHorizontal! + box.borderWidth!);
+    expect(box.fontSize).toBe(23);
+    expect(inside).toBeLessThan(250);
+    expect(inside).toBeGreaterThan(185);
+  });
+});
+
 describe('the Crown bar on a short landscape phone', () => {
   // The side header's card in the left margin (ArcadeScreen.tsx: 8 pt in, at most 200 pt wide) and the bar's height
   // at its largest text (the ♛ at 16 pt times 1.2, on a line).

@@ -189,13 +189,13 @@ describe("Pause, mid-round and mid-beat", () => {
     expect(pauseProblems(clear.engine, clear.start, clear.run.inputs, beat, () => false)).toEqual([]);
   });
 
-  it("ends a World 1 level identically when paused mid-entry, mid-wave and mid-break", () => {
+  it("ends a World 1 level identically when paused mid-entry, mid-wave, mid-break and while the Crown's celebration plays", () => {
     const level = patrolLevel("w1-8")!,
       seed = provedPatrol.levels["w1-8"][0],
       start = createPatrolIn(courseFor(level, seed), level, seed, true),
       inputs = decodeInputs(proofs.levels["w1-8"][seed].on),
       points = pausePoints(real, start, inputs, () => false);
-    expect(points.map((p) => p.name).sort()).toEqual(["mid-entry", "mid-wave", "mid-wave-break"]);
+    expect(points.map((p) => p.name).sort()).toEqual(["mid-clear-beat", "mid-entry", "mid-wave", "mid-wave-break"]);
     for (const at of points) expect(pauseProblems(real, start, inputs, at, () => false)).toEqual([]);
   });
 

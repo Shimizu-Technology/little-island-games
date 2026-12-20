@@ -5,6 +5,7 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   PlaneGeometry,
+  RingGeometry,
   Shape,
   ShapeGeometry,
   TorusGeometry,
@@ -277,15 +278,22 @@ export function huskGeometry(inkThickness = 0.8): InkedModel {
 /** Radius of a power-up bubble (u): big enough to read as a catchable prize. */
 export const BUBBLE_RADIUS = 15;
 
+/** Where the bubble's clear shell ends and its outline begins, so the see-through shell never washes the outline pale. */
+const BUBBLE_INSIDE = BUBBLE_RADIUS - 1.8;
+
 /** The clear bubble around a power-up (drawn with its own see-through material). */
 export function bubbleShellGeometry(): BufferGeometry {
-  return merge([ball(BUBBLE_RADIUS, [0, 0, 0], A.bubble, 18)]);
+  return merge([ball(BUBBLE_INSIDE, [0, 0, 0], A.bubble, 18)]);
 }
 
-/** A bright rim glint on the bubble, facing the camera. */
+/**
+ * The bubble's outline, facing the camera: a deep sea-green rim that stands out on the palest sand, and a bright
+ * glint inside it.
+ */
 export function bubbleGlintGeometry(): BufferGeometry {
+  const rim = paint(new RingGeometry(BUBBLE_INSIDE, BUBBLE_RADIUS, 26), A.bubbleEdge);
   const arc = paint(new TorusGeometry(BUBBLE_RADIUS * .78, .9, 4, 16, Math.PI * .55).rotateZ(Math.PI * .3), A.bubbleRim);
-  return merge([faceCamera(arc).translate(0, 0, BUBBLE_RADIUS * .5), ball(1.6, [-6.5, 8, 6], A.bubbleRim, 6)]);
+  return merge([faceCamera(rim), faceCamera(arc).translate(0, 0, BUBBLE_RADIUS * .5), ball(1.6, [-6.5, 8, 6], A.bubbleRim, 6)]);
 }
 
 /** Twin Toss: a golden coconut with a shine. */
@@ -297,12 +305,12 @@ export function goldenCoconutGeometry(): BufferGeometry {
   ]);
 }
 
-/** Leaf Repair: an emerald palm frond with a pale midrib and leaflets. */
+/** Leaf Repair: a deep emerald palm frond, leaflets swept back from a pale midrib. */
 export function emeraldFrondGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [box(1.4, 1.2, 20, [0, 0, 0], A.emeraldMidrib, [0, .5, 0])];
-  for (let i = 0; i < 4; i++) {
-    const z = -7 + i * 4.6, len = 7.5 - Math.abs(i - 1.5) * 1.3;
-    for (const s of [-1, 1]) parts.push(ball(1, [s * len * .55, 0, z], i % 2 ? A.emeraldFrond : A.emeraldFrondLight, 8, [len * .62, 1, 2.1]).rotateY(.5));
+  const parts: BufferGeometry[] = [box(1.3, 1.6, 21, [0, .6, 0], A.emeraldMidrib)];
+  for (let i = 0; i < 5; i++) {
+    const z = -7.6 + i * 3.6, len = [5.4, 7.6, 8.8, 8.2, 6][i];
+    for (const s of [-1, 1]) parts.push(ball(1, [0, 0, 0], i % 2 ? A.emeraldFrondLight : A.emeraldFrond, 4, [len * .58, .9, 1.75]).rotateY(s * .5).translate(s * len * .5, 0, z + 1.4));
   }
   const g = merge(parts);
   g.rotateX(-.35);
@@ -402,18 +410,20 @@ export function softShadowGeometry(): BufferGeometry {
 }
 
 /**
- * A drifting high cloud or leaf-cluster shadow on the sand (radius about 1 before scaling). Four soft
- * lobes painted onto one grid, each vertex taking the darkest lobe rather than their sum: the peak
- * alpha is exactly 1 and overlapping lobes never darken past it, so the material's opacity is the
- * shadow's strength.
+ * A drifting high cloud's shadow on the sand (radius about 1 before scaling): a wide, low cloud of round puffs
+ * painted onto one grid. Each puff fades out smoothly to nothing, with no edge to see, and where two overlap they
+ * melt into each other rather than meet in a crease: the peak alpha is exactly 1 (the big puff's middle) and
+ * nothing is ever darker, so the material's opacity is the shadow's strength.
  */
-export const DRIFT_LOBES = [[0, 0, 1], [.7, .25, .7], [-.65, .3, .75], [.2, -.45, .6]] as const;
+export const DRIFT_LOBES = [[0, 0, 1], [.72, .1, .68], [-.72, .12, .66], [.3, -.3, .6], [-.34, -.26, .58]] as const;
+/** The shade itself: a quiet dusk violet, the colour sunlit sand turns in real shade, so it never looks like a stain. */
+export const DRIFT_SHADE = '#4A3F5C';
 export function driftShadowGeometry(): BufferGeometry {
-  const g = new PlaneGeometry(2.8, 2.1, 16, 12).rotateX(-Math.PI / 2);
-  return paintAlpha(g, '#24402E', (vx, _y, vz) => Math.max(0, ...DRIFT_LOBES.map(([x, z, r]) => {
-    const d = Math.hypot(vx - x, vz - z) / r;
-    return 1 - d * d;
-  })));
+  const g = new PlaneGeometry(2.8, 2.1, 18, 12).rotateX(-Math.PI / 2);
+  return paintAlpha(g, DRIFT_SHADE, (vx, _y, vz) => 1 - DRIFT_LOBES.reduce((clear, [x, z, r]) => {
+    const t = Math.max(0, 1 - Math.hypot(vx - x, vz - z) / r);
+    return clear * (1 - t * t * (3 - 2 * t));
+  }, 1));
 }
 
 // ---------------------------------------------------------------------------------------------

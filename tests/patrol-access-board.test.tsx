@@ -37,6 +37,8 @@ vi.mock('react-native', () => ({
   Platform: { get OS() { return runtime.os; } },
   AccessibilityInfo: {
     announceForAccessibility: (s: string) => runtime.said.push(s),
+    // A reader sent to a text reads that text.
+    sendAccessibilityEvent: (node: { props: { children: string } }, event: string) => { if (event === 'focus') runtime.said.push(node.props.children); },
     isScreenReaderEnabled: () => Promise.resolve(runtime.reader),
     addEventListener: () => ({ remove() {} }),
   },
@@ -150,7 +152,7 @@ async function mountGrove(id: string, o: { helper?: boolean; screen?: Screen } =
   const m = mounted;
   m.props = { level, seed: 0, helper: o.helper ?? false, active: true, outfit: 'island', onTone: () => {}, width: screen.w, height: screen.h, overlayTop,
     onResult: (result: ArcadeResult, helped: boolean) => m.results.push({ result, helped }), onEnd: () => { m.ends++; } };
-  await act(async () => { tree = create(<NumberGroveBoard {...(m.props as React.ComponentProps<typeof NumberGroveBoard>)} />); });
+  await act(async () => { tree = create(<NumberGroveBoard {...(m.props as React.ComponentProps<typeof NumberGroveBoard>)} />, { createNodeMock: (e) => e }); });
   return runtime.runs[runtime.runs.length - 1] as GRun;
 }
 async function rerender(extra: Record<string, unknown>) {
@@ -393,7 +395,7 @@ describe('VoiceOver plays Number Grove end to end', () => {
     expect(help.props.disabled).toBe(false);
     await act(async () => (help.props.onPress as () => void)());
     await frame();
-    expect(runtime.said).toContain(run.view.hint!.text);
+    expect(runtime.said.filter((s) => s === run.view.hint!.text)).toHaveLength(1);
     for (let fact = 0; fact < groveLevel('learn-4')!.facts; fact++) {
       for (let i = 0; i < 300 && !run.view.ready; i++) await frame();
       if (run.state.phase !== 'play') break;

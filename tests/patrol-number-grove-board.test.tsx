@@ -23,13 +23,14 @@ const runtime = vi.hoisted(() => ({
   surface: [] as PatrolSurfaceProps[],
   keys: { keydown: [] as ((e: unknown) => void)[], keyup: [] as ((e: unknown) => void)[] },
   said: [] as string[],
+  reader: [] as [unknown, string][],
   clock: 0,
 }));
 vi.mock('react-native', () => ({
   View: 'View',
   Pressable: 'Pressable',
   Platform: { get OS() { return runtime.os; } },
-  AccessibilityInfo: { announceForAccessibility: (s: string) => runtime.said.push(s) },
+  AccessibilityInfo: { announceForAccessibility: (s: string) => runtime.said.push(s), sendAccessibilityEvent: (node: unknown, event: string) => runtime.reader.push([node, event]) },
 }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
@@ -71,6 +72,8 @@ const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine'
 const { roundFacts } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
 const { stageInsets } = await import('../src/arcade/games/palm-patrol/play/framing');
+/** Where the leaf shields' drawn tops begin (logical units; tests/patrol-access.test.ts reads it from the model). */
+const SHIELD_TOP = 436;
 const { palmTally, resetPalmTally } = await import('../src/arcade/games/palm-patrol/play/meter');
 
 const FRAME = 1 / 60;
@@ -78,7 +81,7 @@ const LEVEL = groveLevel('learn-4')!;
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], keys: { keydown: [], keyup: [] }, said: [], clock: 0 });
+  Object.assign(runtime, { os: 'ios', gl: null, view: null, stages: [], surface: [], keys: { keydown: [], keyup: [] }, said: [], reader: [], clock: 0 });
   // The clock moves one display frame per drawn frame, however often React itself reads it.
   vi.spyOn(performance, 'now').mockImplementation(() => runtime.clock);
   resetPalmTally();
@@ -96,7 +99,7 @@ let current: Props = {};
 const board = (p: Props) => <NumberGroveBoard {...base} {...p} />;
 async function mount(p: Props = {}) {
   current = p;
-  await act(async () => { tree = create(board(p)); });
+  await act(async () => { tree = create(board(p), { createNodeMock: (e) => e }); });
 }
 async function update(p: Props) {
   current = { ...current, ...p };
@@ -242,50 +245,56 @@ describe('answering', () => {
     await act(async () => (help.props.onPress as () => void)());
     await frame();
     expect(text(byId('grove-hint'))).toContain(hint.text);
-    // VoiceOver on iOS reads no live region by itself, so the board says the worked hint aloud, once.
-    expect(runtime.said.filter(x => x === hint.text)).toHaveLength(1);
     expect(all(n => n.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
       hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
     expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
-    expect(all(n => (n.type as unknown) === 'Button')[0].props.disabled).toBe(true);
+    // The hint has taken the button's place.
+    expect(all(n => (n.type as unknown) === 'Button')).toHaveLength(0);
   });
 
   // On a short landscape phone the hint moves into the right margin instead (PP1.14): see the test after this one.
   for (const [w, h, top] of [[390, 844, 48], [1180, 820, 72], [375, 667, 68], [1133, 744, 72]] as const)
-    it(`stacks the worked hint below Help in one column, clear of the beetles, at ${w} x ${h} and the largest text`, async () => {
+    it(`puts the worked hint in Help's place, clear of the beetles, the leaf shields and the launcher, at ${w} x ${h} and the largest text`, async () => {
       await mount({ width: w, height: h, overlayTop: top });
       await untilAsking();
       const f = groveFraming(w, h, stageInsets(top));
-      const help = () => all(n => (n.type as unknown) === 'Button')[0];
-      await act(async () => (help().props.onPress as () => void)());
+      const buttons = () => all(n => (n.type as unknown) === 'Button');
+      const kinds = () => (byId('grove-help').children as ReactTestInstance[]).map(k => (typeof k.type === 'string' ? k.type : 'composite'));
+      const beetles = flat(byId('grove-beetle-1').props.style);
+      expect(kinds()).toEqual(['Button']);
+      // The largest text the board allows here: Help at 1.4 times, the hint at 1.3, the dots at 1.2.
+      expect(buttons()[0].props.maxFontSizeMultiplier).toBe(1.4);
+      await act(async () => (buttons()[0].props.onPress as () => void)());
       await frame();
-      const column = byId('grove-help'), hint = byId('grove-hint');
-      const style = flat(column.props.style);
-      // One absolutely placed column under the beetles' tap columns; Help first, then the hint, a gap between.
+      // The hint alone, where the button was: there is no room for both above the shields.
+      expect(buttons()).toHaveLength(0);
+      expect(kinds()).toEqual(['View']);
+      const hint = byId('grove-hint'), style = flat(byId('grove-help').props.style);
+      expect((byId('grove-help').children as ReactTestInstance[])[0]).toBe(hint);
       expect(style.position).toBe('absolute');
       expect(Number(style.top)).toBeCloseTo(f.boxTop + HELP_Y * f.scale, 6);
-      const beetles = flat(byId('grove-beetle-1').props.style);
-      expect(Number(style.top)).toBeGreaterThanOrEqual(Number(beetles.top) + Number(beetles.height) - 1e-6);
-      expect(Number(beetles.top) + Number(beetles.height)).toBeCloseTo(f.boxTop + PICK_BOTTOM * f.scale, 6);
-      expect(style.flexDirection ?? 'column').toBe('column');
-      expect(Number(style.gap)).toBeGreaterThan(0);
-      const kids = column.children as ReactTestInstance[];
-      expect(kids.map(k => (typeof k.type === 'string' ? k.type : 'composite'))).toEqual(['Button', 'View']);
-      expect(kids[0]).toBe(help());
-      expect(kids[1]).toBe(hint);
-      // Neither is placed on its own, so however tall Help grows with the text, the hint starts below it.
-      for (const k of kids) {
-        const own = flat(k.props.style);
-        expect(own.position, k.props.testID).toBeUndefined();
-        expect(own.top, k.props.testID).toBeUndefined();
-      }
-      // The largest text the board allows here: Help and the hint at 1.4 times, the dots at 1.2 times.
-      expect(help().props.maxFontSizeMultiplier).toBe(1.4);
-      const texts = hint.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text');
-      expect(texts.length).toBeGreaterThan(1);
-      for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(1.4);
       expect(Number(style.width)).toBeCloseTo(Math.max(0, f.boxWidth - 16), 6);
+      expect(Number(beetles.top) + Number(beetles.height)).toBeCloseTo(f.boxTop + PICK_BOTTOM * f.scale, 6);
+      expect(Number(style.top)).toBeGreaterThanOrEqual(Number(beetles.top) + Number(beetles.height) - 1e-6);
+      // Its tallest, from what is drawn: its padding, two lines of words, and every row of fixed cells and gaps.
+      const card = flat(hint.props.style), groups = hint.findAll((n: ReactTestInstance) => /^grove-dots-/.test(String(n.props.testID)) && typeof n.type === 'string');
+      const words = hint.findAll((n: ReactTestInstance) => (n.type as unknown) === 'Text')[0];
+      expect([words.props.numberOfLines, words.props.maxFontSizeMultiplier]).toEqual([2, 1.3]);
+      let tall = 2 * Number(card.padding) + 2 * 1.3 * Number(flat(words.props.style).lineHeight);
+      for (const g of groups) {
+        const rows = g.children as ReactTestInstance[], cell = flat((rows[0].children[0] as ReactTestInstance).props.style);
+        tall += Number(card.gap) + rows.length * Number(cell.height) + (rows.length - 1) * Number(flat(g.props.style).gap);
+      }
+      expect(Number(style.top) + tall).toBeLessThanOrEqual(f.boxTop + SHIELD_TOP * f.scale);
+      // It keeps its own touches, so a second tap where Help was never tosses at a beetle.
+      expect(hint.props.pointerEvents).toBe('auto');
+      // Help is back with the next fact.
+      const fact = facts()[0];
+      await press(fact.values.indexOf(fact.answer));
+      await frames(0.7);
+      await untilAsking();
+      expect(kinds()).toEqual(['Button']);
     });
 
   // The served round that reaches a worked hint with more dots in a group than fit across the card soonest.
@@ -347,6 +356,65 @@ describe('answering', () => {
       // Every dot row is a fixed number of fixed cells, so the hint's height is known at any text size.
       expect(all(n => n.props.testID === 'grove-dot-row').length).toBeGreaterThan(0);
     });
+
+  for (const os of ['ios', 'android'] as const)
+    it(`moves the screen reader to the worked hint that takes Help's place, which it then reads once, on ${os}`, async () => {
+      runtime.os = os;
+      await mount();
+      await untilAsking();
+      expect(runtime.reader).toEqual([]);
+      const hint = palmWorkedHint(facts()[0]);
+      await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)());
+      for (let i = 0; i < 10; i++) await frame();
+      // The button it stood on is gone; the hint's own words are where it goes, and no announcement says them again.
+      expect(runtime.reader).toHaveLength(1);
+      const [node, event] = runtime.reader[0] as [{ type: unknown; props: { children: unknown } }, string];
+      expect([node.type, node.props.children, event]).toEqual(['Text', hint.text, 'focus']);
+      expect(runtime.said).not.toContain(hint.text);
+    });
+
+  it('says the worked hint aloud, once, where Help stays in its place, and in a browser, and moves no focus', async () => {
+    for (const p of [{ os: 'ios', width: 844, height: 390, overlayTop: 0 }, { os: 'android', width: 844, height: 390, overlayTop: 0 }, { os: 'web' }]) {
+      const { os, ...size } = p;
+      Object.assign(runtime, { os, view: null, said: [], reader: [] });
+      vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+      await mount(size);
+      await untilAsking();
+      const hint = palmWorkedHint(facts()[0]);
+      await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)());
+      for (let i = 0; i < 10; i++) await frame();
+      expect(runtime.said.filter(x => x === hint.text), os).toHaveLength(1);
+      expect(runtime.reader, os).toEqual([]);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('says a hint once only, though the device is turned while it is open, in play or under Pause, and the next hint again', async () => {
+    const upright = { width: 390, height: 844, overlayTop: 48 }, sideways = { width: 844, height: 390, overlayTop: 0 };
+    for (const [from, to] of [[upright, sideways], [sideways, upright]]) {
+      Object.assign(runtime, { view: null, said: [], reader: [] });
+      await mount(from);
+      const heard = (words: string) => runtime.said.filter(x => x === words).length + (runtime.reader as [{ props: { children: unknown } }, string][]).filter(([n]) => n.props.children === words).length;
+      const help = async () => { await act(async () => (all(n => (n.type as unknown) === 'Button')[0].props.onPress as () => void)()); await frame(); };
+      await untilAsking();
+      const [first, second] = facts().map(f => palmWorkedHint(f).text);
+      await help();
+      expect(heard(first)).toBe(1);
+      await update(to); await frame();
+      await update(from); await frame();
+      await update({ active: false }); await update(to); await update(from); await update({ active: true }); await frame();
+      expect(text(byId('grove-hint'))).toContain(first);
+      expect(heard(first)).toBe(1);
+      // The next fact's Help is a new hint.
+      await press(facts()[0].values.indexOf(facts()[0].answer));
+      for (let i = 0; i < 600 && !(runtime.view!.ready && !has('grove-hint')); i++) await frame();
+      await help();
+      expect(heard(second)).toBe(second === first ? 2 : 1);
+      await act(async () => tree!.unmount());
+      tree = undefined;
+    }
+  });
 
   it('glows the right beetle from the start with Helper on, and reports the round helped', async () => {
     const results: [unknown, boolean][] = [];

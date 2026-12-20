@@ -115,10 +115,12 @@ export const heartsFor = (helper: boolean) => (helper ? HELPER_HEARTS : HEARTS);
 /** Back from a pause: a 3, 2, 1 count of 1.5 s. */
 export const COUNT_TICKS = ticksOf(1.5);
 /**
- * The two beats that end a round: 0.6 s while a cleared level's falling bubbles glide to the Islander,
- * and 1.0 s on the sand when the hearts are gone. Both ignore play input.
+ * The beats that end a round: 0.6 s while a cleared level's falling bubbles glide to the Islander, 1.2 s
+ * when the level's last beetle was the Crown, so its whole celebration plays, and 1.0 s on the sand when
+ * the hearts are gone. All ignore play input.
  */
 export const CLEAR_BEAT_TICKS = ticksOf(0.6);
+export const CROWN_BEAT_TICKS = ticksOf(1.2);
 export const END_BEAT_TICKS = ticksOf(1);
 
 /**
