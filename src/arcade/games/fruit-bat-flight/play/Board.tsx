@@ -233,9 +233,11 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   // Endless's Finish, the whole flight (spec: Endless): ends it and keeps the score. A real button above the forest's
   // surface, never inside it, so a press on it is never a lift; a focused Finish keeps its own Space on the web (play/keys.ts).
   // Upright, the pills wrap in their own box when something fixed stands beside them: Reduce Motion's cue, or Finish.
+  // From the last hit the flight has ended (hud.over: the glider is landing): Finish stays in its place, dimmed and
+  // disabled for a screen reader too, until the result shows (issue #408). Paused, it is disabled as well.
   const boxed = !wide && (reduced || endless);
   const finishButton = endless && !ending ? <View pointerEvents="box-none" testID="flight3d-finish">
-    <Button compact quiet label={FINISH_LABEL} disabled={!running} onPress={finish} maxFontSizeMultiplier={cap}>Finish</Button>
+    <Button compact quiet label={FINISH_LABEL} disabled={!running || hud.over} onPress={finish} maxFontSizeMultiplier={cap}>Finish</Button>
   </View> : null;
   return <View style={styles.fill} testID="flight3d-board">
     <GLStage onFrame={frame} active={active} testID="flight3d-gl"/>

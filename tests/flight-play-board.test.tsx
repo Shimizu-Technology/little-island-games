@@ -358,6 +358,39 @@ describe('the board', () => {
     expect(has('flight3d-finish')).toBe(false);
   });
 
+  // Issue #408: from the last hit the flight has ended while the glider lands; Finish would do nothing, so it is dimmed then.
+  it('dims Finish from the last hit until the result shows, in the same place in the HUD', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    await mount({ level: 'endless', onResult });
+    const hud = () => byId('flight3d-hud');
+    const place = () => ({ style: JSON.stringify(hud().props.style), at: hud().children.map((c) => (typeof c === 'string' ? c : c.props.testID)).indexOf('flight3d-finish') });
+    const before = place();
+    expect(before.at).toBeGreaterThan(-1);
+    let landing = 0, playing = 0;
+    await crashOut(() => {
+      if (!has('flight3d-finish')) return;
+      const { phase } = runtime.view!, disabled = buttons()[0].props.disabled;
+      if (phase === 'landing') {
+        landing++;
+        expect(disabled, `landing frame ${landing}`).toBe(true);
+        // Still laid out where it was: the HUD doesn't move.
+        expect(place()).toEqual(before);
+      } else if (phase === 'fly' || phase === 'start' || phase === 'hover') {
+        playing++;
+        expect(disabled, `${phase} frame ${playing}`).toBe(false);
+      }
+    });
+    // The landing was seen on many frames, and the flight was playable before it.
+    expect(landing).toBeGreaterThan(20);
+    expect(playing).toBeGreaterThan(20);
+    expect(runtime.view!.phase).toBe('over');
+    // Ended, Finish goes and the landing's own result shows.
+    expect(has('flight3d-finish')).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(onResult.mock.calls[0][0]).toMatchObject({ outcome: 'game-over' });
+  });
+
   it('keeps Finish disabled while paused, and on the web Space on a focused Finish never lifts', async () => {
     const listeners: ((e: unknown) => void)[] = [];
     vi.stubGlobal('window', { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn), removeEventListener: () => {} });
