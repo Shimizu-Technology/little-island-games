@@ -8,7 +8,8 @@ import { validTerminalResult } from "../src/arcade/terminal";
 import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arcade/types";
 import { createReef, reefLevel, reefResult, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import * as song from "../src/arcade/games/shell-song/engine";
-import * as rail from "../src/arcade/games/rail-parade/engine";
+import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
+import { paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import * as beach from "../src/arcade/games/beach-ball/engine";
 import { unpack } from "../src/state/saveBits";
 import { catalogManifest } from "../src/state/catalogManifest";
@@ -236,11 +237,16 @@ describe("AR-10 Arcade dares: honest rounds", () => {
     while (s.phase === "watch") s = song.songStep(s, { type: "tick" }, 1 / 30);
     const wrong = song.songTransition(s, { type: "shell", index: (s.pattern[0] + 1) % s.shells });
     expect(wrong.lives.hearts).toBe(s.lives.hearts);
-    let r = rail.createRail(rail.railLevel("learn-1"), 120, false);
-    const towardDecoy = (["up", "down", "left", "right"] as const).find(d => { const n = rail.railMove(r, d); return n.bumps > r.bumps; });
-    if (towardDecoy) { const n = rail.railMove(r, towardDecoy); expect(n.lives.hearts).toBe(r.lives.hearts); }
-    r = rail.railMove(r, "right");
-    expect(r.lives.hearts).toBe(rail.createRail(rail.railLevel("learn-1"), 120, false).lives.hearts);
+    // Rail Parade's Clever Chicks: one swipe, one step, toward the wrong tile until the Islander steps on it.
+    const learn = paradeLevel("learn-1")!, start = createParade(learn, learn.seeds[0], false);
+    let r = start;
+    for (let i = 0; i < 40 && r.learn!.wrong === 0; i++) {
+      const head = r.body[0], decoy = r.learn!.decoy!;
+      r = paradeStep(r, { type: "turn", direction: decoy.col > head.col ? "right" : decoy.col < head.col ? "left" : decoy.row > head.row ? "down" : "up" }, 0);
+      for (let f = 0; f < 60; f++) r = paradeStep(r, { type: "tick" }, 1 / 60);
+      expect(r.lives.hearts).toBe(start.lives.hearts);
+    }
+    expect(r.learn!.wrong).toBe(1);
   });
 });
 const reefDare = () => arcadeDares.find(d => d.game === "reef-builder")!;

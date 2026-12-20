@@ -9,10 +9,6 @@
  * by frame through its own touch layer, the board reports `onResult(result, helped)`, and the screen
  * saves the finish through the real Store. Only the GL surface, the 3D stage and the native touch
  * layer are stand-ins: they record what the board gives them, and the test draws the frames.
- *
- * With the switch empty the old 2D board plays, and its `plays.tsx` entry still counts a round under
- * three stars as helped. That board is a stand-in here that plays a real old round from the board's
- * own starting state; the entry and the screen it reports to are real.
  */
 import React, { createContext, useEffect } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -27,23 +23,20 @@ import { paradeIn, paradeResult, type ParadeState } from "../src/arcade/games/ra
 import { swipeTo, swipesToTile } from "../src/arcade/games/rail-parade/parade/coach";
 import { FOUR, toward, type Direction } from "../src/arcade/games/rail-parade/parade/garden";
 import { wordEntry } from "../src/learn/kit/reading";
-import type { ParadeLevel } from "../src/arcade/games/rail-parade/parade/levels";
-import { RAIL_3D, rail3DLevel } from "../src/arcade/games/rail-parade/play/choose";
+import { paradeLevel, type ParadeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import type { ParadeSurfaceProps } from "../src/arcade/games/rail-parade/play/touchSurface";
-import { railLevel } from "../src/arcade/games/rail-parade/engine";
 import { StoreProvider, useStore } from "../src/state/Store";
 import { emptySave, type Save } from "../src/state/validation";
 import { progressFor } from "../src/state/challengeDrafts";
 import { unpack } from "../src/state/saveBits";
 import { addLearner, selectLearner } from "../src/learn/learners";
-import type { ArcadeResult, LevelId, WorldId } from "../src/arcade/types";
+import type { ArcadeResult, LevelId } from "../src/arcade/types";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 
 const gl = vi.hoisted(() => ({
   stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[],
   parade: null as unknown,
   surface: null as unknown,
-  old: null as null | ArcadeResult,
 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
@@ -122,7 +115,6 @@ vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null 
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
-vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
@@ -146,55 +138,19 @@ vi.mock("../src/arcade/games/rail-parade/play/scene", () => ({
 vi.mock("../src/arcade/games/rail-parade/play/Surface", () => ({
   ParadeSurface: (p: unknown) => { gl.surface = p; return null; },
 }));
-// The old 2D board: a real old round played from the state the entry gives it, then its result.
-vi.mock("../src/arcade/games/rail-parade/View", async () => {
-  const old = await vi.importActual<typeof import("../src/arcade/games/rail-parade/engine")>("../src/arcade/games/rail-parade/engine");
-  const { railPath, railUpcoming } = await vi.importActual<typeof import("./grid-fixtures")>("./grid-fixtures");
-  /** Bumped into the top fence once one chick is gathered, then led home by the old route fixture. */
-  function oldRound(initial: import("../src/arcade/games/rail-parade/engine").RailState) {
-    const tick = { type: "tick" } as const;
-    let s = initial, bumped = false;
-    for (let move = 0; move < 3000 && s.phase === "play"; move++) {
-      if (!bumped && s.collected >= 1) {
-        for (let n = 0; n < 12 && s.bumps === 0; n++) s = old.railMove(s, "up");
-        bumped = true;
-      }
-      for (let f = 0; f < 600 && s.respawn > 0; f++) s = old.railStep(s, tick, 1 / 60);
-      if (!railPath(s).length) break;
-      const turn = railUpcoming(s);
-      if (turn) s = old.railTransition(s, { type: "turn", direction: turn });
-      const before = s.moves;
-      for (let f = 0; f < 30 && s.moves === before && s.phase === "play" && s.respawn === 0; f++) s = old.railStep(s, tick, 1 / 60);
-    }
-    return old.railResult(s)!;
-  }
-  return {
-    RailBoard: (p: { initial: import("../src/arcade/games/rail-parade/engine").RailState; active: boolean; onResult: (r: ArcadeResult) => void }) => {
-      useEffect(() => {
-        if (!p.active || gl.old) return;
-        gl.old = oldRound(p.initial);
-        p.onResult(gl.old);
-      });
-      return null;
-    },
-  };
-});
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const latest = { save: null as Save | null };
 function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const served = RAIL_3D as Set<WorldId | "endless">, shipped = [...served];
 /** What crosses from Rail Parade's `plays.tsx` entry to the Arcade screen: the result and `helped`. */
 let reported: [ArcadeResult, boolean | undefined][] = [];
 
 beforeEach(() => {
-  served.clear();
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(Math, "random").mockReturnValue(0.5);
-  gl.stages = []; gl.parade = null; gl.surface = null; gl.old = null; latest.save = null; reported = [];
+  gl.stages = []; gl.parade = null; gl.surface = null; latest.save = null; reported = [];
   // A child on their own profile, coached in Rail Parade, with Helper off.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
@@ -205,7 +161,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
-  served.clear(); for (const w of shipped) served.add(w);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -295,14 +250,13 @@ async function toResultCard() {
   expect(resultCard()).toHaveLength(1);
 }
 function level3D(id: LevelId) {
-  served.add(railLevel(id).world);
-  const l = rail3DLevel(railLevel(id))!;
-  expect(l, `${id} is switched on`).not.toBeNull();
+  const l = paradeLevel(id)!;
+  expect(l.rulesVersion, id).toBe(3);
   return l;
 }
 
 describe("Rail Parade's dare credit, from the board to the save", () => {
-  it("w1-5 switched on: two stars after a bump with Helper off is independent", async () => {
+  it("w1-5: two stars after a bump with Helper off is independent", async () => {
     const level = level3D("w1-5");
     await startDare("w1-5", false);
     await walkIntoABump();
@@ -318,7 +272,7 @@ describe("Rail Parade's dare credit, from the board to the save", () => {
     expect(dareCompletion("w1-5")).toEqual({ marked: true, completion: 5 });
   });
 
-  it("w4-3 switched on: three stars with Helper on from the start is helped", async () => {
+  it("w4-3: three stars with Helper on from the start is helped", async () => {
     const level = level3D("w4-3");
     await startDare("w4-3", true);
     await botTo(level);
@@ -330,7 +284,7 @@ describe("Rail Parade's dare credit, from the board to the save", () => {
     expect(dareCompletion("w4-3")).toEqual({ marked: true, completion: 2 });
   });
 
-  it("w1-5 switched on: three stars with Helper switched on and off again on the Pause sheet is helped", async () => {
+  it("w1-5: three stars with Helper switched on and off again on the Pause sheet is helped", async () => {
     const level = level3D("w1-5");
     await startDare("w1-5", false);
     await frame(0);
@@ -346,17 +300,6 @@ describe("Rail Parade's dare credit, from the board to the save", () => {
     expect(reported[0][0]).toMatchObject({ cleared: true, stars: 3 });
     expect(reported[0][1]).toBe(true);
     expect(dareCompletion("w1-5")).toEqual({ marked: true, completion: 2 });
-  });
-
-  it("with the switch empty, the old board's two-star w1-5 round still counts as helped", async () => {
-    expect([...RAIL_3D]).toEqual([]);
-    await startDare("w1-5", false);
-    await act(async () => {});
-    expect(gl.stages.find(s => s.testID === "parade-gl")).toBeUndefined();
-    expect(gl.old).toMatchObject({ cleared: true, stars: 2 });
-    expect(resultCard()).toHaveLength(1);
-    expect(reported).toEqual([[gl.old, true]]);
-    expect(dareCompletion("w1-5").completion).toBe(2);
   });
 });
 
@@ -418,7 +361,7 @@ async function toLearnResult() {
 const practiced = (skill: string) => latest.save!.practiceNotes?.[skill];
 
 describe("Clever Chicks' practice credit, from the board to the save", () => {
-  it("learn-1 switched on: Helper off and no wrong tile is independent practice", async () => {
+  it("learn-1: Helper off and no wrong tile is independent practice", async () => {
     const level = level3D("learn-1");
     await startLearn("learn-1", false);
     await gatherAll(level);
@@ -430,8 +373,8 @@ describe("Clever Chicks' practice credit, from the board to the save", () => {
     expect(practiced("num.count-on")).toEqual({ independent: 1, helped: 0 });
   });
 
-  it("learn-5 switched on: one wrong tile with Helper off is helped practice, two stars", async () => {
-    const level = level3D("learn-5"), skill = wordEntry(railLevel("learn-5").word!)!.skill;
+  it("learn-5: one wrong tile with Helper off is helped practice, two stars", async () => {
+    const level = level3D("learn-5"), skill = wordEntry(level.learn!.word!)!.skill;
     await startLearn("learn-5", false);
     await oneWrongTile(level);
     await gatherAll(level);
@@ -443,7 +386,7 @@ describe("Clever Chicks' practice credit, from the board to the save", () => {
     expect(practiced(skill)).toEqual({ independent: 0, helped: 1 });
   });
 
-  it("learn-1 switched on: Helper on from the card, no wrong tile, is helped practice with three stars", async () => {
+  it("learn-1: Helper on from the card, no wrong tile, is helped practice with three stars", async () => {
     const level = level3D("learn-1");
     await startLearn("learn-1", true);
     await gatherAll(level);

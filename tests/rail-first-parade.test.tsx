@@ -1,6 +1,5 @@
 /**
- * Journey 1, "First parade" (p1.08, issue #217), with World 1 switched on in this file (the app
- * ships it on from the checkpoint, p1.11). A child on a profile that has never played Rail Parade opens it and
+ * Journey 1, "First parade" (p1.08, issue #217). A child on a profile that has never played Rail Parade opens it and
  * plays W1-1: from the open game, the fourth tap or swipe at most starts the parade. The path is the
  * level, "Show me & play", "I'm ready", then a swipe on the garden. A profile that already finished
  * today's "Show me" is not shown the new one on the way in (no new saved flag), and can play it from
@@ -14,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, openedOutfits, openedWorlds } from "../src/arcade/progress";
-import { railLevels } from "../src/arcade/games/rail-parade/engine";
+import { paradeLevels } from "../src/arcade/games/rail-parade/parade/levels";
 import type { LevelId } from "../src/arcade/types";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
@@ -34,12 +33,6 @@ const sound = vi.hoisted(() => ({ tones: [] as string[] }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 switched on for this file, as the app ships it from the checkpoint (p1.11).
-vi.mock("../src/arcade/games/rail-parade/play/choose", async importOriginal => {
-  const real = await importOriginal<typeof import("../src/arcade/games/rail-parade/play/choose")>();
-  (real.RAIL_3D as Set<string>).add("w1");
-  return real;
-});
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
@@ -140,9 +133,7 @@ vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null 
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
-vi.mock("../src/arcade/games/rail-parade/View", () => ({ RailBoard: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
-vi.mock("../src/arcade/games/grid/Teaching", () => ({ GridTeaching: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
@@ -177,7 +168,7 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 /** A profile that has never played Rail Parade, or one that has: stars, Rilla's outfits open, one worn, and today's "Show me" finished. */
 function profile(played = false) {
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
-  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(railLevels.filter(l => l.world !== "learn").slice(0, 20).map(l => [l.id, 3]));
+  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(paradeLevels.slice(0, 20).map(l => [l.id, 3]));
   const progress = { stars, openWorlds: openedWorlds(stars), best: 12, outfit: "explorer" as const, unlockedOutfits: openedOutfits(stars), coached: true };
   const arcade = played ? { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { "rail-parade": progress } } } } : undefined;
   db.raw = JSON.stringify({ ...emptySave(), learning, ...(arcade ? { arcade } : {}) });

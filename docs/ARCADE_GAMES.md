@@ -173,25 +173,46 @@ Resource disposition: no Metro or simulators were started. Preview PID 77506 was
 
 ## Rail Parade
 
-Feel v2 worker, 28 October 2026, `feat/feel-grid`, integration base `c872d1b`. Sources: `ARCADE_FEEL.md`, `ARCADE_KIT.md`, the G3 brief and `feel-audit/REPORT.md`. Private offline play for Stassie and family; the lead owns integration, native builds and physical acceptance. The earlier grid receipt below records the superseded v1 behavior.
+The child's own Islander leads a parade through a 3D garden: Rilla the Guam rail walks behind them, and the chicks they gather join at the tail. The code is in `src/arcade/games/rail-parade/`: pure rules, levels, the planning bot and the proved seeds in `parade/`, the three.js garden in `three/` on the shared arcade 3D kit, and the join to the app in `play/`. The old flat 2D board, its sprites and its sounds are gone. Every level carries `rulesVersion: 3`.
 
-Rilla leads chicks through a 10×10 garden. Touch-down arrows and 16 px mid-move swipes share the same two-turn buffer. Reversals are rejected against the last queued direction. An in-flight move finishes before a buffered turn begins. Every body sprite interpolates in cell space; corners lean while grid collisions remain deterministic. Chicks appear with their pickup event, and each is worth 40 points. Short local score particles replace board-covering warnings.
+**The parade.** A swipe anywhere turns the parade as soon as the finger has moved 18 points one way, before it lifts, and a finger that keeps going can turn again. Up to two turns queue, and a turn straight back is refused. The parade glides from square to square and leans into corners. Each mango gathered adds a chick at the tail, worth 40 points. At the start, and after every regroup, the parade stands still as a line of three (the Islander, Rilla and one chick) and waits for the first swipe. The keyboard on the web (arrows and WASD) sends the same turns.
 
-| Normal mode | W1-1 | W3-8 | W6-8 |
-| --- | ---: | ---: | ---: |
-| Chicks | 6 | 15 | 24 |
-| Initial cell interval | 240 ms | 124 ms | 113 ms |
-| Final cell interval | 208.8 ms | 107.88 ms | 98.31 ms |
-| Patrol length | 3 | 5 | 6 |
-| Three-star step par | 65 | 165 | 300 |
+**The garden.** Every arcade level is a 12 by 16 garden with a fence around it. Its step time is steady inside a level, never ramping as chicks join. A world's levels go from its first step time to its eighth in even steps, and one more chick is needed every second level. Hedges never touch the outer ring, the bottom two rows or the snake's row, and every open square has at least two ways out. From World 1, level 5, the brown tree snake patrols one row near the top. It treats Rilla and the chicks as a wall, so it turns back or waits instead of crossing the parade.
 
-Helper multiplies the cell interval by 1.2, without changing goals or pars. Each normal level shortens its cell interval by 13% as chicks join (about 14.9% faster movement). Six eight-level gardens introduce the moving patrol, fern hedges, extended patrol/corner hedges, bamboo corridors, mango groves and curling two-turn paths. The outer ring and bottom respawn runway stay open. Free play accelerates from 170 ms toward a 105 ms floor, and supports voluntary Finish with a local best.
+**Worlds.** Each of the six worlds has its own layout and look, and `tests/parade-worlds.test.ts` checks every layout rule:
 
-Three hearts normally, five with Helper. A wall, hedge, patrol or self-hit spends a heart, clears the turn queue and regroups a three-bird train after 300 ms in a searched, clear runway. The hit point gets a local burst; the parade blinks for 1.2 seconds. Protected collisions still resolve to a safe position. Zero hearts ends the round through the shared Game over / score / best / Try again / Map flow. Helper changes preserve damage. Previously earned progress stays intact.
+| World | Chicks (level 1) | Step (level 1 → 8) | Its own idea |
+| --- | ---: | --- | --- |
+| Garden Parade | 6 | 263 → 245 ms | Open sunlit lawn; the snake arrives at level 5 |
+| Fern Valley | 9 | 242 → 224 ms | Two fern islands in the middle to loop around |
+| Firefly Grove | 12 | 221 → 203 ms | Staggered fern pockets in a twilight grove, with fireflies |
+| Bamboo Bend | 15 | 200 → 186 ms | Two parallel bamboo rows with wide turns at both ends |
+| Mango Maze | 18 | 184 → 177 ms | Four grove blocks that make figure-eight loops |
+| Sunrise Nest | 21 | 176 → 172 ms | Stepped terraces that curl the parade through two turns |
 
-One star for finishing; two for at most one bump within the shown three-star par plus five extra steps per target chick; three for no bumps within the shown par. Pars come from seed-120 legal-route fixtures with 8% route-choice margin, rounded up to five steps. They require both survival and route planning. Clever Chicks retains eight untimed counting/spelling levels from the reviewed reading bank. It moves only on an action, animates that step for 120 ms, and keeps unlimited recoverable learning attempts. Learning animation time does not advance the garden rules.
+`docs/ARCADE_BOUNDARIES.md` lists every level's step, chicks, hedge squares and snake. `npm test` fails if one gets easier without a written reason.
 
-Rail Parade keeps the shared JS fixed-step loop, publishes shared poses each frame, and memoizes the moving art independently of HUD snapshots. Immediate event counters cover pickups, hits and clears. It is a bounded grid game; the contract's mandatory UI-thread/native-proof condition names Flight, Run, Palm and Beach. Native and physical smoothness still require lead testing.
+**Fairness.** A planning bot plays the real engine with a 0.35 s reaction delay and at most four inputs a second. Every seed a level serves is proved with Helper off and on: the bot brings every chick to the nest with no bump. Each level serves eight such seeds, and Endless serves eight seeds proved to 60 chicks. `npm run prove:parade` writes them to `parade/proved.ts` and proves them again. Its fingerprint covers only the `parade/*.ts` files, and `tests/parade-proofs.test.ts` checks it. Nothing else is served. A mango appears at least two steps from the Islander.
+
+**Hits and hearts.** Three hearts, five with Helper, in Endless too. Just before the fence, a hedge or the parade itself, the parade pauses briefly so a late swipe can still turn: 0.08 s, or 0.12 s with Helper. A real bump costs one heart with a comic bonk and no screen shake. The line regroups to three on a clear runway at least four squares long, and the gathered chicks still count. It then waits for a swipe, with 1.2 s of protection once it moves. A protected touch on the snake stops softly and regroups instead of passing through. Out of hearts, the round ends after a short beat, and the level awards no stars. Waiting costs nothing: the parade stays still until the child swipes.
+
+**Helper.** Each step takes 1.25 times as long, so the parade moves at 0.8 of its speed. Helper also gives five hearts and a wider pause before a bump, for the same stars. A round counts as helped only when Helper was on at some point in it.
+
+**The camera.** The camera is orthographic, tilted 65° above the garden and square on, with no yaw. It never scrolls, zooms or shakes: the whole garden is always on screen, under the slim top bar. Phones stay upright for the whole Rail Parade screen, and leaving the screen gives back the app's default rotation. iPads and the web turn freely, and the garden is framed again for the new shape without changing the round.
+
+**The arrow pad.** Off until the child turns on "Show arrows" on the Pause sheet, which is saved as Rail Parade's own setting. When it is on, the garden makes room for a band of arrows along the bottom in portrait, or down the right side in landscape. With a screen reader running, the pad shows anyway.
+
+**Goals and score.** Every level has three stars: bring the level's chicks to the nest; do it with at most one bump; do it with no bumps. The card and the engine read the same numbers.
+
+**Endless.** One fixed open figure-eight garden with two small fern clumps and a four-square snake. It starts at 238 ms a step and gets 11 ms quicker every 10 chicks, until it stops getting quicker at 60 chicks. The line draws at most 40 (the Islander, Rilla and 38 chicks), and the count keeps going. Rilla cheers every 10 chicks, and again when the chosen player passes their own best on the family board. A Finish button ends the run and keeps the score.
+
+**Clever Chicks.** Eight untimed levels in a 10 by 10 garden with no hedges, snake or hearts. Levels 1 to 4 count on by ones, twos and fives. Levels 5 to 8 spell a pictured three-letter word, one letter on each tile. One swipe glides one square in 0.12 s, and then the garden waits. The next right tile lands two to six steps from the Islander, with a wrong tile at least two steps away. The fence and the parade itself are soft stops. A wrong tile bounces the Islander back, costs nothing and leaves the tiles where they were. Stars are for finishing, finishing with at most one wrong tile, and finishing with none.
+
+**Dares.** "6 chicks in a row" (W1-5) and "12 chicks in a row" (W4-3) count chicks gathered in a row without a bump. Their slots, bank, hash and every frozen catalogue field are unchanged from earlier builds.
+
+**Rilla.** "Show me" plays a short round of the real engine: the child's Islander leads Rilla and a chick, with one still picture under Reduce Motion. Level cards, the map and Pause show the child's Islander leading Rilla, who wears the saved outfit, with a chick behind her. On the result card, Rilla and her chick stand beside the Islander. The closet still says "Dress Rilla", at the same star counts. The shelf and Home icon show the Islander leading Rilla and her chicks. Old saves keep their stars, bests, outfits and dare marks, including records made on the 2D board, and nothing is rewritten on load. In test builds the Pause sheet shows a frame meter (Little Island Dev only).
+
+Motion and frame rate are judged on a device. `docs/QA.md` lists the phase 1 gate journeys.
 
 ## Crab Crossing
 
@@ -236,7 +257,7 @@ Motion and frame rate are judged on a device, because the simulator shows only t
 
 ## Grid games: Feel v2 verification (historical), 28 October 2026
 
-This receipt covers Rail Parade and the 2D Crab Crossing board that the 3D crossing has since replaced. The Crab Crossing parts are kept as history only.
+This receipt covers the 2D Rail Parade and Crab Crossing boards, both since replaced by 3D games. It is kept as history only.
 
 Final gameplay source `e7c1388`, cache `little-island-e4e1b7e06ca5`, Node 22.22.3. `npm run check` passed typecheck, lint, **918 tests / 60 files** and production web export (5,848 bundled resources). Doctor passed **21/21**; the advisory Impeccable 4.6.0 scan returned `[]`. The final receipt commit changes documentation only.
 
@@ -248,7 +269,7 @@ Mac Chromium scheduling after warmup: Rail W1-1 played clear, **1,408 intervals,
 
 QA caught and fixed a winning touch reaching the newly mounted result menu, a portrait-tablet HUD overlapping the header, and the last learning move retaining its previous pose. The final learning step now has an independent 120 ms visual clock before celebration, and its completed distractor is removed rather than displaying an expired number. Clears now retain the control until finger-up and then show a 300 ms celebration; measured-height caps keep the HUD and Finish reachable. Earlier capture faults (remote video retrieval, route-model catchup and compressed scheduled input) and failed attempts remain beside their final retests. The final required and extra ledgers contain no failed or unrun entries.
 
-No new speech keys, voice assets, packages, save schema or protected integration files changed. Shared grid edits are `grid/Art.tsx` (memoized backdrop and exact-width lane art), `grid/Controls.tsx` (repeat/keyboard and touch-release tracking), and new `grid/Feedback.tsx` (450 ms local effects). Native/simulator/Android, VoiceOver, physical sound/haptics and family acceptance were not run; the brief forbids simulators. Independent final-code review, combined native acceptance and release remain with the lead. No PR, merge, release or public publication was performed. Owned browser contexts/processes and preview are cleaned; no Metro, simulator, emulator or container was started, and no runtime resource is handed off. The branch/worktree is retained for integration.
+No new speech keys, voice assets, packages, save schema or protected integration files changed. Shared grid edits were `grid/Art.tsx` (memoized backdrop and exact-width lane art), the shared grid controls (repeat/keyboard and touch-release tracking) and a new shared grid feedback file (450 ms local effects); the controls and feedback files have since been removed. Native/simulator/Android, VoiceOver, physical sound/haptics and family acceptance were not run; the brief forbids simulators. Independent final-code review, combined native acceptance and release remain with the lead. No PR, merge, release or public publication was performed. Owned browser contexts/processes and preview are cleaned; no Metro, simulator, emulator or container was started, and no runtime resource is handed off. The branch/worktree is retained for integration.
 
 ## Grid games v1 verification receipt (historical)
 

@@ -95,7 +95,8 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
       'lagoon-power -> runEffects.power', 'lagoon-thump -> runEffects.hit', 'run-near -> runEffects.near', 'run-edge -> ../../assets/audio/tap.wav',
       'crab-hop -> ../../assets/arcade/kit/hop.wav', 'crab-goal -> ../../assets/arcade/crab-sfx/goal.wav',
       ...['land', 'blocked', 'car-pass', 'car-bump', 'tram-bell', 'tram-pass', 'tram-bump', 'splash', 'milestone'].map(f => `crossing-${f} -> ../../assets/arcade/crossing-sfx/${f}.wav`),
-      ...['step', 'chirp', 'nest', 'mango', 'chick', 'cozy', 'swoosh-up', 'swoosh-right', 'swoosh-down', 'swoosh-left', 'bonk', 'boop', 'rustle', 'cheer']
+      // Rail Parade's 2D step, chirp and nest were retired with the 2D board (p1.13, #222).
+      ...['mango', 'chick', 'cozy', 'swoosh-up', 'swoosh-right', 'swoosh-down', 'swoosh-left', 'bonk', 'boop', 'rustle', 'cheer']
         .map(f => `rail-${f} -> ../../assets/arcade/rail-sfx/${f}.wav`),
       'reef -> ../../assets/arcade/kit/reef-loop.wav', 'song -> ../../assets/arcade/kit/song-loop.wav',
     ];

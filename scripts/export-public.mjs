@@ -250,7 +250,7 @@ export function exportPublic(target) {
       ...['blocked', 'car-bump', 'car-pass', 'land', 'milestone', 'splash', 'tram-bell', 'tram-bump', 'tram-pass'].map(n => `arcade/crossing-sfx/${n}.wav`),
       ...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`),
       ...['snap', 'shell', 'power', 'thump'].map(n => `arcade/lagoon-sfx/${n}.wav`),
-      ...['bonk', 'boop', 'cheer', 'chick', 'chirp', 'cozy', 'mango', 'nest', 'rustle', 'step'].map(n => `arcade/rail-sfx/${n}.wav`),
+      ...['bonk', 'boop', 'cheer', 'chick', 'cozy', 'mango', 'rustle'].map(n => `arcade/rail-sfx/${n}.wav`),
       ...['up', 'right', 'down', 'left'].map(n => `arcade/rail-sfx/swoosh-${n}.wav`)]);
     if (receipt.speechReceipt.engine !== 'Kokoro-82M v1.0' || receipt.speechReceipt.modelLicense !== 'Apache-2.0' || speech.size !== receipt.speechReceipt.keysPerVoice * 2)
       throw new Error('Neural speech receipt and source map disagree.');
