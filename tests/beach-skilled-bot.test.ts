@@ -7,8 +7,10 @@
 import { describe, expect, it } from "vitest";
 import { GLIDE_SPEED, NEAR_TOUCH, WALL_HI, WALL_LO } from "../src/arcade/games/beach-ball/play/constants";
 import { createBeachPlay, type BeachPlayInput, type BeachPlayState } from "../src/arcade/games/beach-ball/play/engine";
+import type { LevelId } from "../src/arcade/types";
 import { DRAG_STEP, FRAME, LIFT_FRAMES, look, REACTION_FRAMES, SkilledBot } from "./helpers/beach-skilled-bot";
-import { DOUBLE_LANDINGS_ALLOWED, fault, isPinned, isStuck, landingShortfall, playSkilled, SEEDS, shortfall, sweepSeeds, tooMany, verdict, type Match, type Player } from "./helpers/beach-skilled-sweep";
+import { ALLOWED_MISSES, ALLOWED_MOST, type AllowedMiss } from "./helpers/beach-skilled-allowed";
+import { fault, isPinned, isStuck, landingShortfall, ledgerFaults, playSkilled, SEEDS, shortfall, sweepSeeds, verdict, type Match, type Player } from "./helpers/beach-skilled-sweep";
 
 /** Runs `change` on the state the bot is shown, while the match itself plays on untouched. */
 const shown = (change: (s: BeachPlayState) => BeachPlayState) => (s: BeachPlayState): Player => {
@@ -177,43 +179,58 @@ describe("the sweep can fail", () => {
   });
 });
 
-describe("the allowance for double landings no hand can save", () => {
+describe("the ledger of double landings no hand can save", () => {
   const clean = playSkilled("w5-1", "steady", true, SEEDS[0]),
     miss = (more: Partial<Match> = {}): Match => ({ ...clean, conceded: 1, stars: 2, ...more }),
+    entry = ({ level, strength, helper, seed }: AllowedMiss): AllowedMiss => ({ level, strength, helper, seed }),
     unsavable = () => 5;
 
-  it("is off until the family has answered", () => {
-    expect(DOUBLE_LANDINGS_ALLOWED).toBe(false);
-    expect(fault(clean)).toBeNull();
-    expect(verdict([clean, miss()])).toHaveLength(1);
-    expect(tooMany([clean, miss()])).toHaveLength(1);
-    expect(tooMany([clean])).toEqual([]);
+  it("keeps to the ruling", () => {
+    expect(ledgerFaults()).toEqual([]);
+    expect(ALLOWED_MOST).toBe(10);
   });
 
-  it("forgives one unsavable point, and nothing else", () => {
-    const judged = (m: Match, short = unsavable) => verdict([m], true, short);
-    expect(judged(miss())).toEqual([]);
-    expect(judged(miss(), () => 0)).toHaveLength(1);
-    expect(judged(miss(), () => -Infinity)).toHaveLength(1);
-    expect(judged(miss({ conceded: 2, stars: 1 }))).toHaveLength(1);
-    expect(judged(miss({ won: false, stars: 0 }))).toHaveLength(1);
-    expect(judged(miss({ timeout: true }))).toHaveLength(1);
-    expect(judged(miss({ rally: 37 }))).toHaveLength(1);
-    expect(judged(miss({ still: 1.5 }))).toHaveLength(1);
-    expect(judged(miss({ wall: 0.25 }))).toHaveLength(1);
+  it("is refused with an entry too many, two on a level, a repeat, a one-ball level or a seed no sweep plays", () => {
+    const levels = ["w3", "w4"].flatMap((world) => Array.from({ length: 8 }, (_, k) => `${world}-${k + 1}` as LevelId)),
+      full = levels.slice(0, ALLOWED_MOST).map((level) => entry(miss({ level }))),
+      [first] = full;
+    expect(ledgerFaults(full)).toEqual([]);
+    expect(ledgerFaults([...full, { ...first, level: levels[ALLOWED_MOST] }])).toEqual([expect.stringContaining("at most 10 may be")]);
+    expect(ledgerFaults([first, { ...first, seed: SEEDS[1] }])).toEqual([expect.stringContaining("already has an entry")]);
+    expect(ledgerFaults([first, { ...first }])).toEqual([expect.stringContaining("listed twice")]);
+    expect(ledgerFaults([{ ...first, seed: 7 }])).toEqual([expect.stringContaining("not one of the sweep's seeds")]);
+    for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(ledgerFaults([{ ...first, level }])).toEqual([expect.stringContaining("one-ball level")]);
   });
 
-  it("never forgives a one-ball level", () => {
-    for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(verdict([miss({ level })], true, unsavable)).toHaveLength(1);
+  it("must match the misses exactly, so a new miss fails and so does an entry that is out of date", () => {
+    const listed = [entry(clean)];
+    expect(verdict([clean], [])).toEqual([]);
+    expect(verdict([miss()], listed, unsavable)).toEqual([]);
+    expect(verdict([miss()], [], unsavable)).toEqual([expect.stringContaining("add it to tests/helpers/beach-skilled-allowed.ts")]);
+    expect(verdict([clean], listed)).toEqual([expect.stringContaining("remove its entry")]);
+    // An entry speaks for its own match alone.
+    for (const other of [{ level: "w5-2" }, { strength: "zippy" }, { helper: false }, { seed: SEEDS[1] }] as const)
+      expect(verdict([miss(), miss(other)], listed, unsavable)).toHaveLength(1);
   });
 
-  it("forgives one miss for each setting, and three in each file", () => {
-    const [a, b, c] = [miss(), miss({ seed: SEEDS[1] }), miss({ helper: false })];
-    expect(verdict([a, c], true, unsavable)).toEqual([]);
-    expect(verdict([a, b, c], true, unsavable)).toHaveLength(1);
-    expect(tooMany([a, c, clean], true)).toEqual([]);
-    expect(tooMany([a, b, c], true)).toEqual([]);
-    expect(tooMany([a, b, c, a], true)).toHaveLength(1);
+  it("excuses one unsavable point, and nothing else", () => {
+    const judged = (m: Match, short = unsavable) => verdict([m], [entry(m)], short);
+    expect(judged(miss(), () => 0)).toEqual([expect.stringContaining("a save was not ruled out")]);
+    expect(judged(miss(), () => -Infinity)).toEqual([expect.stringContaining("a save was not ruled out")]);
+    expect(judged(miss({ conceded: 2, stars: 1 }))).toEqual([expect.stringContaining("exactly 1 point")]);
+    const faults: Partial<Match>[] = [{ won: false, stars: 0 }, { timeout: true }, { rally: 37 }, { still: 1.5 }, { loose: 6 }, { wall: 0.25 }];
+    for (const more of faults) expect(judged(miss(more))).toEqual([expect.stringContaining("no ruling allows that")]);
+    for (const level of ["w1-1", "w2-8", "learn-3"] as const) expect(judged(miss({ level }))).toEqual([expect.stringContaining("one-ball match")]);
+  });
+
+  it("accepts a real miss the real proof bears out, and refuses a real one that could be saved", () => {
+    const real = ALLOWED_MISSES.slice(0, 1).map((m) => playSkilled(m.level, m.strength, m.helper, m.seed));
+    expect(verdict(real)).toEqual([]);
+    expect(verdict(real, [])).toHaveLength(1);
+    // This pair could have been met by two exact moves, so no entry can excuse it.
+    const near = playSkilled("w4-8", "gentle", false, 1244284);
+    expect(near.conceded).toBe(1);
+    expect(verdict([near], [entry(near)])).toEqual([expect.stringContaining("a save was not ruled out")]);
   });
 
   it("tells a pair that cannot be saved from one that can", () => {

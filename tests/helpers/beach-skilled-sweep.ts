@@ -10,26 +10,22 @@
  *     with no paddle touch and no point. The slowest ball climbs 92 u/s, so even one that turns
  *     around once leaves a 40 u band within about 1.3 s, and it crosses the whole court in under 5 s.
  *   - A ball is pinned when, while live and between the two paddles' lines, it stays within 1 u of a
- *     side wall's contact line for 0.25 s. A ball past a paddle's line is already a point and is gone
- *     in under half a second, so the wall it flies out along does not hold it.
+ *     side wall's contact line for 0.25 s. A ball past a paddle's line can only be saved by a rounded
+ *     end of the paddle, and only for the next 24 u. Otherwise it flies on out of the court for a
+ *     point, which takes up to about 1.1 s at the slowest speeds, so the wall beside it there does not
+ *     hold it. If it stopped there instead, it would still count as stuck.
  * Both are judged on every 60 Hz frame of every match.
+ *
+ * Every match must be clean except the few listed in tests/helpers/beach-skilled-allowed.ts, under the
+ * family's ruling beach-ball-skilled-bot-1. Each of those is won with 2 stars, after one point lost to
+ * a double landing that no hand could save.
  */
 import { CAP_R, CAP_REACH, CONTACT_Y, GLIDE_SPEED, LOCK, MID_X, NEAR_TOUCH, PADDLE_Y, TICK, TICKS_PER_SECOND, WALL_HI, WALL_LO, railMax, railMin } from "../../src/arcade/games/beach-ball/play/constants";
 import { clampRail } from "../../src/arcade/games/beach-ball/play/controls";
 import { beachPlayReduce, beachPlayResult, beachPlayStep, courtOf, createBeachPlay, paddleWidth, type BeachPlayInput, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
 import type { LevelId } from "../../src/arcade/types";
+import { ALLOWED_MISSES, ALLOWED_MOST, type AllowedMiss } from "./beach-skilled-allowed";
 import { FRAME, SkilledBot } from "./beach-skilled-bot";
-
-/**
- * This says whether a few matches may end with 2 stars because a double landing could not be saved.
- * The spec wants 3 stars every time, so it stays false until the family has answered whether an
- * unlucky pair of serves may be allowed. Nothing else turns the allowance on.
- */
-export const DOUBLE_LANDINGS_ALLOWED: boolean = false;
-/** With the allowance on, this many matches may miss for one level, strength and Helper setting. */
-export const MISSES_PER_SETTING = 1;
-/** With the allowance on, this many matches may miss in one test file that plays two-ball levels. */
-export const MISSES_PER_FILE = 3;
 
 /** The sweep's own seeds: 1001, 8920, and so on to 309842. */
 export const SEEDS: readonly number[] = Array.from({ length: 40 }, (_, k) => (1001 + k * 7919) >>> 0);
@@ -235,40 +231,56 @@ export function landingShortfall(m: Pick<Match, "level" | "strength" | "helper" 
   return s.points[1] === 0 || pair === null || s.tick - pair.tick > TICKS_PER_SECOND ? -Infinity : shortfall(pair);
 }
 
+const LEDGER = "tests/helpers/beach-skilled-allowed.ts";
+const same = (a: AllowedMiss, b: AllowedMiss) => a.level === b.level && a.strength === b.strength && a.helper === b.helper && a.seed === b.seed;
+const named = (m: AllowedMiss) => `${m.level} ${m.strength}, Helper ${m.helper ? "on" : "off"}, seed ${m.seed}`;
+/** How many balls the real court puts in play for a match. */
+const ballsIn = (m: AllowedMiss) => courtOf(createBeachPlay(m.level, m.seed, m.helper, "solo", m.strength)).balls;
+
+/** Why the ruling can never allow this match, or null when it was a double landing no hand could save. */
+function barred(m: Match, short: (m: Match) => number): string | null {
+  if (fault({ ...m, conceded: 0, stars: 3 }) !== null) return "no ruling allows that";
+  if (ballsIn(m) !== 2) return "a one-ball match must always earn 3 stars";
+  if (m.conceded !== 1 || m.stars !== 2) return "an allowed miss costs exactly 1 point";
+  const by = short(m);
+  return by > 0 ? null : `a save was not ruled out (${by.toFixed(1)} u short)`;
+}
+
 /**
- * Everything wrong with some matches, in words. Every match must be clean. With the allowance on, a
- * two-ball match may instead end with 2 stars, but only by one point, only when that point was a double
- * landing no hand could save, and only once for each level, strength and Helper setting. A one-ball match
- * must always be clean.
+ * Everything wrong with some matches, in words. Their misses must be exactly the ones the ledger lists for
+ * them: a miss that is not listed is wrong, and so is a listed match that is clean. Each miss must also be
+ * one the ruling can allow, so listing a match excuses nothing but one point no hand could save.
  */
-export function verdict(matches: readonly Match[], allowed = DOUBLE_LANDINGS_ALLOWED, short: (m: Match) => number = landingShortfall): string[] {
-  const found: string[] = [],
-    perSetting = new Map<string, number>();
+export function verdict(matches: readonly Match[], ledger: readonly AllowedMiss[] = ALLOWED_MISSES, short: (m: Match) => number = landingShortfall): string[] {
+  const found: string[] = [];
   for (const m of matches) {
-    const wrong = fault(m);
-    if (wrong === null) continue;
-    const otherwise = fault({ ...m, conceded: 0, stars: 3 }),
-      twoBalls = courtOf(createBeachPlay(m.level, m.seed, m.helper, "solo", m.strength)).balls === 2;
-    if (!allowed || !twoBalls || otherwise !== null || m.conceded !== 1 || m.stars !== 2) {
-      found.push(wrong);
+    const wrong = fault(m),
+      listed = ledger.some((entry) => same(entry, m));
+    if (wrong === null) {
+      if (listed) found.push(`${named(m)}: this match is clean now, so remove its entry from ${LEDGER} in the same pull request`);
       continue;
     }
-    const by = short(m);
-    if (!(by > 0)) {
-      found.push(`${wrong}, and a save was not ruled out (${by.toFixed(1)} u short)`);
-      continue;
-    }
-    const setting = [m.level, m.strength, m.helper].join(),
-      count = (perSetting.get(setting) ?? 0) + 1;
-    perSetting.set(setting, count);
-    if (count > MISSES_PER_SETTING) found.push(`${wrong}, which is miss ${count} for this level, strength and Helper setting`);
+    const why = barred(m, short);
+    if (why !== null) found.push(`${wrong}, and ${why}, so fix the cause and do not list it in ${LEDGER}`);
+    else if (!listed)
+      found.push(
+        `${wrong}, and no hand could have saved it (${short(m).toFixed(1)} u short), so either fix the cause or add it to ${LEDGER} in a pull request that says why; the list may hold at most ${ALLOWED_MOST} matches and one for each level`,
+      );
   }
   return found;
 }
 
-/** What is wrong with the number of misses in one test file. No file sees the whole sweep, so each keeps to a share of its own. */
-export function tooMany(matches: readonly Match[], allowed = DOUBLE_LANDINGS_ALLOWED): string[] {
-  const misses = matches.filter((m) => fault(m) !== null).length,
-    most = allowed ? MISSES_PER_FILE : 0;
-  return misses > most ? [`${misses} matches missed in this file, and at most ${most} may`] : [];
+/** Everything in a ledger that breaks the ruling, in words. */
+export function ledgerFaults(ledger: readonly AllowedMiss[] = ALLOWED_MISSES): string[] {
+  const found: string[] = [];
+  if (ledger.length > ALLOWED_MOST) found.push(`${ledger.length} matches are listed, and at most ${ALLOWED_MOST} may be`);
+  ledger.forEach((entry, k) => {
+    const before = ledger.slice(0, k);
+    if (before.some((other) => same(other, entry))) found.push(`${named(entry)}: it is listed twice`);
+    else if (before.some((other) => other.level === entry.level)) found.push(`${named(entry)}: its level already has an entry`);
+    if (ballsIn(entry) !== 2) found.push(`${named(entry)}: it is on a one-ball level`);
+    // The sweep would never play such a match, so its entry could never be found out of date.
+    if (!SEEDS.includes(entry.seed)) found.push(`${named(entry)}: it is not one of the sweep's seeds`);
+  });
+  return found;
 }
