@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { emptySave, parseSave } from '../../src/state/validation';
 import { migrateProfiles, encodeSave } from '../../src/state/profiles';
 import { addLearner } from '../../src/learn/learners';
-import { emptyChallenge, registerSaveContent, validChallengeSession, type SaveCatalog, type ChallengeSession } from '../../src/state/challenge';
+import { emptyChallenge, registerSaveContent, saveCatalog, validChallengeSession, type SaveCatalog, type ChallengeSession } from '../../src/state/challenge';
 import { catalogManifest } from '../../src/state/catalogManifest';
 import { prepareSessionContent } from '../../src/state/sessionContent';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { BYTE_MODEL, modelEntries, verifyByteModel, type ByteModelRow } from './
 import { bakeFamily, familyActual, readCatalog, saveCatalogBanks, verifyCatalog, type CatalogDirs } from './pipeline';
 
 /**
- * Full-scale stand-in for the 62,647-entry catalog: real packing, real manifests and the real
+ * Full-scale stand-in for the 65,083-entry catalog: real packing, real manifests and the real
  * loader, with padded rows at each family's modelled size. It measures the format, not real content.
  */
 type Pad = { text: string };
@@ -67,10 +67,19 @@ export const percentile = (values: readonly number[], p: number) => [...values].
  */
 export const LAUNCH_SAMPLES = 60;
 
+/**
+ * Empties this process's save catalog. The fixture stands in for the whole shipped catalog and uses the same slots, and
+ * importing the save parser has already registered the real banks, which can't be replaced.
+ */
+function clearSaveCatalog() {
+  for (const registered of [saveCatalog.banks, saveCatalog.codecs, saveCatalog.dares, saveCatalog.contexts]) (registered as Map<unknown, unknown> | Set<unknown>).clear();
+}
+
 /** Same structural parser used at startup, plus the single-session work deferred to Continue. */
 async function measurePausedLaunch(dirs:CatalogDirs,root:import('../../src/puzzles/bank').RootIndex,banks:ReturnType<typeof saveCatalogBanks>,metadata:string) {
   const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
   const catalog:SaveCatalog={banks:new Map(banks.map(b=>[b.slot,b])),codecs:new Map(banks.map(b=>[`${b.engine}-v1`,{game:b.engine,cove:true,budget:{wrapper:700,draft:3396,undo:0,audit:0},validate:(s:ChallengeSession)=>s.payload===0,evaluate:()=>null,canStart:()=>true,extends:()=>true}])),contexts:new Set(),dares:new Map()};
+  clearSaveCatalog();
   const registrationStart=performance.now();registerSaveContent(catalog,catalogManifest(catalog));const registrationMs=performance.now()-registrationStart;
   const sizes=new Map(banks.map(b=>[b.slot,readFileSync(join(dirs.content,'assets',`p${b.slot}.lipuzzle`)).byteLength]));
   const bySize=(a:typeof banks[number],b:typeof banks[number])=>sizes.get(b.slot)!-sizes.get(a.slot)!;
