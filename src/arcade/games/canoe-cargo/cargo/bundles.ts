@@ -8,6 +8,7 @@
  * open space return every bundle to exactly the same hold cells.
  */
 import { nextRandom } from "../../../types";
+import { isVoyage, voyageShares, type CargoLevelId } from "./pace";
 
 export type Cell = readonly [number, number];
 export type BundleId = "twin-crate" | "bamboo-plank" | "corner-basket" | "lashed-square" | "canoe-mast" | "outrigger-boom";
@@ -48,9 +49,11 @@ export function bundleCells(piece: Pick<CargoPiece, "bundle" | "turn">): readonl
 /**
  * Draws the next bundle: a whole bag of six, shuffled Fisher–Yates, is used up before another is
  * opened. The commodity is drawn apart from the shape; a value of 1 to 3 is drawn only when the
- * round counts row sums (Number Voyage), otherwise every parcel is worth 1.
+ * level counts row sums (Number Voyage), otherwise every parcel is worth 1. The value takes one draw
+ * whatever the level's shares (pace.ts `VOYAGE_SHARES`), so a seed gives the same shapes, commodities
+ * and bag order on every Number Voyage level.
  */
-export function drawBundle(seed: number, bag: readonly number[], numbered: boolean): { seed: number; bag: number[]; piece: CargoPiece } {
+export function drawBundle(seed: number, bag: readonly number[], level: CargoLevelId): { seed: number; bag: number[]; piece: CargoPiece } {
   let remaining = [...bag],
     n: number;
   if (!remaining.length) {
@@ -65,9 +68,10 @@ export function drawBundle(seed: number, bag: readonly number[], numbered: boole
   [seed, n] = nextRandom(seed);
   const kind = cargoKinds[Math.floor(n * cargoKinds.length)];
   let value = 1;
-  if (numbered) {
+  if (isVoyage(level)) {
     [seed, n] = nextRandom(seed);
-    value = 1 + Math.floor(n * 3);
+    const shares = voyageShares(level);
+    value = !shares ? 1 + Math.floor(n * 3) : n * 100 < shares[0] ? 1 : n * 100 < shares[0] + shares[1] ? 2 : 3;
   }
   return { seed, bag: remaining, piece: { bundle, turn: 0, kind, value } };
 }
