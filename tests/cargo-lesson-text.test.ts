@@ -247,7 +247,7 @@ describe('the words under Show me', () => {
       const helper = typeof play.helperDetail === 'function' ? play.helperDetail(learningOf(level), level) : play.helperDetail;
       expect(helper, name(level)).not.toMatch(RETIRED);
     }
-    for (const label of [words.surfaceLabel(false), words.surfaceLabel(true), words.surfaceLabel(false, 12), words.CARGO_HINT]) expect(label).not.toMatch(RETIRED);
+    for (const label of [words.surfaceLabel(false), words.surfaceLabel(true), words.surfaceLabel(false, 12), words.surfaceLabel(false, null, true), words.CARGO_HINT]) expect(label).not.toMatch(RETIRED);
   });
 });
 
