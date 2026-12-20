@@ -54,7 +54,8 @@ export function roundLines(round: RoundOf): string[] {
   if (round === 'endless') return ['Free play'];
   const lines = [levelLine(round)];
   for (const dare of arcadeDares.filter((d) => d.game === 'fruit-bat-flight' && d.level === round.id))
-    for (const title of new Set([dare.title, FLIGHT_DARE_WORDS[dare.level as keyof typeof FLIGHT_DARE_WORDS][0]])) lines.push(`${levelLine(round)}\u00a0· Dare: ${title}`);
+    // The new flight's words where it has its own; a dare without them keeps today's title alone.
+    for (const title of new Set([dare.title, (FLIGHT_DARE_WORDS as Partial<Record<string, readonly [string, string]>>)[dare.level]?.[0] ?? dare.title])) lines.push(`${levelLine(round)}\u00a0· Dare: ${title}`);
   return lines;
 }
 /** Every round line the flying worlds can show: each level's, with its dares, and Free play. */

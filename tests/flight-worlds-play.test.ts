@@ -729,10 +729,13 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
   /**
    * Where the slot can't stay above the clamp: upright, the header alone ends so low that the slot, at the HUD's top,
    * ends past it. Worked out from the rules, not named by screen, and pinned (`NO_ROOM_FOR_SLOT`: `*` is every round)
-   * so it can't spread unseen. #425 asks the program lead whether it may stay.
+   * so it can't spread unseen. It must match what the rules work out both ways.
    */
   const noRoomForSlot = (s: Screen, header: number) => s.width < s.height && header + HUD_STYLE.top + STILL_CUE_PILL.height > CLAMP * s.height;
-  /** The smallest phone at the largest text, every round: the header is 136 to 139 pt and the clamp is at 159. */
+  /**
+   * The smallest phone at the largest text, every round: the header is 136 to 139 pt and the clamp is at 159.
+   * Agreed by the program lead, to be removed by p1.16 (#427).
+   */
   const NO_ROOM_FOR_SLOT: Record<string, readonly string[]> = { '320x568 largest': ['*'] };
   const roundId = (r: Round) => (r === 'endless' ? 'endless' : r.id);
   const slotListed = (screen: string, r: Round) => (NO_ROOM_FOR_SLOT[screen] ?? []).some((p) => p === '*' || p === roundId(r));
@@ -788,7 +791,9 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
               if (noRoomForSlot(s, header) && slotListed(screen, r)) past.add(label);
               else fails.push(`${label}: reaches ${slot.y1} pt, past the clamp at ${clamp.toFixed(0)} pt`);
             }
-            if (slot.y1 > hudOf(s, text, r).y1) fails.push(`${label}: taller than the HUD row`);
+            // Where this test puts the slot is where the board's HUD row starts (play/layout.ts `hudBox`), and the slot fits across it.
+            const hud = hudOf(s, text, r);
+            if (slot.x0 !== hud.x0 || slot.y0 !== hud.y0 || slot.x1 > hud.x1) fails.push(`${label}: not at the start of the HUD row`);
           }
         }
     expect(fails).toEqual([]);
@@ -811,7 +816,8 @@ describe('Reduce Motion: the still cues stand in the HUD, in one slot kept for t
     let shown = 0;
     const fails: string[] = [];
     const fail = (what: string) => { if (fails.length < 8) fails.push(what); };
-    for (const id of ['w4-8', 'w5-8', 'w6-8'] as const) {
+    // w4-4 with its dare has the tallest header, so the lowest slot (184 pt on the smallest phone at the largest text).
+    for (const id of ['w4-4', 'w4-8', 'w5-8', 'w6-8'] as const) {
       const level = flightLevel(id)!;
       const course = courseFor(level, level.seeds[0]);
       for (const s of SCREENS)
