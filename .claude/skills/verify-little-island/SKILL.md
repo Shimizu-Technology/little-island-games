@@ -23,14 +23,15 @@ node scripts/verify-game/latency.mjs                     # every game
 node scripts/verify-game/latency.mjs rail-parade:left    # one input
 ```
 
-Playwright is not a dependency of the app: `npm i -g playwright`, or set `PLAYWRIGHT` to its folder. `CHROME` picks another browser, and `SHOTS=<folder>` saves pictures.
+Playwright is not a dependency of the app: `npm i -g playwright`, or set `PLAYWRIGHT` to its folder. `CHROME` picks another browser, `DIST` another export, and `SHOTS=<folder>` saves pictures. Any failure, or nothing measured at all, exits with 1.
 
 - **Pass:** the picture visibly changes on the first frame after the input.
 - **`FAIL … frame 2` or later:** the game waits before it answers. Fix it before anyone plays it.
 - **`couldn't line up the rounds`:** nothing was measured. Run it again; if it keeps failing, something in the round isn't seeded or uses the real clock.
-- **`skip`:** level 1 is still 2D in this export. That is not a pass.
+- **`skip`:** a game marked `off` in the script, whose level 1 is still 2D. That is not a pass.
+- **`no 3D picture came`:** the game should be 3D and isn't, or it didn't load in 90 seconds.
 
-A new 3D game adds one line to `CHECKS` in that script, with the inputs its controls use.
+A new 3D game adds one line to `CHECKS` in that script, with the inputs its controls use. When a game's 3D switch goes on, take away its `off`.
 
 The clock is frozen, so a busy computer can't change the result. It also means this says nothing about smoothness, and nothing about the delay of a phone's touch screen, native gesture handling or display.
 
@@ -38,7 +39,7 @@ The clock is frozen, so a busy computer can't change the result. It also means t
 
 Play each journey in the game's spec at phone (390×844), landscape (844×390) and iPad (1133×744) sizes. Also check:
 
-- Pause, Escape and P on the web, and that leaving during the ending still saves the result.
+- Pause and Resume, and that leaving during the ending still saves the result. On the web, also any keys the game has for Pause (Canoe Cargo in 3D has Escape and P).
 - Reduce Motion, Helper on and off, and each Home sky and weather that the game draws.
 - The Show me sheet: the start button is on screen without scrolling.
 
@@ -48,7 +49,7 @@ Look at every picture you save. A saved file nobody opened is not evidence.
 
 A simulator draws 3D in software and can stall on a busy computer, so a stall there isn't a game fault, and a pass there isn't proof of speed. List these as **not checked** until a person has done them on a real iPhone or iPad:
 
-- touch delay and smoothness (test builds have a frame meter in the Pause sheet)
+- touch delay and smoothness (test builds have a frame meter in the Pause sheet of every 3D game except Lagoon Run)
 - sound and haptics
 - VoiceOver, spoken
 
