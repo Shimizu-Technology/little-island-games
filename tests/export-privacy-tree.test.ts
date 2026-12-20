@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { LIBRARY_ITEM_FILES, LIBRARY_RECORD_FILES, heldLibrary, publicBytes, publicPaths, publicReadme, scanFile } from '../scripts/export-public.mjs';
+import { LIBRARY_ITEM_FILES, LIBRARY_RECORD_FILES, heldLibrary, privateNames, publicBytes, publicPaths, publicReadme, scanFile } from '../scripts/export-public.mjs';
 
 // Report file names, ids and booleans only: the guard's matches must never be printed from a public repo.
 const fails = (path: string, bytes: Buffer | string) => {
@@ -35,5 +35,17 @@ describe('public export privacy guard over the source tree', () => {
     const failingHeld = items.filter(item => ids.has(item.id) && fails(path, JSON.stringify(item, null, 2))).map(item => item.id);
     expect(fails(path, bytes)).toBe(failingHeld.length > 0);
     expect(fails(path, publicBytes(path))).toBe(false);
+  });
+
+  // docs/ never reaches the export, but this repo is public too. The owner's name stays; the family's may not appear.
+  it.skipIf(!existsSync('docs'))('names no family member in docs/ or README.md', () => {
+    const [child, owner, reviewer] = privateNames as string[];
+    expect(owner).toHaveLength(4);
+    const named = new RegExp(`(?<![a-z])(?:${child}|${reviewer})(?![a-z])`, 'i');
+    const pages = (readdirSync('docs', { recursive: true }) as string[]).filter(path => /\.(?:md|json|txt|html|csv|svg)$/.test(path)).map(path => `docs/${path}`);
+    expect(pages.length).toBeGreaterThan(50);
+    const failures = [...pages, 'README.md'].filter(path => named.test(path) || named.test(readFileSync(path, 'utf8')));
+    // A record of what the family decided about the Library, kept as it was written (see the held records above).
+    expect(failures).toEqual(['docs/library/review/content-pass/decisions-reconciled.json']);
   });
 });

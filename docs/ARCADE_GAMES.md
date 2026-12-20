@@ -2,7 +2,7 @@
 
 ## Shell Song
 
-Feel v2 worker, 28 October 2026, branch `feat/feel-song`, based on `c872d1b`. Sources: `ARCADE_FEEL.md`, `ARCADE_KIT.md`, the feel audit and `full-feel-g5.md`. Shell Song is offline musical memory for Stassie and family. The repeat turn is untimed. The shared kit owns learner progress, earned stars, Helper migration, pause, game over and retry; active songs are not saved.
+Feel v2 worker, 28 October 2026, branch `feat/feel-song`, based on `c872d1b`. Sources: `ARCADE_FEEL.md`, `ARCADE_KIT.md`, the feel audit and `full-feel-g5.md`. Shell Song is offline musical memory for the family. The repeat turn is untimed. The shared kit owns learner progress, earned stars, Helper migration, pause, game over and retry; active songs are not saved.
 
 Normal play has three hearts; Helper adds two hearts and 120 ms to each note without showing answers. Each wrong note costs a heart and replays the same phrase, with a short shell shake/dim and the shared hit reaction. Zero hearts shows Game over, score/best and instant Try again. Earned progress survives a loss. Stars: one for completion, two for at most one slip, three for zero slips. Optional replay is free. Learning retains its slow 3,200 ms cadence, unlimited mistakes, phoneme narration, explicit help and untimed picture choice.
 
@@ -173,7 +173,7 @@ Resource disposition: no Metro or simulators were started. Preview PID 77506 was
 
 ## Rail Parade
 
-Feel v2 worker, 28 October 2026, `feat/feel-grid`, integration base `c872d1b`. Sources: `ARCADE_FEEL.md`, `ARCADE_KIT.md`, the G3 brief and `feel-audit/REPORT.md`. Private offline play for Stassie and family; the lead owns integration, native builds and physical acceptance. The earlier grid receipt below records the superseded v1 behavior.
+Feel v2 worker, 28 October 2026, `feat/feel-grid`, integration base `c872d1b`. Sources: `ARCADE_FEEL.md`, `ARCADE_KIT.md`, the G3 brief and `feel-audit/REPORT.md`. Private offline play for the family; the lead owns integration, native builds and physical acceptance. The earlier grid receipt below records the superseded v1 behavior.
 
 Rilla leads chicks through a 10×10 garden. Touch-down arrows and 16 px mid-move swipes share the same two-turn buffer. Reversals are rejected against the last queued direction. An in-flight move finishes before a buffered turn begins. Every body sprite interpolates in cell space; corners lean while grid collisions remain deterministic. Chicks appear with their pickup event, and each is worth 40 points. Short local score particles replace board-covering warnings.
 

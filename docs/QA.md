@@ -4,7 +4,7 @@ For the program/4.0 required coverage, execution protocol and historical observa
 
 The learning-growth/build13 implementation and its remaining device/audio acceptance are recorded in [LEARNING_GROWTH.md](LEARNING_GROWTH.md). This is the historical first-release ledger. Current V2 source/build evidence, remaining integration gates and physical family checks are recorded in [V2_QA.md](V2_QA.md). Leon has explicitly authorized reviewed source integration and an internal beta; physical/child and public-release acceptance remain separate.
 
-Executor: agent for automated/browser/simulator checks; Leon/Stassie for physical-device usability. Comprehensive first-release scope. Record exact source/build and evidence before calling a scenario passed. Case status includes every required device dimension; browser-only coverage remains partial until native acceptance is recorded.
+Executor: agent for automated/browser/simulator checks; Leon/the child for physical-device usability. Comprehensive first-release scope. Record exact source/build and evidence before calling a scenario passed. Case status includes every required device dimension; browser-only coverage remains partial until native acceptance is recorded.
 
 | ID  | Required journey                              | Expected outcome                                                  | Status                                                           |
 | --- | --------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -21,7 +21,7 @@ Executor: agent for automated/browser/simulator checks; Leon/Stassie for physica
 | A11 | Parent backup/restore and bad/older saves     | Validated restore; errors recoverable without losing original     | PARTIAL — recorded browser/native passes; remaining matrix below |
 | A12 | iPhone/iPad portrait/landscape                | Reachable touch controls, legible boards, no clipped content      | PARTIAL — recorded browser/native passes; remaining matrix below |
 | A13 | Sound off, larger text, screen-reader labels  | Essential instructions remain understandable                      | PARTIAL — recorded browser/native passes; remaining matrix below |
-| A14 | Stassie physical iPad observation             | Independently choose/move/help/resume/replay                      | BLOCKED — physical device unavailable                            |
+| A14 | Child's physical iPad observation           | Independently choose/move/help/resume/replay                      | BLOCKED — physical device unavailable                            |
 | A15 | Signed family install                         | TestFlight artifact installs on a family device                   | PARTIAL — Leon reports phone installation/use; iPad unverified   |
 
 Simulator/browser checks do not establish physical-device or child usability acceptance. Do not conflate automated checks, review, merged source, build success, and family installation.
@@ -39,7 +39,7 @@ Source 8383e007eed5b8145dd44610f5fb1315667e6a70, Expo 58 browser export 337654db
 - Backups: UI export produced JSON download; UI import/confirmation restored all six sessions and sound settings. Bad startup JSON fixture displayed recovery; explicit fresh start preserved corrupt original before replacement; valid backup restored all six sessions.
 - Offline: stopped owned static server PID42108, verified no listener on 43821. All six routes cold-reloaded from service-worker cache (158entries), instructions audio loaded with no console error, Number Island hint/close updated its persisted turn. This establishes browser offline behavior, not native airplane-mode proof.
 - Browser screenshots: browser-screenshot-127-0-0-1-mvf2lq7r-36d7e006.png (tablet), browser-screenshot-127-0-0-1-mvf2lqa3-ceba0c5c.png (phone), under local T3 browser-artifacts.
-- Remaining: native installed release build, force-close/AI interruption, native keyboard/rotation/larger text, update preservation, signed family installation, and physical Stassie playtest. Do not mark these passed from browser results.
+- Remaining: native installed release build, force-close/AI interruption, native keyboard/rotation/larger text, update preservation, signed family installation, and the child's physical playtest. Do not mark these passed from browser results.
 
 Review: independent engine reviewer found/fixed oversized checkers saves, stale restore snapshots, invalid imported states, and recovery-key collision. Independent UI reviewer found/fixed tutorial replacing full round and hidden final memory scores. Final engine/save recheck and UI/config review passed after Expo 57 alignment; no remaining material source objections. Native artifact acceptance remains separate.
 
@@ -53,7 +53,7 @@ Native dependencies installed using React Native's supported local-tarball envir
 
 Dependency audit residuals are tracked in [DEPENDENCIES.md](DEPENDENCIES.md); the report is not clean and public release requires review of the remaining upstream advisories. Final tooling/docs integration review also found no actionable material issues. CodeRabbit has not supplied a review on the new private repository at the initial PR inspection; independent engine/save and UI/config reviewers are the completed source-review fallback, not a claim of CodeRabbit approval.
 
-Signed native device Release 1.0.0/build 1 succeeded on Xcode 26.6/iphoneos26.5; `codesign --verify --deep --strict` returned 0. The local development profile contains one registered device and expires 2027-02-19. This does not establish Stassie's iPad eligibility or installation. The 13.99 MB local IPA and a SHA256/source manifest are under the sibling `little-island-games-artifacts` directory, outside Git because provisioning metadata belongs locally. No family device was connected at verification.
+Signed native device Release 1.0.0/build 1 succeeded on Xcode 26.6/iphoneos26.5; `codesign --verify --deep --strict` returned 0. The local development profile contains one registered device and expires 2027-02-19. This does not establish the child's iPad eligibility or installation. The 13.99 MB local IPA and a SHA256/source manifest are under the sibling `little-island-games-artifacts` directory, outside Git because provisioning metadata belongs locally. No family device was connected at verification.
 
 The first generic/universal simulator compile failed importing ExpoModulesJSI from ExpoModulesCore during ExpoSymbols compilation. A serialized simulator-only build for the owned iPad mini architecture is being verified; do not treat the successful device compile as a simulator acceptance pass.
 
@@ -75,7 +75,7 @@ Executor: agent with isolated fixtures. Native targets were an iPad mini (6th ge
 - Corrupt-save recovery: while terminated, replaced only the owned fixture's save with unreadable JSON. Cold launch displayed recovery. Build 3 at accessibility-large in iPad landscape scrolled to both fresh-start controls, preserved the exact corrupt original before creating a fresh save, then restored all six sessions through the Files picker. Recovery data remained present after restoration. Screenshots record the clipping before the fix and the reachable controls afterward.
 - Update preservation: installed iPad build 2 over build 1 without uninstalling; all six sessions and settings were exactly equal. Installed iPhone build 3 over build 2; all three phone sessions were exactly equal. Verified installed CFBundleVersion after each update.
 - iPhone: native solo Tic human/computer turn, hint and full undo; secure STAR keyboard entry, Return dismissal, start and letter guess; Checkers B6–A5 and computer response. Safe-area controls and scrolling were reachable. Phone screenshot records the keyboard. Phone landscape and its remaining three game boards were not run.
-- iPad portrait/landscape and larger text were exercised. Actual VoiceOver speech/focus, minimum-iOS hardware performance, real touch accuracy and Stassie's independent usability remain unverified.
+- iPad portrait/landscape and larger text were exercised. Actual VoiceOver speech/focus, minimum-iOS hardware performance, real touch accuracy and the child's independent usability remain unverified.
 
 Final web regression on source 2643aa6: at 375×375, Recovery's scroll container had clientHeight 375 and scrollHeight 521; an actual container scroll reached scrollTop 146. Fresh-start confirmation preserved the malformed original. At 375×667, Tic moves 1,2,3,5,4,6,8,7,9 showed “A good draw!”; undo persisted eight moves. This refresh covers the shared Recovery source change.
 
@@ -85,7 +85,7 @@ Engineering on source 2643aa6: typecheck, lint, 44 regression tests, production 
 
 A10 update preservation passed on both owned simulators. Other rows remain partial where the full mode/device matrix, actual audio/VoiceOver, native Files destination, or in-flight AI interruption is unverified. A14/A15 are blocked because no family iPad/iPhone is connected and the iPad's exact model/OS/profile eligibility is unknown. The PR stays held. Passing engineering/source review and extensive simulator journeys do not finish family release acceptance. Execute each remaining matrix before marking its whole case passed.
 
-The development-signed build 3 IPA and SHA256/source manifest are local in the sibling little-island-games-artifacts directory. This is not an App Store/TestFlight release. The one-device profile does not establish Stassie's iPad eligibility. Public distribution also retains the content-rights and dependency gates documented elsewhere.
+The development-signed build 3 IPA and SHA256/source manifest are local in the sibling little-island-games-artifacts directory. This is not an App Store/TestFlight release. The one-device profile does not establish the child's iPad eligibility. Public distribution also retains the content-rights and dependency gates documented elsewhere.
 
 Final source web cache fingerprint: 82820aa3c993. Stopped owned static server PID 69995 and verified no listener on 43821. All six routes cold-reloaded again from this cache without console errors. Task-owned native simulators were shut down by exact UDID after closing their Device panels; borrowed simulators/services were left running.
 
@@ -99,7 +99,7 @@ This passes beta delivery to the invited account. It does not pass physical inst
 
 ## Family feedback integration, October 19, 2026
 
-Leon explicitly requested review, fixes and merge of PR1 after testing TestFlight build4 on his phone. His screenshots establish adult phone installation, home/Tic/checkers/word play and the reported defects. They do not establish Stassie/iPad/offline/audio/VoiceOver acceptance. TestFlight installation supersedes device-registration requirements for A15. Earlier blanket PR holds above describe the previous agent's release workflow; the current source-integration gates and execution ledger are in [POLISH_REVIEW.md](POLISH_REVIEW.md). Public release and the unfinished family acceptance matrix remain separate and unpassed.
+Leon explicitly requested review, fixes and merge of PR1 after testing TestFlight build4 on his phone. His screenshots establish adult phone installation, home/Tic/checkers/word play and the reported defects. They do not establish the child/iPad/offline/audio/VoiceOver acceptance. TestFlight installation supersedes device-registration requirements for A15. Earlier blanket PR holds above describe the previous agent's release workflow; the current source-integration gates and execution ledger are in [POLISH_REVIEW.md](POLISH_REVIEW.md). Public release and the unfinished family acceptance matrix remain separate and unpassed.
 
 
 ## Math practice and optional practice before play — 26 October 2026

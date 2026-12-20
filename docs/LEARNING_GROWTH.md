@@ -1,6 +1,6 @@
 # Learning that grows with the family
 
-Authorized 26 October 2026 after Leon/Stassie's TestFlight12 feedback. Base 992dd03 (application aba07b2), private 1.6.0(12). Family-first offline collection, no accounts, analytics, purchases, live AI or child-data transmission. Prior held PR13/14 and native acceptance gaps are preserved. Integration owner: parent agent. New isolated branch feat/learning-growth.
+Authorized 26 October 2026 after Leon/the child's TestFlight12 feedback. Base 992dd03 (application aba07b2), private 1.6.0(12). Family-first offline collection, no accounts, analytics, purchases, live AI or child-data transmission. Prior held PR13/14 and native acceptance gaps are preserved. Integration owner: parent agent. New isolated branch feat/learning-growth.
 
 ## Contract and acceptance
 
@@ -34,7 +34,7 @@ Execution began on 26 October 2026. Record exact commit/build, actual UI and per
 | G10 | Full check, Doctor, advisory design scan, final independent code review and required CI | 574 tests/45 files, typecheck/lint, Doctor21/21, final5535-audio web export and advisory scan passed; final release-source CI passed |
 | G11 | Exact unused next private build, signed source/assets, Apple processing and existing tester availability | Passed:1.7.0(13), verified signed source/assets, Apple VALID/IN_BETA_TESTING, existing Leon group; physical installation unverified |
 
-Physical child comfort, actual touch/VoiceOver and Stassie's independent play are operator acceptance, reported separately from agent checks. Sources for the progression direction: Common Core 2.NBT, RF.2 and RL.2; IES elementary math guide (2021). This is practice content, not a certified curriculum or proficiency assessment.
+Physical child comfort, actual touch/VoiceOver and the child's independent play are operator acceptance, reported separately from agent checks. Sources for the progression direction: Common Core 2.NBT, RF.2 and RL.2; IES elementary math guide (2021). This is practice content, not a certified curriculum or proficiency assessment.
 
 
 ## Source and runtime evidence, 26 October 2026

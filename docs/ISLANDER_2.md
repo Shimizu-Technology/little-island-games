@@ -1,6 +1,6 @@
 # Little Island 2.0: the Islander, the Locker, Island Home, and a full-app audit
 
-Authorized 29 October 2026. Stassie loves the arcade and asked for unlockable skins and characters, "like a simple Fortnite locker", and for something like Toca Boca. Leon set the direction:
+Authorized 29 October 2026. The child loves the arcade and asked for unlockable skins and characters, "like a simple Fortnite locker", and for something like Toca Boca. Leon set the direction:
 
 > "for this avatar/islander … you have the home where you can style it and style their home and world and then in each game, that islander is used somehow - like in the subway surfer one, it's the actual character, maybe in the learning ones, it's on the side … doing some like learning animations or in a desk or running or jumping … that way it's like all cohesive … their character means something and … different badges and/or outfits and environments you can unlock based on how far you get in the science or math or reading or the arcade"
 
@@ -141,7 +141,7 @@ Every phase:
 - stronger board AIs and tactical puzzles;
 - content bands for the arcade learning worlds.
 
-These are sized L. They follow the Islander release so Stassie gets what she asked for first, and each new activity feeds the badge tracks built in phase 4.
+These are sized L. They follow the Islander release so the child gets what she asked for first, and each new activity feeds the badge tracks built in phase 4.
 
 ## Decisions taken (Leon can override)
 
@@ -182,7 +182,7 @@ All phases merged on `feat/islander`.
 
   It also found five polish items (lock visibility, track-named rules, "Change my look", item-focused thumbnails, seat depth), fixed in f3a7fc9.
 
-**Not verified:** physical-device feel, VoiceOver end to end, iPad hardware, and Stassie's own acceptance.
+**Not verified:** physical-device feel, VoiceOver end to end, iPad hardware, and the child's own acceptance.
 
 ## 2.1.0 (20)
 
@@ -235,7 +235,7 @@ Leon on 2.1: the numbered creator steps weren't intuitive; avatars weren't clear
 
 ## 2.3.0 (22)
 
-Leon on 2.2: Crab Crossing's angle and zoom made it unplayable. He asked for Island Home navigation "however Toca Boca does it" (zooming in and out), coding fundamentals because Stassie wants to learn coding, and several solid games per category with proper levels from kindergarten or younger to middle school. Thinking had only one game.
+Leon on 2.2: Crab Crossing's angle and zoom made it unplayable. He asked for Island Home navigation "however Toca Boca does it" (zooming in and out), coding fundamentals because the child wants to learn coding, and several solid games per category with proper levels from kindergarten or younger to middle school. Thinking had only one game.
 
 **Method:** a lead-written contract (`learnIds`, the `coding` island, `ownLevels`, `levelNames`, `ages`) and seven parallel Codex slices: Crab, Home, Coding A, Coding B, Thinking, Numbers and Science. Reading was an eighth slice, and each slice had its own worktree and brief in artifacts `islander/v23/`. The lead reviewed every slice's screenshots against the references and the shared `LEARN_COMMON.md` bar, and sent second rounds where needed:
 - Home: 2 rounds; the overview became a dollhouse.
