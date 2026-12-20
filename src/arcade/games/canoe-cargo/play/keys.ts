@@ -2,9 +2,10 @@
  * Web keyboard controls for 3D Canoe Cargo (spec: "Controls, accessibility and sound"). The arrow
  * keys move, turn and lower the bundle, X turns it too, Space lands it during play, H, C or Shift use
  * the Deck, and P or Escape open Pause. P opens it as it goes down; Escape opens it as it comes up, because
- * the web's sheet closes on Escape's keyup: opened on the way down, the same press would close it again. While the round waits for Continue (after a Big Wave Rescue,
- * or back from Pause) Space and Enter only choose Continue: the waking press never lands a bundle,
- * and a Space still held through the 3, 2, 1 count lands nothing either.
+ * the web's sheet closes on Escape's keyup: opened on the way down, the same press would close it again. While
+ * the round waits for Continue (after a Big Wave Rescue, or back from Pause) Space and Enter only choose
+ * Continue: the waking press never lands a bundle, and a Space still held through the 3, 2, 1 count lands
+ * nothing either.
  *
  * The board listens only while it is active, so no key acts while the Pause sheet or any other sheet
  * is open. Held keys press through held.ts, as the buttons do, so Left and Right repeat with the same
@@ -113,8 +114,6 @@ export function keepKeysOnGame(e: ClickLike, focused: unknown): boolean {
   return true;
 }
 
-/** Escape went down on the board, so its keyup opens Pause. A keyup with no keydown here (one that closed a sheet) opens nothing. */
-const escapeDown = new WeakSet<CargoPresses>();
 const isEscape = (e: Pick<KeyboardEvent, 'key' | 'code'>) => e.code === 'Escape' || e.key === 'Escape';
 
 /** The id a held key presses under, apart from the buttons' ids. */
@@ -130,8 +129,11 @@ export function handleCargoKey(run: CargoRun, presses: CargoPresses, onPause: ((
   if (action === null) return false;
   if (e.type === 'keyup') {
     if (action === 'pause' && isEscape(e)) {
-      if (!escapeDown.has(presses)) return false;
-      escapeDown.delete(presses);
+      // A keyup with no keydown here (one that closed a sheet) opens nothing, nor does one that has become a
+      // browser shortcut or moved into a text field since.
+      const ours = presses.escape && !notOurs(e, action);
+      presses.escape = false;
+      if (!ours) return false;
       e.preventDefault();
       onPause?.();
       return true;
@@ -147,7 +149,7 @@ export function handleCargoKey(run: CargoRun, presses: CargoPresses, onPause: ((
   if (e.repeat) return true;
   if (action === 'pause') {
     presses.releaseAll();
-    if (isEscape(e)) escapeDown.add(presses);
+    if (isEscape(e)) presses.escape = true;
     else onPause?.();
     return true;
   }

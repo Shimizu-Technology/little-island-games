@@ -906,7 +906,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     await act(async () => { control.props.onAccessibilityTap(); });
   }
   /** The recorded packing on seed 42, placed with the board's own buttons. The last drop ends the round and starts its 0.2 s beat. */
-  async function toWin2D(level: string) {
+  async function toWin2D(level: string, dare = false) {
     // The round's entropy: 42.
     vi.spyOn(Math, "random").mockReturnValue(42.5 / 0x100000000);
     await openGame("canoe-cargo");
@@ -915,7 +915,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
       const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
       await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "Discover")[0].props.onPress(); });
       await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
-    } else await pickLevel("canoe-cargo", level, false);
+    } else await pickLevel("canoe-cargo", level, dare);
     await press(/Show me & play/);
     await press(/I.m ready/);
     expect(board2D()).toHaveLength(1);
@@ -952,6 +952,18 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     expect(person().games["canoe-cargo"]!.stars["w2-1"]).toBe(finish.stars);
     await wait(400);
     expect(saved()).toEqual([finish]);
+  });
+
+  it("2D: Helper switched on during the beat of a round played without it leaves that round unhelped", async () => {
+    // W5-2 carries a dare, so its save says whether the round was helped.
+    await toWin2D("w5-2", true);
+    await press(/^Pause$/);
+    await flip(/^Helper$/, true);
+    expect(helperOn()).toBe(true);
+    await press(/Resume play/);
+    await wait(400);
+    expect(resultCard()).toHaveLength(1);
+    expect(saved()).toEqual([expect.objectContaining({ game: "canoe-cargo", level: "w5-2", dare: daresFor("canoe-cargo", "w5-2")[0].slot, helped: false })]);
   });
 
   /** Every learning note the learner holds, with the round's own id taken out: the same for every path. */
