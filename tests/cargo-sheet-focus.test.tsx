@@ -5,7 +5,7 @@
  * and Continue must keep it.
  *
  * Everything the child touches is the app's own: the arcade screen, its real Pause sheet (drawn in the
- * screen, with its own open and close animations on timers, real except in the one test that holds them), its header, the level map, the play
+ * screen, with its own open and close animations on timers, which the test moves), its header, the level map, the play
  * table with Canoe Cargo's 3D entry, the board, and the round on a proved seed. Only the GL surface, the
  * 3D stage and the native touch surface are stand-ins. The reader-focus call is the real one; only the
  * native accessibility event under it is recorded. World 1 and Free Play play in 3D through a switch
@@ -192,8 +192,12 @@ async function playing(level: string) {
   // A 3D level's lesson sits in the shared frame, whose button starts the round.
   await tap(button(/I’m ready · let’s play/));
   // The board loads lazily, the first time a 3D round needs it.
-  // Loading is real work, not a timer: wait for it, however long this machine takes.
-  while (!gl.stage) await act(async () => { await new Promise(r => setImmediate(r)); });
+  // Loading is real work, not a timer, so a busy machine gets long enough, inside the test's own limit.
+  const giveUp = Date.now() + 90_000;
+  while (!gl.stage) {
+    if (Date.now() > giveUp) throw new Error('The 3D board never loaded: no GLStage was drawn.');
+    await act(async () => { await new Promise(r => setImmediate(r)); });
+  }
   expect(byTestID('cargo3d-board')).toHaveLength(1);
   await wait(SHEET_MS);
   // The round moves: a bundle falls, and one is sent down to land.
@@ -214,10 +218,13 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 });
 afterEach(async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = undefined;
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+  try {
+    if (root) await act(async () => { root!.unmount(); });
+  } finally {
+    root = undefined;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('the switch', () => {

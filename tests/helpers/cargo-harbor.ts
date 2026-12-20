@@ -79,12 +79,11 @@ export function drawnCentre(world: HarborWorld, mesh: InstancedMesh, i: number):
  */
 export function visibleTones(g: BufferGeometry): { rgb: Rgb; share: number }[] {
   // Worlds and skies share most models. The answer depends only on these numbers, so the same ones are drawn once.
-  const hash = createHash('sha1');
-  for (const a of [g.index, g.getAttribute('position'), g.getAttribute('color')]) {
-    hash.update(`|${a?.itemSize}:${a?.count}|`);
-    if (a) hash.update(new Uint8Array(a.array.buffer, a.array.byteOffset, a.array.byteLength));
-  }
-  const key = hash.digest('hex'), known = drawnTones.get(key);
+  // They are read as drawTones reads them, however the model stores them.
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), read: number[] = [g.index ? g.index.count : -1];
+  for (let i = 0; i < p.count; i++) read.push(p.getX(i), p.getY(i), p.getZ(i), c.getX(i), c.getY(i), c.getZ(i));
+  if (g.index) for (let i = 0; i < g.index.count; i++) read.push(g.index.getX(i));
+  const key = createHash('sha1').update(Float64Array.from(read)).digest('hex'), known = drawnTones.get(key);
   const tones = known ?? drawTones(g);
   if (!known) drawnTones.set(key, tones);
   return tones.map(t => ({ rgb: [...t.rgb], share: t.share }));
