@@ -145,9 +145,9 @@ describe('the 340 ms clear beat', () => {
     hardDrop(run);
     stage.update(run, PHONE, false);
     expect(f().canoes!.map((c) => c.row).sort()).toEqual([12, 13]);
-    const at = f().canoes!.map((c) => c.col);
+    const at = f().canoes!.map((c) => c.col!);
     ms(200);
-    const later = f().canoes!.map((c) => c.col);
+    const later = f().canoes!.map((c) => c.col!);
     for (let i = 0; i < at.length; i++) expect(later[i]).toBeGreaterThan(at[i]);
     stage.dispose();
   });

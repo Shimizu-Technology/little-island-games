@@ -448,20 +448,27 @@ export function lagoonGeometry(look: ResolvedHarborLook, near: number, far: numb
   return merge([water, ...ripples]);
 }
 
-/** This is the headland across the lagoon, and its base is on the water at z = 0. */
-export function headlandGeometry(look: ResolvedHarborLook, width: number): BufferGeometry {
+/** The headland's tallest hill is drawn at most this far above the horizon, in cells, at its full height. */
+export const HEADLAND_TOP = 4.8;
+/**
+ * This is the headland across the lagoon, and its base is on the water at z = 0. `rise` is how tall it stands: 1 is
+ * Picnic Harbor's, whose hills fill the strip above the horizon, and a later world's is a lower shore with sky over it.
+ */
+export function headlandGeometry(look: ResolvedHarborLook, width: number, rise = 1): BufferGeometry {
   const s = look.sky, parts: BufferGeometry[] = [];
-  parts.push(box(width, 0.5, 4, [0, 0.2, 1.5], s.beach));
+  parts.push(box(width, 0.5 * rise, 4, [0, 0.2 * rise, 1.5], s.beach));
   for (let i = 0; i < 9; i++) {
     const x = (-0.5 + (i + 0.5) / 9) * width + (hash01(i + 40) - 0.5) * 8;
     const r = 6 + hash01(i + 60) * 7;
-    parts.push(ball(r, [x, -r * 0.45, -2 - hash01(i + 80) * 3], i % 2 ? s.headland : s.headlandDark, 12, [1.6, 0.75, 0.5]));
+    parts.push(ball(r, [x, -r * 0.45 * rise, (-2 - hash01(i + 80) * 3) * rise], i % 2 ? s.headland : s.headlandDark, 12, [1.6, 0.75 * rise, 0.5 * rise]));
   }
+  // Palms on so low a shore would be specks, so only a full headland shows them.
+  const tree = rise < 1 ? 0.001 : 1;
   for (let i = 0; i < 7; i++) {
     const x = (-0.4 + (i / 6) * 0.8) * width * 0.6 + (hash01(i + 5) - 0.5) * 6;
     const h = 2.4 + hash01(i + 9) * 1.2;
-    parts.push(cyl(0.12, 0.18, h, [x, h / 2, 1.2], HARBOR_TIMBER.piling, 6));
-    parts.push(cone(1.1, 0.8, [x, h + 0.1, 1.2], s.palm, 6, [Math.PI, 0, 0]));
+    parts.push(cyl(0.12 * tree, 0.18 * tree, h * tree, [x, (h / 2) * tree, 1.2], HARBOR_TIMBER.piling, 6));
+    parts.push(cone(1.1 * tree, 0.8 * tree, [x, (h + 0.1) * tree, 1.2], s.palm, 6, [Math.PI, 0, 0]));
   }
   return merge(parts);
 }

@@ -20,7 +20,7 @@ import speechLines from '../scripts/arcade-speech.json';
 import { CargoPauseExtra, LazyCargoBoard3D } from '../src/arcade/games/canoe-cargo/play/lazy';
 import * as meter from '../src/arcade/games/canoe-cargo/play/meter';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
-import { cargoTarget, voyageSkill } from '../src/arcade/games/canoe-cargo/cargo/pace';
+import { cargoTarget, VOYAGE_SUMS, voyageSkill } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { recordPracticeNote } from '../src/practice/notes';
 import { applyWarmup } from '../src/state/warmupAction';
 import { emptySave, type Save } from '../src/state/validation';
@@ -302,7 +302,7 @@ describe('(b) Show me and the spoken intros, with a mixed switch (CC1.16)', () =
           expect(el.type, name).toBe(Suspense);
           const lesson = el.props.children as El;
           expect(lesson.type, name).toBe(CargoLesson3D);
-          expect(lesson.props, name).toEqual({ learning: voyage, outfit: 'sunhat', active, goal: 'Goal' });
+          expect(lesson.props, name).toEqual({ learning: voyage, sum: voyage ? VOYAGE_SUMS[(level as ArcadeLevel).index - 1] : undefined, outfit: 'sunhat', active, goal: 'Goal' });
         }
       }
       // With no level, the words are today's (none) and there is no lesson of the game's own.

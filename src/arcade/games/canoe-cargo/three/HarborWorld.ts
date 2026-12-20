@@ -22,11 +22,13 @@ import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { cargoKinds, type CargoKind } from '../engine';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
+import { canoeLane, type CanoeLane } from './canoeLane';
 import { disposeHarbor } from './dispose';
-import type { HarborCell, HarborSceneFrame } from './frame';
+import { DOCK_PILINGS_PER_ROW, dockSpan, pilingXs } from './dock';
+import type { HarborCanoe, HarborCell, HarborSceneFrame } from './frame';
 import { HARBOR_WEATHER, PARTICLE, type HarborWeather, type HarborWorldId, type ResolvedHarborLook } from './look';
 import { harborLookOf } from './worlds';
-import { horizonOf } from './worldPieces';
+import { headlandRise, horizonOf } from './worldPieces';
 import { WorldPieces, type HarborScenery } from './worldScenery';
 import {
   BADGE_Z,
@@ -55,7 +57,6 @@ import {
   sprayDropGeometry,
   skyGeometry,
   stuckCrateGeometry,
-  WALL_THICK,
   WATER_Y,
   weatherParticleGeometry,
   HOLD_FRONT_Z,
@@ -77,11 +78,12 @@ import {
   ROW_STRETCH,
   screenToWorld,
   SIN_PITCH,
+  type HarborCover,
   type HarborFraming,
 } from './view';
 
 /** Pool sizes: a full hold plus its ceiling buffer, and the spec's maximum load with room to spare. */
-export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, hint: 4, canoes: 4, pilings: 24, weather: 56, flash: 4, spray: 32 } as const;
+export const HARBOR_POOLS = { parcels: (HOLD_ROWS + CEILING_ROWS) * HOLD_COLS + 4, lantern: 8, hint: 4, canoes: 8, pilings: 2 * DOCK_PILINGS_PER_ROW + 2, weather: 56, flash: 4, spray: 32 } as const;
 
 /** Depths (world z) of the dock, Poko's piling and the weather; `canoes` is the nearest a sailing canoe comes (just behind the hold). */
 export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, portraitStand: -1.4, portraitPoko: -0.95, landscapeDeckFront: 1.1, landscapeDeckDepth: 2.4, landscapeStand: -0.1, landscapePoko: 0.55, weather: -8, canoes: -3 } as const;
@@ -90,12 +92,11 @@ export const HARBOR_DEPTH = { portraitDeckFront: -0.66, portraitDeckDepth: 2.2, 
 const HIGH_WATER_Y = (HOLD_ROWS / 2) * ROW_STRETCH + RIM_HEIGHT - 0.12;
 /** The sunset spotlight reaches this far above the hold's keel (world units): over the rim and into the sky. */
 const SPOTLIGHT_HEIGHT = HOLD_ROWS * ROW_STRETCH + 7;
-/** How far in front of a parcel's face the gold sail-flash is drawn. */
-const FLASH_Z = PARCEL_FRONT + 0.06;
-
-/** Dock pilings stand this far apart; each of the two rows holds at most this many (Poko's piling takes one slot). */
-export const PILING_STEP = 2.4;
-export const DOCK_PILINGS_PER_ROW = Math.floor((HARBOR_POOLS.pilings - 1) / 2);
+/**
+ * The gold sail-flash is drawn here, in front of every detail on a parcel's face: a fish's eye and tail, a
+ * coconut and a crate's lashing knot stand out as far as 0.12 of a cell, and the hold's rail is at 0.6.
+ */
+export const FLASH_Z = PARCEL_FRONT + 0.15;
 
 /**
  * Where a sailing canoe floats for grid point (row, col): on the lagoon surface (y = `WATER_Y`), at the
@@ -115,9 +116,11 @@ export type HarborWorldOptions = {
   readonly world?: HarborWorldId;
   /** Every world the round may show, built before it starts (Free Play's cycle); just `world` when not given. */
   readonly worlds?: readonly HarborWorldId[];
+  /** Where the board draws its own cards, buttons and words over this framing (play/covers.ts). Nothing when not given. */
+  readonly covers?: (f: HarborFraming) => readonly HarborCover[];
 };
 
-/** The backdrop's painted pieces whose colours ease from one world to the next: sky, lagoon and headland. */
+/** The backdrop's pieces that ease from one world to the next: the colours of the sky, lagoon and headland, and the headland's height. */
 type Backdrop = { readonly sky: BufferGeometry; readonly lagoon: BufferGeometry; readonly headland: BufferGeometry };
 /** The size the backdrop was last built at, so the next world's colours can be built to match it vertex for vertex. */
 type BackdropSize = { readonly near: number; readonly far: number; readonly span: number };
@@ -130,7 +133,8 @@ function lightsOf(look: ResolvedHarborLook): Lights {
     sunColor: new Color(s.sunColor), sun: look.sunIntensity, sunAt: [s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]],
   };
 }
-const colours = (g: BufferGeometry) => g.getAttribute('color').array as Float32Array;
+/** What an ease mixes: the colours of the three, and the headland's shape, since each world's stands as tall as its sky leaves it. */
+const backdropParts = (b: Backdrop) => [...[b.sky, b.lagoon, b.headland].map(g => g.getAttribute('color')), b.headland.getAttribute('position'), b.headland.getAttribute('normal')];
 
 export type HarborFrameStats = { drawCalls: number; triangles: number };
 
@@ -161,6 +165,8 @@ export class HarborWorld {
   private sceneryNow: HarborScenery;
   /** While an ease runs: the backdrop's colours for the world eased from and the world eased to, for one sky and screen. */
   private mixing: { key: string; from: Float32Array[]; to: Float32Array[]; lightsTo: Lights } | null = null;
+  private readonly coversOf: (f: HarborFraming) => readonly HarborCover[];
+  private lane: CanoeLane | null = null;
   private backdropSize: BackdropSize = { near: 60, far: -100, span: 60 };
   private readonly pieces: WorldPieces;
   private outfitNow: OutfitId;
@@ -225,6 +231,7 @@ export class HarborWorld {
     this.atmosphereNow = options.atmosphere ?? defaultAtmosphere;
     this.sceneryNow = { from: world, to: world, t: 0 };
     this.lookNow = harborLookOf(this.atmosphereNow, world);
+    this.coversOf = options.covers ?? (() => []);
     this.pieces = new WorldPieces(this.scene, m);
     for (const w of options.worlds ?? [world]) this.pieces.ensure(w);
     this.pieces.ensure(world);
@@ -388,7 +395,7 @@ export class HarborWorld {
     // The lagoon runs from under the camera's feet to the horizon.
     this.swap(this.lagoon, lagoonGeometry(look, near, far - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
-    this.swap(this.headland, headlandGeometry(look, span));
+    this.swap(this.headland, headlandGeometry(look, span, headlandRise(f, look.world)));
     this.headland.position.set(cx, WATER_Y, far);
     // Sky: a camera-facing sheet behind the headland covering the whole view.
     const d = -far * COS_PITCH + 40;
@@ -397,7 +404,9 @@ export class HarborWorld {
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
     if (lookOnly) return;
-    this.pieces.layout(f);
+    const covers = this.coversOf(f);
+    this.pieces.layout(f, covers);
+    this.lane = canoeLane(f, covers);
 
     // Dock: a deck across the top of the hold in portrait, a timber pier on the left in landscape.
     resetOutlined(this.pilings);
@@ -406,8 +415,7 @@ export class HarborWorld {
     const [, deckY] = screenToWorld(f, f.islander.x, f.islander.footY, standZ);
     const frontZ = portrait ? HARBOR_DEPTH.portraitDeckFront : HARBOR_DEPTH.landscapeDeckFront;
     const depth = portrait ? HARBOR_DEPTH.portraitDeckDepth : HARBOR_DEPTH.landscapeDeckDepth;
-    const holdEdge = HOLD_COLS / 2 + WALL_THICK + 0.3;
-    const left = p.left - 2, right = portrait ? p.right + 2 : -holdEdge;
+    const { left, right } = dockSpan(f);
     const length = right - left;
     const deckGeo = dockDeckGeometry(length, depth);
     this.swap(this.deck, deckGeo);
@@ -419,11 +427,9 @@ export class HarborWorld {
     const base = portrait ? deckY - 0.2 : WATER_Y - 0.4;
     this.pokoPiling = { x: px, y: base, z: pokoZ, height: py - base, scale: 1.25 };
     pushOutlined(this.pilings, px, base, pokoZ, 0, 0, 0, 1.25, py - base, 1.25);
-    // Dock pilings in two rows, 2.4 apart; a very wide window spaces them out to fit the pool.
+    // Dock pilings in two rows.
     const postH = deckY - 0.22 - WATER_Y + 0.4;
-    const first = left + 1.2, last = right - 0.4;
-    const step = Math.max(PILING_STEP, (last - first) / (DOCK_PILINGS_PER_ROW - 1));
-    for (let i = 0, x = first; i < DOCK_PILINGS_PER_ROW && x <= last + 1e-6; i++, x = first + i * step) {
+    for (const x of pilingXs(f)) {
       for (const z of [frontZ - 0.35, frontZ - depth + 0.35]) pushOutlined(this.pilings, x, WATER_Y - 0.4, z, 0, 0, 0, 1, postH, 1);
     }
     finishOutlined(this.pilings);
@@ -510,13 +516,16 @@ export class HarborWorld {
     }
     finish(this.hint);
 
-    // Sailing canoes float on the lagoon behind the hold, each with its waterline on its row's lower edge.
+    // Sailing canoes cross the open water under an upright hold where there is some. Otherwise they float on the
+    // lagoon behind the hold, each with its waterline on its row's lower edge.
     resetOutlined(this.canoeBodies);
     reset(this.canoeSails);
     for (const c of frame.canoes ?? []) {
-      const [x, , z] = canoeOnLagoon(c.row, c.col, this.horizonZ);
-      pushOutlined(this.canoeBodies, x, WATER_Y, z);
-      push(this.canoeSails, x, WATER_Y, z);
+      const at = this.canoeAt(c);
+      if (!at) continue;
+      const [x, z, s] = at;
+      pushOutlined(this.canoeBodies, x, WATER_Y, z, 0, 0, 0, s);
+      push(this.canoeSails, x, WATER_Y, z, 0, 0, 0, s);
     }
     finishOutlined(this.canoeBodies);
     finish(this.canoeSails);
@@ -574,23 +583,39 @@ export class HarborWorld {
     this.updateWeather(frame.clock, frame.reducedMotion);
   }
 
+  /** Where a sailing canoe floats (world x and z) and its size: in the lane under the hold, or behind the hold. Null once it has crossed. */
+  private canoeAt(c: HarborCanoe): [number, number, number] | null {
+    const lane = this.lane, f = this.framingNow, col = lane ? c.lane ?? c.col : c.col;
+    if (col === null) return null;
+    if (!lane) {
+      const [x, , z] = canoeOnLagoon(c.row, col, this.horizonZ);
+      return [x, z, 1];
+    }
+    const up = (f.hold.y + f.hold.height / 2 - lane.waterline) / f.cell;
+    // On a wide screen the crossing is stretched, so a canoe still comes in from outside the picture.
+    return [cellToWorld(0, col)[0] * lane.stretch, (WATER_Y * COS_PITCH - up) / SIN_PITCH, lane.scale];
+  }
+
+  /** The lane the canoes sail in on this screen, or null while they sail behind the hold. */
+  get canoeLane(): CanoeLane | null { return this.lane; }
+
   /** The backdrop's three painted pieces. */
   private backdrop(): Backdrop {
     return { sky: this.sky.geometry, lagoon: this.lagoon.geometry, headland: this.headland.geometry };
   }
 
   /**
-   * Ease the backdrop `t` of the way to the next world: its sky, lagoon and headland colours are mixed
-   * in place, vertex by vertex, and the lights are mixed too. Nothing is rebuilt while the ease runs,
+   * Ease the backdrop `t` of the way to the next world: its sky, lagoon and headland colours and the
+   * headland's height are mixed in place, vertex by vertex, and the lights are mixed too. Nothing is rebuilt while the ease runs,
    * so every frame moves on smoothly from the last; a new sky or screen mid-ease builds the whole
    * backdrop again and carries on from the same `t`, so the colours land where the ease has them.
    */
   private easeBackdrop(): void {
     const { from, to, t } = this.sceneryNow;
-    const targets = this.backdrop(), list = [targets.sky, targets.lagoon, targets.headland];
+    const list = backdropParts(this.backdrop());
     if (from === to || t <= 0) {
       if (this.mixing) {
-        list.forEach((g, i) => { colours(g).set(this.mixing!.from[i]); g.getAttribute('color').needsUpdate = true; });
+        list.forEach((a, i) => { (a.array as Float32Array).set(this.mixing!.from[i]); a.needsUpdate = true; });
         this.mixing = null;
         this.setLights(lightsOf(this.lookNow), lightsOf(this.lookNow), 0);
       }
@@ -600,25 +625,27 @@ export class HarborWorld {
     if (!this.mixing || this.mixing.key !== key) {
       // Both ends are built from their looks, never read back from the live pieces, which may be part-mixed.
       const lookTo = harborLookOf(this.atmosphereNow, to);
-      this.mixing = { key, from: this.backdropColours(this.lookNow), to: this.backdropColours(lookTo), lightsTo: lightsOf(lookTo) };
+      this.mixing = { key, from: this.backdropOf(this.lookNow), to: this.backdropOf(lookTo), lightsTo: lightsOf(lookTo) };
     }
     const mix = this.mixing;
-    list.forEach((g, i) => {
-      const a = mix.from[i], b = mix.to[i], out = colours(g);
+    list.forEach((part, i) => {
+      const a = mix.from[i], b = mix.to[i], out = part.array as Float32Array;
       if (a.length === b.length && out.length === a.length) for (let k = 0; k < out.length; k++) out[k] = a[k] + (b[k] - a[k]) * t;
-      g.getAttribute('color').needsUpdate = true;
+      part.needsUpdate = true;
     });
     this.setLights(lightsOf(this.lookNow), mix.lightsTo, t);
   }
 
   /**
-   * The vertex colours of the backdrop's sky, lagoon and headland for a look, at the size the harbor last
-   * laid them out. The geometries built to read them are freed at once.
+   * The parts of the backdrop that ease (`backdropParts`) for a look, at the size the harbor last laid them
+   * out. The geometries built to read them are freed at once.
    */
-  private backdropColours(look: ResolvedHarborLook): Float32Array[] {
+  private backdropOf(look: ResolvedHarborLook): Float32Array[] {
     const { near, far, span } = this.backdropSize;
-    return [skyGeometry(look), lagoonGeometry(look, near, far - 1, span), headlandGeometry(look, span)]
-      .map(g => { const c = Float32Array.from(colours(g)); g.dispose(); return c; });
+    const made: Backdrop = { sky: skyGeometry(look), lagoon: lagoonGeometry(look, near, far - 1, span), headland: headlandGeometry(look, span, headlandRise(this.framingNow, look.world)) };
+    const parts = backdropParts(made).map(a => Float32Array.from(a.array));
+    for (const g of [made.sky, made.lagoon, made.headland]) g.dispose();
+    return parts;
   }
 
   private setLights(a: Lights, b: Lights, t: number): void {

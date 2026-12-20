@@ -70,7 +70,9 @@ const { cargoRowPreview } = await import('../src/arcade/games/canoe-cargo/cargo/
 const { voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const words = await import('../src/arcade/games/canoe-cargo/play/words');
-const { sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
+const { finishPlace, HUD, HUD_SNUG, sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
+const { boardCovers } = await import('../src/arcade/games/canoe-cargo/play/covers');
+const { buttonRects } = await import('../src/arcade/games/canoe-cargo/play/buttonLayout');
 const Cards = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/Cards')>('../src/arcade/games/canoe-cargo/play/Cards');
 const { bundles } = await import('../src/arcade/games/canoe-cargo/cargo/bundles');
 
@@ -114,7 +116,7 @@ const run = () => runtime.run!;
 /** A round without its frame clock (ticks and the leftover of the last frame), which runs on even while nothing moves. */
 const clockless = (s: CargoRun['state']) => ({ ...s, tick: 0, carry: 0 });
 /** Every row the sums show, in order. */
-const shownRows = () => byId('cargo3d-sums')[0]?.findAll((n) => (n.props.testID === 'cargo3d-sum-row' || n.props.testID === 'cargo3d-sum-match') && typeof n.type === 'string') ?? [];
+const shownRows = () => byId('cargo3d-sums')[0]?.findAll((n) => ['cargo3d-sum-row', 'cargo3d-sum-past', 'cargo3d-sum-match'].includes(n.props.testID as string) && typeof n.type === 'string') ?? [];
 function key(code: string, type: 'keydown' | 'keyup' = 'keydown') {
   const e = { type, code, key: code === 'Space' ? ' ' : code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {} };
   act(() => { for (const f of [...(runtime.listeners.get(type) ?? [])]) f(e); });
@@ -199,6 +201,25 @@ describe('the Number Voyage board', () => {
     frames(1);
     expect(byId('cargo3d-sum-match')).toEqual([]);
     expect(textOf(shownRows()[0])).toBe(`${target + 1}, not ${target} · 1 canoe`);
+  });
+
+  it('marks a row still filling that is already past the sum in pale slate and with "past", without alarm', () => {
+    mount();
+    frames(2);
+    const s = run().state, sum = voyageSum('learn-1');
+    // Every spot of the keel row but three is taken by 3s, so the row is past 9 wherever the bundle lands.
+    const board: CargoRun['state']['board'] = s.board.map((_, i) => (i >= 13 * 9 && i < 13 * 9 + 5 ? { kind: 'crate' as const, value: 3, stuck: true } : null));
+    act(() => { run().state = { ...s, board }; for (let i = 0; i < 4; i++) run().press('right'); });
+    frames(1);
+    const rows = cargoRowPreview(run().state), at = rows.findIndex((r) => !r.complete && r.sum > sum);
+    expect(at).toBeGreaterThanOrEqual(0);
+    const shown = shownRows();
+    expect(shown.map((n) => n.props.testID)).toEqual(rows.map((r) => (!r.complete && r.sum > sum ? 'cargo3d-sum-past' : 'cargo3d-sum-row')));
+    expect(textOf(shown[at])).toContain(`past ${sum}`);
+    expect(byId('cargo3d-sums')[0].props.accessibilityLabel).toContain(`past ${sum}, ${rows[at].missing} space`);
+    const ground = shown[at].props.style.flat().filter(Boolean).at(-1).backgroundColor;
+    expect(ground).toBe('#C9D6DE');
+    expect(['#FFD15C', undefined]).not.toContain(ground);
   });
 
   it('moves the sums into the right dock\'s card beside the hold in landscape, with the sum pill above Next', () => {
@@ -330,6 +351,9 @@ describe('"Tide makes room!" and Continue', () => {
           tide = true;
           expect(textOf(byId('cargo3d-tide')[0])).toBe(words.TIDE_ROOM);
           expect(byId('cargo3d-continue-rescue')).toEqual([]);
+          // The words have their own dark ground over the wave's white foam.
+          const style = Object.assign({}, ...byId('cargo3d-tide')[0].findAll((n) => (n.type as unknown) === 'Text')[0].props.style.flat());
+          expect(style).toMatchObject({ color: '#FFE08A', backgroundColor: 'rgba(16,47,57,.88)' });
         }
       }
     }
@@ -375,11 +399,16 @@ describe('"Tide makes room!" and Continue', () => {
       const go = byId('cargo3d-continue')[0];
       expect(go.props.accessibilityLabel).toBe(words.continueLabel('rescue', false, run().currentHud.hearts));
       said.push(go.props.accessibilityLabel);
+      // The card says what happened before its Continue, as the label does.
+      const card = byId('cargo3d-continue-rescue')[0], hearts = run().currentHud.hearts;
+      expect(textOf(card)).toContain('Big Wave Rescue!');
+      expect(textOf(card)).toContain(`The top rows washed away. ${hearts} ${hearts === 1 ? 'heart' : 'hearts'} left.`);
+      expect(textOf(card)).toContain(words.RESCUE_CONTINUE);
       expect(runtime.focus).toEqual([CONTINUE_NODE]);
       act(() => { run().wake(); });
       for (let i = 0; i < 400 && run().currentHud.count !== null; i++) frames(1);
     }
-    expect(said).toEqual(['Continue. Big Wave Rescue. 2 hearts left.', 'Continue. Big Wave Rescue. 1 heart left.']);
+    expect(said).toEqual(['Continue. Big Wave Rescue! The top rows washed away. 2 hearts left.', 'Continue. Big Wave Rescue! The top rows washed away. 1 heart left.']);
   });
 
   it('wakes on Space or Enter on the web without landing the bundle', () => {
@@ -459,5 +488,40 @@ describe('Number Voyage\'s card, Helper words and result line, behind the off sw
     expect(typeof play.helperDetail === 'function' ? play.helperDetail(true, learn) : play.helperDetail).toBe('today helper');
     expect(words.cargoHelperFor(cargoLevel('learn-1'), new Set(['w1'] as const))).toBe(words.CARGO_HELPER_2D);
     expect(words.cargoHelperFor(cargoLevel('w1-1'), new Set(['w1', 'learn'] as const))).toBe(words.CARGO_HELPER);
+  });
+});
+
+describe('what the board draws over the harbor, and the slim bar on a phone', () => {
+  it('draws its cards, sums, buttons, hint and Finish where the harbor keeps its pieces clear', () => {
+    const style = (n: ReactTestInstance) => Object.assign({}, ...[n.props.style].flat(9).filter(Boolean)) as { left?: number; top?: number; bottom?: number; width?: number; height?: number };
+    for (const size of [PORTRAIT, LANDSCAPE]) for (const showButtons of [false, true]) for (const level of [LEARN('learn-1'), 'endless'] as const) {
+      mount({ level, showButtons, ...size });
+      frames(2);
+      const mode = level === 'endless' ? 'endless' : 'number-voyage';
+      const f = harborFraming(size.width, size.height, { top: 0, bottom: 0, left: 0, right: 0 }, 48, showButtons, mode), covers = boardCovers(f);
+      const at = `${size.width} ${mode}${showButtons ? ' buttons' : ''}`;
+      const inCovers = (r: { x: number; y: number; width: number; height: number }) => covers.some((c) => r.x >= c.x - 0.5 && r.y >= c.y - 0.5 && r.x + r.width <= c.x + c.width + 0.5 && r.y + r.height <= c.y + c.height + 0.5);
+      for (const type of ['DeckCard', 'NextCard']) expect(inCovers(tree!.root.findAll((n) => (n.type as unknown) === type)[0].props.rect), `${at} ${type}`).toBe(true);
+      for (const r of buttonRects(f) ?? []) expect(inCovers(r), `${at} button`).toBe(true);
+      if (mode === 'number-voyage') { const s = style(byId('cargo3d-sums')[0]); expect(inCovers({ x: s.left!, y: s.top!, width: s.width!, height: s.height! }), `${at} sums`).toBe(true); }
+      else expect(inCovers(finishPlace(f)!), `${at} Finish`).toBe(true);
+      act(() => tree?.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('draws the bar\'s pills closer at 390 points from the first bundle on, and at their usual size on an iPad', () => {
+    const level = cargo3DLevel(cargoLevel('w2-6'), new Set(['w2'] as const))!;
+    const look = (id: string) => Object.assign({}, ...[byId(id)[0].findAll((n) => (n.type as unknown) === 'Text')[0].props.style].flat(9).filter(Boolean));
+    mount({ level, helper: true });
+    frames(2);
+    expect(look('cargo3d-score').fontSize).toBe(HUD_SNUG.big);
+    expect(look('cargo3d-hearts').fontSize).toBe(HUD_SNUG.heart);
+    expect(Object.assign({}, ...byId('cargo3d-score')[0].props.style.filter(Boolean)).paddingHorizontal).toBe(HUD_SNUG.padX);
+    act(() => tree?.unmount());
+    mount({ level, helper: true, width: 744, height: 1089 });
+    frames(2);
+    expect(look('cargo3d-score').fontSize).toBe(HUD.big);
+    expect(look('cargo3d-hearts').fontSize).toBe(HUD.heart);
   });
 });
