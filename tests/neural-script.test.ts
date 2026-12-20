@@ -1,5 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { growthTracks } from "../src/learn/growth/content";
 import { describe, expect, it } from "vitest";
 
@@ -44,5 +47,30 @@ describe("equations spoken without losing their meaning", () => {
     expect(speech(["Will it float or sink?", "Move two ten-shell coins.", "Repeat → ↑ twice."])).toEqual([
       "Will it float or sink?", "Move two ten-shell coins.", "Repeat  right   up  twice.",
     ]);
+  });
+});
+
+describe("a receipt older than the voices that ship", () => {
+  it("names the clips it doesn't know, and leaves new lines and reworded ones to be recorded", () => {
+    const root = mkdtempSync(join(tmpdir(), "voice-receipt-"));
+    try {
+      mkdirSync(join(root, "assets/audio/calm"), { recursive: true });
+      for (const [file, bytes] of [["known.m4a", "a"], ["replaced.m4a", "new bytes"], ["calm/unlisted.m4a", "c"]]) writeFileSync(join(root, "assets/audio", file), bytes);
+      const sha = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+      // "known" is only reworded: its record still matches the clip on disk. "brand-new" has no clip yet.
+      const records = { warm: { known: { input: "old words", sha256: sha("a") }, replaced: { input: "x", sha256: sha("old bytes") } }, calm: {} };
+      const items = [["warm", "known"], ["warm", "replaced"], ["warm", "brand-new"], ["calm", "unlisted"]].map(([voice, key]) => [voice, key, "", ""]);
+      const out = execFileSync("python3", ["-c", `
+import importlib.util,json,pathlib,sys
+sys.dont_write_bytecode=True
+spec=importlib.util.spec_from_file_location('speech','scripts/generate-neural-audio.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+d=json.load(sys.stdin)
+print(json.dumps(m.unknown_clips(d['items'],d['records'],pathlib.Path(d['root']))))
+`], { input: JSON.stringify({ items, records, root }), encoding: "utf8", timeout: 30000 });
+      expect(JSON.parse(out)).toEqual(["warm/replaced", "calm/unlisted"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

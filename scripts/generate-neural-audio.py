@@ -61,6 +61,15 @@ def input_digest(text,voice,model_hash,legacy=False):
     if not legacy: parts.append(spoken(text))
     return hashlib.sha256(json.dumps(parts,ensure_ascii=False).encode()).hexdigest()
 
+def unknown_clips(items, records, root=ROOT):
+    """Clips on disk whose bytes the receipt doesn't know: the receipt is older than the voices that ship."""
+    unknown = []
+    for voice, key, _text, _digest in items:
+        target = root/'assets/audio'/('' if voice == 'warm' else 'calm')/f'{key}.m4a'
+        if target.exists() and records.get(voice, {}).get(key, {}).get('sha256') != hashlib.sha256(target.read_bytes()).hexdigest():
+            unknown.append(f'{voice}/{key}')
+    return unknown
+
 def generate(item):
     import soundfile as sf
     import numpy as np
@@ -87,6 +96,7 @@ def main():
     parser.add_argument('--limit', type=int)
     parser.add_argument('--slice', choices=['library'], help='Generate an isolated warm-only staged Library bank')
     parser.add_argument('--receipt', help='Isolated resumable generation receipt; required for a slice')
+    parser.add_argument('--record-again', action='store_true', help='Record clips again even where the receipt does not know the ones on disk')
     args = parser.parse_args()
     if args.slice:
         if not args.receipt: parser.error('--slice requires an isolated --receipt')
@@ -115,6 +125,10 @@ def main():
                 old['input']=digest
             if file_matches and old.get('input')==digest:continue
             items.append((voice,key,text,digest))
+    unknown = [] if args.slice or args.record_again else unknown_clips(items, records)
+    if unknown:
+        raise SystemExit(f'{receipt} is out of date: it does not know {len(unknown)} clips that already ship, such as {unknown[0]}, and would record them again. '
+                         'Start from the newest full-bank receipt, or pass --record-again to replace them on purpose.')
     if args.limit: items=items[:args.limit]
     aliases = {}
     if args.slice:
@@ -242,5 +256,7 @@ def main():
             hashes[rel]=hashlib.sha256((ROOT/'assets'/rel).read_bytes()).hexdigest()
     public.write_text(json.dumps({'provenance':'Kokoro-82M v1.0; neural hashes verified against local generation receipt. WAV files are original synthesized tones/loops.','sha256':dict(sorted(hashes.items())),'speechReceipt':evidence},indent=2)+'\n')
     print('Published both complete offline voice maps',flush=True)
+    shared = Path(args.model_dir)/'generated.json'
+    if receipt.resolve() != shared.resolve(): print(f'When these clips merge, copy {receipt} over {shared}, so the next run knows them',flush=True)
 
 if __name__=='__main__':main()
