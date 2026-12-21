@@ -2,16 +2,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Guards the expo-gl presented-frame patch (patches/README.md). Without it the frame meters quietly go back
-// to JS timing, which can read 0.0% slow while the picture stands still.
+// Guards the expo-gl patch (patches/README.md). Without its presentation log the frame meters quietly go back
+// to JS timing, which can read 0.0% slow while the picture stands still. Without its drawn count GLStage
+// quietly stops bounding the frames queued for the GL thread.
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const TARGET = '57.0.5';
 const PATCH = `patches/expo-gl+${TARGET}.patch`;
-const ios = 'node_modules/expo-gl/ios';
+const ios = 'node_modules/expo-gl/ios', common = 'node_modules/expo-gl/common';
 const between = (swift: string, start: string, end: string) => swift.slice(swift.indexOf(start), swift.indexOf(end, swift.indexOf(start)));
 
-describe('expo-gl presented-frame patch', () => {
+describe('expo-gl presented-frame and drawn-frame patch', () => {
   it('targets the installed expo-gl version', () => {
     expect(JSON.parse(read('node_modules/expo-gl/package.json')).version, `patch targets expo-gl ${TARGET}; see patches/README.md`).toBe(TARGET);
   });
@@ -33,11 +34,37 @@ describe('expo-gl presented-frame patch', () => {
     const getter = between(read(`${ios}/ExpoGLModule.swift`), 'Function("getPresentedFrames")', '\n    }\n');
     expect(getter).toMatch(/^Function\("getPresentedFrames"\)[^\n]*\n\s*PresentationLog\.shared\.read\(contextId\)$/);
   });
-  it('only adds lines, in iOS files, with no GL context, fence, wait or queue of its own', () => {
+  it('counts a frame on the GL thread, in the op after endFrameEXP marks the redraw, and nowhere else', () => {
+    const draw = read(`${common}/EXWebGLMethodsDraw.cpp`), end = between(draw, 'NATIVE_METHOD(endFrameEXP)', 'return nullptr;');
+    expect(end).toMatch(/ctx->addToNextBatch\(\[=\] \{ ctx->needsRedraw = true; \}\);\n(\s*\/\/[^\n]*\n)?\s*ctx->addToNextBatch\(\[=\] \{ ctx->framesDrawn\.fetch_add\(1, std::memory_order_relaxed\); \}\);\n\s*ctx->endNextBatch\(\);\n\s*ctx->flushOnGLThread\(\);/);
+    const sources = ['EXGLNativeContext.h', 'EXGLContextManager.cpp', 'EXWebGLMethodsDraw.cpp', 'EXGLNativeApi.cpp', 'EXWebGLMethods.cpp', 'EXGLNativeContext.cpp'].map(f => read(`${common}/${f}`)).join('\n');
+    expect(sources.match(/framesDrawn\.fetch_add|framesDrawn\+\+|framesDrawn \+=|framesDrawn =/g)).toEqual(['framesDrawn.fetch_add']);
+    expect(read(`${common}/EXGLNativeContext.h`)).toMatch(/std::atomic<uint64_t> framesDrawn\{0\};/);
+  });
+  it('reads the count without waiting, and never through a context a destroy has freed', () => {
+    const manager = read(`${common}/EXGLContextManager.cpp`), getter = between(manager, 'int64_t ContextGetFramesDrawn(', '\n}\n');
+    // A shared lookup lock keeps the entry, a try-lock on the context never waits for a destroy, and `ctx` is read again under it.
+    // A try-lock that fails is -2, busy, never -1: libc++'s try_lock_shared also fails while another thread is inside
+    // lock_shared or unlock_shared, which the GL thread does on every flush, and -1 would switch the stage's check off.
+    expect(getter).toMatch(/std::shared_lock lookup\(manager\.contextLookupMutex\);[\s\S]*std::shared_lock lock\(iter->second\.mutex, std::try_to_lock\);\s*if \(!lock\.owns_lock\(\)\) \{\s*return -2;\s*\}\s*if \(iter->second\.ctx == nullptr\) \{\s*return -1;[\s\S]*iter->second\.ctx->framesDrawn\.load\(/);
+    expect(getter).not.toMatch(/ContextGet\(|getUniqueLockSafely|sleep|\.lock\(\)|lock_shared\(\)/);
+    expect(between(read(`${common}/EXGLNativeApi.cpp`), 'long long EXGLContextGetFramesDrawn(', '\n}\n')).toMatch(/return ContextGetFramesDrawn\(exglCtxId\);$/);
+    const swift = between(read(`${ios}/ExpoGLModule.swift`), 'Function("getFramesDrawn")', '\n    }\n');
+    expect(swift).toMatch(/^Function\("getFramesDrawn"\) \{ \(contextId: UInt32\) -> Double\? in\n\s*let drawn = EXGLContextGetFramesDrawn\(contextId\)\n\s*return drawn == -1 \? nil : Double\(drawn\)$/);
+  });
+  it('only adds lines, in the files it names, with no GL context, fence, wait or queue of its own', () => {
     const patch = read(PATCH);
-    expect([...patch.matchAll(/^diff --git a\/(\S+)/gm)].map(m => m[1])).toEqual(['ExpoGLModule', 'GLView', 'PresentationLog'].map(f => `${ios}/${f}.swift`));
+    expect([...patch.matchAll(/^diff --git a\/(\S+)/gm)].map(m => m[1])).toEqual([
+      ...['EXGLContextManager.cpp', 'EXGLContextManager.h', 'EXGLNativeApi.cpp', 'EXGLNativeApi.h', 'EXGLNativeContext.h', 'EXWebGLMethodsDraw.cpp'].map(f => `${common}/${f}`),
+      ...['ExpoGLModule', 'GLView', 'PresentationLog'].map(f => `${ios}/${f}.swift`),
+    ]);
     expect(patch).not.toMatch(/^-(?!-- )/m);
     const added = patch.split('\n').filter(l => l.startsWith('+') && !/^\+\s*\/\//.test(l)).join('\n');
     expect(added).not.toMatch(/EAGLContext|glFence|glClientWait|glWait|glFinish|glFlush|runAsync|Dispatch|\.sync|\.wait/);
+    // The C++ side adds no lock that waits for GL work (only the shared lookup lock, which GL work never holds
+    // uniquely), and no sleep, flush or blocking batch.
+    const cpp = patch.split(/^diff --git /m).filter(f => f.includes(`a/${common}/`)).join('\n').split('\n').filter(l => l.startsWith('+') && !/^\+\s*\/\//.test(l)).join('\n');
+    expect(cpp).toMatch(/framesDrawn/);
+    expect(cpp).not.toMatch(/\.lock\(\)|lock_shared\(\)|getUniqueLockSafely|sleep_for|addBlocking|future|flushOnGLThread|flush\(/);
   });
 });

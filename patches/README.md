@@ -30,7 +30,11 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 
 ## expo-gl+57.0.5.patch
 
-**Targets:** expo-gl 57.0.5 (Expo SDK 57). It changes `ios/GLView.swift` and `ios/ExpoGLModule.swift` and adds `ios/PresentationLog.swift`. It only adds lines. Android, web and what is drawn are unchanged.
+**Targets:** expo-gl 57.0.5 (Expo SDK 57). It only adds lines. It has two parts: a presentation log for the test-build frame meters, and a drawn-frame count that GLStage uses to bound its frame queue.
+
+### Presentation log
+
+It changes `ios/GLView.swift` and `ios/ExpoGLModule.swift` and adds `ios/PresentationLog.swift`.
 
 **Problem.** The test-build frame meters timed JavaScript callbacks. `endFrameEXP()` only queues a frame, so those callbacks stay fast while the picture stands still, and a GPU stall could read 0.0% slow. expo-gl gives JavaScript no signal that a frame was shown: its fence calls are stubs, and a query blocks JavaScript.
 
@@ -40,9 +44,21 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 
 **What it can't see.** When iOS puts the frame on the glass. The GPU can finish a frame after it is handed over. A GPU that stays behind should block the GL queue, which delays the next frame and is counted, but one late frame that the system's buffers absorb is not.
 
-**Guards.** `tests/expo-gl-presented-patch.test.ts` fails if the installed expo-gl is not 57.0.5, if the notes move out of the display link, if `deinit` stops closing them, or if the patch removes a line or touches a GL context, fence or queue. Without the patch the meters still work and say "(JS timing)".
+### Drawn-frame count
 
-**On an SDK upgrade.** The version check fails first. If `drawGL` still presents from a display link, port the patch, regenerate it with `npx patch-package expo-gl`, and change the version in the test. Then check on a device that a Pause sheet frame meter says "(screen)" and that its seconds go up with play.
+It changes `common/EXGLNativeContext.h`, `common/EXWebGLMethodsDraw.cpp`, `common/EXGLContextManager.{h,cpp}`, `common/EXGLNativeApi.{h,cpp}` and `ios/ExpoGLModule.swift`.
+
+**Problem.** `GLStage` sent a frame on every animation frame. `endFrameEXP()` (`common/EXWebGLMethodsDraw.cpp`) adds an op that sets `needsRedraw`, ends the batch and dispatches a flush to the GL thread's serial queue (`ios/EXGLContext.mm` `flush`). Each flush (`common/EXGLNativeContext.cpp` `EXGLContext::flush`) swaps out the whole backlog and runs every queued batch, then `glContextFlushed` blits once, and the display link presents once per blit. When the GL thread fell behind (an overloaded simulator), JavaScript kept queueing one frame per tick and a round froze for minutes while it drained. Because one presentation can stand for many frames, the presentation count can't measure that queue: a first fix that guessed from it let the queue grow without limit under uneven slow frames.
+
+**Patch.** The C++ context gets an atomic `framesDrawn`. `endFrameEXP` adds a second op to the same batch, right after the `needsRedraw` op, that adds one to it, so it counts on the GL thread once every op of that frame has run. `ContextGetFramesDrawn` (`EXGLContextManager.cpp`), exposed as `EXGLContextGetFramesDrawn`, returns it, -1 if the context is gone, or -2 if the context's lock was busy for that read. It holds the shared lookup lock, takes the context's lock with a try-lock and reads `ctx` again under it: upstream's `ContextGet` reads `ctx` before it locks, so a destroy could free it in between. The read never waits for GL work. A try-lock can fail without any destroy: libc++'s `shared_mutex` guards its state with an inner mutex that every `lock_shared` and `unlock_shared` takes, and the GL thread takes the context lock on every flush. So a failed try-lock is busy (-2), not gone; `backlog.ts` keeps its last count for that tick instead of switching the check off. `getFramesDrawn(contextId)` returns the count synchronously on the JavaScript thread, -2 when busy, or null once the context is gone. `src/arcade/kit3d/backlog.ts` holds the next frame while frames sent minus frames drawn is two or more (see its comments for the limit and the half-second valve). Every iOS build with this patch reads it once per tick in play, and never while paused and idle.
+
+**Other platforms.** The C++ is shared, so Android also counts, but it has no getter, and the web has no native side. Without `getFramesDrawn` (Android, web, an iOS build made before this part of the patch), or once it returns null, the stage never holds, as before.
+
+### Guards and upgrades
+
+**Guards.** `tests/expo-gl-presented-patch.test.ts` fails if the installed expo-gl is not 57.0.5, if the notes move out of the display link, if `deinit` stops closing them, if the count moves out of the `endFrameEXP` batch or is changed anywhere else, if the getter stops re-reading `ctx` under a try-lock, reports a busy try-lock as gone, or starts waiting, or if the patch removes a line, touches files other than these, or adds a GL context, fence, wait, queue, flush or a lock that waits for GL work. Without the patch the meters still work and say "(JS timing)", and the stage never holds. `tests/kit3d-backlog.test.ts` and `tests/kit3d-gl-stage.test.tsx` model the flush behaviour above.
+
+**On an SDK upgrade.** The version check fails first. If `drawGL` still presents from a display link, and `endFrameEXP` still ends a batch and flushes it to a serial GL queue, port the patch, regenerate it with `npx patch-package expo-gl`, and change the version in the test. Then build for an iOS simulator (the C++ must compile), and check on a device that a round plays and pauses normally, and that a Pause sheet frame meter says "(screen)" and its seconds go up with play.
 
 ## three+0.187.0.patch
 

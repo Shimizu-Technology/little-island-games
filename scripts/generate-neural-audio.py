@@ -61,6 +61,26 @@ def input_digest(text,voice,model_hash,legacy=False):
     if not legacy: parts.append(spoken(text))
     return hashlib.sha256(json.dumps(parts,ensure_ascii=False).encode()).hexdigest()
 
+def unknown_clips(items, records, root=ROOT):
+    """Clips on disk whose bytes the receipt doesn't know: the receipt is older than the voices that ship."""
+    unknown = []
+    for voice, key, _text, _digest in items:
+        target = root/'assets/audio'/('' if voice == 'warm' else 'calm')/f'{key}.m4a'
+        if target.exists() and records.get(voice, {}).get(key, {}).get('sha256') != hashlib.sha256(target.read_bytes()).hexdigest():
+            unknown.append(f'{voice}/{key}')
+    return unknown
+
+def stop_if_unknown(items, records, receipt, root=ROOT):
+    """Stops before anything is written when the receipt would record clips again that already ship."""
+    unknown = unknown_clips(items, records, root)
+    if not unknown: return
+    if not Path(receipt).exists():
+        raise SystemExit(f'{receipt} does not exist, so every clip that already ships would be recorded again. '
+                         'Give the newest full-bank receipt, or pass --record-again to replace them on purpose.')
+    clips = '1 clip that already ships' if len(unknown) == 1 else f'{len(unknown)} clips that already ship'
+    raise SystemExit(f'{receipt} is out of date: it does not know {clips}, such as {unknown[0]}, and would record them again. '
+                     'Start from the newest full-bank receipt, or pass --record-again to replace them on purpose.')
+
 def generate(item):
     import soundfile as sf
     import numpy as np
@@ -87,6 +107,7 @@ def main():
     parser.add_argument('--limit', type=int)
     parser.add_argument('--slice', choices=['library'], help='Generate an isolated warm-only staged Library bank')
     parser.add_argument('--receipt', help='Isolated resumable generation receipt; required for a slice')
+    parser.add_argument('--record-again', action='store_true', help='Record clips again even where the receipt does not know the ones on disk')
     args = parser.parse_args()
     if args.slice:
         if not args.receipt: parser.error('--slice requires an isolated --receipt')
@@ -115,6 +136,7 @@ def main():
                 old['input']=digest
             if file_matches and old.get('input')==digest:continue
             items.append((voice,key,text,digest))
+    if not (args.slice or args.record_again): stop_if_unknown(items, records, receipt)
     if args.limit: items=items[:args.limit]
     aliases = {}
     if args.slice:
@@ -150,13 +172,13 @@ def main():
     print(f'PID {os.getpid()}: {len(items)} pending unique clips; {len(speech)} keys per voice',flush=True)
     started=time.time()
     pool = concurrent.futures.ProcessPoolExecutor(max_workers=max(1,min(args.workers,3)),initializer=initialize,initargs=(args.model_dir,args.data_dir))
+    index=0
     try:
         # Keep the queue bounded and fail rather than hang on native inference.
         pending=[]; iterator=iter(items)
         for item in iterator:
             pending.append(pool.submit(generate,item))
             if len(pending)>=max(1,min(args.workers,3))*2: break
-        index=0
         while pending:
             completed, _ = concurrent.futures.wait(pending, timeout=120, return_when=concurrent.futures.FIRST_COMPLETED)
             if not completed: raise TimeoutError('No local inference worker completed within 120 seconds')
@@ -175,6 +197,9 @@ def main():
                 tmp=receipt.with_suffix('.tmp');tmp.write_text(json.dumps(records,sort_keys=True));tmp.replace(receipt)
             if index%50==0:print(f'{index}/{len(items)} clips · {round(time.time()-started)} seconds',flush=True)
     except BaseException:
+        # Keep the clips already finished, so running the same command again carries on instead of stopping on them.
+        if index:
+            tmp=receipt.with_suffix('.tmp');tmp.write_text(json.dumps(records,sort_keys=True));tmp.replace(receipt)
         # Python 3.12 has no public terminate_workers; only this executor's
         # children are retained and stopped, never a shared process-name kill.
         owned=list((pool._processes or {}).values())
@@ -242,5 +267,7 @@ def main():
             hashes[rel]=hashlib.sha256((ROOT/'assets'/rel).read_bytes()).hexdigest()
     public.write_text(json.dumps({'provenance':'Kokoro-82M v1.0; neural hashes verified against local generation receipt. WAV files are original synthesized tones/loops.','sha256':dict(sorted(hashes.items())),'speechReceipt':evidence},indent=2)+'\n')
     print('Published both complete offline voice maps',flush=True)
+    shared = Path(args.model_dir)/'generated.json'
+    if receipt.resolve() != shared.resolve(): print(f'When these clips merge, copy {receipt} over {shared}, so the next run knows them',flush=True)
 
 if __name__=='__main__':main()
