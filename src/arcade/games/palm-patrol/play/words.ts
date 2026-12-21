@@ -26,7 +26,7 @@ export const GROVE_TEACHING =
   'You can also slide below a beetle and tap. A wrong number bounces the net back gently. No timer and no lost hearts.';
 /**
  * The spoken intro for the 3D arcade, a key in scripts/arcade-speech.json. It has its own key, so today's 2D intro
- * keeps its words and its recorded clips; src/arcade/unrecorded.ts lists it until the lead records both voices.
+ * keeps its words and its recorded clips; both voices are recorded (src/content/neuralAudio.ts).
  */
 export const PATROL_SPEECH = 'arcade-palm-intro-3d';
 /** The spoken intro for the 3D Number Grove, kept apart from today's in the same way. */
@@ -43,9 +43,18 @@ export const PATROL_HELPER = 'Slower beetles and dives, longer dive warnings and
 export const PATROL_FREE_PLAY_HELPER = 'Slower beetles and dives, longer dive warnings and five hearts. No level stars in free play.';
 /** The first-toss tip, which fades away for good after the child's first toss. */
 export const TOSS_TIP = '← Slide · hold to toss ↑';
-/** What a screen reader hears on the grove itself. */
-export const surfaceLabel = (endless: boolean) =>
-  `Palm grove${endless ? ', Endless' : ''}. Slide anywhere to move your Islander. Hold to keep tossing nets.`;
+/** What the round waits for, if anything: a tap to go on after Pause, or the 3, 2, 1 count to end. */
+export type SurfaceWait = 'tap' | 'count' | null;
+/**
+ * What a screen reader hears on the grove itself. On a phone or iPad the reader takes every drag and hold for itself,
+ * so it names the moves that work there (touchSurface.ts `SURFACE_ACTIONS`). A browser (`web`) has only the touch moves.
+ */
+export function surfaceLabel(endless: boolean, web = false, wait: SurfaceWait = null): string {
+  const moves = wait === 'count' ? 'Get ready.' : wait === 'tap' ? (web ? 'Tap to keep playing.' : 'Double tap to keep playing.')
+    : web ? 'Slide anywhere to move your Islander. Hold to keep tossing nets.'
+    : 'Swipe up to slide your Islander right, or down to slide left. Double tap to toss a net.';
+  return `Palm grove${endless ? ', Free Play' : ''}. ${moves}`;
+}
 
 /** "Wave 2/3" in a level, "Wave 7" in Endless. */
 export const waveLine = (wave: number, waves: number | null) => (waves === null ? `Wave ${wave}` : `Wave ${wave}/${waves}`);

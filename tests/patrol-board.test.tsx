@@ -67,7 +67,7 @@ const { resetTip } = await import('../src/arcade/games/palm-patrol/play/tip');
 const { patrolLevel } = await import('../src/arcade/games/palm-patrol/patrol/levels');
 const { BREATHER_NOTICE, TAP_TO_CONTINUE } = await import('../src/arcade/games/palm-patrol/patrol/view');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
-const { TOSS_TIP } = await import('../src/arcade/games/palm-patrol/play/words');
+const { surfaceLabel, TOSS_TIP } = await import('../src/arcade/games/palm-patrol/play/words');
 
 const FRAME = 1 / 60;
 const W1 = patrolLevel('w1-1')!;
@@ -221,6 +221,9 @@ describe('Pause and turning the device', () => {
   it('freezes on Pause, comes back to "Tap to continue", then counts 3, 2, 1', async () => {
     await mount();
     await frames(0.4);
+    // What a screen reader hears on the grove follows the round: its moves, the wait, the count, and its moves again.
+    expect(surface().quiet).toBeFalsy();
+    expect(surface().label).toBe(surfaceLabel(false));
     await update({ active: false });
     expect(surface().active).toBe(false);
     const frozen = await frame();
@@ -228,13 +231,16 @@ describe('Pause and turning the device', () => {
     await update({ active: true });
     await frame();
     expect(text(byId('patrol-notice'))).toBe(TAP_TO_CONTINUE);
+    expect(surface().label).toBe(surfaceLabel(false, false, 'tap'));
     await act(async () => { surface().down(2, 20); surface().up(2); });
     await frame();
+    expect(surface().label).toBe(surfaceLabel(false, false, 'count'));
     expect(has('patrol-notice')).toBe(false);
     expect(text(byId('patrol-count'))).toBe('3');
     await frames(1.6);
     expect(has('patrol-count')).toBe(false);
     expect(runtime.view!.phase).toBe('play');
+    expect(surface().label).toBe(surfaceLabel(false));
   });
 
   it('holds the round when the device turns, and shows "Tap to continue"', async () => {
@@ -476,14 +482,16 @@ describe('the frame meter and the grove\'s memory', () => {
     expect(shown?.props.testID).toBe('palm-frame-meter');
     expect(JSON.stringify(shown)).toMatch(/Frame meter \(test build\)/);
     expect(JSON.stringify(shown)).toMatch(/% of frames slower than 33 ms/);
-    // The checkpoint ships the switch with World 1 and Endless (PP1.11), so both show the meter as the app runs,
-    // and a world the switch leaves on the 2D board (World 2, Number Grove) shows nothing.
-    expect((await sheet(W1))?.props.testID).toBe('palm-frame-meter');
-    expect((await sheet('endless'))?.props.testID).toBe('palm-frame-meter');
+    // The gate build ships the switch with every world, Number Grove and Endless (PP1.16), so each shows the meter
+    // as the app runs. A world a test's own set leaves on the 2D board (World 2 and Number Grove, with only World 1
+    // and Endless on) shows nothing.
     const { palmLevel } = await import('../src/arcade/games/palm-patrol/engine');
-    expect(await sheet(patrolLevel('w2-1')!)).toBeNull();
-    expect(await sheet(palmLevel('w2-1'))).toBeNull();
-    expect(await sheet(palmLevel('learn-1'))).toBeNull();
+    for (const level of [W1, 'endless' as const, patrolLevel('w2-1')!, patrolLevel('w6-8')!, palmLevel('w2-1'), palmLevel('learn-1'), palmLevel('learn-8')]) {
+      expect((await sheet(level))?.props.testID, level === 'endless' ? level : level.id).toBe('palm-frame-meter');
+    }
+    expect(await sheet(patrolLevel('w2-1')!, ON)).toBeNull();
+    expect(await sheet(palmLevel('w2-1'), ON)).toBeNull();
+    expect(await sheet(palmLevel('learn-1'), ON)).toBeNull();
     // Paused frames never count.
     await update({ active: false });
     const paused = palmTally().frames;

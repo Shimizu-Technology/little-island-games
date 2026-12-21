@@ -65,9 +65,9 @@ vi.mock('../src/arcade/games/palm-patrol/play/Surface', () => ({
 
 const { NumberGroveBoard, PROMPT_Y, BADGE_LIFT, BADGE_MIN_PT, BADGE_U, HELP_Y } = await import('../src/arcade/games/palm-patrol/play/GroveBoard');
 const { groveLevel, groveLevels, HOVER_Y, PICK_BOTTOM, PICK_TOP, SLOT_X } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
-const { DOTS_ROOMY, dotsPerRow, HINT_MAX_W, HINT_PAD } = await import('../src/arcade/games/palm-patrol/play/groveFit');
+const { DOTS_ROOMY, HINT_MAX_W, HINT_PAD } = await import('../src/arcade/games/palm-patrol/play/groveFit');
 const { provedGrove } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveProved');
-const { groveServedSeed, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
+const { groveServedSeed, groveSurfaceLabel, GROVE_TIP } = await import('../src/arcade/games/palm-patrol/play/numberGrove');
 const { palmWorkedHint } = await import('../src/arcade/games/palm-patrol/engine');
 const { roundFacts } = await import('../src/arcade/games/palm-patrol/patrol/numberGroveBot');
 const { groveFraming, groveToScreen } = await import('../src/arcade/games/palm-patrol/three/view');
@@ -246,7 +246,7 @@ describe('answering', () => {
     await frame();
     expect(text(byId('grove-hint'))).toContain(hint.text);
     expect(all(n => n.parent === byId('grove-hint') && n.props.accessibilityLabel !== undefined).map(n => n.props.accessibilityLabel)).toEqual(
-      hint.groups.map(g => `${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ''}`));
+      hint.groups.map(g => { const left = g.filter(Boolean).length, out = g.length - left; return `${left} ${left === 1 ? 'object' : 'objects'}${out ? `, ${out} crossed out` : ''}`; }));
     for (let i = 0; i < 3; i++) expect(flat(byId(`grove-badge-${i + 1}`).props.style).borderColor === '#FFD34D', `badge ${i + 1}`).toBe(i === right);
     expect(runtime.view!.beetles.map(b => b.glow)).toEqual([0, 1, 2].map(i => i === right));
     // The hint has taken the button's place.
@@ -326,11 +326,11 @@ describe('answering', () => {
       await frame();
       const card = flat(byId('grove-hint').props.style);
       expect(card.maxWidth).toBe(HINT_MAX_W);
-      // Help's column is far wider than the card here; the rows are counted for the card, never for the column.
-      expect(dotsPerRow(f.boxWidth - 16, DOTS_ROOMY)).toBeGreaterThan(dotsPerRow(HINT_MAX_W, DOTS_ROOMY));
+      // Help's column is far wider than the card here, and would hold more than ten; a row still stops at ten.
+      expect(11 * DOTS_ROOMY.cell + 10 * DOTS_ROOMY.gap + 2 * HINT_PAD).toBeLessThanOrEqual(f.boxWidth - 16);
       const rows = all(n => n.props.testID === 'grove-dot-row');
       const widest = Math.max(...rows.map(r => r.children.length));
-      expect(widest).toBe(dotsPerRow(HINT_MAX_W, DOTS_ROOMY));
+      expect(widest).toBe(10);
       expect(widest * DOTS_ROOMY.cell + (widest - 1) * DOTS_ROOMY.gap + 2 * HINT_PAD).toBeLessThanOrEqual(HINT_MAX_W);
       const groups = palmWorkedHint(fact).groups;
       expect(rows).toHaveLength(groups.reduce((n, g) => n + Math.ceil(g.length / widest), 0));
@@ -533,6 +533,8 @@ describe('the round', () => {
     await mount();
     await untilAsking();
     const surface = runtime.surface[runtime.surface.length - 1];
+    // The beetles are the reader's buttons; the beach itself offers it nothing.
+    expect(surface).toMatchObject({ quiet: true, label: groveSurfaceLabel() });
     await act(async () => surface.down(1, 50));
     await frame();
     await update({ active: false });

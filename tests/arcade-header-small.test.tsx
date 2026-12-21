@@ -82,6 +82,16 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+// Palm Patrol ships every world in 3D (PP1.16), whose rounds draw the slim bar and never this usual header, so its
+// switch is emptied before plays.tsx builds its entry, the same way, and its worlds go back at the end.
+const palmPrior = vi.hoisted(() => ({ worlds: [] as string[], served: undefined as Set<string> | undefined }));
+vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
+  palmPrior.served = actual.PALM_3D as Set<string>;
+  palmPrior.worlds = [...palmPrior.served]; palmPrior.served.clear();
+  return actual;
+});
+afterAll(() => { const served = palmPrior.served!; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
 // Every game's real play entry, its header mode included, with boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();

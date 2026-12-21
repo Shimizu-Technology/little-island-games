@@ -65,11 +65,16 @@ export const EDGE = 8;
 export type DotGrid = { readonly cell: number; readonly gap: number; readonly glyph: number };
 export const DOTS_ROOMY: DotGrid = { cell: 28, gap: 5, glyph: 20 };
 export const DOTS_SNUG: DotGrid = { cell: 22, gap: 3, glyph: 15 };
-/** A group of ten is counted as ten, so it always stays on one row. */
+/** A group of ten is counted as ten, so it always stays on one row, and a bigger group shows its ten first. */
 export const TEN = 10;
+/** For a margin too narrow for ten snug dots, the biggest that fit ten: a group broken over two rows would read as two numbers. */
+export function smallDots(width: number): DotGrid {
+  const gap = 1, cell = Math.max(1, Math.min(DOTS_SNUG.cell, Math.floor((width - 2 * HINT_PAD - (TEN - 1) * gap) / TEN)));
+  return { cell, gap, glyph: Math.round(cell * 0.75) };
+}
 
-/** How many dots fit in one row of a hint this wide. */
-export const dotsPerRow = (width: number, grid: DotGrid) => Math.max(1, Math.floor((width - 2 * HINT_PAD + grid.gap) / (grid.cell + grid.gap)));
+/** How many dots go in one row of a hint this wide: as many as fit, and never more than ten. */
+export const dotsPerRow = (width: number, grid: DotGrid) => Math.max(1, Math.min(TEN, Math.floor((width - 2 * HINT_PAD + grid.gap) / (grid.cell + grid.gap))));
 
 /** A group of dots split into rows of at most `perRow`, in order. */
 export function dotRows<T>(group: readonly T[], perRow: number): T[][] {
@@ -112,7 +117,7 @@ export type GroveHelpPlace = {
 /**
  * Where Help, the hint and "Try another" go on this framing, for a hint with these dot groups (none before Help is
  * asked). The dots are roomy where the hint ends above the leaf shields with them and ten fit in a row, and snug
- * where they would not.
+ * where they would not. In a landscape phone's margin they are snug where ten fit in a row, and small where not.
  */
 export function groveHelpPlace(f: GroveFraming, groups: readonly (readonly unknown[])[] = []): GroveHelpPlace {
   const at = (y: number) => f.boxTop + y * f.scale;
@@ -123,7 +128,8 @@ export function groveHelpPlace(f: GroveFraming, groups: readonly (readonly unkno
     return hintBottom(roomy, groups) <= at(HINT_END_Y) && dotsPerRow(hintWidth(roomy), DOTS_ROOMY) >= TEN ? roomy : { ...roomy, grid: DOTS_SNUG };
   }
   const hint: Box = { left: f.boxLeft + f.boxWidth + EDGE, top: sideStatsBottom() + EDGE, width: Math.max(0, f.sideMargin - 2 * EDGE) };
-  return { help, hint, grid: DOTS_SNUG, notice: { top: at(NOTICE_Y), textMax: NOTICE_SIDE_TEXT_MAX, padY: NOTICE_SIDE_PAD_Y } };
+  const grid = dotsPerRow(hint.width, DOTS_SNUG) >= TEN ? DOTS_SNUG : smallDots(hint.width);
+  return { help, hint, grid, notice: { top: at(NOTICE_Y), textMax: NOTICE_SIDE_TEXT_MAX, padY: NOTICE_SIDE_PAD_Y } };
 }
 
 /** The most lines the hint's words take: fewer in the wide place under the beetles than in a narrow margin. */

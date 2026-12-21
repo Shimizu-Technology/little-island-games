@@ -58,10 +58,9 @@ const SPEECH: Record<ArcadeId, Keys> = {
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),
-  // PP1.11 ships Palm Patrol's switch with World 1 and Endless, so its play intro is the 3D one at every level (the
-  // intro is asked with no level; tests/patrol-switch.test.ts covers that trade-off). Number Grove stays in 2D,
-  // so its math intro is today's.
-  'palm-patrol': same('arcade-palm-intro-3d', 'arcade-palm-math'),
+  // PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so every level, Endless and no
+  // level hear the 3D intros (tests/patrol-switch.test.ts holds the keys under a partial switch).
+  'palm-patrol': same('arcade-palm-intro-3d', 'arcade-palm-math-3d'),
   'beach-ball': { 'false,false': 'arcade-beach-intro', 'true,false': 'arcade-beach-count', 'false,true': 'arcade-beach-together', 'true,true': 'arcade-beach-together' },
   'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),
   'lagoon-run': same('arcade-run-intro', 'arcade-run-math'),

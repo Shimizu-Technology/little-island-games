@@ -447,8 +447,9 @@ describe('budget and GPU memory, world by world', () => {
 describe('Endless cycles through the worlds every 4 waves', () => {
   it('cycles only the worlds a test\'s own switch plays in 3D, Coconut Cove first, and repeats after World 6', () => {
     expect(sceneryCycle('endless', ALL_ON)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
-    // The exported switch is empty, and the checkpoint build's set keeps Endless in Coconut Cove.
-    expect(sceneryCycle('endless')).toEqual(['w1']);
+    // The exported switch ships every world on for the gate build (PP1.16), so Endless moves through all six; the
+    // checkpoint build's set keeps Endless in Coconut Cove.
+    expect(sceneryCycle('endless')).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     expect(sceneryCycle('endless', new Set<WorldId | 'endless'>(['w1', 'endless']))).toEqual(['w1']);
     expect(sceneryCycle('endless', new Set<WorldId | 'endless'>(['endless', 'w3', 'w5']))).toEqual(['w1', 'w3', 'w5']);
     const all = sceneryCycle('endless', ALL_ON);

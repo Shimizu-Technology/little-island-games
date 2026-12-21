@@ -44,14 +44,13 @@ export function withPalm3D(today: ArcadePlay, on: PalmSwitch = PALM_3D): ArcadeP
     levels: today.levels.map(own),
     level: id => own(today.level(id)),
     goal: (level, together) => (playsPalm3D(level, on) ? (level !== 'endless' && level.world === 'learn' ? GROVE_GOAL : PATROL_GOAL) : today.goal ? today.goal(level, together) : ''),
-    // The 3D intros have their own keys, so today's 2D intro keeps its words and its recorded clips. Number Grove's
-    // intro is the 3D one only while Number Grove is on, and the arcade's only while an arcade world or Endless is on.
-    // `speech` is asked with no level, so while only some worlds are on, the worlds still in 2D hear the 3D intro too.
-    // That trade-off is accepted while the switch is partial, and the shared speech type stays as it is; PP1.17
-    // settles it.
-    speech: (learning, together) => (learning ? on.has('learn') : [...on].some(world => world !== 'learn'))
+    // The 3D intros have their own keys, so today's 2D intro keeps its words and its recorded clips. The screen passes
+    // the level it shows, so a level the switch plays in 3D hears the 3D intro and a level still in 2D hears today's.
+    // With no level, Number Grove's intro is the 3D one only while Number Grove is on, and the arcade's only while an
+    // arcade world or Endless is on. With every world on (the gate build), every level hears the 3D intro.
+    speech: (learning, together, level) => (level !== undefined ? playsPalm3D(level, on) : learning ? on.has('learn') : [...on].some(world => world !== 'learn'))
       ? (learning ? GROVE_SPEECH : PATROL_SPEECH)
-      : today.speech(learning, together),
+      : today.speech(learning, together, level),
     // With no level given, today's words stay; the shared screen passes the level it shows. A 3D level's words
     // match its lesson: the arcade's slide and hold, or Number Grove's direct tap.
     teachingDetail: (learning, together, level) => (level && playsPalm3D(level, on) ? (isGrove(level) ? GROVE_TEACHING : PATROL_TEACHING) : today.teachingDetail ? today.teachingDetail(learning, together, level) : ''),

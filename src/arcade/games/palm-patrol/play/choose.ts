@@ -1,7 +1,8 @@
 /**
  * Which Palm Patrol a level plays (spec: "Off switch (`PALM_3D`) lifecycle"). A world in this set plays
  * the 3D grove, with its own cards, goals and rules; every other world, Number Grove and Endless keep
- * today's 2D board, cards and rules. For the family checkpoint (PP1.11) the set holds World 1 and Endless.
+ * today's 2D board, cards and rules. For the gate build (PP1.16) the set holds every world, Number Grove and
+ * Endless.
  * Every question here takes the set to read, so a test can pass its own set, an empty one included, without
  * changing the exported one.
  * The set itself lives in `switch.ts`, which imports nothing; it is re-exported here, so every import keeps working.

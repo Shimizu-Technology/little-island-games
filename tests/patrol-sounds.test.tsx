@@ -113,8 +113,8 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
     expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);
   });
 
-  it('loads every grove sound as it ships at the checkpoint, with World 1 and Endless on', async () => {
-    expect(shipped).toEqual(['w1', 'endless']);
+  it('loads every grove sound as it ships for the gate build, with every world, Number Grove and Endless on', async () => {
+    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     for (const w of shipped) world.add(w);
     await show();
     expect([...new Set(palmPlayers().map(p => p.source.match(PALM)![1]))].sort()).toEqual([...PALM_KEYS].sort());

@@ -19,8 +19,9 @@ import { addLearner } from '../src/learn/learners';
 import { emptySave } from '../src/state/validation';
 import { theme } from '../src/ui/theme';
 // These tests record every arcade game's illustrated picture, as the lobby drew it with Palm Patrol's 3D off switch
-// empty, so this file empties that switch before anything reads it and puts its worlds back at the end. PP1.11 ships
-// World 1 and Endless on, which gives Palm Patrol its own shelf picture; the checkpoint test below shows that.
+// empty, so this file empties that switch before anything reads it and puts its worlds back at the end. PP1.16 ships
+// every world, Number Grove and Endless on, which gives Palm Patrol its own shelf picture; the shipped-set test below
+// shows that.
 const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
@@ -140,8 +141,8 @@ it('shows decorative arcade images in fixed-size tiles and keeps the other shelf
   }
 });
 
-it('shows Palm Patrol\'s own shelf picture with the switch as it ships at the checkpoint, and changes no other game', async () => {
-  expect(palmPrior.worlds).toEqual(['w1', 'endless']);
+it('shows Palm Patrol\'s own shelf picture with the switch as it ships for the gate build, and changes no other game', async () => {
+  expect(palmPrior.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   const served = PALM_3D as Set<string>;
   for (const w of palmPrior.worlds) served.add(w);
   try {

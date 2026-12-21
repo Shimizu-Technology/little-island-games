@@ -2,12 +2,12 @@
  * PP1.15 (issue #239): Palm Patrol's "Show me" words and its two spoken intros. A level the switch plays in 3D gets
  * the final teaching words, matching its lesson; a level still off, and the call with no level, keep today's. The
  * 3D grove speaks its own two intro keys, whose words follow the line rules Crab Crossing's did (two sentences at
- * most, 14 words or fewer each), name the Islander and never "move Coco", and wait in src/arcade/unrecorded.ts for
- * the lead's recordings. Today's two keys keep their words and recorded clips, pinned here by hash. Every other
+ * most, 14 words or fewer each), name the Islander and never "move Coco", and are recorded in both voices. Today's
+ * two keys keep their words and recorded clips, pinned here by hash. Every other
  * game's lesson, words, Helper line and intro is unchanged, the same whichever Palm Patrol worlds are on.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
@@ -58,7 +58,7 @@ type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
 
 const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
-// The 3D intros' own keys, which wait in src/arcade/unrecorded.ts for the lead's recordings.
+// The 3D intros' own keys, recorded in both voices.
 const PALM_KEYS = ['arcade-palm-intro-3d', 'arcade-palm-math-3d'];
 // Today's two keys, which the 2D game keeps speaking. Their words and clips are pinned by hash, so no copy of the
 // words lives here.
@@ -114,6 +114,23 @@ describe('the spoken intros', () => {
     expect([on.speech(false), on.speech(true)]).toEqual(['arcade-palm-intro-3d', 'arcade-palm-math-3d']);
   });
 
+  it('with every world on (the gate build), give each level, Endless and no level a 3D key that is recorded in both voices', async () => {
+    const { play } = await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless');
+    const neural = readFileSync('src/content/neuralAudio.ts', 'utf8');
+    const heard = new Set<string>();
+    for (const level of [undefined, ...play.levels, 'endless' as const]) for (const together of [false, true]) {
+      const learning = learningOf(level), key = play.speech(learning, together, level);
+      expect(key, name(level)).toBe(learning ? 'arcade-palm-math-3d' : 'arcade-palm-intro-3d');
+      heard.add(key);
+    }
+    for (const key of heard) {
+      expect(clips[key], key).toBe(lines[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      for (const voice of ['', 'calm/']) expect(neural, `${voice}${key}`).toContain(`"${key}": require("../../assets/audio/${voice}${key}.m4a")`);
+    }
+    expect([...heard].sort()).toEqual([...PALM_KEYS].sort());
+  });
+
   it('keep today\'s two lines and their recorded clips in both voices exactly as they are, for the 2D game', () => {
     for (const key of TODAY_KEYS) {
       expect(UNRECORDED.has(key), key).toBe(false);
@@ -123,11 +140,12 @@ describe('the spoken intros', () => {
     for (const [path, hash] of Object.entries(TODAY_CLIPS)) expect(sha256(readFileSync(path)), path).toBe(hash);
   });
 
-  it('wait for the lead\'s recordings of the two 3D lines, which have no clip that speaks them yet', () => {
+  it('have the two 3D lines recorded word for word in both voices, and neither waits in src/arcade/unrecorded.ts', () => {
     for (const key of PALM_KEYS) {
       expect(lines, key).toHaveProperty(key);
-      // Once the lead records a line word for word, it leaves the list in the same commit.
-      if (clips[key] !== lines[key]) expect(UNRECORDED.has(key), key).toBe(true);
+      expect(clips[key], key).toBe(lines[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      for (const voice of ['assets/audio', 'assets/audio/calm']) expect(existsSync(`${voice}/${key}.m4a`), `${voice}/${key}`).toBe(true);
     }
   });
 
