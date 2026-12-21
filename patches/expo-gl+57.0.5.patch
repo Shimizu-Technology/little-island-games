@@ -2,7 +2,7 @@ diff --git a/node_modules/expo-gl/common/EXGLContextManager.cpp b/node_modules/e
 index c507744..4394057 100644
 --- a/node_modules/expo-gl/common/EXGLContextManager.cpp
 +++ b/node_modules/expo-gl/common/EXGLContextManager.cpp
-@@ -83,5 +83,22 @@ void ContextDestroy(EXGLContextId id) {
+@@ -83,5 +83,28 @@ void ContextDestroy(EXGLContextId id) {
    }
  }
  
@@ -10,6 +10,9 @@ index c507744..4394057 100644
 +// destroy can free it in between. This takes the context lock without waiting and reads `ctx` again
 +// under it: ContextDestroy frees and clears `ctx` only while it holds that lock uniquely, and erases the
 +// entry only under a unique lookup lock, which the shared lookup lock held here keeps out.
++// A try-lock can fail with no destroy at all (libc++'s shared_mutex guards its state with an inner mutex
++// that every lock_shared and unlock_shared takes, and the GL thread takes the context lock on each flush),
++// so that is -2, busy, and not -1: the caller keeps its last count for that tick.
 +int64_t ContextGetFramesDrawn(EXGLContextId id) {
 +  std::shared_lock lookup(manager.contextLookupMutex);
 +  auto iter = manager.contextMap.find(id);
@@ -17,7 +20,10 @@ index c507744..4394057 100644
 +    return -1;
 +  }
 +  std::shared_lock lock(iter->second.mutex, std::try_to_lock);
-+  if (!lock.owns_lock() || iter->second.ctx == nullptr) {
++  if (!lock.owns_lock()) {
++    return -2;
++  }
++  if (iter->second.ctx == nullptr) {
 +    return -1;
 +  }
 +  return static_cast<int64_t>(iter->second.ctx->framesDrawn.load(std::memory_order_relaxed));
@@ -42,7 +48,7 @@ index 11e197f..efb4892 100644
  
  void ContextDestroy(EXGLContextId id);
  
-+// Little Island patch: the context's framesDrawn, or -1 if it is gone or being destroyed. Never waits.
++// Little Island patch: the context's framesDrawn, -1 if it is gone, -2 if its lock was busy. Never waits.
 +int64_t ContextGetFramesDrawn(EXGLContextId id);
 +
  } // namespace gl_cpp
@@ -70,8 +76,8 @@ index 51246f4..6acbefa 100644
  // [GL thread] Tell cpp that we finished drawing to the surface
  void EXGLContextDrawEnded(EXGLContextId exglCtxId);
  
-+// [Any thread] Little Island patch: frames whose endFrameEXP the GL thread has run, or -1 if the
-+// context is gone. Takes no lock that waits for GL work.
++// [Any thread] Little Island patch: frames whose endFrameEXP the GL thread has run, -1 if the
++// context is gone, -2 if its lock was busy this time. Takes no lock that waits for GL work.
 +long long EXGLContextGetFramesDrawn(EXGLContextId exglCtxId);
 +
  // [Any thread] Release the resources for an EXGL context. The same id is never
@@ -129,10 +135,10 @@ index 5260ccc..b5c9785 100644
 +    }
 +
 +    // Little Island patch: synchronous on the JS thread. The frames the GL thread has finished for this
-+    // context, read from an atomic counter without waiting for the GL queue. Null once the context is gone.
++    // context, read from an atomic counter without waiting for the GL queue. Null once the context is gone, -2 if busy.
 +    Function("getFramesDrawn") { (contextId: UInt32) -> Double? in
 +      let drawn = EXGLContextGetFramesDrawn(contextId)
-+      return drawn < 0 ? nil : Double(drawn)
++      return drawn == -1 ? nil : Double(drawn)
 +    }
 +
      View(GLView.self) {

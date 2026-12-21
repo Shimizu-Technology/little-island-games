@@ -27,7 +27,7 @@ vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: n
 // when it loads, so set it up first.
 (globalThis as { expo?: unknown }).expo = { modules: { ExpoGL: {
   get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.presented; }); },
-  get getFramesDrawn() { return runtime.gpu && !runtime.oldPatch ? () => { runtime.drawnReads++; return runtime.gone ? null : runtime.gpu!.drawn; } : undefined; },
+  get getFramesDrawn() { return runtime.gpu && !runtime.oldPatch ? (id: number) => { runtime.drawnReads++; return runtime.gone || id !== runtime.gpu!.gl.contextId ? null : runtime.gpu!.drawn; } : undefined; },
 } } };
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 

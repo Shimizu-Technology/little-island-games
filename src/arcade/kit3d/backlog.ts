@@ -30,6 +30,9 @@ export const LIMIT = 2;
  */
 export const VALVE = 500;
 
+/** The native getter's answer when the context's lock was busy for that one read (patches/README.md). */
+export const BUSY = -2;
+
 export type FrameBacklog = {
   /** Called once per tick in play, before drawing: true if the GL thread is too far behind for another frame now. */
   behind(now: number): boolean;
@@ -39,7 +42,8 @@ export type FrameBacklog = {
 
 /**
  * `read` gives this context's drawn count, or null where there is none (web, Android, an older native build,
- * a context gone). Then the stage never holds, as before this check existed.
+ * a context gone). Then the stage never holds, as before this check existed. `BUSY` means the native side
+ * couldn't take the context's lock without waiting this time: the last count stands for that tick.
  */
 export function frameBacklog(read: (() => number | null | undefined) | undefined): FrameBacklog {
   // Off for good after the first missing count: a context's counter never comes back once it is gone.
@@ -47,7 +51,10 @@ export function frameBacklog(read: (() => number | null | undefined) | undefined
   return {
     behind(now) {
       if (off) return false;
-      const count = read!();
+      let count = read!();
+      // A busy lock says nothing about the count: keep the last one (it only ever grows, so this can hold a
+      // tick too long but never lets one too many through), or don't hold yet if there is none.
+      if (count === BUSY) { if (drawn < 0) return false; count = drawn; }
       if (typeof count !== 'number' || !(count >= 0)) { off = true; return false; }
       // The valve's clock starts again whenever the count moves. A clock that runs backwards starts it again too.
       if (count !== drawn || now < since) { drawn = count; since = now; }

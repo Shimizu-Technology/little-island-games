@@ -9,7 +9,7 @@
  * measure the queue.
  */
 import { describe, expect, it } from 'vitest';
-import { frameBacklog, LIMIT, VALVE } from '../src/arcade/kit3d/backlog';
+import { BUSY, frameBacklog, LIMIT, VALVE } from '../src/arcade/kit3d/backlog';
 
 /** The spec values. Asserted here so a changed constant is a reviewed change, not a quiet one. */
 const CAP = 2, HALF_SECOND = 500;
@@ -148,6 +148,25 @@ describe('the backlog', () => {
     expect(late.sends).toHaveLength(LIMIT + ticks(5000) - 30);
     expect(late.sends.filter(t => t <= 30 * 1000 / 60)).toHaveLength(LIMIT);
     expect(asked).toBe(31);
+  });
+  it('keeps its last count through a busy read, so a busy lock never switches the check off or lets extra frames through', () => {
+    expect(BUSY).toBe(-2);
+    // Every other read busy, on a GL thread that has stopped: still capped, still the valve's rate.
+    let asked = 0;
+    const stopped = play(10_000, () => Infinity, { read: d => (++asked % 2 ? BUSY : d) });
+    expect(stopped.peak).toBeLessThanOrEqual(LIMIT + 10_000 / VALVE);
+    expect(stopped.sends.filter(t => t > 1000).length).toBeLessThanOrEqual(10_000 / VALVE);
+    // On a slow, uneven thread the queue stays bounded and the stage keeps reading to the end.
+    asked = 0;
+    const uneven = play(MINUTE, i => (i % 2 ? 90 : 30), { read: d => (++asked % 3 ? d : BUSY) });
+    expect(uneven.peak).toBeLessThanOrEqual(LIMIT);
+    expect(uneven.reads).toBeGreaterThan(MINUTE / 100);
+    // Busy before any count: no hold yet and no latch, then the cap as usual once a count comes.
+    asked = 0;
+    const late = play(5000, () => Infinity, { read: d => (++asked <= 5 ? BUSY : d) });
+    expect(late.sends.filter(t => t < 5.5 * 1000 / 60)).toHaveLength(5);
+    expect(late.peak).toBeLessThanOrEqual(5 + LIMIT + 5000 / VALVE);
+    expect(late.reads).toBeGreaterThan(5);
   });
   it('never reads while resting, and stills draw even while the GL thread is behind', () => {
     // Play a second, rest two seconds drawing twelve stills, play again. The GL thread has stopped.
