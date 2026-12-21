@@ -3,7 +3,8 @@
  * bounce, breeze shield, heart bump, clear beat and ending beat looks and sounds in the 3D grove (issue #232).
  * Everything here runs the real rules, the real moments and effects of the 3D board and the real grove
  * (GroveWorld), frame by frame as the board does, on courses this file builds. These modules run only in a
- * world the switch turns on: the exported `PALM_3D` holds World 1 and Endless for the checkpoint (PP1.11).
+ * world the switch turns on: the exported `PALM_3D` holds every world, Number Grove and Endless for the gate build
+ * (PP1.16).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -575,8 +576,8 @@ describe('sounds and haptics', () => {
 });
 
 describe('the off switch', () => {
-  it('ships PALM_3D with World 1 and Endless at the checkpoint: none of this runs in any other world', () => {
-    expect([...PALM_3D]).toEqual(['w1', 'endless']);
+  it('ships PALM_3D with every world, Number Grove and Endless for the gate build', () => {
+    expect([...PALM_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

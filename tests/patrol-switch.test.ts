@@ -3,9 +3,9 @@
  * every world, Number Grove and Endless play today's exact 2D Palm Patrol engine and board, with today's
  * cards, goals and header. A test passes its own set with World 1 and Endless: those two play the 3D grove
  * from the bot's proved seeds, with their own level cards and the slim header, while Worlds 2 to 6 and
- * Number Grove keep all of today's. PP1.11 ships the exported set holding exactly World 1 and Endless (the
- * checkpoint); this file empties it as it loads, so the entry it reads is today's own, and checks the
- * shipped worlds against that same set of World 1 and Endless.
+ * Number Grove keep all of today's. PP1.16 ships the exported set holding every world, Number Grove and
+ * Endless (the gate build); this file empties it as it loads, so the entry it reads is today's own, checks the
+ * shipped worlds, and at the end reloads the app with the real switch to check every level as it ships.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -17,7 +17,8 @@ import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 // Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
-// entries are built, and keeps the worlds it shipped with (PP1.11: World 1 and Endless) for the checkpoint test.
+// entries are built, and keeps the worlds it shipped with (PP1.16: every world, Number Grove and Endless) for the
+// shipped-set test.
 const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
@@ -88,6 +89,8 @@ function lazy3D(el: unknown, component: unknown) {
 }
 const today = arcadePlays['palm-patrol'];
 const ON = new Set<WorldId | 'endless'>(['w1', 'endless']);
+/** The gate build's set: all six worlds, Number Grove and Endless. */
+const GATE = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const props = (level: unknown, over: Record<string, unknown> = {}) => ({
   level, seed: 12345, helper: false, active: true, outfit: 'sunhat', onResult: vi.fn(), onEnd: vi.fn(), onTone: () => {}, onSay: () => false, debug: false,
   width: 390, height: 700, overlayTop: 48, family: { mode: 'solo', strength: 'gentle', names: ['Tavi', 'Bibi'] }, scores: [], ...over,
@@ -174,13 +177,13 @@ function expectTodayWords(entry: Entry, switched = false) {
   if (!switched) expect(entry.heroWithIslander).toBeUndefined();
 }
 
-describe('as it ships at the checkpoint (PP1.11)', () => {
-  it('ships with World 1 and Endless switched on, and nothing else', () => {
-    expect(palmShipped.worlds).toEqual(['w1', 'endless']);
-    // The shipped worlds are exactly the set the tests below pass for World 1 and Endless.
-    expect(new Set(palmShipped.worlds)).toEqual(ON);
+describe('as it ships for the gate build (PP1.16)', () => {
+  it('ships with every world, Number Grove and Endless switched on', () => {
+    expect(palmShipped.worlds).toEqual(GATE);
+    // Every world the level list has, and Endless: nothing is left on the 2D board.
+    expect(new Set(palmShipped.worlds)).toEqual(new Set([...today.levels.map(l => l.world), 'endless']));
     const src = readFileSync('src/arcade/games/palm-patrol/play/switch.ts', 'utf8');
-    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
+    expect(src).toMatch(/export const PALM_3D: ReadonlySet<string> = new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\);/);
   });
 });
 
@@ -482,6 +485,24 @@ describe('the spoken intros under a mixed switch (PP1.15 review round 1)', () =>
     expect([off.speech(false), off.speech(true), off.speech(false, true)]).toEqual(['arcade-palm-intro', 'arcade-palm-math', 'arcade-palm-intro']);
   });
 
+  it('(c) with the level the screen passes, a level the switch plays in 3D hears the 3D intro and a level still off hears today\'s', () => {
+    for (const [tag, worlds] of sets) {
+      const entry = withPalm3D(today, new Set(worlds));
+      for (const level of [...today.levels, 'endless' as const]) for (const together of [false, true]) {
+        const at = `${tag}: ${level === 'endless' ? level : level.id}`, learning = level !== 'endless' && level.world === 'learn';
+        const own = level === 'endless' ? level : entry.level(level.id);
+        const want = choose.playsPalm3D(level, new Set(worlds)) ? (learning ? GROVE_SPEECH : PATROL_SPEECH) : learning ? 'arcade-palm-math' : 'arcade-palm-intro';
+        expect(entry.speech(learning, together, own), at).toBe(want);
+      }
+    }
+    // World 6 alone: World 1 is off and hears today's intro, World 6 is on and hears the 3D one.
+    const w6 = withPalm3D(today, new Set<WorldId | 'endless'>(['w6']));
+    expect(w6.speech(false, false, w6.level('w1-1'))).toBe('arcade-palm-intro');
+    expect(w6.speech(false, false, 'endless')).toBe('arcade-palm-intro');
+    expect(w6.speech(false, false, w6.level('w6-1'))).toBe(PATROL_SPEECH);
+    expect(w6.speech(true, false, w6.level('learn-1'))).toBe('arcade-palm-math');
+  });
+
   it('(b) speaks the arcade\'s 3D intro while any arcade world or Endless is on, and Number Grove\'s only while Number Grove is', () => {
     expect([PATROL_SPEECH, GROVE_SPEECH]).toEqual(['arcade-palm-intro-3d', 'arcade-palm-math-3d']);
     for (const [tag, worlds, intro, math] of sets) {
@@ -767,39 +788,73 @@ describe('modules', () => {
 
 // This block runs last in the file: it reloads the app's modules with the real switch, so it must not come before
 // a test that reads the modules this file loaded at the top.
-describe('as it ships, loaded with the real switch (PP1.11)', () => {
-  it('plays World 1 and Endless in 3D, and Worlds 2 to 6 and Number Grove on today\'s board', async () => {
+describe('as it ships, loaded with the real switch (PP1.16)', () => {
+  it('plays every arcade level, every Number Grove level and Endless in 3D, with their own cards, goals, lessons, headers, notes and meter', async () => {
     vi.doUnmock('../src/arcade/games/palm-patrol/play/switch');
     vi.resetModules();
     const sw = await import('../src/arcade/games/palm-patrol/play/switch');
-    expect([...sw.PALM_3D]).toEqual(['w1', 'endless']);
+    expect([...sw.PALM_3D]).toEqual(GATE);
     const shipped = (await import('../src/arcade/plays')).arcadePlays['palm-patrol'];
     const entry = await import('../src/arcade/games/palm-patrol/play/entry');
     const patrol = await import('../src/arcade/games/palm-patrol/patrol/levels');
-    const engine = await import('../src/arcade/games/palm-patrol/engine');
-    const { PalmBoard: Board2D } = await import('../src/arcade/action/Playfield');
-    const { PATROL_GOAL: goal3D } = await import('../src/arcade/games/palm-patrol/play/words');
+    const grove = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+    const groveCopy = await import('../src/arcade/games/palm-patrol/play/numberGrove');
+    const notes = await import('../src/arcade/games/palm-patrol/play/notes');
+    const { palmWorlds } = await import('../src/arcade/registry');
+    const words = await import('../src/arcade/games/palm-patrol/play/words');
     expect(shipped).not.toBe(today);
+    let arcade = 0, learn = 0;
     for (const level of shipped.levels) {
-      if (level.world === 'w1') {
-        expect(level, level.id).toBe(patrol.patrolLevel(level.id));
-        expect(shipped.goal!(level, false), level.id).toBe(goal3D);
-        expect(level.goals.join(' '), level.id).not.toMatch(/under \d+s/);
-        lazy3D(shipped.Board(props(level) as never), entry.PatrolBoard3D);
-        expect(lazy3D(call(shipped.PauseExtra, { level }), entry.PalmPauseMeter3D).props.level, level.id).toBe(level);
+      const lesson = lazy3D(call(shipped.Teach, { learning: false, together: false, goal: '', onTone: () => {}, outfit: 'sunhat', active: true, level }), entry.PalmLesson3D);
+      expect(lazy3D(call(shipped.PauseExtra, { level }), entry.PalmPauseMeter3D).props.level, level.id).toBe(level);
+      for (const view of [PHONE, SHORT]) expect(shipped.headerMode!(level, view), level.id).toBe(view === PHONE ? 'controls' : 'side');
+      expect(level.goals.join(' '), level.id).not.toMatch(/under \d+ ?s\b|second/);
+      expect(shipped.heroWithIslander!(level.world), level.id).toBe(true);
+      if (level.world === 'learn') {
+        learn++;
+        expect(level, level.id).toBe(grove.groveLevel(level.id));
+        expect(shipped.goal!(level, false), level.id).toBe(groveCopy.GROVE_GOAL);
+        lazy3D(shipped.Board(props(level) as never), entry.NumberGroveBoard3D);
+        expect(lesson.props.learning, level.id).toBe(true);
+        expect(shipped.teachingDetail!(true, false, level), level.id).toBe(words.GROVE_TEACHING);
+        expect((shipped.helperDetail as (l: boolean, v?: unknown) => string)(true, level), level.id).toBe(groveCopy.GROVE_HELPER);
+        expect(shipped.speech(true, false, level), level.id).toBe(words.GROVE_SPEECH);
       } else {
-        expect(level, level.id).toBe(engine.palmLevel(level.id));
-        expect(shipped.goal!(level, false), level.id).toBe(todayGoal(level.world === 'learn'));
-        expect((shipped.Board(props(level) as never) as unknown as El).type, level.id).toBe(Board2D);
-        expect(call(shipped.PauseExtra, { level }), level.id).toBeNull();
+        arcade++;
+        expect(level, level.id).toBe(patrol.patrolLevel(level.id));
+        expect(shipped.goal!(level, false), level.id).toBe(words.PATROL_GOAL);
+        const board = lazy3D(shipped.Board(props(level) as never), entry.PatrolBoard3D);
+        expect(board.props.level, level.id).toBe(level);
+        expect(board.props.scenery, level.id).toEqual([level.world]);
+        expect(lesson.props.learning, level.id).toBe(false);
+        expect(shipped.teachingDetail!(false, false, level), level.id).toBe(words.PATROL_TEACHING);
+        expect((shipped.helperDetail as (l: boolean, v?: unknown) => string)(false, level), level.id).toBe(words.PATROL_HELPER);
+        expect(shipped.speech(false, false, level), level.id).toBe(words.PATROL_SPEECH);
       }
     }
-    expect(shipped.levels.filter(l => l.world === 'w1')).toHaveLength(8);
-    lazy3D(shipped.Board(props('endless') as never), entry.PatrolBoard3D);
-    expect(shipped.goal!('endless', false)).toBe(goal3D);
+    expect([arcade, learn]).toEqual([48, grove.groveLevels.length]);
+    expect(learn).toBeGreaterThan(0);
+    // Endless: the 3D board moving through all six worlds' scenery, its goal, meter, lesson, header and Free Play line.
+    const endless = lazy3D(shipped.Board(props('endless') as never), entry.PatrolBoard3D);
+    expect(endless.props.level).toBe('endless');
+    expect(endless.props.scenery).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    expect(shipped.goal!('endless', false)).toBe(words.PATROL_GOAL);
+    lazy3D(call(shipped.PauseExtra, { level: 'endless' }), entry.PalmPauseMeter3D);
+    lazy3D(call(shipped.Teach, { learning: false, level: 'endless', outfit: 'sunhat', active: true }), entry.PalmLesson3D);
+    for (const view of [PHONE, SHORT]) expect(shipped.headerMode!('endless', view)).toBe(view === PHONE ? 'controls' : 'side');
     expect(shipped.helperDetailInFreePlay).toBe(true);
-    expect(shipped.heroWithIslander!('w1')).toBe(true);
-    expect(shipped.heroWithIslander!('w2')).toBe(false);
-    expect(shipped.heroWithIslander!('learn')).toBe(false);
+    expect((shipped.helperDetail as (l: boolean, v?: unknown) => string)(false, 'endless')).toBe(words.PATROL_FREE_PLAY_HELPER);
+    expect(shipped.heroWithIslander!('endless')).toBe(true);
+    expect(shipped.speech(false, false, 'endless')).toBe(words.PATROL_SPEECH);
+    // With no level, the 3D intros too.
+    expect([shipped.speech(false), shipped.speech(true)]).toEqual([words.PATROL_SPEECH, words.GROVE_SPEECH]);
+    // World notes: each later world shows its 3D note; Coconut Cove and Number Grove keep the registry's own.
+    for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) {
+      const note = shipped.worldNote!(w);
+      expect(note, w).toBe(notes.palmWorldNote(w, new Set<WorldId | 'endless'>([w])));
+      expect(note, w).toBeTruthy();
+      expect(note, w).not.toBe(palmWorlds.find(x => x.id === w)!.detail);
+    }
+    for (const w of ['w1', 'learn'] as const) expect(shipped.worldNote!(w), w).toBeUndefined();
   });
 });

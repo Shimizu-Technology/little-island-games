@@ -5,8 +5,8 @@
  * is hashed here and checked against the hash recorded on `program/4.0`'s own GameIcon.tsx. With a world
  * switched on in a test's own set, Palm Patrol's icon shows the Islander with the coconut launcher under a
  * palm frond, and every other icon stays the same. The frond stays inside the tile's rounded corners.
- * PP1.11 ships the set holding World 1 and Endless (the checkpoint), so the app shows Palm Patrol's own
- * picture; each test here starts from an empty set and the shipped worlds are put back afterwards.
+ * PP1.16 ships the set holding every world, Number Grove and Endless (the gate build), so the app shows Palm
+ * Patrol's own picture; each test here starts from an empty set and the shipped worlds are put back afterwards.
  * Rail Parade's icon shows the Islander leading Rilla and her chicks, byte for byte as build 26 drew it.
  */
 import { createHash } from "node:crypto";
@@ -87,9 +87,9 @@ async function iconHash(id: ArcadeId) {
 }
 const shelfIds = () => arcadeIds.filter(id => hasArcadeArt(id));
 
-describe("as it ships at the checkpoint", () => {
-  it("ships World 1 and Endless on, so Palm Patrol's icon is its own still picture in the app", async () => {
-    expect(shipped).toEqual(["w1", "endless"]);
+describe("as it ships for the gate build", () => {
+  it("ships every world, Number Grove and Endless on, so Palm Patrol's icon is its own still picture in the app", async () => {
+    expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of shipped) world.add(w);
     const drawn = await icon("palm-patrol", SIZES[1], false);
     expect(drawn.shelf).toBe(1);

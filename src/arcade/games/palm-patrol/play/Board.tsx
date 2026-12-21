@@ -15,7 +15,7 @@ import { playOver } from '../patrol/engine';
 import type { PatrolLevel } from '../patrol/levels';
 import type { CheerReason } from '../three/stance';
 import { groveFraming, HUD_BAR_PT, screenToGrove } from '../three/view';
-import { CROWN_NOTICE } from '../patrol/view';
+import { CROWN_NOTICE, TAP_TO_CONTINUE } from '../patrol/view';
 import { announce, useScreenReader } from './announce';
 import { passedBest } from './best';
 import { PatrolRun, type PatrolEnding } from './controller';
@@ -70,7 +70,7 @@ const CROWN_WIDE = 480;
 const CROWN_NARROW = 290;
 
 /**
- * World 1 and Endless in 3D (spec: Off switch): the child's own Islander slides along the beach with Coco,
+ * The six arcade worlds and Endless in 3D (spec: Off switch): the child's own Islander slides along the beach with Coco,
  * tossing nets at the beetles. The round lives outside React (controller.ts) and the grove draws on each
  * frame; React draws the slim bar, the words over the grove, the Crown's arrival banner and pip bar, and Finish
  * from what the round publishes. Every hit, net, catch and bump is drawn in the grove itself (effects.ts), and
@@ -214,7 +214,8 @@ export function PatrolBoard({ level, seed, helper, active, outfit, atmosphere, o
   }), [run, toBeach]);
 
   const endless = level === 'endless';
-  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  // Changes only as the round waits and starts again, so a new score still never re-renders the gesture.
+  const label = surfaceLabel(endless, Platform.OS === 'web', hud.countdown !== null ? 'count' : hud.notice === TAP_TO_CONTINUE ? 'tap' : null);
   const side = framing.sideHud;
   // The side stats keep inside the margin beside the grove, however narrow a short web window makes it.
   const sideWidth = Math.max(0, framing.sideMargin - 16);

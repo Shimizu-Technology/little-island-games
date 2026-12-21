@@ -22,11 +22,13 @@ import { endlessBest } from '../src/arcade/games/palm-patrol/play/best';
 import { launcherFor } from '../src/arcade/games/palm-patrol/play/launchers';
 import { patrolTerminal } from '../src/arcade/games/palm-patrol/play/words';
 import { LAUNCHER_DESIGNS } from '../src/arcade/games/palm-patrol/three/launcher';
+import { arcadeDareBank } from '../src/arcade/dares';
 import { arcadeLearner, gameProgress, validArcade, type ArcadeSave, type OutfitId } from '../src/arcade/progress';
 import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
 import { starCount, type ArcadeResult, type LevelId } from '../src/arcade/types';
 import { selectLearner } from '../src/learn/learners';
 import { encodeSave, projectProfile } from '../src/state/profiles';
+import { unpack } from '../src/state/saveBits';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { parseSave, type Save } from '../src/state/validation';
 
@@ -169,6 +171,9 @@ describe('playing on in the 3D grove from an earlier save', () => {
     // Pip earns both marks with Helper on, the second while tossing Twin Toss pairs; a cleared W3-4 is a new level.
     expect(seen(after, 'pip')).toMatchObject({ dares: [AIM_60, AIM_70], outfit: 'sunhat', design: 'sunhat', palm: ['coconut', 'sun-coral'], levels: 17 });
     expect(seen(after, 'pip').stars).toBeGreaterThan(seen(before, 'pip').stars);
+    // Both were won with Helper on, so Challenge keeps them as helped (2), never as done alone (5).
+    const won = after.profiles!.people.pip.challenge!.banks.find((b) => b[0] === arcadeDareBank['palm-patrol'])!;
+    expect(unpack(won[1], 2, 3)!).toEqual([2, 2]);
     // Family earns a first mark in the new grove, with Helper on.
     expect(seen(after, 'family')).toMatchObject({ dares: [AIM_60], design: 'island' });
     for (const id of ['nova', 'pip', 'family']) {

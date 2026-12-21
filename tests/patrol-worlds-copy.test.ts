@@ -3,8 +3,8 @@
  * 3D. Each world turned on shows its 3D level cards (three star goals, no time limit), the 3D goal line, the
  * 3D result words, its own world note and its own scenery, decided level by level; every world left off
  * keeps today's. The 48 level ids, level and world names and wave counts, the tagline and the word games'
- * word list stay as they are. PP1.11 ships the exported set holding World 1 and Endless (the checkpoint);
- * this file empties it as it loads, so the entry it reads is today's own.
+ * word list stay as they are. PP1.16 ships the exported set holding every world, Number Grove and Endless (the
+ * gate build); this file empties it as it loads, so the entry it reads is today's own.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -14,7 +14,8 @@ import type { WorldId } from '../src/arcade/types';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 // Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
-// entries are built, and keeps the worlds it shipped with (PP1.11: World 1 and Endless) for the checkpoint test.
+// entries are built, and keeps the worlds it shipped with (PP1.16: every world, Number Grove and Endless) for the
+// shipped-set test.
 const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
@@ -108,9 +109,9 @@ function expect3D(entry: typeof today, level: Level, on: Set<WorldId | 'endless'
 describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
   const on = withPalm3D(today, ALL_ON);
 
-  it('leaves the set this file emptied at load empty, and the checkpoint shipped exactly World 1 and Endless', () => {
+  it('leaves the set this file emptied at load empty, and the gate build shipped every world, Number Grove and Endless', () => {
     expect(choose.PALM_3D.size).toBe(0);
-    expect(palmShipped.worlds).toEqual(['w1', 'endless']);
+    expect(palmShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 
   it('shows every later world\'s 3D level cards: three star goals, none with a time limit, and the 3D goal line', () => {
@@ -120,7 +121,7 @@ describe('Worlds 2 to 6 turned on by a test\'s own set', () => {
       expect(card.goals, level.id).toHaveLength(3);
       expect(card.goals.join(' '), level.id).not.toMatch(/under|\ds\b|second|time/i);
     }
-    // Number Grove has no 3D levels yet and keeps today's cards.
+    // Number Grove is not in this test's set, so it keeps today's cards.
     for (const level of today.levels.filter(l => l.world === 'learn')) expectToday(on, level);
   });
 
@@ -174,11 +175,24 @@ describe('with a mixed set (Worlds 1, 3 and 5 and Endless): every swapped field 
     expect(sceneryCycle('endless', MIXED)).toEqual(['w1', 'w3', 'w5']);
   });
 
-  it('shows no 3D note and keeps Endless in Coconut Cove as it ships at the checkpoint (World 1 and Endless)', () => {
+  it('shows no 3D note and keeps Endless in Coconut Cove with the checkpoint build\'s set (World 1 and Endless)', () => {
+    const checkpoint = set('w1', 'endless');
+    for (const w of [...WORLDS, 'learn'] as const) expect(palmWorldNote(w, checkpoint), w).toBeUndefined();
+    expect(sceneryCycle('endless', checkpoint)).toEqual(['w1']);
+    expect(board3D(withPalm3D(today, checkpoint), 'endless').props.scenery).toEqual(['w1']);
+  });
+
+  it('shows every later world\'s 3D note and moves Endless through all six worlds as it ships for the gate build', () => {
     const shipped = new Set(palmShipped.worlds as (WorldId | 'endless')[]);
-    for (const w of [...WORLDS, 'learn'] as const) expect(palmWorldNote(w, shipped), w).toBeUndefined();
-    expect(sceneryCycle('endless', shipped)).toEqual(['w1']);
-    expect(board3D(withPalm3D(today, shipped), 'endless').props.scenery).toEqual(['w1']);
+    const entry = withPalm3D(today, shipped);
+    for (const w of LATER) {
+      expect(palmWorldNote(w, shipped), w).toBe(palmWorldNote(w, ALL_ON));
+      expect(entry.worldNote!(w), w).toBe(palmWorldNote(w, ALL_ON));
+    }
+    // Coconut Cove's note and Number Grove's stay as the registry writes them.
+    for (const w of ['w1', 'learn'] as const) expect(palmWorldNote(w, shipped), w).toBeUndefined();
+    expect(sceneryCycle('endless', shipped)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    expect(board3D(entry, 'endless').props.scenery).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
   });
 
   it('shows no 3D note and keeps Endless in Coconut Cove with the switch empty', () => {

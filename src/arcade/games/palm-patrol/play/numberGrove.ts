@@ -39,8 +39,14 @@ export const GROVE_HELPER = 'The beetle with the answer glows. Same stars.';
 export const SCREEN_HELPER = 'Slower play. Five hearts. Same stars.';
 /** The first-answer tip, gone once the round's first husk is tossed. */
 export const GROVE_TIP = 'Tap a beetle, or slide and tap ↑';
-/** What a screen reader hears on the beach: the beetles themselves are buttons. */
-export const GROVE_SURFACE_LABEL = 'Number Grove beach. Slide to move your Islander, or press to toss a net.';
+/** What a screen reader hears on the beach: the beetles themselves are buttons, the one move it needs (in a browser, `web`, a press). */
+export const groveSurfaceLabel = (web = false) => (web ? 'Number Grove beach. Slide to move your Islander, or press to toss a net.'
+  : 'Number Grove beach. Find the beetle with the answer, and double tap it.');
+/** A group of Help's dots as a screen reader says it: "5 objects", or "5 objects, 4 crossed out". */
+export function dotsLabel(group: readonly boolean[]): string {
+  const left = group.filter(Boolean).length, out = group.length - left;
+  return `${left} ${left === 1 ? 'object' : 'objects'}${out ? `, ${out} crossed out` : ''}`;
+}
 /** A beetle button for a screen reader: "Beetle 1: 4". */
 export const beetleLabel = (slot: number, value: number) => `Beetle ${slot + 1}: ${value}`;
 /** A math prompt as a screen reader says it: "3 + 2 = ?" is "3 plus 2 equals what?". */

@@ -4,9 +4,9 @@
  * empty, every arcade game's closet heading, button and copy is byte-identical to
  * `program/4.0`: each game's whole closet is hashed here and checked against the hash recorded on
  * `program/4.0` before the table existed. With a world switched on in a test's own set, Palm Patrol's
- * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes. PP1.11
- * ships the set holding World 1 and Endless (the checkpoint), so the app shows the Launchers closet; each
- * test here starts from an empty set and the shipped worlds are put back afterwards.
+ * closet says "Launchers" and speaks of using a launcher, and no other game's closet changes. PP1.16
+ * ships the set holding every world, Number Grove and Endless (the gate build), so the app shows the Launchers
+ * closet; each test here starts from an empty set and the shipped worlds are put back afterwards.
  * Rail Parade has only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
  */
 import { createHash } from "node:crypto";
@@ -126,9 +126,9 @@ async function closet(id: ArcadeId) {
 /** program/4.0's own closetTitle, written out here so the table is checked against it and not against itself. */
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : `Dress ${game.hero.split(" the ")[0]}`);
 
-describe("as it ships at the checkpoint", () => {
-  it("ships World 1 and Endless on, so Palm Patrol's closet is titled Launchers in the app", () => {
-    expect(shipped).toEqual(["w1", "endless"]);
+describe("as it ships for the gate build", () => {
+  it("ships every world, Number Grove and Endless on, so Palm Patrol's closet is titled Launchers in the app", () => {
+    expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of shipped) world.add(w);
     expect(closetTitle(arcadeGames.find(g => g.id === "palm-patrol")!)).toBe("Launchers");
   });
