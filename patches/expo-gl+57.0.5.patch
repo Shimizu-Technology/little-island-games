@@ -1,8 +1,124 @@
+diff --git a/node_modules/expo-gl/common/EXGLContextManager.cpp b/node_modules/expo-gl/common/EXGLContextManager.cpp
+index c507744..4394057 100644
+--- a/node_modules/expo-gl/common/EXGLContextManager.cpp
++++ b/node_modules/expo-gl/common/EXGLContextManager.cpp
+@@ -83,5 +83,22 @@ void ContextDestroy(EXGLContextId id) {
+   }
+ }
+ 
++// Little Island patch (patches/README.md). ContextGet reads `ctx` before it locks the context, so a
++// destroy can free it in between. This takes the context lock without waiting and reads `ctx` again
++// under it: ContextDestroy frees and clears `ctx` only while it holds that lock uniquely, and erases the
++// entry only under a unique lookup lock, which the shared lookup lock held here keeps out.
++int64_t ContextGetFramesDrawn(EXGLContextId id) {
++  std::shared_lock lookup(manager.contextLookupMutex);
++  auto iter = manager.contextMap.find(id);
++  if (iter == manager.contextMap.end()) {
++    return -1;
++  }
++  std::shared_lock lock(iter->second.mutex, std::try_to_lock);
++  if (!lock.owns_lock() || iter->second.ctx == nullptr) {
++    return -1;
++  }
++  return static_cast<int64_t>(iter->second.ctx->framesDrawn.load(std::memory_order_relaxed));
++}
++
+ } // namespace gl_cpp
+ } // namespace expo
+diff --git a/node_modules/expo-gl/common/EXGLContextManager.h b/node_modules/expo-gl/common/EXGLContextManager.h
+index 11e197f..efb4892 100644
+--- a/node_modules/expo-gl/common/EXGLContextManager.h
++++ b/node_modules/expo-gl/common/EXGLContextManager.h
+@@ -3,6 +3,8 @@
+ #include "pch.h"
+ 
+ #include <shared_mutex>
++// Little Island patch: ContextGetFramesDrawn.
++#include <cstdint>
+ 
+ #include "EXGLNativeApi.h"
+ 
+@@ -19,5 +21,8 @@ ContextWithLock ContextGet(EXGLContextId id);
+ 
+ void ContextDestroy(EXGLContextId id);
+ 
++// Little Island patch: the context's framesDrawn, or -1 if it is gone or being destroyed. Never waits.
++int64_t ContextGetFramesDrawn(EXGLContextId id);
++
+ } // namespace gl_cpp
+ } // namespace expo
+diff --git a/node_modules/expo-gl/common/EXGLNativeApi.cpp b/node_modules/expo-gl/common/EXGLNativeApi.cpp
+index b8c92a4..3cf6c58 100644
+--- a/node_modules/expo-gl/common/EXGLNativeApi.cpp
++++ b/node_modules/expo-gl/common/EXGLNativeApi.cpp
+@@ -45,6 +45,10 @@ void EXGLContextDrawEnded(EXGLContextId exglCtxId) {
+   }
+ }
+ 
++long long EXGLContextGetFramesDrawn(EXGLContextId exglCtxId) {
++  return ContextGetFramesDrawn(exglCtxId);
++}
++
+ void EXGLContextDestroy(EXGLContextId exglCtxId) {
+   ContextDestroy(exglCtxId);
+ }
+diff --git a/node_modules/expo-gl/common/EXGLNativeApi.h b/node_modules/expo-gl/common/EXGLNativeApi.h
+index 51246f4..6acbefa 100644
+--- a/node_modules/expo-gl/common/EXGLNativeApi.h
++++ b/node_modules/expo-gl/common/EXGLNativeApi.h
+@@ -49,6 +49,10 @@ bool EXGLContextNeedsRedraw(EXGLContextId exglCtxId);
+ // [GL thread] Tell cpp that we finished drawing to the surface
+ void EXGLContextDrawEnded(EXGLContextId exglCtxId);
+ 
++// [Any thread] Little Island patch: frames whose endFrameEXP the GL thread has run, or -1 if the
++// context is gone. Takes no lock that waits for GL work.
++long long EXGLContextGetFramesDrawn(EXGLContextId exglCtxId);
++
+ // [Any thread] Release the resources for an EXGL context. The same id is never
+ // reused.
+ void EXGLContextDestroy(EXGLContextId exglCtxId);
+diff --git a/node_modules/expo-gl/common/EXGLNativeContext.h b/node_modules/expo-gl/common/EXGLNativeContext.h
+index 935b340..9672fb4 100644
+--- a/node_modules/expo-gl/common/EXGLNativeContext.h
++++ b/node_modules/expo-gl/common/EXGLNativeContext.h
+@@ -3,6 +3,9 @@
+ #include "pch.h"
+ 
+ #include <set>
++// Little Island patch: framesDrawn.
++#include <atomic>
++#include <cstdint>
+ 
+ #include "EXGLNativeApi.h"
+ #include "EXTypedArrayApi.h"
+@@ -129,6 +132,9 @@ public:
+ 
+   // OpenGLES state
+   bool needsRedraw = false;
++  // Little Island patch (patches/README.md): frames whose endFrameEXP the GL thread has run. Only the GL
++  // thread adds to it; any thread may read it.
++  std::atomic<uint64_t> framesDrawn{0};
+   GLint defaultFramebuffer = 0;
+   bool unpackFLipY = false;
+ };
+diff --git a/node_modules/expo-gl/common/EXWebGLMethodsDraw.cpp b/node_modules/expo-gl/common/EXWebGLMethodsDraw.cpp
+index 29238c2..b40c321 100644
+--- a/node_modules/expo-gl/common/EXWebGLMethodsDraw.cpp
++++ b/node_modules/expo-gl/common/EXWebGLMethodsDraw.cpp
+@@ -844,6 +844,8 @@ NATIVE_METHOD(getExtension) {
+ NATIVE_METHOD(endFrameEXP) {
+   CTX();
+   ctx->addToNextBatch([=] { ctx->needsRedraw = true; });
++  // Little Island patch: counted on the GL thread once every op of this frame has run.
++  ctx->addToNextBatch([=] { ctx->framesDrawn.fetch_add(1, std::memory_order_relaxed); });
+   ctx->endNextBatch();
+   ctx->flushOnGLThread();
+   return nullptr;
 diff --git a/node_modules/expo-gl/ios/ExpoGLModule.swift b/node_modules/expo-gl/ios/ExpoGLModule.swift
-index 5260ccc..ac8ab90 100644
+index 5260ccc..b5c9785 100644
 --- a/node_modules/expo-gl/ios/ExpoGLModule.swift
 +++ b/node_modules/expo-gl/ios/ExpoGLModule.swift
-@@ -76,6 +76,12 @@ public final class ExpoGLModule: Module {
+@@ -76,6 +76,19 @@ public final class ExpoGLModule: Module {
      }
      .runOnQueue(.main)
  
@@ -10,6 +126,13 @@ index 5260ccc..ac8ab90 100644
 +    // never touches the GL queue or a GL context. Null when the context has no view on screen.
 +    Function("getPresentedFrames") { (contextId: UInt32) -> [String: Any]? in
 +      PresentationLog.shared.read(contextId)
++    }
++
++    // Little Island patch: synchronous on the JS thread. The frames the GL thread has finished for this
++    // context, read from an atomic counter without waiting for the GL queue. Null once the context is gone.
++    Function("getFramesDrawn") { (contextId: UInt32) -> Double? in
++      let drawn = EXGLContextGetFramesDrawn(contextId)
++      return drawn < 0 ? nil : Double(drawn)
 +    }
 +
      View(GLView.self) {

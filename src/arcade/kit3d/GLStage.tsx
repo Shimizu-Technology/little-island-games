@@ -18,13 +18,14 @@ const RESIZE_STILLS = 12;
 export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, dt: number, shown?: ShownFrames) => void;
 
 /**
- * Our expo-gl patch adds this on iOS. Every build reads the count once per tick to bound the frames queued
- * ahead of the screen (backlog.ts); a frame meter reads it again when it asks.
+ * iOS builds made with our expo-gl patch (patches/README.md) have both. `getPresentedFrames` is called only
+ * when a frame meter asks, so family builds never call it. `getFramesDrawn` is read once per tick in play, in
+ * every such build, to bound the frames queued for the GL thread (backlog.ts).
  * Read from the JSI module table that `requireOptionalNativeModule` itself checks first, so this file imports
  * no Expo runtime (tests that load a board without mocking expo-gl stay importable).
  */
-const presented = Platform.OS === 'ios'
-  ? ((globalThis as { expo?: { modules?: Record<string, { getPresentedFrames?: ReadPresented } | undefined> } }).expo?.modules?.ExpoGL ?? null)
+const native = Platform.OS === 'ios'
+  ? ((globalThis as { expo?: { modules?: Record<string, { getPresentedFrames?: ReadPresented; getFramesDrawn?: (contextId: number) => number | null } | undefined> } }).expo?.modules?.ExpoGL ?? null)
   : null;
 
 /**
@@ -54,15 +55,14 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
     const renderer = new WebGLRenderer({ canvas, context: gl as unknown as WebGL2RenderingContext, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
-    const read = presented?.getPresentedFrames;
-    const shown = shownFrames(gl.contextId, read);
-    // Its own read, so a frame meter's readings stay its own. No getter: never holds.
-    const backlog = frameBacklog(read && (() => read(gl.contextId)?.presented));
+    const shown = shownFrames(gl.contextId, native?.getPresentedFrames);
+    // No getter (web, Android, an older native build): never holds.
+    const drawnCount = native?.getFramesDrawn;
+    const backlog = frameBacklog(drawnCount && (() => drawnCount(gl.contextId)));
     let raf = 0, last = 0, running = true, stills = 1;
     const tick = (now: number) => {
       if (!running) return;
       raf = requestAnimationFrame(tick);
-      const behind = backlog.behind(now);
       // Clamp both ends: a stalled frame never jumps the run, and an out-of-order timestamp never runs it backwards.
       const dt = last && now > last ? Math.min(.05, (now - last) / 1000) : 1 / 60;
       // Follow a rotation or resize, and skip frames while the surface has no size.
@@ -71,13 +71,14 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
       if (w <= 0 || h <= 0) { last = now; return; }
       if (w !== width || h !== height) { width = w; height = h; canvas.width = w; canvas.height = h; canvas.clientWidth = w; canvas.clientHeight = h; renderer.setSize(w, h, false); stills = RESIZE_STILLS; }
       // Paused or in the background: draw one still frame (a few after a resize), then stop drawing until play resumes.
-      // Stills always draw. In play, a screen too far behind skips this tick and keeps `last`, so the next frame's
-      // dt covers the wait, clamped as ever: a held board slows down and never jumps.
-      if (!live.current) { if (stills <= 0) { last = now; return; } stills--; } else { if (behind) return; stills = Math.max(1, stills - 1); }
+      // Stills always draw, and a resting or sizeless stage never reads the count. In play, a GL thread too far
+      // behind skips this tick and keeps `last`, so the next frame's dt covers the wait, clamped as ever: a held
+      // board slows down and never jumps.
+      if (!live.current) { if (stills <= 0) { last = now; return; } stills--; } else { if (backlog.behind(now)) return; stills = Math.max(1, stills - 1); }
       last = now;
       frame.current(renderer, width, height, live.current ? dt : 0, shown);
       gl.endFrameEXP();
-      backlog.sent();
+      backlog.sent(now);
     };
     raf = requestAnimationFrame(tick);
     stop.current = () => { running = false; cancelAnimationFrame(raf); renderer.dispose(); };

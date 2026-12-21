@@ -1,82 +1,63 @@
 /**
- * Keeps GLStage from queueing frames faster than the screen shows them.
+ * Keeps GLStage from queueing frames faster than expo-gl's GL thread draws them.
  *
- * `endFrameEXP()` only queues a frame for expo-gl's GL thread. When that thread falls behind (an
- * overloaded simulator), JS kept queueing one frame per tick and a round froze for minutes while the
- * queue drained. On iOS our expo-gl patch counts each frame GLView's display link presents
- * (shownFrames.ts, patches/README.md); this compares the frames sent with that count.
+ * `endFrameEXP()` only queues a frame: it ends the batch of GL calls and sends a flush to the GL thread's
+ * serial queue. Each flush runs every batch queued so far, so when that thread falls behind (an overloaded
+ * simulator), JS kept adding one frame per tick and a round froze for minutes while the queue drained.
  *
- * Several frames the GL thread finishes within one display interval are presented once, so the count
- * says at least that many were taken, never exactly how many. `owed` is therefore an upper bound on the
- * frames still queued, and a long enough quiet spell resets it.
+ * On iOS our expo-gl patch counts, per context, the frames whose `endFrameEXP` the GL thread has run
+ * (`getFramesDrawn`, patches/README.md). Frames sent minus frames drawn is then exactly the queue. The
+ * display link's presentation count can't stand in for it: one presentation can follow many drawn frames.
  */
 
 /**
- * Frames that may be sent and not yet seen presented before the stage holds. Healthy play shows a frame
- * at the next display frame, and this tick's read can race that display link, so one or two frames are
- * owed all the time. Three means the screen is at least two display frames behind, and a queue never
- * grows past three frames (50 ms at 60 Hz).
+ * Frames sent and not yet drawn at which the stage holds: one the GL thread is drawing and one waiting.
+ * In healthy play the frame sent last tick is done or still being drawn at the next tick, so one is the
+ * most ever queued then, and the stage never holds. Two means the GL thread is more than a whole display
+ * frame behind. Holding at two still leaves a frame waiting whenever the GL thread finishes one, so a slow
+ * thread is never left idle (at one it would wait up to a tick for every frame). At most two frames are
+ * ever queued in play: 33 ms at 60 Hz, 17 ms at 120 Hz.
  */
-export const LIMIT = 3;
+export const LIMIT = 2;
 
 /**
- * Holding, and nothing presented for twice the last gap between presented frames (at least SETTLE ms):
- * the queue has drained, and frames were merged on the way. Twice the gap so a slow but moving GL thread,
- * which presents once per gap, is never mistaken for an empty queue: that mistake would leave the count
- * low for good and the queue that much longer. At least three 60 Hz ticks because the gap is only seen to
- * the nearest tick.
+ * The longest the stage holds while the drawn count stands still. Then one frame goes anyway, and the
+ * clock starts again from that send, so it lets through one frame per VALVE and never two. With an exact
+ * count it fires only when the GL thread has finished nothing for half a second: frames of 500 ms or less
+ * always move the count first. It stays as a last resort, so a counter that stops (the app in the
+ * background, where expo-gl skips its flushes, or a native change we haven't seen) slows a board to two
+ * frames a second and never freezes it, and a stall adds two frames a second to the queue instead of sixty.
  */
-export const SETTLE = 50;
-
-/**
- * The longest the stage holds without anything presented. Past it one frame goes anyway, so a log that
- * stops counting (a paused display link, a view with no buffer) or a GL thread stalled for seconds slows a
- * board to four frames a second at worst and never freezes it, and adds at most four frames a second to the
- * queue instead of sixty. A quarter second is short enough to read as a stutter, not a freeze.
- */
-export const VALVE = 250;
+export const VALVE = 500;
 
 export type FrameBacklog = {
-  /** Called once per tick before drawing: true if the screen is too far behind for another frame now. */
+  /** Called once per tick in play, before drawing: true if the GL thread is too far behind for another frame now. */
   behind(now: number): boolean;
-  /** Called after each `endFrameEXP()`. */
-  sent(): void;
+  /** Called after each `endFrameEXP()`, stills included. */
+  sent(now: number): void;
 };
 
-/** `read` gives this surface's presented count, or null where there is no log (web, Android, an older build, a view gone). */
+/**
+ * `read` gives this context's drawn count, or null where there is none (web, Android, an older native build,
+ * a context gone). Then the stage never holds, as before this check existed.
+ */
 export function frameBacklog(read: (() => number | null | undefined) | undefined): FrameBacklog {
-  // Off for good once there is no log: one is opened before JS gets the context and never reopened.
-  let off = !read, count = -1, owed = 0, lastShown = 0, since = 0, gap = 0, released = false, holding = false;
+  // Off for good after the first missing count: a context's counter never comes back once it is gone.
+  let off = !read, sends = 0, drawn = -1, since = 0;
   return {
     behind(now) {
       if (off) return false;
-      const presented = read!();
-      if (presented == null) { off = true; owed = 0; return false; }
-      if (count < 0 || presented < count) { count = presented; lastShown = since = now; return false; }
-      if (presented > count) {
-        owed = Math.max(0, owed - (presented - count));
-        count = presented;
-        gap = now - lastShown;
-        lastShown = since = now;
-        released = false;
-      }
-      // While presentation moves quickly, a hold lasts until at most one frame is owed. A count left too high
-      // by merged frames, with a display link a tick behind the read, would otherwise settle into drawing
-      // every other tick, presentation never quiet long enough to reset it. Holding on makes it go quiet,
-      // and costs a GL thread that really is behind nothing: it presents the next frame anyway.
-      if (owed < (holding && gap < SETTLE ? 2 : LIMIT)) { holding = false; return false; }
-      holding = true;
-      // Before anything is presented there is no gap to judge by, and after one release with still nothing
-      // presented the queue isn't draining: only the valve opens it then.
-      const wait = released || !gap ? VALVE : Math.min(VALVE, Math.max(SETTLE, 2 * gap));
-      if (now - since < wait) return true;
-      // Below the valve the queue has drained: start counting again. At the valve, let one frame through.
-      owed = wait < VALVE ? 0 : LIMIT - 1;
-      since = now;
-      released = true;
-      holding = false;
-      return false;
+      const count = read!();
+      if (typeof count !== 'number' || !(count >= 0)) { off = true; return false; }
+      // The valve's clock starts again whenever the count moves. A clock that runs backwards starts it again too.
+      if (count !== drawn || now < since) { drawn = count; since = now; }
+      if (sends - drawn < LIMIT || now - since >= VALVE) return false;
+      return true;
     },
-    sent() { if (!off) owed++; },
+    sent(now) {
+      if (off) return;
+      sends++;
+      since = now;
+    },
   };
 }

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShownFrames } from '../src/arcade/kit3d/shownFrames';
 import { LIMIT, VALVE } from '../src/arcade/kit3d/backlog';
 
-const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), web: null as null | object, raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, gone: false, reads: 0 }));
+const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), web: null as null | object, raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0, gpu: null as null | GLThread, oldPatch: false, gone: false, drawnReads: 0 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => Math.round(n * 2) } }));
 vi.mock('expo-gl', async () => {
   const { useEffect } = await import('react');
@@ -22,9 +22,13 @@ vi.mock('expo-gl', async () => {
   };
 });
 vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: number, h: number) { runtime.sizes.push([w, h]); } dispose() {} } }));
-// An expo-gl without our patch has no getPresentedFrames; with it, the log is null once the view is gone.
-// GLStage reads the JSI module table (globalThis.expo.modules) when it loads, so set it up first.
-(globalThis as { expo?: unknown }).expo = { modules: { ExpoGL: { get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.gone ? null : runtime.presented; }); } } } };
+// An expo-gl without our patch has neither getter, and one with the first version of it has only getPresentedFrames.
+// getFramesDrawn is null once the context is gone. GLStage reads the JSI module table (globalThis.expo.modules)
+// when it loads, so set it up first.
+(globalThis as { expo?: unknown }).expo = { modules: { ExpoGL: {
+  get getPresentedFrames() { return runtime.presented && (() => { runtime.reads++; return runtime.presented; }); },
+  get getFramesDrawn() { return runtime.gpu && !runtime.oldPatch ? () => { runtime.drawnReads++; return runtime.gone ? null : runtime.gpu!.drawn; } : undefined; },
+} } };
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 
 let tree: ReactTestRenderer, clock = 0;
@@ -41,7 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => runtime.raf.push(f));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  runtime.os = 'ios'; runtime.web = null; runtime.raf = []; runtime.sizes = []; runtime.presented = null; runtime.gone = false; runtime.reads = 0; shown = undefined; drawn.length = 0; dts.length = 0;
+  runtime.os = 'ios'; runtime.web = null; runtime.raf = []; runtime.sizes = []; runtime.presented = null; runtime.reads = 0; runtime.gpu = null; runtime.oldPatch = false; runtime.gone = false; runtime.drawnReads = 0; shown = undefined; drawn.length = 0; dts.length = 0;
 });
 afterEach(async () => { await act(async () => tree.unmount()); vi.unstubAllGlobals(); });
 
@@ -135,36 +139,34 @@ describe('GLStage', () => {
     tick();
     expect(drawn.at(-1)).toEqual([1688, 780, 1]);
   });
-  it('hands the frame callback a reader of the frames the display link presented, unchanged by the stage\'s own read', async () => {
+  it('hands the frame callback a reader of the frames the display link presented, and reads once each time it is asked', async () => {
     runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
     await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
     tick(5);
-    // The stage reads the count once a tick; the meter's own reading starts at its first ask.
-    expect(runtime.reads).toBe(5);
+    expect(runtime.reads).toBe(0);
     // Frames shown before the first ask are not the meter's.
     expect(shown!()).toEqual([]);
-    expect(runtime.reads).toBe(6);
-    // The GPU falls behind: nothing new is shown, and the stage holds rather than queue more.
+    expect(runtime.reads).toBe(1);
+    // The GPU falls behind: the stage keeps drawing on every tick, and nothing new is shown.
     const before = drawn.length;
     tick(6);
-    expect(drawn.length).toBeLessThan(before + 6);
+    expect(drawn).toHaveLength(before + 6);
     expect(shown!()).toEqual([]);
     runtime.presented = { presented: 5, times: [9.97, 9.98, 10.1, 10.125] };
     tick();
     expect(shown!()).toEqual([10100, 10125]);
     expect(shown!()).toEqual([]);
-    // One read a tick, plus each of the four times the meter asked.
-    expect(runtime.reads).toBe(5 + 6 + 1 + 4);
+    expect(runtime.reads).toBe(4);
   });
-  it('reads only the presented count once a tick when no frame meter asks, as in a family build', async () => {
-    const d = display();
-    await mount(true, d.gl);
-    for (let i = 0; i < 60; i++) { tick(); d.show(); }
+  it('never calls the native getter when no frame meter asks, as in a family build', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
+    await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
+    tick(60);
     await act(async () => tree.update(stage(false)));
     tick(5);
     expect(drawn).toHaveLength(61);
     expect(shown).toBeTypeOf('function');
-    expect(runtime.reads).toBe(65);
+    expect(runtime.reads).toBe(0);
   });
   it('hands over no reader where the native side can\'t tell', async () => {
     await mount(true, { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP() {} });
@@ -174,59 +176,96 @@ describe('GLStage', () => {
   });
 });
 
-/** expo-gl as the display link sees it: `show()` presents once if anything was sent since the last presentation. */
-function display() {
-  runtime.presented = { presented: 0, times: [] };
-  const d = { sent: 0, queued: 0, gl: { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP: vi.fn(() => { d.sent++; d.queued++; }) }, show() {
-    if (!d.queued) return;
-    d.queued = 0;
-    const log = runtime.presented!;
-    runtime.presented = { presented: log.presented + 1, times: [...log.times, clock / 1000].slice(-8) };
-  } };
-  return d;
+/**
+ * expo-gl's GL thread as our patch counts it (patches/README.md): each `endFrameEXP()` queues a frame and a
+ * flush, a flush runs every frame queued so far and the count goes up by each, and the display link presents
+ * once per flush that drew anything.
+ */
+type GLThread = ReturnType<typeof glThread>;
+function glThread() {
+  const g = {
+    sent: 0, drawn: 0, presented: 0,
+    gl: { contextId: 1, drawingBufferWidth: 780, drawingBufferHeight: 1688, endFrameEXP: vi.fn(() => { g.sent++; }) },
+    /** One flush: every frame queued so far, then one presentation. */
+    flush() { if (g.drawn < g.sent) { g.drawn = g.sent; g.presented++; } },
+    get queued() { return g.sent - g.drawn; },
+  };
+  runtime.gpu = g;
+  return g;
+}
+/** Ticks `n` times, running `gpu` after each, and gives the clock times at which a frame was drawn. */
+function play(n: number, gpu: (i: number) => void = () => {}) {
+  const at: number[] = [];
+  for (let i = 0; i < n; i++) { const before = drawn.length; tick(); if (drawn.length > before) at.push(clock); gpu(i); }
+  return at;
 }
 
-describe('GLStage while the screen falls behind', () => {
-  it('sends a frame on every tick while the screen keeps up', async () => {
-    const d = display();
-    await mount(true, d.gl);
-    for (let i = 0; i < 120; i++) { tick(); d.show(); }
+describe('GLStage while the GL thread falls behind', () => {
+  it('sends a frame on every tick while the GL thread keeps up', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
+    play(120, () => g.flush());
     expect(drawn).toHaveLength(120);
-    expect(d.gl.endFrameEXP).toHaveBeenCalledTimes(120);
+    expect(g.gl.endFrameEXP).toHaveBeenCalledTimes(120);
   });
-  it('stops at the limit while nothing is presented, keeps ticking, and draws every tick again once presentation resumes', async () => {
-    const d = display();
-    await mount(true, d.gl);
+  it('stops at the limit while nothing is drawn, keeps ticking, and draws every tick again once the GL thread catches up', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
     tick(10);
-    expect(d.gl.endFrameEXP).toHaveBeenCalledTimes(LIMIT);
+    expect(g.gl.endFrameEXP).toHaveBeenCalledTimes(LIMIT);
     expect(drawn).toHaveLength(LIMIT);
     expect(runtime.raf).toHaveLength(1);
-    d.show();
+    g.flush();
     const before = drawn.length;
-    for (let i = 0; i < 30; i++) { tick(); d.show(); }
+    play(30, () => g.flush());
     expect(drawn).toHaveLength(before + 30);
   });
+  it('keeps a slow GL thread two frames behind at most, and draws at its pace', async () => {
+    // One frame every three ticks for five seconds; one flush at a time, as the GL queue runs them.
+    const g = glThread();
+    await mount(true, g.gl);
+    let most = 0;
+    play(300, i => { if (i % 3 === 2 && g.queued) g.drawn++; most = Math.max(most, g.queued); });
+    expect(most).toBeLessThanOrEqual(LIMIT);
+    expect(g.drawn).toBeGreaterThanOrEqual(99);
+  });
   it('slows the board after a hold, and never jumps it', async () => {
-    const d = display();
-    await mount(true, d.gl);
+    const g = glThread();
+    await mount(true, g.gl);
     tick(10);
-    d.show();
+    g.flush();
     tick();
     // The frame after the hold covers the wait, clamped to 50 ms as every frame is.
     expect(dts.at(-1)).toBe(0.05);
     expect(dts.every(dt => dt <= 0.05)).toBe(true);
   });
-  it('draws anyway at the valve when presentation never moves, so a board is never frozen', async () => {
-    const d = display();
-    await mount(true, d.gl);
-    const at: number[] = [];
-    for (let i = 0; i < 125; i++) { const n = drawn.length; tick(); if (drawn.length > n) at.push(clock); }
-    expect(at.length).toBeGreaterThan(LIMIT + 5);
-    expect(Math.max(...at.slice(1).map((t, i) => t - at[i]))).toBeLessThanOrEqual(VALVE + 16);
+  it('lets one frame through per valve when nothing is ever drawn, never two, so a board is never frozen', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
+    const at = play(250);
+    const valve = at.slice(LIMIT);
+    expect(valve.length).toBeGreaterThanOrEqual(6);
+    const gaps = [valve[0] - at[LIMIT - 1], ...valve.slice(1).map((t, i) => t - valve[i])];
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(VALVE);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(VALVE + 16);
   });
-  it('draws a paused still and the stills after a turn while the screen is behind', async () => {
-    const d = display();
-    await mount(true, d.gl);
+  it('never reads the count while resting or while the surface has no size', async () => {
+    const g = glThread();
+    await mount(false, g.gl);
+    tick(30);
+    expect(drawn).toHaveLength(1);
+    await act(async () => tree.update(stage(true)));
+    await layout(0, 0);
+    tick(30);
+    expect(drawn).toHaveLength(1);
+    expect(runtime.drawnReads).toBe(0);
+    await layout(390, 844);
+    tick();
+    expect(runtime.drawnReads).toBe(1);
+  });
+  it('draws a paused still and the stills after a turn while the GL thread is behind', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
     await layout(390, 844);
     tick(10);
     expect(drawn).toHaveLength(LIMIT);
@@ -239,13 +278,72 @@ describe('GLStage while the screen falls behind', () => {
     expect(turned.length).toBeGreaterThan(5);
     expect(turned.every(f => f[0] === 1688 && f[1] === 780 && f[2] === 0)).toBe(true);
   });
-  it('never holds where the view has no log', async () => {
-    const d = display();
-    runtime.gone = true;
-    await mount(true, d.gl);
+  it('resumes after a pause and a turn on the very next tick, with no stutter, when the GL thread kept up', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
+    await layout(390, 844);
+    play(30, () => g.flush());
+    await act(async () => tree.update(stage(false)));
+    await layout(844, 390);
+    play(30, () => g.flush());
+    await act(async () => tree.update(stage(true)));
+    const before = drawn.length;
+    const at = play(60, () => g.flush());
+    expect(drawn).toHaveLength(before + 60);
+    expect(at.slice(1).every((t, i) => t - at[i] === 16)).toBe(true);
+    expect(dts.slice(before).every(dt => dt > 0 && dt <= 0.017)).toBe(true);
+  });
+  it('resumes after stills queued behind a stopped GL thread as soon as it drains them, then draws every tick', async () => {
+    const g = glThread();
+    await mount(true, g.gl);
+    await layout(390, 844);
+    play(30, () => g.flush());
+    await act(async () => tree.update(stage(false)));
+    await layout(844, 390);
+    tick(30);
+    expect(g.queued).toBeGreaterThan(LIMIT);
+    await act(async () => tree.update(stage(true)));
+    const before = drawn.length;
+    tick(5);
+    expect(drawn).toHaveLength(before);
+    g.flush();
+    play(30, () => g.flush());
+    expect(drawn).toHaveLength(before + 30);
+  });
+  it('never holds with an older native build that has no drawn count, or once the context is gone', async () => {
+    let g = glThread();
+    runtime.oldPatch = true;
+    await mount(true, g.gl);
     tick(60);
     expect(drawn).toHaveLength(60);
-    // Once there is no log the stage stops asking.
+    await act(async () => tree.unmount());
+    drawn.length = 0; runtime.oldPatch = false; runtime.gone = true;
+    g = glThread();
+    await mount(true, g.gl);
+    tick(60);
+    expect(drawn).toHaveLength(60);
+    // Once the count is missing the stage stops asking.
+    expect(runtime.drawnReads).toBe(1);
+  });
+  it('hands a frame meter the same readings while the stage holds, and the meter\'s reads stay its own', async () => {
+    runtime.presented = { presented: 3, times: [9.95, 9.97, 9.98] };
+    const g = glThread();
+    await mount(true, g.gl);
+    play(5, () => g.flush());
+    expect(runtime.reads).toBe(0);
+    expect(shown!()).toEqual([]);
     expect(runtime.reads).toBe(1);
+    // The GL thread stops: nothing new is shown, and the stage draws nothing more.
+    tick(2);
+    const before = drawn.length;
+    tick(6);
+    expect(drawn).toHaveLength(before);
+    expect(shown!()).toEqual([]);
+    runtime.presented = { presented: 5, times: [9.97, 9.98, 10.1, 10.125] };
+    g.flush();
+    tick();
+    expect(shown!()).toEqual([10100, 10125]);
+    expect(shown!()).toEqual([]);
+    expect(runtime.reads).toBe(4);
   });
 });
