@@ -80,10 +80,20 @@ export function cargoGoal(level: Cargo3DLevel | 'endless'): string {
   return `Pack full rows. Send ${level.target} canoes sailing.`;
 }
 
-/** What VoiceOver hears on the touch surface. Number Voyage also names its sum. */
-export function surfaceLabel(endless: boolean, sum: number | null = null): string {
+/** What the round waits for, if anything: Continue, or the 3, 2, 1 count to end. */
+export type SurfaceWait = 'tap' | 'count' | null;
+/**
+ * What a screen reader hears on the touch surface. Number Voyage also names its sum. On a phone or iPad the reader
+ * takes every drag and flick for itself, so it names the moves that work there: a double tap, and the other moves
+ * (voice.ts), which iOS steps through with a swipe up or down and Android lists in its menu. A browser offers no such
+ * moves, so it names the touch moves.
+ */
+export function surfaceLabel(endless: boolean, sum: number | null = null, os: string = 'ios', wait: SurfaceWait = null): string {
   const where = endless ? ', Free Play' : sum ? `, Number Voyage. Make rows that add up to ${sum}` : '';
-  return `Canoe Cargo${where}. Tap to turn the bundle. Drag sideways to slide it. Pull down slowly to lower it, or flick down to land it.`;
+  const moves = wait === 'count' ? 'Get ready.' : wait === 'tap' ? (os === 'web' ? 'Tap to keep packing.' : 'Double tap to keep packing.')
+    : os === 'web' ? 'Tap to turn the bundle. Drag sideways to slide it. Pull down slowly to lower it, or flick down to land it.'
+    : `Double tap to turn the bundle. ${os === 'android' ? 'Open the actions menu for the other moves' : 'Swipe up or down to pick another move'}: Left, Right, Drop or Deck.${os === 'android' ? '' : ' Then double tap.'}`;
+  return `Canoe Cargo${where}. ${moves}`;
 }
 
 const spaces = (n: number) => `${n} ${n === 1 ? 'space' : 'spaces'}`;

@@ -927,6 +927,22 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   });
 
   // ── 2D ──
+  // The app ships every Canoe Cargo world in 3D (CC1.17). Today's 2D board stays until #266, so each 2D test switches
+  // its own worlds off in the shipped set (the play table reads the set as each round starts) and the set is put
+  // back, in its shipped order, after the test.
+  let shipped3D: string[] | null = null;
+  async function play2D(...worlds: string[]) {
+    const set = (await import("../src/arcade/games/canoe-cargo/play/switch")).CARGO_3D as Set<string>;
+    shipped3D ??= [...set];
+    for (const w of worlds) expect(set.delete(w), w).toBe(true);
+  }
+  afterEach(async () => {
+    if (!shipped3D) return;
+    const set = (await import("../src/arcade/games/canoe-cargo/play/switch")).CARGO_3D as Set<string>;
+    set.clear();
+    for (const w of shipped3D) set.add(w);
+    shipped3D = null;
+  });
   const fixtures = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { cargo: { id: string; seed: number; moves: { turn: number; col: number }[] }[] }).cargo;
   const board2D = () => root!.root.findAll(n => n.props.testID === "cargo-scene" && typeof n.type === "string");
   async function tap2D(id: string) {
@@ -966,6 +982,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   }
 
   it("2D: leaving a won World 2 level from the Pause sheet during its beat saves its stars once", async () => {
+    await play2D("w2");
     await toWin2D("w2-1");
     await wait(400);
     expect(resultCard()).toHaveLength(1);
@@ -985,6 +1002,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   });
 
   it("2D: Helper switched on during the beat of a round played without it leaves that round unhelped", async () => {
+    await play2D("w5");
     // W5-2 carries a dare, so its save says whether the round was helped.
     await toWin2D("w5-2", true);
     await press(/^Pause$/);
@@ -1001,6 +1019,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   const credits = () => Object.values(latest.save!.learning!.people.find(p => p.id === latest.save!.learning!.active)!.notes).flatMap(n => n.items).filter(i => i.startsWith(saves.finishes[0]?.round ?? "-")).length;
 
   it("2D: a Number Voyage round with Helper switched on and sent to the background during its beat saves then, with its own helped flag, and records its learning once", async () => {
+    await play2D("learn");
     await toWin2D("learn-1");
     await wait(400);
     expect(resultCard()).toHaveLength(1);

@@ -67,7 +67,7 @@ const { withCargo3D } = await import('../src/arcade/games/canoe-cargo/play/entry
 const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
 const { cargoResult, cellsAt, createCargo3D, landingRow } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { cargoRowPreview } = await import('../src/arcade/games/canoe-cargo/cargo/voyage');
-const { voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
+const { cargoTarget, voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const words = await import('../src/arcade/games/canoe-cargo/play/words');
 const { finishPlace, HUD, HUD_SNUG, sumLayout } = await import('../src/arcade/games/canoe-cargo/play/layout');
@@ -369,6 +369,8 @@ describe('"Tide makes room!" and Continue', () => {
     // VoiceOver moves straight to Continue: no sheet closes here, so nothing else takes the focus.
     expect(runtime.focus).toContain(CONTINUE_NODE);
     expect(byId('cargo3d-hearts')).toEqual([]);
+    // The play area says the same: a double tap there only wakes the round.
+    expect(runtime.surface!.label).toBe(words.surfaceLabel(false, voyageSum('learn-1'), 'ios', 'tap'));
     // The round waits for as long as the child needs.
     const waiting = run().state;
     frames(300, 0.1);
@@ -379,6 +381,8 @@ describe('"Tide makes room!" and Continue', () => {
     expect(run().state.loads).toBe(waiting.loads);
     expect(run().state.piece.turn).toBe(waiting.piece.turn);
     expect(byId('cargo3d-continue-rescue')).toEqual([]);
+    frames(1);
+    expect(runtime.surface!.label).toBe(words.surfaceLabel(false, voyageSum('learn-1')));
   });
 
   it('moves VoiceOver to Continue after a Big Wave Rescue in World 1 too, naming the hearts left, one or more', () => {
@@ -438,6 +442,32 @@ describe('"Tide makes room!" and Continue', () => {
     expect(result.detail).toBe('6 canoes sailed · 3 matching sums');
     expect(result.detail).not.toMatch(/heart|rescue/i);
   });
+
+  it('hands the screen the round as the rules ended it: helped after a wave or a row that missed the sum, not helped after a clean round', () => {
+    for (const how of ['clean', 'missed sum', 'wave'] as const) {
+      const props = mount();
+      frames(2);
+      if (how === 'wave') fillTheHold();
+      // The last row: eight 1s in the bottom row, and an upright plank that drops into its last column and sends the target.
+      const s = run().state, board: (CargoRun['state']['board'][number])[] = s.board.map(() => null);
+      for (let c = 0; c < 8; c++) board[13 * 9 + c] = { kind: 'crate', value: 1, stuck: false };
+      // Two canoes short, or one short after one row that already missed.
+      const target = cargoTarget('learn-1')!, sent = how === 'missed sum' ? { canoes: target - 1, lines: target / 2 } : { canoes: target - 2, lines: (target - 2) / 2 };
+      expect(target % 2).toBe(0);
+      act(() => {
+        run().state = { ...s, board, high: false, phase: 'play', beat: 0, pause: 'none', buffer: null, ...sent, piece: { ...s.piece, bundle: 0, turn: 1, value: how === 'missed sum' ? 2 : 1 }, col: 7, row: 0 };
+        run().press('drop');
+      });
+      frames(120);
+      const helped = how !== 'clean';
+      expect(run().state, how).toMatchObject({ phase: 'cleared', helped });
+      const result = cargoResult(run().state)!;
+      expect(props.onEnd, how).toHaveBeenCalledExactlyOnceWith({ result, helped });
+      expect(props.onResult, how).toHaveBeenCalledExactlyOnceWith(result, helped);
+      act(() => tree?.unmount());
+      tree = undefined;
+    }
+  });
 });
 
 describe('Number Voyage\'s card, Helper words and result line, behind the off switch', () => {
@@ -452,9 +482,9 @@ describe('Number Voyage\'s card, Helper words and result line, behind the off sw
     speech: () => 'arcade-cargo-sum',
   } as unknown as ArcadePlay;
 
-  it('ships with "learn" off', () => {
+  it('ships with "learn" on', () => {
     expect(cargoShipped.worlds).not.toBeNull();
-    expect(cargoShipped.worlds).not.toContain('learn');
+    expect(cargoShipped.worlds).toContain('learn');
   });
 
   it('plays today\'s own entry with the switch empty', () => {

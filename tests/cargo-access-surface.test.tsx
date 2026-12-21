@@ -8,8 +8,9 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const phone = vi.hoisted(() => ({ os: 'ios' }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return phone.os; } }, AccessibilityInfo: {} }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 vi.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (...a: unknown[]) => void, ...args: unknown[]) => fn(...args) }));
 vi.mock('react-native-reanimated', () => ({ useSharedValue: (value: unknown) => ({ value }) }));
@@ -29,15 +30,16 @@ let tree: ReactTestRenderer | undefined;
 afterEach(() => {
   if (tree) act(() => tree!.unmount());
   tree = undefined;
+  phone.os = 'ios';
   vi.unstubAllGlobals();
 });
 
-const render = (active: boolean, send?: (a: string) => void) => {
+const render = (active: boolean, send?: (a: string) => void, tap = () => {}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const none = () => {};
   act(() => {
     tree = create(<CargoSurface active={active} cell={30} label="Canoe Cargo" top={0}
-      begin={none} slide={none} pull={none} flick={none} tap={none} lift={none} act={send}/>);
+      begin={none} slide={none} pull={none} flick={none} tap={tap} lift={none} act={send}/>);
   });
   return tree!.root.find((n) => n.props.testID === 'cargo3d-touch');
 };
@@ -52,6 +54,18 @@ describe('VoiceOver custom moves on the real play surface', () => {
     // An action the surface does not list (VoiceOver's own activate, say) is not a move.
     view.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } });
     expect(sent).toHaveLength(5);
+  });
+
+  it('turns the bundle on a double tap: iOS sends its own event, Android an "activate" action', () => {
+    const sent: string[] = [], taps: string[] = [];
+    render(true, (a) => sent.push(a), () => taps.push('tap')).props.onAccessibilityTap();
+    expect([taps, sent]).toEqual([['tap'], []]);
+    phone.os = 'android';
+    const view = render(true, (a) => sent.push(a));
+    const actions = view.props.accessibilityActions as { name: string; label: string }[];
+    expect(actions.map((a) => `${a.name}:${a.label}`)).toEqual(['left:Left', 'right:Right', 'activate:Turn', 'drop:Drop', 'hold:Deck']);
+    for (const { name } of actions) view.props.onAccessibilityAction({ nativeEvent: { actionName: name } });
+    expect(sent).toEqual(['left', 'right', 'rotate', 'drop', 'hold']);
   });
 
   it('lists no moves and takes none while it is not active', () => {

@@ -3,12 +3,12 @@
  * plays in 3D gets the final teaching words, matching its lesson; a level still off, and the call with no level,
  * keep today's (none: today's CargoTeaching draws its own). The 3D game speaks four keys of its own, whose words
  * follow the line rules Crab Crossing's did (two sentences at most, 14 words or fewer each), name the Islander as
- * the one loading and never Poko, and wait in src/arcade/unrecorded.ts for the lead's recordings. Today's four keys
+ * the one loading and never Poko, and are recorded in both voices. Today's four keys
  * keep their words and recorded clips, pinned here by hash. Every other game's lesson, words, Helper line and intro
  * is unchanged, the same whichever Canoe Cargo worlds are on.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
@@ -57,7 +57,7 @@ type Loaded = Awaited<ReturnType<typeof withWorlds>>;
 type Play = Loaded['play'];
 
 const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
-// The 3D game's own keys, which wait in src/arcade/unrecorded.ts for the lead's recordings.
+// The 3D game's own keys, recorded in both voices.
 const CARGO_KEYS = ['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d', 'arcade-cargo-sum-3d', 'arcade-cargo-sum-goal-3d'];
 // Today's four keys, which the 2D game keeps speaking. Their words and clips are pinned by hash, so no copy of the
 // words lives here.
@@ -140,11 +140,35 @@ describe('the spoken lines', () => {
     for (const [path, hash] of Object.entries(TODAY_CLIPS)) expect(receipt, path).toContain(`"${path.replace(/^assets\//, '')}": "${hash}"`);
   });
 
-  it('wait for the lead\'s recordings of the four 3D lines, which have no clip that speaks them yet', () => {
+  it('have the four 3D lines recorded word for word in both voices, and none waits in src/arcade/unrecorded.ts', () => {
     for (const key of CARGO_KEYS) {
       expect(lines, key).toHaveProperty(key);
-      // Once the lead records a line word for word, it leaves the list in the same commit.
-      if (clips[key] !== lines[key]) expect(UNRECORDED.has(key), key).toBe(true);
+      expect(clips[key], key).toBe(lines[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      for (const voice of ['assets/audio', 'assets/audio/calm']) expect(existsSync(`${voice}/${key}.m4a`), `${voice}/${key}`).toBe(true);
+    }
+  });
+
+  it('with every world on (the gate build), give each level and Endless its 3D lines, and every line any level or no level hears is recorded in both voices', async () => {
+    const { play } = await withWorlds('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless');
+    const start = play.startSpeech as (learning: boolean, together?: boolean, level?: Level) => string;
+    const neural = readFileSync('src/content/neuralAudio.ts', 'utf8');
+    const heard = new Set<string>();
+    for (const level of [...play.levels, 'endless' as const]) for (const together of [false, true]) {
+      const learning = learningOf(level), keys = [play.speech(learning, together, level), start(learning, together, level)];
+      expect(keys, name(level)).toEqual(learning ? ['arcade-cargo-sum-3d', 'arcade-cargo-sum-goal-3d'] : ['arcade-cargo-intro-3d', 'arcade-cargo-goal-3d']);
+      for (const key of keys) heard.add(key);
+    }
+    expect([...heard].sort()).toEqual([...CARGO_KEYS].sort());
+    // With no level the screen hears today's lines (#360), which keep their recordings.
+    for (const learning of [false, true]) for (const key of [play.speech(learning), start(learning)]) {
+      expect(Object.keys(TODAY_WORDS), key).toContain(key);
+      heard.add(key);
+    }
+    for (const key of heard) {
+      expect(clips[key], key).toBe(lines[key]);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      for (const voice of ['', 'calm/']) expect(neural, `${voice}${key}`).toContain(`"${key}": require("../../assets/audio/${voice}${key}.m4a")`);
     }
   });
 
@@ -223,7 +247,7 @@ describe('the words under Show me', () => {
       const helper = typeof play.helperDetail === 'function' ? play.helperDetail(learningOf(level), level) : play.helperDetail;
       expect(helper, name(level)).not.toMatch(RETIRED);
     }
-    for (const label of [words.surfaceLabel(false), words.surfaceLabel(true), words.surfaceLabel(false, 12), words.CARGO_HINT]) expect(label).not.toMatch(RETIRED);
+    for (const label of [words.surfaceLabel(false), words.surfaceLabel(true), words.surfaceLabel(false, 12), words.surfaceLabel(false, null, 'web'), words.surfaceLabel(false, null, 'android'), words.CARGO_HINT]) expect(label).not.toMatch(RETIRED);
   });
 });
 

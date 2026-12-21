@@ -39,7 +39,7 @@ import {
   type HudPill,
 } from '../src/arcade/games/canoe-cargo/play/layout';
 import { harborFrame, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
-import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
+import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, surfaceLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import { bundleWords, CARGO_ACTIONS, columnOf, HIGH_WORDS, REPEAT_SECONDS, SETTLE_SECONDS } from '../src/arcade/games/canoe-cargo/play/voice';
 import { harborFraming, type HarborFraming, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { holdOf, idx } from './helpers/cargo';
@@ -359,8 +359,29 @@ describe('Helper\'s words on the start card and the Pause sheet', () => {
 });
 
 describe('the custom actions VoiceOver offers on the play area', () => {
-  it('are Left, Right, Rotate, Drop and Hold, in that order', () => {
-    expect(CARGO_ACTIONS.map((a) => a.label).join(' ')).toBe('Left Right Rotate Drop Hold');
+  it('are Left, Right, Turn, Drop and Deck, as the buttons and the card name them, in that order', () => {
+    expect(CARGO_ACTIONS.map((a) => a.label).join(' ')).toBe('Left Right Turn Drop Deck');
+  });
+
+  it('are what the play area tells a reader to use, with no touch move it would swallow; a browser has only the touch moves', () => {
+    for (const [endless, sum] of [[false, null], [true, null], [false, 12]] as const) {
+      for (const os of ['ios', 'android']) {
+        const said = surfaceLabel(endless, sum, os);
+        expect(said).toContain('Double tap to turn the bundle.');
+        // A double tap turns it, so Turn needs no second mention.
+        for (const { name, label } of CARGO_ACTIONS) if (name !== 'rotate') expect(said).toMatch(new RegExp(`\\b${label}\\b`));
+        expect(said).not.toMatch(/drag|flick|pull/i);
+        // Android's reader lists the other moves in a menu; only iOS steps through them with a swipe.
+        expect(/Swipe up or down/.test(said)).toBe(os === 'ios');
+        expect(/actions menu/.test(said)).toBe(os === 'android');
+      }
+      expect(surfaceLabel(endless, sum, 'web')).toMatch(/Tap to turn the bundle\. Drag sideways/);
+      // Waiting for Continue, a double tap only wakes the round, and during the count nothing moves.
+      expect(surfaceLabel(endless, sum, 'ios', 'tap')).toMatch(/\. Double tap to keep packing\.$/);
+      expect(surfaceLabel(endless, sum, 'web', 'tap')).toMatch(/\. Tap to keep packing\.$/);
+      expect(surfaceLabel(endless, sum, 'ios', 'count')).toMatch(/\. Get ready\.$/);
+    }
+    expect(surfaceLabel(false, 12)).toContain('Make rows that add up to 12.');
   });
 });
 

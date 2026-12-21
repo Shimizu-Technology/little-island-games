@@ -3,14 +3,14 @@
  * with its own card, goal line, Helper words and rules; every other world, Number Voyage included,
  * keeps today's 2D Canoe Cargo, its card and its header exactly as they are.
  *
- * The set is the only switch. For the family checkpoint (CC1.11) it holds World 1 and Endless. It lives
+ * The set is the only switch. For the gate build (CC1.17) it holds every world, Number Voyage and Endless. It lives
  * in play/switch.ts, which loads nothing else, and is re-exported here. Every helper here takes the
  * set to read as an argument, so a test can pass its own, an empty one included, without changing the
  * exported one.
  *
  * A level plays in 3D only when its world is switched on and the planning bot has proved its seeds
  * (cargo/proved.ts). That file decides which levels can be served, so the board serves whatever it
- * holds (World 1 now, every world later) with no change here, and never serves an unproved seed.
+ * holds (every world and Number Voyage, all proved) with no change here, and never serves an unproved seed.
  */
 import type { ArcadeHeaderMode } from '../../../plays';
 import type { ArcadeLevel } from '../../../types';

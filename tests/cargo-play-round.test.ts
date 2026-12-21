@@ -3,7 +3,7 @@
  * Covers the calm start, touch (tap, 1:1 slide, pull, flick, and the piece token), Deck swaps, Big Wave
  * Rescue and its Continue, Pause with Continue and the 3, 2, 1 count, the ending beats and `onEnd`,
  * Free Play's hearts, Finish and "passed best", and the result lines. World 1 and Endless are switched
- * on with a set of this test's own, the same two the app ships.
+ * on with a set of this test's own; the app ships every world, Number Voyage and Endless on (CC1.17).
  */
 import { describe, expect, it } from 'vitest';
 import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
@@ -39,8 +39,8 @@ function set(run: CargoRun, s: Partial<CargoState>) {
 const tap = (run: CargoRun) => { run.touchBegin(); run.tap(); run.lift(); };
 
 describe('the exported switch', () => {
-  it('ships with World 1 and Endless on', () => {
-    expect([...CARGO_3D]).toEqual(['w1', 'endless']);
+  it('ships with every world, Number Voyage and Endless on', () => {
+    expect([...CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

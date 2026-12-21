@@ -5,7 +5,8 @@
  * the switch empty every game's Free Play line is word for word what program/4.0 showed.
  * PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so this file empties it as it loads
  * (today's 2D entry is what the Palm Patrol tests below switch) and checks the shipped worlds' Free Play line on
- * their own. CC1.11 ships Canoe Cargo's switch with World 1 and Endless, so it is emptied and checked the same way.
+ * their own. CC1.17 ships Canoe Cargo's switch with every world, Number Voyage and Endless, so it is emptied and
+ * checked the same way.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -243,8 +244,8 @@ describe('Canoe Cargo with a test\'s own switch (CC1.15; the set this file empti
   // The switched entry, keeping this file's stand-in board and no Pause meter, so no 3D board loads in Node.
   const switched = (set: (WorldId | 'endless')[]) => ({ ...withCargo3D(original, new Set(set)), Board: original.Board, PauseExtra: undefined });
 
-  it('shows the 3D hold\'s Free Play Helper line as it ships at the checkpoint (World 1 and Endless)', async () => {
-    expect(cargoShipped.worlds).toEqual(['w1', 'endless']);
+  it('shows the 3D hold\'s Free Play Helper line as it ships (every world, Number Voyage and Endless)', async () => {
+    expect(cargoShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     arcadePlays[id] = switched(cargoShipped.worlds as (WorldId | 'endless')[]);
     const s = await freePlayHelper(game(id));
     expect(s.card, 'card').toEqual([CARGO_FREE_PLAY_HELPER]);

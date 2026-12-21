@@ -9,7 +9,7 @@
  * table with Canoe Cargo's 3D entry, the board, and the round on a proved seed. Only the GL surface, the
  * 3D stage and the native touch surface are stand-ins. The reader-focus call is the real one; only the
  * native accessibility event under it is recorded. World 1 and Free Play play in 3D through a switch
- * set of this test's own, the same two worlds the app ships.
+ * set of this test's own; the app ships every world, Number Voyage and Free Play on (CC1.17).
  */
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -228,9 +228,9 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it('ships with World 1 and Endless on', async () => {
+  it('ships with every world, Number Voyage and Endless on', async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
-    expect([...actual.CARGO_3D]).toEqual(['w1', 'endless']);
+    expect([...actual.CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 
   it('is this test\'s own, and W1-1 plays the 3D board under the "controls" bar', () => {

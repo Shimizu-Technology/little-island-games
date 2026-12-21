@@ -4,8 +4,8 @@
  * beat (220 ms flash, 60 ms collapse, 60 ms settle), the escalating celebrations, the 260 ms sea-foam
  * column, the 7.5%-cell hull dip (40 ms down, 180 ms back), high water's swell and amber glow, the
  * 0.70 s rescue, the 1.0 s endings, the Islander's paddle and Poko's cheers, Reduce Motion, and 0 px of
- * sideways shake everywhere. World 1 and Endless are switched on with this test's own set, which is
- * also what the app ships.
+ * sideways shake everywhere. World 1 and Endless are switched on with this test's own set; the app
+ * ships every world, Number Voyage and Endless on (CC1.17).
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Matrix4, Vector3, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
@@ -78,8 +78,8 @@ function drawnRows(world: HarborWorld, mesh: InstancedMesh) {
 const allParcels = (world: HarborWorld) => Object.values(inside(world).parcels).reduce((n, b) => n + b.lit.mesh.count, 0);
 
 describe('the exported switch', () => {
-  it('ships with World 1 and Endless on, the worlds these tests play with their own set', () => {
-    expect([...CARGO_3D]).toEqual(['w1', 'endless']);
+  it('ships with every world, Number Voyage and Endless on', () => {
+    expect([...CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

@@ -79,7 +79,7 @@ export const calloutSize = (holdWidth: number, voyage: boolean) => Math.min(voya
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /**
- * World 1 and Free Play in 3D (spec: "Checkpoint build"). The child's own Islander and Poko stand on
+ * Every world, Number Voyage and Free Play in 3D (spec: "What ships at the gate"). The child's own Islander and Poko stand on
  * the dock above a carved canoe hold. The round lives outside React (controller.ts); React draws the
  * slim bar's canoes, hearts and score, the Deck and Next cards, the first-bundle hint, Continue, the
  * 3, 2, 1 count and Finish from what the round publishes.
@@ -222,7 +222,7 @@ export function CargoBoard3D({ level, seed, helper, active, outfit, atmosphere, 
       else run.press(action);
     },
   }), [run]);
-  const label = useMemo(() => surfaceLabel(endless, hud.sum), [endless, hud.sum]);
+  const label = surfaceLabel(endless, hud.sum, Platform.OS, hud.count !== null ? 'count' : hud.waiting ? 'tap' : null);
   // After a full hold (a Big Wave Rescue, or Number Voyage's "Tide makes room!" wave), VoiceOver moves
   // to Continue, which names what happened. A Pause opened during the rescue wait closes its sheet when
   // it ends, and the shared screen then sends the reader to its own place first; this effect runs after

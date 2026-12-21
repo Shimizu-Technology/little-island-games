@@ -9,6 +9,11 @@ import { CARGO_ACTIONS, type CargoAction } from './voice';
 export type { CargoAction };
 
 const isAction = (name: string): name is CargoAction => CARGO_ACTIONS.some((a) => a.name === name);
+/**
+ * A double tap turns the bundle. iOS sends it to `onAccessibilityTap`. Android never does: it sends an action named
+ * "activate", so there the turn goes by that name.
+ */
+const ANDROID_ACTIONS = CARGO_ACTIONS.map((a) => (a.name === 'rotate' ? { ...a, name: 'activate' } : a));
 
 export type CargoSurfaceProps = {
   active: boolean;
@@ -72,8 +77,8 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, feel = ST
   return <GestureDetector gesture={gesture}>
     <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label}
       onAccessibilityTap={() => { begin(); tap(); lift(); }}
-      accessibilityActions={active && act ? CARGO_ACTIONS : undefined}
-      onAccessibilityAction={active && act ? (e) => { const name = e.nativeEvent.actionName; if (isAction(name)) act(name); } : undefined}
+      accessibilityActions={active && act ? (Platform.OS === 'android' ? ANDROID_ACTIONS : CARGO_ACTIONS) : undefined}
+      onAccessibilityAction={active && act ? (e) => { const sent = e.nativeEvent.actionName, name = Platform.OS === 'android' && sent === 'activate' ? 'rotate' : sent; if (isAction(name)) act(name); } : undefined}
       style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0, ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}) }}/>
   </GestureDetector>;
 });
