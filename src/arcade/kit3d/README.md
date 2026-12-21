@@ -6,6 +6,7 @@ Shared three.js + `expo-gl` building blocks for Little Island's 3D arcade games,
 
 - `hermes.ts`: Lightweight `FinalizationRegistry` and `WeakRef` polyfills for Hermes. three needs them when a `WebGLRenderer` is created, so only create renderers through `GLStage.tsx`, which imports them first.
 - `GLStage.tsx`: Mounted `expo-gl` surface and `WebGLRenderer` frame loop (`requestAnimationFrame` lockstep, resize handling, pause idle-freeze).
+- `backlog.ts`: Keeps the stage from queueing frames faster than expo-gl's GL thread draws them. On iOS builds with our expo-gl patch (`patches/README.md`) it reads the drawn-frame count once per tick in play and holds the next frame while two sent frames are still undrawn, with a valve that lets one frame through per half second if the count stops. Elsewhere it never holds.
 - `shownFrames.ts`: When frames reached the screen, for the test-build frame meters. On iOS it reads our expo-gl patch (`patches/README.md`) and the Pause sheet says "(screen)". Elsewhere the meters time the JS callback and say "(JS timing)".
 - `paint.ts`: Per-scene material sets (`createMaterials`), optional per-scene curved horizon (`{ curved: true | false, bend }`), vertex-colour geometry helpers (`paint`, `merge`, `box`, `cyl`, `cone`, `ball`, `capsule`, `rbox`), cartoon ink outline (`inflate`, `outlined`), and contact shadow builders (`contactShadowDisc`, `contactShadowRect`, `contactShadow`).
 - `scene.ts`: Sunlit island lights (`addLights`) and recursive GPU resource disposal (`disposeScene`).
