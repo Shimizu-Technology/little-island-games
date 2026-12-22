@@ -37,7 +37,6 @@ import type { FlightSceneFrame } from '../frame';
 import { noise, Sheet, softLeaf } from '../pieces';
 import { WORLD_H } from '../view';
 
-type P3 = [number, number, number];
 const _m = new Matrix4(),
   _p = new Vector3(),
   _q = new Quaternion(),

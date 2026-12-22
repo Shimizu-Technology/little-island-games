@@ -431,7 +431,6 @@ const smooth = (u: number) => {
   return v * v * (3 - 2 * v);
 };
 const easeOut = (u: number) => 1 - (1 - clamp01(u)) ** 3;
-const easeIn = (u: number) => clamp01(u) ** 2;
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
 /** Wing angles (radians, + raises the tip) through one stroke, `t` seconds after a tap. */
