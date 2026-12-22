@@ -92,7 +92,7 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
 // tests/cargo-play-switch.test.ts.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 // So is Fruit Bat Flight's (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
-// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.ts.
+// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
 vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();

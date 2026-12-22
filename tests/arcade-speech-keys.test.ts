@@ -5,7 +5,7 @@
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level once a
  * world is switched on, so this file reads it with its switch emptied, and tests/cargo-play-switch.test.ts
  * holds the keys its 3D levels speak. Fruit Bat Flight is read the same way since p1.17 ships its checkpoint
- * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.ts hold its 3D keys.
+ * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can

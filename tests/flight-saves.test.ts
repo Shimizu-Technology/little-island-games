@@ -83,6 +83,9 @@ async function loadIn(state: Load) {
     prove: await import('../src/arcade/games/fruit-bat-flight/flight/prove'),
     words: await import('../src/arcade/games/fruit-bat-flight/play/words'),
     terminal: await import('../src/arcade/terminal'),
+    challenge: await import('../src/state/challenge'),
+    saveBits: await import('../src/state/saveBits'),
+    bankFacts: await import('../src/state/bankFacts'),
   };
 }
 type App = Awaited<ReturnType<typeof loadIn>>;
@@ -297,26 +300,36 @@ function readByPrevious(app: App, raw: string, before: Save, encoded: string) {
 /**
  * New flights as the app ships (the checkpoint: World 1 and Endless), after an earlier save: Nova replays W1-1 (three
  * stars already) and sets a new Endless best; Wren clears W1-2 for the first time with one hit; Family earns W1-6's
- * dare for the first time, with Helper on.
+ * dare for the first time, with Helper on (`helpedRun`).
  */
-function playShipped(app: App, start: Save) {
+function playShipped(app: App, start: Save, helpedRun: ArcadeResult & { helped: boolean }) {
   let save = start;
   save = finish(app, save, 'nova', 'w1-1', proved(app, 'w1-1', false), 'ship-1', 'Nova');
   save = finish(app, save, 'nova', 'endless', endless(app, 50), 'ship-2', 'Nova');
   save = finish(app, save, 'wren', 'w1-2', oneHit(app, 'w1-2', false, 3), 'ship-3', 'Wren');
-  save = finish(app, save, 'family', 'w1-6', proved(app, 'w1-6', true), 'ship-4', 'Family', FIFTEEN);
+  save = finish(app, save, 'family', 'w1-6', helpedRun, 'ship-4', 'Family', FIFTEEN);
   return app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, 'nova'));
+}
+
+/** A learner's Challenge completion for a dare's puzzle (state/challenge.ts): 0 never played, 2 helped, 5 or 6 on their own. */
+function dareCompletion(app: App, save: Save, id: string, slot: number) {
+  const dare = app.dares.arcadeDares.find((d) => d.slot === slot)!, ref = app.dares.dareRef(dare);
+  const row = save.profiles!.people[id].challenge!.banks.find(([bank]) => bank === ref.bank);
+  return row ? app.saveBits.unpack(row[1], app.bankFacts.bankSize(app.challenge.saveCatalog.banks.get(ref.bank)!), 3)![ref.puzzle] : 0;
 }
 
 describe('a save from this build as it ships (p1.17, the checkpoint), read by the previous version\'s own rules', () => {
   it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: flights in World 1 and Endless only ever add, add no field, and load there with every mark', async (_name, raw) => {
     const app = await loadIn(SHIPPED);
     const opened = app.profiles.encodeSave(await open(app, raw)), before = app.validation.parseSave(opened);
-    const run = endless(app, 50), hit = oneHit(app, 'w1-2', false, 3);
+    const run = endless(app, 50), hit = oneHit(app, 'w1-2', false, 3), helpedRun = proved(app, 'w1-6', true);
     expect(run).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
     expect(run.score).toBeGreaterThan(37);
     expect(hit).toMatchObject({ cleared: true, stars: 2, helped: false });
-    const encoded = app.profiles.encodeSave(playShipped(app, before)), save = app.validation.parseSave(encoded);
+    // The W1-6 round flies with Helper on, so it is helped, and it collects enough golden fruit for the dare.
+    expect(helpedRun).toMatchObject({ cleared: true, helped: true });
+    expect(helpedRun.facts!.fruit).toBeGreaterThanOrEqual(15);
+    const encoded = app.profiles.encodeSave(playShipped(app, before, helpedRun)), save = app.validation.parseSave(encoded);
 
     // Only ever adds: Nova's W1-1 keeps its three stars and Endless sets a new best (Endless never awards level stars).
     const nova = seen(app, before, 'nova'), wren = seen(app, before, 'wren'), family = seen(app, before, 'family');
@@ -325,6 +338,11 @@ describe('a save from this build as it ships (p1.17, the checkpoint), read by th
     expect(seen(app, save, 'wren')).toMatchObject({ stars: wren.stars + 2, levels: wren.levels + 1, outfit: 'island', dares: [] });
     expect(seen(app, save, 'family')).toMatchObject({ stars: family.stars + 3, levels: family.levels + 1, outfit: 'island', dares: [FIFTEEN] });
     expect(seen(app, save, 'pip')).toEqual(seen(app, before, 'pip'));
+    // A helped round never counts as an independent one: Family's Challenge record takes the helped step only.
+    const was = dareCompletion(app, before, 'family', FIFTEEN), now = dareCompletion(app, save, 'family', FIFTEEN);
+    expect(now).toBe(app.challenge.complete(was as never, 'helped'));
+    expect(now).not.toBe(app.challenge.complete(was as never, 'independent'));
+    expect(now).toBeLessThan(5);
 
     readByPrevious(app, raw, before, encoded);
   }, 300000);

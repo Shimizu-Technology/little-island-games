@@ -4,7 +4,8 @@
  * as written, and checks every level and Endless.
  *
  * - Sunset Forest (W1) and Endless play the 3D flight: board, header, level card, goal, Helper text, dare text,
- *   "Show me" lesson and its words, the new spoken intro (recorded, so a child hears it) and the 3D sounds.
+ *   "Show me" lesson and its words, the new spoken intro (recorded, so a child hears it), the 3D sounds, and in a test
+ *   build the frame meter on the Pause sheet.
  * - Worlds 2 to 6 and Number Canopy keep today's level, board, lesson, intro and words.
  * - Endless stays in Sunset Forest's scenery.
  * - The whole game's own surfaces are today's: the closet's name, words and outfits, the shelf and Home icon, the
@@ -35,6 +36,7 @@ import { FLIGHT_3D, canopy3DLevel, endlessScenery, flight3DLevel, flightWholeGam
 import { FLIGHT_3D as SWITCH } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { flightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { FlightBoard3D, FlightPauseMeter } from "../src/arcade/games/fruit-bat-flight/play/entry";
+import { FlightPauseMeter as LiveMeter } from "../src/arcade/games/fruit-bat-flight/play/PauseMeter";
 import { LazyFlightLesson } from "../src/arcade/games/fruit-bat-flight/play/lessonEntry";
 import { flightRoundHeaderMode } from "../src/arcade/games/fruit-bat-flight/play/header";
 import { FLIGHT_DARE_WORDS, FLIGHT_ENDLESS_HELPER, FLIGHT_HELPER } from "../src/arcade/games/fruit-bat-flight/play/words";
@@ -65,6 +67,8 @@ vi.mock("../src/components/Audio", () => ({
   useSoundControls: () => ({ play: (key: string) => { mock.spoken.push(key); return true; }, stop() {} }),
 }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => true }));
+// A test build (Little Island Dev), so the frame meter may show on the Pause sheet.
+vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: { lagoonMeasurement: true } } } }));
 vi.mock("react-native", () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } }
   return {
@@ -160,6 +164,7 @@ const helper = (learning: boolean, level: Level) => (typeof play.helperDetail ==
 const PORTRAIT = { width: 390, height: 844, fontScale: 1, topInset: 59, players: 1 as const };
 const LANDSCAPE = { width: 844, height: 390, fontScale: 1, topInset: 0, players: 1 as const };
 
+const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -253,6 +258,26 @@ describe("every level and Endless, as it ships", () => {
     expect(play.PauseExtra).toBe(FlightPauseMeter);
   });
 
+  it("shows the frame meter on the Pause sheet in a test build for World 1 and Endless, and nothing for any other level", async () => {
+    // The Pause sheet draws the entry's stand-in (play/entry.tsx), which loads play/PauseMeter.tsx with require() on a
+    // switched-on level; vitest can't follow that require, so the meter it loads is drawn here directly, for every level.
+    const Extra = play.PauseExtra as unknown as (p: { level: Level }) => React.ReactElement | null;
+    const meters = () => root!.root.findAll(n => n.props.testID === "flight-frame-meter" && typeof n.type === "string");
+    for (const level of [...play.levels, "endless" as const]) {
+      await act(async () => { root = TestRenderer.create(<View><LiveMeter level={level}/></View>); });
+      expect(meters(), idOf(level)).toHaveLength(isOn(level) ? 1 : 0);
+      if (isOn(level)) expect(textOf(meters()[0]), idOf(level)).toContain("Frame meter (test build)");
+      await act(async () => { root!.unmount(); });
+      // The stand-in itself draws nothing, without loading the meter, wherever today's flight plays.
+      if (!isOn(level)) {
+        await act(async () => { root = TestRenderer.create(<View><Extra level={level}/></View>); });
+        expect(meters(), idOf(level)).toHaveLength(0);
+        await act(async () => { root!.unmount(); });
+      }
+      root = undefined;
+    }
+  });
+
   it("keeps today's lesson and intro where the screen has no level (the map)", () => {
     for (const learning of [false, true]) {
       expect(play.speech(learning, false, undefined)).toBe(learning ? TODAY_MATH : TODAY_INTRO);
@@ -319,7 +344,6 @@ describe("the whole game's own surfaces, as it ships", () => {
     for (const l of oldLevels.filter(l => l.world !== "learn").slice(0, 10)) stars[l.id] = 3;
     return { stars, openWorlds: openedWorlds(stars), best: 12, outfit: "sunhat", unlockedOutfits: openedOutfits(stars), coached: true };
   }
-  const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
   const images = (n: ReactTestInstance) => n.findAllByType(Image).map(i => i.props.source);
   const byPrefix = (n: ReactTestInstance, prefix: string) => n.findAll(x => typeof x.props.testID === "string" && x.props.testID.startsWith(prefix) && typeof x.type === "string");
 

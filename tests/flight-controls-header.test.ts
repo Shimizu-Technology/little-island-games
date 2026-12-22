@@ -9,7 +9,7 @@
  *
  * The round lines include the dare titles, which dares.ts writes from the switch as it loads, so this file empties the
  * switch as it loads (tests/helpers/flight-switch.ts) and the boundaries below are read with today's dare words beside
- * the new ones. tests/flight-checkpoint.test.ts checks the header as the app ships (World 1 and Endless on).
+ * the new ones. tests/flight-checkpoint.test.tsx checks the header as the app ships (World 1 and Endless on).
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { FLIGHT_3D, FLIGHT_EVERY_MODE } from '../src/arcade/games/fruit-bat-flight/play/choose';

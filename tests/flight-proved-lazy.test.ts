@@ -4,7 +4,9 @@
  * 48 levels on the first call too. With FLIGHT_3D empty, loading the modules the app loads at
  * start (play/choose.ts, plays.tsx, dares.ts, audio.ts) and reading Fruit Bat's level list and dares never
  * calls it; the first 3D Fruit Bat level or seed asked for does. With the real switch as it ships (World 1 and
- * Endless, p1.17) the same holds: plays.tsx builds Fruit Bat's level list on its first read, not as it loads.
+ * Endless, p1.17) the same holds, along the app's cold-launch path too (_layout → Store → challenge/catalog →
+ * arcade/dares): plays.tsx builds Fruit Bat's level list on its first read, not as it loads, and play/choose.ts
+ * answers which version plays from the switch alone.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -30,7 +32,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/flight/proved', async (importOrigi
   };
 });
 
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {}, AppState: { addEventListener: () => ({ remove() {} }) } }));
 vi.mock('expo-haptics', () => ({ impactAsync: () => {}, notificationAsync: () => {}, selectionAsync: () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-audio', () => ({ createAudioPlayer: () => ({}), useAudioPlayer: () => ({}) }));
@@ -65,14 +67,18 @@ async function load(...on: (WorldId | 'endless')[] | ['as it ships']) {
     served.clear();
     for (const w of on as (WorldId | 'endless')[]) served.add(w);
   }
+  // The cold launch loads the save first: the Store and its validation register the Challenge catalog, which reads
+  // the arcade's dares, before the arcade's play table or screen loads.
+  const store = await import('../src/state/Store');
+  const catalog = await import('../src/challenge/catalog');
   const { arcadePlays } = await import('../src/arcade/plays');
   const dares = await import('../src/arcade/dares');
   await import('../src/arcade/audio');
-  return { choose, play: arcadePlays['fruit-bat-flight'], dares };
+  return { choose, play: arcadePlays['fruit-bat-flight'], dares, store, catalog };
 }
 
 describe('the proved flight data stays off the app start', () => {
-  it('with the switch empty, loading play/choose.ts, plays.tsx, dares.ts and audio.ts reads none of it', async () => {
+  it('with the switch empty, loading the Store, challenge/catalog.ts, play/choose.ts, plays.tsx, dares.ts and audio.ts reads none of it', async () => {
     const m = await load();
     // What the app reads of Fruit Bat with the switch empty: its level list, a level, its dares, which version plays.
     expect(m.play.levels.length).toBeGreaterThan(0);
@@ -85,6 +91,11 @@ describe('the proved flight data stays off the app start', () => {
   it('with the real switch (World 1 and Endless), loading the same modules and reading the dares reads none of it; the level list does', async () => {
     const m = await load('as it ships');
     expect([...m.choose.FLIGHT_3D]).toEqual(['w1', 'endless']);
+    // The Store and the Challenge catalog loaded first, as on a cold launch; the catalog holds Fruit Bat's two dares.
+    expect(typeof m.store.StoreProvider).toBe('function');
+    const slots = m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight').map((d) => d.slot);
+    for (const slot of slots) expect(m.dares.arcadeDareCatalog().dares.has(slot), String(slot)).toBe(true);
+    expect(typeof m.catalog.challengeFor).toBe('function');
     const dares = m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight');
     expect(dares.map((d) => d.level)).toEqual(['w1-6', 'w4-4']);
     expect(dares.map((d) => d.title)).toEqual(['Collect 15 golden fruit', 'Collect 28 fruit']);

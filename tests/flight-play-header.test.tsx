@@ -5,7 +5,7 @@
  * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, the screen
  * shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen. The app ships
  * World 1 and Endless on (p1.17), so this file empties the switch as it loads (tests/helpers/flight-switch.ts)
- * and each test switches on what it names; tests/flight-checkpoint.test.ts loads the app as it ships.
+ * and each test switches on what it names; tests/flight-checkpoint.test.tsx loads the app as it ships.
  *
  * p1.16 (#427): upright on a phone where the see-through header would leave the HUD no room, the round has only
  * Back and Pause too (play/header.ts). The card before the round names the level and the dare; the header swaps

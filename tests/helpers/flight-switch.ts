@@ -12,7 +12,7 @@
  * A file that calls vi.resetModules() must call vi.doUnmock on play/switch first. Otherwise the reload empties a second
  * switch that this file's restore never sees.
  *
- * What the app ships is pinned by tests/flight-play-switch.test.ts and tests/flight-checkpoint.test.ts.
+ * What the app ships is pinned by tests/flight-play-switch.test.ts and tests/flight-checkpoint.test.tsx.
  */
 type SwitchModule = typeof import('../../src/arcade/games/fruit-bat-flight/play/switch');
 

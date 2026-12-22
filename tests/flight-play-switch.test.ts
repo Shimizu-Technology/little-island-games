@@ -4,7 +4,7 @@
  * goals, world notes, finish title, Helper text, dares, intro and lesson keys, and the old 2D board.
  * Switched on in a test, Sunset Forest and Endless play the new flight with their own cards and
  * words, while Worlds 2 to 6 and Number Canopy keep everything as today. The app ships at that checkpoint
- * (p1.17): the first test pins it, and tests/flight-checkpoint.test.ts loads the app with the real switch.
+ * (p1.17): the first test pins it, and tests/flight-checkpoint.test.tsx loads the app with the real switch.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
