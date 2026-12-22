@@ -12,9 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, type ArcadeAction } from "../src/arcade/progress";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
-import { worldIds, type WorldId } from "../src/arcade/types";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import { StoreProvider, useStore } from "../src/state/Store";
 import { emptySave, type Save } from "../src/state/validation";
@@ -119,13 +117,11 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 const latest = { save: null as Save | null };
 function SaveProbe() { const { save } = useStore(); useEffect(() => { latest.save = save; }, [save]); return null; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
-const served = BEACH_3D as Set<WorldId | "endless">;
 const NAMES = ["Wren Atoll", "Pela Reef", "Sol Tide", "Juno Shore", "Mika Palm"];
 
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  for (const world of [...worldIds, "endless" as const]) served.add(world);
   // The child's own name is on the board with the lowest score, where the fixture's would both raise it and reorder the board.
   const learning = selectLearner(addLearner(undefined, NAMES[0], "tester"), "tester");
   const scores = NAMES.map((name, i) => ({ game: "beach-ball" as const, name, score: 100 + i * 100 })).reverse();
@@ -135,7 +131,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined;
-  served.clear();
   vi.unstubAllGlobals();
 });
 

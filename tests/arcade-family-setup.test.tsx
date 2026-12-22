@@ -1,9 +1,9 @@
 /**
  * Issue #278 (BB1.10): Family Setup's saved-learner choices for Player 2, behind the play entry's optional
  * `familyLearners` field. With the field unset or false, Family Setup and the family each two-player round gets
- * stay exactly as today: that is checked for Beach Ball as it ships and for a stand-in two-player game. With it on,
- * Player 2 gets saved-learner chips and a 24-code-point name, and the round's family carries Player 2's learner and
- * look. All names here are made up.
+ * stay exactly as today: that is checked for a stand-in two-player game. With it on, as Beach Ball has it on every
+ * level and Free Play since BB1.25 retired its 2D game and switch, Player 2 gets saved-learner chips and a
+ * 24-code-point name, and the round's family carries Player 2's learner and look. All names here are made up.
  */
 import React, { createContext, useEffect, useState } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -23,7 +23,6 @@ import { emptySave, parseSave, type Save } from '../src/state/validation';
 import { emptyArcade } from '../src/arcade/progress';
 import type { ArcadeGame } from '../src/arcade/types';
 
-const beach = vi.hoisted(() => ({ on: false, worlds: ['w1'] as string[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
@@ -77,13 +76,6 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-// Beach Ball's 3D switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24), and this file reads an empty
-// one in its place. The flag turns on its first world (or the worlds a test names, Free Play included), so the opt-in can be seen on.
-vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
-  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level, empty) };
-});
 // The real play table with every board drawn as a host element that keeps its props, plus a stand-in two-player
 // game, not a real game's code, whose play entry leaves `familyLearners` out.
 vi.mock('../src/arcade/plays', async importOriginal => {
@@ -125,7 +117,7 @@ async function render(element: React.ReactElement) {
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; beach.on = false; beach.worlds = ['w1']; db.raw = null;
+  root = undefined; db.raw = null;
   vi.unstubAllGlobals();
 });
 
@@ -274,17 +266,16 @@ describe('the arcade screen', () => {
   const coral = { learner: null, look: coralIslander };
   afterEach(() => { live.store = undefined; });
 
-  it('leaves the field out for every game but Beach Ball, and Beach Ball has no level turned on with its switch empty', () => {
+  it('leaves the field out for every game but Beach Ball, and Beach Ball has it on for every level and Free Play', () => {
     for (const [id, play] of Object.entries(arcadePlays)) if (id !== 'beach-ball') expect(play.familyLearners, id).toBeUndefined();
     const fn = arcadePlays['beach-ball'].familyLearners!;
-    for (const level of arcadePlays['beach-ball'].levels) expect(fn(level), level.id).toBe(false);
-    expect(fn('endless')).toBe(false);
-    beach.on = true;
-    expect(fn(beachLevel('w1-1'))).toBe(true);
-    expect(fn(beachLevel('w2-1'))).toBe(false);
+    for (const level of arcadePlays['beach-ball'].levels) expect(fn(level), level.id).toBe(true);
+    expect(fn('endless')).toBe(true);
+    expect(fn(beachLevel('w2-1'))).toBe(true);
   });
 
-  for (const [what, game] of [['another two-player game', pairGame], ['Beach Ball with its switch empty', beachGame]] as const) {
+  // Until BB1.25 this was also checked for Beach Ball with its switch empty, which drew the 2D game.
+  for (const [what, game] of [['another two-player game', pairGame]] as const) {
     it(`shows today's controls and today's family for ${what}`, async () => {
       store();
       const r = await levelCard(game);
@@ -297,7 +288,7 @@ describe('the arcade screen', () => {
   }
 
   it('offers no chip for the active learner or the family profile, and a typed name still finds either', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     expect(offered(r)).toEqual([LONG, 'Coral Bay', 'Coral Bay']);
     await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('Tester'); });
@@ -305,7 +296,7 @@ describe('the arcade screen', () => {
   });
 
   it('shows no label and no chip row when only the active learner and the family profile are saved', async () => {
-    beach.on = true; store(people.slice(0, 2));
+    store(people.slice(0, 2));
     const r = await levelCard(beachGame);
     expect(offered(r)).toEqual([]);
     expect(hosts(r.root, 'Copy').some(n => n.props.children === 'Or pick Player 2:')).toBe(false);
@@ -315,7 +306,7 @@ describe('the arcade screen', () => {
   });
 
   it('gives a level with the opt-in on the picked learner and look, the same object on every re-render', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     const [kidA] = hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay');
     await act(async () => { kidA.props.onPress(); });
@@ -329,7 +320,7 @@ describe('the arcade screen', () => {
   });
 
   for (const text of [undefined, 'Coral Bay', 'Sandy Shore']) it(`keeps Player 2 coral for ${text === undefined ? 'the default name' : text === 'Coral Bay' ? 'a duplicate name' : 'an unmatched name'}`, async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     if (text !== undefined) await act(async () => { input(r.root, 'Player 2 name').props.onChangeText(text); });
     const family = await start(r);
@@ -339,7 +330,7 @@ describe('the arcade screen', () => {
   });
 
   it('drops a picked learner when the active profile changes', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     await act(async () => { hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay')[0].props.onPress(); });
     expect(picked(r)).toEqual(['Coral Bay']);
@@ -352,7 +343,7 @@ describe('the arcade screen', () => {
   });
 
   it('drops a picked learner who is deleted, never moving to another learner with the same name', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     await act(async () => { hosts(r.root, 'Chip').filter(n => n.props.children === 'Coral Bay')[0].props.onPress(); });
     let removed = false;
@@ -366,26 +357,9 @@ describe('the arcade screen', () => {
     expect((await start(r)).partner).toEqual(coral);
   });
 
-  it('keeps the choice in step with a Player 2 name typed on a level without the opt-in', async () => {
-    beach.on = true; store();
-    const r = await levelCard(beachGame);
-    await act(async () => { chip(r.root, LONG).props.onPress(); });
-    await toMap(r);
-    await choose(r, 'w2-1');
-    expect(input(r.root, 'Player 2 name').props.maxLength).toBe(16);
-    await act(async () => { input(r.root, 'Player 2 name').props.onChangeText('Sandy Shore'); });
-    await act(async () => { input(r.root, 'Player 2 name').props.onEndEditing(); });
-    await toMap(r);
-    await choose(r, 'w1-1');
-    expect(picked(r)).toEqual([]);
-    expect(input(r.root, 'Player 2 name').props.value).toBe('Sandy Shore');
-    const family = await start(r);
-    expect(family.names).toEqual(['Player 1', 'Sandy Shore']);
-    expect(family.partner).toEqual(coral);
-  });
-
+  // Until BB1.25 a case here typed Player 2's name on a 2D Beach Ball level, which had no chips; every level has them now.
   it('drops the choice when the family goes back to solo', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     await act(async () => { chip(r.root, LONG).props.onPress(); });
     await act(async () => { chip(r.root, 'With Bibi').props.onPress(); });
@@ -411,7 +385,6 @@ describe('the arcade screen', () => {
     });
   };
   it('never writes to the picked learner’s saved record through a finished round and Play again', async () => {
-    beach.on = true; beach.worlds = ['w1', 'w2'];
     const saved = [learner('family', 'Family practice'), learner('tester', 'Tester'), learner('reef-kid', 'Reef Kid')];
     db.raw = JSON.stringify({ ...emptySave(), arcade: { ...emptyArcade(), unlockAll: true }, learning: { active: 'tester', people: saved },
       personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(saved.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'reef-kid' ? kidALook : p.id === 'tester' ? testerLook : defaultLook }])) } });
@@ -445,7 +418,6 @@ describe('the arcade screen', () => {
   });
 
   it('keeps the picked learner out of Free Play’s family board, which takes the pair’s shared match name as today', async () => {
-    beach.on = true; beach.worlds = ['endless'];
     const saved = [learner('family', 'Family practice'), learner('tester', 'Tester'), learner('reef-kid', 'Reef Kid')];
     db.raw = JSON.stringify({ ...emptySave(), arcade: { ...emptyArcade(), unlockAll: true }, learning: { active: 'tester', people: saved },
       personalization: { version: 1, catalogVersion: 1, people: Object.fromEntries(saved.map(p => [p.id, { ...starterPerson(p.id === 'family'), look: p.id === 'reef-kid' ? kidALook : p.id === 'tester' ? testerLook : defaultLook }])) } });
@@ -469,7 +441,7 @@ describe('the arcade screen', () => {
   });
 
   it('finds a typed full 24-character name, and leaves solo rounds as today', async () => {
-    beach.on = true; store();
+    store();
     const r = await levelCard(beachGame);
     await act(async () => { input(r.root, 'Player 2 name').props.onChangeText(LONG); });
     const family = await start(r);

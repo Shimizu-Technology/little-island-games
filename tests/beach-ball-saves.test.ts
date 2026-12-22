@@ -4,10 +4,10 @@
  * Testing Decisions, "Saves from today's version").
  *
  * The saves were played by earlier versions' own 2D Beach Ball engine and saved by their own reducer and
- * encoder (tests/fixtures/beach-saves/README.md). They open through the app's real Store in each of the
- * off switch's three states: empty; the checkpoint (World 1 and Free Play); and every mode on, as it
- * ships for the gate build (BB1.24). Each state loads a fresh copy of the app's modules, the switch set before anything reads it. A save
- * this build writes after new matches in the 3D engine, with every mode on, is then read by the previous
+ * encoder (tests/fixtures/beach-saves/README.md). They open through the app's real Store, which since BB1.25 has
+ * only the 3D game; until then they were also opened with the 2D game's off switch empty and at the checkpoint,
+ * and tests/beach-retired-2d-saves.test.ts compares what this build reads with what d1ed535c read. A save this build
+ * writes after new matches in the 3D engine is then read by the previous
  * version's own Arcade and Challenge rules (tests/fixtures/crossing-saves/previous-rules.mjs, from
  * 4.0.0 (21)). The designs are checked by their saved ids, which the closet's words never change.
  */
@@ -37,27 +37,12 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/beach-saves/$
 const testBuild = fixture('test-4.0.0-21.json'), familyBuild = fixture('family-3.0.0-28.json');
 const SIX = 4040, EIGHT = 4041, DESIGNS = ['island', 'sunhat', 'explorer', 'starlight'];
 
-/** The off switch's three states (spec: Testing Decisions item 15). */
-const STATES = {
-  empty: [],
-  checkpoint: ['w1', 'endless'],
-  'every mode': ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'],
-} as const;
-type State = keyof typeof STATES;
-
-/** The app's modules, loaded fresh with exactly these Beach Ball modes switched on. */
-async function loadIn(state: State) {
+/** The app's modules, loaded fresh. */
+async function loadIn() {
   vi.resetModules();
-  const choose = await import('../src/arcade/games/beach-ball/play/choose');
-  const served = choose.BEACH_3D as Set<string>;
-  // The app ships with every mode on for the gate build (BB1.24), so this is checked on every fresh load before the set is touched.
-  expect([...served], 'the modes the app ships with').toEqual([...STATES['every mode']]);
-  served.clear();
-  for (const mode of STATES[state]) served.add(mode);
   const React = await import('react');
   const renderer = await import('react-test-renderer');
   return {
-    choose,
     React,
     renderer,
     store: await import('../src/state/Store'),
@@ -106,7 +91,7 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const SETTLED_3_0_0 = '9ee58819083524a2255b1115476d800081a45f53a63197215392fdc6f4a20da4';
 const lessRevision = (raw: string) => raw.replace(JSON.parse(raw).saveRevision, '');
 
-/** What each earlier save holds, the same in every switch state. */
+/** What each earlier save holds. */
 const FROM_TEST_BUILD = {
   comet: { stars: 78, levels: 26, best: 1790, design: 'starlight', designs: DESIGNS, stickers: 16, seaStar: true, chest: 'w3-1', dares: [SIX, EIGHT] },
   pebble: { stars: 36, levels: 12, best: 760, design: 'explorer', designs: DESIGNS.slice(0, 3), stickers: 1, seaStar: true, chest: null, dares: [SIX] },
@@ -145,11 +130,10 @@ describe('saves from earlier versions', () => {
     }
   });
 
-  it.each(Object.keys(STATES) as State[])('switch %s: the 4.0.0 (21) save opens with every star, best, design, sticker, name and dare mark, and nothing is written', async (state) => {
-    const app = await loadIn(state);
-    expect([...app.choose.BEACH_3D]).toEqual([...STATES[state]]);
+  it('the 4.0.0 (21) save opens with every star, best, design, sticker, name and dare mark, and nothing is written', async () => {
+    const app = await loadIn();
     const save = await open(app, testBuild);
-    for (const [id, want] of Object.entries(FROM_TEST_BUILD)) expect(seen(app, save, id), `${state} ${id}`).toEqual(want);
+    for (const [id, want] of Object.entries(FROM_TEST_BUILD)) expect(seen(app, save, id), id).toEqual(want);
     expect(beachScores(save)).toEqual([{ game: 'beach-ball', name: 'Comet', score: 1790 }, { game: 'beach-ball', name: 'Marble', score: 350 }]);
     expect(save.players).toEqual(TEST_BUILD_NAMES);
     // Comet's two dares were earned alone (kept as 5), and Pebble's with Helper on (kept as 2).
@@ -160,16 +144,16 @@ describe('saves from earlier versions', () => {
     expect(app.profiles.encodeSave(save)).toBe(testBuild);
   });
 
-  it.each(Object.keys(STATES) as State[])('switch %s: the 3.0.0 family save upgrades its envelope once with its Arcade progress untouched, then writes nothing', async (state) => {
-    const app = await loadIn(state), old = JSON.parse(familyBuild), save = await open(app, familyBuild);
-    for (const [id, want] of Object.entries(FROM_FAMILY_BUILD)) expect(seen(app, save, id), `${state} ${id}`).toEqual(want);
+  it('the 3.0.0 family save upgrades its envelope once with its Arcade progress untouched, then writes nothing', async () => {
+    const app = await loadIn(), old = JSON.parse(familyBuild), save = await open(app, familyBuild);
+    for (const [id, want] of Object.entries(FROM_FAMILY_BUILD)) expect(seen(app, save, id), id).toEqual(want);
     expect(beachScores(save)).toEqual([{ game: 'beach-ball', name: 'Comet', score: 1790 }]);
     expect(save.players).toEqual(FAMILY_BUILD_NAMES);
     // 4.0's one envelope upgrade keeps the original first and changes nothing under Arcade.
     expect(db.preserved).toEqual([familyBuild]);
     expect(db.writes).toBe(1);
     expect(JSON.stringify(JSON.parse(db.raw!).arcade)).toBe(JSON.stringify(old.arcade));
-    // The upgrade is the same bytes whatever the switch says, apart from the revision id it makes.
+    // The upgrade is the same bytes as before BB1.25, apart from the revision id it makes.
     expect(sha(lessRevision(db.raw!))).toBe(SETTLED_3_0_0);
     const settled = db.raw!;
     await close();
@@ -217,9 +201,9 @@ function playOn(app: App, start: Save, r: ReturnType<typeof newRounds>) {
   return app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, 'comet'));
 }
 
-describe("a save from this build after new 3D matches, with every mode on, read by the previous version's own rules", () => {
+describe("a save from this build after new 3D matches, read by the previous version's own rules", () => {
   it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: only ever adds, adds no field, and loads there with every mark', async (_name, raw) => {
-    const app = await loadIn('every mode');
+    const app = await loadIn();
     // The app plays on from what the Store opened, so the 3.0.0 save has had its one envelope upgrade.
     const opened = app.profiles.encodeSave(await open(app, raw)), before = app.validation.parseSave(opened), r = newRounds(app);
     expect(r.run).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
@@ -290,7 +274,7 @@ describe("a save from this build after new 3D matches, with every mode on, read 
     expect(previous.validArcade(withComet({ paddle: 'island' }))).toBe(false);
     expect(previous.validArcade(withComet({ games: { 'beach-ball': { ...comet.games['beach-ball'], ballRally: 9 } } }))).toBe(false);
     // This build's own save path has no place for a Beach Ball match in progress either.
-    const app = await loadIn('every mode'), save = app.validation.parseSave(testBuild),
+    const app = await loadIn(), save = app.validation.parseSave(testBuild),
       session = { version: 1, game: 'beach-ball', round: 'mid-match', state: app.engine.createBeachPlay('w1-1', 1) };
     expect(previous.validArcade(withComet({ session }))).toBe(false);
     expect(app.saveAction.applyArcadeAction(save, { type: 'save-round', session: session as never }, { epoch: 1, learner: 'comet' }, 1)).toBe(save);

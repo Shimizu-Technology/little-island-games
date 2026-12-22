@@ -118,7 +118,7 @@ describe("one play table for the arcade", () => {
     const { CrossingLesson } = await import("../src/arcade/games/crab-crossing/play/ShowMe");
     const { LazyParadeLesson } = await import("../src/arcade/games/rail-parade/play/lazy");
     const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
-    const { Demo } = await import("../src/arcade/action/Teaching");
+    const { BeachLessonLazy } = await import("../src/arcade/games/beach-ball/play/entry");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
     const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
@@ -139,7 +139,10 @@ describe("one play table for the arcade", () => {
       const palm = teach("palm-patrol", learning) as { type: unknown; props: { fallback: unknown; children: { type: unknown; props: object } } };
       expect([palm.type, palm.props.fallback, palm.props.children.type]).toEqual([Suspense, null, PalmLesson3D]);
       expect(palm.props.children.props).toEqual({ learning, outfit: "sunhat", active: true });
-      expect(teach("beach-ball", learning)).toEqual({ type: Demo, props: { palm: false, learning } });
+      // Beach Ball's lesson is a round on the 3D beach (BB1.25 retired the 2D one); with no level it is World 1's, by ones.
+      const beach = teach("beach-ball", learning) as { type: unknown; props: { fallback: unknown; children: { type: unknown; props: object } } };
+      expect([beach.type, beach.props.fallback, beach.props.children.type]).toEqual([Suspense, null, BeachLessonLazy]);
+      expect(beach.props.children.props).toEqual({ together: false, countBy: 1, outfit: "sunhat", active: true });
       // Canoe Cargo's lesson is a round in the 3D hold, loaded when first shown; asked with no level, as here, it
       // follows the learning flag and has no sum of its own (tests/cargo-first-bundle.test.tsx shows it by level).
       const cargo = teach("canoe-cargo", learning)!;

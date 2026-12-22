@@ -1,7 +1,6 @@
 /**
  * Beach Ball's "every way to play" fixtures (BB1.22, issue #290): one round in each of the six worlds, Counting
- * Coast by twos and by fives, and Free Play, with the test's own switch that turns every one of them on in 3D. It
- * also has two children at the court, who watch the ball and only say where their paddle should go, so a test can
+ * Coast by twos and by fives, and Free Play. It also has two children at the court, who watch the ball and only say where their paddle should go, so a test can
  * bring a whole match to its end through touches, through keys or straight through the match's own run. All names
  * here are made up.
  */
@@ -11,16 +10,7 @@ import type { Mode, Seat } from '../../src/arcade/games/beach-ball/play/controls
 import { beachPlayReduce, beachPlayStep, createBeachPlay, type BeachPlayState } from '../../src/arcade/games/beach-ball/play/engine';
 import { ladderTarget } from '../../src/arcade/games/beach-ball/play/ladder';
 import { live } from '../../src/arcade/games/beach-ball/play/state';
-import { worldIds, type ArcadeLevel, type LevelId, type WorldId } from '../../src/arcade/types';
-
-export type BeachSwitch = ReadonlySet<WorldId | 'endless'>;
-/**
- * This is the test's own switch with all eight entries on. These tests pass their own switches and never read the shipped
- * `BEACH_3D`, which holds every world, Counting Coast and Free Play for the gate build (BB1.24).
- */
-export const ALL_3D: BeachSwitch = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
-/** This switch has some worlds on and the others left off. */
-export const MIXED_3D: BeachSwitch = new Set<WorldId | 'endless'>(['w1', 'w4', 'endless']);
+import type { ArcadeLevel, LevelId } from '../../src/arcade/types';
 
 export type BeachRound = {
   readonly tag: string;

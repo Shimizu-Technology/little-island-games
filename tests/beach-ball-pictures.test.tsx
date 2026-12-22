@@ -1,18 +1,16 @@
 /**
  * BB1.18 (issue #286): Beach Ball's shelf card, Home icon and "sea-star" sticker stay on today's
- * illustrated picture, byte for byte (spec-beach-ball: "Everything around the game"), whichever of its
- * worlds the 3D switch turns on.
+ * illustrated picture, byte for byte (spec-beach-ball: "Everything around the game"). BB1.25 retired the 2D game
+ * and its actor art, and this picture stays.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { Image } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { stickerIds } from "../src/arcade/progress";
-import { worldIds } from "../src/arcade/types";
 import { GameIcon } from "../src/components/GameIcon";
 
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
@@ -46,11 +44,8 @@ vi.mock("react-native-reanimated", () => ({
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
 
 const PICTURE = "assets/art/arcade/beach-ball.webp";
-// Every test here starts from an empty switch, and the shipped worlds go back once the file is done.
-const served = BEACH_3D as Set<string>, shipped = [...served];
-beforeEach(() => { served.clear(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 afterEach(() => { vi.unstubAllGlobals(); });
-afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
 /** The pictures an element draws. */
 async function pictures(element: React.ReactElement) {
@@ -66,8 +61,7 @@ describe("Beach Ball's own picture", () => {
     expect(createHash("sha256").update(readFileSync(PICTURE)).digest("hex")).toBe("6ab4eca08918623168bc7b2f6633c225cec0561e20a946e439d3f270ff443a67");
   });
 
-  it.each([["empty", []], ["checkpoint", ["w1", "endless"]], ["every mode", [...worldIds, "endless"]]])("switch %s: is on the Home icon, the shelf card and the sticker", async (_state, on) => {
-    for (const mode of on) served.add(mode);
+  it("is on the Home icon, the shelf card and the sticker", async () => {
     // These are the sizes of Home's list, the game shelf and the arcade lobby.
     for (const size of [52, 74, 120]) for (const bare of [false, true]) expect(await pictures(<GameIcon id="beach-ball" size={size} bare={bare} />), `${size}`).toEqual([PICTURE]);
     expect(await pictures(<StickerArt id="sea-star" size={84} />)).toEqual([PICTURE]);

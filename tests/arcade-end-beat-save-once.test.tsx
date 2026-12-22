@@ -52,14 +52,6 @@ const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: 
 const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
-// Beach Ball ships every world, Counting Coast and Free Play in 3D for the gate build (BB1.24). The stand-in below takes the
-// place of today's 2D board, so this file hands every module an empty switch, and every Beach Ball level draws that board.
-// The shipped set itself is never changed.
-vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
-  const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
-  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
-  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0], set = empty) => actual.playsBeach3D(level, set) };
-});
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
 }));
@@ -159,13 +151,14 @@ vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-// The stand-in for Beach Ball's board: the match ends when the test says, the result is fixed with `onEnd(fixed)`, and a
-// 1.60 s celebration holds the result card. The celebration freezes while the board is inactive, and coming back finishes
-// it at once, with no count, the way the spec says Beach Ball's will.
-vi.mock("../src/arcade/action/Playfield", async () => {
+// The stand-in for Beach Ball's 3D board, loaded lazily in its place: the match ends when the test says, the result is
+// fixed with `onEnd(fixed)`, and a 1.60 s celebration holds the result card. The celebration freezes while the board is
+// inactive, and coming back finishes it at once, with no count, as the real board does
+// (tests/beach-end-beat-save-once.test.tsx plays the real one). Until BB1.25 this stood in for the 2D board.
+vi.mock("../src/arcade/games/beach-ball/play/Board", async () => {
   const { useEffect: effect, useRef: ref, useState: state } = await import("react");
   type Fixed = { result: ArcadeResult; helped: boolean; winner: 0 | 1 };
-  function BeachBoard({ active, helper, onEnd, onResult }: { active: boolean; helper: boolean; onEnd?: (fixed: Fixed) => void; onResult: (r: ArcadeResult, winner?: 0 | 1 | null) => void }) {
+  function BeachBoard3D({ active, helper, onEnd, onResult, onPause }: { active: boolean; helper: boolean; onEnd?: (fixed: Fixed) => void; onResult: (r: ArcadeResult, helped?: boolean, winner?: 0 | 1 | null) => void; onPause?: () => void }) {
     const [over, setOver] = state<Fixed | null>(null), frozen = ref(false), reported = ref(false);
     beach.helper = helper;
     beach.win = (winner, rally) => setOver({ helped: helper, winner, result: { cleared: true, outcome: "cleared", stars: 3, score: 610, detail: "What a splash!", facts: { rally } } });
@@ -173,13 +166,15 @@ vi.mock("../src/arcade/action/Playfield", async () => {
     effect(() => {
       if (!over || reported.current) return;
       if (!active) { frozen.current = true; return; }
-      const timer = setTimeout(() => { reported.current = true; onResult(over.result, over.winner); }, frozen.current ? 0 : 1600);
+      const timer = setTimeout(() => { reported.current = true; onResult(over.result, over.helped, over.winner); }, frozen.current ? 0 : 1600);
       return () => clearTimeout(timer);
     }, [over, active, onResult]);
-    return null;
+    // A two-player match has no header, so the board draws its own Pause, as the real one does.
+    return onPause ? React.createElement("PressableScale", { accessibilityLabel: "Pause", onPress: onPause }) : null;
   }
-  return { BeachBoard };
+  return { BeachBoard3D };
 });
+vi.mock("../src/arcade/games/beach-ball/play/PauseMeter", () => ({ BeachPauseMeter: () => null }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
     gl.stages = [...gl.stages.filter(s => s.testID !== p.testID), p];
@@ -572,7 +567,7 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
 });
 
 describe("Beach Ball stand-in: a two-player match counts the win exactly once", () => {
-  // These matches are on World 2's first level. This file empties Beach Ball's switch, so it draws today's board and so the stand-in.
+  // These matches are on World 2's first level, drawn by the stand-in board.
   const tally = () => [...new Set(root!.root.findAll(n => /^Player 1 \d+ : \d+ Player 2$/.test(textOf(n))).map(textOf))];
   async function startMatch() {
     vi.spyOn(Math, "random").mockReturnValue(0.5);

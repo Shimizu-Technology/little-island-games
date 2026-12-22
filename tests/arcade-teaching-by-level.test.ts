@@ -37,37 +37,22 @@ vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
 
-// Beach Ball's switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24). It is emptied the same way
-// before plays.tsx loads, and its modes go back at the end; its 3D lesson, words and Helper lines are held by tests/beach-play-switch.test.ts.
-const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
-  const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
-  const served = actual.BEACH_3D as Set<string>;
-  beachPrior.worlds = [...served]; served.clear();
-  return actual;
-});
-afterAll(async () => {
-  const beach = (await import("../src/arcade/games/beach-ball/play/choose")).BEACH_3D as Set<string>;
-  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
-});
 
 const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    // Rail Parade, Palm Patrol and Canoe Cargo give their levels their own words (tests/rail-lesson-text.test.ts,
-    // tests/patrol-lesson-text.test.ts, tests/patrol-entry.test.ts, tests/cargo-lesson-text.test.ts and
-    // tests/cargo-play.test.ts), so they are not checked here.
-    // Beach Ball's switch was emptied before the play entries were built (above), so its entry is today's own.
-    expect(beachPrior.worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
-    // And Fruit Bat Flight's, so every level reads today's words.
+    // Rail Parade, Palm Patrol, Canoe Cargo and, since BB1.25, Beach Ball give their levels their own words
+    // (tests/rail-lesson-text.test.ts, tests/patrol-lesson-text.test.ts, tests/patrol-entry.test.ts,
+    // tests/cargo-lesson-text.test.ts, tests/cargo-play.test.ts and tests/beach-paddle-words.test.ts), so they are not
+    // checked here. Until BB1.25 Beach Ball was checked here with its switch emptied, which gave the 2D game's words.
+    // Fruit Bat Flight's switch is emptied, so every level reads today's words.
     expect(flightShipped.modes).toEqual(["w1", "endless"]);
     expect(FLIGHT_3D.size).toBe(0);
     const helped = checkEveryGame();
-    // Beach Ball's Free Play Helper line is checked, alone and together, not skipped.
-    expect(helped.has("beach-ball endless alone")).toBe(true);
-    expect(helped.has("beach-ball endless together")).toBe(true);
+    // A Free Play Helper line from the screen is checked, alone and together, not skipped.
+    expect(helped.has("reef-builder endless alone")).toBe(true);
+    expect(helped.has("reef-builder endless together")).toBe(true);
   });
 });
 
@@ -75,7 +60,7 @@ describe("lesson and Helper copy by level", () => {
 function checkEveryGame() {
   let checked = 0;
   const helped = new Set<string>();
-  for (const game of arcadeGames.filter(g => g.id !== "rail-parade" && g.id !== "palm-patrol" && g.id !== "canoe-cargo")) {
+  for (const game of arcadeGames.filter(g => !["rail-parade", "palm-patrol", "canoe-cargo", "beach-ball"].includes(g.id))) {
     const play = arcadePlays[game.id];
     const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
     for (const level of levels) {
@@ -104,7 +89,7 @@ function checkEveryGame() {
       }
     }
   }
-  // Every game but Rail Parade, Palm Patrol and Canoe Cargo, its 56 levels and Free Play, alone and together.
-  expect(checked).toBe((arcadeGames.length - 3) * 57 * 2);
+  // Every game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball, its 56 levels and Free Play, alone and together.
+  expect(checked).toBe((arcadeGames.length - 4) * 57 * 2);
   return helped;
 }

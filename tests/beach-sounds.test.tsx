@@ -2,8 +2,8 @@
  * BB1.15 (issue #283): the 3D beach's nine offline sound cues and its haptics (spec-beach-ball: "Sound" and
  * "Haptics"). The cues come from the engine's own cues and state, every cue of a frame plays, the clips are
  * original procedural PCM in data URIs from scripts/art/beach-premium-sounds.mjs, and the arcade's player
- * loads them only behind BEACH_3D. Its haptics go through the same player, so sounds and haptics follow the
- * Sound and Game Sounds settings and an open sheet as every other game's do. With the switch empty the 2D game's tones are exactly what they were and the clips' module is never even loaded.
+ * loads them only when Beach Ball plays, never with the player itself or for another game. Its haptics go through the
+ * same player, so sounds and haptics follow the Sound and Game Sounds settings and an open sheet as every other game's do.
  */
 import React from 'react';
 import { createHash } from 'node:crypto';
@@ -45,9 +45,8 @@ vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
 const { useArcadeAudio } = await import('../src/arcade/audio');
-// Importing the arcade's player loads no beach clip: they wait until a world plays the 3D beach.
+// Importing the arcade's player loads no beach clip: they wait until Beach Ball plays.
 const loadedOnImport = loads.generated;
-const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
 const { beachClips: CLIPS } = await import('../src/arcade/games/beach-ball/play/effects.generated');
 loads.clips = CLIPS;
 const sounds = await import('../src/arcade/games/beach-ball/play/sounds');
@@ -216,10 +215,9 @@ describe('the offline clips', () => {
 });
 
 describe('the arcade player', () => {
-  const world = BEACH_3D as Set<string>, shipped = [...world];
   let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>, sheet = false;
-  beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); world.clear(); sheet = false; });
-  afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); for (const w of shipped) world.add(w); vi.unstubAllGlobals(); });
+  beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); sheet = false; });
+  afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
   const on: Settings = { sound: true, help: true };
   function Host({ settings, game }: { settings: Settings; game: 'beach-ball' }) {
     audio = useArcadeAudio(game, settings, false, true, sheet);
@@ -238,25 +236,15 @@ describe('the arcade player', () => {
   /** This plays one frame's clips as the board does: each through the tone, felt only where beachHaptics says. */
   const frame = (clips: number[]) => { const haptics = beachHaptics(clips); clips.forEach((clip, k) => audio.tone(beachTone(clip), haptics[k])); };
 
-  it('loads nothing new for Beach Ball while BEACH_3D is empty, and never even loads the clips\' module', async () => {
-    // The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24); the beforeEach above empties the set for this test.
-    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
+  it('never loads the clips\' module with the player itself', () => {
     expect(loadedOnImport).toBe(0);
-    await show();
-    expect(beach()).toEqual([]);
-    expect(loads.generated).toBe(0);
-    const loaded = mock.players.map(p => p.source.replace(/^.*\/assets\//, ''));
-    expect(loaded).toEqual(['audio/tap.wav', 'arcade/shell-0.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav',
-      'arcade/shell-0.wav', 'arcade/shell-1.wav', 'arcade/shell-2.wav', 'arcade/shell-3.wav', 'arcade/shell-4.wav']);
     // The player names the clips' module only inside a function, never in an import, so no other game pays for it.
     const text = readFileSync('src/arcade/audio.ts', 'utf8');
     expect(text).not.toMatch(/^import .*beach-ball\/play\/effects\.generated/m);
     expect(text).toMatch(/require\("\.\/games\/beach-ball\/play\/effects\.generated"\)/);
   });
 
-  it('loads every clip with a test switch of World 1 and Free Play, two voices for the six short clips two balls make together, and plays each by its key', async () => {
-    world.add('w1');
-    world.add('endless');
+  it('loads every clip for Beach Ball, two voices for the six short clips two balls make together, and plays each by its key', async () => {
     await show();
     expect(loads.generated).toBe(1);
     expect([...new Set(beach().map(p => p.source))]).toEqual([...CLIPS]);
@@ -270,8 +258,7 @@ describe('the arcade player', () => {
     expect(['palm-toss', 'beach-', 'beach-x', 'beach-1.5', 'beach-14'].map(beachPaired)).toEqual([false, false, false, false, false]);
   });
 
-  it('loads every offline clip with the shipped gate-build switch, and plays each by its key', async () => {
-    for (const w of shipped) world.add(w);
+  it('loads every offline clip, and plays each by its key', async () => {
     await show();
     expect([...new Set(beach().map(p => p.source))]).toEqual([...CLIPS]);
     for (let clip = 0; clip < BEACH_CLIPS; clip++) {
@@ -283,7 +270,6 @@ describe('the arcade player', () => {
   });
 
   it('starts two same-kind cues from two balls in one frame at once, and a third waits for a voice rather than being dropped', async () => {
-    world.add('endless');
     await show();
     for (const clip of [CUSHION, FLICK, KNOCK, BOING, SCORE, POP]) {
       frame([clip, clip]);
@@ -307,7 +293,6 @@ describe('the arcade player', () => {
   });
 
   it('is felt through the player as the spec says: a light tap on a hit, a tick on a bounce, a warm pulse on a point or a win, and nothing else', async () => {
-    world.add('endless');
     await show();
     const feelOf = (clips: number[]) => { vi.clearAllMocks(); frame(clips); return kinds(); };
     expect(feelOf([CUSHION])).toEqual({ impact: ['light'], selection: 0, notification: [] });
@@ -321,7 +306,6 @@ describe('the arcade player', () => {
   });
 
   it('is silent and felt nowhere with the sound setting or the effects setting off, or while a sheet is open', async () => {
-    world.add('endless');
     const every = Array.from({ length: BEACH_CLIPS }, (_, clip) => clip);
     for (const settings of [{ ...on, sound: false }, { ...on, effects: false }]) {
       await show(settings);

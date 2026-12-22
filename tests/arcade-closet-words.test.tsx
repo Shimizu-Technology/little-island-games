@@ -6,13 +6,13 @@
  * only its 3D game (PP1.17): its closet says "Launchers" and speaks of using a launcher. Rail Parade has
  * only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
 
- * BB1.24 ships Beach Ball's switch holding every world, Counting Coast and Free Play (the gate build), so the app shows
- * its Paddles closet; each test here starts from an empty set and its shipped worlds are put back afterwards.
+ * Beach Ball has only its 3D game (BB1.25): its closet is titled Paddles, as program/4.0 drew it with every world
+ * on, and the hash below for it was recorded from that shipped closet at d1ed535c.
  */
 import { createHash } from "node:crypto";
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
@@ -20,7 +20,6 @@ import { closetTitle, closetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -81,16 +80,14 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
   "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
   "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",
   "palm-patrol": "85667ad62ec3a72dfc722aabe17a4f98099126f5646ca69d3d8aafe12c768fb2",
-  "beach-ball": "bc0334318c9272bf4d0e1ae85410e310f9f87263097ef9acd8eb2eab90df2633",
+  // Beach Ball's Paddles closet as program/4.0 shipped it at d1ed535c, every world on; with the switch empty it drew
+  // the Dress Bibi closet, bc0334318c9272bf4d0e1ae85410e310f9f87263097ef9acd8eb2eab90df2633, which BB1.25 retired.
+  "beach-ball": "3f7eba7b9ddd1012c7adb18e211cbd81bc72a96529530846a32e9d21e90709f2",
   "fruit-bat-flight": "44cd344540010ea139313c4a336cbbc883de6c7dd39d31afdfda123e242e8d45",
   "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
 };
 
-// Beach Ball's tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const beach = BEACH_3D as Set<string>, beachShipped = [...beach];
-beforeEach(() => { beach.clear(); });
-afterEach(() => { beach.clear(); for (const w of beachShipped) beach.add(w); });
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -123,14 +120,13 @@ async function closet(id: ArcadeId) {
 }
 /**
  * program/4.0's own closetTitle, written out here so the table is checked against it and not against itself.
- * Palm Patrol's is "Launchers", the 3D grove's, as program/4.0 titled it with every world on.
+ * Palm Patrol's is "Launchers", the 3D grove's, and Beach Ball's "Paddles", the 3D beach's, as program/4.0 titled
+ * them with every world on.
  */
-const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : game.id === "palm-patrol" ? "Launchers" : `Dress ${game.hero.split(" the ")[0]}`);
+const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : game.id === "palm-patrol" ? "Launchers" : game.id === "beach-ball" ? "Paddles" : `Dress ${game.hero.split(" the ")[0]}`);
 
 describe("as it ships", () => {
-  it("ships Beach Ball's every world, Counting Coast and Free Play on, so its closet is titled Paddles and its hero is the opponent", async () => {
-    expect(beachShipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    for (const w of beachShipped) beach.add(w);
+  it("titles Beach Ball's closet Paddles and names its hero as the opponent", async () => {
     const game = arcadeGames.find(g => g.id === "beach-ball")!;
     expect(game.hero).toBe("Bibi, the beach-paddle opponent");
     expect(closetTitle(game)).toBe("Paddles");
@@ -141,7 +137,7 @@ describe("as it ships", () => {
 });
 
 describe("every game's closet", () => {
-  it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's and Palm Patrol's as their 3D games', and Canoe Cargo's as Poko's", async () => {
+  it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's, Palm Patrol's and Beach Ball's as their 3D games', and Canoe Cargo's as Poko's", async () => {
     expect(arcadeGames.map(g => g.id).sort()).toEqual([...arcadeIds].sort());
     const now: Record<string, string> = {};
     for (const id of arcadeIds) now[id] = (await closet(id)).hash;
@@ -176,9 +172,11 @@ describe("every game's closet", () => {
     // Canoe Cargo's row keeps the outfit words and pictures Poko alone.
     expect(closetWords["canoe-cargo"]!()).toMatchObject({ title: "Dress Poko", verb: "wear", choose: "Wear it", picture: "alone" });
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
-    // Beach Ball's row speaks of paddles only with a world on (tests/beach-paddle-pictures.test.tsx); empty, it is today's outfit closet.
-    expect(closetWords["beach-ball"]!()).toMatchObject({ title: "Dress Bibi", verb: "wear", choose: "Wear it" });
-    expect(closetWords["beach-ball"]!()!.picture).toBeUndefined();
+    // Beach Ball's row speaks of paddles and pictures each paddle alone (tests/beach-paddle-pictures.test.tsx).
+    expect(closetWords["beach-ball"]!()).toMatchObject({
+      title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.",
+      choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
+    });
   });
 });
 
