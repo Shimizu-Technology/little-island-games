@@ -128,7 +128,7 @@ export function raisedTrunkSteps(L: FlightWorldLook): ((base: BufferGeometry, va
   if (!L.raised) return null;
   return (base, variant) => {
     const vine = trunkVineGeometry(L, variant);
-    const out = mergePair(base, vine);
+    const out = merge([base, vine]);
     base.dispose();
     vine.dispose();
     return out;
@@ -139,7 +139,6 @@ export function raisedTrunkSteps(L: FlightWorldLook): ((base: BufferGeometry, va
 export const raisedSky = (L: ResolvedFlightLook): RaisedSkyLook | null => (L.raised ? (L.raised.skies[L.atmosphere.timeOfDay] ?? L.raised.skies.day) : null);
 
 const emptyGeometry = () => new BufferGeometry();
-const mergePair = (a: BufferGeometry, b: BufferGeometry) => (b.getAttribute('position') ? merge([a.clone(), b.clone()]) : a.clone());
 
 const _pos = new Vector3(),
   _quat = new Quaternion(),
