@@ -4,7 +4,7 @@
  * closet show the paddle by itself. No picture ever draws Bibi, Kiko or a second Islander. A world still switched off
  * keeps today's picture, and the shelf, the Home icon and the "sea-star" sticker always do.
  *
- * The shipped switch holds World 1 and Free Play. Each test empties it and fills it for itself: empty, World 1 with Free Play, and all eight entries.
+ * The shipped switch holds all eight entries for the gate build (BB1.24). Each test empties it and fills it for itself: empty, World 1 with Free Play, and all eight entries.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
@@ -258,9 +258,9 @@ afterEach(async () => {
 // Every test here starts from an empty switch and turns on only the modes it names, and the shipped worlds go back once the file is done.
 afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
-// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), as the set read when this file loaded shows.
-it("ships with World 1 and Free Play on for the checkpoint", () => {
-  expect(shipped).toEqual(["w1", "endless"]);
+// The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24), as the set read when this file loaded shows.
+it("ships with every world, Counting Coast and Free Play on for the gate build", () => {
+  expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
 });
 
 describe("the two pictures", () => {

@@ -2,7 +2,7 @@
  * BB1.17 (issue #285): Beach Ball's "Show me" follows the 3D switch. A level the switch plays in 3D gets the
  * real-engine lesson (play/ShowMe.tsx), solo or two-player as the sheet is, with the chosen paddle design and the
  * sheet's `active`; every other level, and no level, keeps today's 2D `Demo` exactly. The exported BEACH_3D holds
- * `{ "w1", "endless" }`, the Stage 2 checkpoint (BB1.19), and this file also passes its own switches. The lesson, its script,
+ * all eight entries for the gate build (BB1.24), and this file also passes its own switches, the Stage 2 checkpoint's among them. The lesson, its script,
  * the beach and its effects, the GL surface and three.js load only the first time the sheet draws the lesson, never
  * with the game list.
  *
@@ -150,7 +150,7 @@ describe("Beach Ball's lesson with an empty switch", () => {
     const { Demo } = await import('../src/arcade/action/Teaching');
     const { beachLevels } = await import('../src/arcade/games/beach-ball/engine');
     const served = BEACH_3D as Set<string>, shipped = [...served];
-    expect(shipped).toEqual(['w1', 'endless']);
+    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     served.clear();
     try {
       const Teach = arcadePlays['beach-ball'].Teach as (p: object) => El;
@@ -167,17 +167,17 @@ describe("Beach Ball's lesson with an empty switch", () => {
     }
   });
 
-  it("is the 3D lesson for World 1 and Free Play with the shipped checkpoint switch, and today's Demo everywhere else", async () => {
+  it("is the 3D lesson for every level and Free Play with the shipped gate-build switch, and today's Demo with no level", async () => {
     const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
     const { arcadePlays } = await import('../src/arcade/plays');
     const { Demo } = await import('../src/arcade/action/Teaching');
     const { beachLevels } = await import('../src/arcade/games/beach-ball/engine');
-    expect([...BEACH_3D]).toEqual(['w1', 'endless']);
+    expect([...BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     const Teach = arcadePlays['beach-ball'].Teach as (p: object) => El;
     for (const level of [...beachLevels, 'endless' as const, undefined]) for (const together of [false, true]) {
       const world = level === 'endless' ? level : level?.world, learning = world === 'learn', el = Teach(teach(level, { together, learning }));
       const name = `${level === undefined ? 'none' : level === 'endless' ? level : level.id} ${together}`;
-      if (world === 'w1' || world === 'endless') expect(el.type, name).toBe(React.Suspense);
+      if (world !== undefined) expect(el.type, name).toBe(React.Suspense);
       else {
         expect(el.type, name).toBe(Demo);
         expect(el.props, name).toEqual({ palm: false, learning });

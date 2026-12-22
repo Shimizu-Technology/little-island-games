@@ -5,8 +5,8 @@
  *
  * The saves were played by earlier versions' own 2D Beach Ball engine and saved by their own reducer and
  * encoder (tests/fixtures/beach-saves/README.md). They open through the app's real Store in each of the
- * off switch's three states: empty, as it ships; the checkpoint (World 1 and Free Play); and every mode
- * on. Each state loads a fresh copy of the app's modules, the switch set before anything reads it. A save
+ * off switch's three states: empty; the checkpoint (World 1 and Free Play); and every mode on, as it
+ * ships for the gate build (BB1.24). Each state loads a fresh copy of the app's modules, the switch set before anything reads it. A save
  * this build writes after new matches in the 3D engine, with every mode on, is then read by the previous
  * version's own Arcade and Challenge rules (tests/fixtures/crossing-saves/previous-rules.mjs, from
  * 4.0.0 (21)). The designs are checked by their saved ids, which the closet's words never change.
@@ -50,8 +50,8 @@ async function loadIn(state: State) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/beach-ball/play/choose');
   const served = choose.BEACH_3D as Set<string>;
-  // The app ships with the family checkpoint's modes on (BB1.19), so this is checked on every fresh load before the set is touched.
-  expect([...served], 'the modes the app ships with').toEqual([...STATES.checkpoint]);
+  // The app ships with every mode on for the gate build (BB1.24), so this is checked on every fresh load before the set is touched.
+  expect([...served], 'the modes the app ships with').toEqual([...STATES['every mode']]);
   served.clear();
   for (const mode of STATES[state]) served.add(mode);
   const React = await import('react');

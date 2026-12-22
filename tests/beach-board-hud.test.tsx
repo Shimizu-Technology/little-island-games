@@ -326,7 +326,7 @@ describe('the scores, Pause and Finish in each layout', () => {
     expect(runtime.focus).toHaveLength(1);
   });
 
-  it('is what the play entry mounts for World 1, all eight Counting Coast levels and Free Play with a test switch, and the shipped switch mounts it for World 1 and Free Play only', async () => {
+  it('is what the play entry mounts for World 1, all eight Counting Coast levels and Free Play with a test switch, and the shipped switch mounts it for every level and Free Play', async () => {
     const on = new Set(['w1', 'learn', 'endless'] as const), coast = beachLevels.filter(l => l.world === 'learn');
     expect(coast).toHaveLength(8);
     const props = (level: unknown) => ({
@@ -340,11 +340,13 @@ describe('the scores, Pause and Finish in each layout', () => {
       await vi.waitFor(async () => { await act(async () => {}); expect(has('beach-scores')).toBe(true); });
       expect(has('beach-finish')).toBe(level === 'endless');
       expect(has('beach-count-by')).toBe(level !== 'endless' && level.world === 'learn');
-      // The shipped switch holds World 1 and Free Play for the checkpoint (BB1.19), and leaves Counting Coast on today's board.
-      expect(beach3DBoard(props(level)) === null).toBe(level !== 'endless' && level.world === 'learn');
+      // A switch that leaves Counting Coast off, as the checkpoint's did, keeps it on today's board.
+      expect(beach3DBoard(props(level), new Set(['w1', 'endless'])) === null).toBe(level !== 'endless' && level.world === 'learn');
+      // The shipped switch holds every world, Counting Coast and Free Play for the gate build (BB1.24).
+      expect(beach3DBoard(props(level))).not.toBeNull();
       expect(beach3DBoard(props(level), new Set())).toBeNull();
     }
-    expect([...BEACH_3D]).toEqual(['w1', 'endless']);
+    expect([...BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

@@ -38,6 +38,8 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 const WORLDS = worldIds.filter((id): id is BeachWorldId => id !== 'learn');
 const ALL = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
 const CHECKPOINT = new Set<WorldId | 'endless'>(['w1', 'endless']);
+// The gate build (BB1.24) ships every world, Counting Coast and Free Play on.
+const GATE = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const SKIES: readonly Atmosphere[] = timesOfDay.flatMap(timeOfDay => weatherKinds.map(weather => ({ timeOfDay, weather })));
 const PHONE = BEACH_DEVICES[1];
 const still = (extra: Partial<BeachSceneFrame> = {}): BeachSceneFrame =>
@@ -167,14 +169,15 @@ describe('which beach a round is drawn on', () => {
     expect(sceneryAt(beachScenery({ world: 'w4' }, ALL), 0)).toBe('w4');
   });
 
-  it('steps Free Play through one beach per tier with every world on, and stays on Sunny Sands with only World 1 and Free Play', () => {
+  it('steps Free Play through one beach per tier with every world on, as it ships, and stays on Sunny Sands with only World 1 and Free Play', () => {
     expect(Array.from({ length: FREE_TIERS }, (_, tier) => tierWorld(tier))).toEqual(WORLDS);
     expect(beachScenery('endless', ALL)).toEqual(WORLDS);
     expect(new Set(beachScenery('endless', CHECKPOINT))).toEqual(new Set(['w1']));
-    // A world that is off keeps the beach before it, and the shipped checkpoint switch (BB1.19) turns on World 1 alone.
+    // A world that is off keeps the beach before it, and the shipped gate-build switch (BB1.24) steps through all six.
     expect(beachScenery('endless', new Set<WorldId | 'endless'>(['w1', 'w3', 'endless']))).toEqual(['w1', 'w1', 'w3', 'w3', 'w3', 'w3']);
-    expect([...BEACH_3D]).toEqual([...CHECKPOINT]);
-    expect(new Set(beachScenery('endless'))).toEqual(new Set(['w1']));
+    expect([...BEACH_3D]).toEqual(GATE);
+    expect(beachScenery('endless')).toEqual(WORLDS);
+    for (const world of WORLDS) expect(beachScenery({ world }), world).toEqual([world]);
   });
 
   it('leaves the beach as it is for a frame that names no world', () => {
