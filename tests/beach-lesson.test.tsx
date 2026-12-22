@@ -6,7 +6,7 @@
  * BB1.23 (issue #291): every level gets the 3D lesson, and Counting Coast gets its own, by twos on levels 1 to 4 and
  * by fives on levels 5 to 8.
  *
- * BB1.25 (issue #293): the 2D `Demo` and the switch that kept it were retired, so no level, and no level named,
+ * BB1.25 (issue #293): the 2D lesson and the switch that kept it were retired, so no level, and no level named,
  * ever shows it. With no level named the sheet shows World 1's lesson.
  */
 import React from 'react';

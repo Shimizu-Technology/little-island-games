@@ -309,7 +309,7 @@ describe("each level's Show me on the real screen", () => {
     expect(byTestID('beach-lesson-thumb-2')).toHaveLength(1);
   });
 
-  // Before BB1.25 these two levels showed the 2D game's Demo and opened its board.
+  // Before BB1.25 these two levels showed the 2D game's own lesson and opened its board.
   for (const [tab, id, countBy] of [['World 2', 'w2-1', 1], ['Discover', 'learn-1', 2]] as const) it(`is PlayTeaching around the 3D lesson, and opens the 3D board, on ${id}`, async () => {
     profile();
     await open();
