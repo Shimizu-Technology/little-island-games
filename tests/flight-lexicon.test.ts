@@ -18,7 +18,7 @@ const ALL = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const sevenOfEight = ALL.map((off) => [`all but ${off}`, ALL.filter((mode) => mode !== off)] as const);
 
 /** SHA-256 of the sorted words, one to a line, as program/4.0's own files give them with the switch empty: the
- * list as it ships, which every state of Fruit Bat's switch must keep. With World 1 on, program/4.0 itself let
+ * list every state of Fruit Bat's switch must keep, the checkpoint the app ships (p1.17) included. With World 1 on, program/4.0 itself let
  * GOLDEN in, from the golden fruit dares' words (#343, issue #192); the frozen dares closed that.
  */
 const PROGRAM_4_WORDS = { count: 1894, sha256: '001b6ad5036673f5076bf7d234c23f72f528de700376d9fb38b181c2786aa3e7' };

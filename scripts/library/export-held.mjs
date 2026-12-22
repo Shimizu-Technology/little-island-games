@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // The public export's hold list, derived from the export privacy guard itself (scanFile).
-// A Library record is held when its own text still fails the guard after reviewer-roles.mjs: its
-// hash-bound approved text or the family's own decision note names a family member. Only the family
-// can clear that, by re-approving reworded text; nothing here rewrites it. The app keeps
+// A Library record is held when its own text still fails the guard after reviewer-roles.mjs and
+// decision-note-roles.mjs: its hash-bound approved text names a family member. (decision-note-roles.mjs
+// rewords the unhashed decision note by role only where nothing else in the record names anyone, so a
+// held record may still carry a name in its note too.) Only the family can clear hash-bound text, by
+// re-approving reworded text; nothing here rewrites it. The app keeps
 // every held record; only the public source export leaves it out (scripts/export-public.mjs).
 // Output and the committed list carry ids, paths and counts only, never the matched text.
 import { Buffer } from 'node:buffer';

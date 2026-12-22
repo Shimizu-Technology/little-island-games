@@ -14,6 +14,7 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
 import { restoreCargoSwitch } from './helpers/cargo-switch';
+import { restoreFlightSwitch } from './helpers/flight-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -99,6 +100,9 @@ vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   beachPrior.worlds = [...served]; served.clear();
   return actual;
 });
+// So is Fruit Bat Flight's (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
+// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -142,6 +146,7 @@ afterEach(async () => {
 });
 
 afterAll(restoreCargoSwitch);
+afterAll(restoreFlightSwitch);
 afterAll(async () => {
   const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
   palm.clear(); for (const w of palmPrior.worlds) palm.add(w);

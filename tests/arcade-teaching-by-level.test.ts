@@ -12,9 +12,11 @@ import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { restoreCargoSwitch } from "./helpers/cargo-switch";
+import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
@@ -47,6 +49,10 @@ afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (con
 // Canoe Cargo builds its entry from its switch the same way, so its switch is emptied before that too.
 vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
+// Fruit Bat Flight ships World 1 and Endless on (p1.17), whose lesson words follow the level, so its switch is
+// emptied the same way (tests/helpers/flight-switch.ts). tests/flight-lesson-switch.test.ts holds its 3D words.
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 // Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
 // before plays.tsx loads, and its modes go back at the end; its 3D lesson, words and Helper lines are held by tests/beach-play-switch.test.ts.
@@ -77,6 +83,9 @@ describe("lesson and Helper copy by level", () => {
     // Beach Ball's was emptied the same way, so its entry is today's own too.
     expect(beachPrior.worlds).toEqual(["w1", "endless"]);
     expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
+    // And Fruit Bat Flight's, so every level reads today's words.
+    expect(flightShipped.modes).toEqual(["w1", "endless"]);
+    expect(FLIGHT_3D.size).toBe(0);
     const helped = checkEveryGame();
     // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("palm-patrol endless alone")).toBe(true);
