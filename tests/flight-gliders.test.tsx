@@ -2,8 +2,8 @@
  * Fruit Bat Flight's gliders and whole-game surfaces (p2.09, issue #193), in the off switch's three
  * states (spec: "Two steps on"):
  *
- * - empty, as it ships: every surface exactly today's;
- * - the checkpoint, Sunset Forest and Endless on: the pictures of those modes show the child's
+ * - empty: every surface exactly today's;
+ * - the checkpoint, Sunset Forest and Endless on (as the app ships, p1.17): the pictures of those modes show the child's
  *   Islander on their glider with Tavi; the closet, its outfits and hats, the shelf and Home icon,
  *   the tagline and the hero line stay today's;
  * - step 2, every mode on: the closet is "Gliders", each saved outfit opening as its glider at the
@@ -11,11 +11,14 @@
  *   and Tavi wears no hat anywhere.
  *
  * No save field is added or changed: choosing a glider saves the outfit id it always saved.
+ *
+ * The play table and the dares are built from the switch as they load, so this file empties it as it loads
+ * (tests/helpers/flight-switch.ts) and each test switches on the state it names.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -37,6 +40,7 @@ import { StoreProvider } from "../src/state/Store";
 import { emptySave, parseSave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import type { LevelId, WorldId } from "../src/arcade/types";
+import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -82,6 +86,8 @@ vi.mock("react-native", () => {
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native-svg", () => ({
   default: "Svg", Circle: "Circle", ClipPath: "ClipPath", Defs: "Defs", Ellipse: "Ellipse", G: "G", Line: "Line", LinearGradient: "LinearGradient",
@@ -141,7 +147,7 @@ const STATES = {
   "all on": [...FLIGHT_EVERY_MODE],
 } as const;
 type State = keyof typeof STATES;
-/** Switches the given modes on, for this test only: the app ships with the set empty. */
+/** Switches the given modes on, for this test only, from the set this file emptied as it loaded. */
 function switchTo(state: State) {
   const on = FLIGHT_3D as Set<Mode>;
   on.clear();
@@ -225,7 +231,8 @@ afterEach(async () => {
 });
 
 describe("the whole game waits for step 2", () => {
-  it("ships with the switch empty, and step 2 means every world, Number Canopy and Endless", () => {
+  it("ships at the checkpoint, and step 2 means every world, Number Canopy and Endless", () => {
+    expect(flightShipped.modes).toEqual(STATES.checkpoint);
     expect(FLIGHT_EVERY_MODE).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const state of ["empty", "checkpoint"] as const) {
       switchTo(state);
@@ -419,13 +426,15 @@ describe("the gliders at step 2", () => {
     const old = play.levels.filter(l => !playsFlight3D(l));
     for (const level of old) expect(board(level).props.outfit, level.id).toBe("island");
     for (const level of play.levels.filter(l => playsFlight3D(l))) expect(board(level).props.outfit, level.id).toBe("starlight");
-    // As shipped, today's board wears today's outfit.
+    // With the switch empty, today's board wears today's outfit.
     switchTo("empty");
     for (const level of [play.level("w1-1"), play.level("w6-8")]) expect(board(level).props.outfit).toBe("starlight");
   });
 
   it("puts all of the new words in the word games' list already, and takes none of today's out", async () => {
     const lexicon = async (state: State) => {
+      // A fresh load with the real switch (tests/helpers/flight-switch.ts), set here by hand.
+      vi.doUnmock("../src/arcade/games/fruit-bat-flight/play/switch");
       vi.resetModules();
       const choose = await import("../src/arcade/games/fruit-bat-flight/play/choose");
       const on = choose.FLIGHT_3D as Set<Mode>;

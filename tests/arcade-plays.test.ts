@@ -34,8 +34,10 @@ describe("one play table for the arcade", () => {
         const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
         expect(typeof title).toBe("string");
         expect(title.length).toBeGreaterThan(0);
-        // As it ships, no round draws out past the safe areas: `edgeToEdge` is each game's own per-level choice.
-        expect(play.edgeToEdge?.(level) ?? false).toBe(false);
+        // As it ships, only Fruit Bat's checkpoint rounds (World 1 and Endless, p1.17) draw out past the safe areas:
+        // `edgeToEdge` is each game's own per-level choice.
+        const flight3D = game.id === "fruit-bat-flight" && (level === "endless" || level.world === "w1");
+        expect(play.edgeToEdge?.(level) ?? false, `${game.id} ${level === "endless" ? level : level.id}`).toBe(flight3D);
       }
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {

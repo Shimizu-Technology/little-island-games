@@ -4,7 +4,8 @@
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level once a
  * world is switched on, so this file reads it with its switch emptied, and tests/cargo-play-switch.test.ts
- * holds the keys its 3D levels speak.
+ * holds the keys its 3D levels speak. Fruit Bat Flight is read the same way since p1.17 ships its checkpoint
+ * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -12,7 +13,7 @@
  * for every level and Endless, learning or not, together or not, at every place the screen asks (the
  * teaching sheet, "Hear how to play" and the start of a round, which uses `startSpeech` where a game has
  * one). The expected keys are written out here by value, as program/4.0 resolved them before the change;
- * none is worked out from the code under test. With FLIGHT_3D empty, Fruit Bat's are today's too.
+ * none is worked out from the code under test. With FLIGHT_3D emptied here, Fruit Bat's are today's too.
  *
  * Today's flying and math intros stay exactly as they were: their words and both voices' clips are
  * pinned by hash.
@@ -24,6 +25,7 @@ import { arcadePlays } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { restoreCargoSwitch } from './helpers/cargo-switch';
+import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -46,6 +48,9 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmB
 // Canoe Cargo's switch is emptied before the play entries are built, so its rows are today's 2D keys at every level.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
+// Fruit Bat's switch is emptied the same way, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 /**
  * What program/4.0 resolved before this change, keyed by "learning,together". The keys did not depend on
@@ -72,7 +77,8 @@ const START: Record<ArcadeId, Keys> = { ...SPEECH, 'canoe-cargo': same('arcade-c
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('ships with Fruit Bat switched off', () => {
+  it('reads Fruit Bat with its switch emptied here, though it ships with World 1 and Endless on', () => {
+    expect(flightShipped.modes).toEqual(['w1', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
   });
 
