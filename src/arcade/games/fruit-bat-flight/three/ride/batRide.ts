@@ -16,7 +16,7 @@
 import { BufferGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, Quaternion, Shape } from 'three';
 import type { IslanderLook } from '../../../../../islander/look';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../../kit3d/islander';
-import { ball, box, cone, merge, outlined, paint, rbox } from '../../../../kit3d/paint';
+import { ball, box, cone, cyl, merge, outlined, paint, rbox } from '../../../../kit3d/paint';
 import type { FlightSceneFrame } from '../frame';
 import type { FlightRiderPoseInput, FlightRiderRig, GliderDesign } from '../glider';
 import { TAVI_COLOURS } from '../taviLook';
@@ -231,8 +231,24 @@ export function saddleGeometry(d: GliderDesign): BufferGeometry {
   }
   // The seat pad on top, stitched in the strut colour.
   const top = torsoPoint(-0.06, 0, 1.0);
-  parts.push(rbox(0.16, 0.035, 0.15, [top[0], top[1] + 0.015, 0], d.weaveDeep, 0.015));
-  parts.push(box(0.17, 0.006, 0.005, [top[0], top[1] + 0.034, 0.05], d.strut), box(0.17, 0.006, 0.005, [top[0], top[1] + 0.034, -0.05], d.strut));
+  parts.push(rbox(0.18, 0.035, 0.17, [top[0], top[1] + 0.015, 0], d.weaveDeep, 0.015));
+  parts.push(box(0.19, 0.006, 0.005, [top[0], top[1] + 0.034, 0.06], d.strut), box(0.19, 0.006, 0.005, [top[0], top[1] + 0.034, -0.06], d.strut));
+  // A woven roll behind the rider (striped in the band colours) and a little horn in front: they show above the bat's back.
+  const back = torsoPoint(-0.17, 0, 1.0);
+  for (let k = 0; k < 5; k++) {
+    const z = -0.1 + k * 0.05;
+    parts.push(cyl(0.045, 0.045, 0.05, [back[0], back[1] + 0.05, z], k % 2 ? d.bandA : d.bandB, 10, [Math.PI / 2, 0, 0]));
+  }
+  parts.push(ball(0.046, [back[0], back[1] + 0.05, 0.13], d.edge, 8), ball(0.046, [back[0], back[1] + 0.05, -0.13], d.edge, 8));
+  const front = torsoPoint(0.06, 0, 1.0);
+  parts.push(cyl(0.022, 0.03, 0.07, [front[0], front[1] + 0.04, 0], d.bar, 8), ball(0.03, [front[0], front[1] + 0.08, 0], d.bandA, 8));
+  // The blanket's back corner hangs past the bat's rump, with a tassel, where no wing covers it.
+  for (const side of [1, -1]) {
+    const p0 = torsoPoint(-0.2, side * 0.9, 1.1);
+    parts.push(rbox(0.09, 0.12, 0.012, [p0[0] - 0.03, p0[1] - 0.05, p0[2]], d.bandA, 0.004, [side * 0.5, 0, 0.35]));
+    parts.push(rbox(0.09, 0.03, 0.014, [p0[0] - 0.05, p0[1] - 0.11, p0[2]], d.bandB, 0.004, [side * 0.5, 0, 0.35]));
+    parts.push(cone(0.02, 0.07, [p0[0] - 0.08, p0[1] - 0.17, p0[2]], d.edge, 5, [Math.PI, 0, 0]));
+  }
   // The woven collar round the bat's neck and the strap ring the rider holds.
   const collar: P3[] = [];
   for (let k = 0; k <= 12; k++) {
@@ -512,7 +528,7 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
     const glideWing = s.wing - fall * 0.08 + Math.sin(clock * 1.7) * 0.03;
     const glideFold = foldIn + fall * 0.18;
     // Hovering (before the first tap, after a hit): gentle beats in place.
-    const hoverWing = 0.2 + Math.sin(clock * Math.PI * 2 * 2.1) * 0.5;
+    const hoverWing = 0.3 + Math.sin(clock * Math.PI * 2 * 2.1) * 0.45;
     const hoverFold = 0.2 + Math.sin(clock * Math.PI * 2 * 2.1 - 1.3) * 0.3;
     wing = lerp(hoverWing, glideWing, flying);
     fold = lerp(hoverFold, glideFold, flying);
@@ -527,10 +543,14 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   st.wing = wing;
   st.fold = fold;
   // Near wing: rotation.x < 0 raises the tip (span along +z). Far wing sits on a half turn, so the same sign raises it.
-  rig.nearShoulder.rotation.set(-wing, 0.08 + fold * 0.35, 0);
+  // The near wing (toward the child) beats down less far, so it never hangs like a cape over the ride.
+  const low = Math.max(0, 0.15 - wing);
+  const nearWing = wing >= 0.15 ? wing : 0.15 - low * 0.3;
+  const nearFold = fold + low * 0.7;
+  rig.nearShoulder.rotation.set(-nearWing, 0.08 + nearFold * 0.35, 0);
   rig.farShoulder.rotation.set(wing, -0.08 - fold * 0.35, 0);
   // The hand part folds back and down, and its tip ripples.
-  rig.nearWrist.rotation.set(-0.18 * fold + ripple - Math.max(0, -wing) * 0.25, fold * 0.9, 0);
+  rig.nearWrist.rotation.set(-0.18 * nearFold + ripple, nearFold * 0.9, 0);
   rig.farWrist.rotation.set(-0.18 * fold + ripple * 0.8 - Math.max(0, -wing) * 0.25, fold * 0.9, 0);
 
   // ---- Body: the whole ride pitches with the climb and the fall, a heave against each beat.
