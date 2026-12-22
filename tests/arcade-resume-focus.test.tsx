@@ -188,7 +188,7 @@ function matches(node: ReactTestInstance, selectors: string): boolean {
     return parts.every(part => part.startsWith(':not(') ? !test(part.slice(5, -1)) : test(part));
   });
 }
-const inSheet = (node: ReactTestInstance) => { for (let n: ReactTestInstance | null = node; n; n = n.parent) if (n.type === 'Modal') return true; return false; };
+const inSheet = (node: ReactTestInstance) => { for (let n: ReactTestInstance | null = node; n; n = n.parent) if (String(n.type) === 'Modal') return true; return false; };
 const drawn = (node: ReactTestInstance) => { try { return !!node.props; } catch { return false; } };
 type El = { node: ReactTestInstance; describe(): string; closest(selector: string): El | null; focus(): void; querySelector(selector: string): El | null };
 function el(node: ReactTestInstance): El {
@@ -226,7 +226,7 @@ function button(words: RegExp) {
   return found[0];
 }
 const labelled = (label: string) => host(n => n.props.accessibilityLabel === label)[0];
-const pauseShown = () => host(n => n.type === 'Modal').some(n => textOf(n).includes('Your game is paused'));
+const pauseShown = () => host(n => String(n.type) === 'Modal').some(n => textOf(n).includes('Your game is paused'));
 /** A mouse press on a control: the browser focuses it first, unless a mousedown listener prevents that. */
 async function click(node: ReactTestInstance, keepFocus?: (e: { target: El; preventDefault(): void }) => void) {
   let prevented = false;
@@ -253,8 +253,8 @@ async function space(id: Id) {
 const noop = () => {};
 /** Each game's own web play surface, the one its real board draws; a 2D board draws none. */
 const surfaces: Record<Id, () => React.ReactElement> = {
-  'palm-patrol': () => <PatrolSurface active label="Palm Patrol play area" down={noop} move={noop} up={noop} cancel={noop} tap={noop}/>,
-  'beach-ball': () => <BeachSurface active label="Beach Ball play area" down={noop} move={noop} up={noop} cancel={noop} tap={noop}/>,
+  'palm-patrol': () => <PatrolSurface active label="Palm Patrol play area" down={noop} move={noop} up={noop} cancel={noop} tap={noop} slide={noop}/>,
+  'beach-ball': () => <BeachSurface active label="Beach Ball play area" down={noop} move={noop} up={noop} cancel={noop} tap={noop} slide={noop}/>,
   'fruit-bat-flight': () => <FlightSurface active label="Fruit Bat Flight. Double-tap to lift." tap={noop}/>,
   'canoe-cargo': () => <CargoSurface active cell={10} label="Canoe Cargo play area" top={0} begin={noop} slide={noop} pull={noop} flick={noop} tap={noop} lift={noop}/>,
 };
@@ -288,7 +288,7 @@ const closings = {
   Resume: async () => { await click(button(/^Resume play$/)); },
   Close: async () => { await click(labelled('Close Your game is paused')); },
   // The Modal's own Escape (react-native-web closes it on Escape's keyup), which is the sheet's onClose.
-  Escape: async () => { await act(async () => { host(n => n.type === 'Modal' && textOf(n).includes('Your game is paused'))[0].props.onRequestClose(); }); },
+  Escape: async () => { await act(async () => { host(n => String(n.type) === 'Modal' && textOf(n).includes('Your game is paused'))[0].props.onRequestClose(); }); },
 };
 
 beforeEach(() => {
@@ -371,7 +371,7 @@ describe('every other way out of Pause keeps the sheet\'s usual return', () => {
     await pause('fruit-bat-flight');
     await click(button(/^How to play$/));
     await wait(SHEET_MS);
-    expect(host(n => n.type === 'Modal').some(n => textOf(n).includes('Show me'))).toBe(true);
+    expect(host(n => String(n.type) === 'Modal').some(n => textOf(n).includes('Show me'))).toBe(true);
     expect(active()?.describe()).toBe('the sheet');
     expect(page.focused).not.toContain('flight3d-touch');
   });
@@ -393,7 +393,7 @@ describe('a sheet with no return target', () => {
     const opener = button(/^Settings$/);
     await click(opener);
     await wait(SHEET_MS);
-    expect(host(n => n.type === 'Modal').some(n => textOf(n).includes('Your little island'))).toBe(true);
+    expect(host(n => String(n.type) === 'Modal').some(n => textOf(n).includes('Your little island'))).toBe(true);
     expect(active()?.describe()).toBe('the sheet');
     await click(labelled('Close Your little island'));
     await wait(SHEET_MS);
