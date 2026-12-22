@@ -24,10 +24,11 @@ const secret = /-----BEGIN (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\b(?:
 const credentialField = /["']?(?:ascApiKeyId|appStoreConnectApiKeyId|apiKeyId|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["'][^"'\s]{8,}["']/i;
 const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|[^/]+\.(?:p8|p12|pem|key|mobileprovision)|credentials\.json)$/i;
 
-// Library records whose text still names a family member: hash-bound approved text, or the family's
-// own decision note. The family app keeps them; this export leaves them out until the family
-// re-approves reworded text. The list holds ids and paths only and is generated from scanFile by
-// scripts/library/export-held.mjs.
+// Library records whose hash-bound approved text still names a family member. (Where nothing else in a
+// record names anyone, its unhashed decision note names family members by role instead:
+// scripts/library/decision-note-roles.mjs.) The family app keeps them; this export leaves them out
+// until the family re-approves reworded text. The list holds ids and paths only and is generated
+// from scanFile by scripts/library/export-held.mjs.
 export const HELD_PATH = 'content/library/export-held.json';
 export const LIBRARY_ITEM_FILES = ['book-items', 'content-pass-items', 'exhibit-items', 'items', 'legacy-items', 'new-items']
   .map(name => `content/library/${name}.json`);
