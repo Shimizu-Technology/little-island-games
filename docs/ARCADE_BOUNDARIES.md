@@ -348,15 +348,15 @@ Helper (runtime start value, off → on): sway ×0.82, dive ×1.22, diveSpeed ×
 
 | Level | Serve speed at start (px/s) ▲ | Serve speed at its hardest (px/s) ▲ | Points to win ▲ | Balls ▲ | Wind ▲ | Edge spin ▲ |
 |---|---:|---:|---:|---:|---:|---:|
-| w1-1 | 250 | 275 | 5 | 1 | 0 | 0 |
-| w1-2 | 253 | 278.3 | 5 | 1 | 0 | 0 |
-| w1-3 | 256 | 281.6 | 5 | 1 | 0 | 0 |
-| w1-4 | 259 | 284.9 | 5 | 1 | 0 | 0 |
-| w1-5 | 262 | 288.2 | 5 | 1 | 0 | 0 |
-| w1-6 | 265 | 291.5 | 5 | 1 | 0 | 0 |
-| w1-7 | 268 | 294.8 | 5 | 1 | 0 | 0 |
-| w1-8 | 271 | 298.1 | 5 | 1 | 0 | 0 |
-| w2-1 | 263 ↓ | 293.245 ↓ | 5 | 1 | 13 | 0 |
+| w1-1 | 240 | 264 | 5 | 1 | 0 | 0 |
+| w1-2 | 242 | 266.2 | 5 | 1 | 0 | 0 |
+| w1-3 | 244 | 268.4 | 5 | 1 | 0 | 0 |
+| w1-4 | 246 | 270.6 | 5 | 1 | 0 | 0 |
+| w1-5 | 248 | 272.8 | 5 | 1 | 0 | 0 |
+| w1-6 | 250 | 275 | 5 | 1 | 0 | 0 |
+| w1-7 | 252 | 277.2 | 5 | 1 | 0 | 0 |
+| w1-8 | 254 | 279.4 | 5 | 1 | 0 | 0 |
+| w2-1 | 263 | 293.245 | 5 | 1 | 13 | 0 |
 | w2-2 | 266 | 296.59 | 5 | 1 | 14 | 0 |
 | w2-3 | 269 | 299.935 | 5 | 1 | 15 | 0 |
 | w2-4 | 272 | 303.28 | 5 | 1 | 16 | 0 |
@@ -407,12 +407,10 @@ Helper (runtime start value, off → on): sway ×0.82, dive ×1.22, diveSpeed ×
 
 **Easings**
 
-- w1-8 → w2-1, Serve speed at start: 271 → 263. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 3%.
 - w2-8 → w3-1, Serve speed at start: 284 → 276. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
 - w3-8 → w4-1, Serve speed at start: 297 → 289. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
 - w4-8 → w5-1, Serve speed at start: 310 → 302. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
 - w5-8 → w6-1, Serve speed at start: 323 → 315. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.5%.
-- w1-8 → w2-1, Serve speed at its hardest: 298.1 → 293.245. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 3%.
 - w2-8 → w3-1, Serve speed at its hardest: 316.66 → 311.88. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
 - w3-8 → w4-1, Serve speed at its hardest: 335.61 → 330.905. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
 - w4-8 → w5-1, Serve speed at its hardest: 354.95 → 350.32. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
