@@ -195,6 +195,12 @@ export class FlightStage {
     f.rings = this.rings;
     f.tailwind = tailwind;
     (f as { protoPhase?: string }).protoPhase = v.phase;
+    // PROTOTYPE (p1.21): a probe for the stills (the rules' view) and a freeze that holds the drawn moment.
+    const probe = ((globalThis as { __rideProto?: { view: RulesView | null; freeze: boolean; clock: number; stage: FlightStage | null } }).__rideProto ??= { view: null, freeze: false, clock: 0, stage: null });
+    probe.view = v;
+    probe.stage = this;
+    probe.clock = this.clock;
+    if (probe.freeze) return;
     this.world.update(f, step);
   }
 

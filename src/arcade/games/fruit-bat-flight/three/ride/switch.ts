@@ -33,8 +33,23 @@ export function readRideSwitch(search: string | null | undefined = (globalThis a
   return { ride, raised, saddle: s && SADDLES.includes(s) ? s : null, oval: params.get('oval') === '1' };
 }
 
-let cached: RideSwitch | null = null;
-/** The switch for this page load. */
+const KEY = 'little-island.proto.ride';
+/**
+ * The switch for this tab: read from the URL when it names one, kept in the tab's session storage so it
+ * survives the app's own navigation (which drops the query), and read back from there otherwise.
+ */
 export function rideSwitch(): RideSwitch {
-  return (cached ??= readRideSwitch());
+  const g = globalThis as { location?: { search?: string }; sessionStorage?: Storage };
+  const search = g.location?.search ?? '';
+  try {
+    if (/[?&](ride|look|saddle|oval)=/.test(search)) {
+      g.sessionStorage?.setItem(KEY, search);
+      return readRideSwitch(search);
+    }
+    const kept = g.sessionStorage?.getItem(KEY);
+    if (kept) return readRideSwitch(kept);
+  } catch {
+    // No storage: the URL alone.
+  }
+  return readRideSwitch(search);
 }
