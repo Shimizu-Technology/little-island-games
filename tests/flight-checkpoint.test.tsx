@@ -65,13 +65,23 @@ vi.mock("../src/components/Audio", () => ({
   useSoundControls: () => ({ play: (key: string) => { mock.spoken.push(key); return true; }, stop() {} }),
 }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => true }));
-vi.mock("react-native", () => ({
-  View: "View", Image: "Image", Text: "Text", Pressable: "Pressable", ScrollView: "ScrollView",
-  StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s },
-  Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
-  Animated: { createAnimatedComponent: (c: unknown) => c, View: "AnimatedView" },
-  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
-}));
+vi.mock("react-native", () => {
+  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } }
+  return {
+    View: "View", Image: "Image", Text: "Text", TextInput: "TextInput", ScrollView: "ScrollView", Switch: "Switch", Pressable: "Pressable", Modal: "Modal",
+    KeyboardAvoidingView: "KeyboardAvoidingView", Keyboard: { dismiss: () => {} }, BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {} },
+    StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
+    Animated: { createAnimatedComponent: (c: unknown) => c, View: "AnimatedView", Value, timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }), spring: () => ({ start: () => {} }) },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+    AppState: { addEventListener: () => ({ remove() {} }) },
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock("expo-router", () => ({ router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => ({ setOptions() {} }) }));
+vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => true }));
 vi.mock("react-native-svg", () => ({
   default: "Svg", Circle: "Circle", ClipPath: "ClipPath", Defs: "Defs", Ellipse: "Ellipse", G: "G", Line: "Line", LinearGradient: "LinearGradient",
   Path: "Path", Polygon: "Polygon", RadialGradient: "RadialGradient", Rect: "Rect", Stop: "Stop", Text: "SvgText",
@@ -139,8 +149,12 @@ const props = (level: Level, over: Record<string, unknown> = {}) => ({
   level, seed: 12345, helper: false, active: true, outfit: "sunhat", onResult: vi.fn(), onEnd: vi.fn(), onTone: () => {}, onSay: () => false, debug: false,
   width: 390, height: 700, overlayTop: 0, family: { mode: "solo", strength: "gentle", names: ["Wren", "Juniper"] }, scores: [], ...over,
 });
-const board = (level: Level) => play.Board(props(level) as never) as unknown as El;
-const teach = (level: Level) => (play.Teach as unknown as (p: object) => El)({ learning: level !== "endless" && level.world === "learn", together: false, goal: "Goal", onTone: () => {}, outfit: "island", active: true, level });
+/** The board a level gets, and the props the screen handed it. */
+function board(level: Level) {
+  const p = props(level);
+  return { el: play.Board(p as never) as unknown as El, p };
+}
+const teach = (level: Level | undefined) => (play.Teach as unknown as (p: object) => El)({ learning: level !== undefined && level !== "endless" && level.world === "learn", together: false, goal: "Goal", onTone: () => {}, outfit: "island", active: true, level });
 const title = (level: Level) => (typeof play.clearedTitle === "string" ? play.clearedTitle : play.clearedTitle(level));
 const helper = (learning: boolean, level: Level) => (typeof play.helperDetail === "function" ? play.helperDetail(learning, level) : play.helperDetail);
 const PORTRAIT = { width: 390, height: 844, fontScale: 1, topInset: 59, players: 1 as const };
@@ -174,7 +188,7 @@ describe("every level and Endless, as it ships", () => {
     expect(play.levels.map(l => l.id)).toEqual(oldLevels.map(l => l.id));
     for (const level of [...play.levels, "endless" as const]) {
       const id = idOf(level), sum = level !== "endless" && level.world === "learn";
-      const el = board(level), lesson = teach(level);
+      const { el, p } = board(level), lesson = teach(level);
       if (isOn(level)) {
         seen.on.push(id);
         expect(playsFlight3D(level), id).toBe(true);
@@ -217,7 +231,7 @@ describe("every level and Endless, as it ships", () => {
         expect(play.goal!(level, false), id).toBe(sum ? TODAY_SUM_GOAL : TODAY_GOAL);
         // Board: today's 2D flight with today's props, and today's header above it.
         expect(el.type, id).toBe(ScrollBoard);
-        expect(el.props, id).toEqual({ game: "fruit-bat-flight", ...props(level), level: oldLevel(level.id) });
+        expect(el.props, id).toEqual({ game: "fruit-bat-flight", ...p, level: oldLevel(level.id) });
         expect(play.edgeToEdge!(level), id).toBe(false);
         expect(play.headerMode!(level, PORTRAIT), id).toBeUndefined();
         expect(play.headerMode!(level, LANDSCAPE), id).toBeUndefined();
@@ -241,7 +255,7 @@ describe("every level and Endless, as it ships", () => {
       expect(play.speech(learning, false, undefined)).toBe(learning ? TODAY_MATH : TODAY_INTRO);
       expect(play.teachingDetail!(learning, false, undefined)).toBe(learning ? TODAY_MATH_TEACH : TODAY_TEACH);
     }
-    expect(teach(undefined as never).type).toBe(Rehearsal);
+    expect(teach(undefined).type).toBe(Rehearsal);
   });
 
   it("gives World 1's dare the new words and keeps World 4's, with the same slot, level and target", () => {
@@ -339,6 +353,6 @@ describe("the whole game's own surfaces, as it ships", () => {
   });
 
   it("lets today's board wear today's outfit: no glider forced on the 2D flight", () => {
-    for (const id of ["w2-1", "w6-8", "learn-1"] as const) expect(board(play.level(id)).props.outfit, id).toBe("sunhat");
+    for (const id of ["w2-1", "w6-8", "learn-1"] as const) expect(board(play.level(id)).el.props.outfit, id).toBe("sunhat");
   });
 });
