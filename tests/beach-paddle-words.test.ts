@@ -15,7 +15,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames, beachWorlds } from "../src/arcade/registry";
-import { beachLevels } from "../src/arcade/games/beach-ball/engine";
+import { beachLevels } from "../src/arcade/games/beach-ball/play/levels";
 import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_HELPER_LATER, BEACH_HELPER_TWO_BALLS, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, BEACH_FREE_PLAY_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "../src/arcade/games/beach-ball/play/cardWords";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { allLevelIds, worldIds, type ArcadeLevel, type WorldId } from "../src/arcade/types";
@@ -35,8 +35,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/PauseExtra", () => ({ CrossingPa
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: function Scene() { return null; } }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: function Demo() { return null; }, actionInstruction: (palm: boolean, learning: boolean, together?: boolean) => `goal ${palm} ${learning} ${together}` }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; } }));
 
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];

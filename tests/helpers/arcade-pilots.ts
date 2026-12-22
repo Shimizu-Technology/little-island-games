@@ -1,6 +1,6 @@
 /**
  * Legal-input pilots for every Arcade engine, used as dare witnesses (AR-10).
- * Beach and Flight pilots are the v3 play-spec reachability policies
+ * The Flight pilot is the v3 play-spec reachability policy
  * (artifacts v3/master-audit/play-spec/probes/reachability.ts); Reef replays tests/fixtures/puzzle-feel.json;
  * Run uses the shipped runFixture. Cargo plays its proving bot (cargo/bot.ts) on a seed from
  * the level's proved pool, as the certification does.
@@ -9,6 +9,7 @@
  * Rail, Crab and Palm pilots start where real play starts: the requested seed picks from the level's
  * bot-proved pool. Rail and Palm play their planning bots (parade/prove.ts, patrol/prove.ts), as the proofs do;
  * Crab plays the crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
+ * Beach Ball plays the 3D game's dare bot (tests/helpers/beach-dares.ts) by touch against Gentle Bibi.
  */
 import { readFileSync } from "node:fs";
 import * as reef from "../../src/arcade/games/reef-builder/engine";
@@ -24,7 +25,7 @@ import { patrolLevel } from "../../src/arcade/games/palm-patrol/patrol/levels";
 import { proveLevelRun as provePatrolRun } from "../../src/arcade/games/palm-patrol/patrol/prove";
 import { patrolServedSeed } from "../../src/arcade/games/palm-patrol/play/seeds";
 import { patrolTerminal } from "../../src/arcade/games/palm-patrol/play/words";
-import * as beach from "../../src/arcade/games/beach-ball/engine";
+import { handed, playDare } from "./beach-dares";
 import * as flight from "../../src/arcade/games/fruit-bat-flight/engine";
 import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content";
 import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
@@ -62,15 +63,13 @@ function palmPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
   const s = provePatrolRun(level, patrolServedSeed(level, seed), helper).state, r = patrolResult(s);
   return ran(r && patrolTerminal(r, s.caught, patrolAim(s), s.lives.hit), s);
 }
-function beachPilot(level: beach.BeachLevel, seed: number, helper: boolean): PilotRun {
-  let s = beach.createBeach(level, seed, helper);
-  for (let i = 0; i < 40000 && s.phase === "play"; i++) {
-    const b = s.balls.filter(b => b.vy > 0).sort((a, b) => (513 - a.y) / a.vy - (513 - b.y) / b.vy)[0] ?? s.balls[0];
-    const aim = beach.reflectedX(b.x + b.vx * Math.max(0, (513 - b.y) / Math.max(1, b.vy)));
-    s = beach.beachTransition(s, { type: "paddle", seat: 0, x: aim + (aim > 180 ? -29 : 29) });
-    s = beach.beachStep(s, tick, 1 / 60);
-  }
-  return ran(beach.beachResult(s), s);
+/**
+ * Beach Ball plays the 3D game's dare bot, which hits gently until one ball's rally is `rally` hits long and
+ * then plays to win. The 2D game's pilot was retired with it in BB1.25.
+ */
+function beachPilot(id: LevelId, seed: number, helper: boolean, rally: number): PilotRun {
+  const run = playDare(id, seed, helper, { gentleUntil: rally });
+  return ran(run.result && handed(run.result), run.end);
 }
 function fly(level: flight.FlightState["level"], seed: number, helper: boolean, offset: number, look: number, trigger: number): PilotRun {
   let s = flight.createFlight(level, seed, helper);
@@ -126,7 +125,7 @@ function songPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
 export const pilotSeeds: Partial<Record<ArcadeId, number>> = { "rail-parade": 120, "crab-crossing": 120, "palm-patrol": 42, "beach-ball": 42, "fruit-bat-flight": 981, "lagoon-run": 771, "shell-song": 42 };
 /**
  * Plays one level with legal input. `seed` undefined means the game's fixture seed. `rows` is
- * the Cargo bot's goal for canoes sent with one bundle (a dare's threshold).
+ * the Cargo bot's goal for canoes sent with one bundle, and the Beach Ball bot's rally, as a dare's threshold.
  */
 export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = false, rows = 1): PilotRun {
   const s = seed ?? pilotSeeds[game] ?? 42;
@@ -137,7 +136,7 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "rail-parade": return railPilot(id, s, helper);
     case "crab-crossing": return crabPilot(id, s, helper);
     case "palm-patrol": return palmPilot(id, s, helper);
-    case "beach-ball": return beachPilot(beach.beachLevel(id), s, helper);
+    case "beach-ball": return beachPilot(id, s, helper, rows);
     case "fruit-bat-flight": return flightPilot(flightLevel(id), s, helper);
     case "lagoon-run": { const r = runFixture(runLevel(id), s, helper); return ran(r.result, r.state); }
   }

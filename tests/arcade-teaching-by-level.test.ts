@@ -30,8 +30,6 @@ vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMet
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 // Canoe Cargo builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
 // Fruit Bat Flight ships World 1 and Endless on (p1.17), whose lesson words follow the level, so its switch is

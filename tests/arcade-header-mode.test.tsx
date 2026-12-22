@@ -74,8 +74,6 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Palm Patrol has only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with
 // every world on.
 // Beach Ball's switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24). It is emptied the same way

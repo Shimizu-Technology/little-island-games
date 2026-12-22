@@ -6,7 +6,7 @@
  * build (BB1.24), so this file reads an empty one in its place. All names here are made up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { beachLevels } from '../src/arcade/games/beach-ball/engine';
+import { beachLevels } from '../src/arcade/games/beach-ball/play/levels';
 import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { arcadePlays } from '../src/arcade/plays';
 import { worldIds, type ArcadeLevel } from '../src/arcade/types';
@@ -33,8 +33,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: function Scene() { return null; } }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; } }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: (palm: boolean, learning: boolean, together?: boolean) => `goal ${palm} ${learning} ${together}` }));
 
 const play = arcadePlays['beach-ball'];
 type Shown = { type: unknown; props: Record<string, unknown> };

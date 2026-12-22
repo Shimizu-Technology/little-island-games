@@ -9,7 +9,6 @@ import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
-import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
@@ -134,10 +133,10 @@ const cargo3DTones: Record<string, () => AudioSource> = {
 };
 /**
  * Beach Ball's 3D beach sounds (scripts/art/beach-premium-sounds.mjs) are offline PCM data URIs. Their module is
- * required only when a world plays the 3D beach (BEACH_3D), so no other game, and not today's 2D board, loads it.
+ * required only when Beach Ball plays, so no other game loads it.
  * The six short clips two balls can make together have two voices; a further repeat waits and is never dropped.
  */
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro bundles the clips' module, and this loads it only when the 3D beach plays.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro bundles the clips' module, and this loads it only when Beach Ball plays.
 const beachClip = (clip: number) => (require("./games/beach-ball/play/effects.generated") as typeof import("./games/beach-ball/play/effects.generated")).beachClips[clip];
 const beach3DTones: Record<string, () => AudioSource> = Object.fromEntries(Array.from({ length: BEACH_CLIPS }, (_, clip) => [beachTone(clip), () => beachClip(clip)]));
 const musicSources = { reef: require("../../assets/arcade/kit/reef-loop.wav"), song: require("../../assets/arcade/kit/song-loop.wav") };
@@ -164,7 +163,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     const gameTones = game === 'fruit-bat-flight' ? (FLIGHT_3D.size > 0 ? { ...flightTones, ...flight3DTones } : flightTones) : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones
       : game === 'palm-patrol' ? palm3DTones
-      : game === 'beach-ball' && BEACH_3D.size > 0 ? beach3DTones
+      : game === 'beach-ball' ? beach3DTones
       : game === 'canoe-cargo' ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {

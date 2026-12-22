@@ -88,7 +88,7 @@ const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene'
 const { DRAG_TIP, TAP_TO_CONTINUE } = await import('../src/arcade/games/beach-ball/play/words');
 const { ballAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { coralIslander } = await import('../src/arcade/familyLearners');
-const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel } = await import('../src/arcade/games/beach-ball/play/levels');
 const { beach3DBoard, BeachPauseExtra } = await import('../src/arcade/games/beach-ball/play/entry');
 
 const FRAME = 1 / 60;

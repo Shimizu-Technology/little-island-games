@@ -120,8 +120,6 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 // Today's 2D pictures, lesson and board. With the shipped switch no Beach Ball level draws them, and the test checks it.
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; } }));
 // The GL surface, the 3D beach, the touch surface and the lesson draw nothing here.
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {

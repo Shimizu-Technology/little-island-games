@@ -5,7 +5,7 @@
  * bring a whole match to its end through touches, through keys or straight through the match's own run. All names
  * here are made up.
  */
-import { beachLevel } from '../../src/arcade/games/beach-ball/engine';
+import { beachLevel } from '../../src/arcade/games/beach-ball/play/levels';
 import { CONTACT_Y, H } from '../../src/arcade/games/beach-ball/play/constants';
 import type { Mode, Seat } from '../../src/arcade/games/beach-ball/play/controls';
 import { beachPlayReduce, beachPlayStep, createBeachPlay, type BeachPlayState } from '../../src/arcade/games/beach-ball/play/engine';

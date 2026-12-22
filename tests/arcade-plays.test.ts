@@ -21,8 +21,6 @@ vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMet
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 describe("one play table for the arcade", () => {
   it("covers every registered game with all 56 level identities and registered speech", () => {

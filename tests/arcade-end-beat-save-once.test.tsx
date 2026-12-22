@@ -159,7 +159,6 @@ vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
 // The stand-in for Beach Ball's board: the match ends when the test says, the result is fixed with `onEnd(fixed)`, and a
 // 1.60 s celebration holds the result card. The celebration freezes while the board is inactive, and coming back finishes
 // it at once, with no count, the way the spec says Beach Ball's will.

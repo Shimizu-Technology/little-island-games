@@ -7,7 +7,7 @@ import type { Mesh } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { beach3DBoard } from '../src/arcade/games/beach-ball/play/entry';
-import { beachLevel } from '../src/arcade/games/beach-ball/engine';
+import { beachLevel } from '../src/arcade/games/beach-ball/play/levels';
 import { createBeachPlay } from '../src/arcade/games/beach-ball/play/engine';
 import { beachScene, boardInsets } from '../src/arcade/games/beach-ball/play/scene';
 import { BEACH_ACTORS, BeachWorld, PADDLE_DESIGNS, paddleDesignFor, type BeachEffectKind, type PaddleDesignId } from '../src/arcade/games/beach-ball/three';

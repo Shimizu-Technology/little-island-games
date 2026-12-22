@@ -67,7 +67,7 @@ const { BeachRun } = await import('../src/arcade/games/beach-ball/play/run');
 const { ringX } = await import('../src/arcade/games/beach-ball/play/court');
 const { courtOf, live } = await import('../src/arcade/games/beach-ball/play/state');
 const { validBeachPlay } = await import('../src/arcade/games/beach-ball/play/engine');
-const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel } = await import('../src/arcade/games/beach-ball/play/levels');
 // What the entry loads lazily, loaded once up front so every round mounts at once.
 await Promise.all([import('../src/arcade/games/beach-ball/play/FreePlay'), import('../src/arcade/games/beach-ball/play/PauseMeter'), import('../src/arcade/games/beach-ball/play/PauseFixture')]);
 const { testSummary } = await import('../src/arcade/games/beach-ball/play/FreePlay');

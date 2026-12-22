@@ -18,8 +18,7 @@ import { crossingLevel, crossingLevels, type CrossingLevel } from "./games/crab-
 import { createPatrol, patrolDiveInterval, patrolDiveSpeed, patrolDivers, patrolSwaySpeed } from "./games/palm-patrol/patrol/engine";
 import { courseFor, hpOf, patrolLevel, patrolLevels } from "./games/palm-patrol/patrol/levels";
 import { groveLevel } from "./games/palm-patrol/patrol/numberGrove";
-import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/beach-ball/engine";
-import { playsBeach3D } from "./games/beach-ball/play/choose";
+import { beachLevels } from "./games/beach-ball/play/levels";
 import { beachNextServe, courtOf as beachCourtOf, createBeachPlay, paddleWidth as beachPaddleWidth } from "./games/beach-ball/play/engine";
 import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
@@ -190,29 +189,17 @@ function table(game: ArcadeId): GameTable {
         { id: "wind", label: "Wind", harder: "up", kind: "hazard" },
         { id: "spin", label: "Edge spin", harder: "up", kind: "hazard" },
       ],
-      // Each level reads the version it plays (play/choose.ts): a world switched on plays the new
-      // Beach Ball, read from its own engine's court and serve. Serves speed up with the points
-      // played in both versions; the last serve before match point is the fastest.
+      // Each level is read from the Beach Ball engine's own court and serve. Serves speed up with
+      // the points played; the last serve before match point is the fastest.
       rows: beachLevels.map(l => {
-        if (playsBeach3D(l)) {
-          const s = createBeachPlay(l.id, 42, false), c = beachCourtOf(s), target = c.target!;
-          return { level: l.id, values: { serve: round(beachNextServe(s)), servePeak: round(beachNextServe({ ...s, points: [target - 1, target - 1] })), points: target * c.countBy, balls: c.balls, wind: c.wind, spin: c.spin } };
-        }
-        const s = createBeach(l, 42, false);
-        return { level: l.id, values: { serve: round(beachStartSpeed(s)), servePeak: round(beachStartSpeed({ ...s, points: [l.target - 1, l.target - 1] })), points: l.target * l.countBy, balls: l.balls, wind: l.wind, spin: l.spin } };
+        const s = createBeachPlay(l.id, 42, false), c = beachCourtOf(s), target = c.target!;
+        return { level: l.id, values: { serve: round(beachNextServe(s)), servePeak: round(beachNextServe({ ...s, points: [target - 1, target - 1] })), points: target * c.countBy, balls: c.balls, wind: c.wind, spin: c.spin } };
       }),
       helper: beachLevels.flatMap(l => {
-        if (playsBeach3D(l)) {
-          const off = createBeachPlay(l.id, 42, false), on = createBeachPlay(l.id, 42, true);
-          return [
-            { level: l.id, metric: "serve", off: round(beachNextServe(off)), on: round(beachNextServe(on)), harder: "up" as const },
-            { level: l.id, metric: "paddle", off: beachPaddleWidth(off, 0), on: beachPaddleWidth(on, 0), harder: "down" as const },
-          ];
-        }
-        const off = createBeach(l, 42, false), on = createBeach(l, 42, true);
+        const off = createBeachPlay(l.id, 42, false), on = createBeachPlay(l.id, 42, true);
         return [
-          { level: l.id, metric: "serve", off: round(beachStartSpeed(off)), on: round(beachStartSpeed(on)), harder: "up" as const },
-          { level: l.id, metric: "paddle", off: paddleWidth(off), on: paddleWidth(on), harder: "down" as const },
+          { level: l.id, metric: "serve", off: round(beachNextServe(off)), on: round(beachNextServe(on)), harder: "up" as const },
+          { level: l.id, metric: "paddle", off: beachPaddleWidth(off, 0), on: beachPaddleWidth(on, 0), harder: "down" as const },
         ];
       }),
     };

@@ -77,7 +77,7 @@ const { beachFraming, courtToScreen, rectsOverlap, screenToCourt, BALL_R, RENDER
 const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene');
 const { ballAt, pointAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { BREATH_TICKS, PARTY_TICKS, ticksOf } = await import('../src/arcade/games/beach-ball/play/constants');
-const { beachLevel, beachLevels } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel, beachLevels } = await import('../src/arcade/games/beach-ball/play/levels');
 const { resetTip } = await import('../src/arcade/games/beach-ball/play/tip');
 
 const FRAME = 1 / 60;

@@ -19,7 +19,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { closetTitle } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
-import { beachLevels } from "../src/arcade/games/beach-ball/engine";
+import { beachLevels } from "../src/arcade/games/beach-ball/play/levels";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { IslanderWithPaddle, PaddleArt } from "../src/arcade/games/beach-ball/play/pictures";
 import { PADDLE_DESIGNS } from "../src/arcade/games/beach-ball/three/paddleLook";
@@ -140,8 +140,6 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Today's goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props) }));
 
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];

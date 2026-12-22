@@ -1,16 +1,14 @@
 /**
  * The child-like test bot (spec-beach-ball: "Child-like test bot definition & required build-test
- * targets"). It plays whole Beach Ball matches as a young child would, against the new pure 3D
- * engine and against today's 2D engine, over one fixed list of 40 seeds.
+ * targets"). It plays whole Beach Ball matches as a young child would, against the pure 3D engine,
+ * over one fixed list of 40 seeds. It played the retired 2D engine the same way until BB1.25, and
+ * tests/fixtures/beach-2d-child-bot.json keeps what it measured there.
  *
  * The bot is a player, not a cheat. Its eyes are `Look`: the balls' places and speeds, whether each
  * ball is waiting to be served, and its own paddle. Nothing of Bibi's is in there, so it cannot read
  * her plans. Its hand is one finger: it touches down on its paddle as the match starts, only ever
- * drags, and never lifts. Both engines are driven at 60 Hz through the inputs their boards send.
+ * drags, and never lifts. The engine is driven at 60 Hz through the inputs its board sends.
  */
-import { PADDLE_CONTACT } from "../../src/arcade/action/arena";
-import { beachFrameStep } from "../../src/arcade/action/controls";
-import { beachLevel, beachResult, createBeach, paddleWidth as width2D, type BeachState } from "../../src/arcade/games/beach-ball/engine";
 import { CONTACT_Y, TICK } from "../../src/arcade/games/beach-ball/play/constants";
 import { beachPlayReduce, beachPlayStep, createBeachPlay, paddleWidth as width3D, type BeachPlayState, type Strength } from "../../src/arcade/games/beach-ball/play/engine";
 import { nextRandom, type LevelId } from "../../src/arcade/types";
@@ -47,7 +45,7 @@ export type Look = {
   /** The centre of the bot's own paddle, and its width. */
   paddle: number;
   width: number;
-  /** The line the ball's centre touches the front of the bot's paddle on: 511 u in 3D, 513 u in 2D. */
+  /** The line the ball's centre touches the front of the bot's paddle on: 511 u in 3D, and 513 u in the retired 2D engine. */
   contactY: number;
 };
 
@@ -161,24 +159,6 @@ export function play3D(seed: number, o: MatchSetup, watch?: Watch, hold = FINAL_
     watch?.(before, s);
   }
   return { seed, won: s.winner === 0, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME, touches };
-}
-
-/**
- * One whole match against today's 2D Bibi, from the same seed, with the same bot, errors and
- * timeout. Each frame goes through the step today's board runs, which puts the paddle under the
- * finger and then plays one 60 Hz tick.
- */
-export function play2D(seed: number, o: MatchSetup): MatchRun {
-  const child = newChild(seed),
-    helper = o.helper ?? false;
-  let s: BeachState = createBeach(beachLevel(o.level ?? "w1-1"), seed, helper, "solo", o.strength),
-    frames = 0;
-  const look = (): Look => ({ balls: s.balls, paddle: s.paddles[0], width: width2D(s, 0), contactY: PADDLE_CONTACT[0] });
-  while (s.phase === "play" && frames < TIMEOUT_FRAMES) {
-    s = beachFrameStep(s, { x: [childFrame(child, look()), null], helper, finish: false }, FRAME);
-    frames++;
-  }
-  return { seed, won: beachResult(s)?.cleared === true, timedOut: s.phase === "play", scored: s.points[0], conceded: s.points[1], rally: s.ballRally, seconds: frames * FRAME, touches: [] };
 }
 
 /** The 40 matches of one setup, added up. */

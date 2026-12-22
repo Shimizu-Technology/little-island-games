@@ -115,8 +115,6 @@ vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null })
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 type Level = ArcadeLevel | "endless";

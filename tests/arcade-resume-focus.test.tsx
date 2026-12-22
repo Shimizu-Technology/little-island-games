@@ -139,8 +139,6 @@ vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => '' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: () => null }));
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
