@@ -1,5 +1,5 @@
 /**
- * Poko's pictures for the worlds that play the 3D canoe hold (spec: "Star unlocks dress Poko and Poko's
+ * Poko's pictures (spec: "Star unlocks dress Poko and Poko's
  * 2D art"). Poko the cargo captain perches beside the child's Islander and wears the star outfit chosen
  * in the closet; the outfit never changes the Islander, who keeps the child's own look (the family's
  * answer to Q2). Poko is drawn front on, as the 3D Poko faces the harbor camera, in the 3D model's own
@@ -10,7 +10,7 @@
  * shared Islander already stands, shows Poko alone again, cheering on a cleared round.
  *
  * This module is drawing code only: no harbor, engine, save or sound (tests/arcade-art-imports.test.ts
- * guards this). The shelf card and the moon canoe sticker keep today's illustrated picture.
+ * guards this). The shelf card and the moon canoe sticker keep their illustrated pictures.
  */
 import React from 'react';
 import { View } from 'react-native';

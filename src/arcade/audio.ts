@@ -10,7 +10,6 @@ import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { PALM_3D } from "./games/palm-patrol/play/switch";
 import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
-import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
 const tones: Record<string, AudioSource> = {
@@ -112,8 +111,7 @@ const palm3DTones: Record<string, () => AudioSource> = {
   "palm-boop": () => require("../../assets/arcade/kit/palm-boop.wav"),
 };
 /**
- * Canoe Cargo's 3D hold sounds (scripts/art/cargo-premium-sounds.mjs), loaded only while a world plays the
- * 3D hold (CARGO_3D), so today's 2D board loads nothing new. The slide click and the turn blip come back
+ * Canoe Cargo's 3D hold sounds (scripts/art/cargo-premium-sounds.mjs), loaded with Canoe Cargo. The slide click and the turn blip come back
  * fastest, so each has two voices; every other cue has one.
  */
 const cargo3DTones: Record<string, () => AudioSource> = {
@@ -169,7 +167,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones
       : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones
       : game === 'beach-ball' && BEACH_3D.size > 0 ? beach3DTones
-      : game === 'canoe-cargo' && CARGO_3D.size > 0 ? cargo3DTones : {};
+      : game === 'canoe-cargo' ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });

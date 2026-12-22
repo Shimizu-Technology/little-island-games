@@ -39,6 +39,7 @@ const shipped = vi.hoisted(() => ({ worlds: [] as string[] }));
 
 // The checkpoint's worlds, World 1 and Endless, set here on their own so this file keeps testing a world still
 // switched off. The app ships every world on since PP1.16 (tests/patrol-switch.test.ts checks that set).
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
   const on = real.PALM_3D as Set<string>;
@@ -145,8 +146,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: 
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));

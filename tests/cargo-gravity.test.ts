@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cargoStep, createCargo3D, spawnRow, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { ENDLESS_TIER_MS, fallMs } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { allLevelIds, worldOf } from "../src/arcade/types";
-import { cargoLevels as todayLevels } from "../src/arcade/games/canoe-cargo/engine";
+import { todayLevelRowMs } from "../src/arcade/games/canoe-cargo/cargo/prove";
 import { clone, holdOf, land, msUntil, position, press, run } from "./helpers/cargo";
 
 const PLANK = 1,
@@ -37,7 +37,8 @@ describe("steady gravity", () => {
     expect(ms.slice(0, 8)).toEqual([950, 925, 900, 875, 850, 825, 800, 775]);
     expect([ms[8], ms[15], ms[16], ms[23], ms[24], ms[31], ms[32], ms[39], ms[40], ms[47]]).toEqual([740, 600, 570, 465, 445, 389, 375, 340, 328, 300]);
     ms.forEach((m, i) => i && expect(m).toBeLessThan(ms[i - 1]));
-    for (const [i, id] of arcade.entries()) expect(ms[i] / 1000).toBeGreaterThan(todayLevels.find((l) => l.id === id)!.fall);
+    // Slower than the 2D game, Helper off, as measured before it was retired (cargo/prove.ts).
+    for (const [i, id] of arcade.entries()) expect(ms[i]).toBeGreaterThan(todayLevelRowMs(id, false, false));
     expect(Math.min(...ms)).toBe(300);
   });
 

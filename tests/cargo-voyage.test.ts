@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allLevelIds, type LevelId } from "../src/arcade/types";
-import { cargoLevel as todayLevel, createCargo as createToday } from "../src/arcade/games/canoe-cargo/engine";
+import { cargoLevel } from "../src/arcade/games/canoe-cargo/play/choose";
 import {
   cargoDone,
   cargoReduce,
@@ -60,6 +60,19 @@ function careless(s: CargoState, bundles: number): CargoState {
   return s;
 }
 
+/**
+ * The 2D game's opening row for each Number Voyage level, seed 3, measured from its engine before it was
+ * retired (CC1.18): the first column of its 4-wide gap, and the number on each of its 5 stuck crates.
+ */
+const TODAY_OPENING: Record<string, { gap: number; value: number }> = {
+  "learn-1": { gap: 1, value: 1 }, "learn-2": { gap: 2, value: 1 }, "learn-3": { gap: 3, value: 1 }, "learn-4": { gap: 4, value: 2 },
+  "learn-5": { gap: 5, value: 1 }, "learn-6": { gap: 0, value: 1 }, "learn-7": { gap: 1, value: 2 }, "learn-8": { gap: 2, value: 2 },
+};
+const todayOpening = (id: string) => Array.from({ length: COLS }, (_, c) => {
+  const { gap, value } = TODAY_OPENING[id];
+  return c >= gap && c < gap + 4 ? null : { stuck: true, kind: "crate", value };
+});
+
 describe("Number Voyage's eight levels", () => {
   it("keeps the ids learn-1 to learn-8, sends 4, 4, 5, 5, 6, 6, 7 and 7 canoes, and asks for the non-decreasing sums 9, 9, 12, 12, 15, 15, 18 and 21", () => {
     expect(VOYAGE).toEqual(Array.from({ length: 8 }, (_, i) => `learn-${i + 1}`));
@@ -68,8 +81,8 @@ describe("Number Voyage's eight levels", () => {
     expect(VOYAGE.map(voyageSum)).toEqual([9, 9, 12, 12, 15, 15, 18, 21]);
     expect([...VOYAGE_SUMS]).toEqual([9, 9, 12, 12, 15, 15, 18, 21]);
     VOYAGE_SUMS.forEach((sum, i) => i && expect(sum).toBeGreaterThanOrEqual(VOYAGE_SUMS[i - 1]));
-    // Today's names and ids stay; only the 3D rules are new.
-    for (const id of VOYAGE) expect(todayLevel(id)).toMatchObject({ id, world: "learn", index: Number(id.slice(6)) });
+    // The names and ids the levels have always had.
+    for (const id of VOYAGE) expect(cargoLevel(id)).toMatchObject({ id, world: "learn", index: Number(id.slice(6)), name: `Number voyage ${id.slice(6)}` });
   });
 
   it("deals parcels numbered 1, 2 and 3, and nothing else", () => {
@@ -88,7 +101,7 @@ describe("Number Voyage's eight levels", () => {
   it.each(VOYAGE)("%s opens with one row of 5 numbered stuck crates around today's 4-wide gap, numbered from its sum as today's are", (id) => {
     const s = createCargo3D(id, 3),
       keel = s.board.slice((ROWS - 1) * COLS),
-      today = createToday(todayLevel(id), 3, false).board.slice((ROWS - 1) * COLS);
+      today = todayOpening(id);
     expect(openingRows(id)).toBe(1);
     expect(s.board.slice(0, (ROWS - 1) * COLS).every((p) => p === null)).toBe(true);
     expect(keel.filter(Boolean)).toHaveLength(5);

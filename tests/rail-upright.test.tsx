@@ -32,6 +32,7 @@ const orientationModule = vi.hoisted(() => () => {
     unlockAsync: async () => { orient.calls.push('unlock'); if (orient.rejectUnlock) throw new Error('unlock refused'); },
   };
 });
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('expo-screen-orientation', orientationModule);
 vi.mock('react-native', () => ({
   View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView',
@@ -78,8 +79,6 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (i
 // The real play table, with its boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

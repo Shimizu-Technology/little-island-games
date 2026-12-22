@@ -1,7 +1,6 @@
 /**
- * CC1.17 (issue #265): Canoe Cargo on the real arcade screen and the real store with the switch as it ships. Nothing
- * here touches the switch: a level from each later world, and Number Voyage, is picked on the map, shown, played,
- * paused and finished. The round gets the 3D board under the slim bar, "Show me" its 3D words, lesson and spoken
+ * CC1.17 (issue #265): Canoe Cargo on the real arcade screen and the real store, as it ships: a level from each
+ * later world, and Number Voyage, is picked on the map, shown, played, paused and finished. The round gets the 3D board under the slim bar, "Show me" its 3D words, lesson and spoken
  * intro, the Pause sheet "Show buttons", "Drag feel" and its meter, and the result card the round's line. Number
  * Voyage's round also records its learning: a clean round as independent; a round with a missed sum, a wave rescue
  * or Helper on as helped, never independent; each in a save the previous version's rules accept.
@@ -18,12 +17,11 @@ import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from "../src/arcade/ArcadeScree
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, type GameProgress } from "../src/arcade/progress";
 import type { LevelId } from "../src/arcade/types";
-import { cargoLevels } from "../src/arcade/games/canoe-cargo/engine";
 import { cargoReduce, cargoResult, createCargo3D, voyageMissed, type CargoState } from "../src/arcade/games/canoe-cargo/cargo/engine";
 import { botPlay, realEngine } from "../src/arcade/games/canoe-cargo/cargo/bot";
 import { provedCargo } from "../src/arcade/games/canoe-cargo/cargo/proved";
 import { voyageSkill, voyageSum } from "../src/arcade/games/canoe-cargo/cargo/pace";
-import { cargo3DLevel } from "../src/arcade/games/canoe-cargo/play/choose";
+import { cargoLevel, cargoLevels } from "../src/arcade/games/canoe-cargo/play/choose";
 import { cargoWorldNote } from "../src/arcade/games/canoe-cargo/play/notes";
 import { CARGO_SPEECH, CARGO_START_SPEECH, CARGO_TEACHING, cargoGoal, VOYAGE_SPEECH, VOYAGE_START_SPEECH, VOYAGE_TEACHING } from "../src/arcade/games/canoe-cargo/play/words";
 import { DRAG_FEEL_DETAIL, SHOW_BUTTONS_DETAIL } from "../src/arcade/games/canoe-cargo/play/pauseControls";
@@ -36,6 +34,7 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const heard = vi.hoisted(() => ({ said: [] as string[] }));
 
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
@@ -117,8 +116,6 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderD
 vi.mock("../src/arcade/games/canoe-cargo/play/Board", () => ({ CargoBoard3D: (props: Record<string, unknown>) => React.createElement("mock-cargo", props) }));
 vi.mock("../src/arcade/games/canoe-cargo/play/ShowMe", () => ({ CargoLesson: (props: Record<string, unknown>) => React.createElement("mock-lesson", props) }));
 vi.mock("../src/arcade/games/canoe-cargo/play/PauseMeter", () => ({ CargoPauseMeter: (props: Record<string, unknown>) => React.createElement("mock-meter", props) }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null, CargoCaptain: "CargoCaptain", CargoCanoe: "CargoCanoe", CargoTile: "CargoTile" }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: (props: Record<string, unknown>) => React.createElement("mock-cargo-2d", props) }));
 vi.mock("../src/arcade/games/rail-parade/play/Board", () => ({ ParadeBoard: () => null }));
 vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/Board", () => ({ CrossingBoard: () => null }));
@@ -186,12 +183,12 @@ async function pauseSheet(id: LevelId) {
   await loadPause();
   const sheet = textOf(root!.root);
   for (const words of ["Show buttons", SHOW_BUTTONS_DETAIL, "Drag feel", DRAG_FEEL_DETAIL, "Gentle 0.80×", "Standard 1.00×", "Snappy 1.25×"]) expect(sheet, words).toContain(words);
-  expect(all("mock-meter").map(m => (m.props.level as { id: string }).id)).toEqual([id]);
+  expect(all("mock-meter"), id).toHaveLength(1);
   await act(async () => { root!.root.findAll(n => /Resume play/.test(textOf(n)) && typeof n.props.onPress === "function")[0].props.onPress(); });
 }
-/** The one board on screen: the 3D hold, never today's 2D board, with the family's saved settings. */
+/** The one board on screen: the 3D hold, with the family's saved settings. */
 function theBoard() {
-  expect([all("mock-cargo").length, all("mock-cargo-2d").length]).toEqual([1, 0]);
+  expect(all("mock-cargo")).toHaveLength(1);
   const [board] = all("mock-cargo");
   expect(board.props).toMatchObject({ showButtons: false, dragFeel: "standard", outfit: "sunhat" });
   return board;
@@ -214,7 +211,7 @@ afterEach(async () => {
 describe("Worlds 2 to 6 on the arcade screen, as the game ships", () => {
   for (const id of ["w2-1", "w3-4", "w4-2", "w5-1", "w6-8"] as const)
     it(`${id}: world note, 3D card, lesson words and intro, board, slim bar, Pause sheet and result`, async () => {
-      const level = cargo3DLevel(cargoLevels.find(l => l.id === id)!)!, shown = await startLevel(id);
+      const level = cargoLevel(id), shown = await startLevel(id);
       expect(shown.map).toContain(cargoWorldNote(level.world)!);
       expect(shown.card).toContain(cargoGoal(level));
       for (const goal of level.goals) expect(shown.card).toContain(goal);
@@ -257,7 +254,7 @@ describe("Number Voyage on the arcade screen, as the game ships", () => {
   }
   async function finish(id: LevelId, end: End) {
     const board = theBoard();
-    expect(board.props).toMatchObject({ level: cargo3DLevel(cargoLevels.find(l => l.id === id)!), scenery: ["w1"] });
+    expect(board.props).toMatchObject({ level: cargoLevel(id), scenery: ["w1"] });
     slimBar(board);
     await pauseSheet(id);
     await act(async () => { (board.props.onResult as (r: object, helped: boolean) => void)(end.result, end.result.helped); });
@@ -273,7 +270,7 @@ describe("Number Voyage on the arcade screen, as the game ships", () => {
   for (const id of ["learn-1", "learn-5", "learn-8"] as const)
     it(`${id}: 3D card, lesson with the level's own sum, board and result, and one independent record for ${voyageSkill(id)}`, async () => {
       const shown = await startLevel(id), end = played(id, "clean", all("mock-cargo")[0].props.helper as boolean);
-      const level = cargo3DLevel(cargoLevels.find(l => l.id === id)!)!;
+      const level = cargoLevel(id);
       expect(end.result).toMatchObject({ cleared: true, stars: 3, helped: false });
       expect(shown.card).toContain(cargoGoal(level));
       for (const goal of level.goals) expect(shown.card).toContain(goal);

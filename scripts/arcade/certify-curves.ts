@@ -5,6 +5,9 @@
  *   Helper off and on, with no hop limits (written to crossing/proved.ts and crossing-proofs.json by
  *   prove-crossing.ts).
  * - Palm Patrol: aim and time pars from the steady replay pace over eight seeds (see palm-replay.ts).
+ * - Canoe Cargo: eight bot-proved three-star seeds for each of its 56 levels (48 arcade levels and 8 Number
+ *   Voyage levels) and its Endless seeds, Helper off and on (written to cargo/proved.ts,
+ *   cargo-proofs.json and cargo-voyage-proofs.json by prove-cargo.ts).
  * Rail Parade's served seeds are proved by its planning bot instead: `npm run prove:parade` writes
  * parade/proved.ts (scripts/arcade/prove-parade.ts).
  * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays every pooled seed again.
@@ -29,4 +32,10 @@ if (want("palm-patrol")) {
   const levels = palmParsFromReplays(palmLevels);
   for (const [id, p] of Object.entries(levels)) console.log(`palm ${id} par ${p.par}s aim ${p.accuracy}`);
   write("src/arcade/games/palm-patrol/certified.ts", "{ par: number; accuracy: number }", levels);
+}
+
+if (want("canoe-cargo")) {
+  // Proves and writes Canoe Cargo's served seeds for all 56 levels and Endless. CARGO_PROOF_WORKERS proves levels in parallel.
+  const { certifyCargo } = await import("./prove-cargo");
+  await certifyCargo("all");
 }

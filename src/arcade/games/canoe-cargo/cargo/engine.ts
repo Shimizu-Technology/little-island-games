@@ -20,8 +20,6 @@
  * it has no hearts and no tides, and a full hold always gets the gentle "Tide makes room!" wave (the
  * same rescue), so it never ends in a loss. Every full row either makes the level's sum and sails two
  * canoes, or misses it and sails one; a missed row or a wave marks the round helped.
- *
- * Today's 2D Canoe Cargo (../engine.ts) is separate and unchanged.
  */
 import type { ArcadeResult } from "../../../types";
 import { bundleCells, bundles, cargoKinds, drawBundle, NUDGES, type CargoKind, type CargoPiece, type Cell } from "./bundles";

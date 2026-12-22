@@ -1,6 +1,6 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { OutfitId } from '../../../progress';
-import type { CargoKind } from '../engine';
+import type { CargoKind } from '../cargo/bundles';
 import type { HarborIslanderPose } from './stance';
 import type { HarborInsets, HarborMode } from './view';
 import type { HarborScenery } from './worldScenery';

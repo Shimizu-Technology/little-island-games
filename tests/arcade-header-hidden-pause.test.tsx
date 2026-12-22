@@ -9,13 +9,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeLevel } from '../src/arcade/types';
 
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 // Every board below is a stub that draws nothing. A game that starts returning "hidden" therefore fails this
 // file until it renders that game's real board here: replace its stub with the real module and what it needs.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

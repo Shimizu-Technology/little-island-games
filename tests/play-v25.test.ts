@@ -6,7 +6,10 @@ import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade
 import { paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { createReef, reefLevel, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import { createPalm, palmLevel, palmWorkedHint, palmTransition } from "../src/arcade/games/palm-patrol/engine";
-import { createCargo, cargoLevel, cargoRowPreview, cargoTransition, COLS, ROWS } from "../src/arcade/games/canoe-cargo/engine";
+import { cargoReduce, createCargo3D, spawnRow } from "../src/arcade/games/canoe-cargo/cargo/engine";
+import { cargoRowPreview } from "../src/arcade/games/canoe-cargo/cargo/voyage";
+import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
+import { land } from "./helpers/cargo";
 import { songChunks } from "../src/arcade/games/shell-song/engine";
 import * as coconut from "../src/board/coconut-drop/engine";
 import * as nets from "../src/board/fishing-nets/engine";
@@ -70,13 +73,14 @@ describe("2.5 play guidance and comfortable pacing", () => {
     expect(palmTransition(s, { type: "help" }).helped).toBe(true);
   });
   it("Cargo preview agrees with the real row bonus", () => {
-    const s = createCargo(cargoLevel("learn-1"), 1, false);
-    s.board = Array(COLS * ROWS).fill(null);
-    for (let c = 0; c < 5; c++) s.board[(ROWS - 1) * COLS + c] = { kind: "crate", value: 1, stuck: false };
-    s.piece = { shape: 0, turn: 0, kind: "crate", value: 1 }; s.col = 5;
+    // Number Voyage 1 asks for 9: seven 1s in the bottom row, and a lying two-parcel bundle of 1s over its last two spaces.
+    const start = createCargo3D("learn-1", 1), board = Array(COLS * ROWS).fill(null);
+    for (let c = 0; c < COLS - 2; c++) board[(ROWS - 1) * COLS + c] = { kind: "crate", value: 1, stuck: false };
+    const piece = { ...start.piece, bundle: 0, turn: 0, value: 1 };
+    const s = { ...start, board, piece, row: spawnRow(piece), col: COLS - 2 };
     const preview = cargoRowPreview(s).find(p => p.row === ROWS - 1)!;
     expect(preview.sum).toBe(9); expect(preview.canoes).toBe(2);
-    expect(cargoTransition(s, { type: "drop" }).canoes).toBe(2);
+    expect(land(cargoReduce(s, { type: "drop" })).canoes).toBe(2);
   });
   it("listening chunks preserve every note in order", () => {
     const pattern = Array.from({ length: 15 }, (_, i) => i % 6);

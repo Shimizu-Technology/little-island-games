@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BufferGeometry, InstancedMesh, Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { bundles, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { VOYAGE_SUMS, voyageSum } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';

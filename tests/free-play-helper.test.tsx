@@ -5,8 +5,8 @@
  * the switch empty every game's Free Play line is word for word what program/4.0 showed.
  * PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so this file empties it as it loads
  * (today's 2D entry is what the Palm Patrol tests below switch) and checks the shipped worlds' Free Play line on
- * their own. CC1.17 ships Canoe Cargo's switch with every world, Number Voyage and Endless, so it is emptied and
- * checked the same way.
+ * their own. Canoe Cargo has only its 3D hold since its 2D game was retired (CC1.18): it gives its own Free Play line,
+ * checked on its own below.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -22,13 +22,12 @@ import { FLIGHT_ENDLESS_HELPER } from '../src/arcade/games/fruit-bat-flight/play
 import { withPalm3D } from '../src/arcade/games/palm-patrol/play/entry';
 import { PALM_3D } from '../src/arcade/games/palm-patrol/play/switch';
 import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/words';
-import { withCargo3D } from '../src/arcade/games/canoe-cargo/play/entry';
 import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import type { ArcadeGame, ArcadeId, WorldId } from '../src/arcade/types';
-import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('react-native', () => ({ View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView', useWindowDimensions: () => ({ width: screen.width, height: screen.height, fontScale: screen.fontScale }), AppState: { addEventListener: () => ({ remove() {} }) } }));
@@ -68,8 +67,6 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (i
 // The real play table, with its boards, pictures and lessons stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -90,8 +87,6 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   palmShipped.worlds = [...served]; served.clear();
   return actual;
 });
-// Canoe Cargo's switch is emptied the same way, so the tests below switch today's 2D entry.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   // Every real entry as it is, except that its board is a stand-in that records what the screen gives it.
@@ -108,7 +103,6 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Wren', 'wren'), 'wren') });
 });
 // The worlds this file emptied go back once it is done.
-afterAll(restoreCargoSwitch);
 afterAll(() => { const palm = PALM_3D as Set<string>; palm.clear(); for (const w of palmShipped.worlds) palm.add(w); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -150,7 +144,8 @@ describe('with the switches empty', () => {
     expect(Object.keys(arcadePlays).sort()).toEqual(arcadeGames.map(g => g.id).sort());
   });
 
-  for (const id of Object.keys(TODAY) as ArcadeId[]) {
+  // Canoe Cargo's line is its 3D hold's own (below).
+  for (const id of (Object.keys(TODAY) as ArcadeId[]).filter(id => id !== 'canoe-cargo')) {
     it(`${id}: Free Play shows today's Helper line on the card and the Pause sheet`, async () => {
       const s = await freePlayHelper(game(id));
       expect(s.card, 'card').toEqual([TODAY[id]]);
@@ -158,8 +153,8 @@ describe('with the switches empty', () => {
     });
   }
 
-  it('only Fruit Bat gives its own Free Play line, and the line comes from its entry', () => {
-    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id)).toEqual(['fruit-bat-flight']);
+  it('only Fruit Bat and Canoe Cargo give their own Free Play line, and the line comes from the entry', () => {
+    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id).sort()).toEqual(['canoe-cargo', 'fruit-bat-flight']);
     const flight = arcadePlays['fruit-bat-flight'].helperDetail as (learning: boolean, level?: 'endless') => string;
     for (const learning of [false, true]) expect(flight(learning, 'endless')).toBe(TODAY['fruit-bat-flight']);
   });
@@ -237,39 +232,12 @@ describe('Palm Patrol with a test\'s own switch (PP1.14; the set this file empti
   }
 });
 
-describe('Canoe Cargo with a test\'s own switch (CC1.15; the set this file emptied stays empty)', () => {
-  const id: ArcadeId = 'canoe-cargo';
-  const original: ArcadePlay = arcadePlays[id];
-  afterEach(() => { arcadePlays[id] = original; });
-  // The switched entry, keeping this file's stand-in board and no Pause meter, so no 3D board loads in Node.
-  const switched = (set: (WorldId | 'endless')[]) => ({ ...withCargo3D(original, new Set(set)), Board: original.Board, PauseExtra: undefined });
-
-  it('shows the 3D hold\'s Free Play Helper line as it ships (every world, Number Voyage and Endless)', async () => {
-    expect(cargoShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-    arcadePlays[id] = switched(cargoShipped.worlds as (WorldId | 'endless')[]);
-    const s = await freePlayHelper(game(id));
+describe('Canoe Cargo as it ships', () => {
+  it('shows the 3D hold\'s Free Play Helper line, with no stars promised, on the card and the Pause sheet', async () => {
+    const s = await freePlayHelper(game('canoe-cargo'));
     expect(s.card, 'card').toEqual([CARGO_FREE_PLAY_HELPER]);
     expect(s.pause, 'Pause sheet').toEqual([CARGO_FREE_PLAY_HELPER]);
+    expect(CARGO_FREE_PLAY_HELPER).toMatch(/no level stars/i);
+    expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
   });
-
-  for (const set of [['endless'], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
-    it(`shows the 3D hold's Free Play Helper line, with no stars promised, while Endless plays in 3D (${set.join(' ')})`, async () => {
-      arcadePlays[id] = switched(set);
-      const s = await freePlayHelper(game(id));
-      expect(s.card, 'card').toEqual([CARGO_FREE_PLAY_HELPER]);
-      expect(s.pause, 'Pause sheet').toEqual([CARGO_FREE_PLAY_HELPER]);
-      expect(CARGO_FREE_PLAY_HELPER).toMatch(/no level stars/i);
-      expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
-    });
-  }
-
-  for (const set of [[], ['w1'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn']] as (WorldId | 'endless')[][]) {
-    it(`keeps the screen's own Free Play line when the switch leaves Endless on today's board (${set.join(' ') || 'empty'})`, async () => {
-      arcadePlays[id] = set.length ? switched(set) : withCargo3D(original, new Set());
-      if (!set.length) expect(arcadePlays[id]).toBe(original);
-      const s = await freePlayHelper(game(id));
-      expect(s.card, 'card').toEqual([SCREEN_LINE]);
-      expect(s.pause, 'Pause sheet').toEqual([SCREEN_LINE]);
-    });
-  }
 });

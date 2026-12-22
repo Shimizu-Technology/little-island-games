@@ -1,22 +1,19 @@
 /**
- * CC1.20 (#262): the 3D Number Voyage board as React mounts it, with a test-supplied CARGO_3D set
- * holding "learn" (this file empties the exported set as it loads). The GL surface, the harbor and the touch surface are
+ * CC1.20 (#262): the 3D Number Voyage board as React mounts it. The GL surface, the harbor and the touch surface are
  * stand-ins that record what the board asks of them; the round itself is real, on a proved seed.
  *
  * Covers: the harbor framed in Number Voyage mode, no hearts and the level's sum in their place, the
  * live row sums read from the rules' own `cargoRowPreview` (portrait band, landscape right-dock card),
  * matching rows marked in gold and in words, the "Tide makes room!" wave and its Continue (focused for
- * VoiceOver, Space and Enter wake it, a waking touch only wakes), and the copy behind the switch.
+ * VoiceOver, Space and Enter wake it, a waking touch only wakes), and Number Voyage's card and words.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import type { CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
-import type { ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, LevelId } from '../src/arcade/types';
-import { cargoShipped, restoreCargoSwitch } from './helpers/cargo-switch';
 
 type Touch = { begin(): void; slide(c: number): void; pull(on: boolean): void; flick(): void; tap(): void; lift(): void; active: boolean; label: string };
 const runtime = vi.hoisted(() => ({
@@ -58,13 +55,10 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
   },
 }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel, cargoScoredSeed, voyageGoals, CARGO_3D } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { withCargo3D } = await import('../src/arcade/games/canoe-cargo/play/entry');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
+const { cargoScoredSeed, voyageGoals, cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
+const { cargoPlay } = await import('../src/arcade/games/canoe-cargo/play/entry');
 const { cargoResult, cellsAt, createCargo3D, landingRow } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { cargoRowPreview } = await import('../src/arcade/games/canoe-cargo/cargo/voyage');
 const { cargoTarget, voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
@@ -76,8 +70,7 @@ const { buttonRects } = await import('../src/arcade/games/canoe-cargo/play/butto
 const Cards = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/Cards')>('../src/arcade/games/canoe-cargo/play/Cards');
 const { bundles } = await import('../src/arcade/games/canoe-cargo/cargo/bundles');
 
-const ON = new Set(['learn'] as const);
-const LEARN = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;
+const LEARN = (id: LevelId) => cargoLevel(id);
 const FRAME = 1 / 60;
 const PORTRAIT = { width: 390, height: 797 };
 const LANDSCAPE = { width: 844, height: 369 };
@@ -290,7 +283,7 @@ describe('the Deck and Next cards in Number Voyage', () => {
     frames(2);
     for (const type of ['DeckCard', 'NextCard']) expect(tree!.root.findAll((n) => (n.type as unknown) === type)[0].props.numbered, type).toBe(true);
     act(() => tree?.unmount());
-    mount({ level: cargo3DLevel(cargoLevel('w1-1'), new Set(['w1'] as const))! });
+    mount({ level: cargoLevel('w1-1') });
     frames(2);
     for (const type of ['DeckCard', 'NextCard']) expect(tree!.root.findAll((n) => (n.type as unknown) === type)[0].props.numbered, type).toBe(false);
   });
@@ -386,7 +379,7 @@ describe('"Tide makes room!" and Continue', () => {
   });
 
   it('moves VoiceOver to Continue after a Big Wave Rescue in World 1 too, naming the hearts left, one or more', () => {
-    const level = cargo3DLevel(cargoLevel('w1-1'), new Set(['w1'] as const))!;
+    const level = cargoLevel('w1-1');
     mount({ level });
     frames(2);
     const said: string[] = [];
@@ -470,30 +463,9 @@ describe('"Tide makes room!" and Continue', () => {
   });
 });
 
-describe('Number Voyage\'s card, Helper words and result line, behind the off switch', () => {
-  /** Today's entry, as far as the wrapper reads it: its own levels, goal and Helper words. */
-  const today = {
-    levels: (['learn-1', 'learn-8', 'w1-1'] as const).map((id) => cargoLevel(id)),
-    level: (id: LevelId) => cargoLevel(id),
-    goal: () => 'today goal',
-    helperDetail: 'today helper',
-    learningSkill: () => null,
-    Board: () => null,
-    speech: () => 'arcade-cargo-sum',
-  } as unknown as ArcadePlay;
-
-  it('ships with "learn" on', () => {
-    expect(cargoShipped.worlds).not.toBeNull();
-    expect(cargoShipped.worlds).toContain('learn');
-  });
-
-  it('plays today\'s own entry with the switch empty', () => {
-    expect(CARGO_3D.size).toBe(0);
-    expect(withCargo3D(today)).toBe(today);
-  });
-
-  it('gives Number Voyage its card goals, goal line and Helper words only when "learn" is in the set', () => {
-    const play = withCargo3D(today, ON);
+describe('Number Voyage\'s card, goal line and Helper words', () => {
+  it('gives Number Voyage its card goals, goal line and Helper words', () => {
+    const play = cargoPlay({ clearedTitle: 'x', learningSkill: () => null });
     const learn = play.level('learn-1');
     expect(learn.goals).toEqual(voyageGoals(4, 9));
     expect(learn.goals).toEqual(['Send 4 canoes', 'Miss 9 in one row at most, with no wave', 'Make 9 in every row, with no wave']);
@@ -503,21 +475,12 @@ describe('Number Voyage\'s card, Helper words and result line, behind the off sw
     const helper = (level: ArcadeLevel) => (typeof play.helperDetail === 'function' ? play.helperDetail(true, level) : play.helperDetail);
     expect(helper(learn)).toBe('Highlights a helpful spot. Same stars.');
     expect(words.VOYAGE_HELPER).toBe('Highlights a helpful spot. Same stars.');
-    // World 1 is not switched on here: it keeps today's card and words.
+    // A World 1 level keeps the hold's own card and words.
     const w1 = play.level('w1-1');
-    expect(w1).toBe(today.level('w1-1'));
-    expect(play.goal!(w1, false)).toBe('today goal');
-    expect(helper(w1)).toBe('today helper');
-  });
-
-  it('keeps Number Voyage on today\'s card and words when only other worlds are on', () => {
-    const play = withCargo3D(today, new Set(['w1', 'endless'] as const));
-    const learn = play.level('learn-1');
-    expect(learn).toBe(today.level('learn-1'));
-    expect(play.goal!(learn, false)).toBe('today goal');
-    expect(typeof play.helperDetail === 'function' ? play.helperDetail(true, learn) : play.helperDetail).toBe('today helper');
-    expect(words.cargoHelperFor(cargoLevel('learn-1'), new Set(['w1'] as const))).toBe(words.CARGO_HELPER_2D);
-    expect(words.cargoHelperFor(cargoLevel('w1-1'), new Set(['w1', 'learn'] as const))).toBe(words.CARGO_HELPER);
+    expect(play.goal!(w1, false)).toBe('Pack full rows. Send 4 canoes sailing.');
+    expect(helper(w1)).toBe(words.CARGO_HELPER);
+    expect(words.cargoHelperFor(cargoLevel('learn-1'))).toBe(words.VOYAGE_HELPER);
+    expect(words.cargoHelperFor(cargoLevel('w1-1'))).toBe(words.CARGO_HELPER);
   });
 });
 
@@ -541,7 +504,7 @@ describe('what the board draws over the harbor, and the slim bar on a phone', ()
   });
 
   it('draws the bar\'s pills closer at 390 points from the first bundle on, and at their usual size on an iPad', () => {
-    const level = cargo3DLevel(cargoLevel('w2-6'), new Set(['w2'] as const))!;
+    const level = cargoLevel('w2-6');
     const look = (id: string) => Object.assign({}, ...[byId(id)[0].findAll((n) => (n.type as unknown) === 'Text')[0].props.style].flat(9).filter(Boolean));
     mount({ level, helper: true });
     frames(2);

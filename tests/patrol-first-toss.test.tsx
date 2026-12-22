@@ -35,6 +35,7 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
 // World 1 switched on for this file, whatever the app ships with (World 1 and Endless since PP1.11).
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/arcade/games/palm-patrol/play/switch", () => ({ PALM_3D: new Set(["w1"]) }));
 vi.mock("../src/state/storage", () => ({
   storage: {
@@ -133,8 +134,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPa
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));

@@ -1,24 +1,21 @@
 /**
- * CC1.10 (issue #256): Poko's pictures. With World 1, Number Voyage and Endless switched on (here, inside
- * the test only, whatever the app ships), every Canoe Cargo picture shows Poko's own art: the
- * level card, map and Pause sheet show the child's own Islander with Poko on his piling, the closet shows
- * Poko alone in each of the four outfits, and the result card shows Poko alone beside the shared Islander.
- * Every screen that shows an Islander shows exactly one, the child's own, and no screen ever shows Kiko. A
- * world still switched off keeps today's canoe picture and 2D board, and the shelf, Home icon and moon
- * canoe sticker keep today's illustrated picture.
+ * CC1.10 (issue #256): Poko's pictures. Every Canoe Cargo picture shows Poko's own art: the level card, map
+ * and Pause sheet show the child's own Islander with Poko on his piling, the closet shows Poko alone in each
+ * of the four outfits, and the result card shows Poko alone beside the shared Islander. Every screen that
+ * shows an Islander shows exactly one, the child's own, and no screen ever shows Kiko. The shelf, Home icon
+ * and moon canoe sticker keep their illustrated picture.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
-import { cargoLevels } from "../src/arcade/games/canoe-cargo/engine";
-import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { cargoLevels } from "../src/arcade/games/canoe-cargo/play/choose";
 import { POKO_COAT, POKO_PAINT, PokoArt } from "../src/arcade/games/canoe-cargo/play/pictures";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -27,22 +24,12 @@ import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import type { LevelId } from "../src/arcade/types";
-import { restoreCargoSwitch } from "./helpers/cargo-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// The checkpoint's worlds and Number Voyage, switched on for this file only, whatever the app ships.
-vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => {
-  const real = await importOriginal<typeof import("../src/arcade/games/canoe-cargo/play/switch")>();
-  const on = (await import("./helpers/cargo-switch")).emptyCargoSwitch(real).CARGO_3D as Set<string>;
-  on.add("w1");
-  on.add("learn");
-  on.add("endless");
-  return real;
-});
-afterAll(restoreCargoSwitch);
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
@@ -137,8 +124,6 @@ vi.mock("../src/arcade/games/canoe-cargo/play/lazy", () => ({
   LazyCargoBoard3D: (props: Record<string, unknown>) => React.createElement("mock-cargo-3d", props),
   CargoPauseExtra: () => null,
 }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: (props: Record<string, unknown>) => React.createElement("mock-cargo-2d", props) }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
 vi.mock("../src/arcade/games/palm-patrol/play/Board", () => ({ PatrolBoard: () => null }));
 vi.mock("../src/arcade/games/palm-patrol/play/PauseMeter", () => ({ PalmPauseMeter: () => null }));
 vi.mock("../src/arcade/games/rail-parade/play/Board", () => ({ ParadeBoard: () => null }));
@@ -207,7 +192,7 @@ const skipLesson = async () => {
 };
 const pauseSheet = () => root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto" && textOf(n).includes("Your game is paused"));
 /** Starts the level on the open card and returns the board it plays. */
-async function start(kind: "mock-cargo-3d" | "mock-cargo-2d") {
+async function start(kind: "mock-cargo-3d") {
   const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
   await skipLesson();
@@ -273,15 +258,13 @@ describe("Poko on his piling", () => {
   });
 });
 
-describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switched on in this file only", () => {
-  it("is switched on here for World 1, Number Voyage and Endless only, and pictures only those", () => {
-    expect([...CARGO_3D].sort()).toEqual(["endless", "learn", "w1"]);
-    for (const w of ["w1", "learn", "endless"] as const) expect(play.heroWithIslander?.(w), w).toBe(true);
-    for (const w of cargo.worlds.filter(w => !["w1", "learn"].includes(w.id))) expect(play.heroWithIslander?.(w.id), w.id).toBe(false);
+describe("Canoe Cargo's pictures", () => {
+  it("pictures the Islander with Poko in every world, Number Voyage and Endless", () => {
+    for (const w of [...cargo.worlds.map(w => w.id), "endless" as const]) expect(play.heroWithIslander?.(w), w).toBe(true);
     expect(play.islanderAlone).toBeUndefined();
   });
 
-  it("draws the child's Islander with Poko in each outfit, Poko alone without them, and today's picture otherwise", async () => {
+  it("draws the child's Islander with Poko in each outfit, Poko alone without them, and the illustrated picture with no companion", async () => {
     for (const outfit of outfitIds) {
       for (const happy of [false, true]) {
         await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="canoe-cargo" outfit={outfit} size={108} happy={happy} companion="pair" /></IslanderLookContext.Provider>); });
@@ -307,7 +290,7 @@ describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switch
     }
   });
 
-  it("on the map: World 1 and Number Voyage show the Islander with Poko in the chosen outfit, a switched-off world today's picture", async () => {
+  it("on the map: every world and Number Voyage show the Islander with Poko in the chosen outfit", async () => {
     const person = emptyArcadeLearner();
     person.games["canoe-cargo"] = starlightProgress();
     await act(async () => {
@@ -318,7 +301,7 @@ describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switch
         </IslanderLookContext.Provider>,
       );
     });
-    for (const world of ["World 1", "Discover"]) {
+    for (const world of ["World 1", "World 2", "World 3", "Discover"]) {
       await pressTab(world);
       const banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
       expect(banner.findByProps({ testID: "cargo-hero-pair" }), world).toBeDefined();
@@ -328,17 +311,9 @@ describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switch
     }
     // The map's closet button still says "Dress Poko".
     expect(textOf(root!.root)).toContain("Dress Poko");
-    for (const world of ["World 2", "World 3"]) {
-      await pressTab(world);
-      const banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
-      expect(pokos(banner), world).toHaveLength(0);
-      expect(count(banner, "Islander"), world).toBe(0);
-      noKiko(banner, world);
-      expect(banner.findByType(Image).props.source, world).toBe(TODAY);
-    }
   });
 
-  for (const [tab, id] of [["World 1", "w1-1"], ["Discover", "learn-1"]] as const) {
+  for (const [tab, id] of [["World 1", "w1-1"], ["World 2", "w2-1"], ["Discover", "learn-1"]] as const) {
     it(`${id}'s card, Pause and result show Poko in the saved outfit with exactly one Islander; the round's 3D Poko wears it`, async () => {
       saveWith(starlightProgress(), true);
       await act(async () => { root = TestRenderer.create(screen()); });
@@ -417,33 +392,6 @@ describe("Canoe Cargo's pictures, with World 1, Number Voyage and Endless switch
     const saved = JSON.parse(db.raw!);
     expect(saved.arcade.people.tester.games["canoe-cargo"].outfit).toBe("explorer");
     expect(saved.learning).toEqual(before);
-  });
-
-  it("a switched-off world's card, Pause and result keep today's picture and 2D board", async () => {
-    saveWith(starlightProgress());
-    await act(async () => { root = TestRenderer.create(screen()); });
-    await pressTab("World 2");
-    await act(async () => { root!.root.findByProps({ testID: "level-w2-1" }).props.onPress(); });
-    const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
-    expect(pokos(card)).toHaveLength(0);
-    expect(count(card, "Islander")).toBe(0);
-    noKiko(card, "w2 card");
-    expect(card.findByType(Image).props.source).toBe(TODAY);
-    const board = await start("mock-cargo-2d");
-    expect(root!.root.findAll(n => String(n.type) === "mock-cargo-3d")).toHaveLength(0);
-    expect(board.props.outfit).toBe("starlight");
-
-    await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
-    const [sheet] = pauseSheet();
-    expect(pokos(sheet)).toHaveLength(0);
-    expect(count(sheet, "Islander")).toBe(0);
-    expect(sheet.findByType(Image).props.source).toBe(TODAY);
-    await act(async () => { (board.props.onResult as (r: object) => void)({ cleared: true, stars: 3, score: 280, detail: "Rows 9" }); });
-
-    const result = root!.root.findByProps({ testID: "arcade-result-screen" });
-    expect(pokos(result)).toHaveLength(0);
-    noKiko(result, "w2 result");
-    expect(result.findByType(Image).props.source).toBe(TODAY);
   });
 
   it('keeps the shelf, Home icon and "moon-canoe" sticker on today\'s illustrated picture', async () => {

@@ -13,6 +13,7 @@ import { ALL_3D, MIXED_3D, MODES, ROUNDS, shownNames, type BeachSwitch } from '.
 
 // This is the test's own switch, read wherever the shipped, empty one is asked for.
 const given = vi.hoisted(() => ({ on: new Set<string>() as ReadonlySet<string> }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', async original => {
   const actual = await original<typeof import('../src/arcade/games/beach-ball/play/choose')>();
   return { ...actual, playsBeach3D: (level: ArcadeLevel | 'endless') => actual.playsBeach3D(level, given.on as BeachSwitch) };
@@ -20,8 +21,6 @@ vi.mock('../src/arcade/games/beach-ball/play/choose', async original => {
 vi.mock('react-native', () => ({ View: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

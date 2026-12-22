@@ -28,6 +28,7 @@ const db = vi.hoisted(() => ({ raw: null as string | null }));
 // How many boards have mounted, and where the screen sends VoiceOver or TalkBack when a sheet closes.
 const mounts = vi.hoisted(() => ({ n: 0 }));
 const reader = vi.hoisted(() => ({ sent: [] as unknown[] }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { reader.sent.push(node); } }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
@@ -70,8 +71,6 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (i
 // The real play table, with its boards, pictures and lessons stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

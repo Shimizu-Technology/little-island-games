@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
 import speech from "../scripts/arcade-speech.json";
 import { arcadeGames } from "../src/arcade/registry";
@@ -5,11 +6,10 @@ import { arcadePlays } from "../src/arcade/plays";
 import { allLevelIds, arcadeIds } from "../src/arcade/types";
 import { validPracticeSettings } from "../src/practice/types";
 // Exercise the actual declarative table without loading native renderers in Node.
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
@@ -119,12 +119,11 @@ describe("one play table for the arcade", () => {
     const { LazyParadeLesson } = await import("../src/arcade/games/rail-parade/play/lazy");
     const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
     const { Demo } = await import("../src/arcade/action/Teaching");
+    const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
       const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> } | null)({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });
-      // With some of its worlds in 3D, Canoe Cargo has its own lesson for those levels only. Asked with no level, as here,
-      // it draws nothing, and the screen's built-in lesson stays.
       if (!el) return null;
       const { onTone: _onTone, ...props } = el.props;
       return { type: el.type, props };
@@ -137,7 +136,15 @@ describe("one play table for the arcade", () => {
       expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
       expect(teach("palm-patrol", learning)).toEqual({ type: Demo, props: { palm: true, learning } });
       expect(teach("beach-ball", learning)).toEqual({ type: Demo, props: { palm: false, learning } });
-      for (const id of ["reef-builder", "shell-song", "canoe-cargo"] as const) expect(teach(id, learning), id).toBeNull();
+      // Canoe Cargo's lesson is a round in the 3D hold, loaded when first shown; asked with no level, as here, it
+      // follows the learning flag and has no sum of its own (tests/cargo-first-bundle.test.tsx shows it by level).
+      const cargo = teach("canoe-cargo", learning)!;
+      expect(cargo.type).toBe(Suspense);
+      expect(cargo.props.fallback).toBeNull();
+      const lesson = cargo.props.children as { type: unknown; props: Record<string, unknown> };
+      expect(lesson.type).toBe(CargoLesson3D);
+      expect(lesson.props).toEqual({ learning, sum: undefined, outfit: "sunhat", active: true, goal: "Goal" });
+      for (const id of ["reef-builder", "shell-song"] as const) expect(teach(id, learning), id).toBeNull();
     }
     // The intro keeps its keys; the new words replace the clips in place (tests/arcade-unrecorded.test.tsx).
     const crab = arcadePlays["crab-crossing"];

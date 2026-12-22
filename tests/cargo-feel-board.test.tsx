@@ -36,15 +36,13 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({ CargoSurface: (
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
 
 const { CargoBoard3D, calloutSize } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
+const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const { bundles, highWater } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { CALLOUT_SECONDS } = await import('../src/arcade/games/canoe-cargo/play/effects');
 const { COUNT_SLIDE_MS } = await import('../src/arcade/games/canoe-cargo/play/controller');
 const { holdOf } = await import('./helpers/cargo');
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = cargo3DLevel(cargoLevel('w1-8'), ON)!;
+const W1 = cargoLevel('w1-8');
 const FRAME = 1 / 60;
 const MAST = bundles.findIndex((b) => b.id === 'canoe-mast');
 

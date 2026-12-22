@@ -4,8 +4,7 @@
  * they make a 2-row cluster in the right dock's `buttons` item, three on top and two below. Pure, so
  * every framing row is checked without a screen.
  *
- * Buttons are numbered by index in the order the bar shows them, the same order as today's 2D bar:
- * slide left, turn, slide right, lower while held, and land.
+ * Buttons are numbered by index in the order the bar shows them: slide left, turn, slide right, lower while held, and land.
  */
 import type { HarborFraming, Rect } from '../three/view';
 import type { PressAction } from './held';

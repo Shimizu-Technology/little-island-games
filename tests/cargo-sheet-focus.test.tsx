@@ -8,8 +8,7 @@
  * screen, with its own open and close animations on timers, which the test moves), its header, the level map, the play
  * table with Canoe Cargo's 3D entry, the board, and the round on a proved seed. Only the GL surface, the
  * 3D stage and the native touch surface are stand-ins. The reader-focus call is the real one; only the
- * native accessibility event under it is recorded. World 1 and Free Play play in 3D through a switch
- * set of this test's own; the app ships every world, Number Voyage and Free Play on (CC1.17).
+ * native accessibility event under it is recorded.
  */
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -24,6 +23,7 @@ const gl = vi.hoisted(() => ({ stage: null as null | { onFrame: GLFrame; active:
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/state/storage', () => ({
   storage: {
     get: async () => db.raw,
@@ -111,8 +111,6 @@ vi.mock('../src/islander/rig/Islander', () => ({ Islander: 'Islander', IslanderD
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -121,9 +119,6 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => '' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
 
-// This test's own switch: World 1 and Free Play play in 3D. Every reader of CARGO_3D (the play entry, the
-// lazy board and the Pause sheet's controls) reads it through this module.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', () => ({ CARGO_3D: new Set(['w1', 'endless']) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
     gl.stage = p;
@@ -227,13 +222,8 @@ afterEach(async () => {
   }
 });
 
-describe('the switch', () => {
-  it('ships with every world, Number Voyage and Endless on', async () => {
-    const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
-    expect([...actual.CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-  });
-
-  it('is this test\'s own, and W1-1 plays the 3D board under the "controls" bar', () => {
+describe('the header', () => {
+  it('W1-1 plays the 3D board under the "controls" bar', () => {
     const play = arcadePlays['canoe-cargo'];
     expect(play.headerMode?.(play.level('w1-1'), { width: 390, height: 844, players: 1 } as never)).toBe('controls');
   });

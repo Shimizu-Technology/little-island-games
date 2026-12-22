@@ -1,14 +1,12 @@
 /**
  * CC1.19 (#257): the saved Drag feel, the optional buttons' held presses (DAS 170 ms, ARR 50 ms, and
- * the piece token that stops a held button on lock) and the web keyboard, on the real 3D engine.
- * World 1 and Free Play are switched on with a set of this test's own; the app ships
- * every world, Number Voyage and Free Play on (CC1.17).
+ * the piece token that stops a held button on lock) and the web keyboard, on the real 3D engine, in
+ * World 1 and Free Play.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { createCargo3D, spawnRow, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { BREATH_MS, COUNT_MS, HELPER_SOFT_MS, SOFT_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
-import { CARGO_3D, cargo3DLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { dragFeelLabel, dragScale } from '../src/arcade/games/canoe-cargo/play/feel';
 import { panStart, panStep, readDrag, STANDARD_DRAG } from '../src/arcade/games/canoe-cargo/play/gesture';
@@ -17,8 +15,7 @@ import { BUTTONS, cargoKey, handleCargoKey, TEXT_FIELDS } from '../src/arcade/ga
 import { cargoDragFeels } from '../src/state/validation';
 import { holdOf } from './helpers/cargo';
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = cargo3DLevel(cargoLevel('w1-1'), ON)!;
+const W1 = cargoLevel('w1-1');
 const FRAME = 1 / 60;
 const CELL = 36;
 
@@ -37,10 +34,6 @@ function set(run: CargoRun, s: Partial<CargoState>) {
 function roomy(run: CargoRun) {
   set(run, { board: holdOf(), piece: { ...run.state.piece, bundle: 3, turn: 0 }, row: spawnRow({ bundle: 3 }), col: 4 });
 }
-
-describe('the exported switch', () => {
-  it('ships with every world, Number Voyage and Endless on', () => expect([...CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']));
-});
 
 describe('Drag feel', () => {
   it('names the three stops as the Pause sheet shows them, Standard when unset', () => {

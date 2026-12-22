@@ -13,7 +13,6 @@ import { arcadeGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -23,6 +22,7 @@ const db = vi.hoisted(() => ({ raw: null as string | null }));
 const testGame = vi.hoisted(() => ({ mode: undefined as string | undefined, boardPause: false, views: [] as { level: unknown; view: unknown }[], finishTaps: 0, lagoonMode: undefined as string | undefined, family: false }));
 // Where the screen sends VoiceOver or TalkBack when a sheet closes.
 const reader = vi.hoisted(() => ({ sent: [] as unknown[] }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { reader.sent.push(node); } }));
 
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
@@ -63,8 +63,6 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (i
 // The real play table, with its boards, pictures and goal lines stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -87,9 +85,7 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
   palmPrior.worlds = [...served]; served.clear();
   return actual;
 });
-// Canoe Cargo's switch is emptied the same way (tests/helpers/cargo-switch.ts). Its 3D header is held by
-// tests/cargo-play-switch.test.ts.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+// Canoe Cargo's 3D header is held by tests/cargo-play.test.ts.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -132,7 +128,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-afterAll(restoreCargoSwitch);
 afterAll(async () => {
   const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
   palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
@@ -173,6 +168,7 @@ const views = [
   { label: 'landscape, largest text', width: 844, height: 390, fontScale: LARGEST, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
 ];
 
+// Canoe Cargo has had no off switch since its 2D game was retired (CC1.18): its rows record the 3D hold's header.
 describe('every 3D off switch as it is: each header renders exactly as before the seam', () => {
   for (const view of views) for (const game of arcadeGames) for (const stage of ['map', 'w1-1', 'endless'] as const) {
     it(`${game.id} · ${stage} · ${view.label}`, async () => {

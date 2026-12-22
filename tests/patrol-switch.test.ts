@@ -15,6 +15,7 @@ import { act, create } from 'react-test-renderer';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { WorldId } from '../src/arcade/types';
 
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 // Today's 2D entry is what these tests compare against, so this file empties Palm Patrol's switch before the play
 // entries are built, and keeps the worlds it shipped with (PP1.16: every world, Number Grove and Endless) for the
@@ -28,8 +29,6 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
 });
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

@@ -1,7 +1,7 @@
 import React, { createContext } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Svg from "react-native-svg";
 import { ArcadeArt, StarDisplay, StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { OutfitCloset, StickerBook } from "../src/arcade/Collection";
@@ -10,12 +10,11 @@ import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcadeLearner, emptyGameProgress, stickerIds } from "../src/arcade/progress";
-import { cargoLevels } from "../src/arcade/games/canoe-cargo/engine";
+import { cargoLevels } from "../src/arcade/games/canoe-cargo/play/choose";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import { theme } from "../src/ui/theme";
-import { restoreCargoSwitch } from "./helpers/cargo-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
@@ -107,7 +106,7 @@ vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
 vi.mock("../src/arcade/plays", async () => {
-  const { cargoLevel, cargoLevels: levels } = await import("../src/arcade/games/canoe-cargo/engine");
+  const { cargoLevel, cargoLevels: levels } = await import("../src/arcade/games/canoe-cargo/play/choose");
   return {
     arcadePlays: {
       "canoe-cargo": {
@@ -123,10 +122,6 @@ vi.mock("../src/arcade/plays", async () => {
     },
   };
 });
-// These screens were recorded with Canoe Cargo's 2D pictures, so its 3D off switch is emptied before the closet reads it.
-// The closet's pictures of Poko with a world on are held by tests/arcade-closet-words.test.tsx.
-vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 
 const flat = (style: unknown) => StyleSheet.flatten(style as never) as Record<string, unknown> | undefined;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
@@ -253,9 +248,11 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
         </View>,
       );
     });
-    const closetImages = root!.root.findByProps({ testID: "closet-wrap" }).findAllByType(Image);
-    expect(closetImages).toHaveLength(4);
-    expect(closetImages.every(img => img.props.source === "assets/art/arcade/canoe-cargo.webp")).toBe(true);
+    // Canoe Cargo's closet draws Poko himself in each outfit (tests/arcade-closet-words.test.tsx), not the canoe picture.
+    const closetWrap = root!.root.findByProps({ testID: "closet-wrap" });
+    const pokos = closetWrap.findAll(n => typeof n.type === "string" && String(n.props.testID ?? "").startsWith("cargo-poko-art-"));
+    expect(pokos.map(n => n.props.testID)).toEqual(["island", "sunhat", "explorer", "starlight"].map(id => `cargo-poko-art-${id}`));
+    expect(closetWrap.findAllByType(Image)).toHaveLength(0);
 
     const bookWrap = root!.root.findByProps({ testID: "book-wrap" });
     const bookImages = bookWrap.findAllByType(Image);

@@ -1,19 +1,16 @@
 /**
- * CC1.16 (issue #264) on the real screen, with only World 1 switched on in this file (the app ships with
- * every world, Number Voyage and Free Play on), so the switch is mixed: World 1 plays the 3D hold, and Worlds 2 to 6, Number Voyage and Free Play play
- * today's 2D game.
+ * CC1.16 (issue #264) on the real screen.
  *
  * Journey 1, "First voyage": a child on a profile that has never played Canoe Cargo opens it and plays W1-1. From
  * the open game, the fourth tap starts placing the first bundle, with no adult help. The path is the level, "Show me
  * & play", "I'm ready", then a touch on the play area. The count is of every tap and drag the child makes after the
  * game opens; waiting for a lazily loaded module or for drawn frames is no tap.
  *
- * The program lead's condition (c), Canoe's part: on the same screen, a 3D world's "Show me" is the shared frame
- * (PlayTeaching) around Canoe's own real-engine lesson, and a 2D world's is today's CargoTeaching, unchanged, drawn
- * by the screen's built-in Teaching with today's props.
+ * The program lead's condition (c), Canoe's part: on the same screen, every world's "Show me" is the shared frame
+ * (PlayTeaching) around Canoe's own real-engine lesson, never the screen's built-in Teaching.
  *
  * The screen, the sheet, the lessons, the board and the round are the app's own; only the GL surfaces, the 3D stage,
- * the native touch surface and the 2D game's pictures are stand-ins that record what they are given.
+ * the native touch surface and the level map's pictures are stand-ins that record what they are given.
  */
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -31,8 +28,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// Only World 1 switched on, for this file: the app ships with every world, Number Voyage and Endless on.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', () => ({ CARGO_3D: new Set(['w1']) }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/state/storage', () => ({
   storage: {
     get: async () => db.raw,
@@ -121,9 +117,6 @@ vi.mock('../src/islander/rig/Islander', () => ({ Islander: 'Islander', IslanderD
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-// Today's 2D pictures, drawn by stand-ins; today's 2D lesson itself (Teaching.tsx, CargoTeaching) is the real one.
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null, CargoCaptain: 'CargoCaptain', CargoCanoe: 'CargoCanoe', CargoTile: 'CargoTile' }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -161,10 +154,9 @@ const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
 const { Teaching } = await import('../src/arcade/Teaching');
-const { CargoTeaching } = await import('../src/arcade/games/canoe-cargo/Teaching');
 const { CargoLesson } = await import('../src/arcade/games/canoe-cargo/play/ShowMe');
 const { CARGO_TEACHING, VOYAGE_TEACHING } = await import('../src/arcade/games/canoe-cargo/play/words');
-const { CARGO_3D } = await import('../src/arcade/games/canoe-cargo/play/choose');
+const { voyageSum } = await import('../src/arcade/games/canoe-cargo/cargo/pace');
 
 const cargo = arcadeGames.find((g) => g.id === 'canoe-cargo')!;
 const FRAME = 1 / 60;
@@ -213,7 +205,7 @@ async function showMe(id: string, tab?: string) {
   await settle(() => openSheet().length === 1);
   await wait(SHEET_MS);
   const sheet = openSheet()[0];
-  return { sheet, frames: sheet.findAllByType(PlayTeaching), builtIn: sheet.findAllByType(Teaching), cargo2D: sheet.findAllByType(CargoTeaching), cargo3D: sheet.findAllByType(CargoLesson) };
+  return { sheet, frames: sheet.findAllByType(PlayTeaching), builtIn: sheet.findAllByType(Teaching), cargo3D: sheet.findAllByType(CargoLesson) };
 }
 
 beforeEach(() => {
@@ -230,17 +222,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('the switch', () => {
-  it('is this file\'s own, with World 1 on and nothing else', () => {
-    expect([...CARGO_3D]).toEqual(['w1']);
-  });
-
-  it('ships with every world, Number Voyage and Endless on', async () => {
-    const actual = await vi.importActual<typeof import('../src/arcade/games/canoe-cargo/play/switch')>('../src/arcade/games/canoe-cargo/play/switch');
-    expect([...actual.CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-  });
-});
-
 describe('Journey 1: from opening Canoe Cargo on a fresh profile, the fourth tap starts placing the first bundle', () => {
   for (const fourth of ['tap', 'drag', 'flick'] as const) it(`counts W1-1, Show me & play, I'm ready, then a ${fourth} on the hold that moves the first bundle`, async () => {
     profile();
@@ -251,7 +232,6 @@ describe('Journey 1: from opening Canoe Cargo on a fresh profile, the fourth tap
     const shown = await showMe('w1-1');
     taps += 2;
     expect(shown.cargo3D).toHaveLength(1);
-    expect(shown.cargo2D).toHaveLength(0);
     expect(byTestID('cargo-lesson')).toHaveLength(1);
     expect(textOf(shown.sheet)).toContain(CARGO_TEACHING);
     expect(sound.said).toEqual(['arcade-cargo-intro-3d']);
@@ -297,47 +277,19 @@ describe('Journey 1: from opening Canoe Cargo on a fresh profile, the fourth tap
   });
 });
 
-describe('condition (c), Canoe\'s part: a mixed switch on the real screen', () => {
-  it('a 3D world\'s Show me is PlayTeaching with Canoe\'s real-engine lesson', async () => {
-    profile();
-    await open();
-    const shown = await showMe('w1-1');
-    expect(shown.frames).toHaveLength(1);
-    expect(shown.builtIn).toHaveLength(0);
-    expect(shown.cargo2D).toHaveLength(0);
-    expect(shown.cargo3D).toHaveLength(1);
-    expect(shown.cargo3D[0].props).toEqual({ learning: false, outfit: 'island', active: true, goal: shown.frames[0].props.goal });
-    expect(shown.frames[0].props.detail).toBe(CARGO_TEACHING);
-    expect(byTestID('cargo-demo')).toHaveLength(0);
-  });
-
-  for (const [tab, id] of [['World 2', 'w2-1'], ['Discover', 'learn-1']]) it(`a 2D world's Show me is today's CargoTeaching, unchanged, through the screen's built-in Teaching (${id})`, async () => {
+describe('condition (c), Canoe\'s part, on the real screen', () => {
+  for (const [tab, id] of [[undefined, 'w1-1'], ['World 2', 'w2-1'], ['Discover', 'learn-1']] as const) it(`every world\'s Show me is PlayTeaching with Canoe\'s real-engine lesson (${id})`, async () => {
     profile();
     await open();
     const shown = await showMe(id, tab);
     const learning = id.startsWith('learn');
-    expect(shown.frames).toHaveLength(0);
-    expect(shown.cargo3D).toHaveLength(0);
-    expect(byTestID('cargo-lesson')).toHaveLength(0);
-    expect(surfaces()).toEqual([]);
-    // The screen's own Teaching, with today's props, draws today's CargoTeaching with today's props.
-    expect(shown.builtIn).toHaveLength(1);
-    expect(Object.keys(shown.builtIn[0].props).sort()).toEqual(['game', 'learning', 'onHear', 'onPlay']);
-    expect(shown.builtIn[0].props).toMatchObject({ game: cargo, learning });
-    expect(shown.cargo2D).toHaveLength(1);
-    expect(Object.keys(shown.cargo2D[0].props).sort()).toEqual(['learning', 'onHear', 'onPlay']);
-    expect(shown.cargo2D[0].props.learning).toBe(learning);
-    expect(byTestID('cargo-demo')).toHaveLength(1);
-    const words = textOf(shown.sheet);
-    expect(words).toContain(learning ? 'Make the sum. Sail twice!' : 'Pack it. Drop it. Sail!');
-    expect(words).not.toContain(CARGO_TEACHING);
-    expect(words).not.toContain(VOYAGE_TEACHING);
-    // It speaks today's intro for this level, though World 1 plays in 3D: the screen passes the level (#360).
-    expect(sound.said).toEqual([learning ? 'arcade-cargo-sum' : 'arcade-cargo-intro']);
-    // Its "Play" still starts today's 2D round, with today's start line and no 3D board.
-    await press(button(/play/i, shown.sheet));
-    await wait(SHEET_MS);
-    expect(byTestID('cargo3d-board')).toHaveLength(0);
-    expect(sound.said).toEqual(learning ? ['arcade-cargo-sum', 'arcade-cargo-sum-goal'] : ['arcade-cargo-intro', 'arcade-cargo-goal']);
+    expect(shown.frames).toHaveLength(1);
+    expect(shown.builtIn).toHaveLength(0);
+    expect(shown.cargo3D).toHaveLength(1);
+    expect(shown.cargo3D[0].props).toEqual({ learning, sum: learning ? voyageSum(id) : undefined, outfit: 'island', active: true, goal: shown.frames[0].props.goal });
+    expect(shown.frames[0].props.detail).toBe(learning ? VOYAGE_TEACHING : CARGO_TEACHING);
+    expect(byTestID('cargo-demo')).toHaveLength(0);
+    // It speaks the level's own intro: the screen passes the level (#360).
+    expect(sound.said).toEqual([learning ? 'arcade-cargo-sum-3d' : 'arcade-cargo-intro-3d']);
   });
 });

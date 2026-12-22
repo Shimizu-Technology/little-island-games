@@ -32,6 +32,7 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
 // World 1 and Free Play switched on for this file only: the app ships with the set empty.
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', () => {
   const BEACH_3D = new Set(['w1', 'endless']);
   return { BEACH_3D, playsBeach3D: (level: 'endless' | { world: string }, set: ReadonlySet<string> = BEACH_3D) => set.has(level === 'endless' ? 'endless' : level.world) };
@@ -157,8 +158,6 @@ vi.mock('../src/islander/rig/Islander', () => ({ Islander: 'Islander', IslanderD
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null, CargoCaptain: 'CargoCaptain', CargoCanoe: 'CargoCanoe', CargoTile: 'CargoTile' }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

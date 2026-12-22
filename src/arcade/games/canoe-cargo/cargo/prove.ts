@@ -10,7 +10,6 @@
  * Number Voyage's eight levels (VOYAGE_LEVELS) and their three-star rule.
  */
 import { allLevelIds, type LevelId } from "../../../types";
-import { cargoCadence as todayCadence, cargoLevel as todayLevel, cargoStep as stepToday, createCargo as createToday } from "../engine";
 import { advance, beatLeft, botPlay, realEngine, replay, REACTION_MS, ACTION_MS, type BotInput, type BotRun, type CargoEngine } from "./bot";
 import { bundleCells, cargoDone, cargoResult, createCargo3D, fits, highWater, maxHearts, rowClock, tideEvery, validCargo3D, voyageMissed, type CargoParcel, type CargoState } from "./engine";
 import { drawBundle } from "./bundles";
@@ -258,20 +257,78 @@ export function hiddenProblems(planner: Planner, states: readonly CargoState[]):
   return states.flatMap((s) => (JSON.stringify(planner(s)) === JSON.stringify(planner(hiddenTwin(s))) ? [] : [`a different plan at ${s.tick} when only the seed and bag changed`]));
 }
 
-// ---- Today's Canoe Cargo against the new one ----
+// ---- The 2D Canoe Cargo against the new one ----
 
-/** Today's Endless round (the 2D engine, read only) with `lines` rows sent. */
-const todayAt = (lines: number, helper: boolean) => ({ ...createToday("endless", 1, helper), lines });
-/** Milliseconds a row takes to fall in today's Endless, measured by stepping its own engine 1 ms at a time. */
-export function todayRowMs(lines: number, helper: boolean): number {
-  let s = todayAt(lines, helper);
-  const start = s.row;
-  for (let ms = 1; ms <= 5000; ms++) {
-    s = stepToday(s, { type: "idle" }, 0.001);
-    if (s.row !== start) return ms;
-  }
-  return -1;
-}
+/*
+ * The 2D Canoe Cargo's own numbers, measured on its engine by stepping it 1 ms at a time before CC1.18
+ * deleted it, and kept here so the new game can still be held to them. Row times are in milliseconds; tide
+ * gaps are loads between tide rows, Helper's two extra loads included. Each Endless list ends where the 2D
+ * game stopped changing (a row every 100 ms off and 125 ms on from 46 rows sent, a tide every 6 or 8 loads
+ * from 40), so a later row reads the last entry.
+ */
+const TODAY_ENDLESS_ROW_MS = {
+  off: [650, 638, 626, 614, 602, 590, 578, 566, 554, 542, 530, 518, 506, 494, 482, 470, 458, 446, 434, 422, 410, 398, 386, 374, 362, 350, 338, 326, 314, 302, 290, 278, 266, 254, 242, 230, 218, 206, 194, 182, 170, 158, 146, 134, 122, 110, 100],
+  on: [813, 798, 783, 768, 753, 738, 723, 708, 693, 678, 663, 648, 633, 618, 603, 588, 573, 558, 543, 528, 513, 498, 483, 468, 453, 438, 423, 408, 393, 378, 363, 348, 333, 318, 303, 288, 273, 258, 243, 228, 213, 198, 183, 168, 153, 138, 125],
+} as const;
+const TODAY_ENDLESS_TIDE_LOADS = {
+  off: [14, 14, 14, 14, 14, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 6],
+  on: [16, 16, 16, 16, 16, 15, 15, 15, 15, 15, 14, 14, 14, 14, 14, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 8],
+} as const;
+/** Each level's row time in the 2D game: Helper off at the start and at its target, then Helper on at the start and at its target. */
+const TODAY_LEVEL_ROW_MS: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  "w1-1": [800, 680, 1000, 850],
+  "w1-2": [775, 659, 969, 824],
+  "w1-3": [750, 638, 938, 797],
+  "w1-4": [725, 617, 907, 771],
+  "w1-5": [700, 595, 875, 744],
+  "w1-6": [675, 574, 844, 718],
+  "w1-7": [650, 553, 813, 691],
+  "w1-8": [625, 532, 782, 665],
+  "w2-1": [530, 451, 663, 564],
+  "w2-2": [512, 436, 640, 544],
+  "w2-3": [494, 420, 618, 525],
+  "w2-4": [476, 405, 595, 506],
+  "w2-5": [458, 390, 573, 487],
+  "w2-6": [440, 374, 550, 468],
+  "w2-7": [422, 359, 528, 449],
+  "w2-8": [404, 344, 505, 430],
+  "w3-1": [370, 315, 463, 394],
+  "w3-2": [360, 306, 450, 383],
+  "w3-3": [350, 298, 438, 372],
+  "w3-4": [340, 289, 425, 362],
+  "w3-5": [330, 281, 413, 351],
+  "w3-6": [320, 272, 400, 340],
+  "w3-7": [310, 264, 388, 330],
+  "w3-8": [300, 255, 375, 319],
+  "w4-1": [240, 204, 300, 255],
+  "w4-2": [231, 197, 289, 246],
+  "w4-3": [222, 189, 278, 236],
+  "w4-4": [213, 182, 267, 227],
+  "w4-5": [204, 174, 255, 217],
+  "w4-6": [195, 166, 244, 208],
+  "w4-7": [186, 159, 233, 198],
+  "w4-8": [177, 151, 222, 189],
+  "w5-1": [165, 141, 207, 176],
+  "w5-2": [159, 136, 199, 169],
+  "w5-3": [153, 131, 192, 163],
+  "w5-4": [147, 125, 184, 157],
+  "w5-5": [141, 120, 177, 150],
+  "w5-6": [135, 115, 169, 144],
+  "w5-7": [129, 110, 162, 138],
+  "w5-8": [123, 105, 154, 131],
+  "w6-1": [115, 98, 144, 123],
+  "w6-2": [113, 97, 142, 121],
+  "w6-3": [111, 95, 139, 118],
+  "w6-4": [109, 93, 137, 116],
+  "w6-5": [107, 91, 134, 114],
+  "w6-6": [105, 90, 132, 112],
+  "w6-7": [103, 88, 129, 110],
+  "w6-8": [101, 86, 127, 108],
+};
+const lastOr = (list: readonly number[], at: number) => list[Math.min(Math.max(0, at), list.length - 1)];
+
+/** Milliseconds a row took to fall in the 2D game's Endless with `lines` rows sent. */
+export const todayRowMs = (lines: number, helper: boolean): number => lastOr(TODAY_ENDLESS_ROW_MS[helper ? "on" : "off"], lines);
 /** Milliseconds a row takes to fall in the new Endless, measured by stepping the engine 1 ms at a time. */
 export function newRowMs(lines: number, helper: boolean, engine: CargoEngine = realEngine): number {
   let s = { ...createCargo3D("endless", 1, helper), lines, canoes: lines, loads: Math.ceil(lines / 4) };
@@ -282,15 +339,15 @@ export function newRowMs(lines: number, helper: boolean, engine: CargoEngine = r
   }
   return -1;
 }
-/** Loads between tide rows: today's cadence, and the new one (null where no tide rises). */
-export const todayTideLoads = (lines: number, helper: boolean) => todayCadence(todayAt(lines, helper)) + (helper ? 2 : 0);
+/** Loads between tide rows: the 2D game's cadence, and the new one (null where no tide rises). */
+export const todayTideLoads = (lines: number, helper: boolean): number => lastOr(TODAY_ENDLESS_TIDE_LOADS[helper ? "on" : "off"], lines);
 export function newTideLoads(lines: number, helper: boolean): number | null {
   const rule = tideRule("endless", lines);
   return rule ? tideEvery(rule, helper) : null;
 }
 /**
  * Every Endless row count up to `rows`, Helper off and on: the new fall must be strictly slower
- * than today's (measured in both engines) and tides strictly less frequent (or none at all).
+ * than the 2D game's (kept above) and tides strictly less frequent (or none at all).
  */
 export function gentlerProblems(rows: number, newMs: (lines: number, helper: boolean) => number = (l, h) => newRowMs(l, h), newTide = newTideLoads): string[] {
   const out: string[] = [];
@@ -573,16 +630,11 @@ export function levelRowMs(level: LevelId, helper: boolean, lines = 0, engine: C
   }
   return -1;
 }
-/** Milliseconds a row takes in today's level (the 2D engine, read only), at its start or at its hardest point (the target sent). */
+/** Milliseconds a row took in the 2D game's level, at its start or at its hardest point (the target sent). */
 export function todayLevelRowMs(level: LevelId, helper: boolean, peak: boolean): number {
-  const today = todayLevel(level);
-  let s = { ...createToday(today, 1, helper), canoes: peak ? today.target : 0 };
-  const start = s.row;
-  for (let ms = 1; ms <= 5000; ms++) {
-    s = stepToday(s, { type: "idle" }, 0.001);
-    if (s.row !== start) return ms;
-  }
-  return -1;
+  const row = TODAY_LEVEL_ROW_MS[level];
+  if (!row) throw new Error(`No 2D row time for ${level}`);
+  return row[(helper ? 2 : 0) + (peak ? 1 : 0)];
 }
 /**
  * Fall time across all 48 levels, measured: each level holds one steady speed (the same with no rows

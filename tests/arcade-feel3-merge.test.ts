@@ -4,8 +4,6 @@ import { palmPoses, beachPoses } from "../src/arcade/action/poses";
 import { arenaTransform } from "../src/arcade/action/arena";
 import { createPalm, palmLevels } from "../src/arcade/games/palm-patrol/engine";
 import { createBeach, beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { createCargo, cargoLevels, landingRow, pieceCells } from "../src/arcade/games/canoe-cargo/engine";
-import { cargoPoses } from "../src/arcade/games/canoe-cargo/poses";
 import { palmHud } from "../src/arcade/publication";
 const arena = arenaTransform(360, 600);
 describe("art v3 through kit v3 interpolation", () => {
@@ -49,13 +47,4 @@ describe("art v3 through kit v3 interpolation", () => {
     const served = beachPoses({ ...t, points: [1, 0] }, arena, false, []);
     expect(interpolatePoses(b, served, .5)[0]).toBe(served[0]);
   });
-});
-it("matches Cargo's new outline slots while interpolating the active bundle only", () => {
-  const s = createCargo(cargoLevels[0], 42, false), cell = 20, a = cargoPoses(s, cell), b = cargoPoses({ ...s, row: s.row + 1 }, cell);
-  expect(a).toHaveLength(6);
-  for (const [i, [r, c]] of pieceCells(s.piece).entries()) expect(a[i]).toMatchObject({ x: (s.col + c) * cell, y: (s.row + r) * cell });
-  expect(a[4]).toMatchObject({ x: s.col * cell, y: s.row * cell });
-  expect(a[5]).toMatchObject({ x: s.col * cell, y: landingRow(s) * cell, snap: true });
-  expect(interpolatePoses(a, b, .5)[4].y).toBe(a[4].y + cell / 2);
-  expect(interpolatePoses(a, b, .5)[5]).toBe(b[5]);
 });

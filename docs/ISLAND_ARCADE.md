@@ -80,7 +80,7 @@ Shell Song, Rail Parade, Crab Crossing and Palm Patrol now climb from W1-1 to W6
 | Beach Ball | Pong / air hockey | Two players at either end of one iPad, or vs. the computer | Chest between matches |
 | Fruit Bat Flight | Flappy Bird | A fruit bat flaps between palm trunks at night. Helper bumps cost time, not the run | Slow flight through the gate with the right number (math only) |
 | Lagoon Run | Lane runners | Three lanes on the beach and lagoon: swipe to switch, jump coconuts, duck palm fronds | Lanes marked with answers in a slow math world |
-| Canoe Cargo | Falling-block puzzles | Falling island cargo pieces on our own board size and art (not 10×20, no copied colors or ghost-piece look) | Cargo carries numbers; rows that make the target sum count double |
+| Canoe Cargo | Falling-block puzzles | In 3D, the child's Islander and Poko load six Guam cargo bundles into a 9×14 canoe hold at the dock; a warm lantern light shows where each lands, and full rows sail as canoes. Three hearts (five with Helper); a Big Wave Rescue clears the top of a full hold, and stars count rescues | Number Voyage: untimed, numbered cargo; a row that makes the level's sum sails two canoes |
 
 ## Board classics (Classic games island)
 

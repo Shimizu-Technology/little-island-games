@@ -20,13 +20,13 @@ import { daresFor } from '../src/arcade/dares';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame, LevelId } from '../src/arcade/types';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 import { nunitoWidth } from './helpers/nunito';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const choice = vi.hoisted(() => ({ level: 'w1-1' as string }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
@@ -67,8 +67,6 @@ vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel, onOutfits }: { 
 </> }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -81,7 +79,6 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 // Palm Patrol ships every world in 3D (PP1.16), whose rounds draw the slim bar and never this usual header, so its
 // switch is emptied before plays.tsx builds its entry, the same way, and its worlds go back at the end.
 const palmPrior = vi.hoisted(() => ({ worlds: [] as string[], served: undefined as Set<string> | undefined }));
@@ -137,7 +134,6 @@ afterEach(async () => {
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
-afterAll(restoreCargoSwitch);
 
 const element = (game: ArcadeGame) => <StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>;
 /** The game's level card for `level`, with `dare` chosen on it when one is given. */
@@ -196,7 +192,8 @@ function rounds(game: ArcadeGame) {
 }
 
 describe('the round header on a phone at the largest text', () => {
-  for (const game of arcadeGames) it(`${game.id}: at most 120 pt in portrait and 80 pt in landscape, no word broken, nothing below text size 1`, async () => {
+  // Canoe Cargo's rounds draw the slim controls bar, never this usual header (tests/cargo-play.test.ts).
+  for (const game of arcadeGames.filter(g => g.id !== 'canoe-cargo')) it(`${game.id}: at most 120 pt in portrait and 80 pt in landscape, no word broken, nothing below text size 1`, async () => {
     const fails: string[] = [];
     let measured = 0;
     for (const round of rounds(game)) {

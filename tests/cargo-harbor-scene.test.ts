@@ -20,7 +20,7 @@ import {
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
-import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/cargo/bundles';
 import {
   COMMODITY_COLOURS,
   COS_PITCH,

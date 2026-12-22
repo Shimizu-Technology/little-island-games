@@ -2,10 +2,9 @@
  * Legal-input pilots for every Arcade engine, used as dare witnesses (AR-10).
  * Rail, Beach and Flight pilots are the v3 play-spec reachability policies
  * (artifacts v3/master-audit/play-spec/probes/reachability.ts), and Palm paces that
- * policy's aim to one toss every 0.9 s (AR-05); Reef and
- * Cargo replay tests/fixtures/puzzle-feel.json; Run uses the shipped runFixture.
- * Cargo with Helper on, or on another seed, uses a placement planner, because Helper
- * changes the garbage schedule and the recorded moves no longer fit.
+ * policy's aim to one toss every 0.9 s (AR-05); Reef replays tests/fixtures/puzzle-feel.json;
+ * Run uses the shipped runFixture. Cargo plays its proving bot (cargo/bot.ts) on a seed from
+ * the level's proved pool, as the certification does.
  * Pilots only send real inputs to the real transitions: no state is patched. Every
  * pilot creates its engine in the requested Helper mode and reports the mode it ran in.
  * Rail and Crab pilots start where real play starts: the requested seed picks from the level's
@@ -26,13 +25,15 @@ import * as beach from "../../src/arcade/games/beach-ball/engine";
 import * as flight from "../../src/arcade/games/fruit-bat-flight/engine";
 import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content";
 import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
-import * as cargo from "../../src/arcade/games/canoe-cargo/engine";
+import { cargoResult, createCargo3D } from "../../src/arcade/games/canoe-cargo/cargo/engine";
+import { botPlay, realEngine } from "../../src/arcade/games/canoe-cargo/cargo/bot";
+import { provedCargo } from "../../src/arcade/games/canoe-cargo/cargo/proved";
 import type { ArcadeId, ArcadeResult, LevelId } from "../../src/arcade/types";
 import { steadyRun } from "./crossing-player";
 import { palmReplay } from "./palm-replay";
 
 const tick = { type: "tick" } as const;
-const fixtures = JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: LevelId; seed: number; moves: { slot: number; row: number; col: number }[] }[]; cargo: { id: LevelId; seed: number; moves: { turn: number; col: number }[] }[] };
+const fixtures = JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: LevelId; seed: number; moves: { slot: number; row: number; col: number }[] }[] };
 
 /** A pilot's terminal result and the Helper mode its engine actually ran in. */
 export type PilotRun = { result: ArcadeResult | null; helper: boolean };
@@ -94,52 +95,17 @@ function reefPilot(id: LevelId, seed: number | undefined, helper: boolean): Pilo
   for (const m of f.moves) s = reef.reefTransition(s, { type: "place", ...m });
   return ran(reef.reefResult(s), s);
 }
-type CargoMove = { turn: number; col: number };
-function cargoPlace(s: cargo.CargoState, m: CargoMove): cargo.CargoState {
-  for (let i = 0; i < m.turn; i++) s = cargo.cargoTransition(s, { type: "rotate" });
-  for (let i = 0; i < 9 && s.col !== m.col; i++) s = cargo.cargoTransition(s, { type: s.col < m.col ? "right" : "left" });
-  return cargo.cargoTransition(s, { type: "drop" });
-}
-/** Holes, bumps and height, with a well kept open on the right edge for multi-row sends. */
-function cargoShape(s: cargo.CargoState, rows: number): number {
-  const { COLS, ROWS } = cargo, height = Array<number>(COLS).fill(0);
-  let holes = 0, bumps = 0;
-  for (let c = 0; c < COLS; c++) {
-    let top = false;
-    for (let r = 0; r < ROWS; r++) { const full = !!s.board[r * COLS + c]; if (full && !top) { top = true; height[c] = ROWS - r; } else if (!full && top) holes++; }
-  }
-  for (let c = 1; c < COLS - 1; c++) bumps += Math.abs(height[c] - height[c - 1]);
-  const met = s.bestRows >= rows;
-  return -holes * 8 - bumps * 1.5 - Math.max(...height) * 2 - height[COLS - 1] * 3 + s.canoes * 6 + (met ? 500 : 0) + s.lastRows.length * (met ? 2 : -1);
-}
 /**
- * Beam search over real placements (rotate, slide, drop) until the level clears having sent
- * at least `rows` canoes with one piece. Turn-based like the fixture replays: no frames pass.
+ * Canoe Cargo plays its proving bot, as the certification does, on one of the level's proved seeds: the
+ * requested seed picks from the pool (none means the pool's first). With `rows` above one, the bot aims to
+ * send that many canoes with one bundle (a dare's threshold).
  */
-function cargoPlanner(id: LevelId, seed: number, helper: boolean, rows: number): PilotRun {
-  const start = cargo.createCargo(cargo.cargoLevel(id), seed, helper);
-  let beam = [start];
-  for (let depth = 0; depth < 120 && beam.length; depth++) {
-    const next: cargo.CargoState[] = [], seen = new Set<string>();
-    for (const s of beam) for (let turn = 0; turn < 4; turn++) for (let col = -2; col < cargo.COLS; col++) {
-      const n = cargoPlace(s, { turn, col });
-      if (n.status === "over" || n.loads === s.loads) continue;
-      const key = `${n.board.map(c => c ? 1 : 0).join("")}${n.piece.shape}:${n.canoes}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (n.status === "cleared") { if (n.bestRows >= rows) return ran(cargo.cargoResult(n), n); continue; }
-      next.push(n);
-    }
-    beam = next.sort((a, b) => cargoShape(b, rows) - cargoShape(a, rows)).slice(0, 24);
-  }
-  return ran(null, start);
-}
 function cargoPilot(id: LevelId, seed: number | undefined, helper: boolean, rows: number): PilotRun {
-  const f = fixtures.cargo.find(f => f.id === id)!;
-  if (helper || (seed !== undefined && seed !== f.seed)) return cargoPlanner(id, seed ?? f.seed, helper, rows);
-  let s = cargo.createCargo(cargo.cargoLevel(id), f.seed, helper);
-  for (const m of f.moves) s = cargoPlace(s, m);
-  return ran(cargo.cargoResult(s), s);
+  const pool = provedCargo.levels[id];
+  if (!pool?.length) throw new Error(`Canoe Cargo has no proved seeds for ${id}`);
+  const start = createCargo3D(id, pool[(seed ?? 0) % pool.length], helper);
+  const run = botPlay(realEngine, start, rows > 1 ? { rows } : {});
+  return ran(cargoResult(run.state), run.state);
 }
 function songPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
   const l = song.songLevel(id);
@@ -151,11 +117,11 @@ function songPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
   }
   return ran(song.songResult(s), s);
 }
-/** The v3 probe's fixture seeds per game; Reef and Cargo use their recorded fixture seeds. */
+/** The v3 probe's fixture seeds per game; Reef uses its recorded fixture seeds, and Cargo its proved pool. */
 export const pilotSeeds: Partial<Record<ArcadeId, number>> = { "rail-parade": 120, "crab-crossing": 120, "palm-patrol": 42, "beach-ball": 42, "fruit-bat-flight": 981, "lagoon-run": 771, "shell-song": 42 };
 /**
  * Plays one level with legal input. `seed` undefined means the game's fixture seed. `rows` is
- * the Cargo planner's goal for canoes sent with one piece (a dare's threshold).
+ * the Cargo bot's goal for canoes sent with one bundle (a dare's threshold).
  */
 export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = false, rows = 1): PilotRun {
   const s = seed ?? pilotSeeds[game] ?? 42;

@@ -24,7 +24,6 @@ vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Ellipse: 
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => true }));
 vi.mock('../src/arcade/Art', () => ({ ReefFish: 'ReefFish', Shell: 'Shell' }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoCaptain: 'CargoCaptain', CargoCanoe: 'CargoCanoe', CargoTile: 'CargoTile' }));
 const { Sheet, SheetFooter } = await import('../src/components/ui');
 const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
 const { Teaching } = await import('../src/arcade/Teaching');

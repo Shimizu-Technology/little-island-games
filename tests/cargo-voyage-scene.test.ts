@@ -12,12 +12,12 @@ import { Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from '
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
-import { cargoKinds, cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds } from '../src/arcade/games/canoe-cargo/cargo/bundles';
 import type { LevelId } from '../src/arcade/types';
 import { cargoResult, createCargo3D } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { cargoHint } from '../src/arcade/games/canoe-cargo/cargo/voyage';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
-import { cargo3DLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
+import { cargoLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { CargoStage, harborFrame, hintGlow, HINT_SHIMMER, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import {
@@ -105,8 +105,7 @@ const coloursOf = (mesh: InstancedMesh): Rgb[] => {
   return [...seen.values()];
 };
 
-const ON = new Set(['learn'] as const);
-const voyageLevel = (id: LevelId) => cargo3DLevel(cargoLevel(id), ON)!;
+const voyageLevel = (id: LevelId) => cargoLevel(id);
 const view = (d: Device, showButtons = false): CargoView => ({ width: d.w, height: d.h, overlayTop: 48, mode: 'number-voyage', showButtons });
 
 describe('Number Voyage numerals on the 3D parcels', () => {
