@@ -48,6 +48,20 @@ afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (con
 vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
 
+// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// before plays.tsx loads, and its modes go back at the end; its 3D lesson, words and Helper lines are held by tests/beach-play-switch.test.ts.
+const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachPrior.worlds = [...served]; served.clear();
+  return actual;
+});
+afterAll(async () => {
+  const beach = (await import("../src/arcade/games/beach-ball/play/choose")).BEACH_3D as Set<string>;
+  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
+});
+
 const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
@@ -60,6 +74,9 @@ describe("lesson and Helper copy by level", () => {
     // Canoe Cargo's was emptied the same way, so its entry is today's own too.
     expect(CARGO_3D.size).toBe(0);
     expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
+    // Beach Ball's was emptied the same way, so its entry is today's own too.
+    expect(beachPrior.worlds).toEqual(["w1", "endless"]);
+    expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
     const helped = checkEveryGame();
     // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("palm-patrol endless alone")).toBe(true);

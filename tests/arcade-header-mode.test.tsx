@@ -90,6 +90,15 @@ vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
 // Canoe Cargo's switch is emptied the same way (tests/helpers/cargo-switch.ts). Its 3D header is held by
 // tests/cargo-play-switch.test.ts.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// before the game list loads, and its modes go back at the end; its 3D header and words are held by tests/beach-play-switch.test.ts.
+const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachPrior.worlds = [...served]; served.clear();
+  return actual;
+});
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -136,6 +145,10 @@ afterAll(restoreCargoSwitch);
 afterAll(async () => {
   const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
   palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
+});
+afterAll(async () => {
+  const beach = (await import('../src/arcade/games/beach-ball/play/choose')).BEACH_3D as Set<string>;
+  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
 });
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
