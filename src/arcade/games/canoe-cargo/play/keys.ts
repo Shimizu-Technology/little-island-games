@@ -104,6 +104,9 @@ type ClickLike = { readonly target?: unknown; preventDefault: () => void };
  * Space or Enter would press that card or button again instead of dropping the bundle or continuing. This keeps
  * focus where it was, and takes it off a control reached earlier with Tab. Tab still reaches every control, and
  * Space and Enter still press it there. Returns true when the press was on a control.
+ *
+ * For the Pause sheet this is now redundant: the shared screen gives the keyboard to the play surface whenever Pause
+ * closes back into play (src/arcade/playSurface.ts). It stays for the round's own cards and buttons.
  */
 export function keepKeysOnGame(e: ClickLike, focused: unknown): boolean {
   const target = e.target as Focus;

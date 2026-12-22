@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -443,6 +443,7 @@ export function Sheet({
   presence = true,
   fill = false,
   overGame = false,
+  returnFocusTo,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -460,6 +461,12 @@ export function Sheet({
    * This one lets touches through from the moment it starts to close. Render it directly inside a full-screen parent.
    */
   overGame?: boolean;
+  /**
+   * Web only: where the keyboard focus goes once the sheet has closed, in place of the control that opened it (the
+   * Pause sheet hands it to the round's play surface). Asked after the sheet has gone; null keeps the usual return.
+   * Every other sheet leaves it out. iOS and Android ignore it.
+   */
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -502,6 +509,17 @@ export function Sheet({
       });
     }
   }, [visible, inScreen, atOnce, reduced, progress, drag]);
+  // The modal hands focus back to its opener as it leaves the page, and so does the page cover (webModalCover.ts) a
+  // moment later, in a microtask. A sheet with `returnFocusTo` moves it on from there, in the next task, once both have run.
+  const returnTo = useRef(returnFocusTo);
+  useLayoutEffect(() => { returnTo.current = returnFocusTo; }, [returnFocusTo]);
+  const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dismissed = useCallback(() => {
+    clearTimeout(refocus.current);
+    refocus.current = setTimeout(() => { returnTo.current?.()?.focus(); }, 0);
+  }, []);
+  useEffect(() => { if (visible) clearTimeout(refocus.current); }, [visible]);
+  useEffect(() => () => clearTimeout(refocus.current), []);
   // A native modal also puts the keyboard away and closes with Android's Back.
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
@@ -594,7 +612,7 @@ export function Sheet({
       {body}
     </View>
   ) : null;
-  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent supportedOrientations={SHEET_ORIENTATIONS}>{body}</Modal>;
+  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} onDismiss={web && returnFocusTo ? dismissed : undefined} statusBarTranslucent supportedOrientations={SHEET_ORIENTATIONS}>{body}</Modal>;
 }
 export function Status({ title, detail, success = false }: { title: string; detail?: string; success?: boolean }) {
   return (

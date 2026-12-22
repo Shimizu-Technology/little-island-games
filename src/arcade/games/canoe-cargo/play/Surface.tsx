@@ -14,6 +14,8 @@ const isAction = (name: string): name is CargoAction => CARGO_ACTIONS.some((a) =
  * "activate", so there the turn goes by that name.
  */
 const ANDROID_ACTIONS = CARGO_ACTIONS.map((a) => (a.name === 'rotate' ? { ...a, name: 'activate' } : a));
+/** On the web the surface is the round's play surface: closing Pause back into play gives it the keyboard (src/arcade/playSurface.ts). */
+const PLAY_SURFACE_WEB: object = Platform.OS === 'web' ? { dataSet: { playSurface: '' } } : {};
 
 export type CargoSurfaceProps = {
   active: boolean;
@@ -75,7 +77,7 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, feel = ST
     }), [active, tap]);
   const gesture = useMemo(() => Gesture.Race(pan, still), [pan, still]);
   return <GestureDetector gesture={gesture}>
-    <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label}
+    <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label} {...PLAY_SURFACE_WEB}
       onAccessibilityTap={() => { begin(); tap(); lift(); }}
       accessibilityActions={active && act ? (Platform.OS === 'android' ? ANDROID_ACTIONS : CARGO_ACTIONS) : undefined}
       onAccessibilityAction={active && act ? (e) => { const sent = e.nativeEvent.actionName, name = Platform.OS === 'android' && sent === 'activate' ? 'rotate' : sent; if (isAction(name)) act(name); } : undefined}

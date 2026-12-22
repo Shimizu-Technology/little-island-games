@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import type { CrossingSurfaceProps } from './touchSurface';
 /** Pointer events: the first pointer is followed until it lifts; any other pointer is ignored. */
 export const CrossingSurface = memo(function CrossingSurface({ children, active, label, down, move, up, cancel, hop }: CrossingSurfaceProps) {
-  return <div data-testid="crossing-touch" data-crossing-surface="" role="button" aria-label={label} tabIndex={0}
+  return <div data-testid="crossing-touch" data-crossing-surface="" data-play-surface="" role="button" aria-label={label} tabIndex={0}
     style={{ position: 'absolute', inset: 0, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', outline: 'none' }}
     onPointerDown={e => {
       if (!active || e.button !== 0) return;
