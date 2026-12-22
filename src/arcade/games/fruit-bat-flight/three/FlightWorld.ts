@@ -89,6 +89,13 @@ export type FlightWorldOptions = {
   readonly companion?: (materials: SceneMaterials) => FlightCompanionSlot;
   readonly effects?: (materials: SceneMaterials, rider: FlightRiderRig) => FlightEffectsSlot;
   readonly rings?: (materials: SceneMaterials) => FlightRingsSlot;
+  /** PROTOTYPE (p1.21): draw a different rider (three/ride/). The hit oval and the rules never change. */
+  readonly riderLook?: {
+    build(look: IslanderLook, materials: SceneMaterials, design: GliderDesign): FlightRiderRig;
+    pose(rig: FlightRiderRig, input: FlightRiderPoseInput, frame: FlightSceneFrame | null, step: number): void;
+  };
+  /** PROTOTYPE (p1.21): World 1's raised look (three/ride/raised.ts), added to the scene and updated each frame. */
+  readonly extras?: (world: FlightWorld) => { update(frame: FlightSceneFrame, step: number): void; dispose(): void };
 };
 
 type InstancedBatch = {
@@ -253,6 +260,8 @@ export class FlightWorld {
   readonly companion: FlightCompanionSlot;
   readonly effects: FlightEffectsSlot;
   readonly rings: FlightRingsSlot;
+  private readonly riderLook: FlightWorldOptions['riderLook'] | null;
+  private readonly extras: { update(frame: FlightSceneFrame, step: number): void; dispose(): void } | null;
 
   worldId: WorldId;
   look: ResolvedFlightLook;
@@ -436,7 +445,10 @@ export class FlightWorld {
     this.buildSkyGeometry();
     this.applyLights();
 
-    this.rider = buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
+    this.riderLook = options.riderLook ?? null;
+    this.rider = this.riderLook
+      ? this.riderLook.build(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN)
+      : buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
     this.scene.add(this.rider.root);
 
     this.companion = (options.companion ?? createEmptyCompanionSlot)(mats);
@@ -454,6 +466,7 @@ export class FlightWorld {
     this.companionContext = context<FlightCompanionExtra>();
     this.effectsContext = context<FlightEffectsExtra>();
     this.ringsContext = context<FlightRingsExtra>();
+    this.extras = options.extras ? options.extras(this) : null;
   }
 
   /** Current view computed on the last update. */
@@ -702,7 +715,8 @@ export class FlightWorld {
     rp.clock = clock;
     rp.reducedMotion = frame.reducedMotion;
     rp.visible = frame.islander.visible ?? true;
-    poseFlightRider(this.rider, rp);
+    if (this.riderLook) this.riderLook.pose(this.rider, rp, frame, step);
+    else poseFlightRider(this.rider, rp);
 
     const placement = this.riderPlacement;
     placement.x = islanderX;
@@ -732,6 +746,7 @@ export class FlightWorld {
     this.stepSlot(this.companion, this.companionContext, frame, step, frame.companion);
     this.stepSlot(this.effects, this.effectsContext, frame, step, frame.effects);
     this.stepSlot(this.rings, this.ringsContext, frame, step, frame.rings);
+    this.extras?.update(frame, step);
 
     this.prevClock = clock;
     this.hasUpdated = true;
@@ -1160,6 +1175,7 @@ export class FlightWorld {
     this.companion.dispose();
     this.effects.dispose();
     this.rings.dispose();
+    this.extras?.dispose();
     disposeScene(this.scene, [...this.fixedGeometries, ...this.worldGeometries, ...this.skyGeometries]);
     this.materials.dispose();
     this.tailwindMaterial.dispose();

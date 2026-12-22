@@ -92,6 +92,8 @@ export type FlightSceneFrame = {
   readonly companion?: FlightCompanionExtra;
   readonly effects?: FlightEffectsExtra;
   readonly rings?: FlightRingsExtra;
+  /** PROTOTYPE (p1.21): the rules' phase, so a drawn ride can flutter down and land. */
+  readonly protoPhase?: string;
 };
 
 /** Where the rider is drawn this frame. */

@@ -16,6 +16,9 @@ import type { FlightView as RulesView } from '../flight/engine';
 import type { FlightCheerReason, FlightNextOpening } from '../three/companion';
 import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
 import { createTaviSlot } from '../three/tavi';
+import { createEmptyCompanionSlot } from '../three/companion';
+import { rideSwitch } from '../three/ride/switch';
+import { rideLookFor } from '../three/ride/hooks';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTailwindData, FlightTreeData, FlightWindData } from '../three/frame';
 import type { FlightRingsExtra } from '../three/rings';
@@ -72,7 +75,16 @@ export class FlightStage {
   constructor({ world, look, atmosphere, scenery, ...slots }: FlightStageOptions) {
     this.scenery = scenery && scenery.length > 1 ? scenery : [];
     const first = this.scenery.length ? this.scenery[0] : world;
-    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, companion: createTaviSlot, ...slots });
+    // PROTOTYPE (p1.21): the web-only look switch (?ride=A|B|now, ?look=raised). It changes only what is drawn.
+    const proto = rideSwitch();
+    const protoSlots = rideLookFor(proto, slots.gliderDesign);
+    this.world = new FlightWorld(first, look, {
+      atmosphere,
+      effects: createFlightEffectsSlot,
+      companion: proto.ride === 'A' ? createEmptyCompanionSlot : createTaviSlot,
+      ...slots,
+      ...protoSlots,
+    });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],
@@ -182,6 +194,7 @@ export class FlightStage {
     if (atmosphere) f.atmosphere = atmosphere;
     f.rings = this.rings;
     f.tailwind = tailwind;
+    (f as { protoPhase?: string }).protoPhase = v.phase;
     this.world.update(f, step);
   }
 
