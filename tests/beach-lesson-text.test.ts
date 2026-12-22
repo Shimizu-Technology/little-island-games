@@ -40,8 +40,10 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmB
 type Mode = WorldId | 'endless';
 const served = BEACH_3D as Set<Mode>;
 const play = arcadePlays['beach-ball'];
-afterEach(() => served.clear());
+// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), and each test puts that set back after it.
+const SHIPPED: readonly Mode[] = ['w1', 'endless'];
 const serve = (...on: Mode[]) => { served.clear(); for (const world of on) served.add(world); };
+afterEach(() => serve(...SHIPPED));
 
 const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
 const INTRO = 'arcade-beach-intro', TOGETHER = 'arcade-beach-together', COUNT = 'arcade-beach-count';
@@ -56,8 +58,9 @@ const KEYS = Object.keys(TODAY);
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('the spoken intros', () => {
-  it("are today's while the switch is empty, as it ships", () => {
-    expect(BEACH_3D.size).toBe(0);
+  it("are today's while the switch is empty", () => {
+    expect([...BEACH_3D]).toEqual(SHIPPED);
+    serve();
     for (const learning of [false, true]) for (const together of [false, true]) {
       expect(beachSpeech(learning, together)).toBeUndefined();
       expect(play.speech(learning, together)).toBe(together ? TOGETHER : learning ? COUNT : INTRO);
@@ -72,6 +75,16 @@ describe('the spoken intros', () => {
       expect(play.speech(false, false), name).toBe(arcade ? in3D(INTRO) : INTRO);
       for (const learning of [false, true]) expect(play.speech(learning, true), name).toBe(arcade ? in3D(TOGETHER) : TOGETHER);
       expect(play.speech(true, false), name).toBe(count ? in3D(COUNT) : COUNT);
+    }
+  });
+
+  it("follow the level with the shipped checkpoint switch: 3D for World 1 and Free Play, today's for Worlds 2 to 6 and Counting Coast", () => {
+    expect([...BEACH_3D]).toEqual(SHIPPED);
+    for (const level of [...play.levels, 'endless' as const]) {
+      const on = level === 'endless' || level.world === 'w1', learning = level !== 'endless' && level.world === 'learn';
+      const name = level === 'endless' ? level : level.id;
+      expect(play.speech(learning, false, level), name).toBe(on ? in3D(INTRO) : learning ? COUNT : INTRO);
+      expect(play.speech(learning, true, level), name).toBe(on ? in3D(TOGETHER) : TOGETHER);
     }
   });
 

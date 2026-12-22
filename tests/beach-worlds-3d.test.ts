@@ -171,9 +171,9 @@ describe('which beach a round is drawn on', () => {
     expect(Array.from({ length: FREE_TIERS }, (_, tier) => tierWorld(tier))).toEqual(WORLDS);
     expect(beachScenery('endless', ALL)).toEqual(WORLDS);
     expect(new Set(beachScenery('endless', CHECKPOINT))).toEqual(new Set(['w1']));
-    // A world that is off keeps the beach before it, and the shipped switch turns none on.
+    // A world that is off keeps the beach before it, and the shipped checkpoint switch (BB1.19) turns on World 1 alone.
     expect(beachScenery('endless', new Set<WorldId | 'endless'>(['w1', 'w3', 'endless']))).toEqual(['w1', 'w1', 'w3', 'w3', 'w3', 'w3']);
-    expect(BEACH_3D.size).toBe(0);
+    expect([...BEACH_3D]).toEqual([...CHECKPOINT]);
     expect(new Set(beachScenery('endless'))).toEqual(new Set(['w1']));
   });
 

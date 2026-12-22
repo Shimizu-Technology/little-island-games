@@ -1,10 +1,12 @@
 /**
  * Fruit Bat Flight's off switch on its own (spec: "The off switch", "Two steps on"): the modes, by id,
- * that play the new 3D flight, "learn" for Number Canopy and "endless" for Endless. It ships empty. This
- * module imports nothing, so a shared module (the closet's words, the shelf and Home icon) can read the
- * switch without loading the game's levels. `choose.ts` re-exports it, with the questions that read it.
+ * that play the new 3D flight, "learn" for Number Canopy and "endless" for Endless. It ships at the
+ * checkpoint, step 1: Sunset Forest ('w1') and Endless play the new flight, while Worlds 2 to 6, Number
+ * Canopy and the whole game's own surfaces stay as they were. Emptying the set switches it all off again.
+ * This module imports nothing, so a shared module (the closet's words, the shelf and Home icon) can read
+ * the switch without loading the game's levels. `choose.ts` re-exports it, with the questions that read it.
  */
-export const FLIGHT_3D: ReadonlySet<string> = new Set();
+export const FLIGHT_3D: ReadonlySet<string> = new Set(['w1', 'endless']);
 
 /**
  * Step 2 of the off switch, the gate build: every world, Number Canopy and Endless play the new game.

@@ -8,6 +8,8 @@
  * ships the set holding every world, Number Grove and Endless (the gate build), so the app shows the Launchers
  * closet; each test here starts from an empty set and the shipped worlds are put back afterwards.
  * Rail Parade has only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
+ * BB1.19 ships Beach Ball's switch holding World 1 and Free Play (the checkpoint), so the app shows its Paddles closet;
+ * its set is held the same way.
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -22,6 +24,7 @@ import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -89,10 +92,15 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
 
 // These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
 const world = PALM_3D as Set<string>, shipped = [...world];
-// Canoe Cargo's switch is held the same way.
+// Canoe Cargo's and Beach Ball's switches are held the same way.
 const hold = CARGO_3D as Set<string>, holdShipped = [...hold];
-beforeEach(() => { world.clear(); hold.clear(); });
-afterEach(() => { world.clear(); for (const w of shipped) world.add(w); hold.clear(); for (const w of holdShipped) hold.add(w); });
+const beach = BEACH_3D as Set<string>, beachShipped = [...beach];
+beforeEach(() => { world.clear(); hold.clear(); beach.clear(); });
+afterEach(() => {
+  world.clear(); for (const w of shipped) world.add(w);
+  hold.clear(); for (const w of holdShipped) hold.add(w);
+  beach.clear(); for (const w of beachShipped) beach.add(w);
+});
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -131,6 +139,17 @@ describe("as it ships for the gate build", () => {
     expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of shipped) world.add(w);
     expect(closetTitle(arcadeGames.find(g => g.id === "palm-patrol")!)).toBe("Launchers");
+  });
+
+  it("ships Beach Ball's World 1 and Free Play on, so its closet is titled Paddles and its hero is the opponent", async () => {
+    expect(beachShipped).toEqual(["w1", "endless"]);
+    for (const w of beachShipped) beach.add(w);
+    const game = arcadeGames.find(g => g.id === "beach-ball")!;
+    expect(game.hero).toBe("Bibi, the beach-paddle opponent");
+    expect(closetTitle(game)).toBe("Paddles");
+    const { text } = await closet("beach-ball");
+    expect(text).toContain("Paddles");
+    expect(text).not.toMatch(/Dress|Bibi,/);
   });
 });
 

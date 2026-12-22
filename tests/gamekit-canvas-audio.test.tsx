@@ -12,6 +12,7 @@ import { GameCanvas as NativeCanvas } from '../src/gamekit/GameCanvas.native';
 import { GameCanvas as WebCanvas, resolveSpriteURI } from '../src/gamekit/GameCanvas.web';
 import { createSkiaDraw2D } from '../src/gamekit/skiaDraw2D.native';
 import { useArcadeAudio, comboIndex } from '../src/arcade/audio';
+import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { createVoicePool } from '../src/arcade/voicePool';
 import { arcadeFeel, feel } from '../src/components/feel';
 import { runAudioCues, runSounds } from '../src/arcade/games/lagoon-run/feedback';
@@ -255,8 +256,10 @@ describe('polyphonic arcade audio', () => {
     voices.forEach(p => expect(p.pause).not.toHaveBeenCalled());
     finish(voices[1]); await flush(); audio.tone('flight-flap'); expect(voices[1].play).toHaveBeenCalledTimes(2);
   });
+  // Fruit Bat ships its checkpoint (p1.17: World 1 and Endless), so it loads the 3D forest's 15 sounds over today's
+  // 29 players (the lift with four voices): 47. With its switch empty it loads today's 29, checked below.
   it.each([
-    ['lagoon-run', 42], ['fruit-bat-flight', 29], ['crab-crossing', 35], ['rail-parade', 22], ['shell-song', 30],
+    ['lagoon-run', 42], ['fruit-bat-flight', 47], ['crab-crossing', 35], ['rail-parade', 22], ['shell-song', 30],
   ] as const)('bounds eager players for %s (including its loop)', async (game, expected) => {
     await act(async () => { tree = create(<AudioHarness game={game}/>); });
     expect(mock.players.length + 1).toBe(expected);
@@ -265,6 +268,18 @@ describe('polyphonic arcade audio', () => {
     // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
     const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
     expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+  });
+  it("bounds fruit-bat-flight's eager players at today's 29 with its switch empty, and puts the shipped modes back", async () => {
+    const served = FLIGHT_3D as Set<string>, shipped = [...served];
+    expect(shipped).toEqual(['w1', 'endless']);
+    served.clear();
+    try {
+      await act(async () => { tree = create(<AudioHarness game="fruit-bat-flight"/>); });
+      expect(mock.players.length + 1).toBe(29);
+      expect(mock.players.filter(p => String(p.source).includes('/kit/flight3d-'))).toHaveLength(0);
+    } finally {
+      for (const mode of shipped) served.add(mode);
+    }
   });
   // Rail Parade's garden sounds have one voice each: 11 of them over the shared 11 (was 40 at four swoosh voices each).
   it('gives each of rail-parade\'s garden sounds one voice', async () => {

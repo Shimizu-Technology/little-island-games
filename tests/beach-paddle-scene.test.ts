@@ -27,8 +27,11 @@ const modes = ['solo', 'together'] as const;
 function boardDesign(outfit: PaddleDesignId, level: 'w1-1' | 'endless', mode: (typeof modes)[number]): PaddleDesignId {
   const props = { level: level === 'endless' ? level : beachLevel(level), seed: 7, helper: false, active: true, outfit, width: 390, height: 844, overlayTop: 48, scores: [],
     onResult: () => {}, family: { mode, strength: 'gentle', names: ['Wren Atoll', 'Juno Reef'] } } as unknown as ArcadeBoardProps;
-  expect(beach3DBoard(props), 'the shipped switch is empty').toBeNull();
+  expect(beach3DBoard(props, new Set()), 'an empty switch').toBeNull();
   const board = beach3DBoard(props, checkpoint)!.props as { children: { props: { outfit: PaddleDesignId } } };
+  // The shipped switch is the checkpoint's (BB1.19), so it hands the 3D board the same design.
+  const shipped = beach3DBoard(props)!.props as { children: { props: { outfit: PaddleDesignId } } };
+  expect(shipped.children.props.outfit, 'the shipped switch').toBe(board.children.props.outfit);
   return board.children.props.outfit;
 }
 const frameOf = (design: PaddleDesignId, level: 'w1-1' | 'endless', mode: (typeof modes)[number], helper = false) =>
@@ -45,7 +48,7 @@ function painted(world: BeachWorld, seat: 0 | 1): string {
 const paddleMesh = (world: BeachWorld, seat: 0 | 1) => (world as unknown as { paddles: { lit: Mesh }[] }).paddles[seat].lit.geometry;
 
 describe('the chosen paddle design in play', () => {
-  it('ships with the switch empty', () => expect([...BEACH_3D]).toEqual([]));
+  it('ships with the checkpoint switch, World 1 and Free Play', () => expect([...BEACH_3D]).toEqual([...checkpoint]));
 
   it('gives Seat 0 each saved ID\'s own design, and Seat 1 plain driftwood, in World 1 and Free Play, solo and together', () => {
     for (const mode of modes) for (const level of ['w1-1', 'endless'] as const) {

@@ -50,8 +50,8 @@ async function loadIn(state: State) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/beach-ball/play/choose');
   const served = choose.BEACH_3D as Set<string>;
-  // The app must ship with every mode off, so this is checked before the set is touched.
-  if (state === 'empty') expect([...served], 'the modes the app ships with').toEqual([]);
+  // The app ships with the family checkpoint's modes on (BB1.19), so this is checked on every fresh load before the set is touched.
+  expect([...served], 'the modes the app ships with').toEqual([...STATES.checkpoint]);
   served.clear();
   for (const mode of STATES[state]) served.add(mode);
   const React = await import('react');

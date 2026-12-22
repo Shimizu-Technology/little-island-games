@@ -9,7 +9,7 @@ import React from 'react';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import type { FlightCue } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import { useArcadeAudio } from '../src/arcade/audio';
@@ -38,11 +38,13 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/** The switch a test turns on, while the module's own export ships empty (spec: "The off switch"). */
+/** The switch a test turns on, emptied before each test (the app ships World 1 and Endless on; spec: "The off switch"). */
 const worlds = FLIGHT_3D as Set<string>;
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); worlds.clear(); });
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; worlds.clear(); vi.unstubAllGlobals(); });
+const shipped = [...worlds];
+afterAll(() => { for (const mode of shipped) worlds.add(mode); });
 
 const on: Settings = { sound: true, help: true };
 function Host({ settings }: { settings: Settings }) {

@@ -137,11 +137,12 @@ export const beachFreePlayHelper = (on: Switch = BEACH_3D): true | undefined => 
 /**
  * This gives Beach Ball's spoken intro while the switch plays it in 3D, or nothing to keep today's. The 3D intros have their own
  * keys, so the 2D game keeps its words and its recorded clips. Counting Coast's is the 3D one only while Counting
- * Coast is on, and the other two only while an arcade world or Free Play is on. It asks the switch and not the level,
- * as Palm Patrol's does, so while only some worlds are on, the worlds still in 2D hear the 3D intro too. That ends
- * when every world is on.
+ * Coast is on, and the other two only while an arcade world or Free Play is on. When the screen names the level, as it
+ * does for every level card and Free Play, a level the switch leaves in 2D keeps today's intro, because the 3D lines
+ * talk about the child's Islander, who is not on today's court. With no level it asks the switch alone.
  */
-export function beachSpeech(learning: boolean, together: boolean, on: Switch = BEACH_3D): string | undefined {
+export function beachSpeech(learning: boolean, together: boolean, on: Switch = BEACH_3D, level?: Level): string | undefined {
+  if (level !== undefined && !playsBeach3D(level, on)) return undefined;
   if (learning && !together) return on.has('learn') ? 'arcade-beach-count-3d' : undefined;
   if (![...on].some(world => world !== 'learn')) return undefined;
   return together ? 'arcade-beach-together-3d' : 'arcade-beach-intro-3d';
