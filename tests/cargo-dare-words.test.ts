@@ -44,17 +44,15 @@ describe("the dare words", () => {
     const bank = saved.banks.find(b => b.slot === 508)!;
     const d: Dares = await import("../src/arcade/dares");
     const label = "as shipped";
-    {
-      for (const f of FROZEN) {
-        const [dare] = d.daresFor("canoe-cargo", f.level);
-        expect(dare, `${label} ${f.level}`).toMatchObject({ slot: f.slot, game: f.game, level: f.level, fact: f.fact, at: f.at, value: f.value });
-        expect(d.dareMeaning(dare)).toBe(JSON.stringify({ game: f.game, level: f.level, fact: f.fact, at: f.at, value: f.value }));
-        expect(d.dareRef(dare), `${label} ${f.level}`).toEqual({ bank: f.bank, puzzle: f.position, engine: f.game, rules: f.rules, hash: bank.entries![f.position].hash });
-        expect(saved.dares.find(([slot]) => slot === f.slot), `${label} ${f.level}`).toEqual([f.slot, { kind: "pick-up", help: "allowed", bank: f.bank, puzzle: f.position }]);
-      }
-      const { catalogManifest } = await import("../src/state/catalogManifest");
-      expect(JSON.stringify(catalogManifest(d.arcadeDareCatalog())), label).toBe(JSON.stringify(catalogManifest(previous.arcadeDareCatalog())));
+    for (const f of FROZEN) {
+      const [dare] = d.daresFor("canoe-cargo", f.level);
+      expect(dare, `${label} ${f.level}`).toMatchObject({ slot: f.slot, game: f.game, level: f.level, fact: f.fact, at: f.at, value: f.value });
+      expect(d.dareMeaning(dare)).toBe(JSON.stringify({ game: f.game, level: f.level, fact: f.fact, at: f.at, value: f.value }));
+      expect(d.dareRef(dare), `${label} ${f.level}`).toEqual({ bank: f.bank, puzzle: f.position, engine: f.game, rules: f.rules, hash: bank.entries![f.position].hash });
+      expect(saved.dares.find(([slot]) => slot === f.slot), `${label} ${f.level}`).toEqual([f.slot, { kind: "pick-up", help: "allowed", bank: f.bank, puzzle: f.position }]);
     }
+    const { catalogManifest } = await import("../src/state/catalogManifest");
+    expect(JSON.stringify(catalogManifest(d.arcadeDareCatalog())), label).toBe(JSON.stringify(catalogManifest(previous.arcadeDareCatalog())));
   });
 
   it("fit the dare card", () => {
