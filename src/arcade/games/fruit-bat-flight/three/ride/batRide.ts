@@ -31,10 +31,10 @@ export type BatColours = {
 };
 export const TAVI_RIDE_COLOURS: BatColours = { ...TAVI_COLOURS };
 export const PLAIN_BAT_COLOURS: BatColours = {
-  wing: '#4B4140',
+  wing: '#574B49',
   wingDeep: '#3A3231',
   finger: '#2B2423',
-  body: '#6B5A52',
+  body: '#7A675E',
   mantle: '#8C7A6A',
   face: '#6F5D55',
   muzzle: '#857064',
@@ -47,8 +47,8 @@ export const PLAIN_BAT_COLOURS: BatColours = {
 };
 
 /** The rider's scale (the glider's Islander is 0.92) and how much bigger the head is drawn, so the face reads. */
-export const RIDE_ISLANDER_SCALE = 0.6;
-export const RIDE_HEAD_BOOST = 1.28;
+export const RIDE_ISLANDER_SCALE = 0.54;
+export const RIDE_HEAD_BOOST = 1.36;
 
 /** The bat's torso: an ellipsoid centred here (mount space), these semi-axes. */
 export const BAT_TORSO = { c: [-0.03, -0.14, 0] as P3, r: [0.25, 0.125, 0.16] as P3 };
@@ -59,12 +59,17 @@ const HIPS_AT: P3 = [-0.075, SEAT_Y + 0.13 * RIDE_ISLANDER_SCALE, 0];
 /** Wing roots (shoulders), each side. */
 const SHOULDER: P3 = [0.07, -0.085, 0.12];
 /** The bat's head pivot (the neck). */
-const NECK: P3 = [0.17, -0.1, 0];
+const NECK: P3 = [0.19, -0.1, 0];
+/** The bat's head and wings are drawn larger than his torso: both are soft edges. */
+const HEAD_SCALE = 1.45;
+const WING_SCALE = 1.3;
 /** The strap ring on the bat's collar, which the rider's hands hold. */
 const STRAP_RING: P3 = [0.19, -0.02, 0];
 
 /** The presentation turn: the bat's back rolled toward the child so both wings read in the side view. */
-const PRESENT_ROLL = 0.5;
+const PRESENT_ROLL = 0.42;
+/** And his nose turned a little toward the child (a 3/4 view), so the wings spread back and forward on screen. */
+const PRESENT_YAW = -0.42;
 /** The rider rolls less than the bat (balancing), so their face stays side-on. */
 const RIDER_ROLL = 0.16;
 /** The share of the nose angle the whole ride pitches by (the oval centre stays the pivot). */
@@ -88,8 +93,9 @@ function batBodyGeometry(C: BatColours): BufferGeometry {
     ball(1, [cx, cy, cz], C.body, 16, [rx, ry, rz]),
     // The mantle over neck and shoulders: Tavi's golden one, a muted one on the plain bat.
     ball(1, [0.1, cy + 0.015, 0], C.mantle, 14, [0.15, 0.115, 0.145]),
-    // A fluffy chest tuft below the neck.
+    // A fluffy chest tuft below the neck, and soft tufts along the mantle's back edge.
     ball(1, [0.14, cy - 0.05, 0], C.mantle, 10, [0.08, 0.07, 0.1]),
+    ...[-1, -0.5, 0, 0.5, 1].map(k => cone(0.035, 0.09, [0.0, cy + 0.06 - Math.abs(k) * 0.03, k * 0.11], C.mantle, 5, [k * 0.5, 0, Math.PI / 2 + 0.5])),
     // Little feet tucked under the tail.
     ball(0.035, [cx - 0.2, cy - 0.06, 0.05], C.wingDeep, 6),
     ball(0.035, [cx - 0.2, cy - 0.06, -0.05], C.wingDeep, 6),
@@ -296,6 +302,7 @@ export function buildBatRide(kind: 'A' | 'B', look: IslanderLook, materials: Isl
 
   const head = new Group();
   head.position.set(...NECK);
+  head.scale.setScalar(HEAD_SCALE);
   present.add(head);
   add(head, batHeadGeometry(C, kind === 'A'));
 
@@ -308,8 +315,7 @@ export function buildBatRide(kind: 'A' | 'B', look: IslanderLook, materials: Isl
   const wing = (side: 1 | -1) => {
     const shoulder = new Group();
     shoulder.position.set(SHOULDER[0], SHOULDER[1], side * SHOULDER[2]);
-    // The far wing is the near wing turned half round the long axis: span onto -z.
-    if (side < 0) shoulder.scale.set(1, 1, 1);
+    shoulder.scale.setScalar(WING_SCALE);
     const spanFlip = new Group();
     if (side < 0) spanFlip.rotation.x = Math.PI;
     shoulder.add(spanFlip);
@@ -413,7 +419,7 @@ const easeIn = (u: number) => clamp01(u) ** 2;
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
 /** Wing angles (radians, + raises the tip) through one stroke, `t` seconds after a tap. */
-const GLIDE = 0.14;
+const GLIDE = 0.2;
 const DOWN = -0.62;
 const UP = 0.62;
 /** One strong downbeat right on the tap, a folded recovery, then wings out into the glide. */
@@ -437,7 +443,7 @@ const _q = new Quaternion(),
 /** The face's turn from the flight direction toward the child (radians). */
 const FACE_TOWARD_CHILD = (58 * Math.PI) / 180;
 /** The bat's own face turns this much toward the child. */
-const BAT_FACE_TOWARD_CHILD = 0.75;
+const BAT_FACE_TOWARD_CHILD = 0.35;
 
 /**
  * Pose the ride for one frame from the engine's own view: a downbeat on each tap, the glide with a
@@ -489,8 +495,8 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   } else if (landed) {
     // Down on the leaves: wings folded along the body, a slow breath.
     const u = smooth((clock - st.landedClock) / 0.5);
-    wing = lerp(st.wing, -0.55, u);
-    fold = lerp(st.fold, 1.25, u);
+    wing = lerp(st.wing, 0.32, u);
+    fold = lerp(st.fold, 1.55, u);
     ripple = Math.sin(clock * 2.2) * 0.03;
   } else if (landing) {
     // A soft flutter down: quick small beats held high, like a parachute.
@@ -538,7 +544,7 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   rig.root.rotation.set(0, 0, 0);
   rig.bodyPivot.rotation.set(0, 0, pitch);
   rig.gliderMount.rotation.set(0, 0, 0);
-  rig.present.rotation.set(PRESENT_ROLL, 0, 0);
+  rig.present.rotation.set(PRESENT_ROLL, PRESENT_YAW, 0, 'YXZ');
   // The bat's head looks into the flight, turned toward the child, chin up a little in a dive.
   rig.head.rotation.set(0, -BAT_FACE_TOWARD_CHILD, -pitch * 0.35 + (landed ? 0.15 : 0));
 
@@ -546,7 +552,7 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   const isl = rig.islander;
   rig.riderSeat.rotation.set(RIDER_ROLL, 0, 0);
   const kick = landed || landing || reduced ? 0 : (t < 0.08 ? easeOut(t / 0.08) : Math.exp(-(t - 0.08) * 3.4)) * flying;
-  const wantLean = landed ? 0.12 : landing ? 0.5 : 0.36 + 0.34 * kick + Math.max(0, -noseRad) * 0.25 - Math.max(0, noseRad) * 0.15;
+  const wantLean = landed ? 0.12 : landing ? 0.6 : 0.5 + 0.32 * kick + Math.max(0, -noseRad) * 0.25 - Math.max(0, noseRad) * 0.15;
   st.lean += (wantLean - st.lean) * (1 - Math.exp(-Math.max(step, 1 / 120) / 0.05));
   if (step === 0) st.lean = wantLean;
   const sway = hitting ? Math.sin(hitAge * 18) * 0.22 * Math.exp(-hitAge * 4) : 0;
@@ -558,11 +564,12 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   isl.hips.rotation.set(-0.12, 0, sway * 0.5);
   isl.spine.rotation.set(-st.lean, 0, sway);
   // Straddling: thighs forward and out round the bat's back, shins down along the blanket.
-  isl.thighL.rotation.set(1.25, 0, -0.62);
-  isl.thighR.rotation.set(1.25, 0, 0.62);
-  const kneeKick = kick * 0.25;
-  isl.shinL.rotation.set(-1.55 - kneeKick, 0, 0);
-  isl.shinR.rotation.set(-1.55 - kneeKick, 0, 0);
+  isl.thighL.rotation.set(1.05, 0, -0.78);
+  isl.thighR.rotation.set(1.05, 0, 0.78);
+  // Heels in on a lift, as a rider urges the bat up; they swing back out in the glide.
+  const kneeKick = kick * 0.35;
+  isl.shinL.rotation.set(-1.25 - kneeKick, 0, 0.15);
+  isl.shinR.rotation.set(-1.25 - kneeKick, 0, -0.15);
   // Arms forward and down to the strap ring on the collar.
   const reach = 0.95 + st.lean * 0.55;
   isl.armL.rotation.set(reach, 0, -0.32);
@@ -581,7 +588,7 @@ export function poseBatRide(rig: BatRideRig, input: FlightRiderPoseInput, frame:
   isl.head.parent!.getWorldQuaternion(_qp);
   _e.set(0, 0, pitch * 0.6, 'XYZ');
   _q.setFromEuler(_e);
-  _e.set(-0.08 + Math.max(0, -pitch) * 0.3, -Math.PI / 2 + FACE_TOWARD_CHILD, 0, 'YXZ');
+  _e.set(-0.08 + Math.max(0, -pitch) * 0.3, -Math.PI / 2 - FACE_TOWARD_CHILD, 0, 'YXZ');
   _q.multiply(new Quaternion().setFromEuler(_e));
   isl.head.quaternion.copy(_qp.invert().multiply(_q));
 
