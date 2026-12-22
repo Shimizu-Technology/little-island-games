@@ -463,6 +463,49 @@ describe('the move into play gives way to the child and to the screen', () => {
   });
 });
 
+describe('the Sheet itself calls a pending move off', () => {
+  // A standalone web sheet over a game, with focus left on the body, so the move would go ahead if its timer ran:
+  // the target is asked, and focused, only from the timer the sheet sets as it closes.
+  async function standalone() {
+    const { Sheet } = await import('../src/components/ui');
+    const focus = vi.fn(), target = { focus } as unknown as HTMLElement, asked = vi.fn(() => target);
+    const draw = (visible: boolean) => <Sheet overGame visible={visible} onClose={noop} title="A sheet" returnFocusTo={asked}><></></Sheet>;
+    await act(async () => { root = TestRenderer.create(draw(true)); });
+    const show = (visible: boolean) => act(async () => { root!.update(draw(visible)); });
+    return { asked, focus, show };
+  }
+
+  it('closed and opened again before its move: the move never runs', async () => {
+    const { asked, focus, show } = await standalone();
+    await show(false);
+    expect(page.active).toBeNull();
+    await show(true);
+    page.active = null;
+    await wait(SHEET_MS);
+    expect(asked).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('closed and unmounted before its move: the move never runs', async () => {
+    const { asked, focus, show } = await standalone();
+    await show(false);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(page.active).toBeNull();
+    await wait(SHEET_MS);
+    expect(asked).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('closed and left alone: the move runs once (so the two above see a real timer)', async () => {
+    const { asked, focus, show } = await standalone();
+    await show(false);
+    await wait(SHEET_MS);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('every other way out of Pause keeps the sheet\'s usual return', () => {
   it('How to play: its own sheet takes the focus, and nothing sends it into the round', async () => {
     await playing('fruit-bat-flight');
