@@ -1,7 +1,7 @@
 /**
  * Issue #196: each world's "Show me", its detail text and its intro follow that world's switch
- * (spec: "The off switch", "Two steps on"). With FLIGHT_3D empty, as it ships, every world plays
- * today's lesson, words and intro word for word. At the checkpoint ('w1' and 'endless') Sunset Forest
+ * (spec: "The off switch", "Two steps on"). With FLIGHT_3D empty, every world plays
+ * today's lesson, words and intro word for word. At the checkpoint ('w1' and 'endless', as the app ships) Sunset Forest
  * and Endless get the new flying lesson and intro, while Worlds 2 to 6 keep today's and Number Canopy
  * keeps today's math lesson and intro. Only 'learn' in the set switches Number Canopy's. Lagoon Run's
  * lesson never changes. Where the screen has no level (the map), today's intro plays.
@@ -25,7 +25,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 afterEach(() => vi.resetModules());
 
@@ -87,7 +87,7 @@ function all(m: Loaded) {
 }
 
 describe('the lesson, its words and the intro follow each world\'s switch', () => {
-  it('switched off, as it ships: every world plays today\'s lesson, words and intro', async () => {
+  it('switched off: every world plays today\'s lesson, words and intro', async () => {
     const m = await withWorlds();
     const seen = all(m);
     expect(seen).toHaveLength(57);

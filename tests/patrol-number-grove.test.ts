@@ -1,7 +1,7 @@
 /**
  * PP1.13: the 3D Number Grove's pure rules (spec-palm-patrol: "Number Grove (the learning world)", test 14).
- * The eight levels keep today's ids, names, fact counts, goals and skill credits, and draw every fact with
- * today's own generator and worked hint. The grove is calm: no timer, dives, hearts, power-ups or breathers,
+ * The eight levels keep the ids, names, fact counts, goals and skill credits the 2D game had, and draw every fact
+ * with its generator and worked hint, which moved here when PP1.17 retired the 2D game. The grove is calm: no timer, dives, hearts, power-ups or breathers,
  * with three beetles hovering at y = 156. A direct tap glides 0.14 s and tosses at that beetle only; slide and
  * press works as today and needs a fresh press per fact; the in-flight lock makes a double tap one answer. A
  * wrong answer bounces back with the same fact; a right one nets the beetle for 100 and glides in the next fact.
@@ -9,7 +9,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createPalm, palmLevel, palmStep, palmTransition, palmWorkedHint } from '../src/arcade/games/palm-patrol/engine';
 import {
   BOUNCE_STEP,
   createGrove,
@@ -23,6 +22,7 @@ import {
   groveSkill,
   groveStep,
   groveView,
+  palmWorkedHint,
   HOVER_Y,
   MEET_Y,
   pickAt,
@@ -63,14 +63,12 @@ function settle(s: GroveState, limit = 2000) {
   return s;
 }
 
-describe('the eight levels, with today\'s ids, names, facts, goals and skill credits', () => {
-  it('keeps learn-1 to learn-8 exactly as today\'s 2D game has them', () => {
+describe('the eight levels, with the 2D game\'s ids, names, facts, goals and skill credits', () => {
+  it('keeps learn-1 to learn-8 exactly as the 2D game had them, by value', () => {
     expect(groveLevels.map(l => l.id)).toEqual(['learn-1', 'learn-2', 'learn-3', 'learn-4', 'learn-5', 'learn-6', 'learn-7', 'learn-8']);
+    expect(groveLevels.map(l => l.name)).toEqual(['Little sums', 'One more', 'Make five', 'Take away', 'Make ten', 'Double up', 'Ten and more', 'Math grove']);
     for (const l of groveLevels) {
-      const today = palmLevel(l.id);
-      expect(l.name).toBe(today.name);
-      expect(l.goals).toEqual(today.goals);
-      expect(l.facts).toBe(today.facts);
+      expect(l.goals).toEqual([`Match ${l.facts} math facts`, 'At most 1 wrong answer', 'Every answer right first time']);
       expect(l.world).toBe('learn');
       expect(l.facts).toBeGreaterThanOrEqual(3);
       expect(l.facts).toBeLessThanOrEqual(5);
@@ -86,48 +84,38 @@ describe('the eight levels, with today\'s ids, names, facts, goals and skill cre
 });
 
 describe('one shared engine for the maths', () => {
-  it('leaves today\'s 2D Number Grove drawing exactly the facts it drew before (recorded before the generator was shared)', () => {
-    const before = JSON.parse(readFileSync('tests/fixtures/palm-learn-2d-facts.json', 'utf8')) as Record<string, string[][]>;
-    for (const [key, facts] of Object.entries(before)) {
-      const [id, seed] = key.split(':');
-      let s = createPalm(palmLevel(id as LevelId), Number(seed));
-      const got: string[][] = [];
-      while (s.phase === 'play') {
-        got.push([s.prompt, String(s.answer), s.beetles.map(b => b.value).join(',')]);
-        const target = s.beetles.find(b => b.value === s.answer)!;
-        s = palmTransition(palmTransition(s, { type: 'move', x: target.x }), { type: 'toss' });
-        for (let k = 0; k < 200 && s.fact === got.length - 1 && s.phase === 'play'; k++) s = palmStep(s, { type: 'tick' }, 1 / 60);
-      }
-      expect(got, key).toEqual(facts);
-    }
+  /** The facts the 2D game drew, recorded from it: before the generator was shared, and (seed 99) as PP1.17 retired it. */
+  const twoD = {
+    ...(JSON.parse(readFileSync('tests/fixtures/palm-learn-2d-facts.json', 'utf8')) as Record<string, string[][]>),
+    ...(JSON.parse(readFileSync('tests/fixtures/palm-learn-2d-facts-99.json', 'utf8')) as Record<string, string[][]>),
+  };
+
+  it('has the 2D game\'s facts for every level and seed it was compared on', () => {
+    expect(Object.keys(twoD).sort()).toEqual(groveLevels.flatMap(l => [1, 99, 4242, 3141592653].map(seed => `${l.id}:${seed}`)).sort());
   });
 
-  it('asks the 3D round the very facts today\'s 2D round asks for the same level and seed', () => {
-    for (const level of groveLevels) for (const seed of [1, 99, 4242, 3141592653]) {
-      let s2 = createPalm(palmLevel(level.id), seed);
-      const twoD: [string, number, number[]][] = [];
-      while (s2.phase === 'play') {
-        twoD.push([s2.prompt, s2.answer, s2.beetles.map(b => b.value)]);
-        const target = s2.beetles.find(b => b.value === s2.answer)!;
-        s2 = palmTransition(palmTransition(s2, { type: 'move', x: target.x }), { type: 'toss' });
-        for (let k = 0; k < 200 && s2.fact === twoD.length - 1 && s2.phase === 'play'; k++) s2 = palmStep(s2, { type: 'tick' }, 1 / 60);
-      }
-      expect(roundFacts(level, seed).map(f => [f.prompt, f.answer, f.values]), `${level.id} ${seed}`).toEqual(twoD);
+  it('asks the 3D round the very facts the 2D round asked for the same level and seed', () => {
+    for (const [key, facts] of Object.entries(twoD)) {
+      const [id, seedText] = key.split(':'), level = groveLevel(id as LevelId)!, seed = Number(seedText);
+      expect(roundFacts(level, seed).map(f => [f.prompt, String(f.answer), f.values.join(',')]), key).toEqual(facts);
       // The round itself shows each of them in turn.
       let s = createGrove(level, seed);
-      for (const [prompt, answer, values] of twoD) {
+      for (const [prompt, answer, values] of facts) {
         s = settle(tick(s, ENTER_TICKS));
-        expect([s.prompt, s.answer, s.values]).toEqual([prompt, answer, values]);
+        expect([s.prompt, String(s.answer), s.values.join(',')], key).toEqual([prompt, answer, values]);
         s = settle(send(s, { type: 'pick', slot: rightSlot(s) }));
         if (s.phase === 'play') s = tick(s, 1);
       }
     }
   });
 
-  it('imports today\'s generator and worked hint rather than keeping copies', () => {
+  it('keeps one generator and worked hint, shared by the round, the hint and the bot', () => {
     const src = readFileSync('src/arcade/games/palm-patrol/patrol/numberGrove.ts', 'utf8');
-    expect(src).toMatch(/import \{ palmFactDraw, palmLevel as todayLevel, palmWorkedHint \} from "\.\.\/engine";/);
-    expect(src).not.toMatch(/nextRandom|Math\.random/);
+    // Draws only from the seeded generator, never the clock or Math.random, and defines each piece once.
+    expect(src).not.toMatch(/Math\.random|Date\.now/);
+    expect(src.match(/export function palmFactDraw\b/g)).toHaveLength(1);
+    expect(src.match(/export function palmWorkedHint\b/g)).toHaveLength(1);
+    expect(readFileSync('src/arcade/games/palm-patrol/patrol/numberGroveBot.ts', 'utf8')).toMatch(/import \{[^}]*\bpalmWorkedHint\b[^}]*\} from ["']\.\/numberGrove["']/);
     // No screen code: no React, React Native or three.
     expect(src).not.toMatch(/from ["'](react|react-native|three)["']/);
     const s = asking(L(4), 5);

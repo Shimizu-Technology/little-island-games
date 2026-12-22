@@ -1,6 +1,5 @@
 /**
- * Journey 1, "First toss" (PP1.15, issue #239), with World 1 switched on in this file (the app ships World 1 and
- * Endless on since PP1.11). A child on a profile that has never played Palm Patrol opens it and plays W1-1: from the open game,
+ * Journey 1, "First toss" (PP1.15, issue #239), on the one 3D entry every world plays since PP1.17. A child on a profile that has never played Palm Patrol opens it and plays W1-1: from the open game,
  * the fourth tap or slide tosses the first coconut net, with no adult help. The path is the level, "Show me & play",
  * "I'm ready", then a touch on the beach. The count is of every tap and slide the child makes after the game opens;
  * waiting for a lazily loaded module or for drawn frames is no tap. The screen, the sheet, the lesson, the board and
@@ -13,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, openedOutfits, openedWorlds } from "../src/arcade/progress";
-import { palmLevels } from "../src/arcade/games/palm-patrol/engine";
+import { patrolLevels } from "../src/arcade/games/palm-patrol/patrol/levels";
 import type { LevelId } from "../src/arcade/types";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
@@ -34,9 +33,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[] }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 switched on for this file, whatever the app ships with (World 1 and Endless since PP1.11).
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/palm-patrol/play/switch", () => ({ PALM_3D: new Set(["w1"]) }));
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
@@ -140,7 +137,7 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
     gl.stages = [...gl.stages.filter(s => s.testID !== p.testID), p];
@@ -172,7 +169,7 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 /** A profile that has never played Palm Patrol, or one that has: stars, launcher designs open, one chosen, and today's "Show me" finished. */
 function profile(played = false) {
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
-  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(palmLevels.filter(l => l.world !== "learn").slice(0, 20).map(l => [l.id, 3]));
+  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(patrolLevels.slice(0, 20).map(l => [l.id, 3]));
   const progress = { stars, openWorlds: openedWorlds(stars), best: 12, outfit: "explorer" as const, unlockedOutfits: openedOutfits(stars), coached: true };
   const arcade = played ? { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { "palm-patrol": progress } } } } : undefined;
   db.raw = JSON.stringify({ ...emptySave(), learning, ...(arcade ? { arcade } : {}) });

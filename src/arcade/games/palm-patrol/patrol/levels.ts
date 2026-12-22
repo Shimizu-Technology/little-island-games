@@ -6,7 +6,6 @@
  * All 48 arcade levels, W1-1 to W6-8, each world with its own idea. Number Grove is not served by this engine.
  */
 import { levelNumber, nextRandom, worldOf, type ArcadeLevel, type LevelId } from "../../../types";
-import { palmLevel as todayLevel } from "../engine";
 import { ARMOR_HP, CROWN_HP, DROP_ON, ENDLESS_FIRST_DROP } from "./tuning";
 
 export type BeetleKind = "beetle" | "armored" | "crown";
@@ -86,6 +85,18 @@ export function sideFor(seed: number, wave: number): "left" | "right" {
 const COVE_COUNTS = [5, 5, 5, 8, 10, 12, 14, 14];
 const COVE_ROWS: Record<number, readonly number[]> = { 5: [5], 8: [5, 3], 10: [5, 5], 12: [5, 4, 3], 14: [5, 5, 4] };
 
+/** Each world's eight level names, the same in every world, kept from the game as it shipped in 3.0. */
+const LEVEL_NAMES = [
+  "Marching visitors",
+  "Husk toss",
+  "Leafy shelter",
+  "Quick nets",
+  "Grove keepers",
+  "Swoop & scoop",
+  "Palm party",
+  "The crowned visitor",
+];
+
 /** 1 for Coconut Cove up to 6 for Sunrise Palms. */
 const worldNumber = (id: LevelId) => Number(worldOf(id).slice(1));
 /**
@@ -113,7 +124,7 @@ function level(id: LevelId): PatrolLevel {
     id,
     world: worldOf(id),
     index,
-    name: todayLevel(id).name,
+    name: LEVEL_NAMES[index - 1],
     goals: [`Net every wave · ${waves} ${waves === 1 ? "wave" : "waves"}`, "Lose at most 1 heart", `No hearts lost · ${aim}% aim`],
     step,
     waves,

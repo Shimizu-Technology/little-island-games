@@ -1,12 +1,10 @@
 /**
  * PP1.10 (issue #233): the shelf and Home icon (src/components/GameIcon.tsx) may draw an arcade game's own
- * still picture from src/arcade/shelfArt.tsx. With `PALM_3D` empty, every arcade game's icon at
- * the Home, shelf and arcade lobby sizes draws its illustrated picture exactly as `program/4.0` did: each one
- * is hashed here and checked against the hash recorded on `program/4.0`'s own GameIcon.tsx. With a world
- * switched on in a test's own set, Palm Patrol's icon shows the Islander with the coconut launcher under a
- * palm frond, and every other icon stays the same. The frond stays inside the tile's rounded corners.
- * PP1.16 ships the set holding every world, Number Grove and Endless (the gate build), so the app shows Palm
- * Patrol's own picture; each test here starts from an empty set and the shipped worlds are put back afterwards.
+ * still picture from src/arcade/shelfArt.tsx. Every other arcade game's icon at the Home, shelf and arcade
+ * lobby sizes draws its illustrated picture exactly as `program/4.0` did: each one is hashed here and checked
+ * against the hash recorded on `program/4.0`'s own GameIcon.tsx. Palm Patrol has only its 3D game (PP1.17):
+ * its icon shows the Islander with the coconut launcher under a palm frond, byte for byte as program/4.0 drew
+ * it with every world on. The frond stays inside the tile's rounded corners.
  * Rail Parade's icon shows the Islander leading Rilla and her chicks, byte for byte as build 26 drew it.
  */
 import { createHash } from "node:crypto";
@@ -14,12 +12,11 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import { Image } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GameIcon } from "../src/components/GameIcon";
 import { hasArcadeArt } from "../src/art/illustrated";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
-import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { FROND_SHAPE } from "../src/arcade/games/palm-patrol/play/pictures";
 
 vi.mock("react-native", () => ({
@@ -38,25 +35,20 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
 /** The sizes the app draws a game's icon at: Home's list, the game shelf, and the arcade lobby. */
 const SIZES = [52, 74, 120] as const;
 /**
- * Each arcade game's icon at every size, plain and bare, as program/4.0 drew it (PALM_3D empty), hashed. Rail
- * Parade's is its own picture, as build 26 drew it.
+ * Each arcade game's icon at every size, plain and bare, as program/4.0 drew it, hashed. Rail Parade's is its own
+ * picture, as build 26 drew it, and Palm Patrol's is its own, as program/4.0 drew it at 7849e9fb with every world on.
  */
 const PROGRAM_4_0: Record<ArcadeId, string> = {
   "reef-builder": "3549abaf3df25efc32ea53c5581ba4f32753c1e76b03a531ac025e791fbc3871",
   "shell-song": "765445a6537273fa0a841dd468cb111f6d95915f5d05a9d79c0d7cf848f30a91",
   "rail-parade": "37ee87729444b60b0d83b082d144ec6ef249a734567ff42e98593a1945daac82",
   "crab-crossing": "0ad1c0d9309a3bef6cc8b3411fabb59fd984242f8b8253e31fad051d1e16bb11",
-  "palm-patrol": "cdb8fa57ba597361b13f1100c29c9f57d448d4c407b42ed111685ba562068d46",
+  "palm-patrol": "a866dfbd4a0da98ab0b8a2db58e952283379c9c8f9a525a0c9a16edfc164eae0",
   "beach-ball": "20a9366b19d162b4d0c201822957f3c46296e7776f5163d73dbe6a4bf135419c",
   "fruit-bat-flight": "66972b07c1dcc1b4aa18e6d6ccf632109b6d25acf864c57a822271fa2defb827",
   "lagoon-run": "c8449fe11e70c0b944c2eb9d313e7c0a06ebbe0b59b6683c90507038f6238415",
   "canoe-cargo": "149945a2f226f80961fe054d2031147361d9091083d9270de5a058b853b1933f",
 };
-
-// These tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
-const world = PALM_3D as Set<string>, shipped = [...world];
-beforeEach(() => world.clear());
-afterEach(() => { world.clear(); for (const w of shipped) world.add(w); });
 
 /** An element's type by name: a host element's own, or a component's name, never its source code. */
 const typeName = (type: unknown) => (typeof type === "string" ? type : (type as { displayName?: string; name?: string }).displayName ?? (type as { name?: string }).name ?? "?");
@@ -87,17 +79,7 @@ async function iconHash(id: ArcadeId) {
 }
 const shelfIds = () => arcadeIds.filter(id => hasArcadeArt(id));
 
-describe("as it ships for the gate build", () => {
-  it("ships every world, Number Grove and Endless on, so Palm Patrol's icon is its own still picture in the app", async () => {
-    expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    for (const w of shipped) world.add(w);
-    const drawn = await icon("palm-patrol", SIZES[1], false);
-    expect(drawn.shelf).toBe(1);
-    expect(drawn.images).toEqual([]);
-  });
-});
-
-describe("with PALM_3D empty", () => {
+describe("every game's icon", () => {
   it("draws Rail Parade's own picture, as it ships, and no illustrated one", async () => {
     for (const size of SIZES) for (const bare of [false, true]) {
       const drawn = await icon("rail-parade", size, bare);
@@ -107,10 +89,10 @@ describe("with PALM_3D empty", () => {
     expect(await iconHash("rail-parade")).toBe(PROGRAM_4_0["rail-parade"]);
   });
 
-  it("draws every arcade game's icon at the Home, shelf and lobby sizes from its illustrated picture, as program/4.0 did, Rail Parade's from its own", async () => {
+  it("draws every arcade game's icon at the Home, shelf and lobby sizes from its illustrated picture, as program/4.0 did, Rail Parade's and Palm Patrol's from their own", async () => {
     expect(shelfIds().sort()).toEqual([...arcadeIds].sort());
-    const now: Record<string, string> = { "rail-parade": await iconHash("rail-parade") };
-    for (const id of shelfIds().filter(id => id !== "rail-parade")) {
+    const now: Record<string, string> = { "rail-parade": await iconHash("rail-parade"), "palm-patrol": await iconHash("palm-patrol") };
+    for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol")) {
       for (const size of SIZES) for (const bare of [false, true]) {
         const drawn = await icon(id, size, bare);
         expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
@@ -122,23 +104,14 @@ describe("with PALM_3D empty", () => {
   });
 });
 
-describe("with a world switched on in the test's own set, starting from an empty set", () => {
+describe("Palm Patrol's own picture", () => {
   it("draws Palm Patrol's own still picture at every size, inside the tile, and no illustrated picture", async () => {
-    world.add("w1");
     for (const size of SIZES) for (const bare of [false, true]) {
       const drawn = await icon("palm-patrol", size, bare);
       expect(drawn.shelf, `${size} ${bare}`).toBe(1);
       expect(drawn.shelfSize, `${size}`).toBeCloseTo(size * 0.92);
       expect(drawn.images, `${size}`).toEqual([]);
     }
-  });
-
-  it("changes no other game's icon", async () => {
-    const rail = await iconHash("rail-parade");
-    world.add("w1");
-    world.add("endless");
-    // Rail Parade's stays as it ships (every mode on); every other is program/4.0's.
-    for (const id of shelfIds().filter(id => id !== "palm-patrol")) expect(await iconHash(id), id).toBe(id === "rail-parade" ? rail : PROGRAM_4_0[id]);
   });
 });
 

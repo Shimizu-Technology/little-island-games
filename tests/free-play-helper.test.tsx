@@ -3,10 +3,12 @@
  * names no game: a game gives its own Free Play line only when its entry sets `helperDetailInFreePlay` (and
  * `helperDetail` is a function), and every other game keeps the screen's own line. Fruit Bat opts in, and with
  * the switch empty every game's Free Play line is word for word what program/4.0 showed.
- * PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so this file empties it as it loads
- * (today's 2D entry is what the Palm Patrol tests below switch) and checks the shipped worlds' Free Play line on
- * their own. Canoe Cargo has only its 3D hold since its 2D game was retired (CC1.18): it gives its own Free Play line,
- * checked on its own below.
+ * PP1.17 retired Palm Patrol's 2D game and its switch: Palm Patrol has one entry, the 3D grove's, which opts in, so
+ * its Free Play line is checked on its own below. Canoe Cargo has only its 3D hold since its 2D game was retired
+ * (CC1.18): it gives its own Free Play line, checked on its own below too. p1.17 ships Fruit Bat's switch with World 1
+ * and Endless (its checkpoint), so it is emptied and checked on its own (tests/helpers/flight-switch.ts).
+ * BB1.19 ships Beach Ball's switch with World 1 and Free Play (its checkpoint), so it is emptied and checked the
+ * same way as well.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -19,11 +21,12 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FLIGHT_ENDLESS_HELPER } from '../src/arcade/games/fruit-bat-flight/play/words';
-import { withPalm3D } from '../src/arcade/games/palm-patrol/play/entry';
-import { PALM_3D } from '../src/arcade/games/palm-patrol/play/switch';
 import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/words';
 import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import type { ArcadeGame, ArcadeId, WorldId } from '../src/arcade/types';
+import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
+import { BEACH_FREE_PLAY_HELPER, beachFreePlayHelper, beachHelper } from '../src/arcade/games/beach-ball/play/cardWords';
+import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -78,15 +81,17 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// Palm Patrol's switch is emptied before the play entries are built, and the worlds it shipped with are kept.
-const palmShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
-  const served = actual.PALM_3D as Set<string>;
-  palmShipped.worlds = [...served]; served.clear();
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
+// Beach Ball's switch is emptied the same way before the play table reads it, and its shipped modes go back afterwards.
+const beachShipped = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachShipped.worlds = [...served]; served.clear();
   return actual;
 });
+// And Fruit Bat Flight's, so its Free Play line below is today's until a test switches Endless on.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   // Every real entry as it is, except that its board is a stand-in that records what the screen gives it.
@@ -103,7 +108,8 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Wren', 'wren'), 'wren') });
 });
 // The worlds this file emptied go back once it is done.
-afterAll(() => { const palm = PALM_3D as Set<string>; palm.clear(); for (const w of palmShipped.worlds) palm.add(w); });
+afterAll(restoreFlightSwitch);
+afterAll(() => { const beach = BEACH_3D as Set<string>; beach.clear(); for (const w of beachShipped.worlds) beach.add(w); });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined; served.clear(); vi.unstubAllGlobals();
@@ -144,8 +150,8 @@ describe('with the switches empty', () => {
     expect(Object.keys(arcadePlays).sort()).toEqual(arcadeGames.map(g => g.id).sort());
   });
 
-  // Canoe Cargo's line is its 3D hold's own (below).
-  for (const id of (Object.keys(TODAY) as ArcadeId[]).filter(id => id !== 'canoe-cargo')) {
+  // Palm Patrol has no switch since PP1.17 and Canoe Cargo none since CC1.18: each one's entry is its 3D game's, checked on its own below.
+  for (const id of (Object.keys(TODAY) as ArcadeId[]).filter(g => g !== 'palm-patrol' && g !== 'canoe-cargo')) {
     it(`${id}: Free Play shows today's Helper line on the card and the Pause sheet`, async () => {
       const s = await freePlayHelper(game(id));
       expect(s.card, 'card').toEqual([TODAY[id]]);
@@ -153,19 +159,44 @@ describe('with the switches empty', () => {
     });
   }
 
-  it('only Fruit Bat and Canoe Cargo give their own Free Play line, and the line comes from the entry', () => {
-    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id).sort()).toEqual(['canoe-cargo', 'fruit-bat-flight']);
+  it('only Fruit Bat, Palm Patrol and Canoe Cargo give their own Free Play line, and the line comes from the entry', () => {
+    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id).sort()).toEqual(['canoe-cargo', 'fruit-bat-flight', 'palm-patrol']);
     const flight = arcadePlays['fruit-bat-flight'].helperDetail as (learning: boolean, level?: 'endless') => string;
     for (const learning of [false, true]) expect(flight(learning, 'endless')).toBe(TODAY['fruit-bat-flight']);
   });
 });
 
 describe('Fruit Bat with Endless switched on', () => {
+  it('shows the new Endless Helper words as it ships at the checkpoint (World 1 and Endless, p1.17)', async () => {
+    expect(flightShipped.modes).toEqual(['w1', 'endless']);
+    for (const mode of flightShipped.modes!) served.add(mode as WorldId | 'endless');
+    const s = await freePlayHelper(game('fruit-bat-flight'));
+    expect(s.card).toEqual([FLIGHT_ENDLESS_HELPER]);
+    expect(s.pause).toEqual([FLIGHT_ENDLESS_HELPER]);
+  });
+
   it('shows the new Endless Helper words on the card and the Pause sheet', async () => {
     served.add('endless');
     const s = await freePlayHelper(game('fruit-bat-flight'));
     expect(s.card).toEqual([FLIGHT_ENDLESS_HELPER]);
     expect(s.pause).toEqual([FLIGHT_ENDLESS_HELPER]);
+  });
+});
+
+describe('Beach Ball as it ships for the checkpoint (BB1.19; the set this file emptied stays empty)', () => {
+  const id: ArcadeId = 'beach-ball';
+  const original: ArcadePlay = arcadePlays[id];
+  afterEach(() => { arcadePlays[id] = original; });
+
+  it('shows the 3D beach\'s own Free Play Helper line on the card and the Pause sheet, with no stars promised', async () => {
+    expect(beachShipped.worlds).toEqual(['w1', 'endless']);
+    expect(BEACH_3D.size).toBe(0);
+    const on = new Set(beachShipped.worlds) as ReadonlySet<WorldId | 'endless'>;
+    arcadePlays[id] = { ...original, helperDetail: beachHelper(original.helperDetail as string, on), helperDetailInFreePlay: beachFreePlayHelper(on) };
+    const s = await freePlayHelper(game(id));
+    expect(s.card, 'card').toEqual([BEACH_FREE_PLAY_HELPER]);
+    expect(s.pause, 'Pause sheet').toEqual([BEACH_FREE_PLAY_HELPER]);
+    expect(BEACH_FREE_PLAY_HELPER).toMatch(/no level stars/i);
   });
 });
 
@@ -195,41 +226,14 @@ describe('a game that opts in, and one that does not', () => {
   }
 });
 
-describe('Palm Patrol with a test\'s own switch (PP1.14; the set this file emptied stays empty)', () => {
-  const id: ArcadeId = 'palm-patrol';
-  const original: ArcadePlay = arcadePlays[id];
-  afterEach(() => { arcadePlays[id] = original; });
-  // The switched entry, keeping this file's stand-in board and no Pause meter, so no 3D board loads in Node.
-  const switched = (set: (WorldId | 'endless')[]) => ({ ...withPalm3D(original, new Set(set)), Board: original.Board, PauseExtra: undefined });
-
-  it('shows the 3D grove\'s Free Play Helper line as it ships for the gate build (every world, Number Grove and Endless)', async () => {
-    expect(palmShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-    arcadePlays[id] = switched(palmShipped.worlds as (WorldId | 'endless')[]);
-    const s = await freePlayHelper(game(id));
+describe('Palm Patrol (one 3D entry since PP1.17)', () => {
+  it('shows the 3D grove\'s Free Play Helper line on the card and the Pause sheet, with no stars promised', async () => {
+    const s = await freePlayHelper(game('palm-patrol'));
     expect(s.card, 'card').toEqual([PATROL_FREE_PLAY_HELPER]);
     expect(s.pause, 'Pause sheet').toEqual([PATROL_FREE_PLAY_HELPER]);
+    expect(PATROL_FREE_PLAY_HELPER).toMatch(/no level stars/i);
+    expect(PATROL_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
   });
-
-  for (const set of [['endless'], ['w1', 'endless'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']] as (WorldId | 'endless')[][]) {
-    it(`shows the 3D grove's Free Play Helper line, with no stars promised, while Endless plays in 3D (${set.join(' ')})`, async () => {
-      arcadePlays[id] = switched(set);
-      const s = await freePlayHelper(game(id));
-      expect(s.card, 'card').toEqual([PATROL_FREE_PLAY_HELPER]);
-      expect(s.pause, 'Pause sheet').toEqual([PATROL_FREE_PLAY_HELPER]);
-      expect(PATROL_FREE_PLAY_HELPER).toMatch(/no level stars/i);
-      expect(PATROL_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
-    });
-  }
-
-  for (const set of [[], ['w1'], ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn']] as (WorldId | 'endless')[][]) {
-    it(`keeps the screen's own Free Play line when the switch leaves Endless on today's board (${set.join(' ') || 'empty'})`, async () => {
-      arcadePlays[id] = set.length ? switched(set) : withPalm3D(original, new Set());
-      if (!set.length) expect(arcadePlays[id]).toBe(original);
-      const s = await freePlayHelper(game(id));
-      expect(s.card, 'card').toEqual([SCREEN_LINE]);
-      expect(s.pause, 'Pause sheet').toEqual([SCREEN_LINE]);
-    });
-  }
 });
 
 describe('Canoe Cargo as it ships', () => {

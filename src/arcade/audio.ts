@@ -8,7 +8,6 @@ import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
-import { PALM_3D } from "./games/palm-patrol/play/switch";
 import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
@@ -91,9 +90,8 @@ const railTones: Record<string, () => AudioSource> = {
   "rail-cheer": () => require("../../assets/arcade/rail-sfx/cheer.wav"),
 };
 /**
- * Palm Patrol's 3D grove sounds (scripts/art/palm-premium-sounds.mjs), loaded only while a world plays the
- * 3D grove (PALM_3D), so today's 2D board loads nothing new. The toss and the net come back fastest, so each
- * has two voices; every other cue has one.
+ * Palm Patrol's 3D grove sounds (scripts/art/palm-premium-sounds.mjs). The toss and the net come back fastest,
+ * so each has two voices; every other cue has one.
  */
 const palm3DTones: Record<string, () => AudioSource> = {
   "palm-toss": () => require("../../assets/arcade/kit/palm-toss.wav"),
@@ -165,7 +163,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     const gameTones = game === 'fruit-bat-flight' ? (FLIGHT_3D.size > 0 ? { ...flightTones, ...flight3DTones } : flightTones) : game === 'lagoon-run' ? lagoonTones
       : game === 'crab-crossing' ? crabTones : game === 'rail-parade' ? railTones
-      : game === 'palm-patrol' && PALM_3D.size > 0 ? palm3DTones
+      : game === 'palm-patrol' ? palm3DTones
       : game === 'beach-ball' && BEACH_3D.size > 0 ? beach3DTones
       : game === 'canoe-cargo' ? cargo3DTones : {};
     for (const [key, source] of Object.entries(gameTones)) sources[key] = source();

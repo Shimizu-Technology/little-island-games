@@ -78,11 +78,13 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// Beach Ball's 3D switch is empty on this branch. The flag turns on its first world (or the worlds a test names, Free Play included), so the opt-in can be seen on.
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
+// Beach Ball's 3D switch ships with World 1 and Free Play on for the family checkpoint (BB1.19), and this file reads an empty
+// one in its place. The flag turns on its first world (or the worlds a test names, Free Play included), so the opt-in can be seen on.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  return { ...actual, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level) };
+  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
+  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level, empty) };
 });
 // The real play table with every board drawn as a host element that keeps its props, plus a stand-in two-player
 // game, not a real game's code, whose play entry leaves `familyLearners` out.
@@ -274,7 +276,7 @@ describe('the arcade screen', () => {
   const coral = { learner: null, look: coralIslander };
   afterEach(() => { live.store = undefined; });
 
-  it('leaves the field out for every game but Beach Ball, and Beach Ball has no level turned on as it ships', () => {
+  it('leaves the field out for every game but Beach Ball, and Beach Ball has no level turned on with its switch empty', () => {
     for (const [id, play] of Object.entries(arcadePlays)) if (id !== 'beach-ball') expect(play.familyLearners, id).toBeUndefined();
     const fn = arcadePlays['beach-ball'].familyLearners!;
     for (const level of arcadePlays['beach-ball'].levels) expect(fn(level), level.id).toBe(false);
@@ -284,7 +286,7 @@ describe('the arcade screen', () => {
     expect(fn(beachLevel('w2-1'))).toBe(false);
   });
 
-  for (const [what, game] of [['another two-player game', pairGame], ['Beach Ball as it ships', beachGame]] as const) {
+  for (const [what, game] of [['another two-player game', pairGame], ['Beach Ball with its switch empty', beachGame]] as const) {
     it(`shows today's controls and today's family for ${what}`, async () => {
       store();
       const r = await levelCard(game);

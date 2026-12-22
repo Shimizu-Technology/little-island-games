@@ -4,12 +4,12 @@
  * closet show the paddle by itself. No picture ever draws Bibi, Kiko or a second Islander. A world still switched off
  * keeps today's picture, and the shelf, the Home icon and the "sea-star" sticker always do.
  *
- * The shipped switch stays empty. Each test fills it for itself: empty, World 1 with Free Play, and all eight entries.
+ * The shipped switch holds World 1 and Free Play. Each test empties it and fills it for itself: empty, World 1 with Free Play, and all eight entries.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { OutfitCloset } from "../src/arcade/Collection";
@@ -141,12 +141,12 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Today's goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props), PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props) }));
 
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];
 const STATES: readonly (readonly [string, readonly Mode[]])[] = [["empty", []], ["World 1 and Free Play", ["w1", "endless"]], ["all eight entries", ALL]];
-const served = BEACH_3D as Set<Mode>;
+const served = BEACH_3D as Set<Mode>, shipped = [...served];
 const switchOn = (modes: readonly Mode[]) => { served.clear(); for (const m of modes) served.add(m); };
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
@@ -245,6 +245,7 @@ async function startRound() {
 }
 
 beforeEach(() => {
+  served.clear();
   vi.stubGlobal("__DEV__", false);
   fonts.loaded = true;
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
@@ -252,12 +253,14 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await unmount();
-  served.clear();
   vi.unstubAllGlobals();
 });
+// Every test here starts from an empty switch and turns on only the modes it names, and the shipped worlds go back once the file is done.
+afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
-it("ships with the switch empty", () => {
-  expect([...BEACH_3D]).toEqual([]);
+// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), as the set read when this file loaded shows.
+it("ships with World 1 and Free Play on for the checkpoint", () => {
+  expect(shipped).toEqual(["w1", "endless"]);
 });
 
 describe("the two pictures", () => {

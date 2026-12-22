@@ -1,15 +1,15 @@
 /**
- * PP1.10 (issue #233): Palm Patrol's pictures. With World 1 and Endless switched on (here, inside the test
- * only), the level card, map, Pause sheet and closet show the child's own Islander with Coco, the wooden
+ * PP1.10 (issue #233): Palm Patrol's pictures. In every world, Number Grove and Endless (one 3D entry since
+ * PP1.17), the level card, map, Pause sheet and closet show the child's own Islander with Coco, the wooden
  * coconut launcher and woven basket, in the design chosen in the closet; on the result card, where the
  * Islander already stands, the launcher stands beside them. The shelf and Home icon show the Islander with
- * the coconut launcher under a palm frond. A world still switched off keeps today's picture, words and 2D
- * board, and the "coconut" and "sun-coral" stickers keep today's illustrated picture.
+ * the coconut launcher under a palm frond, and the "coconut" and "sun-coral" stickers keep their illustrated
+ * picture.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -17,8 +17,7 @@ import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
-import { palmLevels } from "../src/arcade/games/palm-patrol/engine";
-import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
+import { patrolLevels } from "../src/arcade/games/palm-patrol/patrol/levels";
 import { launcherFor } from "../src/arcade/games/palm-patrol/play/launchers";
 import { PATROL_TEACHING } from "../src/arcade/games/palm-patrol/play/words";
 import { LauncherArt } from "../src/arcade/games/palm-patrol/play/pictures";
@@ -35,20 +34,8 @@ import type { LevelId } from "../src/arcade/types";
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
-const shipped = vi.hoisted(() => ({ worlds: [] as string[] }));
 
-// The checkpoint's worlds, World 1 and Endless, set here on their own so this file keeps testing a world still
-// switched off. The app ships every world on since PP1.16 (tests/patrol-switch.test.ts checks that set).
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
-  const real = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
-  const on = real.PALM_3D as Set<string>;
-  shipped.worlds = [...on];
-  on.clear();
-  on.add("w1");
-  on.add("endless");
-  return real;
-});
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
@@ -152,7 +139,7 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: (props: Record<string, unknown>) => React.createElement("mock-palm-2d", props) }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
@@ -161,6 +148,7 @@ const byPrefix = (n: ReactTestInstance, prefix: string) => n.findAll(x => typeof
 const launchers = (n: ReactTestInstance) => byPrefix(n, "palm-launcher-art-").map(k => k.props.testID as string);
 const palm = arcadeGames.find(g => g.id === "palm-patrol")!;
 const play = arcadePlays["palm-patrol"];
+/** The illustrated picture the stickers and a picture with no companion show. */
 const TODAY = "assets/art/arcade/palm-patrol.webp";
 /** A child's own Islander, not the default one, so a picture that ignores it shows. */
 const childLook: IslanderLook = { ...defaultLook, skinTone: "cocoa", hairStyle: "afro-puffs", hairColor: "auburn", outfit: "overalls", hat: "flower-crown" };
@@ -174,7 +162,7 @@ let root: ReturnType<typeof TestRenderer.create> | undefined;
 
 /** A real saved Palm Patrol record with 60 stars, so every launcher design is open and Starlight is chosen. */
 function starlightProgress(): GameProgress {
-  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(palmLevels.filter(l => l.world !== "learn").slice(0, 20).map(l => [l.id, 3]));
+  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(patrolLevels.slice(0, 20).map(l => [l.id, 3]));
   return { stars, openWorlds: openedWorlds(stars), best: 12, outfit: "starlight", unlockedOutfits: openedOutfits(stars), coached: true };
 }
 function saveWith(progress: GameProgress, unlockAll = false) {
@@ -216,12 +204,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-afterAll(() => {
-  const on = PALM_3D as Set<string>;
-  on.clear();
-  for (const world of shipped.worlds) on.add(world);
-});
-
 describe("Coco's launcher designs", () => {
   it("are the four star unlocks, one to one, at today's star counts, under the spec's names", () => {
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
@@ -238,16 +220,14 @@ describe("Coco's launcher designs", () => {
   });
 });
 
-describe("Palm Patrol's pictures, with World 1 and Endless switched on in this file only", () => {
-  it("is switched on here for World 1 and Endless only, and pictures only those", () => {
-    expect([...PALM_3D].sort()).toEqual(["endless", "w1"]);
-    expect(play.heroWithIslander?.("w1")).toBe(true);
+describe("Palm Patrol's pictures", () => {
+  it("pictures the Islander with the launcher in every world, Number Grove and Endless", () => {
     expect(play.heroWithIslander?.("endless")).toBe(true);
-    for (const w of palm.worlds.filter(w => w.id !== "w1")) expect(play.heroWithIslander?.(w.id), w.id).toBe(false);
+    for (const w of palm.worlds) expect(play.heroWithIslander?.(w.id), w.id).toBe(true);
     expect(play.islanderAlone).toBeUndefined();
   });
 
-  it("draws the child's Islander with the launcher in each design, the launcher alone beside them, and today's picture otherwise", async () => {
+  it("draws the child's Islander with the launcher in each design, the launcher alone beside them, and the illustrated picture with no companion", async () => {
     for (const outfit of outfitIds) {
       await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="palm-patrol" outfit={outfit} size={108} companion="pair" /></IslanderLookContext.Provider>); });
       expect(root!.root.findByProps({ testID: "palm-hero-pair" })).toBeDefined();
@@ -286,7 +266,7 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(new Set(drawn).size).toBe(outfitIds.length);
   });
 
-  it("on the map: World 1 shows the Islander with the chosen launcher, a switched-off world today's picture", async () => {
+  it("on the map: every world shows the Islander with the chosen launcher", async () => {
     const person = emptyArcadeLearner();
     person.games["palm-patrol"] = starlightProgress();
     await act(async () => {
@@ -302,15 +282,16 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(banner.findByProps({ testID: "palm-hero-pair" })).toBeDefined();
     islanderIsTheChild(banner);
     expect(launchers(banner)).toEqual(["palm-launcher-art-starlight"]);
-    // The map's closet button says Launchers while a world plays the 3D grove.
+    // The map's closet button says Launchers.
     expect(textOf(root!.root)).toContain("Launchers");
     expect(textOf(root!.root)).not.toContain("Dress Coco");
     for (const world of ["World 2", "World 3", "Discover"]) {
       await pressTab(world);
       banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
-      expect(launchers(banner), world).toHaveLength(0);
-      expect(count(banner, "Islander"), world).toBe(0);
-      expect(banner.findByType(Image).props.source, world).toBe(TODAY);
+      expect(banner.findByProps({ testID: "palm-hero-pair" }), world).toBeDefined();
+      islanderIsTheChild(banner);
+      expect(launchers(banner), world).toEqual(["palm-launcher-art-starlight"]);
+      expect(banner.findAllByType(Image), world).toHaveLength(0);
     }
   });
 
@@ -364,30 +345,32 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(launchers(card)).toEqual(["palm-launcher-art-island"]);
   });
 
-  it("a switched-off world's card, Show me, Pause and result keep today's picture, words and 2D board", async () => {
+  it("a later world's card, Show me, Pause and result show the same pictures and words on the 3D board", async () => {
     saveWith(starlightProgress());
     await act(async () => { root = TestRenderer.create(screen()); });
     await pressTab("World 2");
     await act(async () => { root!.root.findByProps({ testID: "level-w2-1" }).props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
-    expect(launchers(card)).toHaveLength(0);
-    expect(count(card, "Islander")).toBe(0);
-    expect(card.findByType(Image).props.source).toBe(TODAY);
-    expect(await showMeWords()).toMatch(/^Slide anywhere to move Coco\. Tap to toss\./);
+    expect(card.findByProps({ testID: "palm-hero-pair" })).toBeDefined();
+    islanderIsTheChild(card);
+    expect(launchers(card)).toEqual(["palm-launcher-art-starlight"]);
+    expect(card.findAllByType(Image)).toHaveLength(0);
+    expect(await showMeWords()).toBe(PATROL_TEACHING);
 
-    expect(root!.root.findAll(n => String(n.type) === "mock-patrol")).toHaveLength(0);
-    const board = root!.root.findAll(n => String(n.type) === "mock-palm-2d")[0];
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    const board = root!.root.findAll(n => String(n.type) === "mock-patrol")[0];
+    expect(board.props.outfit).toBe("starlight");
 
     await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
     const [sheet] = pauseSheet();
-    expect(launchers(sheet)).toHaveLength(0);
-    expect(count(sheet, "Islander")).toBe(0);
-    expect(sheet.findByType(Image).props.source).toBe(TODAY);
-    await act(async () => { (board.props.onResult as (r: object) => void)({ cleared: true, stars: 3, score: 280, detail: "Beetles 9" }); });
+    expect(launchers(sheet)).toEqual(["palm-launcher-art-starlight"]);
+    islanderIsTheChild(sheet);
+    await act(async () => { (board.props.onResult as (r: object, helped: boolean) => void)({ cleared: true, stars: 3, score: 280, detail: "Beetles netted 9 · 80% aim · 0 hearts lost" }, false); });
 
     const result = root!.root.findByProps({ testID: "arcade-result-screen" });
-    expect(launchers(result)).toHaveLength(0);
-    expect(result.findByType(Image).props.source).toBe(TODAY);
+    expect(result.findByProps({ testID: "palm-hero-alone" })).toBeDefined();
+    expect(launchers(result)).toEqual(["palm-launcher-art-starlight"]);
+    expect(result.findAllByType(Image)).toHaveLength(0);
   });
 
   it("the shelf and Home icon show the Islander with the coconut launcher and a palm frond", async () => {
@@ -406,7 +389,7 @@ describe("Palm Patrol's pictures, with World 1 and Endless switched on in this f
     expect(arcadeShelfArt("crab-crossing", 74)).toBeUndefined();
   });
 
-  it('keeps the "coconut" and "sun-coral" stickers on today\'s illustrated picture', async () => {
+  it('keeps the "coconut" and "sun-coral" stickers on their illustrated picture', async () => {
     for (const id of ["coconut", "sun-coral"] as const) {
       await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><StickerArt id={id} size={84} /></IslanderLookContext.Provider>); });
       expect(root!.root.findByType(Image).props.source).toBe(TODAY);

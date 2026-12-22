@@ -4,6 +4,10 @@
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level (World or
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
+ * Fruit Bat Flight is read with its switch emptied since p1.17 ships its checkpoint
+ * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
+ * Beach Ball is read the same way since its checkpoint (BB1.19): tests/beach-lesson-text.test.ts and
+ * tests/beach-play-switch.test.ts hold the keys its World 1 and Free Play speak.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -11,17 +15,18 @@
  * for every level and Endless, learning or not, together or not, at every place the screen asks (the
  * teaching sheet, "Hear how to play" and the start of a round, which uses `startSpeech` where a game has
  * one). The expected keys are written out here by value, as program/4.0 resolved them before the change;
- * none is worked out from the code under test. With FLIGHT_3D empty, Fruit Bat's are today's too.
+ * none is worked out from the code under test. With FLIGHT_3D emptied here, Fruit Bat's are today's too.
  *
  * Today's flying and math intros stay exactly as they were: their words and both voices' clips are
  * pinned by hash.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -39,7 +44,19 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
+// Beach Ball's switch is emptied the same way before the play entries are built, and its shipped modes go back afterwards.
+const beachShipped = vi.hoisted(() => ({ worlds: [] as string[], set: undefined as Set<string> | undefined }));
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachShipped.worlds = [...served]; beachShipped.set = served; served.clear();
+  return actual;
+});
+afterAll(() => { for (const w of beachShipped.worlds) beachShipped.set?.add(w); });
+// Fruit Bat's switch is emptied the same way, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 /**
  * What program/4.0 resolved before this change, keyed by "learning,together". The keys did not depend on
@@ -53,8 +70,7 @@ const SPEECH: Record<Checked, Keys> = {
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),
-  // PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so every level, Endless and no
-  // level hear the 3D intros (tests/patrol-switch.test.ts holds the keys under a partial switch).
+  // Palm Patrol is 3D only (PP1.17), so every level, Endless and no level hear the 3D intros.
   'palm-patrol': same('arcade-palm-intro-3d', 'arcade-palm-math-3d'),
   'beach-ball': { 'false,false': 'arcade-beach-intro', 'true,false': 'arcade-beach-count', 'false,true': 'arcade-beach-together', 'true,true': 'arcade-beach-together' },
   'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),
@@ -66,8 +82,10 @@ const START: Record<Checked, Keys> = SPEECH;
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('ships with Fruit Bat switched off', () => {
+  it('reads Fruit Bat and Beach Ball with their switches emptied here, though both ship with World 1 and Free Play on', () => {
+    expect(flightShipped.modes).toEqual(['w1', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
+    expect(beachShipped.worlds).toEqual(['w1', 'endless']);
   });
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {

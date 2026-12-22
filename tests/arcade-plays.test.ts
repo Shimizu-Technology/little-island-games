@@ -22,7 +22,7 @@ vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 describe("one play table for the arcade", () => {
   it("covers every registered game with all 56 level identities and registered speech", () => {
@@ -34,8 +34,10 @@ describe("one play table for the arcade", () => {
         const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
         expect(typeof title).toBe("string");
         expect(title.length).toBeGreaterThan(0);
-        // As it ships, no round draws out past the safe areas: `edgeToEdge` is each game's own per-level choice.
-        expect(play.edgeToEdge?.(level) ?? false).toBe(false);
+        // As it ships, only Fruit Bat's checkpoint rounds (World 1 and Endless, p1.17) draw out past the safe areas:
+        // `edgeToEdge` is each game's own per-level choice.
+        const flight3D = game.id === "fruit-bat-flight" && (level === "endless" || level.world === "w1");
+        expect(play.edgeToEdge?.(level) ?? false, `${game.id} ${level === "endless" ? level : level.id}`).toBe(flight3D);
       }
       expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
       for (const level of play.levels) {
@@ -120,6 +122,7 @@ describe("one play table for the arcade", () => {
     const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
     const { Demo } = await import("../src/arcade/action/Teaching");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
+    const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
     const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
@@ -134,7 +137,10 @@ describe("one play table for the arcade", () => {
       expect(teach("rail-parade", learning)).toEqual({ type: LazyParadeLesson, props: { outfit: "sunhat", active: true, ...(learning ? { learning: true } : {}) } });
       expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
       expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
-      expect(teach("palm-patrol", learning)).toEqual({ type: Demo, props: { palm: true, learning } });
+      // Palm Patrol's lesson is a round of the 3D grove (PP1.17 retired the 2D one), Number Grove's when learning.
+      const palm = teach("palm-patrol", learning) as { type: unknown; props: { fallback: unknown; children: { type: unknown; props: object } } };
+      expect([palm.type, palm.props.fallback, palm.props.children.type]).toEqual([Suspense, null, PalmLesson3D]);
+      expect(palm.props.children.props).toEqual({ learning, outfit: "sunhat", active: true });
       expect(teach("beach-ball", learning)).toEqual({ type: Demo, props: { palm: false, learning } });
       // Canoe Cargo's lesson is a round in the 3D hold, loaded when first shown; asked with no level, as here, it
       // follows the learning flag and has no sum of its own (tests/cargo-first-bundle.test.tsx shows it by level).

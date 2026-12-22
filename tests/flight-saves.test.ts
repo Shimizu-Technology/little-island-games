@@ -4,10 +4,12 @@
  *
  * The saves were played by earlier versions' own 2D Fruit Bat engine and saved by their own reducer and
  * encoder (tests/fixtures/flight-saves/README.md). They open through the app's real Store in each of the
- * off switch's three states: empty, as it ships; the checkpoint (Sunset Forest and Endless); and every
+ * off switch's three states: empty; the checkpoint (Sunset Forest and Endless), as the app ships; and every
  * mode on. Each state loads a fresh copy of the app's modules, the switch set before anything reads it.
  * A save this build writes after new flights, with every mode on, is then read by the previous version's
  * own Arcade and Challenge rules (tests/fixtures/crossing-saves/previous-rules.mjs, from 4.0.0 (21)).
+ * p1.17: the same checks run on the app loaded with the real, unmodified switch (the checkpoint it ships),
+ * with flights in World 1 and Endless.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -44,14 +46,20 @@ const STATES = {
   'every mode': ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'],
 } as const;
 type State = keyof typeof STATES;
+/** The app as it ships: the real switch, left exactly as play/switch.ts writes it. */
+const SHIPPED = 'as it ships';
+type Load = State | typeof SHIPPED;
 
-/** The app's modules, loaded fresh with exactly these Fruit Bat modes switched on. */
-async function loadIn(state: State) {
+/** The app's modules, loaded fresh with exactly these Fruit Bat modes switched on, or with the real switch as it ships. */
+async function loadIn(state: Load) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
   const served = choose.FLIGHT_3D as Set<string>;
-  served.clear();
-  for (const mode of STATES[state]) served.add(mode);
+  if (state === SHIPPED) expect([...served]).toEqual(STATES.checkpoint);
+  else {
+    served.clear();
+    for (const mode of STATES[state]) served.add(mode);
+  }
   const React = await import('react');
   const renderer = await import('react-test-renderer');
   return {
@@ -75,6 +83,9 @@ async function loadIn(state: State) {
     prove: await import('../src/arcade/games/fruit-bat-flight/flight/prove'),
     words: await import('../src/arcade/games/fruit-bat-flight/play/words'),
     terminal: await import('../src/arcade/terminal'),
+    challenge: await import('../src/state/challenge'),
+    saveBits: await import('../src/state/saveBits'),
+    bankFacts: await import('../src/state/bankFacts'),
   };
 }
 type App = Awaited<ReturnType<typeof loadIn>>;
@@ -166,9 +177,9 @@ describe('saves from earlier versions', () => {
     }
   });
 
-  it.each(Object.keys(STATES) as State[])('switch %s: the 4.0.0 (21) save opens with every star, best, outfit, sticker and dare mark, and nothing is written', async (state) => {
+  it.each([...Object.keys(STATES), SHIPPED] as Load[])('switch %s: the 4.0.0 (21) save opens with every star, best, outfit, sticker and dare mark, and nothing is written', async (state) => {
     const app = await loadIn(state);
-    expect([...app.choose.FLIGHT_3D]).toEqual([...STATES[state]]);
+    expect([...app.choose.FLIGHT_3D]).toEqual([...STATES[state === SHIPPED ? 'checkpoint' : state]]);
     const save = await open(app, testBuild);
     for (const [id, want] of Object.entries(FROM_TEST_BUILD)) expect(seen(app, save, id), `${state} ${id}`).toEqual(want);
     expect(flightScores(save)).toEqual([{ game: 'fruit-bat-flight', name: 'Nova', score: 37 }, { game: 'fruit-bat-flight', name: 'Tala', score: 9 }]);
@@ -180,7 +191,7 @@ describe('saves from earlier versions', () => {
     if (state === 'every mode') for (const id of ALL_OUTFITS) expect(app.gliders.FLIGHT_GLIDERS[id as 'island']).toMatchObject({ id, name: GLIDER_NAMES[id] });
   });
 
-  it.each(Object.keys(STATES) as State[])('switch %s: the 3.0.0 family save upgrades its envelope once with its Arcade progress untouched, then writes nothing', async (state) => {
+  it.each([...Object.keys(STATES), SHIPPED] as Load[])('switch %s: the 3.0.0 family save upgrades its envelope once with its Arcade progress untouched, then writes nothing', async (state) => {
     const app = await loadIn(state), old = JSON.parse(familyBuild), save = await open(app, familyBuild);
     for (const [id, want] of Object.entries(FROM_FAMILY_BUILD)) expect(seen(app, save, id), `${state} ${id}`).toEqual(want);
     expect(flightScores(save)).toEqual([{ game: 'fruit-bat-flight', name: 'Nova', score: 37 }]);
@@ -253,6 +264,90 @@ function playOn(app: App, start: Save) {
   return app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, 'nova'));
 }
 
+/**
+ * A save this build encoded after new flights (`encoded`), on top of `before` (opened from `raw`): it adds no field
+ * anywhere, and the previous version's own rules read it with every mark and play on from it.
+ */
+function readByPrevious(app: App, raw: string, before: Save, encoded: string) {
+  const save = app.validation.parseSave(encoded), whole = JSON.parse(encoded);
+  // No field is added anywhere: the envelope is 4.0.0 (21)'s, and every Arcade record keeps its keys.
+  expect(whole.version).toBe(3);
+  expect(Object.keys(whole).sort()).toEqual(Object.keys(JSON.parse(testBuild)).sort());
+  expect(whole.settings).toEqual(JSON.parse(raw).settings);
+  expect(Object.keys(save.arcade!)).toEqual(Object.keys(before.arcade!));
+  for (const id of LEARNERS) {
+    expect(Object.keys(app.progress.arcadeLearner(save.arcade, id))).toEqual(Object.keys(app.progress.arcadeLearner(before.arcade, id)));
+    expect(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, id), 'fruit-bat-flight'))).toEqual(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(before.arcade, id), 'fruit-bat-flight')));
+    expect(Object.keys(save.profiles!.people[id].challenge!)).toEqual(Object.keys(before.profiles!.people[id].challenge!));
+  }
+  // Nothing of a flight in progress is saved.
+  for (const key of ['golden', 'trails', 'protect', 'windSeed', 'sinceLift']) expect(encoded).not.toContain(`"${key}"`);
+
+  // The previous version checks every Arcade field exactly, so this also proves no unknown field.
+  expect(previous.validArcade(save.arcade)).toBe(true);
+  expect(previous.migrateArcade(save.arcade!)).toBe(save.arcade);
+  const catalog = previous.arcadeDareCatalog();
+  for (const id of save.learning!.people.map((p) => p.id)) {
+    const challenge = save.profiles!.people[id].challenge!;
+    expect(previous.validChallengeProgress(challenge, id, catalog), id).toBe(true);
+    expect([FIFTEEN, TWENTY_EIGHT].filter((slot) => previous.dareBits(challenge.dares)![slot]), id).toEqual(seen(app, save, id).dares);
+  }
+  // And that version can play on from it.
+  const next = previous.arcadeTransition(save.arcade, 'nova', { type: 'finish', game: 'fruit-bat-flight', level: 'w5-1', stars: 1, score: 30, round: 'back-again', name: 'Nova' });
+  expect(next.people.nova.games['fruit-bat-flight']!.stars).toEqual({ ...app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, 'nova'), 'fruit-bat-flight').stars, 'w5-1': 1 });
+}
+
+/**
+ * New flights as the app ships (the checkpoint: World 1 and Endless), after an earlier save: Nova replays W1-1 (three
+ * stars already) and sets a new Endless best; Wren clears W1-2 for the first time with one hit; Family earns W1-6's
+ * dare for the first time, with Helper on (`helpedRun`).
+ */
+function playShipped(app: App, start: Save, helpedRun: ArcadeResult & { helped: boolean }) {
+  let save = start;
+  save = finish(app, save, 'nova', 'w1-1', proved(app, 'w1-1', false), 'ship-1', 'Nova');
+  save = finish(app, save, 'nova', 'endless', endless(app, 50), 'ship-2', 'Nova');
+  save = finish(app, save, 'wren', 'w1-2', oneHit(app, 'w1-2', false, 3), 'ship-3', 'Wren');
+  save = finish(app, save, 'family', 'w1-6', helpedRun, 'ship-4', 'Family', FIFTEEN);
+  return app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, 'nova'));
+}
+
+/** A learner's Challenge completion for a dare's puzzle (state/challenge.ts): 0 never played, 2 helped, 5 or 6 on their own. */
+function dareCompletion(app: App, save: Save, id: string, slot: number) {
+  const dare = app.dares.arcadeDares.find((d) => d.slot === slot)!, ref = app.dares.dareRef(dare);
+  const row = save.profiles!.people[id].challenge!.banks.find(([bank]) => bank === ref.bank);
+  return row ? app.saveBits.unpack(row[1], app.bankFacts.bankSize(app.challenge.saveCatalog.banks.get(ref.bank)!), 3)![ref.puzzle] : 0;
+}
+
+describe('a save from this build as it ships (p1.17, the checkpoint), read by the previous version\'s own rules', () => {
+  it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: flights in World 1 and Endless only ever add, add no field, and load there with every mark', async (_name, raw) => {
+    const app = await loadIn(SHIPPED);
+    const opened = app.profiles.encodeSave(await open(app, raw)), before = app.validation.parseSave(opened);
+    const run = endless(app, 50), hit = oneHit(app, 'w1-2', false, 3), helpedRun = proved(app, 'w1-6', true);
+    expect(run).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
+    expect(run.score).toBeGreaterThan(37);
+    expect(hit).toMatchObject({ cleared: true, stars: 2, helped: false });
+    // The W1-6 round flies with Helper on, so it is helped, and it collects enough golden fruit for the dare.
+    expect(helpedRun).toMatchObject({ cleared: true, helped: true });
+    expect(helpedRun.facts!.fruit).toBeGreaterThanOrEqual(15);
+    const encoded = app.profiles.encodeSave(playShipped(app, before, helpedRun)), save = app.validation.parseSave(encoded);
+
+    // Only ever adds: Nova's W1-1 keeps its three stars and Endless sets a new best (Endless never awards level stars).
+    const nova = seen(app, before, 'nova'), wren = seen(app, before, 'wren'), family = seen(app, before, 'family');
+    expect(seen(app, save, 'nova')).toEqual({ ...nova, best: run.score });
+    expect(flightScores(save)).toEqual([{ game: 'fruit-bat-flight', name: 'Nova', score: run.score }, ...flightScores(before).filter((s) => s.name !== 'Nova')]);
+    expect(seen(app, save, 'wren')).toMatchObject({ stars: wren.stars + 2, levels: wren.levels + 1, outfit: 'island', dares: [] });
+    expect(seen(app, save, 'family')).toMatchObject({ stars: family.stars + 3, levels: family.levels + 1, outfit: 'island', dares: [FIFTEEN] });
+    expect(seen(app, save, 'pip')).toEqual(seen(app, before, 'pip'));
+    // A helped round never counts as an independent one: Family's Challenge record takes the helped step only.
+    const was = dareCompletion(app, before, 'family', FIFTEEN), now = dareCompletion(app, save, 'family', FIFTEEN);
+    expect(now).toBe(app.challenge.complete(was as never, 'helped'));
+    expect(now).not.toBe(app.challenge.complete(was as never, 'independent'));
+    expect(now).toBeLessThan(5);
+
+    readByPrevious(app, raw, before, encoded);
+  }, 300000);
+});
+
 describe('a save from this build, with every mode on, read by the previous version\'s own rules', () => {
   it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: only ever adds, adds no field, and loads there with every mark', async (_name, raw) => {
     const app = await loadIn('every mode');
@@ -264,7 +359,7 @@ describe('a save from this build, with every mode on, read by the previous versi
     expect(r.run.score).toBeGreaterThan(37);
     expect(r.hit).toMatchObject({ cleared: true, stars: 2, helped: false });
     expect(r.hit.facts!.fruit).toBeGreaterThanOrEqual(28);
-    const encoded = app.profiles.encodeSave(playOn(app, before)), save = app.validation.parseSave(encoded), whole = JSON.parse(encoded);
+    const encoded = app.profiles.encodeSave(playOn(app, before)), save = app.validation.parseSave(encoded);
     if (process.env.FLIGHT_NEW_SAVE && raw === testBuild) writeFileSync(process.env.FLIGHT_NEW_SAVE, encoded);
 
     // Only ever adds: Nova's W1-1 keeps its three stars, W4-5 adds three, and Endless sets a new best.
@@ -274,31 +369,7 @@ describe('a save from this build, with every mode on, read by the previous versi
     expect(seen(app, save, 'pip')).toMatchObject({ stars: pip.stars + 3, levels: pip.levels + 1, outfit: 'sunhat', dares: [...pip.dares, TWENTY_EIGHT] });
     expect(seen(app, save, 'family')).toMatchObject({ stars: family.stars + 3 + 2, levels: family.levels + 2, outfit: 'island', dares: [FIFTEEN, TWENTY_EIGHT] });
 
-    // No field is added anywhere: the envelope is 4.0.0 (21)'s, and every Arcade record keeps its keys.
-    expect(whole.version).toBe(3);
-    expect(Object.keys(whole).sort()).toEqual(Object.keys(JSON.parse(testBuild)).sort());
-    expect(whole.settings).toEqual(JSON.parse(raw).settings);
-    expect(Object.keys(save.arcade!)).toEqual(Object.keys(before.arcade!));
-    for (const id of LEARNERS) {
-      expect(Object.keys(app.progress.arcadeLearner(save.arcade, id))).toEqual(Object.keys(app.progress.arcadeLearner(before.arcade, id)));
-      expect(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, id), 'fruit-bat-flight'))).toEqual(Object.keys(app.progress.gameProgress(app.progress.arcadeLearner(before.arcade, id), 'fruit-bat-flight')));
-      expect(Object.keys(save.profiles!.people[id].challenge!)).toEqual(Object.keys(before.profiles!.people[id].challenge!));
-    }
-    // Nothing of a flight in progress is saved.
-    for (const key of ['golden', 'trails', 'protect', 'windSeed', 'sinceLift']) expect(encoded).not.toContain(`"${key}"`);
-
-    // The previous version checks every Arcade field exactly, so this also proves no unknown field.
-    expect(previous.validArcade(save.arcade)).toBe(true);
-    expect(previous.migrateArcade(save.arcade!)).toBe(save.arcade);
-    const catalog = previous.arcadeDareCatalog();
-    for (const id of save.learning!.people.map((p) => p.id)) {
-      const challenge = save.profiles!.people[id].challenge!;
-      expect(previous.validChallengeProgress(challenge, id, catalog), id).toBe(true);
-      expect([FIFTEEN, TWENTY_EIGHT].filter((slot) => previous.dareBits(challenge.dares)![slot]), id).toEqual(seen(app, save, id).dares);
-    }
-    // And that version can play on from it.
-    const next = previous.arcadeTransition(save.arcade, 'nova', { type: 'finish', game: 'fruit-bat-flight', level: 'w5-1', stars: 1, score: 30, round: 'back-again', name: 'Nova' });
-    expect(next.people.nova.games['fruit-bat-flight']!.stars).toEqual({ ...app.progress.gameProgress(app.progress.arcadeLearner(save.arcade, 'nova'), 'fruit-bat-flight').stars, 'w5-1': 1 });
+    readByPrevious(app, raw, before, encoded);
   }, 300000);
 
   it('would be refused there with a field those rules don\'t know', () => {

@@ -2,7 +2,8 @@
  * BB1.22 (issue #290): Beach Ball's own play entry with every world on, with some on and some off, and with the
  * switch empty, as it ships. A world the switch leaves off gets exactly what the empty switch gives it: the same 2D
  * board dealt by today's engine, the same goal, words, lesson, header and family setup. A world that is on gets the
- * 3D board in both modes. The shipped `BEACH_3D` is never changed. All names here are made up.
+ * 3D board in both modes. The shipped `BEACH_3D` is never changed: it holds World 1 and Free Play for the family
+ * checkpoint (BB1.19), so this file reads an empty one in its place. All names here are made up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { beachLevels } from '../src/arcade/games/beach-ball/engine';
@@ -11,12 +12,12 @@ import { arcadePlays } from '../src/arcade/plays';
 import { worldIds, type ArcadeLevel } from '../src/arcade/types';
 import { ALL_3D, MIXED_3D, MODES, ROUNDS, shownNames, type BeachSwitch } from './helpers/beach-rounds';
 
-// This is the test's own switch, read wherever the shipped, empty one is asked for.
+// This is the test's own switch, read wherever a level is asked about, and the set itself reads empty, as it did before the checkpoint.
 const given = vi.hoisted(() => ({ on: new Set<string>() as ReadonlySet<string> }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', async original => {
   const actual = await original<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  return { ...actual, playsBeach3D: (level: ArcadeLevel | 'endless') => actual.playsBeach3D(level, given.on as BeachSwitch) };
+  return { ...actual, BEACH_3D: new Set(), playsBeach3D: (level: ArcadeLevel | 'endless') => actual.playsBeach3D(level, given.on as BeachSwitch) };
 });
 vi.mock('react-native', () => ({ View: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -32,7 +33,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: function Scene() { return null; } }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; }, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; } }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: (palm: boolean, learning: boolean, together?: boolean) => `goal ${palm} ${learning} ${together}` }));
 
 const play = arcadePlays['beach-ball'];
@@ -69,7 +70,11 @@ function entryOf(level: ArcadeLevel | 'endless') {
 beforeEach(() => { given.on = new Set(); });
 
 describe('worlds the switch leaves off', () => {
-  it('ship with every world off', () => { expect([...BEACH_3D]).toEqual([]); });
+  it('read an empty set here, while the app ships World 1 and Free Play on', async () => {
+    expect([...BEACH_3D]).toEqual([]);
+    const actual = await vi.importActual<typeof import('../src/arcade/games/beach-ball/play/choose')>('../src/arcade/games/beach-ball/play/choose');
+    expect([...actual.BEACH_3D]).toEqual(['w1', 'endless']);
+  });
 
   for (const [name, on] of [['some worlds on', MIXED_3D], ['only World 1 and Free Play on', new Set(['w1', 'endless']) as BeachSwitch]] as const) {
     it(`are exactly today's game in every level, with ${name}`, () => {

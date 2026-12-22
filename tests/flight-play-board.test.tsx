@@ -8,8 +8,9 @@
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stallingScreen } from './helpers/shown-screen';
+import { restoreFlightSwitch } from './helpers/flight-switch';
 import type { FlightView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import type { FlightSurfaceProps } from '../src/arcade/games/fruit-bat-flight/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -77,6 +78,10 @@ const { flightTally, resetFlightTally } = await import('../src/arcade/games/frui
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { flightLevel: oldLevel } = await import('../src/arcade/games/scrolling/content');
 const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
+// The app ships World 1 and Endless on (p1.17). This file's tests switch worlds on themselves, so the switch is emptied
+// as it loads (tests/helpers/flight-switch.ts) and its shipped modes are put back at the end.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
@@ -667,7 +672,7 @@ describe('the frame meter on the Pause sheet (test builds)', () => {
     expect(flightTally().frames).toBe(before + 10);
   });
 
-  it('shows nothing with the switch empty, as it ships', () => {
+  it('shows nothing with the switch empty', () => {
     for (const level of [oldLevel('w1-1'), oldLevel('w3-2'), oldLevel('learn-1'), 'endless' as const]) expect(FlightPauseMeter({ level })).toBeNull();
   });
 });

@@ -131,7 +131,7 @@ type Screen = { w: number; h: number; top: number };
 const PHONE: Screen = { w: 390, h: 844, top: 47 };
 /** The header's `overlayTop` on a screen: the 48 pt bar under the top safe area, or 0 beside a "side" header. */
 const overlayOf = (s: Screen, level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless' = 'endless') =>
-  palmHeaderMode(level, { width: s.w, height: s.h, players: 1 }, new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'])) === 'side' ? 0 : s.top + 48;
+  palmHeaderMode(level, { width: s.w, height: s.h, players: 1 }) === 'side' ? 0 : s.top + 48;
 const framingOf = (s: Screen, overlayTop: number) => groveFraming(s.w, s.h, stageInsets(overlayTop));
 
 type Mounted = { results: Results; ends: number; screen: Screen; overlayTop: number; props: Record<string, unknown> };

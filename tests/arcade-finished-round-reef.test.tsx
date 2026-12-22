@@ -115,7 +115,7 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 /** The recorded W1-4 solution (tests/fixtures/puzzle-feel.json): seed 42, ten moves, the dare met. */
 const fixture = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef.find(f => f.id === "w1-4")!;

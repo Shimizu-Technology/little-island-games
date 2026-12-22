@@ -1,6 +1,6 @@
 /**
  * p2.10 (issue #194): Number Canopy's place behind Fruit Bat's off switch (spec: "The off switch", "Two
- * steps on"). With FLIGHT_3D empty, as it ships, and at the checkpoint (Sunset Forest and Endless on),
+ * steps on"). With FLIGHT_3D empty, and at the checkpoint (Sunset Forest and Endless on, as the app ships),
  * Number Canopy is today's: its levels, card, Helper text, finish title, board, math lesson and intro.
  * With its own id ('learn') in the set, in a test, it chooses rings with its own card and words, and
  * keeps today's names, number of questions, skill and credit.
@@ -24,7 +24,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 afterEach(() => vi.resetModules());
 

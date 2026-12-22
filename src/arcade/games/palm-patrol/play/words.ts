@@ -1,6 +1,6 @@
 /**
- * The 3D grove's own cards and copy (spec: "Everything around the game"). Today's 2D levels keep their
- * cards, goals and dare copy; only a level the off switch plays in 3D reads these.
+ * The 3D grove's own cards and copy (spec: "Everything around the game"): every world, Number Grove and Endless
+ * read these, since PP1.17 retired the 2D game.
  */
 import type { ArcadeResult } from '../../../types';
 import type { PatrolResult } from '../patrol/engine';
@@ -25,11 +25,11 @@ export const GROVE_TEACHING =
   'Tap the beetle wearing the answer, and your Islander glides under it and tosses a coconut net. ' +
   'You can also slide below a beetle and tap. A wrong number bounces the net back gently. No timer and no lost hearts.';
 /**
- * The spoken intro for the 3D arcade, a key in scripts/arcade-speech.json. It has its own key, so today's 2D intro
- * keeps its words and its recorded clips; both voices are recorded (src/content/neuralAudio.ts).
+ * The spoken intro for the 3D arcade, a key in scripts/arcade-speech.json. It has its own key, apart from the
+ * retired 2D game's intro, whose words and clips stay as they were; both voices are recorded (src/content/neuralAudio.ts).
  */
 export const PATROL_SPEECH = 'arcade-palm-intro-3d';
-/** The spoken intro for the 3D Number Grove, kept apart from today's in the same way. */
+/** The spoken intro for the 3D Number Grove, kept apart from the retired 2D game's in the same way. */
 export const GROVE_SPEECH = 'arcade-palm-math-3d';
 /**
  * What Helper does in a 3D arcade level, on the level card and the Pause sheet (spec: "Pausing and Helper

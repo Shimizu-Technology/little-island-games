@@ -1,9 +1,10 @@
 /**
  * p2.04 (issue #188): Fruit Bat Flight's off switch (spec: "The off switch", "Two steps on"). With
- * FLIGHT_3D empty, as it ships, a child sees exactly today's Fruit Bat Flight: today's levels, cards,
+ * FLIGHT_3D empty, a child sees exactly today's Fruit Bat Flight: today's levels, cards,
  * goals, world notes, finish title, Helper text, dares, intro and lesson keys, and the old 2D board.
  * Switched on in a test, Sunset Forest and Endless play the new flight with their own cards and
- * words, while Worlds 2 to 6 and Number Canopy keep everything as today.
+ * words, while Worlds 2 to 6 and Number Canopy keep everything as today. The app ships at that checkpoint
+ * (p1.17): the first test pins it, and tests/flight-checkpoint.test.tsx loads the app with the real switch.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 afterEach(() => vi.resetModules());
 
@@ -82,12 +83,12 @@ const helper = (m: Loaded, learning: boolean, level: Loaded['play']['levels'][nu
 const everyMode = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const;
 const flightDares = (m: Loaded) => m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight').map((d) => [d.level, d.title, d.detail]);
 
-describe('with the switch empty, as it ships', () => {
-  it('ships with no world switched on', async () => {
+describe('with the switch empty (the off-switch test)', () => {
+  it('ships with Sunset Forest and Endless switched on, and nothing else (p1.17, the checkpoint)', async () => {
     const mod = await import('../src/arcade/games/fruit-bat-flight/play/choose');
-    expect([...mod.FLIGHT_3D]).toEqual([]);
+    expect([...mod.FLIGHT_3D]).toEqual(['w1', 'endless']);
     // The set itself lives in play/switch.ts (it imports nothing, so shared tables can read it); choose.ts re-exports it.
-    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/switch.ts', 'utf8')).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\);/);
+    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/switch.ts', 'utf8')).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
     expect(mod.FLIGHT_3D).toBe((await import('../src/arcade/games/fruit-bat-flight/play/switch')).FLIGHT_3D);
   });
 
@@ -325,6 +326,34 @@ describe('with every mode switched on in a test (p2.07, issue #191)', () => {
       const m = await withWorlds(...on);
       expect(m.play.worldNote!('w3'), `[${on}]`).toBe(on.includes('w3') ? undefined : 'Storm trails from level 5');
     }
+  });
+});
+
+describe('playsFlight3D reads the switch alone, and gives the old rule\'s answer for every level (p1.17)', () => {
+  it.each([['empty', []], ['as it ships', null], ['every mode on', m0Modes()]] as [string, (WorldId | 'endless')[] | null][])('with the switch %s', async (_, on) => {
+    vi.resetModules();
+    const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
+    const served = choose.FLIGHT_3D as Set<WorldId | 'endless'>;
+    if (on === null) expect([...served]).toEqual(['w1', 'endless']);
+    else {
+      served.clear();
+      for (const w of on) served.add(w);
+    }
+    const { arcadePlays } = await import('../src/arcade/plays');
+    const old = await import('../src/arcade/games/scrolling/content');
+    type L = Parameters<typeof choose.playsFlight3D>[0];
+    // The new answer first, from today's level list, so nothing has built a 3D level or read the proved data yet.
+    const ids: L[] = [...old.flightLevels.map((l) => ({ id: l.id, world: l.world })), 'endless'];
+    const cheap = ids.map((l) => choose.playsFlight3D(l));
+    // Then the old rule, which builds each level: the answer playsFlight3D gave before it read the switch alone.
+    const rule = (l: L) => (l === 'endless' ? choose.FLIGHT_3D.has('endless') : choose.flight3DLevel(l) !== null || choose.canopy3DLevel(l) !== null);
+    expect(cheap).toEqual(ids.map(rule));
+    // The same over the app's own list, as plays.tsx builds it, and Endless.
+    const app: L[] = [...arcadePlays['fruit-bat-flight'].levels, 'endless'];
+    expect(app.map((l) => (l === 'endless' ? l : l.id))).toEqual(ids.map((l) => (l === 'endless' ? l : l.id)));
+    for (const l of app) expect(choose.playsFlight3D(l), l === 'endless' ? l : l.id).toBe(rule(l));
+    // And it says yes exactly where the switch is on: none, World 1's 8 levels and Endless, or all 57.
+    expect(cheap.filter(Boolean)).toHaveLength(on === null ? 9 : on.length ? 57 : 0);
   });
 });
 

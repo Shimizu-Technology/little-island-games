@@ -2,10 +2,11 @@
 // One-off, idempotent: store the family reviewer's role, never a person's name, in the two
 // reviewer fields that no recorded decision hashes. contentHash() (approval.mjs) deletes
 // review.familyReviewer and review.familyDecision before hashing, so these fields are outside
-// every contentSha256. Everything else is left as written: review.scope, rights, sensitiveNotes and
-// audio reviewers are hashed, and the decision note is the family's own words. Records that still
-// name someone there are held back from the public export (export-held.mjs) until the family
-// re-approves them.
+// every contentSha256. Everything else is left as written here: review.scope, rights, sensitiveNotes
+// and audio reviewers are hashed. The unhashed decision note is handled by decision-note-roles.mjs,
+// which names a family member there by role when the note is the record's only naming text. Records
+// that still name someone in hashed text are held back from the public export (export-held.mjs)
+// until the family re-approves them.
 // Output is counts and field paths only; values are never printed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

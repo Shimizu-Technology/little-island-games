@@ -3,7 +3,6 @@ import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 
 import { Image, View } from "react-native";
 import { PosePath, type ArtPose } from "../ArtPose";
 import type { SharedValue } from "react-native-reanimated";
-import { illustrated, palmActorLayout, type PalmActor } from "../games/palm-patrol/illustrated";
 import { beachIllustrated, beachStillFrame, type BeachActor } from "../games/beach-ball/illustrated";
 import type { OutfitId } from "../progress";
 import type { WorldId } from "../types";
@@ -60,21 +59,23 @@ function Outfit({ outfit }: { outfit: OutfitId }) {
     <Path d="M25 28Q48 6 76 28L55 28Q58 7 37 11L45 28Z" fill="#BCE25E" stroke="#245E41" strokeWidth={3} />
   );
 }
+/**
+ * Beach Ball's 2D hero. `palm` is always false: Palm Patrol's 2D launcher was drawn here until PP1.17 retired the
+ * 2D Palm Patrol, and the argument stays so every caller keeps its shape.
+ */
 export const ActionHero = memo(function ActionHero({
-  palm,
   size = 110,
   outfit = "island",
   happy = false,
   poses,
 }: {
-  palm: boolean;
+  palm: false;
   size?: number;
   outfit?: OutfitId;
   happy?: boolean;
   poses?: SharedValue<ArtPose[]>;
 }) {
   const id = useId().replace(/:/g, "");
-  if (palm) return <PalmStill kind="launcher" size={size} outfit={outfit} />;
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
       <Defs>
@@ -117,67 +118,6 @@ export const ActionHero = memo(function ActionHero({
       <Ellipse cx={30} cy={64} rx={6} ry={3} fill="#F59F7F" />
       <Ellipse cx={72} cy={64} rx={6} ry={3} fill="#F59F7F" />
       {outfit === "island" ? <G stroke="#23596E" strokeWidth={2.5}><Path d="M24 30Q48 18 75 30L76 37Q50 29 24 37Z" fill="#F58070"/><Path d="M48 33Q68 26 83 36Q67 43 48 39Z" fill="#FFE4A2"/></G> : <Outfit outfit={outfit} />}
-    </Svg>
-  );
-});
-export const PalmIllustration = memo(function PalmIllustration({
-  kind,
-  frame,
-  outfit = "island",
-  flash = false,
-}: {
-  kind: PalmActor;
-  frame: ReturnType<typeof palmActorLayout>["image"];
-  outfit?: OutfitId;
-  flash?: boolean;
-}) {
-  const badgeSize = frame.width * 0.24;
-  return (
-    <>
-      <Image
-        testID={flash ? "palm-boss-flash-image" : `palm-${kind}-image`}
-        source={illustrated[kind].source()}
-        resizeMode="contain"
-        accessible={false}
-        fadeDuration={0}
-        style={flash ? { ...frame, tintColor: "#FFE8AF" } : frame}
-      />
-      {kind === "launcher" && outfit !== "island" && (
-        <Svg
-          testID={`palm-outfit-${outfit}`}
-          width={badgeSize}
-          height={badgeSize}
-          viewBox="10 0 85 64"
-          style={{ position: "absolute", left: frame.left + frame.width * 0.55, top: frame.top + frame.height * 0.53 }}
-          accessible={false}
-        >
-          <Outfit outfit={outfit} />
-        </Svg>
-      )}
-    </>
-  );
-});
-
-function PalmStill({ kind, size, outfit }: { kind: PalmActor; size: number; outfit?: OutfitId }) {
-  const { image, padding } = palmActorLayout(kind, size);
-  return (
-    <View style={{ width: size, height: size }}>
-      <PalmIllustration kind={kind} outfit={outfit} frame={{ ...image, left: image.left - padding.left, top: image.top - padding.top }} />
-    </View>
-  );
-}
-export const BeetleArt = memo(function BeetleArt({ size }: { size: number }) {
-  return <PalmStill kind="beetle" size={size} />;
-});
-export const HuskArt = memo(function HuskArt({ size }: { size: number }) {
-  return <PalmStill kind="coconut" size={size} />;
-});
-export const PalmSpark = memo(function PalmSpark({ size, star }: { size: number; star: boolean }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 12 12" accessible={false}>
-      {star
-        ? <Path d="M6 0.5Q6.8 5.2 11.5 6Q6.8 6.8 6 11.5Q5.2 6.8 0.5 6Q5.2 5.2 6 0.5Z" fill="#FFF6D2" stroke="#D59438" strokeWidth={0.7} />
-        : <Circle cx={6} cy={6} r={3.25} fill="#FFE8A2" />}
     </Svg>
   );
 });
@@ -549,18 +489,3 @@ export function ChestArt({ size = 150, open = false }: { size?: number; open?: b
     </Svg>
   );
 }
-
-export const NetArt = memo(function NetArt({ size }: { size: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
-      <Path d="M14 38Q50 92 86 38Q74 96 50 94Q26 96 14 38Z" fill="#D1F4DF66" stroke="#F9E5A8" strokeWidth={3} />
-      <Path
-        d="M20 50L70 83M31 65L57 91M80 50L30 83M69 65L43 91M36 49L64 83M64 49L36 83"
-        fill="none"
-        stroke="#FFEDC8"
-        strokeWidth={2}
-      />
-      <Ellipse cx={50} cy={38} rx={37} ry={12} fill="none" stroke="#8B6941" strokeWidth={4} />
-    </Svg>
-  );
-});

@@ -2,15 +2,13 @@
  * PP1.09: how every hit, armor knock, net, Crown arrival and capture, power-up bubble and catch, leaf shield
  * bounce, breeze shield, heart bump, clear beat and ending beat looks and sounds in the 3D grove (issue #232).
  * Everything here runs the real rules, the real moments and effects of the 3D board and the real grove
- * (GroveWorld), frame by frame as the board does, on courses this file builds. These modules run only in a
- * world the switch turns on: the exported `PALM_3D` holds every world, Number Grove and Endless for the gate build
- * (PP1.16).
+ * (GroveWorld), frame by frame as the board does, on courses this file builds. Every world, Number Grove and
+ * Endless play the 3D grove (PP1.17 retired the 2D game and its switch).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Color, Euler, Matrix4, Quaternion, Vector3, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
 import { defaultLook } from '../src/islander/look';
-import { PALM_3D } from '../src/arcade/games/palm-patrol/play/choose';
 import { patrolIn, type PatrolState } from '../src/arcade/games/palm-patrol/patrol/engine';
 import { crownGrid, fixedCourse, type Course, type PatrolWave, type Slot } from '../src/arcade/games/palm-patrol/patrol/levels';
 import { CATCH_BOTTOM, CATCH_TOP, CLEAR_BEAT_TICKS, END_BEAT_TICKS, NET_RISE, RAIL_Y, SHIELD_BUMPS, SHIELD_X, TICKS_PER_SECOND, TWIN_TICKS } from '../src/arcade/games/palm-patrol/patrol/tuning';
@@ -572,12 +570,6 @@ describe('sounds and haptics', () => {
     expect(arcadeFeel['palm-boop']).toBeUndefined();
     // Thirteen sounds of its own, every one different.
     expect(new Set(patrolTones().map((t) => t.tone).filter((t) => t.startsWith('palm-'))).size).toBe(13);
-  });
-});
-
-describe('the off switch', () => {
-  it('ships PALM_3D with every world, Number Grove and Endless for the gate build', () => {
-    expect([...PALM_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

@@ -3,8 +3,7 @@
  * "Haptics"). The cues come from the engine's own cues and state, every cue of a frame plays, the clips are
  * original procedural PCM in data URIs from scripts/art/beach-premium-sounds.mjs, and the arcade's player
  * loads them only behind BEACH_3D. Its haptics go through the same player, so sounds and haptics follow the
- * Sound and Game Sounds settings and an open sheet as every other game's do. With the switch empty, as it
- * ships, the 2D game's tones are exactly what they were and the clips' module is never even loaded.
+ * Sound and Game Sounds settings and an open sheet as every other game's do. With the switch empty the 2D game's tones are exactly what they were and the clips' module is never even loaded.
  */
 import React from 'react';
 import { createHash } from 'node:crypto';
@@ -239,8 +238,9 @@ describe('the arcade player', () => {
   /** This plays one frame's clips as the board does: each through the tone, felt only where beachHaptics says. */
   const frame = (clips: number[]) => { const haptics = beachHaptics(clips); clips.forEach((clip, k) => audio.tone(beachTone(clip), haptics[k])); };
 
-  it('loads nothing new for Beach Ball while BEACH_3D is empty, as it ships, and never even loads the clips\' module', async () => {
-    expect(shipped).toEqual([]);
+  it('loads nothing new for Beach Ball while BEACH_3D is empty, and never even loads the clips\' module', async () => {
+    // The app ships World 1 and Free Play on for the family checkpoint (BB1.19); the beforeEach above empties the set for this test.
+    expect(shipped).toEqual(['w1', 'endless']);
     expect(loadedOnImport).toBe(0);
     await show();
     expect(beach()).toEqual([]);

@@ -29,16 +29,14 @@ import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
 import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
-import { createPalm, palmLevel, palmLevels } from "./games/palm-patrol/engine";
-import { palmHeaderMode } from "./games/palm-patrol/play/header";
-import { withPalm3D } from "./games/palm-patrol/play/entry";
+import { palmPlay } from "./games/palm-patrol/play/entry";
 import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
 import { BEACH_3D, playsBeach3D } from "./games/beach-ball/play/choose";
 import { beachFreePlayHelper, beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
 import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
-import { BeachBoard, PalmBoard } from "./action/Playfield";
+import { BeachBoard } from "./action/Playfield";
 import { wordEntry } from "../learn/kit/reading";
 import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
@@ -204,6 +202,8 @@ export type ArcadePlay = {
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
 const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trails from level 5" : undefined;
+/** Fruit Bat's level list, built on first read so a switched-on world's proved data stays off the app's start (#371). */
+let flightLevels3D: readonly ArcadeLevel[] | undefined;
 /**
  * One entry per playable game. Adding a game means adding an entry here; the shared
  * screen (ArcadeScreen) never branches on game ids.
@@ -236,7 +236,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
-    levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
+    get levels() { return (flightLevels3D ??= flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l)); }, level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
     // The intro, "Show me" and its words follow the level: a switched-on level has the new ones; every other, and no level, keeps today's.
     speech: (learning, _together, level) => flightSpeech(learning, level),
     clearedTitle: flightClearedTitle, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,
@@ -335,25 +335,19 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
       return <CrossingBoard level={level} seed={p.seed} helper={p.helper} active={p.active} bestRow={level === "endless" ? endlessMarkRow(p.scores, p.family.names[0] ?? "") : null} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} overlayTop={p.overlayTop} arrows={p.arrows}/>;
     },
   },
-  "palm-patrol": withPalm3D({
-    levels: palmLevels, level: palmLevel,
-    speech: learning => learning ? "arcade-palm-math" : "arcade-palm-intro",
+  // Every world, Number Grove and Endless play the 3D grove (patrol/ rules, three/ grove, play/ app join).
+  "palm-patrol": palmPlay({
     clearedTitle: "Happy palms!",
-    headerMode: (level, view) => palmHeaderMode(level, view),
-    goal: level => actionInstruction(true, level !== "endless" && level.world === "learn"),
     Scene: p => <ActionScene palm {...p}/>,
-    Teach: p => <Demo palm learning={p.learning}/>,
-    teachingDetail: learning => learning ? "The matching number catches a husk. Other numbers bounce it back. Release, then press again for each new fact. Take as long as you like." : "Slide anywhere to move Coco. Tap to toss. Fronds bounce beetles back; each frond can take 3 bumps. Beetles fly away dizzy into nets.",
     learningSkill: level => ({ skill: level.index === 4 || level.index >= 7 ? "num.subtract-within-20" : "num.add-within-20", config: practice("math") }),
-    Board: p => <PalmBoard initial={createPalm(p.level === "endless" ? p.level : palmLevel(p.level.id), p.seed, p.helper)} {...p}/>,
   }),
   "beach-ball": {
     // Read on each use, so both follow the switch: with BEACH_3D empty, today's line here and the screen's own in Free Play.
     get helperDetail() { return beachHelper("A bigger paddle and a slower ball. Same stars."); },
     get helperDetailInFreePlay() { return beachFreePlayHelper(); },
     levels: beachLevels, level: beachLevel,
-    // While worlds play in 3D the intros are the 3D ones (play/cardWords.ts); with BEACH_3D empty they are today's.
-    speech: (learning, together) => beachSpeech(learning, !!together) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
+    // A level the switch plays in 3D hears the 3D intros (play/cardWords.ts); a level it leaves in 2D, and every level with BEACH_3D empty, hears today's.
+    speech: (learning, together, level) => beachSpeech(learning, !!together, BEACH_3D, level) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
     clearedTitle: "What a splash!", familyMatch: true,
     // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
     familyLearners: level => playsBeach3D(level),

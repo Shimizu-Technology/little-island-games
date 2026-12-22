@@ -5,11 +5,10 @@ import { createRequire } from "node:module";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { BallArt, Scene } from "../src/arcade/action/Art";
-import { BeachBoard, PalmBoard } from "../src/arcade/action/Playfield";
+import { BeachBoard } from "../src/arcade/action/Playfield";
 import { BALL_RADIUS, PADDLE_HEIGHT } from "../src/arcade/action/arena";
 import { beachLevel, beachLevels, createBeach, type BeachState } from "../src/arcade/games/beach-ball/engine";
 import { beachIllustrated, BEACH_BALL_POSE_SIZE, type BeachActor } from "../src/arcade/games/beach-ball/illustrated";
-import { createPalm, palmLevels } from "../src/arcade/games/palm-patrol/engine";
 
 const runtime = vi.hoisted(() => ({
   frames: new Set<(delta: number, timestamp: number) => void>(),
@@ -479,7 +478,8 @@ it("keeps tall portrait letterbox Learn badge clear above the top score pill at 
   expect(stackStyle.top - learnBottomAt130).toBeGreaterThanOrEqual(6);
 });
 
-it("renders the verified illustrated ball in BallArt and does not regress Palm Patrol", async () => {
+// Palm Patrol's 2D board is retired (PP1.17); its 3D grove still draws this shared backdrop behind the level map.
+it("renders the verified illustrated ball in BallArt and does not regress Palm Patrol's backdrop", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await act(async () => {
     tree = create(<BallArt size={60} />);
@@ -493,20 +493,4 @@ it("renders the verified illustrated ball in BallArt and does not regress Palm P
   const palmSvg = tree!.root.find((node) => String(node.type) === "Svg");
   expect(palmSvg.props.preserveAspectRatio).toBe("xMidYMid slice");
   expect(tree!.root.findAll((node) => String(node.type) === "Path" && node.props.fill === "#FFF2CB")).toHaveLength(5);
-
-  await act(async () => {
-    tree!.update(
-      <PalmBoard
-        initial={createPalm(palmLevels[0], 42)}
-        active
-        helper={false}
-        outfit="island"
-        debug={false}
-        onTone={vi.fn()}
-        onResult={vi.fn()}
-      />
-    );
-  });
-  expect(host("palm-launcher")).toBeDefined();
-  expect(host("palm-beetle-0")).toBeDefined();
 });

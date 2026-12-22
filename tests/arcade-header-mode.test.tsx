@@ -13,6 +13,7 @@ import { arcadeGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
+import { restoreFlightSwitch } from './helpers/flight-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -74,18 +75,22 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// These headers were recorded with Palm Patrol's 3D off switch empty too, so this file empties it the same way
-// before the game list loads and puts its worlds back at the end (PP1.11 ships World 1 and Endless on). Palm
-// Patrol's 3D header is held by tests/patrol-switch.test.ts.
-const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
-  const served = actual.PALM_3D as Set<string>;
-  palmPrior.worlds = [...served]; served.clear();
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
+// Palm Patrol has only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with
+// every world on.
+// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// before the game list loads, and its modes go back at the end; its 3D header and words are held by tests/beach-play-switch.test.ts.
+const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachPrior.worlds = [...served]; served.clear();
   return actual;
 });
 // Canoe Cargo's 3D header is held by tests/cargo-play.test.ts.
+// Fruit Bat Flight's switch is emptied the same way (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
+// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -128,9 +133,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+afterAll(restoreFlightSwitch);
 afterAll(async () => {
-  const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
-  palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
+  const beach = (await import('../src/arcade/games/beach-ball/play/choose')).BEACH_3D as Set<string>;
+  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
 });
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
