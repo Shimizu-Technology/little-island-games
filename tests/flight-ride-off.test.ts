@@ -32,7 +32,7 @@ function drawn(root: import('three').Object3D) {
 }
 
 describe('the ride ships switched off', () => {
-  it('is off', () => expect(RIDE_LOOK).toBe(false));
+  it('is off in every mode', () => expect(RIDE_LOOK.size).toBe(0));
 
   it("draws today's glider, Tavi alongside, frame for frame as a world built the way it was before the ride", () => {
     for (const outfit of ['island', 'starlight'] as const) {

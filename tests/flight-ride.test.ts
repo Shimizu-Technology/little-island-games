@@ -1,6 +1,6 @@
 /**
  * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen. Fruit Bat's
- * `RIDE_LOOK` switch is held on for this file (it ships off; tests/flight-ride-off.test.ts pins today's glider).
+ * `RIDE_LOOK` switch is held on for this file (Sunset Forest, Endless and Number Canopy) (it ships off; tests/flight-ride-off.test.ts pins today's glider).
  *
  * Measured from the drawn geometry projected to the screen through the scene's own camera, filled into a
  * grid of quarter-pixel cells (tests/helpers/ride.ts), over whole bot flights: W1-1 from its first hover to
@@ -25,7 +25,7 @@ import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flig
 import { createFlightEffectsSlot, FlightWorld, goldenFruitGeometry, type FlightSceneFrame } from '../src/arcade/games/fruit-bat-flight/three';
 import { hitWobble } from '../src/arcade/games/fruit-bat-flight/three/effects';
 import {
-  buildRide, DOWNBEAT_SECONDS, landingX, poseRide, RIDE_LANDED_REACH, RIDE_LANDING_ROOM, STROKE_SECONDS, strokeAt, type RideRig,
+  buildRide, DOWNBEAT_SECONDS, landingX, poseRide, RIDE_LANDED_REACH, RIDE_LANDING_ROOM, STROKE_SECONDS, strokeAt,
 } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLook';
 import { ISLANDER_OVAL_H, ISLANDER_OVAL_W, RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
@@ -33,7 +33,7 @@ import { againstCircle, allMeshes, discCover, fillMeshes, Grid, ownMeshes, toScr
 import { wantsTap } from './helpers/flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => ({ ...(await importOriginal<object>()), RIDE_LOOK: true }));
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => ({ ...(await importOriginal<object>()), RIDE_LOOK: new Set(['w1', 'endless', 'learn']) }));
 
 const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
@@ -47,16 +47,24 @@ const SADDLES: readonly OutfitId[] = ['island', 'sunhat', 'explorer', 'starlight
  * Every wardrobe choice a child can make, one at a time from the default Islander: outfits, tops, bottoms and
  * builds (they shape the body and hips), accessories (some sit on the body), hats and hair (on the head).
  */
-const WARDROBE: readonly { label: string; look: IslanderLook }[] = [
-  { label: 'default', look: defaultLook },
-  ...outfits.map(outfit => ({ label: `outfit ${outfit}`, look: { ...defaultLook, outfit } })),
-  ...tops.map(top => ({ label: `top ${top}`, look: { ...defaultLook, top } })),
-  ...bottoms.map(bottom => ({ label: `bottom ${bottom}`, look: { ...defaultLook, bottom } })),
-  ...builds.map(build => ({ label: `build ${build}`, look: { ...defaultLook, build } })),
-  ...accessories.map(accessory => ({ label: `accessory ${accessory}`, look: { ...defaultLook, accessory } })),
-  ...hats.map(hat => ({ label: `hat ${hat}`, look: { ...defaultLook, hat } })),
-  ...hairStyles.map(hairStyle => ({ label: `hair ${hairStyle}`, look: { ...defaultLook, hairStyle } })),
+const WARDROBE: readonly { category: string; looks: { label: string; look: IslanderLook }[] }[] = [
+  { category: 'outfits', looks: outfits.map(outfit => ({ label: `outfit ${outfit}`, look: { ...defaultLook, outfit } })) },
+  {
+    category: 'tops, bottoms and builds',
+    looks: [
+      ...tops.map(top => ({ label: `top ${top}`, look: { ...defaultLook, top } })),
+      ...bottoms.map(bottom => ({ label: `bottom ${bottom}`, look: { ...defaultLook, bottom } })),
+      ...builds.map(build => ({ label: `build ${build}`, look: { ...defaultLook, build } })),
+    ],
+  },
+  { category: 'accessories', looks: accessories.map(accessory => ({ label: `accessory ${accessory}`, look: { ...defaultLook, accessory } })) },
+  { category: 'hats', looks: hats.map(hat => ({ label: `hat ${hat}`, look: { ...defaultLook, hat } })) },
+  { category: 'hair', looks: hairStyles.map(hairStyle => ({ label: `hair ${hairStyle}`, look: { ...defaultLook, hairStyle } })) },
 ];
+/** Hats and hair sit on the head, a soft part: the solid bodies are the default's, so they are sampled less often. */
+const HEAD_ONLY = new Set(['hats', 'hair']);
+/** The sweeps fly many whole flights. */
+const SWEEP_TIMEOUT = process.env.LITTLE_ISLAND_SLOW_HOST === '1' ? 1_800_000 : 600_000;
 
 type Pilot = 'careful' | 'bumping';
 type Flight = { level: FlightLevel | 'endless'; seed: number; pilot: Pilot; seconds: number; label: string };
@@ -136,7 +144,19 @@ const fits: Record<string, Fit> = {};
 const box = new Box3();
 
 describe('the ride is on for this file', () => {
-  it('reads the switch held on', () => expect(RIDE_LOOK).toBe(true));
+  it('reads the switch held on for Sunset Forest, Endless and Number Canopy', () => {
+    expect([...RIDE_LOOK]).toEqual(['w1', 'endless', 'learn']);
+    // The mode is the world for a level, 'endless' for Endless (it brings its scenery), 'learn' for Number Canopy (its rings).
+    const rides = (options: ConstructorParameters<typeof FlightStage>[0]) => {
+      const stage = new FlightStage(options), on = stage.world.ride !== null;
+      stage.dispose();
+      return on;
+    };
+    expect(rides({ world: 'w2', look: defaultLook })).toBe(false);
+    expect(rides({ world: 'w1', look: defaultLook })).toBe(true);
+    expect(rides({ world: 'w2', scenery: ['w2', 'w3'], look: defaultLook })).toBe(true);
+    expect(rides({ world: 'w2', look: defaultLook, rings: createRingsSlot })).toBe(true);
+  });
 });
 
 describe('the solid bodies fit the unchanged hit oval', () => {
@@ -196,26 +216,27 @@ describe('the solid bodies fit the unchanged hit oval', () => {
     // Seen from the side with the face toward the child, in every frame.
     expect(Math.min(...face.seen)).toBeGreaterThan(0.3);
     report('face px at 390x844, least', face.least.toFixed(1), Object.fromEntries(SADDLES.map(s => [s, fits[`saddle ${s}`]])));
-  });
+  }, SWEEP_TIMEOUT);
 
-  it('for every wardrobe choice over the same three flights', () => {
-    for (const [n, { label, look }] of WARDROBE.entries()) {
-      for (const f of FLIGHTS) measure(look, SADDLES[n % 4], f, 6, PORTRAIT, label);
+  it.each(WARDROBE)('for every wardrobe choice over the same three flights: $category', ({ category, looks }) => {
+    for (const [n, { label, look }] of looks.entries()) {
+      for (const f of FLIGHTS) measure(look, SADDLES[n % 4], f, HEAD_ONLY.has(category) ? 12 : 6, PORTRAIT, label);
       const fit = fits[label];
       expect(fit.worst, `${label}: ${fit.worstAt}`).toBeLessThanOrEqual(0.1);
       expect(fit.past, `${label}: ${fit.pastAt}`).toBeLessThanOrEqual(0.012);
     }
-    const worst = Object.entries(fits).sort((a, b) => b[1].worst - a[1].worst)[0];
-    const farthest = Object.entries(fits).sort((a, b) => b[1].past - a[1].past)[0];
-    report('worst share outside', worst[0], worst[1].worst.toFixed(4), 'farthest past (H)', farthest[0], farthest[1].past.toFixed(4));
-  });
+    const mine = Object.entries(fits).filter(([k]) => looks.some(l => l.label === k));
+    const worst = mine.sort((a, b) => b[1].worst - a[1].worst)[0];
+    const farthest = mine.sort((a, b) => b[1].past - a[1].past)[0];
+    report(category, 'worst share outside', worst[0], worst[1].worst.toFixed(4), 'farthest past (H)', farthest[0], farthest[1].past.toFixed(4));
+  }, SWEEP_TIMEOUT);
 
   it('keeps the face at least 12 px tall on a phone in landscape (844x390), inside the rider box', () => {
     const face = { least: Infinity, seen: [] as number[] };
     for (const f of FLIGHTS) measure(defaultLook, 'island', f, 3, LANDSCAPE, 'landscape', face);
     expect(face.least).toBeGreaterThanOrEqual(12);
     report('face px at 844x390, least', face.least.toFixed(1));
-  });
+  }, SWEEP_TIMEOUT);
 });
 
 describe("the wings and the way ahead", () => {
@@ -225,7 +246,8 @@ describe("the wings and the way ahead", () => {
     const grid = new Grid(110, 0.5);
     const runs = new Map<number, number>();
     let longest = 0, most = 0, checked = 0;
-    for (const _ of frames) {
+    for (const frame of frames) {
+      void frame;
       const discs = disc();
       if (!discs) {
         runs.clear();
@@ -273,7 +295,7 @@ describe("the wings and the way ahead", () => {
       report('golden fruit', f.label, `${size.w}x${size.h}`, 'most covered', result.most.toFixed(3), 'longest over half (s)', result.longest.toFixed(3));
       stage.dispose();
     }
-  });
+  }, SWEEP_TIMEOUT);
 
   it("never cover more than half of one of Number Canopy's rings for longer than 0.2 s, in portrait and landscape", () => {
     for (const size of [PORTRAIT, LANDSCAPE]) {
@@ -329,7 +351,7 @@ describe('the landing', () => {
       expect(box.max.x - at).toBeLessThanOrEqual(RIDE_LANDED_REACH.front);
       stage.dispose();
     }
-  });
+  }, SWEEP_TIMEOUT);
 
   it('picks the nearest place behind that clears every trunk', () => {
     const t = (x: number, width = 0.08) => ({ x, width, openingY: 0.5, openingHeight: 0.3 });

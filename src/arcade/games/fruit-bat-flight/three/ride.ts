@@ -260,12 +260,15 @@ export function saddleGeometry(d: GliderDesign): BufferGeometry {
   return merge(parts);
 }
 
-/** One piece of the saddle's trailing ribbon: two streamers side by side in the band colours, edged in straw. */
+/**
+ * One piece of the saddle's trailing ribbon: two streamers one above the other in the band colours, their
+ * flat faces toward the camera so they read from the side, with a straw stitch across the end.
+ */
 function ribbonPieceGeometry(d: GliderDesign): BufferGeometry {
   return merge([
-    box(0.12, 0.016, 0.05, [-0.06, 0, 0.04], d.bandA),
-    box(0.12, 0.016, 0.05, [-0.06, 0.004, -0.02], d.bandB),
-    box(0.02, 0.018, 0.11, [-0.115, 0.002, 0.01], d.edge),
+    box(0.13, 0.045, 0.014, [-0.065, 0.024, 0], d.bandA),
+    box(0.13, 0.04, 0.016, [-0.065, -0.02, 0], d.bandB),
+    box(0.016, 0.09, 0.02, [-0.122, 0.002, 0], d.edge),
   ]);
 }
 const RIBBON_PIECES = 3;
@@ -369,7 +372,7 @@ export function buildRide(look: IslanderLook, materials: IslanderMaterials, desi
 
   // The saddle's ribbon, tied to the woven roll, trailing behind.
   const ribbonKnot = new Group();
-  ribbonKnot.position.set(ROLL_AT[0] - 0.02, ROLL_AT[1] + 0.02, 0.12);
+  ribbonKnot.position.set(ROLL_AT[0] - 0.03, ROLL_AT[1] + 0.05, 0.1);
   present.add(ribbonKnot);
   const ribbon: Group[] = [];
   let parent: Group = ribbonKnot;
@@ -732,8 +735,10 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
   const climb = Math.max(-1, Math.min(1, noseRad / 0.35));
   for (let i = 0; i < rig.ribbon.length; i++) {
     const wave = reduced ? 0 : Math.sin(clock * 11 - i * 1.3) * (0.18 + i * 0.08);
-    const droop = landed ? -0.5 : -0.1 + climb * 0.2 - hoverBlend * 0.15;
-    rig.ribbon[i].rotation.set(wave * 0.6, wave * 0.3, (i === 0 ? droop : droop * 0.4) + wave * 0.5);
+    // The ribbon runs back (-x), so a turn about z swings its tail down (+) or up (-). It trails back and a little
+    // down along the flight: lower against a climb, higher in a dive, hanging in a hover and draped when down.
+    const droop = landed ? 0.9 : -0.05 + climb * 0.3 + hoverBlend * 0.25;
+    rig.ribbon[i].rotation.set(wave * 0.25, wave * 0.2, (i === 0 ? droop : droop * 0.35) + wave * 0.55);
   }
   st.posed = true;
 }
