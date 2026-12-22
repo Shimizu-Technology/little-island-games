@@ -226,7 +226,7 @@ describe("as it ships, loaded with the real switch (BB1.19)", () => {
       }
     }
     expect(seen).toEqual({ three: ["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8", "endless"], two: 48 });
-    for (const world of worldIds) expect(shipped.heroWithIslander!(world), world).toBe(world === "w1");
+    for (const world of [...worldIds, "endless" as const]) expect(shipped.heroWithIslander!(world), world).toBe(world === "w1" || world === "endless");
     const game = arcadeGames.find((g) => g.id === "beach-ball")!;
     expect(game.hero).toBe("Bibi, the beach-paddle opponent");
     expect(closetTitle(game)).toBe("Paddles");

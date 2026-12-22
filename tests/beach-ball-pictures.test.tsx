@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import { Image } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { stickerIds } from "../src/arcade/progress";
@@ -46,9 +46,11 @@ vi.mock("react-native-reanimated", () => ({
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
 
 const PICTURE = "assets/art/arcade/beach-ball.webp";
-const served = BEACH_3D as Set<string>;
-beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
-afterEach(() => { served.clear(); vi.unstubAllGlobals(); });
+// Every test here starts from an empty switch, and the shipped worlds go back once the file is done.
+const served = BEACH_3D as Set<string>, shipped = [...served];
+beforeEach(() => { served.clear(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
+afterEach(() => { vi.unstubAllGlobals(); });
+afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
 /** The pictures an element draws. */
 async function pictures(element: React.ReactElement) {

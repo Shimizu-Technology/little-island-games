@@ -31,7 +31,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 and Free Play switched on, the same set the app ships for the checkpoint, held as this file's own copy.
+// World 1 and Free Play are switched on, matching the set the app ships for the checkpoint, held as this file's own copy.
 vi.mock('../src/arcade/games/beach-ball/play/choose', () => {
   const BEACH_3D = new Set(['w1', 'endless']);
   return { BEACH_3D, playsBeach3D: (level: 'endless' | { world: string }, set: ReadonlySet<string> = BEACH_3D) => set.has(level === 'endless' ? 'endless' : level.world) };

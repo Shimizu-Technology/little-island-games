@@ -11,7 +11,7 @@
  * written out here, and still records no practice credit.
  */
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames, beachWorlds } from "../src/arcade/registry";
@@ -42,7 +42,7 @@ vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoa
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];
 const STATES: readonly (readonly [string, readonly Mode[]])[] = [["empty", []], ["World 1 and Free Play", ["w1", "endless"]], ["all eight entries", ALL]];
-const served = BEACH_3D as Set<Mode>;
+const served = BEACH_3D as Set<Mode>, shipped = [...served];
 const play = arcadePlays["beach-ball"];
 const beach = arcadeGames.find(g => g.id === "beach-ball")!;
 const levels: readonly (ArcadeLevel | "endless")[] = [...beachLevels, "endless"];
@@ -98,11 +98,13 @@ function helperOnScreen(level: ArcadeLevel | "endless") {
   return typeof own === "function" ? own(modeOf(level) === "learn", level) : own;
 }
 
-afterEach(() => served.clear());
+// Every test here starts from an empty switch and turns on only the modes it names, so each one passes on its own.
+// The shipped worlds go back once the file is done.
+beforeEach(() => served.clear());
+afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
-// The app ships World 1 and Free Play on for the family checkpoint (BB1.19). The afterEach above empties the set, so every later
-// test here starts from an empty switch and turns on only the modes it names.
-it("ships with World 1 and Free Play on for the checkpoint", () => expect([...BEACH_3D]).toEqual(["w1", "endless"]));
+// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), as the set read when this file loaded shows.
+it("ships with World 1 and Free Play on for the checkpoint", () => expect(shipped).toEqual(["w1", "endless"]));
 
 describe.each(STATES)("with the switch holding %s", (_, modes) => {
   beforeEach(() => { served.clear(); for (const m of modes) served.add(m); });
