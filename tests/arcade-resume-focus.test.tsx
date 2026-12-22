@@ -23,6 +23,8 @@ const page = vi.hoisted(() => ({
   covered: 0,
   /** Every focus the page saw, in order, as each element's description. */
   focused: [] as string[],
+  /** Attributes set on the arena's element itself, as playSurface.ts sets its name. */
+  arena: new Map<string, string>(),
 }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -51,7 +53,7 @@ vi.mock('react-native', async () => {
       if (visible && !was.current) {
         opener.current = page.active;
         page.covered += 1;
-        page.active = { describe: () => 'the sheet', closest: () => null };
+        page.active = { describe: () => 'the sheet', closest: () => null, isConnected: true };
       } else if (!visible && was.current) {
         page.active = null;
         onDismiss?.();
@@ -171,11 +173,15 @@ function attributes(node: ReactTestInstance): Map<string, string> {
   if (typeof role === 'string') a.set('role', role);
   if (typeof p.accessibilityLabel === 'string') a.set('aria-label', p.accessibilityLabel);
   if (p.dataSet) for (const [k, v] of Object.entries(p.dataSet as object)) a.set(`data-${kebab(k)}`, String(v));
+  if (p.testID === 'arcade-arena') for (const [k, v] of page.arena) a.set(k, v);
   return a;
 }
 /** A CSS selector list of the kinds the games' keys use: a tag, `[name]`, `[name="value"]` and `:not([...])`. */
 function matches(node: ReactTestInstance, selectors: string): boolean {
-  const a = attributes(node), tag = node.type === 'div' ? 'div' : 'div';
+  // A web surface's own element keeps its tag; react-native-web draws a View with the button role as a <button>, and
+  // every other one as a <div>.
+  const a = attributes(node), own = /^[a-z]+$/.test(String(node.type));
+  const tag = own ? String(node.type) : a.get('role') === 'button' ? 'button' : 'div';
   const test = (part: string) => {
     const m = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(part);
     if (!m) throw new Error(`Unread selector part ${part}`);
@@ -190,10 +196,11 @@ function matches(node: ReactTestInstance, selectors: string): boolean {
 }
 const inSheet = (node: ReactTestInstance) => { for (let n: ReactTestInstance | null = node; n; n = n.parent) if (String(n.type) === 'Modal') return true; return false; };
 const drawn = (node: ReactTestInstance) => { try { return !!node.props; } catch { return false; } };
-type El = { node: ReactTestInstance; describe(): string; closest(selector: string): El | null; focus(): void; querySelector(selector: string): El | null };
+type El = { node: ReactTestInstance; readonly isConnected: boolean; describe(): string; closest(selector: string): El | null; focus(): void; querySelector(selector: string): El | null };
 function el(node: ReactTestInstance): El {
   return {
     node,
+    get isConnected() { return drawn(node); },
     describe: () => { const a = attributes(node); return a.get('data-testid') ?? a.get('aria-label') ?? String(node.type); },
     closest(selector) {
       for (let n: ReactTestInstance | null = node; n; n = n.parent) if (typeof n.type === 'string' && matches(n, selector)) return el(n);
@@ -212,8 +219,16 @@ const active = () => page.active as El | null;
 const createNodeMock = (element: React.ReactElement<{ testID?: string }>) => {
   if (element.props.testID !== 'arcade-arena') return { scrollTo() {} };
   const arena = () => el(root!.root.findAll(n => n.props.testID === 'arcade-arena' && typeof n.type === 'string')[0]);
-  return { focus: () => arena().focus(), querySelector: (s: string) => arena().querySelector(s) };
+  return {
+    focus: () => arena().focus(),
+    querySelector: (s: string) => arena().querySelector(s),
+    setAttribute: (name: string, value: string) => { page.arena.set(name, value); },
+    removeAttribute: (name: string) => { page.arena.delete(name); },
+  };
 };
+/** The page's focus as the browser reports it: the focused element, or the body when none has it. */
+const body = { describe: () => 'body', closest: () => null, isConnected: true };
+const documentStandIn = { get activeElement() { return page.active ?? body; }, body };
 
 // ---- The screen and the round. ----
 
@@ -224,6 +239,35 @@ function button(words: RegExp) {
   const found = host(n => typeof n.props.onPress === 'function' && !n.props.disabled && words.test(textOf(n)));
   expect(found.length, String(words)).toBeGreaterThan(0);
   return found[0];
+}
+/**
+ * The page's tab stops in order, as react-native-web draws them: a host with a role a key presses, or a pressable,
+ * is one (a <button> or a tabIndex 0 element), and so is anything with tabIndex 0; tabIndex -1 never is.
+ */
+const TAB_ROLES = new Set(['button', 'link', 'switch', 'checkbox', 'tab', 'menuitem']);
+function tabStops() {
+  return host(n => {
+    const p = n.props as Record<string, unknown>;
+    if (p.tabIndex === -1 || p.disabled) return false;
+    return p.tabIndex === 0 || String(n.type) === 'Pressable' || TAB_ROLES.has(String(p.role ?? p.accessibilityRole));
+  });
+}
+/** Shift+Tab: the tab stop before the focused element. */
+function shiftTab() {
+  const stops = tabStops(), at = stops.indexOf(active()!.node);
+  expect(at, 'the focused element is a tab stop').toBeGreaterThan(0);
+  return stops[at - 1];
+}
+/** Every name a screen reader hears from the element up to and including the arena. */
+function namesUpToArena(node: ReactTestInstance) {
+  const names: string[] = [];
+  for (let n: ReactTestInstance | null = node; n; n = n.parent) {
+    if (typeof n.type !== 'string') continue;
+    const label = attributes(n).get('aria-label');
+    if (label) names.push(label);
+    if (n.props.testID === 'arcade-arena') break;
+  }
+  return names;
 }
 const labelled = (label: string) => host(n => n.props.accessibilityLabel === label)[0];
 const pauseShown = () => host(n => String(n.type) === 'Modal').some(n => textOf(n).includes('Your game is paused'));
@@ -240,8 +284,13 @@ const takesSpace: Record<Id, (target: El | null) => boolean> = {
   'palm-patrol': t => patrolKeys.patrolKey('Space', t)?.kind === 'toss',
   'beach-ball': t => beachKeys.beachKey('Space', t, 'solo')?.kind === 'resume',
   'fruit-bat-flight': t => flightKeys.liftKey('Space', t),
-  // Canoe's notOurs(): Space is the round's unless it is typed into a field or pressed on a control.
-  'canoe-cargo': t => !t?.closest(cargoKeys.TEXT_FIELDS) && !t?.closest(cargoKeys.BUTTONS),
+  // Canoe's board reads every key through handleCargoKey, here in a falling round.
+  'canoe-cargo': t => cargoKeys.handleCargoKey(
+    { state: { pause: 'none', phase: 'fall' }, wake() {} } as never,
+    { down() {}, up() {}, holding: () => false, releaseAll() {}, escape: false } as never,
+    undefined,
+    { type: 'keydown', key: ' ', code: 'Space', repeat: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, target: t ?? undefined },
+  ),
 };
 async function space(id: Id) {
   const target = active(), ours = takesSpace[id](target);
@@ -295,7 +344,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(page, { os: 'web', active: null, covered: 0, focused: [] });
+  Object.assign(page, { os: 'web', active: null, covered: 0, focused: [], arena: new Map() });
+  vi.stubGlobal('document', documentStandIn);
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 });
 afterEach(async () => {
@@ -326,6 +376,10 @@ describe('on the web, Space after Pause closes back into play plays the game', (
       // The surface is the game's own, labelled, and no game's keys treat it as a button.
       expect(active()?.closest('[data-play-surface]')).not.toBeNull();
       expect(attributes(active()!.node).get('aria-label')).toBeTruthy();
+      // Named once: the arena around the surface stays unnamed.
+      expect(namesUpToArena(active()!.node)).toEqual([attributes(active()!.node).get('aria-label')]);
+      // It is a tab stop, and Shift+Tab from it reaches Pause.
+      expect(shiftTab().props.accessibilityLabel).toBe('Pause');
       expect(await space(id)).toBe(true);
       await wait(SHEET_MS);
       expect(pauseShown()).toBe(false);
@@ -350,7 +404,10 @@ describe('on the web, Space after Pause closes back into play plays the game', (
   it('a level its 3D switch leaves in 2D: the board has no surface, so the arena takes the focus, labelled, and Space is the game\'s', async () => {
     for (const id of ['fruit-bat-flight', 'beach-ball'] as const) {
       Object.assign(page, { active: null, covered: 0, focused: [] });
+      page.arena.clear();
       await playing(id, 'w2-1', false);
+      // Unnamed until it takes the focus.
+      expect(attributes(host(n => n.props.testID === 'arcade-arena')[0])).toEqual(new Map([['data-testid', 'arcade-arena']]));
       await pause(id);
       await closings.Escape();
       await wait(SHEET_MS);
@@ -362,6 +419,47 @@ describe('on the web, Space after Pause closes back into play plays the game', (
       await act(async () => { root!.unmount(); });
       root = undefined;
     }
+  });
+});
+
+describe('the move into play gives way to the child and to the screen', () => {
+  it('focus moved on purpose before the move stays where the child put it', async () => {
+    await playing('palm-patrol');
+    await pause('palm-patrol');
+    await closings.Resume();
+    // The sheet and the cover have given the focus back to Pause; before the next task, Tab moves it to Map.
+    expect(active()?.describe()).toBe('Pause');
+    el(labelled('Map')).focus();
+    await wait(SHEET_MS);
+    expect(active()?.describe()).toBe('Map');
+    expect(page.focused).not.toContain('patrol-touch');
+  });
+
+  it('Pause opened again before the move gets no stray focus, and closing it another way sends none either', async () => {
+    await playing('fruit-bat-flight');
+    await pause('fruit-bat-flight');
+    await closings.Resume();
+    await click(labelled('Pause'));
+    await wait(SHEET_MS);
+    expect(pauseShown()).toBe(true);
+    expect(active()?.describe()).toBe('the sheet');
+    expect(page.focused).not.toContain('flight3d-touch');
+    await click(button(/^How to play$/));
+    await wait(SHEET_MS);
+    expect(page.focused).not.toContain('flight3d-touch');
+    expect(active()?.describe()).toBe('the sheet');
+  });
+
+  it('the screen leaving before the move is harmless: nothing is focused and nothing throws', async () => {
+    await playing('beach-ball');
+    await pause('beach-ball');
+    await closings.Close();
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    const before = [...page.focused];
+    await wait(SHEET_MS);
+    expect(page.focused).toEqual(before);
+    expect(page.focused).not.toContain('beach-touch');
   });
 });
 
@@ -402,10 +500,16 @@ describe('a sheet with no return target', () => {
   });
 
   it('every Sheet but the Pause sheet leaves `returnFocusTo` out', async () => {
-    const { readFileSync } = await import('node:fs');
-    const uses = (path: string) => (readFileSync(new URL(path, import.meta.url), 'utf8').match(/returnFocusTo=/g) ?? []).length;
-    expect(uses('../src/arcade/ArcadeScreen.tsx')).toBe(1);
-    expect(uses('../src/components/Settings.tsx')).toBe(0);
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const src = fileURLToPath(new URL('../src', import.meta.url)), uses: string[] = [];
+    for (const entry of readdirSync(src, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.[jt]sx?$/.test(entry.name)) continue;
+      const path = join(entry.parentPath, entry.name), count = (readFileSync(path, 'utf8').match(/returnFocusTo=/g) ?? []).length;
+      for (let i = 0; i < count; i++) uses.push(path.slice(src.length + 1));
+    }
+    expect(uses).toEqual(['arcade/ArcadeScreen.tsx']);
   });
 });
 

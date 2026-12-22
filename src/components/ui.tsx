@@ -510,16 +510,28 @@ export function Sheet({
     }
   }, [visible, inScreen, atOnce, reduced, progress, drag]);
   // The modal hands focus back to its opener as it leaves the page, and so does the page cover (webModalCover.ts) a
-  // moment later, in a microtask. A sheet with `returnFocusTo` moves it on from there, in the next task, once both have run.
+  // moment later, in a microtask. A sheet with `returnFocusTo` moves it on from there, in the next task, once both have
+  // run, and only if focus is still where they left it: on the opener, on nothing, or in the sheet that has gone. Focus
+  // the child moved on purpose in between stays put. The target is asked either way, so its owner can let go of its
+  // choice; reopening or unmounting the sheet before then calls the move off.
   const returnTo = useRef(returnFocusTo);
   useLayoutEffect(() => { returnTo.current = returnFocusTo; }, [returnFocusTo]);
-  const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), opener = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    clearTimeout(refocus.current);
+    // Before the modal takes the focus: the control that opened the sheet.
+    if (web && typeof document !== "undefined") opener.current = document.activeElement;
+  }, [visible, web]);
+  useEffect(() => () => clearTimeout(refocus.current), []);
   const dismissed = useCallback(() => {
     clearTimeout(refocus.current);
-    refocus.current = setTimeout(() => { returnTo.current?.()?.focus(); }, 0);
+    refocus.current = setTimeout(() => {
+      const target = returnTo.current?.(), now = typeof document === "undefined" ? null : document.activeElement;
+      const untouched = !now || now === document.body || now === opener.current || !now.isConnected;
+      if (target && untouched) target.focus();
+    }, 0);
   }, []);
-  useEffect(() => { if (visible) clearTimeout(refocus.current); }, [visible]);
-  useEffect(() => () => clearTimeout(refocus.current), []);
   // A native modal also puts the keyboard away and closes with Android's Back.
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
