@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +23,7 @@ vi.mock('../scripts/export-public.mjs', async original => {
 const { LIBRARY_ITEM_FILES, privateNames } = await import('../scripts/export-public.mjs');
 const { contentHash, hasShippingApproval } = await import('../scripts/library/approval.mjs');
 const { MARKER, run } = await import('../scripts/library/decision-note-roles.mjs');
-const { namesFamilyMember } = await import('../scripts/library/family-names.mjs');
+const { familyNamePattern, namesFamilyMember } = await import('../scripts/library/family-names.mjs');
 
 const [A, B] = privateNames as string[];
 const ITEMS = 'content/library/items.json', NEW = 'content/library/new-items.json';
@@ -149,10 +149,68 @@ describe('decision notes name a family member by role', () => {
   });
 
   it('never prints a fixture name', () => {
-    expect(lines.length).toBeGreaterThan(10);
+    // Its own runs, so it holds on its own (vitest -t) as well as after the tests above.
+    const own: string[] = [], keep = (line: string) => { own.push(line); };
+    const root = library({ [ITEMS]: [topic('alpha', `Asked ${A}.`), topic('beta', `${B}'s pick.`)], [NEW]: [topic('shared', `Asked ${A}.`, `${B} and the moon`)] });
+    run({ root, log: keep });
+    run({ root, write: true, backup: backupPath(), log: keep });
+    expect(own.length).toBeGreaterThan(5);
+    expect(own.filter(leaks)).toEqual([]);
     expect(lines.filter(leaks)).toEqual([]);
-    const root = library({ [ITEMS]: [topic('alpha', `Asked ${A}.`)], [NEW]: [topic('digit', `Asked ${B}.`, `Topic ${A}2`)] });
-    try { run({ root, write: true, backup: backupPath(), log }); } catch (error) { expect(leaks((error as Error).message)).toBe(false); }
+    const failing = library({ [ITEMS]: [topic('alpha', `Asked ${A}.`)], [NEW]: [topic('digit', `Asked ${B}.`, `Topic ${A}2`)] });
+    let message = '';
+    try { run({ root: failing, write: true, backup: backupPath(), log: keep }); } catch (error) { message = (error as Error).message; }
+    expect(message).toMatch(/still names a family member/);
+    expect(leaks(message)).toBe(false);
+  });
+
+  it('writes the backup before any library file, and prints nothing as written when the backup fails', () => {
+    const root = library({ [ITEMS]: [topic('alpha', `Asked ${A}.`)] });
+    const before = snapshot(root), folder = temp('locked'), own: string[] = [];
+    chmodSync(folder, 0o500);
+    try {
+      expect(() => run({ root, write: true, backup: join(folder, 'notes.private.json'), log: line => { own.push(line); } })).toThrow();
+    } finally { chmodSync(folder, 0o700); }
+    expect(snapshot(root)).toEqual(before);
+    expect(own.some(line => line.includes('written'))).toBe(false);
+  });
+
+  it('fails closed on a record it does not expect, writing nothing', () => {
+    const backup = backupPath();
+    const odd = (change: (item: Item) => void) => { const item = topic('odd', `Asked ${B}.`); change(item); return item; };
+    for (const bad of [
+      odd(item => { (item.review.familyDecision as unknown as { note: unknown }).note = [`Asked ${B}.`]; }),
+      odd(item => { (item.review.familyDecision as unknown as { note: unknown }).note = { text: `Asked ${B}.` }; }),
+      odd(item => { delete (item as Partial<Item>).id; }),
+      odd(item => { (item.review as Record<string, unknown>).familyDecision = `Asked ${B}.`; }),
+    ]) {
+      const root = library({ [ITEMS]: [topic('alpha', `Asked ${A}.`), bad] });
+      const before = snapshot(root);
+      expect(() => run({ root, write: true, backup, log })).toThrow(/nothing written/);
+      expect(snapshot(root)).toEqual(before);
+      expect(existsSync(backup)).toBe(false);
+    }
+  });
+});
+
+describe('the family-name check', () => {
+  it.each([
+    [`${A}`, true], [`${A}'s pick`, true], [`${A}\u2019s pick`, true], [`(${A})`, true], [`${A}, then`, true], [`Ask ${A}`, true],
+    [`${A.toUpperCase()} asked`, true], [`${A[0].toUpperCase()}${A.slice(1)}.`, true], [`${A}2`, true], [`${A}_pass`, true], [`${B}-led`, true],
+    [`x${A}`, false], [`${A}x`, false], [`the ${MARKER}`, false], ['', false],
+  ])('%s → %s', (text, expected) => {
+    expect(namesFamilyMember(text)).toBe(expected);
+    expect(familyNamePattern().test(text)).toBe(expected);
+  });
+
+  it('answers false for anything that is not text', () => {
+    for (const value of [undefined, null, 3, [A], { A }]) expect(namesFamilyMember(value)).toBe(false);
+  });
+
+  it('gives a fresh pattern each time, so a global lastIndex never carries over', () => {
+    const one = familyNamePattern();
+    expect(one.test(`${A} ${A}`)).toBe(true);
+    expect(familyNamePattern().test(A)).toBe(true);
   });
 });
 
@@ -166,12 +224,18 @@ describe('record-decisions refuses a note that names a family member', () => {
     mkdirSync(join(cwd, 'content/library'), { recursive: true });
     const items = JSON.stringify([item], null, 2) + '\n';
     writeFileSync(join(cwd, ITEMS), items);
-    const attempt = (note: string) => {
-      writeFileSync(join(cwd, 'answered.json'), JSON.stringify({ reviewer: 'Fixture reviewer', date: '2026-11-03', decisions: [{ id: 'alpha', decision: 'Change', note, contentSha256: contentHash(item), audioAccepted: false, pronunciationAccepted: false }] }));
+    const attempt = (note: string, scope?: string) => {
+      writeFileSync(join(cwd, 'answered.json'), JSON.stringify({ reviewer: 'Fixture reviewer', date: '2026-11-03', ...(scope === undefined ? {} : { scope }), decisions: [{ id: 'alpha', decision: 'Change', note, contentSha256: contentHash(item), audioAccepted: false, pronunciationAccepted: false }] }));
       try { execFileSync(process.execPath, [script, '--file', 'answered.json'], { cwd, stdio: 'pipe' }); return ''; }
       catch (error) { const { stdout, stderr } = error as { stdout: Buffer; stderr: Buffer }; return `${stdout}${stderr}`; }
     };
     const refused = attempt(`Ask ${name} first.`);
+    // The scope is copied into every decision, so it is refused the same way; a note must be text.
+    const scoped = attempt('Ask the [family member] first.', `Read aloud with ${name}.`);
+    expect(scoped).toMatch(/scope names a family member/);
+    expect(scoped.toLowerCase().includes(name.toLowerCase())).toBe(false);
+    expect(attempt('Fine.', 7 as unknown as string)).toMatch(/scope must be text/);
+    expect(attempt([`Ask ${name}.`] as unknown as string)).toMatch(/note must be text: alpha/);
     expect(refused).toMatch(/names a family member/);
     expect(refused).toContain('alpha');
     expect(refused.toLowerCase().includes(name.toLowerCase())).toBe(false);

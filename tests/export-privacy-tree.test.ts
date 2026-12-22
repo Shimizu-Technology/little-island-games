@@ -20,8 +20,8 @@ describe('public export privacy guard over the source tree', () => {
   // (contentSha256). Only the family can clear that, by re-approving reworded text, so the source keeps
   // that text unchanged and the export holds them back (content/library/export-held.json). Where nothing
   // else names anyone, the unhashed decision note names family members by role instead
-  // (scripts/library/decision-note-roles.mjs). Keep that
-  // exception honest: each record file may fail only inside held records.
+  // (scripts/library/decision-note-roles.mjs). Keep that exception honest: each record file may fail
+  // only inside held records.
   it.each(LIBRARY_RECORD_FILES as string[])('%s fails the guard only inside held records', path => {
     const { ids, files } = heldLibrary() as { ids: Set<string>; files: Set<string> };
     if (files.has(path)) {

@@ -22,6 +22,11 @@ if (args.includes('--template')) {
   if (decisions.size !== input.decisions.length || [...decisions.keys()].some(id => !items.some(i => i.id === id))) throw new Error('Duplicate or unknown decision IDs');
   // Notes are stored as written and ship in the public source export, so they name people by role.
   // Fail closed before anything is written; report ids only, never the match.
+  // The scope is copied into every recorded decision, so it is held to the same rule, and both must be text.
+  if (input.scope !== undefined && typeof input.scope !== 'string') throw new Error('The decision scope must be text');
+  if (namesFamilyMember(input.scope)) throw new Error(`The decision scope names a family member; write the role instead (for example "${FAMILY_MEMBER}")`);
+  const oddNotes = input.decisions.filter(d => d.note !== undefined && d.note !== null && typeof d.note !== 'string').map(d => d.id);
+  if (oddNotes.length) throw new Error(`A decision note must be text: ${oddNotes.join(', ')}`);
   const namedNotes = input.decisions.filter(d => namesFamilyMember(d.note)).map(d => d.id);
   if (namedNotes.length) throw new Error(`A decision note names a family member; write the role instead (for example "${FAMILY_MEMBER}"): ${namedNotes.join(', ')}`);
   const approve = args.includes('--approve');

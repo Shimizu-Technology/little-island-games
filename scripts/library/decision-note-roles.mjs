@@ -38,6 +38,14 @@ const withoutNote = item => {
 };
 const hasNote = item => typeof item?.review?.familyDecision?.note === 'string';
 
+/** Fails closed on a record this script does not expect: it needs an id, and a decision note, if any, must be text. */
+function checkShape(file, item, index) {
+  if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !item.id) throw new Error(`${file}[${index}]: a record without a string id; nothing written`);
+  const decision = item.review?.familyDecision;
+  if (decision !== undefined && (!decision || typeof decision !== 'object' || Array.isArray(decision))) throw new Error(`${file}[${index}] (${item.id}): review.familyDecision is not an object; nothing written`);
+  if (decision && 'note' in decision && typeof decision.note !== 'string') throw new Error(`${file}[${index}] (${item.id}): ${NOTE_PATH} is not text; nothing written`);
+}
+
 /** Reads the six item files under `root`, refusing any not in canonical layout. Missing files are skipped. */
 export function readLibrary(root) {
   return LIBRARY_ITEM_FILES.filter(file => existsSync(join(root, file))).map(file => {
@@ -45,6 +53,7 @@ export function readLibrary(root) {
     const items = JSON.parse(source);
     if (!Array.isArray(items)) throw new Error(`${file}: expected an array of records`);
     if (serialize(items) !== source) throw new Error(`${file}: not in canonical JSON layout; refusing to rewrite`);
+    items.forEach((item, index) => checkShape(file, item, index));
     return { file, items };
   });
 }
@@ -132,13 +141,9 @@ export function run({ root = repoRoot, write = false, backup, log = console.log 
   verify(before, after, changes);
   const byFile = new Map(after.map(({ file }) => [file, changes.filter(change => change.file === file)]));
   const written = write && changes.length > 0;
-  // The backup is checked before anything is printed as written or any file is touched.
+  // The backup is checked before any file is touched, and the backup and every file are written
+  // before anything is printed as written.
   const destination = written ? checkBackup(backup, [root, repoRoot]) : undefined;
-  for (const [file, list] of byFile) {
-    log(`${file}: ${list.length} notes${written && list.length ? ' (written)' : ''}`);
-    for (const change of list) log(`  ${change.id} ${NOTE_PATH}`);
-  }
-  log(`Skipped (named outside the note): ${skip.size} ids.`);
   if (written) {
     writeFileSync(destination, JSON.stringify(changes.map(({ file, id, note }) => ({ file, id, note })), null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     // All or nothing: every candidate is written beside its file, then each is renamed into place.
@@ -147,8 +152,13 @@ export function run({ root = repoRoot, write = false, backup, log = console.log 
       for (const { temp, items } of pending) writeFileSync(temp, serialize(items), { flag: 'wx' });
       for (const { temp, target } of pending) renameSync(temp, target);
     } finally { for (const { temp } of pending) try { unlinkSync(temp); } catch { /* Renamed. */ } }
-    log(`Backup written (${changes.length} notes).`);
   }
+  for (const [file, list] of byFile) {
+    log(`${file}: ${list.length} notes${written && list.length ? ' (written)' : ''}`);
+    for (const change of list) log(`  ${change.id} ${NOTE_PATH}`);
+  }
+  log(`Skipped (named outside the note): ${skip.size} ids.`);
+  if (written) log(`Backup written (${changes.length} notes).`);
   log(`Total: ${changes.length} notes ${written ? 'rewritten' : write ? 'to rewrite; nothing written' : 'would be rewritten'}. Content hashes unchanged.`);
   return { changed: changes.map(({ file, id }) => ({ file, id, field: NOTE_PATH })), skipped: skip.size, written };
 }
