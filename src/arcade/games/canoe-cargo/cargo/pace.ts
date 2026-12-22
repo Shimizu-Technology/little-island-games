@@ -29,7 +29,7 @@ export type ValueShares = readonly [ones: number, twos: number, threes: number];
  * four levels deal more 1s so that fewer bundles have to be stacked out of the way (issue #439).
  */
 export const VOYAGE_SHARES: readonly (ValueShares | null)[] = [[60, 25, 15], [60, 25, 15], [50, 35, 15], [50, 35, 15], null, null, null, null];
-/** Number Voyage opens with one row of numbered stuck crates around a 4-wide gap, as today's game does. */
+/** Number Voyage opens with one row of numbered stuck crates around a 4-wide gap, as the 2D game did. */
 export const VOYAGE_OPENING_ROWS = 1;
 
 export const validCargoLevel = (v: unknown): v is CargoLevelId => v === "endless" || validLevelId(v);
@@ -39,14 +39,13 @@ export const voyageSum = (level: CargoLevelId) => (isVoyage(level) ? VOYAGE_SUMS
 export const voyageShares = (level: CargoLevelId): ValueShares | null => (isVoyage(level) ? VOYAGE_SHARES[levelNumber(level as LevelId) - 1] : null);
 /**
  * The number on each of a Number Voyage level's opening crates: the sum divided by the 9 columns,
- * rounded down and kept to 1..3, as in today's game (1 for sums 9 to 15, 2 for 18 and 21). Every other
+ * rounded down and kept to 1..3, as in the 2D game (1 for sums 9 to 15, 2 for 18 and 21). Every other
  * stuck crate is worth 1.
  */
 export const openingValue = (level: CargoLevelId) => (isVoyage(level) ? Math.max(1, Math.min(3, Math.floor(voyageSum(level) / COLS))) : 1);
 /**
  * The learning skill a Number Voyage level credits, by its target sum: adding within 10 for 9, within
- * 20 for 12 to 18 and within 100 for 21. Only the 3D game reads it (play/entry.tsx); today's 2D levels
- * keep crediting their own sums, so credit a child has already earned is never moved.
+ * 20 for 12 to 18 and within 100 for 21 (plays.tsx). Credit a child has already earned is never moved.
  */
 export function voyageSkill(level: CargoLevelId): string | null {
   const sum = voyageSum(level);
@@ -98,7 +97,7 @@ export const openingRows = (level: CargoLevelId) => {
  * The open columns of opening row `j` (counted up from the keel) in a level: a 4-wide gap, so each
  * opening row holds 5 stuck crates. World 6's rows leave their crates on alternating left and right
  * edges, World 5's gaps step 2 columns a row, and the others (Number Voyage included) step 1 column
- * a row from the level's number. These are today's opening layouts (../engine.ts), kept so each level's hold looks the same.
+ * a row from the level's number. These are the 2D game's opening layouts, kept so each level's hold looks the same.
  */
 export const OPENING_GAP = 4;
 export function openingGap(level: CargoLevelId, j: number): number {

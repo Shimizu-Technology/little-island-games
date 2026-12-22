@@ -1,6 +1,6 @@
 /**
  * CC1.09: Canoe Cargo's 3D hold sounds through the arcade's own player. The arcade's older tone tables
- * stay exactly as they were, the hold's own sounds load only while a world plays the 3D hold, two cues
+ * stay exactly as they were, the hold's own sounds load with Canoe Cargo and no other game, two cues
  * that fire together both play, every cue follows the sound setting, each is felt with the weight the
  * spec gives it, and every WAV is the sound script's own, with the hash the public export checks.
  */
@@ -11,7 +11,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import { useArcadeAudio } from '../src/arcade/audio';
-import { CARGO_3D } from '../src/arcade/games/canoe-cargo/play/choose';
 import type { CargoCue } from '../src/arcade/games/canoe-cargo/play/controller';
 import { cargoCueSamples, cargoSounds, STREAK_STEPS } from '../src/arcade/games/canoe-cargo/play/sounds';
 
@@ -38,20 +37,18 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/** The switch a test turns on. Every test starts with it empty, and gets back what the app ships afterwards (spec: "Off switch"). */
-const world = CARGO_3D as Set<string>, shipped = [...world];
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); world.clear(); });
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); shipped.forEach(w => world.add(w)); vi.unstubAllGlobals(); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
-function Host({ settings }: { settings: Settings }) {
+function Host({ settings, game = 'canoe-cargo' }: { settings: Settings; game?: Parameters<typeof useArcadeAudio>[0] }) {
   // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
-  audio = useArcadeAudio('canoe-cargo', settings, false, true, false);
+  audio = useArcadeAudio(game, settings, false, true, false);
   return null;
 }
-async function show(settings = on) {
-  const host = <Host settings={settings}/>;
+async function show(settings = on, game?: Parameters<typeof useArcadeAudio>[0]) {
+  const host = <Host settings={settings} game={game}/>;
   await act(async () => { if (tree) tree.update(host); else tree = create(host); });
 }
 const CARGO = /\/assets\/arcade\/kit\/(cargo-[a-z0-9-]+)\.wav$/;
@@ -117,12 +114,12 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
     // The export's own pattern (scripts/export-public.mjs) finds each one.
     const exported = [...text.matchAll(/require\(["']\.\.\/\.\.\/assets\/(arcade\/kit\/[a-z0-9-]+\.wav)["']\)/g)].map(m => m[1]);
     for (const key of CARGO_KEYS) expect(exported).toContain(`arcade/kit/${key}.wav`);
-    // The gate: Canoe Cargo's table loads only while CARGO_3D has a world.
-    expect(text).toMatch(/game === 'canoe-cargo' && CARGO_3D\.size > 0 \? cargo3DTones : \{\}/);
+    // The gate: Canoe Cargo's table loads with Canoe Cargo only.
+    expect(text).toMatch(/game === 'canoe-cargo' \? cargo3DTones : \{\}/);
   });
 
-  it('loads none of the hold\'s sounds while CARGO_3D is empty, so today\'s 2D board loads exactly what it did', async () => {
-    await show();
+  it('loads none of the hold\'s sounds for another game, so Reef Builder loads exactly what it did', async () => {
+    await show(on, 'reef-builder');
     expect(cargoPlayers()).toEqual([]);
     // By name: the arcade's shared tones without Shell Song's own shell-5, one voice each, exactly as before CC1.09.
     const shared = ['audio/tap.wav', 'arcade/shell-0.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav',
@@ -133,8 +130,7 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
     expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);
   });
 
-  it('loads every hold sound once a world plays the 3D hold: two voices for the slide and the turn, one for each other cue', async () => {
-    world.add('w1');
+  it('loads every hold sound for Canoe Cargo: two voices for the slide and the turn, one for each other cue', async () => {
     await show();
     const files = cargoPlayers().map(p => p.source.match(CARGO)![1]);
     expect([...new Set(files)].sort()).toEqual([...CARGO_KEYS].sort());
@@ -143,7 +139,6 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
   });
 
   it('plays each cue\'s own clip, the streak ladder climbing a step for each clear in a row', async () => {
-    world.add('w1');
     await show();
     for (const cue of cargoCueSamples()) {
       const tones = cargoSounds(cue).map(t => t.tone), before = tones.map(played);
@@ -172,7 +167,6 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
   });
 
   it('plays every cue of one frame, and a cue that comes again before its voice is free waits for it rather than being dropped', async () => {
-    world.add('w1');
     await show();
     // One hard drop can bring the thud, a three-row chord with a streak step, high water's end and Poko's cheer.
     for (const cue of [{ kind: 'lock', dropped: true, rows: 3 }, { kind: 'clear', rows: 3, combo: 2 }, { kind: 'cheer' }] as CargoCue[]) sound(cue);
@@ -187,7 +181,6 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
   });
 
   it('is silent and still with the sound setting or the effects setting off', async () => {
-    world.add('w1');
     for (const settings of [{ ...on, sound: false }, { ...on, effects: false }]) {
       await show(settings);
       for (const cue of cargoCueSamples()) sound(cue);
@@ -197,7 +190,6 @@ describe('Canoe Cargo 3D sounds in the arcade player', () => {
   });
 
   it('is felt as the spec says: a tick on a slide or turn, a wood thump on a drop or lock, a warm pulse growing with the rows, a splash pulse on a rescue, and nothing on a bump', async () => {
-    world.add('w1');
     await show();
     const feelOf = (cue: CargoCue) => {
       vi.clearAllMocks();

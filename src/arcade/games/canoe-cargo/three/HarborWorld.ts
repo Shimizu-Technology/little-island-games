@@ -20,7 +20,7 @@ import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
-import { cargoKinds, type CargoKind } from '../engine';
+import { cargoKinds, type CargoKind } from '../cargo/bundles';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { canoeLane, type CanoeLane } from './canoeLane';
 import { disposeHarbor } from './dispose';

@@ -7,8 +7,7 @@
  * hears the worlds and Free Play; touch and the web keyboard finish every world, Free Play and every
  * Number Voyage level; turning the device mid-fall freezes the hold as Pause does and changes no rule;
  * Helper, "Show buttons" and "Drag feel" switch on the Pause sheet mid-round; Reduce Motion plays the
- * same rules; and nothing reaches the network. Worlds are switched on with this test's own set,
- * never by changing the exported CARGO_3D.
+ * same rules; and nothing reaches the network.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -73,8 +72,7 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
+const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const { cargoDone, cargoResult, highWater, spawnRow } = await import('../src/arcade/games/canoe-cargo/cargo/engine');
 const { planBundle, sightOf } = await import('../src/arcade/games/canoe-cargo/cargo/bot');
 const { DARE_ROWS } = await import('../src/arcade/games/canoe-cargo/cargo/prove');
@@ -86,8 +84,7 @@ const { SETTLE_SECONDS, bundleWords } = await import('../src/arcade/games/canoe-
 const { TIDE_ROOM } = await import('../src/arcade/games/canoe-cargo/play/words');
 const { holdOf } = await import('./helpers/cargo');
 
-const ALL_ON = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const);
-const level = (id: string) => cargo3DLevel(cargoLevel(id as never), ALL_ON)!;
+const level = (id: string) => cargoLevel(id as never);
 const FRAME = 1 / 60;
 const PHONE = { width: 390, height: 797 };
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };

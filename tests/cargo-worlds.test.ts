@@ -22,7 +22,7 @@ import {
 import { provedCargo } from "../src/arcade/games/canoe-cargo/cargo/proved";
 import { cargoTarget, tideRule } from "../src/arcade/games/canoe-cargo/cargo/pace";
 import { COLS, ROWS } from "../src/arcade/games/canoe-cargo/cargo/tuning";
-import { cargoLevels as todayLevels } from "../src/arcade/games/canoe-cargo/engine";
+import { cargoLevels } from "../src/arcade/games/canoe-cargo/play/choose";
 import { cargoWorlds } from "../src/arcade/registry";
 import { boundaryIssues, boundaryTables, easings } from "../src/arcade/boundaries";
 import { restBeats } from "../src/arcade/restBeats";
@@ -66,9 +66,9 @@ describe("the 48 arcade levels keep their names and places", () => {
       ["w6", "Star Compass Bay", "#704C45,#D89D7C,#FFE5A0"],
       ["learn", "Number Voyage", null],
     ]);
-    // Today's level cards (the 2D game's names and goals) are what Worlds 2 to 6 still show.
-    expect(todayLevels.filter((l) => l.world !== "learn").map((l) => l.id)).toEqual([...PROVED_LEVELS]);
-    expect(todayLevels.find((l) => l.id === "w6-8")?.name).toBe("Star compass 8");
+    // The level cards keep the names the game has always shown.
+    expect(cargoLevels.filter((l) => l.world !== "learn").map((l) => l.id)).toEqual([...PROVED_LEVELS]);
+    expect(cargoLevels.find((l) => l.id === "w6-8")?.name).toBe("Star compass 8");
   });
 });
 

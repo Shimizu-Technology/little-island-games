@@ -10,18 +10,15 @@ import type React from "react";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
-import { restoreCargoSwitch } from "./helpers/cargo-switch";
 import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
@@ -37,8 +34,6 @@ vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstru
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 // Canoe Cargo builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
-vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 // Fruit Bat Flight ships World 1 and Endless on (p1.17), whose lesson words follow the level, so its switch is
 // emptied the same way (tests/helpers/flight-switch.ts). tests/flight-lesson-switch.test.ts holds its 3D words.
 vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
@@ -62,21 +57,19 @@ const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    // Rail Parade and Palm Patrol give their levels their own words (tests/rail-lesson-text.test.ts,
-    // tests/patrol-lesson-text.test.ts and tests/patrol-entry.test.ts), so they are not checked here.
-    // Canoe Cargo's switch was emptied before the play entries were built (above), so its entry is today's own.
-    expect(CARGO_3D.size).toBe(0);
-    expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
-    // Beach Ball's was emptied the same way, so its entry is today's own too.
+    // Rail Parade, Palm Patrol and Canoe Cargo give their levels their own words (tests/rail-lesson-text.test.ts,
+    // tests/patrol-lesson-text.test.ts, tests/patrol-entry.test.ts, tests/cargo-lesson-text.test.ts and
+    // tests/cargo-play.test.ts), so they are not checked here.
+    // Beach Ball's switch was emptied before the play entries were built (above), so its entry is today's own.
     expect(beachPrior.worlds).toEqual(["w1", "endless"]);
     expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
     // And Fruit Bat Flight's, so every level reads today's words.
     expect(flightShipped.modes).toEqual(["w1", "endless"]);
     expect(FLIGHT_3D.size).toBe(0);
     const helped = checkEveryGame();
-    // Canoe Cargo's Free Play Helper line is checked, alone and together, not skipped.
-    expect(helped.has("canoe-cargo endless alone")).toBe(true);
-    expect(helped.has("canoe-cargo endless together")).toBe(true);
+    // Beach Ball's Free Play Helper line is checked, alone and together, not skipped.
+    expect(helped.has("beach-ball endless alone")).toBe(true);
+    expect(helped.has("beach-ball endless together")).toBe(true);
   });
 });
 
@@ -84,7 +77,7 @@ describe("lesson and Helper copy by level", () => {
 function checkEveryGame() {
   let checked = 0;
   const helped = new Set<string>();
-  for (const game of arcadeGames.filter(g => g.id !== "rail-parade" && g.id !== "palm-patrol")) {
+  for (const game of arcadeGames.filter(g => g.id !== "rail-parade" && g.id !== "palm-patrol" && g.id !== "canoe-cargo")) {
     const play = arcadePlays[game.id];
     const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
     for (const level of levels) {
@@ -113,7 +106,7 @@ function checkEveryGame() {
       }
     }
   }
-  // Every game but Rail Parade and Palm Patrol, its 56 levels and Free Play, alone and together.
-  expect(checked).toBe((arcadeGames.length - 2) * 57 * 2);
+  // Every game but Rail Parade, Palm Patrol and Canoe Cargo, its 56 levels and Free Play, alone and together.
+  expect(checked).toBe((arcadeGames.length - 3) * 57 * 2);
   return helped;
 }

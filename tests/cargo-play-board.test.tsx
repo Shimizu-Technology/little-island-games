@@ -57,13 +57,11 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
-const { cargoHeaderMode } = await import('../src/arcade/games/canoe-cargo/play/choose');
+const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
+const { cargoPlay } = await import('../src/arcade/games/canoe-cargo/play/entry');
 const { cargoTally, resetCargoTally } = await import('../src/arcade/games/canoe-cargo/play/meter');
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = cargo3DLevel(cargoLevel('w1-2'), ON)!;
+const W1 = cargoLevel('w1-2');
 const FRAME = 1 / 60;
 /** The shared screen's first guess at the arena, before the header's onLayout: 62 pt short. */
 const SHORT = 62;
@@ -114,7 +112,7 @@ function expectPlaying() {
 
 describe('the first layout', () => {
   it('opens a fresh round straight into play when the header\'s onLayout corrects the arena\'s first size', () => {
-    expect(cargoHeaderMode(W1, ON)).toBe('controls');
+    expect(cargoPlay({} as never).headerMode!(W1, { width: PHONE.width, height: PHONE.height, players: 1 })).toBe('controls');
     // The shared screen's first render: the arena 62 pt short, then the corrected size before any frame.
     const { update } = mount({ height: PHONE.height - SHORT });
     update({ height: PHONE.height });

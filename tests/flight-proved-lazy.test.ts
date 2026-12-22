@@ -22,6 +22,7 @@ await vi.hoisted(async () => {
   };
 });
 const reads = vi.hoisted(() => ({ n: 0 }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/fruit-bat-flight/flight/proved', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/arcade/games/fruit-bat-flight/flight/proved')>();
   return {
@@ -39,8 +40,6 @@ vi.mock('expo-audio', () => ({ createAudioPlayer: () => ({}), useAudioPlayer: ()
 vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({}) }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));

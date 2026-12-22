@@ -10,7 +10,6 @@ import type { Bank, Dare, PuzzleRef, SaveCatalog } from "../state/challenge";
 import { sha256Hex } from "../puzzles/sha256";
 import { playsFlight3D } from "./games/fruit-bat-flight/play/choose";
 import { FLIGHT_DARE_WORDS } from "./games/fruit-bat-flight/play/words";
-import { CARGO_3D } from "./games/canoe-cargo/play/switch";
 import { arcadeIds, worldOf, type ArcadeFacts, type ArcadeId, type LevelId } from "./types";
 
 export type ArcadeDare = { slot: number; game: ArcadeId; level: LevelId; fact: keyof ArcadeFacts; at: "least" | "most"; value: number; title: string; detail: string };
@@ -36,13 +35,11 @@ const flightDare = (n: number, level: "w1-6" | "w4-4", value: number, today: Wor
 };
 
 /**
- * Canoe Cargo's dares count the rows one piece sends. In the 3D canoe hold each full row sails as a canoe and
- * a piece is a bundle, so a level whose world is switched on in CARGO_3D says "bundle"; every other level keeps
- * today's words. The words are no part of the dare's meaning, and the word games read today's words for both
- * dares from their own frozen copy (src/wordgames/lexicon.ts), so neither wording adds or takes away a word.
+ * Canoe Cargo's dares count the rows one bundle sends: in the canoe hold each full row sails as a canoe.
+ * The words are no part of the dare's meaning, and the word games read the earlier words for both dares from
+ * their own frozen copy (src/wordgames/lexicon.ts), so the wording adds or takes away no word.
  */
-const cargoDare = (n: number, level: "w1-6" | "w5-2", value: number, today: Words, hold: string): ArcadeDare => {
-  const [title, detail] = CARGO_3D.has(worldOf(level)) ? [today[0], hold] : today;
+const cargoDare = (n: number, level: "w1-6" | "w5-2", value: number, title: string, detail: string): ArcadeDare => {
   return { slot: slot("canoe-cargo", n), game: "canoe-cargo", level, fact: "rows", at: "least", value, title, detail };
 };
 
@@ -63,8 +60,8 @@ export const arcadeDares: readonly ArcadeDare[] = [
   flightDare(1, "w4-4", 28, ["Collect 28 fruit", "Fly through the fruit in the gusts. Bumps are fine."]),
   { slot: slot("lagoon-run", 0), game: "lagoon-run", level: "w1-3", fact: "shells", at: "least", value: 40, title: "Collect 40 shells", detail: "Follow the shell trail. Bumps are fine." },
   { slot: slot("lagoon-run", 1), game: "lagoon-run", level: "w3-5", fact: "shells", at: "least", value: 70, title: "Collect 70 shells", detail: "Follow the shell trail. Bumps are fine." },
-  cargoDare(0, "w1-6", 2, ["Two canoes at once", "Send two canoes with one piece."], "Send two canoes with one bundle."),
-  cargoDare(1, "w5-2", 3, ["Three canoes at once", "Send three canoes with one piece."], "Send three canoes with one bundle."),
+  cargoDare(0, "w1-6", 2, "Two canoes at once", "Send two canoes with one bundle."),
+  cargoDare(1, "w5-2", 3, "Three canoes at once", "Send three canoes with one bundle."),
 ];
 
 export const daresFor = (game: ArcadeId, level: LevelId | "endless") => arcadeDares.filter(d => d.game === game && d.level === level);

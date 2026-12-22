@@ -1,10 +1,10 @@
 /**
  * The 3D game's own words (spec: "Everything around the game"): its goal lines, Helper words, the
- * first-bundle hint and the Continue prompt. Today's 2D board keeps its own words in plays.tsx.
+ * first-bundle hint and the Continue prompt.
  */
 import { isVoyage, voyageSum } from '../cargo/pace';
 import type { CargoRowPreview } from '../cargo/voyage';
-import { CARGO_3D, playsCargo3D, type Cargo3DLevel, type Cargo3DSwitch } from './choose';
+import type { Cargo3DLevel } from './choose';
 
 /** Helper on the start card and Pause sheet for the 3D worlds. */
 export const CARGO_HELPER = 'Five hearts, slower falling, extra landing time and gentler tides. Same stars.';
@@ -39,9 +39,8 @@ export const VOYAGE_TEACHING =
   'Nothing falls until you drop it. Slide the bundle and watch the row totals change. ' +
   'A row that makes the sum turns gold: flick down there, and two canoes sail. Tap anywhere to turn. No timer, no hearts.';
 /**
- * The spoken lines for the 3D game, keys in scripts/arcade-speech.json. They have keys of their own, so today's
- * 2D intros keep their words and their recorded clips; src/arcade/unrecorded.ts lists them until the lead records
- * both voices.
+ * The spoken lines, keys in scripts/arcade-speech.json: the intro and the start line, for the hold and for
+ * Number Voyage. All four are recorded in both voices.
  */
 export const CARGO_SPEECH = 'arcade-cargo-intro-3d';
 export const CARGO_START_SPEECH = 'arcade-cargo-goal-3d';
@@ -136,12 +135,8 @@ export function continueLabel(waiting: 'rescue' | 'pause', wave: boolean, hearts
   return `Continue. ${RESCUE_TITLE} ${rescueLine(hearts)}`;
 }
 
-/** Helper on the start card and Pause sheet for today's 2D board. */
-export const CARGO_HELPER_2D = 'Slower falling and fewer tide rows. Same stars.';
-
-/** Helper's words for one level's start card and Pause sheet: the 3D words for a level that plays in 3D, today's words otherwise. */
-export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless', on: Cargo3DSwitch = CARGO_3D): string {
-  if (!playsCargo3D(level, on)) return CARGO_HELPER_2D;
+/** Helper's words for one level's start card and Pause sheet. */
+export function cargoHelperFor(level: Pick<Cargo3DLevel, 'id' | 'world' | 'index' | 'name'> | 'endless'): string {
   if (level === 'endless') return CARGO_FREE_PLAY_HELPER;
   return isVoyage(level.id) ? VOYAGE_HELPER : CARGO_HELPER;
 }

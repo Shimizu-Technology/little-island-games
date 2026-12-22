@@ -3,12 +3,10 @@
  * pure layout. What VoiceOver hears in Number Voyage, the six worlds and Free Play, and that it never
  * floods; Helper's words; every screen in the issue, both ways up, with "Show buttons" off and on;
  * larger text up to 2×; Reduce Motion's keep and remove lists; and no way to reach the network.
- * Worlds are switched on with this test's own set; this file empties the exported CARGO_3D as it loads.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-import { cargoLevel, cargoLevels } from '../src/arcade/games/canoe-cargo/engine';
+import { describe, expect, it, vi } from 'vitest';
 import { cargoDone, highWater, spawnRow, type CargoParcel, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { planBundle, sightOf } from '../src/arcade/games/canoe-cargo/cargo/bot';
 import { bundles } from '../src/arcade/games/canoe-cargo/cargo/bundles';
@@ -16,7 +14,7 @@ import { voyageSum } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { DARE_ROWS } from '../src/arcade/games/canoe-cargo/cargo/prove';
 import { BREATH_MS, CLEAR_MS, COLS, ROWS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
 import { cargoRowPreview } from '../src/arcade/games/canoe-cargo/cargo/voyage';
-import { CARGO_3D, cargo3DLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
+import { cargoLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun, wakeable } from '../src/arcade/games/canoe-cargo/play/controller';
 import { amberGlow } from '../src/arcade/games/canoe-cargo/play/effects';
 import {
@@ -39,20 +37,16 @@ import {
   type HudPill,
 } from '../src/arcade/games/canoe-cargo/play/layout';
 import { harborFrame, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
-import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HELPER_2D, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, surfaceLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
+import { CARGO_FREE_PLAY_HELPER, CARGO_HELPER, CARGO_HINT, cardBundle, cargoHelperFor, PAUSE_CONTINUE, RESCUE_CONTINUE, rowsLabel, surfaceLabel, TIDE_ROOM, VOYAGE_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
 import { bundleWords, CARGO_ACTIONS, columnOf, HIGH_WORDS, REPEAT_SECONDS, SETTLE_SECONDS } from '../src/arcade/games/canoe-cargo/play/voice';
 import { harborFraming, type HarborFraming, type Rect } from '../src/arcade/games/canoe-cargo/three/view';
 import { holdOf, idx } from './helpers/cargo';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
-const ALL_ON = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const);
-const level = (id: string) => cargo3DLevel(cargoLevel(id as never), ALL_ON)!;
+const level = (id: string) => cargoLevel(id as never);
 const FRAME = 1 / 60;
 const MAST = bundles.findIndex((b) => b.id === 'canoe-mast');
 const TWIN = bundles.findIndex((b) => b.id === 'twin-crate');
@@ -348,13 +342,10 @@ describe('Helper\'s words on the start card and the Pause sheet', () => {
   it('match the issue word for word in the worlds and Number Voyage, and promise no stars in Free Play', () => {
     expect(CARGO_HELPER).toBe('Five hearts, slower falling, extra landing time and gentler tides. Same stars.');
     expect(VOYAGE_HELPER).toBe('Highlights a helpful spot. Same stars.');
-    for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']) expect(cargoHelperFor(cargoLevel(`${w}-4` as never), ALL_ON), w).toBe(CARGO_HELPER);
-    for (let n = 1; n <= 8; n++) expect(cargoHelperFor(cargoLevel(`learn-${n}` as never), ALL_ON)).toBe(VOYAGE_HELPER);
-    expect(cargoHelperFor('endless', ALL_ON)).toBe(CARGO_FREE_PLAY_HELPER);
+    for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']) expect(cargoHelperFor(cargoLevel(`${w}-4` as never)), w).toBe(CARGO_HELPER);
+    for (let n = 1; n <= 8; n++) expect(cargoHelperFor(cargoLevel(`learn-${n}` as never))).toBe(VOYAGE_HELPER);
+    expect(cargoHelperFor('endless')).toBe(CARGO_FREE_PLAY_HELPER);
     expect(CARGO_FREE_PLAY_HELPER).not.toMatch(/same stars/i);
-    // With the switch empty, every level keeps today's words.
-    expect(CARGO_3D.size).toBe(0);
-    for (const level of [...cargoLevels, 'endless' as const]) expect(cargoHelperFor(level)).toBe(CARGO_HELPER_2D);
   });
 });
 

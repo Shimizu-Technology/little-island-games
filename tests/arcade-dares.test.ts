@@ -82,8 +82,8 @@ describe("AR-10 Arcade dares: witnesses", () => {
       for (const helper of [false, true]) expect(pilotRun(game, level, undefined, helper).helper, `${game} helper=${helper}`).toBe(helper);
     }
   });
-  it("earns Three canoes at once with Helper's own garbage schedule", () => {
-    // The recorded W5-2 moves stall once Helper delays the garbage; the planner plays the Helper round itself.
+  it("earns Three canoes at once with Helper's own tide schedule", () => {
+    // The proving bot plays W5-2 with Helper on, its tides coming as Helper spaces them.
     const d = daresFor("canoe-cargo", "w5-2")[0], run = pilotRun("canoe-cargo", "w5-2", undefined, true, d.value);
     expect(run.helper).toBe(true);
     expect(run.result?.cleared).toBe(true);

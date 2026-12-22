@@ -52,11 +52,10 @@ afterEach(() => {
 });
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
+const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const ModalContent = (await import('react-native-web/dist/exports/Modal/ModalContent' as string)).default as React.ComponentType<{ active: boolean; onRequestClose: () => void; children?: React.ReactNode }>;
 
-const W1 = cargo3DLevel(cargoLevel('w1-2'), new Set(['w1', 'endless'] as const))!;
+const W1 = cargoLevel('w1-2');
 const opened = { count: 0, resume: () => {} };
 /** The arcade screen's part: Pause makes the board inactive and opens the sheet, and the sheet's own close resumes. */
 function Game() {

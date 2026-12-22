@@ -31,6 +31,7 @@ const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const app = vi.hoisted(() => ({ foreground: null as null | ((value: boolean) => void) }));
 
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
 }));
@@ -104,8 +105,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPa
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));

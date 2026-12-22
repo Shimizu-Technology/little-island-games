@@ -21,6 +21,7 @@ import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "../src/arcade/ga
 import { beachTally, tallyFrame } from "../src/arcade/games/beach-ball/play/meter";
 import { allLevelIds, worldIds, type ArcadeResult, type WorldId } from "../src/arcade/types";
 
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 // This is the off-switch test, so every module that reads the switch gets an empty one in place of the shipped checkpoint set.
 vi.mock("../src/arcade/games/beach-ball/play/choose", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
@@ -30,8 +31,6 @@ vi.mock("../src/arcade/games/beach-ball/play/choose", async (importOriginal) => 
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));

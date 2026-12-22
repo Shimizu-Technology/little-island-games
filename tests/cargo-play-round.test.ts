@@ -2,21 +2,18 @@
  * CC1.06: one 3D Canoe Cargo round as the board drives it (play/controller.ts), on the real engine.
  * Covers the calm start, touch (tap, 1:1 slide, pull, flick, and the piece token), Deck swaps, Big Wave
  * Rescue and its Continue, Pause with Continue and the 3, 2, 1 count, the ending beats and `onEnd`,
- * Free Play's hearts, Finish and "passed best", and the result lines. World 1 and Endless are switched
- * on with a set of this test's own; the app ships every world, Number Voyage and Endless on (CC1.17).
+ * Free Play's hearts, Finish and "passed best", and the result lines, in World 1 and Endless.
  */
 import { describe, expect, it } from 'vitest';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { cargoReduce, spawnRow, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { COLS, CLEAR_MS, BREATH_MS, END_MS, RESCUE_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
-import { cargo3DLevel, cargoScoredSeed, CARGO_3D, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun, ending, type CargoCue, type CargoHud, type CargoResult } from '../src/arcade/games/canoe-cargo/play/controller';
 import { FLICK_DISTANCE, panStart, panStep, panTap, readDrag, TAP_MS, TAP_SLOP } from '../src/arcade/games/canoe-cargo/play/gesture';
 import { holdOf, idx, parcel } from './helpers/cargo';
 import { beatLeft, botPlay, realEngine } from '../src/arcade/games/canoe-cargo/cargo/bot';
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = (n: number) => cargo3DLevel(cargoLevel(`w1-${n}` as const), ON)!;
+const W1 = (n: number) => cargoLevel(`w1-${n}` as const);
 const FRAME = 1 / 60;
 
 type Log = { cues: CargoCue[]; huds: CargoHud[]; ends: CargoResult[]; dones: CargoResult[] };
@@ -37,12 +34,6 @@ function set(run: CargoRun, s: Partial<CargoState>) {
   run.state = { ...run.state, ...s };
 }
 const tap = (run: CargoRun) => { run.touchBegin(); run.tap(); run.lift(); };
-
-describe('the exported switch', () => {
-  it('ships with every world, Number Voyage and Endless on', () => {
-    expect([...CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-  });
-});
 
 describe('a calm start', () => {
   it('starts both World 1 levels and Free Play falling at once, with no count, no Continue and full hearts', () => {
@@ -310,8 +301,8 @@ describe('the end of a round', () => {
     expect(ending(run.state)).toBe(true);
   }
   it('gives onEnd, once, the very result the end of the beat gives, in every mode, Helper switched on during the beat included', () => {
-    const voyage = cargo3DLevel(cargoLevel('learn-3'), new Set(['learn'] as const))!;
-    const W2 = cargo3DLevel(cargoLevel('w2-1'), new Set(['w2'] as const))!;
+    const voyage = cargoLevel('learn-3');
+    const W2 = cargoLevel('w2-1');
     const rounds: [string, Cargo3DLevel | 'endless', Parameters<typeof botPlay>[2] | 'finish'][] = [
       ['a won World 1 level', W1(3), {}], ['a won World 2 level', W2, {}], ['a World 1 dare', W1(6), { rows: 2 }],
       ['Number Voyage', voyage, {}], ['a lost Free Play', 'endless', { pileUp: () => true }], ['a Free Play ended with Finish', 'endless', 'finish'],

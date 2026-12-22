@@ -1,6 +1,6 @@
 import React, { useSyncExternalStore, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm, mkdir, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,6 @@ import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import type { ArcadeGame } from '../src/arcade/types';
 import SchoolScreen from '../src/hub/SchoolScreen';
 import Shelf from '../src/app/shelf';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 const h = vi.hoisted(() => ({ save: {} as Save, epoch: 1, reduced: false, foreground: true, listeners: new Set<() => void>(), repeat: vi.fn(), cancel: vi.fn(), personalize: vi.fn(), focused: true, arcade: vi.fn(() => true), navigation: { setOptions: vi.fn() } }));
 vi.mock('../src/state/Store', () => ({ useStore: () => {
@@ -72,10 +71,6 @@ vi.mock('../src/arcade/plays', async () => {
   const play = { level: reefLevel, levels: reefLevels, speech: () => '', goal: () => '', Board: 'audit-board', Scene: () => null };
   return { arcadePlays: Object.fromEntries(['lagoon-run', 'beach-ball', 'palm-patrol', 'crab-crossing', 'canoe-cargo', 'rail-parade', 'reef-builder', 'shell-song'].map(id => [id, play])) };
 });
-// The game list above is empty, and with a world on Canoe Cargo's closet words look the game up in that list. These
-// tests are about the sky, so its 3D off switch is emptied.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 vi.mock('../src/components/sheetPresence', () => ({ useSheetsClear: () => true }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
 vi.mock('../src/components/Recovery', () => ({ Recovery: () => null }));

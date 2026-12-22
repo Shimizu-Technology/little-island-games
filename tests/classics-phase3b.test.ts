@@ -38,8 +38,9 @@ it('asks before clearing an active drawing and explains its lifetime', () => {
   expect(draw).toContain('Just for this turn — hand over to play!');
   expect(draw).toContain('Clear your drawing for a new size?');
 });
-it('uses warm tutorial frames for fallback, Cargo and action demos', () => {
-  for (const path of ['arcade/Teaching.tsx', 'arcade/games/canoe-cargo/Teaching.tsx', 'arcade/action/Teaching.tsx']) {
+it('uses warm tutorial frames for fallback and action demos', () => {
+  // Canoe Cargo's own 2D lesson frame was retired with its 2D game (CC1.18); its 3D lesson is tests/cargo-lesson*.
+  for (const path of ['arcade/Teaching.tsx', 'arcade/action/Teaching.tsx']) {
     expect(source(path)).toContain('board/WarmUI');
     expect(source(path)).not.toMatch(/#266E78|#225F68|#263C5C/);
   }

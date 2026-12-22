@@ -51,6 +51,7 @@ const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: 
 // The stand-in Beach Ball board's controls: the test ends the match, and the board reports what it was given.
 const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
 
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
 }));
@@ -146,7 +147,6 @@ vi.mock("../src/arcade/games/fruit-bat-flight/FlightCanvasBoard", () => ({ Fligh
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null, CargoCaptain: () => null, CargoCanoe: () => null, CargoTile: () => null, CargoOutline: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
@@ -729,10 +729,8 @@ describe("Reef Builder: a won reef left during its beat, and the reef still in p
 });
 
 // ── Canoe Cargo (CC1.19, issue #431) ───────────────────────────────────────────────────────────
-// Canoe Cargo's 3D board (World 1 and Free Play, as the app ships them) and its older 2D board (Worlds 2 to 6 and Number
-// Voyage) both fix their result with `onEnd(fixed)` when the round is decided. The 3D board's round is played by the
+// Canoe Cargo's board fixes its result with `onEnd(fixed)` when the round is decided. Each round is played by the
 // proving bot from the very round the board started, its inputs sent through that round's own controls on drawn frames.
-// The 2D rounds replay the recorded seed-42 packings (tests/fixtures/puzzle-feel.json) with the board's own buttons.
 vi.mock("../src/arcade/games/canoe-cargo/play/scene", () => ({ CargoStage: class { update() {} render() {} dispose() {} } }));
 vi.mock("../src/arcade/games/canoe-cargo/play/Surface", () => ({ CargoSurface: () => null }));
 vi.mock("../src/arcade/games/canoe-cargo/play/ShowMe", () => ({ CargoLesson: () => null }));
@@ -741,16 +739,14 @@ vi.mock("../src/arcade/games/canoe-cargo/play/pauseControls", () => ({ CargoPaus
 describe("Canoe Cargo: a decided round is saved once, as the child saw it, however the ending is left", () => {
   type Run = import("../src/arcade/games/canoe-cargo/play/controller").CargoRun;
   type Input = import("../src/arcade/games/canoe-cargo/cargo/bot").BotInput;
-  let rules2D: typeof import("../src/arcade/games/canoe-cargo/engine");
   let cargo3d: typeof import("../src/arcade/games/canoe-cargo/play/controller");
   let bot: typeof import("../src/arcade/games/canoe-cargo/cargo/bot");
   let run: Run | null = null;
   beforeEach(async () => {
-    rules2D = await import("../src/arcade/games/canoe-cargo/engine");
     cargo3d = await import("../src/arcade/games/canoe-cargo/play/controller");
     bot = await import("../src/arcade/games/canoe-cargo/cargo/bot");
     run = null;
-    // The 2D board's loop draws on animation frames: none come here, so its round moves only with the child's presses.
+    // No animation frames come here: the round moves only on the frames each test draws.
     vi.stubGlobal("requestAnimationFrame", () => 0);
     vi.stubGlobal("cancelAnimationFrame", () => {});
   });
@@ -769,7 +765,13 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     const step = cargo3d.CargoRun.prototype.step;
     vi.spyOn(cargo3d.CargoRun.prototype, "step").mockImplementation(function (this: Run, dt: number) { run = this; return step.call(this, dt); });
     await openGame("canoe-cargo");
-    if (level === "endless") await press(/^Play freely$/); else await pickLevel("canoe-cargo", level, dare);
+    if (level === "endless") await press(/^Play freely$/);
+    else if (level.startsWith("learn-")) {
+      // The learning world's tab is "Discover", not a world number.
+      const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+      await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "Discover")[0].props.onPress(); });
+      await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
+    } else await pickLevel("canoe-cargo", level, dare);
     await press(/Show me & play/);
     await act(async () => { await import("../src/arcade/games/canoe-cargo/play/SavedBoard"); });
     await press(/I.m ready/);
@@ -805,7 +807,8 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   }
   async function toWin(level: string, dare = false) {
     await start3D(level, dare);
-    const { inputs, ok } = bot.botPlay(bot.realEngine, run!.state, dare ? { rows: 2 } : {});
+    // A dare round sends at least as many canoes with one bundle as its dare asks.
+    const { inputs, ok } = bot.botPlay(bot.realEngine, run!.state, dare ? { rows: daresFor("canoe-cargo", level as never)[0].value } : {});
     expect(ok).toBe(true);
     await playToEnding(inputs);
     expect(run!.state.phase).toBe("sail");
@@ -928,90 +931,28 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     expect(saves.finishes).toHaveLength(0);
   });
 
-  // ── 2D ──
-  // The app ships every Canoe Cargo world in 3D (CC1.17). Today's 2D board stays until #266, so each 2D test switches
-  // its own worlds off in the shipped set (the play table reads the set as each round starts) and the set is put
-  // back, in its shipped order, after the test.
-  let shipped3D: string[] | null = null;
-  async function play2D(...worlds: string[]) {
-    const set = (await import("../src/arcade/games/canoe-cargo/play/switch")).CARGO_3D as Set<string>;
-    shipped3D ??= [...set];
-    for (const w of worlds) expect(set.delete(w), w).toBe(true);
-  }
-  afterEach(async () => {
-    if (!shipped3D) return;
-    const set = (await import("../src/arcade/games/canoe-cargo/play/switch")).CARGO_3D as Set<string>;
-    set.clear();
-    for (const w of shipped3D) set.add(w);
-    shipped3D = null;
-  });
-  const fixtures = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { cargo: { id: string; seed: number; moves: { turn: number; col: number }[] }[] }).cargo;
-  const board2D = () => root!.root.findAll(n => n.props.testID === "cargo-scene" && typeof n.type === "string");
-  async function tap2D(id: string) {
-    // One press, as a switch or screen reader sends it: the button acts once, with no hold to repeat.
-    const control = root!.root.findAll(n => n.props.testID === id && typeof n.props.onAccessibilityTap === "function")[0];
-    expect(control, id).toBeDefined();
-    await act(async () => { control.props.onAccessibilityTap(); });
-  }
-  /** The recorded packing on seed 42, placed with the board's own buttons. The last drop ends the round and starts its 0.2 s beat. */
-  async function toWin2D(level: string, dare = false) {
-    // The round's entropy: 42.
-    vi.spyOn(Math, "random").mockReturnValue(42.5 / 0x100000000);
-    await openGame("canoe-cargo");
-    if (level.startsWith("learn-")) {
-      // The learning world's tab is "Discover", not a world number.
-      const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
-      await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "Discover")[0].props.onPress(); });
-      await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });
-    } else await pickLevel("canoe-cargo", level, dare);
-    await press(/Show me & play/);
-    await press(/I.m ready/);
-    expect(board2D()).toHaveLength(1);
-    const goal = () => String(root!.root.findAll(n => /^Goal progress /.test(String(n.props.accessibilityLabel ?? "")))[0].props.accessibilityLabel);
-    // The same rules, followed alongside, say where a turn's kick left the piece, as tests/helpers/arcade-pilots.ts places it.
-    let shadow = rules2D.createCargo(rules2D.cargoLevel(level as never), 42, false);
-    const tapAs = async (id: string, type: "rotate" | "left" | "right" | "drop") => { await tap2D(id); shadow = rules2D.cargoTransition(shadow, { type }); };
-    for (const move of fixtures.find(f => f.id === level)!.moves) {
-      for (let i = 0; i < move.turn; i++) await tapAs("cargo-rotate", "rotate");
-      for (let n = 0; n < 9 && shadow.col !== move.col; n++) await tapAs(shadow.col < move.col ? "cargo-right" : "cargo-left", shadow.col < move.col ? "right" : "left");
-      await tapAs("cargo-drop", "drop");
-    }
-    expect(shadow.status).toBe("cleared");
-    const [, sent, target] = /^Goal progress (\d+)\/(\d+)$/.exec(goal())!;
-    expect(Number(sent)).toBeGreaterThanOrEqual(Number(target));
-    expect(saves.finishes).toHaveLength(0);
-    expect(resultCard()).toHaveLength(0);
-  }
-
-  it("2D: leaving a won World 2 level from the Pause sheet during its beat saves its stars once", async () => {
-    await play2D("w2");
-    await toWin2D("w2-1");
-    await wait(400);
-    expect(resultCard()).toHaveLength(1);
-    const [finish] = saved();
-    expect(saved()).toHaveLength(1);
+  it("3D: leaving a won World 2 level from the Pause sheet during its ending saves its stars once", async () => {
+    const finish = await baseline(() => toWin("w2-1"));
     expect(finish).toMatchObject({ game: "canoe-cargo", level: "w2-1" });
     expect(finish.stars).toBeGreaterThan(0);
-    await fresh();
-    await toWin2D("w2-1");
+    await toWin("w2-1");
     await press(/^Pause$/);
     await press(/^Back to level map$/);
     expect(onMap()).toBe(true);
     expect(saved()).toEqual([finish]);
     expect(person().games["canoe-cargo"]!.stars["w2-1"]).toBe(finish.stars);
-    await wait(400);
+    await wait(2000);
     expect(saved()).toEqual([finish]);
   });
 
-  it("2D: Helper switched on during the beat of a round played without it leaves that round unhelped", async () => {
-    await play2D("w5");
+  it("3D: Helper switched on during the ending of World 5's dare round leaves that round unhelped", async () => {
     // W5-2 carries a dare, so its save says whether the round was helped.
-    await toWin2D("w5-2", true);
+    await toWin("w5-2", true);
     await press(/^Pause$/);
     await flip(/^Helper$/, true);
     expect(helperOn()).toBe(true);
     await press(/Resume play/);
-    await wait(400);
+    await endingPlays();
     expect(resultCard()).toHaveLength(1);
     expect(saved()).toEqual([expect.objectContaining({ game: "canoe-cargo", level: "w5-2", dare: daresFor("canoe-cargo", "w5-2")[0].slot, helped: false })]);
   });
@@ -1020,16 +961,15 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
   const notes = () => JSON.stringify(latest.save!.learning!.people.find(p => p.id === latest.save!.learning!.active)!.notes).replace(/arcade-[a-z0-9]+-[a-z0-9]+/g, "round");
   const credits = () => Object.values(latest.save!.learning!.people.find(p => p.id === latest.save!.learning!.active)!.notes).flatMap(n => n.items).filter(i => i.startsWith(saves.finishes[0]?.round ?? "-")).length;
 
-  it("2D: a Number Voyage round with Helper switched on and sent to the background during its beat saves then, with its own helped flag, and records its learning once", async () => {
-    await play2D("learn");
-    await toWin2D("learn-1");
-    await wait(400);
+  it("3D: a Number Voyage round with Helper switched on and sent to the background during its ending saves then, with its own helped flag, and records its learning once", async () => {
+    await toWin("learn-1");
+    await endingPlays();
     expect(resultCard()).toHaveLength(1);
     const [finish] = saved(), learned = notes();
     expect(finish).toMatchObject({ game: "canoe-cargo", level: "learn-1" });
     expect(credits()).toBe(1);
     await fresh();
-    await toWin2D("learn-1");
+    await toWin("learn-1");
     await press(/^Pause$/);
     await flip(/^Helper$/, true);
     expect(helperOn()).toBe(true);
@@ -1039,7 +979,7 @@ describe("Canoe Cargo: a decided round is saved once, as the child saw it, howev
     expect(notes()).toBe(learned);
     await foreground();
     await press(/Resume play/);
-    await wait(400);
+    await endingPlays();
     expect(resultCard()).toHaveLength(1);
     expect(saved()).toEqual([finish]);
     expect(credits()).toBe(1);

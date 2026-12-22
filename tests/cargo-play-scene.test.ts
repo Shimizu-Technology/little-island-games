@@ -2,17 +2,16 @@
  * CC1.06: the round drawn in the real 3D harbor (play/scene.ts over three/HarborWorld). The lantern
  * landing light on uneven stacks and under overhanging bundles, stuck tide crates in Free Play, the
  * active bundle in the ceiling rows, the Islander's live motion, framing from the "controls" bar,
- * the draw budget during play, and no GPU growth over ten rounds. World 1 and Endless are switched
- * on with this test's own set, the same two the app ships.
+ * the draw budget during play, and no GPU growth over ten rounds, in World 1 and Endless.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Line, LineDashedMaterial, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type Texture } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
+import { cargoPlay } from '../src/arcade/games/canoe-cargo/play/entry';
 import { bundles, fits, landingCells, spawnRow } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { COLS, ROWS } from '../src/arcade/games/canoe-cargo/cargo/tuning';
-import { cargo3DLevel, cargoHeaderMode, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { CargoStage, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import { gpuResourcesOf, screenToGrid, texturesOf, type HarborWorld } from '../src/arcade/games/canoe-cargo/three';
@@ -22,8 +21,7 @@ vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, Accessib
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = (n: number) => cargo3DLevel(cargoLevel(`w1-${n}` as const), ON)!;
+const W1 = (n: number) => cargoLevel(`w1-${n}` as const);
 const PHONE: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'normal' };
 const FRAME = 1 / 60;
 
@@ -193,7 +191,7 @@ describe('the Islander and the frame', () => {
   it('frames the dock band and hold from the "controls" bar: overlayTop is the bar\'s 48 pt', () => {
     // The shared screen gives a "controls" board the top safe area (0 inside this route) plus 48 pt
     // (arcadeOverlayTop, proved in arcade-header-mode.test.tsx), whatever the header measured.
-    expect(cargoHeaderMode(W1(1), ON)).toBe('controls');
+    expect(cargoPlay({} as never).headerMode!(W1(1), { width: 390, height: 797, players: 1 })).toBe('controls');
     const top = 48;
     const { run, stage } = round();
     for (const [w, h] of [[375, 623], [390, 797], [430, 885], [744, 1113], [1133, 724], [844, 369], [667, 375]]) {

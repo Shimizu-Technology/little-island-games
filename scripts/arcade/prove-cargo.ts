@@ -30,10 +30,9 @@
  * 2 to 6 keep RECOVERY_KEPT points spread from the first load to the last, so the replay tests stay
  * quick, while the script still proves every point on every seed.
  *
- * Today's 2D Canoe Cargo is never changed. It is read, without changes, through prove.ts, which
- * imports today's 2D engine (../engine.ts) to measure today's fall speeds and tide cadence. CC1.18
- * wires this script into the shared certification script, and when it deletes the 2D engine it must
- * keep today's numbers in prove.ts some other way.
+ * `npm run arcade:certify` runs it as Canoe Cargo's certification (scripts/arcade/certify-curves.ts). The
+ * 2D game's fall speeds and tide cadence, which the new game must stay gentler than, were measured on
+ * its engine before it was deleted and are kept as tables in prove.ts.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
@@ -308,14 +307,16 @@ export async function proveCargo(stage = "all", workers = 1, log: (line: string)
   };
 }
 
-if (!isMainThread) parentPort!.postMessage(proveAny((workerData as { level: LevelId }).level));
-else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Proves `stage` and writes the served pool and both proof files; `npm run arcade:certify` runs every stage. */
+export async function certifyCargo(stage = "all"): Promise<void> {
   const started = Date.now(),
     workers = Math.max(1, Math.min(cpus().length, Number(process.env.CARGO_PROOF_WORKERS) || 1)),
-    stage = process.argv[2] ?? "all",
     out = await proveCargo(stage, workers);
   writeFileSync(PROVED, out.proved);
   writeFileSync(PROOFS, out.proofs);
   writeFileSync(VOYAGE_PROOFS, out.voyage);
   console.log(`Canoe Cargo ${stage} certified in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
+
+if (!isMainThread) parentPort!.postMessage(proveAny((workerData as { level: LevelId }).level));
+else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await certifyCargo(process.argv[2] ?? "all");

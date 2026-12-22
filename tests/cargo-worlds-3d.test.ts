@@ -5,22 +5,21 @@
  * too. Each world and each Free Play ease stays inside the draw budget at the spec's maximum load
  * with CC1.09's effects at their peak, frees everything it builds, and draws every opening stack and
  * tide row where the rules put them on the proved seeds of every level. Free Play's harbor cycles
- * every 15 rows with no pause, jump or change of rules. Worlds are switched on with this test's own
- * set; this file empties the exported CARGO_3D as it loads.
+ * every 15 rows with no pause, jump or change of rules.
  */
 import { readFileSync } from 'node:fs';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type BufferGeometry, type InstancedMesh, type Material, type Mesh, type MeshBasicMaterial, type Texture } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
-import { cargoKinds, cargoLevel, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/cargo/bundles';
 import { cargoReduce, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { decodeInputs } from '../src/arcade/games/canoe-cargo/cargo/bot';
 import { openingGap, openingRows, tideRule, OPENING_GAP } from '../src/arcade/games/canoe-cargo/cargo/pace';
 import { provedCargo } from '../src/arcade/games/canoe-cargo/cargo/proved';
 import { COLS, ROWS, SHIFT_STEP } from '../src/arcade/games/canoe-cargo/cargo/tuning';
-import { CARGO_3D, cargo3DLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
+import { cargoLevel, cargoScoredSeed } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import { activeCells, CargoStage, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
 import { cargoSceneryCycle, ROWS_PER_WORLD, SCENERY_EASE_SECONDS, SceneryEase, worldForRows } from '../src/arcade/games/canoe-cargo/play/scenery';
@@ -44,16 +43,12 @@ import {
 } from '../src/arcade/games/canoe-cargo/three';
 import { apart, contrast, hexOf, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 import { DEVICES, drawnBox, drawnCentre, frame, fullHold, heaviestKind, heaviestLook, maxLoad, visibleTones } from './helpers/cargo-harbor';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
 const LATER = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
-const ALL_ON = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless'] as const);
 /** Each world and the next, round to Picnic Harbor again: every ease Free Play makes with every world on. */
 const EASES = HARBOR_WORLDS.map((from, i) => ({ from, to: HARBOR_WORLDS[(i + 1) % HARBOR_WORLDS.length] }));
 const HEX = /^#[0-9A-F]{6}$/;
@@ -278,7 +273,7 @@ describe('GPU memory', () => {
   });
 
   it('grows nothing over ten Free Play rounds that sail through every harbor, with screens and skies changing', () => {
-    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    const cycle = cargoSceneryCycle('endless');
     expect(cycle).toEqual(HARBOR_WORLDS);
     const live = new Set<BufferGeometry | Material | Texture>();
     const counts: number[] = [];
@@ -415,7 +410,7 @@ describe('opening stacks and tides drawn where the rules put them', () => {
     for (const w of LATER) {
       const r = report[w] = { samples: 0, tides: 0, worst: 0, widths: [] as number[] };
       for (let n = 1; n <= 8; n++) {
-        const level = cargo3DLevel(cargoLevel(`${w}-${n}` as const), ALL_ON)!;
+        const level = cargoLevel(`${w}-${n}` as const);
         expect(level.seeds, level.id).toBe(provedCargo.levels[level.id]);
         const rule = tideRule(level.id, 0);
         for (let e = 0; e < level.seeds.length; e++) {
@@ -423,7 +418,7 @@ describe('opening stacks and tides drawn where the rules put them', () => {
           expect(seed, level.id).toBe(provedCargo.levels[level.id][e]);
           const run = new CargoRun(level, seed, false);
           run.configure({ active: true, helper: false });
-          const stage = new CargoStage(defaultLook, 'island', undefined, cargoSceneryCycle(level, ALL_ON));
+          const stage = new CargoStage(defaultLook, 'island', undefined, cargoSceneryCycle(level));
           expect(stage.world.scenery).toEqual({ from: w, to: w, t: 0 });
           // The opening stack: `openingRows` rows up from the keel, each with its 4-wide gap where the rules leave it.
           const rows = openingRows(level.id);
@@ -482,16 +477,13 @@ describe('opening stacks and tides drawn where the rules put them', () => {
 });
 
 describe('Free Play sails through every harbor', () => {
-  it('cycles only the worlds the switch plays in 3D, Picnic Harbor first, and stays in Picnic Harbor with the checkpoint set', () => {
-    expect(cargoSceneryCycle('endless', ALL_ON)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
-    expect(cargoSceneryCycle('endless', new Set(['w1', 'w3', 'w5', 'endless'] as const))).toEqual(['w1', 'w3', 'w5']);
-    expect(cargoSceneryCycle('endless', new Set(['w1', 'endless'] as const))).toEqual(['w1']);
-    expect(cargoSceneryCycle('endless', new Set(['endless'] as const))).toEqual(['w1']);
-    expect(cargoSceneryCycle('endless')).toEqual(['w1']);
-    expect([...CARGO_3D]).toEqual([]);
-    for (const w of HARBOR_WORLDS) expect(cargoSceneryCycle(cargoLevel(`${w}-3` as const), ALL_ON)).toEqual([w]);
+  it('cycles every world, Picnic Harbor first, and keeps a level in its own world\'s harbor', () => {
+    expect(cargoSceneryCycle('endless')).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    for (const w of HARBOR_WORLDS) expect(cargoSceneryCycle(cargoLevel(`${w}-3` as const))).toEqual([w]);
+    // Number Voyage stays in Picnic Harbor.
+    expect(cargoSceneryCycle(cargoLevel('learn-3'))).toEqual(['w1']);
     // Every 15 rows the next world, repeating after World 6.
-    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    const cycle = cargoSceneryCycle('endless');
     expect([0, 14, 15, 29, 30, 45, 60, 75, 89, 90, 105].map(r => worldForRows(cycle, r))).toEqual(['w1', 'w1', 'w2', 'w2', 'w3', 'w4', 'w5', 'w6', 'w6', 'w1', 'w2']);
     // A single world never eases.
     const still = new SceneryEase(['w1']);
@@ -499,7 +491,7 @@ describe('Free Play sails through every harbor', () => {
   });
 
   it('eases to the next harbor every 15 rows with no pause, jump or change of rules: tick for tick the same round as one drawn nowhere', () => {
-    const cycle = cargoSceneryCycle('endless', ALL_ON);
+    const cycle = cargoSceneryCycle('endless');
     const seed = Number(Object.keys(proofs.endless.seeds)[0]);
     const inputs = decodeInputs(proofs.endless.seeds[String(seed)].off);
     const view: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'endless' };

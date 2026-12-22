@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh } from 'three';
 import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../../src/islander/look';
-import { cargoKinds, type CargoKind } from '../../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, type CargoKind } from '../../src/arcade/games/canoe-cargo/cargo/bundles';
 import { COS_PITCH, HARBOR_POOLS, HarborWorld, HOLD_COLS, HOLD_ROWS, ROW_STRETCH, SIN_PITCH, type HarborCell, type HarborSceneFrame } from '../../src/arcade/games/canoe-cargo/three';
 import type { Rgb } from './crossing-colour';
 

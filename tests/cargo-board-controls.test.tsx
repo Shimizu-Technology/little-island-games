@@ -1,8 +1,7 @@
 /**
  * CC1.19 (#257): the 3D Canoe Cargo board's optional buttons, saved Drag feel and web keyboard as React
  * mounts them. The GL surface, the harbor and the touch surface are stand-ins that record what the
- * board asks of them; the round itself is real, on a proved seed. World 1 and Free Play are switched
- * on with a set of this test's own, the same two the app ships.
+ * board asks of them; the round itself is real, on a proved seed, in World 1 and Free Play.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -52,15 +51,13 @@ vi.mock('../src/arcade/games/canoe-cargo/play/Surface', () => ({
 vi.mock('../src/arcade/games/canoe-cargo/play/Cards', () => ({ DeckCard: 'DeckCard', NextCard: 'NextCard' }));
 
 const { CargoBoard3D } = await import('../src/arcade/games/canoe-cargo/play/Board');
-const { cargo3DLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
-const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/engine');
+const { cargoLevel } = await import('../src/arcade/games/canoe-cargo/play/choose');
 const { harborFraming } = await import('../src/arcade/games/canoe-cargo/three/view');
 const { buttonRects } = await import('../src/arcade/games/canoe-cargo/play/buttonLayout');
 const { ARR_MS, DAS_MS } = await import('../src/arcade/games/canoe-cargo/play/held');
 const { COUNT_MS, SPAWN_COL } = await import('../src/arcade/games/canoe-cargo/cargo/tuning');
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = cargo3DLevel(cargoLevel('w1-2'), ON)!;
+const W1 = cargoLevel('w1-2');
 const FRAME = 1 / 60;
 const PHONE = { width: 390, height: 797 };
 const SIDEWAYS = { width: 844, height: 369 };

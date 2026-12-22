@@ -44,10 +44,9 @@ import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-
 import { ReefBoard } from "./games/reef-builder/View";
 import { createSong, songLevel, songLevels } from "./games/shell-song/engine";
 import { SongBoard } from "./games/shell-song/View";
-import { createCargo, cargoLevel, cargoLevels } from "./games/canoe-cargo/engine";
-import { CargoScene } from "./games/canoe-cargo/Art";
-import { CargoBoard } from "./games/canoe-cargo/View";
-import { withCargo3D } from "./games/canoe-cargo/play/entry";
+import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
+import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
+import { cargoPlay } from "./games/canoe-cargo/play/entry";
 
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
@@ -229,20 +228,11 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
   },
-  "canoe-cargo": withCargo3D({
-    helperDetail: "Slower falling and fewer tide rows. Same stars.",
+  "canoe-cargo": cargoPlay({
     Scene: p => <CargoScene world={p.world}/>,
-    levels: cargoLevels,
-    level: cargoLevel,
-    speech: learning => (learning ? "arcade-cargo-sum" : "arcade-cargo-intro"),
-    startSpeech: learning => (learning ? "arcade-cargo-sum-goal" : "arcade-cargo-goal"),
-    goal: level => level !== "endless" && level.world === "learn" ? "Pack a row that makes the sum." : "Pack full rows. Send the cargo sailing.",
     clearedTitle: "Cargo away, captain!",
-    learningSkill: level => {
-      const sum = cargoLevel(level.id).targetSum ?? 10;
-      return { skill: `num.add-within-${sum <= 10 ? 10 : sum <= 20 ? 20 : 100}`, config: practice("math") };
-    },
-    Board: p => <CargoBoard width={p.width} height={p.height} initial={createCargo(p.level === "endless" ? p.level : cargoLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} debug={p.debug} />,
+    // A Number Voyage level credits its sum's skill; the other worlds keep crediting adding within 10.
+    learningSkill: level => ({ skill: voyageSkill(level.id) ?? "num.add-within-10", config: practice("math") }),
   }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.

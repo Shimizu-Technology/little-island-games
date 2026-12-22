@@ -6,7 +6,8 @@
  * (where the game has a two-player match) together, must draw the same lesson with the same inputs as before. With
  * every 3D switch empty, the "before" is the rule the screen had until now: a game with `Teach` draws it inside
  * `PlayTeaching`, and any other game draws the built-in `Teaching`. Palm Patrol has no switch left (PP1.17): it
- * always has `Teach`, so it draws its lesson inside `PlayTeaching` too.
+ * always has `Teach`, so it draws its lesson inside `PlayTeaching` too. Canoe Cargo has no switch since its 2D game
+ * was retired (CC1.18): it is drawn as it ships.
  */
 import React, { createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -19,7 +20,6 @@ import { arcadePlays } from "../src/arcade/plays";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
-import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
@@ -32,6 +32,7 @@ const emptied = vi.hoisted(() => [] as string[]);
 // Each module that holds a 3D switch is emptied as it first loads. A module runs only after the modules it imports,
 // so the play entries in plays.tsx, which read some switches while they are built, are built from empty switches.
 // Every test file loads its own copy of these modules, so no other file sees the emptied switches.
+vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/crab-crossing/play/choose")>();
   (real.CROSSING_3D as Set<string>).clear(); emptied.push("crab-crossing"); return real;
@@ -39,10 +40,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/choose", async importOriginal =>
 vi.mock("../src/arcade/games/fruit-bat-flight/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/fruit-bat-flight/play/choose")>();
   (real.FLIGHT_3D as Set<string>).clear(); emptied.push("fruit-bat-flight"); return real;
-});
-vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => {
-  const real = await importOriginal<typeof import("../src/arcade/games/canoe-cargo/play/switch")>();
-  (real.CARGO_3D as Set<string>).clear(); emptied.push("canoe-cargo"); return real;
 });
 vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
@@ -119,8 +116,6 @@ vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPa
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/Art", () => ({ CargoScene: () => null }));
-vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null }));
 vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
@@ -166,8 +161,8 @@ const showMe = () => {
 
 describe("ownLesson opt-in on the real arcade screen", () => {
   it("runs with every 3D switch empty from before the play entries are built", () => {
-    expect([...emptied].sort()).toEqual(["beach-ball", "canoe-cargo", "crab-crossing", "fruit-bat-flight"]);
-    for (const set of [CROSSING_3D, FLIGHT_3D, CARGO_3D, BEACH_3D]) expect(set.size).toBe(0);
+    expect([...emptied].sort()).toEqual(["beach-ball", "crab-crossing", "fruit-bat-flight"]);
+    for (const set of [CROSSING_3D, FLIGHT_3D, BEACH_3D]) expect(set.size).toBe(0);
   });
 
   it("leaves every play entry without ownLesson, so no game changes in this step", () => {

@@ -1,7 +1,7 @@
 import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, RingGeometry, Shape, ShapeGeometry } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ball, box, cone, cyl, inflate, merge, paint } from '../../../kit3d/paint';
-import { cargoKinds, type CargoKind } from '../engine';
+import { cargoKinds, type CargoKind } from '../cargo/bundles';
 import { COMMODITY_COLOURS, HARBOR_ACTORS, HARBOR_TIMBER, type ResolvedHarborLook } from './look';
 import { COS_PITCH, HOLD_COLS, HOLD_ROWS, ROW_STRETCH, SIN_PITCH } from './view';
 

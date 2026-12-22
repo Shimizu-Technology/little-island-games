@@ -4,16 +4,14 @@
  * beat (220 ms flash, 60 ms collapse, 60 ms settle), the escalating celebrations, the 260 ms sea-foam
  * column, the 7.5%-cell hull dip (40 ms down, 180 ms back), high water's swell and amber glow, the
  * 0.70 s rescue, the 1.0 s endings, the Islander's paddle and Poko's cheers, Reduce Motion, and 0 px of
- * sideways shake everywhere. World 1 and Endless are switched on with this test's own set; the app
- * ships every world, Number Voyage and Endless on (CC1.17).
+ * sideways shake everywhere, in World 1 and Endless.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Matrix4, Vector3, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
 import { defaultLook } from '../src/islander/look';
-import { cargoLevel } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { bundles, cargoDone, highWater, spawnRow, type CargoParcel, type CargoState } from '../src/arcade/games/canoe-cargo/cargo/engine';
 import { CLEAR_MS, COLLAPSE_MS, END_MS, FLASH_MS, RESCUE_MS, SPAWN_COL } from '../src/arcade/games/canoe-cargo/cargo/tuning';
-import { CARGO_3D, cargo3DLevel, cargoScoredSeed, type Cargo3DLevel } from '../src/arcade/games/canoe-cargo/play/choose';
 import { CargoRun, type CargoCue } from '../src/arcade/games/canoe-cargo/play/controller';
 import { AMBER, BURST_DROPS, clearStage, DIP, hullDip, SETTLE_CELL, SPLASH_DROPS, WAKE_SECONDS } from '../src/arcade/games/canoe-cargo/play/effects';
 import { CargoStage, settledCells, type CargoView } from '../src/arcade/games/canoe-cargo/play/scene';
@@ -25,8 +23,7 @@ vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, Accessib
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
 
-const ON = new Set(['w1', 'endless'] as const);
-const W1 = (n: number) => cargo3DLevel(cargoLevel(`w1-${n}` as const), ON)!;
+const W1 = (n: number) => cargoLevel(`w1-${n}` as const);
 const PHONE: CargoView = { width: 390, height: 797, overlayTop: 48, mode: 'normal' };
 const MS = 0.001;
 const MAST = bundles.findIndex((b) => b.id === 'canoe-mast');
@@ -76,12 +73,6 @@ function drawnRows(world: HarborWorld, mesh: InstancedMesh) {
   return out;
 }
 const allParcels = (world: HarborWorld) => Object.values(inside(world).parcels).reduce((n, b) => n + b.lit.mesh.count, 0);
-
-describe('the exported switch', () => {
-  it('ships with every world, Number Voyage and Endless on', () => {
-    expect([...CARGO_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-  });
-});
 
 describe('the 340 ms clear beat', () => {
   it('splits into a 220 ms gold sail-flash, a 60 ms smooth collapse and a 60 ms settle', () => {

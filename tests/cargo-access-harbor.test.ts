@@ -5,13 +5,13 @@
  * harbor, with numbers). For each, every parcel kind, the stuck crates, the lantern landing light, the
  * number badges and their numerals are measured on the real `HarborWorld`, lit by that sky, against
  * both tones of the hold's back planks. The lowest value of each is printed for the PR, and each must
- * keep its floor. Worlds are drawn straight through `HarborWorld`, whichever are switched on.
+ * keep its floor. Worlds are drawn straight through `HarborWorld`.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { InstancedMesh, Material, MeshBasicMaterial, Mesh } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { defaultLook } from '../src/islander/look';
-import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/engine';
+import { cargoKinds, type CargoKind } from '../src/arcade/games/canoe-cargo/cargo/bundles';
 import { harborWorldOf } from '../src/arcade/games/canoe-cargo/play/scenery';
 import { COMMODITY_COLOURS, HARBOR_ACTORS, HARBOR_WORLDS, HarborWorld, HOLD_COLS, HOLD_ROWS, type HarborCell, type HarborScenery } from '../src/arcade/games/canoe-cargo/three';
 import { contrast, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';

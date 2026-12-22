@@ -4,10 +4,8 @@
  * pausing play or changing rules; it stayed in Picnic Harbor in the checkpoint build).
  *
  * A level plays in its own world's harbor from start to end. Free Play starts in Picnic Harbor and
- * moves on to the next world every 15 rows sent, then starts again after the last. It sails only
- * through the worlds the off switch plays in 3D: with every world on (the gate build, CC1.17) it
- * sails through all six, and with only World 1 and Free Play on (the checkpoint build) it stays in
- * Picnic Harbor, as the spec asks. The move is drawn, never
+ * moves on to the next world every 15 rows sent, through all six, then starts again after the last.
+ * The move is drawn, never
  * played: the harbor eases over two seconds of play while the round goes on, and nothing here is
  * read by the rules.
  *
@@ -17,7 +15,6 @@
 import type { ArcadeLevel } from '../../../types';
 import type { HarborWorldId } from '../three/look';
 import type { HarborScenery } from '../three/worldScenery';
-import { CARGO_3D, cargo3DLevel, type Cargo3DSwitch } from './choose';
 
 /** Free Play rows sent in each world before the harbor moves on. */
 export const ROWS_PER_WORLD = 15;
@@ -30,13 +27,11 @@ const ORDER: readonly HarborWorldId[] = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'];
 export const harborWorldOf = (world: ArcadeLevel['world']): HarborWorldId => (world === 'learn' ? 'w1' : world);
 
 /**
- * The harbors a round can show, in order: a level's own world, or Free Play's cycle. Free Play always
- * starts in Picnic Harbor and adds each later world the switch plays in 3D (a world plays in 3D only
- * while it has proved seeds), so the cycle follows the switch a test passes.
+ * The harbors a round can show, in order: a level's own world, or Free Play's cycle, which starts in
+ * Picnic Harbor and sails through every world.
  */
-export function cargoSceneryCycle(level: Pick<ArcadeLevel, 'world'> | 'endless', on: Cargo3DSwitch = CARGO_3D): readonly HarborWorldId[] {
-  if (level !== 'endless') return [harborWorldOf(level.world)];
-  return ORDER.filter((world, i) => i === 0 || cargo3DLevel({ id: `${world}-1`, world, index: 0, name: '' }, on) !== null);
+export function cargoSceneryCycle(level: Pick<ArcadeLevel, 'world'> | 'endless'): readonly HarborWorldId[] {
+  return level === 'endless' ? ORDER : [harborWorldOf(level.world)];
 }
 
 /** Free Play's world after `rows` rows sent: a new one every 15 rows, repeating after the last. */

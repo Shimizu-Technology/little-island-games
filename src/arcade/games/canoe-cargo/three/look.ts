@@ -1,5 +1,5 @@
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
-import type { CargoKind } from '../engine';
+import type { CargoKind } from '../cargo/bundles';
 
 /**
  * Picnic Harbor, Canoe Cargo's own look. Every colour is a `#RRGGBB` hex string (three's CSS

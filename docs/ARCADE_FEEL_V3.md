@@ -1,4 +1,6 @@
-# Arcade feel v3: device-true smoothness, real Tetris controls, a runner that reads
+# Arcade feel v3: device-true smoothness, real falling-block controls, a runner that reads
+
+> **Canoe Cargo today.** The Canoe Cargo described in this record is its 2D version, retired in CC1.18 (#266). The game is now 3D only: a 9×14 canoe hold at a Guam dock with the child's Islander and Poko, six Guam cargo bundles, a warm lantern landing light, hearts and Big Wave Rescue, stars that count rescues, optional "Show buttons" and "Drag feel", and an untimed Number Voyage. See `docs/ARCADE_GAMES.md`.
 
 28 October 2026. Leon played 1.9.0 (15) on his iPhone (an iPhone Pro with a ProMotion 120 Hz display). He found it better overall, with these problems:
 - Flappy is laggy.
@@ -18,7 +20,7 @@ Evidence:
 4. **Per-frame native work.** Flight mounts 22 animated sprite wrappers, Run 59 and Palm 68, all re-evaluated every frame from one freshly allocated pose array, including hidden slots. Also, whole state is sent to React about 11 times a second. Measured main-thread time per frame was 2.9–4.9 ms on an M1, which a phone multiplies. Fix: keep hidden or unchanged slots constant, and send compact changed-value HUD/event payloads.
 5. **Skia is not the answer right now.** The prototype showed no frame-rate advantage on the simulator, more main-thread waiting, and +13 MB. Revisit only if physical profiling still fails after 1–4.
 6. **Canoe Cargo and Reef Builder render inside the game screen's ScrollView** (no `fullBleed`), so vertical drags scroll the page and safe areas clip the controls.
-7. **Canoe Cargo is not Tetris-like to touch.** A drag moves one column and stops, a tap doesn't rotate, any downward drag hard-drops, Hold is hidden, and rotation has no stable pivots or kicks.
+7. **Canoe Cargo does not feel like a falling-block game to touch.** A drag moves one column and stops, a tap doesn't rotate, any downward drag hard-drops, Hold is hidden, and rotation has no stable pivots or kicks.
 8. **The Lagoon Run character rig is broken.** It's four limb drawings rotating around their own centres with no shoulder or hip joints, at 8 cycles per second. Duck reads as falling over, jump has no pose, the scenery is static so there's no sense of speed, and shells are awarded in bulk.
 9. Other art and feedback gaps per the genre audit:
    - the bat's wings aren't attached at the shoulders;
@@ -41,7 +43,7 @@ Evidence:
   - a non-scrolling, safe-area measured arena for every game while playing;
   - an exhaustive WorldId palette map.
 - **Puzzle v3** (parallel with kit):
-  - Canoe Cargo gets the real mobile Tetris touch scheme: a tap rotates; a horizontal drag follows the finger column by column while held; a slow downward drag soft-drops until release; a fast flick down hard-drops once; a visible Hold slot (one swap per piece); stable piece pivots with wall and floor kick tables; square cell plates on a quiet grid with one outline per active piece.
+  - Canoe Cargo gets a full mobile falling-block touch scheme: a tap rotates; a horizontal drag follows the finger column by column while held; a slow downward drag soft-drops until release; a fast flick down hard-drops once; a visible Hold slot (one swap per piece); stable piece pivots with wall and floor kick tables; square cell plates on a quiet grid with one outline per active piece.
   - Reef Builder: pieces keep their colour, cell plates, and a measured non-scrolling arena.
 - **Art v3** (parallel with kit): Rail directional heads; Crab occupied homes, hop poses and mirrored vehicles; Palm wave pips and Coco's throw; Beach rails, goal mouths, wall feedback and ball outline; Song shells keep their colour and use a compact layout.
 - **Scroll v3** (after kit):

@@ -2,9 +2,9 @@
  * This file pins every game's resolved intro key by value, with each game's switch as shipped. If
  * another game's PR turns it red: when that game deliberately changed what it resolves with its switch
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
- * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level once a
- * world is switched on, so this file reads it with its switch emptied, and tests/cargo-play-switch.test.ts
- * holds the keys its 3D levels speak. Fruit Bat Flight is read the same way since p1.17 ships its checkpoint
+ * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level (World or
+ * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
+ * Fruit Bat Flight is read with its switch emptied since p1.17 ships its checkpoint
  * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
  * Beach Ball is read the same way since its checkpoint (BB1.19): tests/beach-lesson-text.test.ts and
  * tests/beach-play-switch.test.ts hold the keys its World 1 and Free Play speak.
@@ -26,14 +26,12 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import { restoreCargoSwitch } from './helpers/cargo-switch';
 import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
 vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/Art', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/canoe-cargo/View', () => ({ CargoBoard: () => null }));
 vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
@@ -47,9 +45,6 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
-// Canoe Cargo's switch is emptied before the play entries are built, so its rows are today's 2D keys at every level.
-vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-afterAll(restoreCargoSwitch);
 // Beach Ball's switch is emptied the same way before the play entries are built, and its shipped modes go back afterwards.
 const beachShipped = vi.hoisted(() => ({ worlds: [] as string[], set: undefined as Set<string> | undefined }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
@@ -69,7 +64,8 @@ afterAll(restoreFlightSwitch);
  */
 type Keys = Record<'false,false' | 'true,false' | 'false,true' | 'true,true', string>;
 const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 'true,false': learn, 'false,true': intro, 'true,true': learn });
-const SPEECH: Record<ArcadeId, Keys> = {
+type Checked = Exclude<ArcadeId, 'canoe-cargo'>;
+const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
@@ -79,10 +75,9 @@ const SPEECH: Record<ArcadeId, Keys> = {
   'beach-ball': { 'false,false': 'arcade-beach-intro', 'true,false': 'arcade-beach-count', 'false,true': 'arcade-beach-together', 'true,true': 'arcade-beach-together' },
   'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),
   'lagoon-run': same('arcade-run-intro', 'arcade-run-math'),
-  'canoe-cargo': same('arcade-cargo-intro', 'arcade-cargo-sum'),
 };
 /** The start of a round: a game's `startSpeech` where it has one, else `speech`. */
-const START: Record<ArcadeId, Keys> = { ...SPEECH, 'canoe-cargo': same('arcade-cargo-goal', 'arcade-cargo-sum-goal') };
+const START: Record<Checked, Keys> = SPEECH;
 
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
@@ -95,8 +90,8 @@ describe('every game resolves the speech keys it did before the level argument',
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {
     let checked = 0;
-    expect(Object.keys(SPEECH).sort()).toEqual([...arcadeIds].sort());
-    for (const id of arcadeIds) {
+    expect(Object.keys(SPEECH).sort()).toEqual(arcadeIds.filter(id => id !== 'canoe-cargo').sort());
+    for (const id of Object.keys(SPEECH) as Checked[]) {
       const play = arcadePlays[id];
       const places: (ArcadeLevel | 'endless' | undefined)[] = [...play.levels, 'endless', undefined];
       for (const level of places) for (const learning of [false, true]) for (const together of [false, true]) {
@@ -111,8 +106,8 @@ describe('every game resolves the speech keys it did before the level argument',
         checked++;
       }
     }
-    // Nine games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each.
-    expect(checked).toBeGreaterThan(9 * 57 * 4);
+    // Eight games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each.
+    expect(checked).toBeGreaterThan(8 * 57 * 4);
   });
 });
 

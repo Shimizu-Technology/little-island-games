@@ -3,8 +3,6 @@ import { Platform, View, type ViewStyle } from 'react-native';
 import { C, Copy, PressableScale, ToggleRow } from '../../../../components/ui';
 import { useStore } from '../../../../state/Store';
 import { cargoDragFeels, cargoSettings, type CargoDragFeel } from '../../../../state/validation';
-import type { ArcadeLevel } from '../../../types';
-import { CARGO_3D, playsCargo3D, type Cargo3DSwitch } from './choose';
 import { dragFeelLabel } from './feel';
 import { CargoPauseMeter } from './PauseMeter';
 
@@ -14,14 +12,13 @@ export const SHOW_BUTTONS_DETAIL = 'Add five buttons to slide, turn, lower and l
 export const DRAG_FEEL_DETAIL = 'How far one drag slides the bundle.';
 
 /**
- * Canoe Cargo's part of the Pause sheet in a 3D round (spec: "Controls, accessibility and sound"): the
+ * Canoe Cargo's part of the Pause sheet (spec: "Controls, accessibility and sound"): the
  * "Show buttons" switch (`showCargoButtons`, off by default), the three-stop "Drag feel" choice
  * (`cargoDragFeel`, Standard by default), then the test build's frame meter. Both settings are saved
  * through the store's existing settings path, so they stay chosen for the next round and the next visit.
  */
-export function CargoPauseControls({ level, on = CARGO_3D }: { level: ArcadeLevel | 'endless'; on?: Cargo3DSwitch }) {
+export function CargoPauseControls() {
   const store = useStore();
-  if (!playsCargo3D(level, on)) return null;
   const saved = cargoSettings(store.save.settings);
   const choose = (cargoDragFeel: CargoDragFeel) => {
     if (cargoDragFeel !== saved.cargoDragFeel) store.settings({ cargoDragFeel });
@@ -36,7 +33,7 @@ export function CargoPauseControls({ level, on = CARGO_3D }: { level: ArcadeLeve
         {cargoDragFeels.map((feel) => <DragFeelChoice key={feel} label={dragFeelLabel(feel)} selected={feel === saved.cargoDragFeel} onChoose={() => choose(feel)}/>)}
       </View>
     </View>
-    <CargoPauseMeter level={level} on={on}/>
+    <CargoPauseMeter/>
   </>;
 }
 

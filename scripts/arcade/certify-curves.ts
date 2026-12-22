@@ -8,6 +8,9 @@
  * patrol/proved.ts (all 48 arcade levels and Endless) and `prove-number-grove.ts` writes
  * patrol/numberGroveProved.ts (the 8 Number Grove levels). This script writes nothing for Palm; it checks
  * that those pools cover every level.
+ * - Canoe Cargo: eight bot-proved three-star seeds for each of its 56 levels (48 arcade levels and 8 Number
+ *   Voyage levels) and its Endless seeds, Helper off and on (written to cargo/proved.ts,
+ *   cargo-proofs.json and cargo-voyage-proofs.json by prove-cargo.ts).
  * Rail Parade's served seeds are proved by its planning bot instead: `npm run prove:parade` writes
  * parade/proved.ts (scripts/arcade/prove-parade.ts).
  * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays Crab Crossing's pooled seeds again;
@@ -37,4 +40,10 @@ if (want("palm-patrol")) {
   }
   if (!provedPatrol.endless.seeds.length) throw new Error("palm Endless: no proved seeds");
   console.log(`palm Endless: ${provedPatrol.endless.seeds.length} proved seeds`);
+}
+
+if (want("canoe-cargo")) {
+  // Proves and writes Canoe Cargo's served seeds for all 56 levels and Endless. CARGO_PROOF_WORKERS proves levels in parallel.
+  const { certifyCargo } = await import("./prove-cargo");
+  await certifyCargo("all");
 }
