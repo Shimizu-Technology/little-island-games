@@ -15,6 +15,8 @@ import { BeachBoard } from "../src/arcade/action/Playfield";
 import { Scene } from "../src/arcade/action/Art";
 import { Demo } from "../src/arcade/action/Teaching";
 import { arcadePlays } from "../src/arcade/plays";
+import { closetTitle } from "../src/arcade/presentation";
+import { arcadeGames } from "../src/arcade/registry";
 import { beach3DBoard, BeachPauseExtra, resetBeachTally } from "../src/arcade/games/beach-ball/play/entry";
 import { beachTally, tallyFrame } from "../src/arcade/games/beach-ball/play/meter";
 import { allLevelIds, worldIds, type ArcadeResult, type WorldId } from "../src/arcade/types";
@@ -171,9 +173,8 @@ describe("the router itself", () => {
 });
 
 describe("the closet and hero words with BEACH_3D empty", () => {
-  it("keep today's \"Dress Bibi\", even for the checkpoint's hero words, so no comma is ever left behind", async () => {
-    const { closetTitle } = await import("../src/arcade/presentation");
-    const { arcadeGames } = await import("../src/arcade/registry");
+  // These read the modules loaded at the top of the file with the empty switch, so they hold whatever order the tests run in.
+  it("keep today's \"Dress Bibi\", even for the checkpoint's hero words, so no comma is ever left behind", () => {
     const game = arcadeGames.find((g) => g.id === "beach-ball")!;
     expect(game.hero).toBe("Bibi the beach ball");
     expect(closetTitle(game)).toBe("Dress Bibi");
