@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { admittedItems } from '../scripts/library/admission.mjs';
-import { libraryHeldOut } from './helpers/library-export';
 const hash = (v: unknown) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex');
 function approved() {
   const item = JSON.parse(readFileSync('content/library/items.json', 'utf8')).find((i: any) => i.type === 'collection');
@@ -26,8 +25,10 @@ function shipping(item: unknown) {
     catch { return false; }
   } finally { rmSync(dir, { recursive: true }); }
 }
-// The fixture is a family collection; the public export holds every collection back for re-approval.
-describe.skipIf(libraryHeldOut)('F3 shipping and admission share current explicit approval', () => {
+// The fixture is a family collection. The public export keeps the collections whose text is cleared,
+// so this runs there too; it skips only in a tree that holds every collection back.
+const hasCollection = (JSON.parse(readFileSync('content/library/items.json', 'utf8')) as { type: string }[]).some(item => item.type === 'collection');
+describe.skipIf(!hasCollection)('F3 shipping and admission share current explicit approval', () => {
   it('accepts a current complete approval', () => { const item = approved(); expect(shipping(item)).toBe(true); expect(admittedItems([item])).toEqual([item]); });
   it.each(['stale content', 'Change', 'audio', 'pronunciation', 'reviewer', 'decision date'])('rejects %s in shipping and default admission', reason => {
     const item = approved();
