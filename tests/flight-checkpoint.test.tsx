@@ -222,16 +222,19 @@ describe("every level and Endless, as it ships", () => {
           expect((play.startSpeech ?? play.speech)(learning, together, level), id).toBe(FLIGHT3D_INTRO);
         }
       } else {
+        // Only levels are left: Endless is always on at the checkpoint.
+        expect(level, id).not.toBe("endless");
+        const old = level as ArcadeLevel;
         seen.today++;
         expect(playsFlight3D(level), id).toBe(false);
-        expect(canopy3DLevel(level), id).toBeNull();
+        expect(canopy3DLevel(old), id).toBeNull();
         // Level card and goal: today's own level.
-        expect(level, id).toBe(oldLevel(level.id));
-        expect(play.level(level.id), id).toBe(oldLevel(level.id));
+        expect(old, id).toBe(oldLevel(old.id));
+        expect(play.level(old.id), id).toBe(oldLevel(old.id));
         expect(play.goal!(level, false), id).toBe(sum ? TODAY_SUM_GOAL : TODAY_GOAL);
         // Board: today's 2D flight with today's props, and today's header above it.
         expect(el.type, id).toBe(ScrollBoard);
-        expect(el.props, id).toEqual({ game: "fruit-bat-flight", ...p, level: oldLevel(level.id) });
+        expect(el.props, id).toEqual({ game: "fruit-bat-flight", ...p, level: oldLevel(old.id) });
         expect(play.edgeToEdge!(level), id).toBe(false);
         expect(play.headerMode!(level, PORTRAIT), id).toBeUndefined();
         expect(play.headerMode!(level, LANDSCAPE), id).toBeUndefined();
