@@ -1,11 +1,12 @@
 import { contentHash } from './approval.mjs';
+import { namesFamilyMember } from './family-names.mjs';
 import { Buffer } from "node:buffer";
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 // Records store the reviewer's role, never a person's name: content/ ships in the public source export,
 // and the export privacy guard refuses private names. The answered file still has to name who reviewed.
-const FAMILY_REVIEWER = 'family reviewer';
+const FAMILY_REVIEWER = 'family reviewer', FAMILY_MEMBER = '[family member]';
 const args = process.argv.slice(2), option = name => args[args.indexOf(name) + 1];
 const path = 'content/library/items.json';
 const items = JSON.parse(readFileSync(path, 'utf8'));
@@ -19,6 +20,10 @@ if (args.includes('--template')) {
   if (!input.reviewer?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || new Date(input.date).toISOString().slice(0, 10) !== input.date) throw new Error('A real reviewer and valid review date are required');
   const decisions = new Map(input.decisions.map(d => [d.id, d]));
   if (decisions.size !== input.decisions.length || [...decisions.keys()].some(id => !items.some(i => i.id === id))) throw new Error('Duplicate or unknown decision IDs');
+  // Notes are stored as written and ship in the public source export, so they name people by role.
+  // Fail closed before anything is written; report ids only, never the match.
+  const namedNotes = input.decisions.filter(d => namesFamilyMember(d.note)).map(d => d.id);
+  if (namedNotes.length) throw new Error(`A decision note names a family member; write the role instead (for example "${FAMILY_MEMBER}"): ${namedNotes.join(', ')}`);
   const approve = args.includes('--approve');
   if (approve && (decisions.size !== items.length || [...decisions.values()].some(d => d.decision !== 'Yes' || d.audioAccepted !== true || d.pronunciationAccepted !== true))) throw new Error('Shipping needs every item/collection Yes plus explicit audio and pronunciation acceptance; Change/pending cannot ship');
   const receipt = approve ? JSON.parse(readFileSync('scripts/library/audio-receipt.json', 'utf8')) : undefined;
