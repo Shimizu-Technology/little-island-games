@@ -9,7 +9,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
 import { arcadeIds, type ArcadeLevel } from '../src/arcade/types';
 
-vi.mock('react-native', () => ({ View: 'View' }));
+vi.mock('react-native', () => ({
+  View: 'View', Platform: { OS: 'ios' },
+  AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), announceForAccessibility: () => {} },
+}));
+// Beach Ball's 3D board hides the header for two players and on short landscape phones since the checkpoint (BB1.19), so
+// its real board is drawn here. Only what Node cannot run stands in: the GL surface, the 3D beach and the touch area.
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => true }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', PressableScale: 'PressableScale' }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ own: 'seat0' }) }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: () => null }));
+vi.mock('../src/arcade/games/beach-ball/three/BeachWorld', () => ({ BeachWorld: class { setAtmosphere() {} update() {} render() {} dispose() {} } }));
+vi.mock('../src/arcade/games/beach-ball/play/Surface', () => ({ BeachSurface: () => null }));
 // Every board below is a stub that draws nothing. A game that starts returning "hidden" therefore fails this
 // file until it renders that game's real board here: replace its stub with the real module and what it needs.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -29,6 +43,9 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+
+// Beach Ball's 3D board loads lazily, so its module is loaded once here and every round below then draws it.
+await import('../src/arcade/games/beach-ball/play/Board');
 
 /** The host view, typed for the test boards below. */
 const View = 'View' as unknown as React.ComponentType<Record<string, unknown> & { children?: React.ReactNode }>;
@@ -69,6 +86,8 @@ async function boardPauseGaps(id: string, play: ArcadePlay) {
     };
     let root: TestRenderer.ReactTestRenderer | undefined;
     await act(async () => { root = TestRenderer.create(React.createElement(play.Board, props)); });
+    // A board that loads lazily, as Beach Ball's 3D board does, is drawn once its module has loaded.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const pauses = root!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityRole === 'button' && /pause/i.test(String(n.props.accessibilityLabel ?? '')) && readerReaches(n));
     if (!pauses.length) gaps.push(`${where}: no Pause button a screen reader can reach`);
     else {

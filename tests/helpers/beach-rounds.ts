@@ -6,7 +6,6 @@
  * here are made up.
  */
 import { beachLevel } from '../../src/arcade/games/beach-ball/engine';
-import { BEACH_3D } from '../../src/arcade/games/beach-ball/play/choose';
 import { CONTACT_Y, H } from '../../src/arcade/games/beach-ball/play/constants';
 import type { Mode, Seat } from '../../src/arcade/games/beach-ball/play/controls';
 import { beachPlayReduce, beachPlayStep, createBeachPlay, type BeachPlayState } from '../../src/arcade/games/beach-ball/play/engine';
@@ -15,11 +14,13 @@ import { live } from '../../src/arcade/games/beach-ball/play/state';
 import { worldIds, type ArcadeLevel, type LevelId, type WorldId } from '../../src/arcade/types';
 
 export type BeachSwitch = ReadonlySet<WorldId | 'endless'>;
-/** This is the test's own switch with all eight entries on. The shipped `BEACH_3D` stays empty. */
+/**
+ * This is the test's own switch with all eight entries on. These tests pass their own switches and never read the shipped
+ * `BEACH_3D`, which holds World 1 and Free Play for the family checkpoint (BB1.19).
+ */
 export const ALL_3D: BeachSwitch = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
 /** This switch has some worlds on and the others left off. */
 export const MIXED_3D: BeachSwitch = new Set<WorldId | 'endless'>(['w1', 'w4', 'endless']);
-if (BEACH_3D.size !== 0) throw new Error('BEACH_3D ships empty, and these tests pass their own switch.');
 
 export type BeachRound = {
   readonly tag: string;

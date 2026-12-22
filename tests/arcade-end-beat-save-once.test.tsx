@@ -565,10 +565,12 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
 });
 
 describe("Beach Ball stand-in: a two-player match counts the win exactly once", () => {
+  // World 1 plays the 3D beach since the checkpoint (BB1.19), so these matches are on World 2's first level, which still
+  // draws today's board and so the stand-in.
   const tally = () => [...new Set(root!.root.findAll(n => /^Player 1 \d+ : \d+ Player 2$/.test(textOf(n))).map(textOf))];
   async function startMatch() {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
-    await openGame("beach-ball"); await pickLevel("beach-ball", "w1-1", false);
+    await openGame("beach-ball"); await pickLevel("beach-ball", "w2-1", false);
     await press(/^2 players$/);
     await showMeAndPlay();
   }
@@ -616,7 +618,7 @@ describe("Beach Ball stand-in: a two-player match counts the win exactly once", 
     await press(/^Back to level map$/);
     expect(saves.finishes).toHaveLength(1);
     await wait(1800);
-    await pickLevel("beach-ball", "w1-1", false);
+    await pickLevel("beach-ball", "w2-1", false);
     expect(root!.root.findAll(n => textOf(n) === "Family match · 1 : 0").length).toBeGreaterThan(0);
     expect(saves.finishes).toHaveLength(1);
   });

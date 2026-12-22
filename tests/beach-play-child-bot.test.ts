@@ -87,8 +87,9 @@ describe("the child-like bot", () => {
 });
 
 describe("the five difficulty targets over the same 40 seeds", () => {
-  it("measures today's 2D Beach Ball while BEACH_3D is off", () => {
-    expect([...BEACH_3D]).toEqual([]);
+  it("measures today's 2D Beach Ball on its own engine, whatever the shipped switch holds", () => {
+    // The checkpoint (BB1.19) ships World 1 and Free Play in 3D. play2D drives today's engine directly, so the comparison is unchanged.
+    expect([...BEACH_3D]).toEqual(["w1", "endless"]);
   });
 
   it("1: beats Gentle on w1-1 in at least 80% of matches, and more often than today's Gentle, with no timeout and no rally over 24", () => {

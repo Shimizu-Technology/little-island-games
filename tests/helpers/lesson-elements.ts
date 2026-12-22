@@ -12,6 +12,7 @@ import { isValidElement } from 'react';
 const LAZY_MODULES: Record<string, () => Promise<Record<string, unknown>>> = {
   'palm-patrol/play/entry': () => import('../../src/arcade/games/palm-patrol/play/entry'),
   'canoe-cargo/play/entry': () => import('../../src/arcade/games/canoe-cargo/play/entry'),
+  'beach-ball/play/entry': () => import('../../src/arcade/games/beach-ball/play/entry'),
 };
 
 export type LazyNames = ReadonlyMap<unknown, string>;

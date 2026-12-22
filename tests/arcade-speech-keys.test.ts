@@ -6,6 +6,8 @@
  * world is switched on, so this file reads it with its switch emptied, and tests/cargo-play-switch.test.ts
  * holds the keys its 3D levels speak. Fruit Bat Flight is read the same way since p1.17 ships its checkpoint
  * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
+ * Beach Ball is read the same way since its checkpoint (BB1.19): tests/beach-lesson-text.test.ts and
+ * tests/beach-play-switch.test.ts hold the keys its World 1 and Free Play speak.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -48,6 +50,15 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmB
 // Canoe Cargo's switch is emptied before the play entries are built, so its rows are today's 2D keys at every level.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
+// Beach Ball's switch is emptied the same way before the play entries are built, and its shipped modes go back afterwards.
+const beachShipped = vi.hoisted(() => ({ worlds: [] as string[], set: undefined as Set<string> | undefined }));
+vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachShipped.worlds = [...served]; beachShipped.set = served; served.clear();
+  return actual;
+});
+afterAll(() => { for (const w of beachShipped.worlds) beachShipped.set?.add(w); });
 // Fruit Bat's switch is emptied the same way, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
 vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
@@ -77,9 +88,10 @@ const START: Record<ArcadeId, Keys> = { ...SPEECH, 'canoe-cargo': same('arcade-c
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('reads Fruit Bat with its switch emptied here, though it ships with World 1 and Endless on', () => {
+  it('reads Fruit Bat and Beach Ball with their switches emptied here, though both ship with World 1 and Free Play on', () => {
     expect(flightShipped.modes).toEqual(['w1', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
+    expect(beachShipped.worlds).toEqual(['w1', 'endless']);
   });
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {

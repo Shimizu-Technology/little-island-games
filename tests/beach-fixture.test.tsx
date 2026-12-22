@@ -143,7 +143,9 @@ describe('the control on the Pause sheet', () => {
   });
 
   it('shows nothing for a 2D round', () => {
-    expect(BeachPauseExtra({ level: 'endless' })).toBeNull();
+    expect(BeachPauseExtra({ level: 'endless', on: new Set() })).toBeNull();
+    // The shipped checkpoint switch (BB1.19) plays Free Play in 3D, so its Pause sheet has the tools.
+    expect(BeachPauseExtra({ level: 'endless' })).not.toBeNull();
   });
 });
 
