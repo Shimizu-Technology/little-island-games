@@ -1,6 +1,6 @@
 /**
- * BB1.17 (issue #285) on the real screen, with World 1 and Free Play switched on in this file only (the app ships
- * with BEACH_3D empty): the Stage 2 checkpoint, where World 1 and Free Play play the 3D beach and Worlds 2 to 6 and
+ * BB1.17 (issue #285) on the real screen, with World 1 and Free Play switched on, as the app ships them since the
+ * checkpoint (BB1.19): the Stage 2 checkpoint, where World 1 and Free Play play the 3D beach and Worlds 2 to 6 and
  * Counting Coast play today's 2D game.
  *
  * Journey 1, "First solo rally": a child on a profile that has never played Beach Ball opens it and plays W1-1. From
@@ -31,7 +31,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 and Free Play switched on for this file only: the app ships with the set empty.
+// World 1 and Free Play switched on, the same set the app ships for the checkpoint, held as this file's own copy.
 vi.mock('../src/arcade/games/beach-ball/play/choose', () => {
   const BEACH_3D = new Set(['w1', 'endless']);
   return { BEACH_3D, playsBeach3D: (level: 'endless' | { world: string }, set: ReadonlySet<string> = BEACH_3D) => set.has(level === 'endless' ? 'endless' : level.world) };
@@ -251,9 +251,9 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it("is this file's own: the exported BEACH_3D stays empty", async () => {
+  it("is the one the app ships for the checkpoint (BB1.19): World 1 and Free Play", async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/beach-ball/play/choose')>('../src/arcade/games/beach-ball/play/choose');
-    expect(actual.BEACH_3D.size).toBe(0);
+    expect([...actual.BEACH_3D]).toEqual(['w1', 'endless']);
     expect([...BEACH_3D]).toEqual(['w1', 'endless']);
   });
 });

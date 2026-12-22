@@ -257,8 +257,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("ships with the switch empty", () => {
-  expect([...BEACH_3D]).toEqual([]);
+// The app ships World 1 and Free Play on for the family checkpoint (BB1.19). The afterEach above empties the set, so every later
+// test here starts from an empty switch and turns on only the modes it names.
+it("ships with World 1 and Free Play on for the checkpoint", () => {
+  expect([...BEACH_3D]).toEqual(["w1", "endless"]);
 });
 
 describe("the two pictures", () => {
