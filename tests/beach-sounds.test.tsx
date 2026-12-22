@@ -218,6 +218,13 @@ describe('the offline clips', () => {
 describe('the arcade player', () => {
   let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>, sheet = false;
   beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); sheet = false; });
+  // Each test starts with the clips' module unloaded and its count at zero, so it counts only its own loads in any order.
+  beforeEach(async () => {
+    const { default: Module } = await import('node:module');
+    const cache = (Module as unknown as { _cache: Record<string, unknown> })._cache;
+    for (const key of Object.keys(cache)) if (key.endsWith('/beach-ball/play/effects.generated.ts')) delete cache[key];
+    loads.generated = 0;
+  });
   afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
   const on: Settings = { sound: true, help: true };
   function Host({ settings, game }: { settings: Settings; game: ArcadeId }) {
