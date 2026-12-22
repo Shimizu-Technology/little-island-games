@@ -6,8 +6,12 @@
  * The choice is checked here against the rules worked out independently (tests/helpers/flight-header.ts for the
  * header, play/layout.ts for the HUD and the playfield's top), with each screen's own top inset (`topInset`, which
  * ArcadeScreen passes). Where a caller gives none, it assumes the tallest top a phone has (UPRIGHT_TOP_INSET_MAX).
+ *
+ * The round lines include the dare titles, which dares.ts writes from the switch as it loads, so this file empties the
+ * switch as it loads (tests/helpers/flight-switch.ts) and the boundaries below are read with today's dare words beside
+ * the new ones. tests/flight-checkpoint.test.ts checks the header as the app ships (World 1 and Endless on).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { FLIGHT_3D, FLIGHT_EVERY_MODE } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { flightLevels, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { canopyLevels } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
@@ -17,6 +21,10 @@ import { flightHudItems, hudBox, playfieldTopLimit, type HudScreen } from '../sr
 import { flightView } from '../src/arcade/games/fruit-bat-flight/three/view';
 import type { WorldId } from '../src/arcade/types';
 import { CONTROLS_BAR, FLIGHT_NAME, FLIGHT_SCREENS, roundLines, TEXT_SCALES, uprightHeader, type HeaderScreen } from './helpers/flight-header';
+import { restoreFlightSwitch } from './helpers/flight-switch';
+
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 const served = FLIGHT_3D as Set<WorldId | 'endless'>;
 afterEach(() => served.clear());
@@ -84,7 +92,7 @@ const BOUNDARIES: Record<string, string> = {
 };
 
 describe("Fruit Bat's header while a 3D round plays", () => {
-  it('is left to the screen where today\'s 2D flight plays (the switch ships empty)', () => {
+  it('is left to the screen where today\'s 2D flight plays (the switch empty)', () => {
     for (const s of FLIGHT_SCREENS) for (const f of SWEEP) {
       expect(flightHeaderMode({ id: 'w1-1', world: 'w1' }, { width: s.width, height: s.height, fontScale: f, topInset: s.insets.top })).toBeUndefined();
       expect(flightHeaderMode('endless', { width: s.width, height: s.height, fontScale: f })).toBeUndefined();

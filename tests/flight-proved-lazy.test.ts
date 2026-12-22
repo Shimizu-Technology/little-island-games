@@ -1,7 +1,7 @@
 /**
  * The proved flight data stays off the app's start (program lead's condition on #371). proved.ts holds the
  * data as one literal inside a function that builds it on the first call, and flight/levels.ts builds its
- * 48 levels on the first call too. With FLIGHT_3D empty, as it ships, loading the modules the app loads at
+ * 48 levels on the first call too. With FLIGHT_3D empty, loading the modules the app loads at
  * start (play/choose.ts, plays.tsx, dares.ts, audio.ts) and reading Fruit Bat's level list and dares never
  * calls it; the first 3D Fruit Bat level or seed asked for does.
  */

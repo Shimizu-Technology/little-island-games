@@ -2,8 +2,10 @@
  * The shared screen around Fruit Bat's 3D flight (p1.04), with the real play table: the screen knows no game,
  * and Fruit Bat opts in through its own entry (plays.tsx). A switched-on level draws edge to edge (`edgeToEdge`)
  * behind the see-through header in portrait and behind only Back and Pause in landscape (`headerMode`), with
- * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, as it ships,
- * the screen shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen.
+ * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, the screen
+ * shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen. The app ships
+ * World 1 and Endless on (p1.17), so this file empties the switch as it loads (tests/helpers/flight-switch.ts)
+ * and each test switches on what it names; tests/flight-checkpoint.test.ts loads the app as it ships.
  *
  * p1.16 (#427): upright on a phone where the see-through header would leave the HUD no room, the round has only
  * Back and Pause too (play/header.ts). The card before the round names the level and the dare; the header swaps
@@ -12,7 +14,7 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -22,6 +24,7 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import type { ArcadeGame, WorldId } from '../src/arcade/types';
+import { restoreFlightSwitch } from './helpers/flight-switch';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 2, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -44,6 +47,8 @@ vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
 vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
 vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
 vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
@@ -201,7 +206,7 @@ describe('a level the switch plays', () => {
   });
 });
 
-describe('with the switch empty, as it ships', () => {
+describe('with the switch empty', () => {
   for (const stage of ['w1-1', 'endless'] as const) for (const [label, size] of [['portrait', phone], ['landscape', phoneSide]] as const) {
     it(`${stage}, ${label}: the header above today's board, inside the safe areas, with today's Helper text and finish title`, async () => {
       const s = await play(flight, stage, size);
