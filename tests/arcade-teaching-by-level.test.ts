@@ -11,9 +11,11 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { restoreCargoSwitch } from "./helpers/cargo-switch";
+import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
@@ -37,6 +39,10 @@ vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
 vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
+// Fruit Bat Flight ships World 1 and Endless on (p1.17), whose lesson words follow the level, so its switch is
+// emptied the same way (tests/helpers/flight-switch.ts). tests/flight-lesson-switch.test.ts holds its 3D words.
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
+afterAll(restoreFlightSwitch);
 
 const onTone = () => {};
 
@@ -47,6 +53,9 @@ describe("lesson and Helper copy by level", () => {
     // Canoe Cargo's switch was emptied before the play entries were built (above), so its entry is today's own.
     expect(CARGO_3D.size).toBe(0);
     expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
+    // And Fruit Bat Flight's, so every level reads today's words.
+    expect(flightShipped.modes).toEqual(["w1", "endless"]);
+    expect(FLIGHT_3D.size).toBe(0);
     const helped = checkEveryGame();
     // Canoe Cargo's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("canoe-cargo endless alone")).toBe(true);

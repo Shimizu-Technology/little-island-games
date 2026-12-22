@@ -203,6 +203,8 @@ export type ArcadePlay = {
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
 const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trails from level 5" : undefined;
+/** Fruit Bat's level list, built on first read so a switched-on world's proved data stays off the app's start (#371). */
+let flightLevels3D: readonly ArcadeLevel[] | undefined;
 /**
  * One entry per playable game. Adding a game means adding an entry here; the shared
  * screen (ArcadeScreen) never branches on game ids.
@@ -244,7 +246,7 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
   }),
   "fruit-bat-flight": {
     // A world switched on in play/choose.ts plays the 3D flight with its own cards, goals and words; every other keeps today's.
-    levels: flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l), level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
+    get levels() { return (flightLevels3D ??= flightLevels.map(l => flight3DLevel(l) ?? canopy3DLevel(l) ?? l)); }, level: id => { const l = flightLevel(id); return flight3DLevel(l) ?? canopy3DLevel(l) ?? l; },
     // The intro, "Show me" and its words follow the level: a switched-on level has the new ones; every other, and no level, keeps today's.
     speech: (learning, _together, level) => flightSpeech(learning, level),
     clearedTitle: flightClearedTitle, helperDetail: flightHelperDetail, helperDetailInFreePlay: true,

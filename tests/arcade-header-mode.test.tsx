@@ -14,6 +14,7 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
 import { restoreCargoSwitch } from './helpers/cargo-switch';
+import { restoreFlightSwitch } from './helpers/flight-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -81,6 +82,9 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // loads (tests/helpers/cargo-switch.ts). Its 3D header is held by tests/cargo-play-switch.test.ts. Palm Patrol has
 // only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with every world on.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
+// So is Fruit Bat Flight's (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
+// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -124,6 +128,7 @@ afterEach(async () => {
 });
 
 afterAll(restoreCargoSwitch);
+afterAll(restoreFlightSwitch);
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {} });
