@@ -34,7 +34,7 @@ vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: function Scene() { return null; } }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: function Demo() { return null; }, actionInstruction: (palm: boolean, learning: boolean, together?: boolean) => `goal ${palm} ${learning} ${together}` }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; }, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; } }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 const play = arcadePlays["beach-ball"];

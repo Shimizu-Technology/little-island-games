@@ -132,7 +132,7 @@ vi.mock("../src/arcade/games/canoe-cargo/View", () => ({ CargoBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 type Mode = WorldId | "endless";
 const STATES = {

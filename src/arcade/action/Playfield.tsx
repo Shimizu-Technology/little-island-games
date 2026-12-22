@@ -3,49 +3,37 @@ import { Platform, View, type ViewStyle } from "react-native";
 import Animated, {
   runOnJS,
   useAnimatedReaction,
-  useDerivedValue,
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
 import { GestureDetector } from "react-native-gesture-handler";
-import Svg, { Path } from "react-native-svg";
 import { Text } from "../../components/Text";
-import { Button, Heading } from "../../components/ui";
+import { Button } from "../../components/ui";
 import { useReducedMotion } from "../../components/motion";
 import { beachWallContact } from "../feelArt";
 import { ArcadeSprite } from "../Sprite";
-import { uiThreadDrag, multiTouchDrag, type DragPoint, type TouchPoints } from "../Input";
-import { palmPoses, beachPoses, type PalmArtPose } from "./poses";
+import { multiTouchDrag, type TouchPoints } from "../Input";
+import { beachPoses } from "./poses";
 import { HIDDEN_POSE } from "../poses";
-import { palmHud, beachHud } from "../publication";
+import { beachHud } from "../publication";
 import { useArcadeUiLoop } from "../uiLoop";
-import { HeartsHud, HitReaction } from "../LivesHud";
 import type { ArcadeResult } from "../types";
-import type { OutfitId } from "../progress";
-import { BeachIllustration, BeachSpark, BeachWallSplash, NetArt, PalmIllustration, PalmSpark, Scene, TurtleArt } from "./Art";
+import { BeachIllustration, BeachSpark, BeachWallSplash, Scene, TurtleArt } from "./Art";
 import {
   BeachBallMotion,
   BeachPaddleMotion,
   BeachPaddleShine,
   BeachTurtleMotion,
-  PalmBossFlash,
-  PalmRecoil,
   useBeachSounds,
-  usePalmSounds,
   type BeachArtPose,
 } from "./Motion";
-import { palmActorLayout, type PalmActor } from "../games/palm-patrol/illustrated";
 import { beachBallLayout, beachPaddleLayout } from "../games/beach-ball/illustrated";
-import { palmWorkedHint, palmResult, type PalmState } from "../games/palm-patrol/engine";
 import { beachResult, paddleWidth, type BeachState } from "../games/beach-ball/engine";
-import { arenaTransform, arenaTouch, type Arena, PALM_ACTOR_SIZE } from "./arena";
+import { arenaTransform, arenaTouch, type Arena } from "./arena";
 import {
-  aimPoint,
   mapSeatPointers,
-  palmFrameStep,
   beachFrameStep,
   type SeatPointers,
-  type PalmFrame,
   type BeachFrame,
 } from "./controls";
 const gestureStyle: ViewStyle = Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none" } as ViewStyle) : {};
@@ -63,24 +51,6 @@ function useArena(width: number, height: number) {
       setSize({ width, height });
     },
   };
-}
-function Pill({ children, label }: { children: React.ReactNode; label?: string }) {
-  return (
-    <View
-      accessible
-      accessibilityLabel={label}
-      style={{
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 18,
-        backgroundColor: "#123F51EE",
-        borderWidth: 1,
-        borderColor: "#CFF4DE66",
-      }}
-    >
-      <Heading style={{ color: "#FFF3C7", fontSize: 16 }}>{children}</Heading>
-    </View>
-  );
 }
 const ArenaScene = memo(function ArenaScene({
   palm,
@@ -110,375 +80,6 @@ const ArenaScene = memo(function ArenaScene({
     </View>
   );
 });
-const PalmSprite = memo(function PalmSprite({ kind, poses, index, scale, testID, outfit }: {
-  kind: PalmActor;
-  poses: SharedValue<PalmArtPose[]>;
-  index: number;
-  scale: number;
-  testID?: string;
-  outfit?: OutfitId;
-}) {
-  const size = PALM_ACTOR_SIZE[kind] * scale;
-  const { image, padding, canvas } = palmActorLayout(kind, size);
-  const art = <PalmIllustration kind={kind} frame={image} outfit={outfit} />;
-  return (
-    <ArcadeSprite poses={poses} index={index} width={size} height={size} padding={padding}>
-      <View testID={testID} style={{ width: canvas, height: canvas }}>
-        {kind === "launcher" ? <PalmRecoil poses={poses} scale={scale} canvas={canvas}>{art}</PalmRecoil> : art}
-        {kind === "boss" && (
-          <PalmBossFlash poses={poses} canvas={canvas}>
-            <PalmIllustration kind="boss" frame={image} flash />
-          </PalmBossFlash>
-        )}
-      </View>
-    </ArcadeSprite>
-  );
-});
-
-/** Stable layer: the HUD never rebuilds the beetles, nets, husks or impact art. */
-const PalmSprites = memo(function PalmSprites({ poses, scale, reduced }: {
-  poses: SharedValue<PalmArtPose[]>;
-  scale: number;
-  reduced: boolean;
-}) {
-  return (
-    <>
-      {Array.from({ length: 15 }, (_, i) => (
-        <React.Fragment key={i}>
-          <PalmSprite kind="beetle" poses={poses} index={i} scale={scale} testID={`palm-beetle-${i}`} />
-          {i === 0 && <PalmSprite kind="boss" poses={poses} index={15} scale={scale} testID="palm-boss-0" />}
-          <ArcadeSprite poses={poses} index={30 + i} width={58 * scale} height={58 * scale}>
-            <NetArt size={58 * scale} />
-          </ArcadeSprite>
-          <ArcadeSprite poses={poses} index={73 + i} width={14 * scale} height={7 * scale}>
-            <View
-              style={{
-                width: 14 * scale,
-                height: 7 * scale,
-                backgroundColor: "#FFE174",
-                borderRadius: 4 * scale,
-                borderWidth: scale,
-                borderColor: "#69402D",
-              }}
-            />
-          </ArcadeSprite>
-        </React.Fragment>
-      ))}
-      {Array.from({ length: 12 }, (_, i) => (
-        <PalmSprite kind="coconut" key={i} poses={poses} index={45 + i} scale={scale} testID={`palm-coconut-${i}`} />
-      ))}
-      {!reduced && Array.from({ length: 8 }, (_, i) => (
-        <ArcadeSprite key={`p${i}`} poses={poses} index={58 + i} width={6 * scale} height={6 * scale}>
-          <View testID={`palm-spark-${i}`}><PalmSpark size={6 * scale} star={i % 2 === 1} /></View>
-        </ArcadeSprite>
-      ))}
-    </>
-  );
-});
-const PalmHero = memo(function PalmHero({
-  poses,
-  scale,
-  outfit,
-  hit,
-  onTone,
-}: {
-  poses: SharedValue<PalmArtPose[]>;
-  scale: number;
-  outfit: OutfitId;
-  hit: number;
-  onTone: (key: string, haptic?: boolean) => void;
-}) {
-  return (
-    <HitReaction hit={hit} onTone={onTone}>
-      <PalmSprite kind="launcher" poses={poses} index={57} scale={scale} outfit={outfit} testID="palm-launcher" />
-    </HitReaction>
-  );
-});
-function selectPalmBoardHud(state: PalmState) {
-  "worklet";
-  const { shots, event, cue, ...hud } = palmHud(state);
-  return hud;
-}
-export function PalmBoard({
-  initial,
-  width = 360,
-  height = 600,
-  active,
-  helper,
-  outfit,
-  onResult,
-  onEnd,
-  onTone,
-  debug,
-}: {
-  initial: PalmState;
-  width?: number;
-  height?: number;
-  active: boolean;
-  helper: boolean;
-  outfit: OutfitId;
-  onResult: (r: ArcadeResult, assisted: boolean) => void;
-  onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
-  onTone: (key: string, haptic?: boolean) => void;
-  debug: boolean;
-}) {
-  const { size, camera, arena, layout } = useArena(width, height),
-    reduced = useReducedMotion(),
-    point = useSharedValue<DragPoint>({ x: 180, y: 552, down: false }),
-    flags = useSharedValue({ helper, taps: 0, finish: false, help: false }),
-    keyboard = useSharedValue({ x: 180, firing: false, used: false }),
-    poses = useSharedValue<PalmArtPose[]>(Array(88).fill(HIDDEN_POSE)),
-    entrance = useSharedValue({ group: "", started: 0 }),
-    reported = useRef(false);
-  const gesture = useMemo(
-    () =>
-      uiThreadDrag(point)
-        .enabled(active)
-        .onTouchesDown(() => {
-          "worklet";
-          flags.set({ ...flags.value, taps: flags.value.taps + 1 });
-        }),
-    [point, active, flags]
-  );
-  const input = useDerivedValue<PalmFrame>(() => ({
-    x: point.value.down
-      ? aimPoint(point.value, arena.value)
-      : keyboard.value.used
-        ? keyboard.value.x
-        : flags.value.taps
-          ? aimPoint(point.value, arena.value)
-          : 180,
-    down: point.value.down || keyboard.value.firing,
-    taps: flags.value.taps,
-    helper: flags.value.helper,
-    finish: flags.value.finish,
-    help: flags.value.help,
-  }));
-  const build = useCallback(
-    (s: PalmState) => {
-      "worklet";
-      const group = `${s.wave}-${s.relay}-${s.fact}`;
-      if (entrance.value.group !== group) entrance.set({ group, started: s.time });
-      const entry = Math.max(0, 1 - (s.time - entrance.value.started) / 0.2);
-      return palmPoses(s, arena.value, reduced, entry);
-    },
-    [arena, reduced, entrance]
-  );
-  const pose = useMemo(() => ({ build, target: poses }), [build, poses]);
-  const { snapshot: s, outcome, state, clock } = useArcadeUiLoop({ initial, input, active, step: palmFrameStep, result: palmResult, select: selectPalmBoardHud, pose });
-  usePalmSounds(state, onTone);
-  useEffect(() => {
-    flags.set({ ...flags.value, helper });
-    if (!active) {
-      point.set({ ...point.value, down: false });
-      keyboard.set({ ...keyboard.value, firing: false });
-    }
-  }, [active, helper, flags, point, keyboard]);
-  useEffect(() => { if (outcome) onEnd?.({ result: outcome, helped: s.helped }); }, [outcome, s.helped, onEnd]);
-  useEffect(() => {
-    const r = outcome;
-    if (r && active && !reported.current) {
-      reported.current = true;
-      onResult(r, s.helped);
-    }
-  }, [s, outcome, active, onResult]);
-  useEffect(() => {
-    if (!active || Platform.OS !== "web") return;
-    const down = (e: KeyboardEvent) => {
-      if (!["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
-      e.preventDefault();
-      const k = keyboard.value;
-      keyboard.set({
-        x: e.key === " " ? k.x : Math.max(24, Math.min(336, state.value.launcher + (e.key === "ArrowLeft" ? -18 : 18))),
-        firing: e.key === " " || k.firing,
-        used: true,
-      });
-      if (e.key === " " && !e.repeat) flags.set({ ...flags.value, taps: flags.value.taps + 1 });
-    };
-    const up = (e: KeyboardEvent) => {
-      if (e.key === " ") keyboard.set({ ...keyboard.value, firing: false });
-    };
-    const blur = () => keyboard.set({ ...keyboard.value, firing: false });
-    document.addEventListener("keydown", down);
-    document.addEventListener("keyup", up);
-    window.addEventListener("blur", blur);
-    return () => {
-      document.removeEventListener("keydown", down);
-      document.removeEventListener("keyup", up);
-      window.removeEventListener("blur", blur);
-    };
-  }, [active, keyboard, flags, state]);
-  const learning = s.world === "learn",
-    scale = camera.scale;
-  return (
-    <View style={{ flex: 1 }}>
-    <GestureDetector gesture={gesture} touchAction="none">
-      <Animated.View
-        collapsable={false}
-        testID="palm-playfield"
-        accessibilityLabel={learning ? "Palm Patrol playfield. Slide to aim. Press once for each math fact." : "Palm Patrol playfield. Slide to aim. Hold to toss."}
-        onLayout={layout}
-        style={[{ flex: 1, overflow: "hidden", minHeight: 210, backgroundColor: "#335C4D" }, gestureStyle]}
-      >
-        <ArenaScene palm world={s.world} camera={camera} />
-        <PalmSprites poses={poses} scale={scale} reduced={reduced} />
-        {[72, 180, 288].map((x, i) => (
-          <View
-            key={i}
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              left: camera.x + (x - 38) * scale,
-              top: camera.y + 475 * scale,
-              width: 76 * scale,
-              height: 20 * scale,
-            }}
-          >
-            <Svg width={76 * scale} height={20 * scale} viewBox="0 0 76 20" accessible={false}>
-              <Path d="M2 19Q38 10 74 19" fill="none" stroke="#4B5036" strokeWidth={3} opacity={.25}/>
-              {s.shields[i] ? <>
-                <Path d="M1 17Q5 1 38 1Q71 1 75 17Z" fill={s.shields[i] === 1 ? "#A7BE63" : "#68BC70"} stroke="#285D43" strokeWidth={2}/>
-                <Path d="M5 15Q38 5 71 15" fill="none" stroke="#CBE89A" strokeWidth={2}/>
-                <Path d="M38 16V3M22 16L29 7M54 16L47 7M10 15L17 9M66 15L59 9" fill="none" stroke="#347A4D" strokeWidth={1.5}/>
-                {s.shields[i] < 3 && <Path d="M23 3L29 10L25 17" fill="none" stroke="#285D43" strokeWidth={2}/>}
-                {s.shields[i] < 2 && <Path d="M53 3L47 10L51 17" fill="none" stroke="#285D43" strokeWidth={2}/>}
-              </> : <Path d="M6 17Q38 11 70 17" fill="none" stroke="#936D43" strokeWidth={2} strokeDasharray="4 5"/>}
-            </Svg>
-          </View>
-        ))}
-        <PalmHero poses={poses} scale={scale} outfit={outfit} hit={s.lives.hit} onTone={onTone} />
-        {learning &&
-          s.answers.map((b) => (
-            <ArcadeSprite
-              key={b.id}
-              poses={poses}
-              index={b.id}
-              width={PALM_ACTOR_SIZE.beetle * scale}
-              height={PALM_ACTOR_SIZE.beetle * scale}
-              padding={{ left: 0, top: 0, right: 0, bottom: 32 * scale }}
-            >
-              <View
-                testID={`palm-answer-${b.id}`}
-                pointerEvents="none"
-                style={{
-                  position: "absolute",
-                  left: 4 * scale,
-                  top: 48 * scale,
-                  width: 50 * scale,
-                  alignItems: "center",
-                  backgroundColor: "#17382D",
-                  borderColor: "#FFE6A6",
-                  borderWidth: scale,
-                  borderRadius: 10 * scale,
-                }}
-              >
-                <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={{ color: "#FFF4CD", fontWeight: "700", fontSize: 20 * scale, lineHeight: 26 * scale }}>{b.value}</Text>
-              </View>
-            </ArcadeSprite>
-          ))}
-        <ArcadeSprite poses={poses} index={66} width={110 * scale} height={24 * scale}>
-          <Text
-            style={{
-              color: "#FFF9D0",
-              fontSize: 18 * scale,
-              textAlign: "center",
-              textShadowColor: "#26394C",
-              textShadowRadius: 3,
-            }}
-          >
-            {s.feedback}
-          </Text>
-        </ArcadeSprite>
-        <View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            top: 7,
-            left: 8,
-            right: 8,
-            flexDirection: "row",
-            justifyContent: "space-between",
-            gap: 3,
-            alignItems: "center",
-          }}
-        >
-          <View accessible accessibilityLabel={`Wave ${s.wave} of ${s.level === "endless" ? "endless" : s.level.waves}, group ${s.relay} of ${s.relays}, ${s.caught} beetles netted`} style={{ padding: 7, gap: 4, backgroundColor: "#123F51EE", borderRadius: 14 }}>
-            <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}><Text style={{ color: "#FFF3C7", fontWeight: "800", fontSize: 13 }}>Wave {s.wave}/{s.level === "endless" ? "∞" : s.level.waves}</Text>{Array.from({ length: s.waves }, (_, i) => <View key={i} style={{ width: 6, height: 6, borderRadius: 3, borderWidth: 1, borderColor: "#FFF0BE", backgroundColor: i + 1 <= s.wave ? "#B6EFCC" : "transparent" }}/>)}</View>
-            <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}>
-              <Text style={{ color: "#D3EEE0", fontSize: 11 }}>Group</Text>
-              {Array.from({ length: s.relays }, (_, i) => <View key={i} style={{ width: 9, height: 9, borderRadius: i + 1 < s.relay ? 2 : 5, borderWidth: 1.5, borderColor: "#FFF0BE", backgroundColor: i + 1 <= s.relay ? "#FFCE74" : "transparent" }}/>) }
-            </View>
-          </View>
-          {!learning && (
-            <View style={camera.x >= 150 ? { position: "absolute", left: 0, top: 44 } : undefined}>
-              <HeartsHud lives={s.lives} />
-            </View>
-          )}
-          <Pill label={`${s.score} points`}>★ {s.score}</Pill>
-        </View>
-        {learning && (
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 54,
-              alignSelf: "center",
-              backgroundColor: "#FFF5D8",
-              borderRadius: 18,
-              paddingHorizontal: 18,
-              paddingVertical: 4,
-            }}
-          >
-            <Text accessibilityLabel={`Math fact ${s.prompt}`} style={{ fontSize: 26, color: "#294D43" }}>
-              {s.prompt}
-            </Text>
-          </View>
-        )}
-        {s.breather && (
-          <View
-            testID="palm-breather"
-            pointerEvents="none"
-            accessible
-            accessibilityLiveRegion="polite"
-            accessibilityLabel="The beetles rest a moment, then play goes on."
-            style={{ position: "absolute", top: 54, alignSelf: "center" }}
-          >
-            <Pill>The beetles rest a moment</Pill>
-          </View>
-        )}
-        {s.tip && (camera.x >= 150 || camera.y >= 30) && (
-          <View
-            testID="palm-aim-tip"
-            pointerEvents="none"
-            style={{ position: "absolute", bottom: 12, ...(camera.x >= 150 ? { left: 8 } : { alignSelf: "center" }) }}
-          >
-            <Pill>{learning ? "Slide · press for each fact ↑" : "← Slide · hold to toss ↑"}</Pill>
-          </View>
-        )}
-        {s.level === "endless" && (
-          <View style={{ position: "absolute", bottom: 12, left: 10 }}>
-            <Button quiet compact disabled={!active} onPress={() => flags.set({ ...flags.value, finish: true })}>
-              Finish
-            </Button>
-          </View>
-        )}
-        {debug && (
-          <Text style={{ position: "absolute", bottom: 2, left: 4, color: "white", fontSize: 10 }}>
-            {size.width}×{size.height} · UI loop · {clock.value.ticks} ticks
-          </Text>
-        )}
-      </Animated.View>
-    </GestureDetector>
-        {learning && <View style={{ position: "absolute", top: camera.y + 260 * scale, left: 14, right: 14, alignItems: "center", gap: 6 }}>
-          <Button quiet compact disabled={!active} onPress={() => flags.set({ ...flags.value, help: true })}>Help · count it together</Button>
-          {s.helped && <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ backgroundColor: "#FFF5D8", padding: 10, borderRadius: 18, maxWidth: 430, gap: 5 }}>
-            <Text style={{ color: "#294D43", fontSize: 16, textAlign: "center" }}>{palmWorkedHint(s).text}</Text>
-            {palmWorkedHint(s).groups.map((g,i) => <View key={i} accessible accessibilityLabel={`${g.filter(Boolean).length} objects${g.some(v => !v) ? `, ${g.filter(v => !v).length} crossed out` : ""}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 5, justifyContent: "center" }}>{g.map((v,j) => <Text key={j} style={{ color: v ? i ? "#99452F" : "#246858" : "#89796E", fontSize: 22 }}>{v ? "●" : "×"}</Text>)}</View>)}
-          </View>}
-        </View>}
-    </View>
-  );
-}
 function BeachPill({
   children,
   label,

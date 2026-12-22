@@ -1,19 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allLevelIds } from "../src/arcade/types";
 import {
-  createPalm,
-  palmLevel,
-  palmLevels,
-  palmMarchSpeed,
-  palmResult,
-  palmStep,
-  palmTransition,
-  validPalm,
-  FIRE_SECONDS,
-  HUSK_SPEED,
-  type PalmState,
-} from "../src/arcade/games/palm-patrol/engine";
-import {
   beachConfig,
   beachLevel,
   beachLevels,
@@ -29,25 +16,10 @@ import {
   type Ball,
 } from "../src/arcade/games/beach-ball/engine";
 import { arenaTransform, arenaPoint, arenaTouch, PADDLE_CONTACT } from "../src/arcade/action/arena";
-import { mapSeatPointers, palmFrameStep, beachFrameStep } from "../src/arcade/action/controls";
+import { mapSeatPointers, beachFrameStep } from "../src/arcade/action/controls";
 import { arcadeLearner, arcadeTransition, emptyArcade, validArcade } from "../src/arcade/progress";
 import { emptySave, parseSave } from "../src/state/validation";
 const tick = { type: "tick" } as const;
-function palmPilot(initial: PalmState, lead = true) {
-  let s = initial;
-  for (let i = 0; i < 40000 && s.phase === "play"; i++) {
-    const learning = s.level !== "endless" && s.level.world === "learn";
-    const b = s.beetles.filter((b) => !b.caught && (!learning || b.value === s.answer)).sort((a, b) => b.y - a.y)[0];
-    if (b) {
-      const dx = lead && !learning && !b.diving ? (s.direction * palmMarchSpeed(s) * (532 - b.y)) / HUSK_SPEED : 0;
-      let x = b.x + dx;
-      if (x > 335 || x < 25) x = b.x - dx;
-      s = palmTransition(palmTransition(s, { type: "move", x }), { type: "toss" });
-    }
-    s = palmStep(s, tick, 1 / 60);
-  }
-  return s;
-}
 function beachPilot(initial: BeachState) {
   let s = initial;
   for (let i = 0; i < 40000 && s.phase === "play"; i++) {
@@ -97,154 +69,7 @@ describe("uniform action camera and pointer ownership", () => {
     expect(mapSeatPointers(m, {}, a)).toEqual({ owners: [null, null], seats: {} });
   });
 });
-describe("Palm Patrol feel rules", () => {
-  it("authors 56 valid levels with six escalating world twists and final crowns", () => {
-    expect(palmLevels.map((l) => l.id)).toEqual(allLevelIds);
-    for (const l of palmLevels) {
-      expect(l.goals).toHaveLength(3);
-      expect(validPalm(createPalm(l, 12))).toBe(true);
-    }
-    expect(palmLevel("w1-1").count).toBe(5);
-    expect(palmLevel("w1-1").waves).toBe(1);
-    expect(palmLevel("w2-1").divers).toBe(true);
-    expect(palmLevel("w3-1").armored).toBe(true);
-    expect(palmLevel("w4-8").diveEvery).toBeLessThan(palmLevel("w2-1").diveEvery);
-    expect(palmLevel("w5-1").shieldGap).toBe(0);
-    expect(palmLevel("w4-1").aimed).toBe(true);
-    expect(palmLevel("w3-8").aimed).toBe(false);
-    for (let w = 1; w <= 6; w++) expect(palmLevel(`w${w}-8` as never).boss).toBe(true);
-  });
-  it("clears all 56 levels through aim/fire and fixed steps, with and without Helper", () => {
-    for (const l of palmLevels)
-      for (const helper of [false, true]) {
-        const s = palmPilot(createPalm(l, 42, helper));
-        expect(s.phase, `${l.id}, helper=${helper}`).toBe("cleared");
-        expect(validPalm(s), l.id).toBe(true);
-        expect(palmResult(s)?.stars).toBeGreaterThan(0);
-      }
-    expect(palmPilot(createPalm(palmLevel("w4-4"), 71))).toEqual(palmPilot(createPalm(palmLevel("w4-4"), 71)));
-  });
-  it("marches together, descends on edges, thins faster and ramps inside a wave", () => {
-    const s = createPalm(palmLevel("w1-1"), 4),
-      next = palmStep(s, tick, 1 / 60);
-    expect(next.beetles[1].x - next.beetles[0].x).toBeCloseTo(52);
-    expect(next.beetles[0].x).toBeGreaterThan(s.beetles[0].x);
-    const edge = palmStep({ ...s, beetles: s.beetles.map((b) => ({ ...b, x: b.x + 51 })) }, tick, 0.1);
-    expect(edge.direction).toBe(-1);
-    expect(edge.beetles[0].y).toBe(s.beetles[0].y + palmLevel("w1-1").descent);
-    expect(palmMarchSpeed({ ...s, beetles: s.beetles.slice(0, 2) })).toBeGreaterThan(palmMarchSpeed(s) * 1.4);
-    expect(palmMarchSpeed({ ...s, waveTime: 22 })).toBeCloseTo(palmMarchSpeed(s) * 1.2);
-  });
-  it("hold fires immediately and every .22s; buffered short taps survive finger-up", () => {
-    let s = createPalm(palmLevel("w1-1"), 4);
-    const input = { x: 120, down: true, taps: 1, helper: false, finish: false };
-    s = palmFrameStep(s, input, 1 / 60);
-    expect(s.shots).toBe(1);
-    expect(s.husks[0].x).toBe(120);
-    for (let i = 0; i < 60; i++) s = palmFrameStep(s, input, 1 / 60);
-    expect(s.shots).toBe(5);
-    expect(s.cooldown).toBeLessThanOrEqual(FIRE_SECONDS);
-    const before = s.shots;
-    for (let i = 0; i < 30; i++) s = palmFrameStep(s, { ...input, down: false }, 1 / 60);
-    expect(s.shots).toBe(before);
-    s = palmFrameStep(s, { ...input, down: false, taps: 2 }, 1 / 60);
-    expect(s.shots).toBe(before + 1);
-  });
-  it("uses 3/5 hearts, grace, shared hit events and terminal retry without refills from Helper", () => {
-    for (const helper of [false, true]) {
-      let s = createPalm(palmLevel("w4-1"), 4, helper);
-      expect(s.lives.hearts).toBe(helper ? 5 : 3);
-      s = { ...s, shields: [0, 0, 0], beetles: s.beetles.map((b) => ({ ...b, y: 521 })) };
-      s = palmStep(s, tick, 1 / 60);
-      expect(s.lives.hit).toBe(1);
-      expect(s.lives.hearts).toBe(helper ? 4 : 2);
-      expect(s.lives.invulnerable).toBe(1.2);
-      expect(s.cue).toBe("hit");
-      s = palmStep({ ...s, beetles: s.beetles.map((b) => ({ ...b, y: 521 })) }, tick, 1 / 60);
-      expect(s.lives.hit).toBe(1);
-      for (let i = 0; i < 40000 && s.phase === "play"; i++) s = palmStep(s, tick, 1 / 60);
-      expect(s.lives.hearts).toBe(0);
-      expect(palmResult(s)?.outcome).toBe("game-over");
-      expect(palmStep(s, tick, 1 / 60)).toBe(s);
-      expect(createPalm(s.level, 4, helper).lives.hearts).toBe(helper ? 5 : 3);
-    }
-    let s = createPalm(palmLevel("w1-1"), 4);
-    s.lives = { ...s.lives, hearts: 2, hit: 1 };
-    s = palmTransition(s, { type: "helper", value: true });
-    expect(s.lives.hearts).toBe(4);
-    s = palmTransition(s, { type: "helper", value: false });
-    expect(s.lives.hearts).toBe(2);
-    expect(s.helped).toBe(true);
-  });
-  it("separates shield, armoured bonk and net events at the contact location", () => {
-    const base = createPalm(palmLevel("w3-1"), 1);
-    const shield = palmStep({ ...base, beetles: [{ ...base.beetles[0], x: 72, y: 454 }] }, tick, 1 / 60);
-    expect(shield.cue).toBe("shield");
-    expect(shield.lives.hit).toBe(0);
-    expect(shield.shields[0]).toBe(2);
-    let s = {
-      ...base,
-      beetles: [{ ...base.beetles[0], hp: 2, x: 180, y: 300 }],
-      husks: [{ x: 180, y: 310, bounced: false }],
-      shots: 2,
-    };
-    s = palmStep(s, tick, 1 / 60);
-    expect(s.cue).toBe("bonk");
-    expect(s.caught).toBe(0);
-    s = palmStep({ ...s, husks: [{ x: 180, y: 310, bounced: false }] }, tick, 1 / 60);
-    expect(s.cue).toBe("net");
-    expect(s.caught).toBe(1);
-    expect(s.feedbackY).toBe(300);
-  });
-  it("keeps all math choices untimed; wrong choices mark assistance and meaningful stars", () => {
-    for (const l of palmLevels.filter((l) => l.world === "learn")) {
-      let s = createPalm(l, 8);
-      const wrong = s.beetles.find((b) => b.value !== s.answer)!;
-      s = palmTransition(palmTransition(s, { type: "move", x: wrong.x }), { type: "toss" });
-      for (let i = 0; i < 15000; i++) s = palmStep(s, tick, 1 / 60);
-      expect(s.fact).toBe(0);
-      expect(s.misses).toBe(1);
-      expect(s.lives.hearts).toBe(3);
-      expect(s.beetles[0].y).toBe(150);
-      expect(s.helped).toBe(true);
-      expect(palmPilot(s).phase).toBe("cleared");
-    }
-    const done = palmPilot(createPalm(palmLevel("learn-1"), 7));
-    expect(palmResult(done)?.stars).toBe(3);
-    expect(palmResult({ ...done, misses: 1 })?.stars).toBe(2);
-    expect(palmResult({ ...done, misses: 2 })?.stars).toBe(1);
-  });
-  it("top stars require accuracy, time and no damage; lower star tiers remain reachable", () => {
-    const base = { ...createPalm(palmLevel("w1-1"), 4), phase: "cleared" as const, shots: 20, landed: 15, time: palmLevel("w1-1").par - 1 };
-    expect(palmResult(base)?.stars).toBe(3);
-    expect(palmResult({ ...base, shots: 100 })?.stars).toBe(2);
-    expect(palmResult({ ...base, time: 200 })?.stars).toBe(2);
-    expect(palmResult({ ...base, lives: { ...base.lives, hearts: 2, hit: 1 } })?.stars).toBe(2);
-    expect(palmResult({ ...base, lives: { ...base.lives, hearts: 1, hit: 2 } })?.stars).toBe(1);
-  });
-  it("does not mutate inputs, stops voluntary free play and rejects malformed state", () => {
-    const s = createPalm(palmLevel("w3-1"), 4),
-      saved = JSON.stringify(s);
-    palmPilot(s);
-    expect(JSON.stringify(s)).toBe(saved);
-    expect(palmTransition(s, { type: "move", x: NaN })).toBe(s);
-    expect(palmStep(s, tick, Infinity)).toBe(s);
-    expect(palmResult(palmTransition(createPalm("endless", 4), { type: "finish" }))?.outcome).toBe("stopped");
-    for (const bad of [
-      null,
-      {},
-      { ...s, seed: -1 },
-      { ...s, currency: 1 },
-      { ...s, level: { ...palmLevel("w3-1"), speed: 99 } },
-      { ...s, beetles: [s.beetles[0], s.beetles[0]] },
-      { ...s, lives: { ...s.lives, hearts: 6 } },
-      { ...s, shields: [9] },
-      { ...s, launcher: Infinity },
-      { ...s, phase: "win" },
-    ])
-      expect(validPalm(bad)).toBe(false);
-  });
-});
+// Palm Patrol's 2D engine is retired (PP1.17); the 3D grove's rules are held by tests/patrol-*.test.ts.
 describe("Beach Ball feel rules", () => {
   it("authors 56 valid levels and world twists with five/seven-point goals", () => {
     expect(beachLevels.map((l) => l.id)).toEqual(allLevelIds);

@@ -14,7 +14,6 @@ import type { PatrolView } from '../src/arcade/games/palm-patrol/patrol/view';
 import type { StageView } from '../src/arcade/games/palm-patrol/play/scene';
 import type { PatrolSurfaceProps } from '../src/arcade/games/palm-patrol/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
-import type { WorldId } from '../src/arcade/types';
 
 const runtime = vi.hoisted(() => ({
   os: 'ios',
@@ -460,16 +459,11 @@ describe('the side stats on a narrow short window', () => {
 
 describe('the frame meter and the grove\'s memory', () => {
   it('counts playing frames over restarts until the map, and shows only on a 3D round\'s Pause sheet in a test build', async () => {
-    const ON = new Set<WorldId | 'endless'>(['w1', 'endless']);
-    const sheet = async (level: React.ComponentProps<typeof PalmPauseMeter>['level'], on?: Set<WorldId | 'endless'>) => {
+    const sheet = async (level: React.ComponentProps<typeof PalmPauseMeter>['level']) => {
       let r!: ReactTestRenderer;
-      await act(async () => { r = create(<PalmPauseMeter level={level} on={on}/>); });
+      await act(async () => { r = create(<PalmPauseMeter level={level}/>); });
       return r.toJSON() as { props: { testID?: string }; children: unknown } | null;
     };
-    // With an empty switch passed in, the Pause sheet has nothing new.
-    const OFF = new Set<WorldId | 'endless'>();
-    expect(await sheet(W1, OFF)).toBeNull();
-    expect(await sheet('endless', OFF)).toBeNull();
     await mount();
     await frames(0.5);
     const first = palmTally().frames;
@@ -478,20 +472,15 @@ describe('the frame meter and the grove\'s memory', () => {
     await mount({ seed: 9 });
     await frames(0.5);
     expect(palmTally().frames).toBeGreaterThan(first + 20);
-    const shown = await sheet(W1, ON);
+    const shown = await sheet(W1);
     expect(shown?.props.testID).toBe('palm-frame-meter');
     expect(JSON.stringify(shown)).toMatch(/Frame meter \(test build\)/);
     expect(JSON.stringify(shown)).toMatch(/% of frames slower than 33 ms/);
-    // The gate build ships the switch with every world, Number Grove and Endless (PP1.16), so each shows the meter
-    // as the app runs. A world a test's own set leaves on the 2D board (World 2 and Number Grove, with only World 1
-    // and Endless on) shows nothing.
-    const { palmLevel } = await import('../src/arcade/games/palm-patrol/engine');
-    for (const level of [W1, 'endless' as const, patrolLevel('w2-1')!, patrolLevel('w6-8')!, palmLevel('w2-1'), palmLevel('learn-1'), palmLevel('learn-8')]) {
+    // Every world, Number Grove and Endless play the 3D grove (PP1.17), so each shows the meter in a test build.
+    const { groveLevel } = await import('../src/arcade/games/palm-patrol/patrol/numberGrove');
+    for (const level of [W1, 'endless' as const, patrolLevel('w2-1')!, patrolLevel('w6-8')!, groveLevel('learn-1')!, groveLevel('learn-8')!]) {
       expect((await sheet(level))?.props.testID, level === 'endless' ? level : level.id).toBe('palm-frame-meter');
     }
-    expect(await sheet(patrolLevel('w2-1')!, ON)).toBeNull();
-    expect(await sheet(palmLevel('w2-1'), ON)).toBeNull();
-    expect(await sheet(palmLevel('learn-1'), ON)).toBeNull();
     // Paused frames never count.
     await update({ active: false });
     const paused = palmTally().frames;
@@ -501,7 +490,7 @@ describe('the frame meter and the grove\'s memory', () => {
     expect(palmTally().frames).toBe(0);
     // Outside a test build the sheet shows nothing.
     runtime.meter = false;
-    expect(await sheet(W1, ON)).toBeNull();
+    expect(await sheet(W1)).toBeNull();
   });
 
   it('calls a picture that stands still slow, though the board draws on every tick', async () => {

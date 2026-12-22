@@ -1,6 +1,6 @@
 /**
- * PP1.16 (issue #240): Palm Patrol on the real arcade screen and the real store with the switch as it ships. Nothing
- * here touches the switch: a level from each later world, and Number Grove, is picked on the map, shown, played,
+ * PP1.16 (issue #240): Palm Patrol on the real arcade screen and the real store, as it ships (one 3D entry since
+ * PP1.17): a level from each later world, and Number Grove, is picked on the map, shown, played,
  * paused and finished. The round gets the 3D board under the slim bar, "Show me" its 3D words and spoken intro, the
  * Pause sheet its meter, and the result card the launcher. Number Grove's round also records its learning: on its own
  * as independent, with Help or Helper as helped, in a save the previous version's rules accept.
@@ -17,10 +17,9 @@ import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from "../src/arcade/ArcadeScree
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, type GameProgress } from "../src/arcade/progress";
 import type { LevelId } from "../src/arcade/types";
-import { palmLevels } from "../src/arcade/games/palm-patrol/engine";
 import { groveLevel, groveResult, type GroveState } from "../src/arcade/games/palm-patrol/patrol/numberGrove";
 import { playGrove } from "../src/arcade/games/palm-patrol/patrol/numberGroveBot";
-import { patrolLevel } from "../src/arcade/games/palm-patrol/patrol/levels";
+import { patrolLevel, patrolLevels } from "../src/arcade/games/palm-patrol/patrol/levels";
 import { groveProvedPool, groveTerminal, GROVE_GOAL } from "../src/arcade/games/palm-patrol/play/numberGrove";
 import { GROVE_SPEECH, GROVE_TEACHING, PATROL_GOAL, PATROL_SPEECH, PATROL_TEACHING } from "../src/arcade/games/palm-patrol/play/words";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -138,7 +137,7 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: (props: Record<string, unknown>) => React.createElement("mock-palm-2d", props) }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const palm = arcadeGames.find(g => g.id === "palm-patrol")!;
@@ -149,7 +148,7 @@ const pressLabel = (label: string) => act(async () => { root!.root.findAll(n => 
 
 /** A made-up child with every world open and the Starlight launcher, saved as the app saves them. */
 function saveWith(helper = false) {
-  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(palmLevels.filter(l => l.world !== "learn").slice(0, 20).map(l => [l.id, 3]));
+  const stars: Partial<Record<LevelId, 1 | 2 | 3>> = Object.fromEntries(patrolLevels.slice(0, 20).map(l => [l.id, 3]));
   const progress: GameProgress = { ...emptyGameProgress(), stars, openWorlds: openedWorlds(stars), outfit: "starlight", unlockedOutfits: openedOutfits(stars), coached: true };
   const person = { ...emptyArcadeLearner(), helper, games: { "palm-patrol": progress } };
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester"), arcade: { ...emptyArcade(), unlockAll: true, people: { tester: person } } });
@@ -211,7 +210,7 @@ describe("Worlds 2 to 6 on the arcade screen, as the game ships", () => {
       expect(lesson.words).toBe(PATROL_TEACHING);
       expect(lesson.said).toEqual([PATROL_SPEECH, PATROL_SPEECH, PATROL_SPEECH]);
       const [board] = all("mock-patrol");
-      expect([all("mock-patrol").length, all("mock-grove").length, all("mock-palm-2d").length]).toEqual([1, 0, 0]);
+      expect([all("mock-patrol").length, all("mock-grove").length]).toEqual([1, 0]);
       expect(board.props).toMatchObject({ level, scenery: [level.world], outfit: "starlight" });
       slimBar(board);
       await pauseShowsMeter(id);
@@ -234,7 +233,7 @@ describe("Number Grove on the arcade screen, as the game ships", () => {
   };
   async function finish(id: LevelId, end: ReturnType<typeof played>) {
     const [board] = all("mock-grove");
-    expect([all("mock-patrol").length, all("mock-grove").length, all("mock-palm-2d").length]).toEqual([0, 1, 0]);
+    expect([all("mock-patrol").length, all("mock-grove").length]).toEqual([0, 1]);
     expect(board.props).toMatchObject({ level: groveLevel(id), outfit: "starlight" });
     slimBar(board);
     await pauseShowsMeter(id);

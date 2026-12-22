@@ -2,9 +2,9 @@
  * Number Grove in 3D as pure rules (spec-palm-patrol: "Number Grove (the learning world)", "Controls and
  * access", "Pausing and Helper mid-round", "Goals, score, saves"). No screen, React or three.js.
  *
- * The eight untimed math levels, learn-1 to learn-8, keep today's level ids, names, fact counts and goals, and
- * draw every fact with today's own generator (`palmFactDraw` in ../engine.ts); the worked hint is today's
- * `palmWorkedHint`, so the 2D and 3D games share one engine for the maths. Three beetles hover at y = 156
+ * The eight untimed math levels, learn-1 to learn-8, keep the level ids, names, fact counts and goals they
+ * shipped with in 3.0, and draw every fact with the same generator (`palmFactDraw`) and worked hint
+ * (`palmWorkedHint`), moved here from the old 2D engine word for word. Three beetles hover at y = 156
  * (x = 72, 180 and 288), each wearing a number. There is no timer, no dive, no heart, no power-up and no
  * breather. The child answers by tapping a beetle (the Islander glides under it in 0.14 s and tosses), or by
  * sliding and pressing as today: each fresh press glides to the finger and tosses once, and a held finger
@@ -14,8 +14,7 @@
  * Time runs in whole ticks of 1/300 s, as the arcade rules do, so a round depends only on its inputs and the
  * total time, never on how a caller cuts that time into frames.
  */
-import { type ArcadeLevel, type ArcadeResult, type LevelId } from "../../../types";
-import { palmFactDraw, palmLevel as todayLevel, palmWorkedHint } from "../engine";
+import { nextRandom, type ArcadeLevel, type ArcadeResult, type LevelId } from "../../../types";
 import {
   CLEAR_BEAT_TICKS,
   HUSK_RADIUS,
@@ -34,13 +33,21 @@ import {
   ticksOf,
 } from "./tuning";
 
-/** A Number Grove level: today's card (id, name, goals) and the number of facts a round asks. */
+/** A Number Grove level: its card (id, name, goals) and the number of facts a round asks. */
 export type GroveLevel = ArcadeLevel & { readonly world: "learn"; readonly facts: number };
 
-/** The eight Number Grove levels, learn-1 to learn-8, with today's names, goals and fact counts. */
+const GROVE_NAMES = ["Little sums", "One more", "Make five", "Take away", "Make ten", "Double up", "Ten and more", "Math grove"];
+/** The eight Number Grove levels, learn-1 to learn-8: three facts in levels 1 and 2, four in 3 to 5, five in 6 to 8. */
 export const groveLevels: readonly GroveLevel[] = Array.from({ length: 8 }, (_, i) => {
-  const today = todayLevel(`learn-${i + 1}` as LevelId);
-  return { id: today.id, world: "learn" as const, index: today.index, name: today.name, goals: today.goals, facts: today.facts };
+  const index = i + 1, facts = 3 + Math.floor(index / 3);
+  return {
+    id: `learn-${index}` as LevelId,
+    world: "learn" as const,
+    index,
+    name: GROVE_NAMES[i],
+    goals: [`Match ${facts} math facts`, "At most 1 wrong answer", "Every answer right first time"] as const,
+    facts,
+  };
 });
 export const groveLevel = (id: LevelId): GroveLevel | null => groveLevels.find((l) => l.id === id) ?? null;
 /** The skill a cleared level credits: taking away in levels 4, 7 and 8, adding in the rest (as today). */
@@ -177,7 +184,37 @@ export function pickAt(x: number, y: number): Slot | null {
   return x < PICK_SPLITS[0] ? 0 : x < PICK_SPLITS[1] ? 1 : 2;
 }
 
-/** The fact a round asks after `matched` facts, drawn from the random state `rng` by today's generator. */
+/**
+ * One Number Grove math fact: Number Grove level `index` (1 to 8), the round's `count`-th fact (from 0), drawn
+ * from the random state `seed`. Levels 1 to 3 add within 5, 4 takes away, 5 adds within 10, 6 doubles, and 7
+ * and 8 add and take away in turn within 20. `values` are the three beetles' numbers, left to right: the answer
+ * in one place and one more and one less in the others.
+ */
+export function palmFactDraw(index: number, count: number, seed: number): { seed: number; prompt: string; answer: number; values: number[] } {
+  "worklet";
+  const limit = index < 4 ? 5 : index < 7 ? 10 : 20;
+  let [next, r] = nextRandom(seed);
+  const a = 1 + Math.floor((r * limit) / 2);
+  [next, r] = nextRandom(next);
+  const b = 1 + Math.floor((r * limit) / 2),
+    subtract = index === 4 || (index >= 7 && count % 2 === 1),
+    double = index === 6;
+  const answer = subtract ? a : double ? a * 2 : a + b,
+    prompt = subtract ? `${a + b} − ${b} = ?` : `${a} + ${double ? a : b} = ?`;
+  [next, r] = nextRandom(next);
+  const slot = Math.floor(r * 3),
+    others = [answer + 1, Math.max(0, answer - 1)];
+  return { seed: next, prompt, answer, values: [0, 1, 2].map((i) => (i === slot ? answer : others[i > slot ? i - 1 : i])) };
+}
+
+/** Countable groups use the exact operands that generated the answer targets. */
+export function palmWorkedHint(s: Pick<GroveState, "prompt" | "answer">) {
+  "worklet";
+  const [a, b] = s.prompt.match(/\d+/g)!.map(Number), subtract = s.prompt.includes("−");
+  return { answer: s.answer, text: subtract ? `${a} take away ${b} leaves ${s.answer}. Aim for ${s.answer}.` : `${a} and ${b} together make ${s.answer}. Aim for ${s.answer}.`, groups: subtract ? [Array.from({ length: a }, (_, i) => i >= b)] : [Array(a).fill(true) as boolean[], Array(b).fill(true) as boolean[]] };
+}
+
+/** The fact a round asks after `matched` facts, drawn from the random state `rng` by `palmFactDraw`. */
 export function drawFact(level: GroveLevel, matched: number, rng: number) {
   return palmFactDraw(level.index, matched, rng);
 }
@@ -444,7 +481,7 @@ export function groveFixedResult(s: GroveState): GroveResult | null {
   };
 }
 
-/** The worked hint for the fact now asked: today's own words and countable groups for its exact operands. */
+/** The worked hint for the fact now asked: its words and countable groups for its exact operands. */
 export const groveHint = (s: Pick<GroveState, "prompt" | "answer">) => palmWorkedHint(s);
 
 /** What the board draws: one entry a beetle, left to right. */

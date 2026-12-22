@@ -6,8 +6,7 @@ import { createFlight, flightStep, flightTransition } from "../src/arcade/games/
 import { createRun, runStep, runTransition } from "../src/arcade/games/lagoon-run/engine";
 import { flightLevels, runLevels } from "../src/arcade/games/scrolling/content";
 import { flightFrame } from "../src/arcade/games/scrolling/commands";
-import { flightHud, runHud, palmHud, beachHud } from "../src/arcade/publication";
-import { createPalm, palmLevels, palmTransition } from "../src/arcade/games/palm-patrol/engine";
+import { flightHud, runHud, beachHud } from "../src/arcade/publication";
 import { createBeach, beachLevels } from "../src/arcade/games/beach-ball/engine";
 import { worldIds } from "../src/arcade/types";
 import { worldPalettes, nightPalettes, worldMotifs, worldIndex } from "../src/arcade/worlds";
@@ -70,8 +69,8 @@ describe("UI-owned mailbox", () => {
 });
 describe("compact changed HUD publication", () => {
   it("excludes simulation arrays, clocks, poses and RNG from ordinary play payloads", () => {
-    const f = createFlight(flightLevels[0], 2), r = createRun(runLevels[0], 2), p = createPalm(palmLevels[0], 2), b = createBeach(beachLevels[0], 2);
-    for (const [state, payload] of [[f, flightHud(f)], [r, runHud(r)], [p, palmHud(p)], [b, beachHud(b)]] as const) {
+    const f = createFlight(flightLevels[0], 2), r = createRun(runLevels[0], 2), b = createBeach(beachLevels[0], 2);
+    for (const [state, payload] of [[f, flightHud(f)], [r, runHud(r)], [b, beachHud(b)]] as const) {
       for (const key of ["seed", "gates", "rows", "beetles", "husks", "balls", "effects", "time", "travel"]) expect(payload).not.toHaveProperty(key);
       expect(JSON.stringify(payload).length).toBeLessThan(JSON.stringify(state).length * .8);
     }
@@ -82,10 +81,10 @@ describe("compact changed HUD publication", () => {
     expect(samePublication(flightHud(s), flightHud({ ...s, score: 1 }))).toBe(false);
     expect(samePublication(runHud(createRun(runLevels[0], 2)), runHud(createRun(runLevels[0], 2)))).toBe(true);
   });
-  it("retains learning-only facts/answers and avoids copying unchanged launcher input", () => {
-    const f = createFlight(flightLevels.find(l => l.world === "learn")!, 2), p = createPalm(palmLevels.find(l => l.world === "learn")!, 2);
-    expect(flightHud(f).facts).toHaveLength(4); expect(flightHud(f).next).toBeDefined(); expect(palmHud(p).answers).toHaveLength(3);
-    expect(palmTransition(p, { type: "move", x: p.launcher })).toBe(p);
+  // Palm Patrol's 2D HUD payload and launcher are retired (PP1.17); the 3D grove's HUD is held by its own tests.
+  it("retains learning-only facts", () => {
+    const f = createFlight(flightLevels.find(l => l.world === "learn")!, 2);
+    expect(flightHud(f).facts).toHaveLength(4); expect(flightHud(f).next).toBeDefined();
   });
 });
 it("supplies a distinct palette and motif for every WorldId", () => {

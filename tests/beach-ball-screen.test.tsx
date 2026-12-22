@@ -95,7 +95,7 @@ vi.mock('../src/arcade/games/beach-ball/play/ShowMe', () => ({ BeachLesson: () =
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // The flag turns on the worlds a test names, Free Play included; otherwise the shipped, empty switch decides.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();

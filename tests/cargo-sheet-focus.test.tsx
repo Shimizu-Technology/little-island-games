@@ -119,7 +119,7 @@ vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null 
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => '' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 // This test's own switch: World 1 and Free Play play in 3D. Every reader of CARGO_3D (the play entry, the
 // lazy board and the Pause sheet's controls) reads it through this module.

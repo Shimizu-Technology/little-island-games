@@ -1,38 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { HIDDEN_POSE, interpolatePoses } from "../src/arcade/poses";
-import { palmPoses, beachPoses } from "../src/arcade/action/poses";
+import { beachPoses } from "../src/arcade/action/poses";
 import { arenaTransform } from "../src/arcade/action/arena";
-import { createPalm, palmLevels } from "../src/arcade/games/palm-patrol/engine";
 import { createBeach, beachLevels } from "../src/arcade/games/beach-ball/engine";
 import { createCargo, cargoLevels, landingRow, pieceCells } from "../src/arcade/games/canoe-cargo/engine";
 import { cargoPoses } from "../src/arcade/games/canoe-cargo/poses";
-import { palmHud } from "../src/arcade/publication";
 const arena = arenaTransform(360, 600);
 describe("art v3 through kit v3 interpolation", () => {
+  // Palm Patrol's 2D poses are retired (PP1.17); the shared interpolation rules they showed are checked on plain poses.
   it("keeps authored frame indices discrete while moving at half steps", () => {
-    const s = createPalm(palmLevels[0], 42), t = { ...s, time: .16, launcher: s.launcher + 10, cooldown: .2 };
-    const a = palmPoses(s, arena, false, 0), b = palmPoses(t, arena, false, 0);
+    const a = [{ x: 40, y: 300, frame: 0 }], b = [{ x: 50, y: 300, frame: 1 }];
     const mid = interpolatePoses(a, b, .5);
-    expect(mid[0].frame).toBe(b[0].frame); expect(b[0].frame).not.toBe(a[0].frame);
-    expect(mid[57].frame).toBe(1); expect(mid[57].x).toBe(a[57].x + 5);
-    expect(palmPoses({ ...s, cooldown: .12 }, arena, false, 0)[57].frame).toBe(2);
-    expect(palmPoses(s, arena, false, 0)[57].frame).toBe(0);
+    expect(mid[0].frame).toBe(b[0].frame); expect(mid[0].x).toBe(a[0].x + 5);
     for (const alpha of [0, .1, .5, .9, 1]) for (const p of interpolatePoses(a, b, alpha)) if (p.frame !== undefined) expect(Number.isInteger(p.frame)).toBe(true);
   });
-  it("snaps recycled Palm groups and their entrance, then interpolates within a group", () => {
-    const s = createPalm(palmLevels[0], 42), next = { ...s, relay: s.relay + 1 };
-    const a = palmPoses(s, arena, false, 0), b = palmPoses(next, arena, false, 1), c = palmPoses(next, arena, false, .5);
+  it("snaps a recycled slot and its entrance, then interpolates within the same actor", () => {
+    const a = [{ x: 40, y: 300, identity: 1 }], b = [{ x: 60, y: 120, identity: 2 }], c = [{ x: 60, y: 140, identity: 2 }];
     expect(interpolatePoses(a, b, .5)[0]).toBe(b[0]);
     expect(interpolatePoses(b, c, .5)[0].y).toBeCloseTo((b[0].y + c[0].y) / 2);
-    expect(palmHud(next)).toMatchObject({ relay: 2, relays: palmLevels[0].relays, waves: palmLevels[0].waves });
-    expect(palmPoses(s, arena, false, 0)).toHaveLength(88);
-  });
-  it("keeps Reduce Motion art still without hiding gameplay", () => {
-    const s = { ...createPalm(palmLevels[0], 42), time: .16, cooldown: .2 };
-    const quiet = palmPoses(s, arena, true, 1), normal = palmPoses(s, arena, false, 0);
-    expect(quiet[0]).toMatchObject({ frame: 0, opacity: 1, angle: 0 });
-    expect(quiet[0].x).toBe(normal[0].x); expect(quiet[0].y).toBe(normal[0].y);
-    expect(quiet[57].frame).toBe(0);
   });
   it("preserves all 72 Beach slots, snaps wall sparks and interpolates moving balls/trails", () => {
     const s = createBeach(beachLevels[0], 42);

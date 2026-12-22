@@ -142,7 +142,7 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Today's goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props), PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props) }));
 
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];

@@ -83,7 +83,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   // Every real entry as it is, except that its board is a stand-in that records what the screen gives it, and counts its mounts.

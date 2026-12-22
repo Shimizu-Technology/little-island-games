@@ -79,7 +79,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Beach Ball's 3D switch is empty on this branch. The flag turns on its first world (or the worlds a test names, Free Play included), so the opt-in can be seen on.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();

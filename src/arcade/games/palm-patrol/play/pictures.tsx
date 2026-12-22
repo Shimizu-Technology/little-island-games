@@ -4,7 +4,7 @@
  * picture shows the Islander with the launcher in the design chosen in the closet (the family's answer to
  * Q1). The Islander keeps the child's own look; only the launcher changes. The colours are the 3D
  * launcher's own (`three/launcherLook.ts`). This module is drawing code only: no grove, engine, save or
- * sound (tests/arcade-art-imports.test.ts guards this). The stickers keep today's illustrated picture.
+ * sound (tests/arcade-art-imports.test.ts guards this). The stickers keep their illustrated picture.
  */
 import React from 'react';
 import { View } from 'react-native';

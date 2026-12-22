@@ -76,19 +76,10 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// These headers were recorded with Palm Patrol's 3D off switch empty too, so this file empties it the same way
-// before the game list loads and puts its worlds back at the end (PP1.11 ships World 1 and Endless on). Palm
-// Patrol's 3D header is held by tests/patrol-switch.test.ts.
-const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
-  const served = actual.PALM_3D as Set<string>;
-  palmPrior.worlds = [...served]; served.clear();
-  return actual;
-});
-// Canoe Cargo's switch is emptied the same way (tests/helpers/cargo-switch.ts). Its 3D header is held by
-// tests/cargo-play-switch.test.ts.
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
+// These headers were recorded with Canoe Cargo's 3D off switch empty, so this file empties it before the game list
+// loads (tests/helpers/cargo-switch.ts). Its 3D header is held by tests/cargo-play-switch.test.ts. Palm Patrol has
+// only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with every world on.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
@@ -133,10 +124,6 @@ afterEach(async () => {
 });
 
 afterAll(restoreCargoSwitch);
-afterAll(async () => {
-  const palm = (await import('../src/arcade/games/palm-patrol/play/switch')).PALM_3D as Set<string>;
-  palm.clear(); for (const w of palmPrior.worlds) palm.add(w);
-});
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {} });

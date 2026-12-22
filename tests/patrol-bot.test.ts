@@ -160,14 +160,13 @@ describe("the proved 48-level pool", () => {
     }
   });
 
-  it("leaves today's 2D certified seeds alone, and the 3D pool serves every world and Endless for the gate build", () => {
+  it("writes the 3D pool, the only seeds every world and Endless are served", () => {
     const script = readFileSync("scripts/arcade/prove-patrol.ts", "utf8");
     expect(script).not.toMatch(/certified\.ts["'`]/);
     expect(script).toContain('"src/arcade/games/palm-patrol/patrol/proved.ts"');
-    // The switch lives in play/switch.ts, which imports nothing; play/choose.ts re-exports it. PP1.16 ships it
-    // holding every world, Number Grove and Endless, so every arcade level and Endless draw on the 3D pool.
-    const swtch = "src/arcade/games/palm-patrol/play/switch.ts";
-    if (existsSync(swtch)) expect(readFileSync(swtch, "utf8")).toMatch(/PALM_3D[^=]*=\s*new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\)/);
+    // PP1.17 retired the 2D game's certified pools and the switch: no certified file is left to write.
+    expect(existsSync("src/arcade/games/palm-patrol/certified.ts")).toBe(false);
+    expect(existsSync("src/arcade/games/palm-patrol/play/switch.ts")).toBe(false);
   });
 
   for (const level of patrolLevels.filter((l) => l.world === "w1"))

@@ -10,7 +10,6 @@ import type React from "react";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { PALM_3D } from "../src/arcade/games/palm-patrol/play/switch";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeLevel } from "../src/arcade/types";
@@ -33,18 +32,9 @@ vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
-// Palm Patrol builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
+// Canoe Cargo builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
-const palmPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock("../src/arcade/games/palm-patrol/play/switch", async importOriginal => {
-  const actual = await importOriginal<typeof import("../src/arcade/games/palm-patrol/play/switch")>();
-  const served = actual.PALM_3D as Set<string>;
-  palmPrior.worlds = [...served]; served.clear();
-  return actual;
-});
-afterAll(() => { const served = PALM_3D as Set<string>; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
-// Canoe Cargo builds its entry from its switch the same way, so its switch is emptied before that too.
 vi.mock("../src/arcade/games/canoe-cargo/play/switch", async importOriginal => (await import("./helpers/cargo-switch")).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
 
@@ -52,19 +42,13 @@ const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
   it("gives every game the same words and the same lesson as before, for every level and Free Play, alone and together", () => {
-    // Rail Parade gives its levels their own words (tests/rail-lesson-text.test.ts), so it is not checked here.
-    // Palm Patrol's switch was emptied before the play entries were built (above), so its entry is today's own.
-    expect(palmPrior.worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    expect(PALM_3D.size).toBe(0);
-    expect(arcadePlays["palm-patrol"].helperDetailInFreePlay).toBeUndefined();
-    // Canoe Cargo's was emptied the same way, so its entry is today's own too.
+    // Rail Parade and Palm Patrol give their levels their own words (tests/rail-lesson-text.test.ts,
+    // tests/patrol-lesson-text.test.ts and tests/patrol-entry.test.ts), so they are not checked here.
+    // Canoe Cargo's switch was emptied before the play entries were built (above), so its entry is today's own.
     expect(CARGO_3D.size).toBe(0);
     expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
     const helped = checkEveryGame();
-    // Palm Patrol's Free Play Helper line is checked, alone and together, not skipped.
-    expect(helped.has("palm-patrol endless alone")).toBe(true);
-    expect(helped.has("palm-patrol endless together")).toBe(true);
-    // So is Canoe Cargo's.
+    // Canoe Cargo's Free Play Helper line is checked, alone and together, not skipped.
     expect(helped.has("canoe-cargo endless alone")).toBe(true);
     expect(helped.has("canoe-cargo endless together")).toBe(true);
   });
@@ -74,7 +58,7 @@ describe("lesson and Helper copy by level", () => {
 function checkEveryGame() {
   let checked = 0;
   const helped = new Set<string>();
-  for (const game of arcadeGames.filter(g => g.id !== "rail-parade")) {
+  for (const game of arcadeGames.filter(g => g.id !== "rail-parade" && g.id !== "palm-patrol")) {
     const play = arcadePlays[game.id];
     const levels: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
     for (const level of levels) {
@@ -103,7 +87,7 @@ function checkEveryGame() {
       }
     }
   }
-  // Every game but Rail Parade, its 56 levels and Free Play, alone and together.
-  expect(checked).toBe((arcadeGames.length - 1) * 57 * 2);
+  // Every game but Rail Parade and Palm Patrol, its 56 levels and Free Play, alone and together.
+  expect(checked).toBe((arcadeGames.length - 2) * 57 * 2);
   return helped;
 }

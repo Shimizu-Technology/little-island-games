@@ -1,7 +1,7 @@
 /**
  * Number Grove's validator (spec-palm-patrol: "Writes that can't happen"): every state a real round reaches
  * passes, and a damaged one is refused by one of the rules below, never by an exception. The facts are drawn
- * again from the round's seed with today's generator, so a changed prompt, answer, beetle number or random
+ * again from the round's seed with the shared generator (`palmFactDraw`), so a changed prompt, answer, beetle number or random
  * state is refused too.
  */
 import type { LevelId } from "../../../types";

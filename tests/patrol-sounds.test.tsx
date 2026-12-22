@@ -1,6 +1,6 @@
 /**
  * PP1.09: Palm Patrol's 3D grove sounds through the arcade's own player. The arcade's older tone tables stay
- * exactly as they were, the grove's own sounds load only while a world plays the 3D grove, two cues that fire
+ * exactly as they were, the grove's own sounds load with Palm Patrol (every world plays the 3D grove since PP1.17), two cues that fire
  * together both play, every cue follows the sound setting, and each is felt with the weight the spec gives it.
  */
 import React from 'react';
@@ -10,7 +10,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import { useArcadeAudio } from '../src/arcade/audio';
-import { PALM_3D } from '../src/arcade/games/palm-patrol/play/choose';
 import { patrolTone, patrolTones, WRONG_ANSWER } from '../src/arcade/games/palm-patrol/play/reactions';
 import type { PatrolMoment } from '../src/arcade/games/palm-patrol/play/moments';
 
@@ -37,14 +36,9 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AccessibilityInfo: {} 
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/**
- * The switch each test sets for itself (spec: "Off switch"). PP1.11 ships it with World 1 and Endless; each test
- * starts from an empty set and adds the worlds it needs, and afterwards the shipped worlds go back.
- */
-const world = PALM_3D as Set<string>, shipped = [...world];
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); world.clear(); });
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; world.clear(); for (const w of shipped) world.add(w); vi.unstubAllGlobals(); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
 function Host({ settings }: { settings: Settings }) {
@@ -101,27 +95,7 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
     expect(combos).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map(i => `../../assets/arcade/kit/combo-${i}.wav`));
   });
 
-  it('loads none of the grove\'s sounds while PALM_3D is empty, so today\'s 2D board loads exactly what it did', async () => {
-    await show();
-    expect(palmPlayers()).toEqual([]);
-    // By name: the arcade's shared tones without Shell Song's own shell-5, one voice each, exactly as before PP1.09.
-    const shared = ['audio/tap.wav', 'arcade/shell-0.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav',
-      ...[0, 1, 2, 3, 4].map((i) => `arcade/shell-${i}.wav`)];
-    expect(mock.players.map((p) => p.source.replace(/^.*\/assets\//, '')).sort()).toEqual(shared.sort());
-    expect(mock.players).toHaveLength(10);
-    sound('net');
-    expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);
-  });
-
-  it('loads every grove sound as it ships for the gate build, with every world, Number Grove and Endless on', async () => {
-    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-    for (const w of shipped) world.add(w);
-    await show();
-    expect([...new Set(palmPlayers().map(p => p.source.match(PALM)![1]))].sort()).toEqual([...PALM_KEYS].sort());
-  });
-
-  it('loads every grove sound once a world plays the 3D grove: two voices for the toss and the net, one for each other cue', async () => {
-    world.add('palm-grove');
+  it('loads every grove sound with the arcade\'s shared tones: two voices for the toss and the net, one for each other cue', async () => {
     await show();
     const files = palmPlayers().map(p => p.source.match(PALM)![1]);
     expect([...new Set(files)].sort()).toEqual([...PALM_KEYS].sort());
@@ -130,7 +104,6 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
   });
 
   it('plays each moment\'s own clip', async () => {
-    world.add('palm-grove');
     await show();
     for (const moment of ['toss', 'bonk', 'net', 'crown-net', 'shield', 'heart', 'dive', 'drop', 'twin', 'repair', 'crown-in', 'breather'] as const) {
       const before = played(patrolTone(moment)!.tone);
@@ -142,7 +115,6 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
   });
 
   it('plays two cues that fire together, and a cue that comes again before its voice is free waits for it rather than being dropped', async () => {
-    world.add('palm-grove');
     await show();
     // One frame can bring a net, a power-up bubble and the wave clear; a quick toss can follow a net.
     sound('net'); sound('drop'); sound('wave-clear');
@@ -158,7 +130,6 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
   });
 
   it('is silent with the sound setting or the effects setting off', async () => {
-    world.add('palm-grove');
     for (const settings of [{ ...on, sound: false }, { ...on, effects: false }]) {
       await show(settings);
       for (const tone of patrolTones()) audio.tone(tone.tone, tone.haptic);
@@ -168,7 +139,6 @@ describe('Palm Patrol 3D sounds in the arcade player', () => {
   });
 
   it('is felt as the spec says: a light tick on a toss, a crisp pop on a net, a warm pulse on a power-up or a clear, a soft thud on a shield or a heart, and nothing on a wrong answer', async () => {
-    world.add('palm-grove');
     await show();
     const feelOf = (run: () => void) => {
       vi.clearAllMocks();

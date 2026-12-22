@@ -80,18 +80,11 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
-// Palm Patrol ships every world in 3D (PP1.16), whose rounds draw the slim bar and never this usual header, so its
-// switch is emptied before plays.tsx builds its entry, the same way, and its worlds go back at the end.
-const palmPrior = vi.hoisted(() => ({ worlds: [] as string[], served: undefined as Set<string> | undefined }));
-vi.mock('../src/arcade/games/palm-patrol/play/switch', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/palm-patrol/play/switch')>();
-  palmPrior.served = actual.PALM_3D as Set<string>;
-  palmPrior.worlds = [...palmPrior.served]; palmPrior.served.clear();
-  return actual;
-});
-afterAll(() => { const served = palmPrior.served!; served.clear(); for (const w of palmPrior.worlds) served.add(w); });
+// Palm Patrol has only its 3D grove (PP1.17), whose rounds draw the slim bar and never this usual header
+// (tests/patrol-entry.test.ts holds its header modes), so this file checks that none of its rounds draws it.
+const SLIM_ONLY = new Set(['palm-patrol']);
 // Every game's real play entry, its header mode included, with boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
@@ -218,7 +211,8 @@ describe('the round header on a phone at the largest text', () => {
       await act(async () => { r.unmount(); }); root = undefined;
     }
     expect(fails).toEqual([]);
-    expect(measured, `${game.id} draws the usual header in a round on some phone`).toBeGreaterThan(0);
+    if (SLIM_ONLY.has(game.id)) expect(measured, `${game.id} draws only its slim bar in a round`).toBe(0);
+    else expect(measured, `${game.id} draws the usual header in a round on some phone`).toBeGreaterThan(0);
   });
 });
 

@@ -3,8 +3,7 @@
  * scenery in its own palette, under every Home sky and weather; every wave shape, dive and W5–W6 shield gap
  * is drawn where the rules put it, within 3 u, on the proved seeds' replays; Endless eases to the next world
  * every 4 waves with no jump, no pause and no change of rules; and every world stays within the frame budget
- * and frees all it builds. The cycle is checked with a test's own set, whatever the exported PALM_3D holds
- * (World 1 and Endless since PP1.11).
+ * and frees all it builds. Endless moves through all six worlds, as every world plays the 3D grove (PP1.17).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,7 +12,6 @@ import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmospher
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { outfitIds } from '../src/arcade/progress';
 import { palmWorlds } from '../src/arcade/registry';
-import type { WorldId } from '../src/arcade/types';
 import { decodeInputs, replayInputs, type BotEngine } from '../src/arcade/games/palm-patrol/patrol/bot';
 import { createPatrolIn, patrolEngine, type PatrolState } from '../src/arcade/games/palm-patrol/patrol/engine';
 import { slotAt } from '../src/arcade/games/palm-patrol/patrol/grove';
@@ -49,8 +47,6 @@ const DEVICES = [
   { label: '1180x820', w: 1180, h: 820, top: 24, bottom: 20 },
 ] as const;
 const LATER: readonly GroveWorldId[] = ['w2', 'w3', 'w4', 'w5', 'w6'];
-/** A test's own switch with every world and Endless on, apart from the exported PALM_3D. */
-const ALL_ON = new Set<WorldId | 'endless'>(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']);
 const real: BotEngine = { step: patrolEngine.step!, reduce: patrolEngine.reduce };
 const proofs = JSON.parse(readFileSync('tests/fixtures/patrol-proofs.json', 'utf8')) as {
   levels: Record<string, Record<string, { off: string; on: string }>>;
@@ -426,7 +422,7 @@ describe('budget and GPU memory, world by world', () => {
   it('keeps no GPU memory from one Endless round to the next, over ten rounds that each ease through the worlds', () => {
     const live = new Set<BufferGeometry | Material | Texture>();
     const held: number[] = [];
-    const cycle = sceneryCycle('endless', ALL_ON) as readonly GroveWorldId[];
+    const cycle = sceneryCycle('endless') as readonly GroveWorldId[];
     for (let round = 0; round < 10; round++) {
       const stage = new PatrolStage(defaultLook, { launcher: outfitIds[round % 4], atmosphere: { timeOfDay: timesOfDay[round % 3], weather: weatherKinds[round % weatherKinds.length] }, worlds: cycle });
       const from = cycle[round % cycle.length], to = cycle[(round + 1) % cycle.length];
@@ -445,23 +441,18 @@ describe('budget and GPU memory, world by world', () => {
 });
 
 describe('Endless cycles through the worlds every 4 waves', () => {
-  it('cycles only the worlds a test\'s own switch plays in 3D, Coconut Cove first, and repeats after World 6', () => {
-    expect(sceneryCycle('endless', ALL_ON)).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
-    // The exported switch ships every world on for the gate build (PP1.16), so Endless moves through all six; the
-    // checkpoint build's set keeps Endless in Coconut Cove.
+  it('cycles all six worlds, Coconut Cove first, and repeats after World 6', () => {
     expect(sceneryCycle('endless')).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
-    expect(sceneryCycle('endless', new Set<WorldId | 'endless'>(['w1', 'endless']))).toEqual(['w1']);
-    expect(sceneryCycle('endless', new Set<WorldId | 'endless'>(['endless', 'w3', 'w5']))).toEqual(['w1', 'w3', 'w5']);
-    const all = sceneryCycle('endless', ALL_ON);
+    const all = sceneryCycle('endless');
     expect(WAVES_PER_WORLD).toBe(4);
     for (let wave = 1; wave <= 52; wave++) expect(worldForWave(all, wave), `wave ${wave}`).toBe(all[Math.floor((wave - 1) / 4) % 6]);
     expect([1, 4, 5, 8, 9, 21, 24, 25, 28, 29].map(wave => worldForWave(all, wave))).toEqual(['w1', 'w1', 'w2', 'w2', 'w3', 'w6', 'w6', 'w1', 'w1', 'w2']);
     // A level plays in its own world from start to end, whatever the wave.
-    for (const level of patrolLevels) expect(sceneryCycle(level, ALL_ON)).toEqual([level.world]);
+    for (const level of patrolLevels) expect(sceneryCycle(level)).toEqual([level.world]);
   });
 
   it('eases across the 2.0 s break after every fourth wave, smoothly, with no jump, pause or change to the round', () => {
-    const cycle = sceneryCycle('endless', ALL_ON);
+    const cycle = sceneryCycle('endless');
     const seed = provedPatrol.endless.seeds[0], run = proofs.endless.seeds[seed].off;
     const course = courseFor('endless', seed), start = createPatrolIn(course, 'endless', seed, false), inputs = decodeInputs(run.inputs);
     // The round with nothing drawn, for comparison.

@@ -15,9 +15,9 @@ import { levelWorld } from "./games/crab-crossing/crossing/course";
 import { createCrossing, crossingPace } from "./games/crab-crossing/crossing/engine";
 import { longestRun } from "./games/crab-crossing/crossing/fairness";
 import { crossingLevel, crossingLevels, type CrossingLevel } from "./games/crab-crossing/crossing/levels";
-import { palmLevel } from "./games/palm-patrol/engine";
 import { createPatrol, patrolDiveInterval, patrolDiveSpeed, patrolDivers, patrolSwaySpeed } from "./games/palm-patrol/patrol/engine";
 import { courseFor, hpOf, patrolLevel, patrolLevels } from "./games/palm-patrol/patrol/levels";
+import { groveLevel } from "./games/palm-patrol/patrol/numberGrove";
 import { beachLevels, beachStartSpeed, createBeach, paddleWidth } from "./games/beach-ball/engine";
 import { playsBeach3D } from "./games/beach-ball/play/choose";
 import { beachNextServe, courtOf as beachCourtOf, createBeachPlay, paddleWidth as beachPaddleWidth } from "./games/beach-ball/play/engine";
@@ -147,7 +147,7 @@ function table(game: ArcadeId): GameTable {
     case "palm-patrol": {
       // Reads the new patrol table for the 48 arcade levels (PP1.07) at the start of play: sway is steady and
       // never speeds up as beetles thin out, and a level's speeds are the same in every wave and on every seed.
-      // Number Grove (learn-1..8) is still the 2D game and only counts its facts.
+      // Number Grove (learn-1..8) only counts its facts.
       const start = (id: LevelId, helper: boolean) => createPatrol(patrolLevel(id)!, 1, helper);
       const zero = (v: number) => v > 0 ? round(v) : null;
       const work = (id: LevelId) => {
@@ -167,7 +167,7 @@ function table(game: ArcadeId): GameTable {
           { id: "facts", label: "Facts", harder: "up", kind: "workload" },
         ],
         rows: allLevelIds.map(id => {
-          if (!patrolLevel(id)) return { level: id, values: { sway: null, beetles: null, armor: null, nets: null, dive: null, diveSpeed: null, divers: null, facts: palmLevel(id).facts } };
+          if (!patrolLevel(id)) return { level: id, values: { sway: null, beetles: null, armor: null, nets: null, dive: null, diveSpeed: null, divers: null, facts: groveLevel(id)!.facts } };
           const s = start(id, false), w = work(id);
           return { level: id, values: { sway: round(patrolSwaySpeed(s)), beetles: w.beetles, armor: w.armor, nets: w.nets, dive: zero(patrolDiveInterval(s)), diveSpeed: zero(patrolDiveSpeed(s)), divers: patrolDivers(s), facts: null } };
         }),

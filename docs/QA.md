@@ -159,6 +159,16 @@ The steps marked "Not checked" were not run on a device; they are not passes. Th
 
 Automated coverage (`npm test`): the rules, levels and proofs (`tests/parade-*`, including `parade-proofs` for the proof fingerprint), the garden, camera and scene (`tests/rail-garden-*`), the board, steering and lesson (`tests/rail-play*`, `rail-steering`, `rail-chicks-board`, `rail-first-parade`, `rail-lesson*`), access, the arrow pad and the upright lock (`tests/rail-access*`, `rail-upright`), Rilla's pictures (`tests/rail-rilla-pictures`), sounds (`tests/rail-moments`), dares and saves (`tests/rail-dares`, `rail-helped-chain`, `rail-progress`, `rail-play-saves`, with real saves made on the 2D board by 3.0.0 (28) and 4.0.0 (21) in `tests/fixtures/rail-saves/`), and the boundary table (`tests/rail-parade-boundaries`, `tests/arcade-boundaries`).
 
+## Palm Patrol in 3D (phase gate)
+
+The 3D grove is the only Palm Patrol: all six worlds, Number Grove and Endless. The old 2D board, its art, its certified pars and the `PALM_3D` switch that chose between them are gone. The game is described in [ARCADE_GAMES.md](ARCADE_GAMES.md#palm-patrol). Motion and frame rate count only on a device.
+
+Gate journeys: (1) a first toss on W1-1 by a child who can't read the hints; (2) about two minutes of Endless on the iPhone and the iPad, with one Finish and one frame-meter screenshot on the iPad; (3) W2-1's dives, leaf shield and guaranteed power-up, and W3-8's armor, 15 s breather and Crown Beetle; (4) Number Grove level 4 with a wait, one wrong beetle and Help, for two stars; (5) old stars, bests, launcher designs and stickers kept, and the W1-5 dare done with Helper on.
+
+Status: the product owner played build 29 on 22 December 2026 and accepted the full 3D game on family devices. This ledger holds no journey-by-journey notes from that play.
+
+Automated coverage (`npm test`): the rules, levels, bots and proofs (`tests/patrol-grove`, `-dives`, `-powerups`, `-hits`, `-crown-end`, `-worlds*`, `-bot`, `-proofs`, `-pool`, `-validate`, `-run`, `-play`), the entry and the shipped screen (`tests/patrol-entry`, `-shipped-screen`), the grove, camera and scene (`tests/palm-grove-*`, `patrol-drawn`, `-scenery-fixes`), the board, controls and lesson (`tests/patrol-board`, `-control`, `-first-toss`, `-lesson*`), access (`tests/patrol-access*`), Number Grove (`tests/patrol-number-grove*`), pictures, stickers and sounds (`tests/patrol-pictures`, `-stickers`, `-sounds`), dares and saves (`tests/patrol-dares`, `-progress`, with real saves in `tests/fixtures/patrol-saves/`), and the boundary table (`tests/arcade-boundaries`).
+
 ## Native family-preview build path (Library 3.0)
 
 The Library catalog, asset, speech and vector maps (`src/library/{catalog,assets,speech,vectors}.generated.*`) are committed in **default** mode: 0 reviewed items and the 50 legacy Explore topics. Xcode and EAS bundle whatever is on disk, so a native build made straight from a clean checkout silently ships the legacy catalog. (Build 7 of the combined 3.0 QA did exactly that.) Use the committed path:
