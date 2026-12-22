@@ -10,7 +10,8 @@
  * that those pools cover every level.
  * Rail Parade's served seeds are proved by its planning bot instead: `npm run prove:parade` writes
  * parade/proved.ts (scripts/arcade/prove-parade.ts).
- * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays every pooled seed again.
+ * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays Crab Crossing's pooled seeds again;
+ * tests/patrol-proofs.test.ts and tests/patrol-number-grove-proofs.test.ts replay Palm Patrol's.
  */
 import { proveCrossing } from "./prove-crossing";
 
@@ -30,8 +31,10 @@ if (want("palm-patrol")) {
   const { groveLevels } = await import("../../src/arcade/games/palm-patrol/patrol/numberGrove");
   const pools: [string, readonly { id: string }[], Record<string, readonly number[]>][] = [["arcade", patrolLevels, provedPatrol.levels], ["Number Grove", groveLevels, provedGrove.levels]];
   for (const [name, levels, pool] of pools) {
-    const empty = levels.filter((l) => !pool[l.id]?.length).map((l) => l.id);
-    if (empty.length || Object.keys(pool).length !== levels.length) throw new Error(`palm ${name}: no proved seeds for ${empty.join(", ") || "an unknown level"}`);
-    console.log(`palm ${name}: ${levels.length} levels, proved seeds only`);
+    const short = levels.filter((l) => pool[l.id]?.length !== 8).map((l) => l.id);
+    if (short.length || Object.keys(pool).length !== levels.length) throw new Error(`palm ${name}: not eight proved seeds for ${short.join(", ") || "an unknown level"}`);
+    console.log(`palm ${name}: ${levels.length} levels, eight proved seeds each`);
   }
+  if (!provedPatrol.endless.seeds.length) throw new Error("palm Endless: no proved seeds");
+  console.log(`palm Endless: ${provedPatrol.endless.seeds.length} proved seeds`);
 }

@@ -26,8 +26,6 @@ export const BALL_RADIUS = 12,
   PADDLE_Y = [535, 65] as const;
 /** Ball centre plane = drawn paddle face ± drawn ball radius. */
 export const PADDLE_CONTACT = [535 - PADDLE_HEIGHT / 2 - BALL_RADIUS, 65 + PADDLE_HEIGHT / 2 + BALL_RADIUS] as const;
-/** Palm Patrol's husk radius, in logical units: the 3D grove's rules (palm-patrol/patrol/tuning.ts) read it. */
-export const HUSK_RADIUS = 6;
 /** Swept circle against the drawn capsule paddle (a segment with 10-unit round caps). */
 export function paddleContact(
   x0: number,
