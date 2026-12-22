@@ -6,8 +6,8 @@
  * only its 3D game (PP1.17): its closet says "Launchers" and speaks of using a launcher. Rail Parade has
  * only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
 
- * BB1.19 ships Beach Ball's switch holding World 1 and Free Play (the checkpoint), so the app shows its Paddles closet;
- * each test here starts from an empty set and its shipped worlds are put back afterwards.
+ * BB1.24 ships Beach Ball's switch holding every world, Counting Coast and Free Play (the gate build), so the app shows
+ * its Paddles closet; each test here starts from an empty set and its shipped worlds are put back afterwards.
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -128,8 +128,8 @@ async function closet(id: ArcadeId) {
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : game.id === "palm-patrol" ? "Launchers" : `Dress ${game.hero.split(" the ")[0]}`);
 
 describe("as it ships", () => {
-  it("ships Beach Ball's World 1 and Free Play on, so its closet is titled Paddles and its hero is the opponent", async () => {
-    expect(beachShipped).toEqual(["w1", "endless"]);
+  it("ships Beach Ball's every world, Counting Coast and Free Play on, so its closet is titled Paddles and its hero is the opponent", async () => {
+    expect(beachShipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of beachShipped) beach.add(w);
     const game = arcadeGames.find(g => g.id === "beach-ball")!;
     expect(game.hero).toBe("Bibi, the beach-paddle opponent");

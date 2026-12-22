@@ -52,6 +52,14 @@ const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: 
 const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
+// Beach Ball ships every world, Counting Coast and Free Play in 3D for the gate build (BB1.24). The stand-in below takes the
+// place of today's 2D board, so this file hands every module an empty switch, and every Beach Ball level draws that board.
+// The shipped set itself is never changed.
+vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
+  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
+  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0], set = empty) => actual.playsBeach3D(level, set) };
+});
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
 }));
@@ -565,8 +573,7 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
 });
 
 describe("Beach Ball stand-in: a two-player match counts the win exactly once", () => {
-  // World 1 plays the 3D beach since the checkpoint (BB1.19), so these matches are on World 2's first level, which still
-  // draws today's board and so the stand-in.
+  // These matches are on World 2's first level. This file empties Beach Ball's switch, so it draws today's board and so the stand-in.
   const tally = () => [...new Set(root!.root.findAll(n => /^Player 1 \d+ : \d+ Player 2$/.test(textOf(n))).map(textOf))];
   async function startMatch() {
     vi.spyOn(Math, "random").mockReturnValue(0.5);

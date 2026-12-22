@@ -12,7 +12,7 @@ export { resetBeachTally } from './meter';
 
 /**
  * The 3D board, its Pause-sheet meter and its "Show me" lesson load the first time a 3D round or its teaching sheet
- * shows them, never with the arcade: with the switch empty, as it ships, the beach, three and the GL surface are not
+ * shows them, never with the arcade: with the switch empty, the beach, three and the GL surface are not
  * even loaded.
  */
 export const BeachBoard3DLazy = React.lazy(() => import('./Board').then(m => ({ default: m.BeachBoard3D })));

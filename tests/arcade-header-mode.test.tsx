@@ -78,7 +78,7 @@ vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstru
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Palm Patrol has only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with
 // every world on.
-// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// Beach Ball's switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24). It is emptied the same way
 // before the game list loads, and its modes go back at the end; its 3D header and words are held by tests/beach-play-switch.test.ts.
 const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {

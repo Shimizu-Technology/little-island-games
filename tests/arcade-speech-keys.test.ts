@@ -6,8 +6,8 @@
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
  * Fruit Bat Flight is read with its switch emptied since p1.17 ships its checkpoint
  * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
- * Beach Ball is read the same way since its checkpoint (BB1.19): tests/beach-lesson-text.test.ts and
- * tests/beach-play-switch.test.ts hold the keys its World 1 and Free Play speak.
+ * Beach Ball is read the same way since its checkpoint (BB1.19), and the gate build (BB1.24) ships every world,
+ * Counting Coast and Free Play on: tests/beach-lesson-text.test.ts and tests/beach-play-switch.test.ts hold the keys its 3D levels speak.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -82,10 +82,10 @@ const START: Record<Checked, Keys> = SPEECH;
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('reads Fruit Bat and Beach Ball with their switches emptied here, though both ship with World 1 and Free Play on', () => {
+  it('reads Fruit Bat and Beach Ball with their switches emptied here, though Fruit Bat ships World 1 and Endless on and Beach Ball all eight', () => {
     expect(flightShipped.modes).toEqual(['w1', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
-    expect(beachShipped.worlds).toEqual(['w1', 'endless']);
+    expect(beachShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {

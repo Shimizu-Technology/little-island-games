@@ -39,7 +39,7 @@ vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
 
-// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// Beach Ball's switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24). It is emptied the same way
 // before plays.tsx loads, and its modes go back at the end; its 3D lesson, words and Helper lines are held by tests/beach-play-switch.test.ts.
 const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
 vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
@@ -61,7 +61,7 @@ describe("lesson and Helper copy by level", () => {
     // tests/patrol-lesson-text.test.ts, tests/patrol-entry.test.ts, tests/cargo-lesson-text.test.ts and
     // tests/cargo-play.test.ts), so they are not checked here.
     // Beach Ball's switch was emptied before the play entries were built (above), so its entry is today's own.
-    expect(beachPrior.worlds).toEqual(["w1", "endless"]);
+    expect(beachPrior.worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
     // And Fruit Bat Flight's, so every level reads today's words.
     expect(flightShipped.modes).toEqual(["w1", "endless"]);
