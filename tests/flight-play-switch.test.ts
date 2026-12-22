@@ -330,6 +330,34 @@ describe('with every mode switched on in a test (p2.07, issue #191)', () => {
   });
 });
 
+describe('playsFlight3D reads the switch alone, and gives the old rule\'s answer for every level (p1.17)', () => {
+  it.each([['empty', []], ['as it ships', null], ['every mode on', m0Modes()]] as [string, (WorldId | 'endless')[] | null][])('with the switch %s', async (_, on) => {
+    vi.resetModules();
+    const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
+    const served = choose.FLIGHT_3D as Set<WorldId | 'endless'>;
+    if (on === null) expect([...served]).toEqual(['w1', 'endless']);
+    else {
+      served.clear();
+      for (const w of on) served.add(w);
+    }
+    const { arcadePlays } = await import('../src/arcade/plays');
+    const old = await import('../src/arcade/games/scrolling/content');
+    type L = Parameters<typeof choose.playsFlight3D>[0];
+    // The new answer first, from today's level list, so nothing has built a 3D level or read the proved data yet.
+    const ids: L[] = [...old.flightLevels.map((l) => ({ id: l.id, world: l.world })), 'endless'];
+    const cheap = ids.map((l) => choose.playsFlight3D(l));
+    // Then the old rule, which builds each level: the answer playsFlight3D gave before it read the switch alone.
+    const rule = (l: L) => (l === 'endless' ? choose.FLIGHT_3D.has('endless') : choose.flight3DLevel(l) !== null || choose.canopy3DLevel(l) !== null);
+    expect(cheap).toEqual(ids.map(rule));
+    // The same over the app's own list, as plays.tsx builds it, and Endless.
+    const app: L[] = [...arcadePlays['fruit-bat-flight'].levels, 'endless'];
+    expect(app.map((l) => (l === 'endless' ? l : l.id))).toEqual(ids.map((l) => (l === 'endless' ? l : l.id)));
+    for (const l of app) expect(choose.playsFlight3D(l), l === 'endless' ? l : l.id).toBe(rule(l));
+    // And it says yes exactly where the switch is on: none, World 1's 8 levels and Endless, or all 57.
+    expect(cheap.filter(Boolean)).toHaveLength(on === null ? 9 : on.length ? 57 : 0);
+  });
+});
+
 /** Every mode the switch can list: the six worlds, Number Canopy and Endless. */
 function m0Modes(): (WorldId | 'endless')[] {
   return ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];

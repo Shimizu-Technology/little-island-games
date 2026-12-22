@@ -33,8 +33,13 @@ export function flight3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): FlightL
 export function canopy3DLevel(level: Pick<ArcadeLevel, 'id' | 'world'>): CanopyLevel | null {
   return level.world === 'learn' && FLIGHT_3D.has('learn') ? canopyLevel(level.id) ?? null : null;
 }
+/**
+ * Whether a level plays the new game, read from the switch alone: it never builds a level, so the proved data stays
+ * off the app's start (#371; dares.ts asks this about W1-6 as it loads). The new rules describe every flying world
+ * and Number Canopy, so this is the same answer flight3DLevel and canopy3DLevel give (tests/flight-checkpoint.test.tsx).
+ */
 export const playsFlight3D = (level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless') =>
-  level === 'endless' ? FLIGHT_3D.has('endless') : flight3DLevel(level) !== null || canopy3DLevel(level) !== null;
+  level === 'endless' ? FLIGHT_3D.has('endless') : FLIGHT_3D.has(level.world) && (level.world === 'learn' || (FLYING_WORLDS as readonly string[]).includes(level.world));
 
 /**
  * The worlds Endless flies through, 25 trees each, in order from Sunset Forest (spec: Endless). Each

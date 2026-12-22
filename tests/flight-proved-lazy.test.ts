@@ -3,7 +3,8 @@
  * data as one literal inside a function that builds it on the first call, and flight/levels.ts builds its
  * 48 levels on the first call too. With FLIGHT_3D empty, loading the modules the app loads at
  * start (play/choose.ts, plays.tsx, dares.ts, audio.ts) and reading Fruit Bat's level list and dares never
- * calls it; the first 3D Fruit Bat level or seed asked for does.
+ * calls it; the first 3D Fruit Bat level or seed asked for does. With the real switch as it ships (World 1 and
+ * Endless, p1.17) the same holds: plays.tsx builds Fruit Bat's level list on its first read, not as it loads.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -54,14 +55,16 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmB
 
 afterEach(() => vi.resetModules());
 
-/** Loads the app-start modules afresh with exactly these Fruit Bat modes switched on, counting reads from 0. */
-async function load(...on: (WorldId | 'endless')[]) {
+/** Loads the app-start modules afresh with exactly these Fruit Bat modes switched on (or the real switch, untouched), counting reads from 0. */
+async function load(...on: (WorldId | 'endless')[] | ['as it ships']) {
   vi.resetModules();
   reads.n = 0;
   const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
   const served = choose.FLIGHT_3D as Set<WorldId | 'endless'>;
-  served.clear();
-  for (const w of on) served.add(w);
+  if (on[0] !== 'as it ships') {
+    served.clear();
+    for (const w of on as (WorldId | 'endless')[]) served.add(w);
+  }
   const { arcadePlays } = await import('../src/arcade/plays');
   const dares = await import('../src/arcade/dares');
   await import('../src/arcade/audio');
@@ -77,6 +80,27 @@ describe('the proved flight data stays off the app start', () => {
     expect(m.choose.playsFlight3D('endless')).toBe(false);
     expect(m.dares.arcadeDares.some((d) => d.game === 'fruit-bat-flight')).toBe(true);
     expect(reads.n).toBe(0);
+  });
+
+  it('with the real switch (World 1 and Endless), loading the same modules and reading the dares reads none of it; the level list does', async () => {
+    const m = await load('as it ships');
+    expect([...m.choose.FLIGHT_3D]).toEqual(['w1', 'endless']);
+    const dares = m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight');
+    expect(dares.map((d) => d.level)).toEqual(['w1-6', 'w4-4']);
+    expect(dares.map((d) => d.title)).toEqual(['Collect 15 golden fruit', 'Collect 28 fruit']);
+    expect(reads.n).toBe(0);
+    // The first read of Fruit Bat's level list builds World 1's 3D levels, and every later read gets that same list.
+    const levels = m.play.levels;
+    expect(reads.n).toBeGreaterThan(0);
+    expect(m.play.levels).toBe(levels);
+    expect(levels.find((l) => l.id === 'w1-1')).toBe(m.choose.flight3DLevel({ id: 'w1-1', world: 'w1' }));
+  });
+
+  it('with the real switch, asking for a World 1 level reads it too', async () => {
+    const m = await load('as it ships');
+    expect(reads.n).toBe(0);
+    expect(m.choose.playsFlight3D(m.play.level('w1-1'))).toBe(true);
+    expect(reads.n).toBeGreaterThan(0);
   });
 
   it('is read on the first 3D Fruit Bat level asked for, and built once', async () => {
