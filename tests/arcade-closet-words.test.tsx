@@ -5,6 +5,8 @@
  * here and checked against the hash recorded on `program/4.0` before the table existed. Palm Patrol has
  * only its 3D game (PP1.17): its closet says "Launchers" and speaks of using a launcher. Rail Parade has
  * only its 3D game (p1.13): its closet pictures the child's Islander leading Rilla.
+ * BB1.19 ships Beach Ball's switch holding World 1 and Free Play (the checkpoint), so the app shows its Paddles closet;
+ * each test here starts from an empty set and its shipped worlds are put back afterwards.
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -18,6 +20,7 @@ import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { CARGO_3D } from "../src/arcade/games/canoe-cargo/play/switch";
+import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -84,10 +87,14 @@ const PROGRAM_4_0: Record<ArcadeId, string> = {
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
 };
 
-// Canoe Cargo's tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
+// Canoe Cargo's and Beach Ball's tests start from an empty switch and add the worlds they need; afterwards the shipped worlds go back.
 const hold = CARGO_3D as Set<string>, holdShipped = [...hold];
-beforeEach(() => { hold.clear(); });
-afterEach(() => { hold.clear(); for (const w of holdShipped) hold.add(w); });
+const beach = BEACH_3D as Set<string>, beachShipped = [...beach];
+beforeEach(() => { hold.clear(); beach.clear(); });
+afterEach(() => {
+  hold.clear(); for (const w of holdShipped) hold.add(w);
+  beach.clear(); for (const w of beachShipped) beach.add(w);
+});
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
@@ -123,6 +130,19 @@ async function closet(id: ArcadeId) {
  * Palm Patrol's is "Launchers", the 3D grove's, as program/4.0 titled it with every world on.
  */
 const oldTitle = (game: { id: string; hero: string }) => (game.id === "lagoon-run" ? "Kites" : game.id === "palm-patrol" ? "Launchers" : `Dress ${game.hero.split(" the ")[0]}`);
+
+describe("as it ships", () => {
+  it("ships Beach Ball's World 1 and Free Play on, so its closet is titled Paddles and its hero is the opponent", async () => {
+    expect(beachShipped).toEqual(["w1", "endless"]);
+    for (const w of beachShipped) beach.add(w);
+    const game = arcadeGames.find(g => g.id === "beach-ball")!;
+    expect(game.hero).toBe("Bibi, the beach-paddle opponent");
+    expect(closetTitle(game)).toBe("Paddles");
+    const { text } = await closet("beach-ball");
+    expect(text).toContain("Paddles");
+    expect(text).not.toMatch(/Dress|Bibi,/);
+  });
+});
 
 describe("every game's closet", () => {
   it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's and Palm Patrol's as their 3D games'", async () => {

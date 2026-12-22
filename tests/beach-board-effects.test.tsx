@@ -133,7 +133,7 @@ const goalBall = (scorer: 0 | 1, x = 180) => ballAt(x, scorer === 0 ? -13.9 : 61
 const kinds = (f: BeachSceneFrame) => (f.effects ?? []).map(e => e.kind);
 
 describe('the play entry passes the shared sound player to the 3D board', () => {
-  it('hands onTone through for World 1 and Free Play under a test switch, and draws no 3D board with the shipped empty switch', () => {
+  it('hands onTone through for World 1 and Free Play under a test switch, and draws no 3D board with an empty switch', () => {
     const onTone = vi.fn();
     const props = (level: unknown) => ({
       level, seed: 4, helper: false, active: true, outfit: 'explorer', onResult: vi.fn(), onEnd: vi.fn(), onTone, onSay: () => false, debug: false, onPause: vi.fn(),
@@ -142,7 +142,7 @@ describe('the play entry passes the shared sound player to the 3D board', () => 
     const on = new Set(['w1', 'endless'] as const);
     type El = { props: { children: { props: Record<string, unknown> } } };
     for (const level of [W1, 'endless']) expect((beach3DBoard(props(level) as never, on) as unknown as El).props.children.props.onTone).toBe(onTone);
-    expect(beach3DBoard(props(W1) as never)).toBeNull();
+    expect(beach3DBoard(props(W1) as never, new Set())).toBeNull();
   });
 });
 
@@ -189,7 +189,8 @@ describe('the board on the real arcade player', () => {
   }
   /** This plays a return, a wall bounce and a point on the beach, and says what was heard and felt. */
   async function rally(room: Setting) {
-    (BEACH_3D as Set<string>).add('w1');
+    const served = BEACH_3D as Set<string>, shipped = [...served];
+    served.add('w1');
     try {
       await act(async () => { tree = create(<Room room={room}/>); });
       await frames(1);
@@ -203,7 +204,9 @@ describe('the board on the real arcade player', () => {
       await frame();
       return { heard: heard(), felt: felt() };
     } finally {
-      (BEACH_3D as Set<string>).clear();
+      // The shipped switch is put back exactly as it was, so later tests read what the app ships.
+      served.clear();
+      for (const mode of shipped) served.add(mode);
       await act(async () => tree!.unmount());
       tree = undefined;
     }

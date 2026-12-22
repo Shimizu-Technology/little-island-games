@@ -356,8 +356,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     get helperDetail() { return beachHelper("A bigger paddle and a slower ball. Same stars."); },
     get helperDetailInFreePlay() { return beachFreePlayHelper(); },
     levels: beachLevels, level: beachLevel,
-    // While worlds play in 3D the intros are the 3D ones (play/cardWords.ts); with BEACH_3D empty they are today's.
-    speech: (learning, together) => beachSpeech(learning, !!together) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
+    // A level the switch plays in 3D hears the 3D intros (play/cardWords.ts); a level it leaves in 2D, and every level with BEACH_3D empty, hears today's.
+    speech: (learning, together, level) => beachSpeech(learning, !!together, BEACH_3D, level) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
     clearedTitle: "What a splash!", familyMatch: true,
     // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
     familyLearners: level => playsBeach3D(level),

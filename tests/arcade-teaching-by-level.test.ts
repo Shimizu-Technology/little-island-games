@@ -44,6 +44,20 @@ afterAll(restoreCargoSwitch);
 vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
 
+// Beach Ball's switch ships with World 1 and Free Play on for the family checkpoint (BB1.19). It is emptied the same way
+// before plays.tsx loads, and its modes go back at the end; its 3D lesson, words and Helper lines are held by tests/beach-play-switch.test.ts.
+const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
+vi.mock("../src/arcade/games/beach-ball/play/choose", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
+  const served = actual.BEACH_3D as Set<string>;
+  beachPrior.worlds = [...served]; served.clear();
+  return actual;
+});
+afterAll(async () => {
+  const beach = (await import("../src/arcade/games/beach-ball/play/choose")).BEACH_3D as Set<string>;
+  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
+});
+
 const onTone = () => {};
 
 describe("lesson and Helper copy by level", () => {
@@ -53,6 +67,9 @@ describe("lesson and Helper copy by level", () => {
     // Canoe Cargo's switch was emptied before the play entries were built (above), so its entry is today's own.
     expect(CARGO_3D.size).toBe(0);
     expect(arcadePlays["canoe-cargo"].helperDetailInFreePlay).toBeUndefined();
+    // Beach Ball's was emptied the same way, so its entry is today's own too.
+    expect(beachPrior.worlds).toEqual(["w1", "endless"]);
+    expect(arcadePlays["beach-ball"].helperDetailInFreePlay).toBeUndefined();
     // And Fruit Bat Flight's, so every level reads today's words.
     expect(flightShipped.modes).toEqual(["w1", "endless"]);
     expect(FLIGHT_3D.size).toBe(0);

@@ -96,10 +96,12 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
-// The flag turns on the worlds a test names, Free Play included; otherwise the shipped, empty switch decides.
+// The flag turns on the worlds a test names, Free Play included; otherwise an empty switch decides. The app ships World 1
+// and Free Play on for the family checkpoint (BB1.19), so this file reads an empty set in place of the shipped one.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  return { ...actual, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level) };
+  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
+  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level, empty) };
 });
 // The real play table with every board drawn as a host element that keeps its props. Beach Ball's own lesson,
 // lesson words and Helper words are the real ones, wrapped so the test sees the level the screen gave each.
