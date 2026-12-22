@@ -16,7 +16,7 @@ import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import type { ReefState } from "./games/reef-builder/engine";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, TextInput, View, useWindowDimensions } from "react-native";
+import { Platform, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle, type Match } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
@@ -48,6 +48,7 @@ import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./bre
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
 import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult } from "./plays";
+import { playSurfaceIn } from "./playSurface";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
 import { allLevelIds, type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
 
@@ -398,6 +399,17 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (!pauseGate.current.playing || credited.current === liveRound.current || pauseGate.current.sheet) return;
     setPaused(true);
   }, [setPaused]);
+  // On the web, closing Pause back into play (Resume, Close or Escape) puts the keyboard on the round's play surface,
+  // not back on the Pause button, so Space plays on (playSurface.ts). Every other way out of Pause keeps the sheet's usual return.
+  // The choice lasts from Resume, Close or Escape until the sheet asks for it once it has gone; Pause opening again, or
+  // the screen leaving, lets go of it.
+  const web = Platform.OS === "web", arenaRef = useRef<View>(null), backToPlay = useRef(false);
+  const resume = () => { backToPlay.current = !finishError; setPaused(false); };
+  const playFocus = useCallback(() => {
+    const back = backToPlay.current;
+    backToPlay.current = false;
+    return back && pauseGate.current.playing && !pauseGate.current.sheet ? playSurfaceIn(arenaRef.current, game.name) : null;
+  }, [game.name]);
   const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning, level ?? undefined) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   // Free Play shows the screen's own Helper line unless the game gives its own (ArcadePlay.helperDetailInFreePlay).
@@ -406,6 +418,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const pauseOpen = playing && paused && !sheet;
+  useEffect(() => { if (pauseOpen) backToPlay.current = false; }, [pauseOpen]);
+  useEffect(() => () => { backToPlay.current = false; }, []);
   const covered = pauseOpen || sheet === "leave" || sheet === "teach";
   // iOS's swipe in from the left edge would leave the game with no question asked: past an open sheet, or in a round
   // where a swipe is also how the child plays.
@@ -605,7 +619,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
     {!!finishError && !paused && <View style={{ padding: 12, gap: 8, backgroundColor: "#FFF5D8", borderBottomWidth: 1, borderBottomColor: SHELL_BORDER }}><Copy style={{ color: SHELL_INK }}>{finishError}</Copy><Button onPress={() => setPaused(true)}>{invalidResult ? 'Result options' : 'Save my result'}</Button></View>}
 
-    {playing ? <View testID="arcade-arena" style={{ flex: 1, minHeight: 0, overflow: "hidden" }} onLayout={event => {
+    {/* On the web the arena is the play surface for a board that has none of its own: focusable, but no tab stop. It is
+        named only when it takes the focus that way (playSurface.ts), so a board's own surface is never named twice. */}
+    {playing ? <View ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}><SaveStatus/>{board}{!flightChrome && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: 10, paddingBottom: 24, gap: 12 }}>
@@ -950,7 +966,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       </View>
     )}
     </View>
-    <Sheet overGame visible={pauseOpen} title={finishError ? "Keep your result" : "Your game is paused"} onClose={() => setPaused(false)}>
+    <Sheet overGame visible={pauseOpen} title={finishError ? "Keep your result" : "Your game is paused"} onClose={resume} returnFocusTo={web ? playFocus : undefined}>
       <View style={{ alignItems: "center" }}><Hero game={game.id} size={96} outfit={p.outfit} active={false} companion={heroPicture} /></View>
       {finishError ? (
         <>
@@ -962,7 +978,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
           )}
         </>
       ) : (
-        <Button onPress={() => setPaused(false)} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>
+        <Button onPress={resume} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>
           Resume play
         </Button>
       )}

@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -443,6 +443,7 @@ export function Sheet({
   presence = true,
   fill = false,
   overGame = false,
+  returnFocusTo,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -460,6 +461,12 @@ export function Sheet({
    * This one lets touches through from the moment it starts to close. Render it directly inside a full-screen parent.
    */
   overGame?: boolean;
+  /**
+   * Web only: where the keyboard focus goes once the sheet has closed, in place of the control that opened it (the
+   * Pause sheet hands it to the round's play surface). Asked after the sheet has gone; null keeps the usual return.
+   * Every other sheet leaves it out. iOS and Android ignore it.
+   */
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -502,6 +509,29 @@ export function Sheet({
       });
     }
   }, [visible, inScreen, atOnce, reduced, progress, drag]);
+  // The modal hands focus back to its opener as it leaves the page, and so does the page cover (webModalCover.ts) a
+  // moment later, in a microtask. A sheet with `returnFocusTo` moves it on from there, in the next task, once both have
+  // run, and only if focus is still where they left it: on the opener, on nothing, or in the sheet that has gone. Focus
+  // the child moved on purpose in between stays put. The target is asked either way, so its owner can let go of its
+  // choice; reopening or unmounting the sheet before then calls the move off.
+  const returnTo = useRef(returnFocusTo);
+  useLayoutEffect(() => { returnTo.current = returnFocusTo; }, [returnFocusTo]);
+  const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), opener = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    clearTimeout(refocus.current);
+    // Before the modal takes the focus: the control that opened the sheet.
+    if (web && typeof document !== "undefined") opener.current = document.activeElement;
+  }, [visible, web]);
+  useEffect(() => () => clearTimeout(refocus.current), []);
+  const dismissed = useCallback(() => {
+    clearTimeout(refocus.current);
+    refocus.current = setTimeout(() => {
+      const target = returnTo.current?.(), now = typeof document === "undefined" ? null : document.activeElement;
+      const untouched = !now || now === document.body || now === opener.current || !now.isConnected;
+      if (target && untouched) target.focus();
+    }, 0);
+  }, []);
   // A native modal also puts the keyboard away and closes with Android's Back.
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
@@ -594,7 +624,7 @@ export function Sheet({
       {body}
     </View>
   ) : null;
-  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent supportedOrientations={SHEET_ORIENTATIONS}>{body}</Modal>;
+  return <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} onDismiss={web && returnFocusTo ? dismissed : undefined} statusBarTranslucent supportedOrientations={SHEET_ORIENTATIONS}>{body}</Modal>;
 }
 export function Status({ title, detail, success = false }: { title: string; detail?: string; success?: boolean }) {
   return (

@@ -76,6 +76,8 @@ export const CargoSurface = memo(function CargoSurface({ active, cell, feel = ST
   const gesture = useMemo(() => Gesture.Race(pan, still), [pan, still]);
   return <GestureDetector gesture={gesture}>
     <View testID="cargo3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label}
+      // On the web it is the round's play surface: closing Pause back into play gives it the keyboard (src/arcade/playSurface.ts).
+      {...(Platform.OS === 'web' ? ({ dataSet: { playSurface: '' } } as object) : {})}
       onAccessibilityTap={() => { begin(); tap(); lift(); }}
       accessibilityActions={active && act ? (Platform.OS === 'android' ? ANDROID_ACTIONS : CARGO_ACTIONS) : undefined}
       onAccessibilityAction={active && act ? (e) => { const sent = e.nativeEvent.actionName, name = Platform.OS === 'android' && sent === 'activate' ? 'rotate' : sent; if (isAction(name)) act(name); } : undefined}

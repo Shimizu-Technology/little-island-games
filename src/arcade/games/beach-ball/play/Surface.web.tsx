@@ -6,7 +6,7 @@ export const BeachSurface = memo(function BeachSurface({ children, active, label
     const r = e.currentTarget.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top] as const;
   };
-  return <div data-testid="beach-touch" data-beach-surface="" role="button" aria-label={label} tabIndex={0}
+  return <div data-testid="beach-touch" data-beach-surface="" data-play-surface="" role="button" aria-label={label} tabIndex={0}
     style={{ position: 'absolute', inset: 0, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', outline: 'none' }}
     onPointerDown={e => {
       if (!active || e.button !== 0) return;

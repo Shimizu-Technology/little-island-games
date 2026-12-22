@@ -64,8 +64,10 @@ const ALLOWED: Record<string, string> = {
   // Changed again when Sheet gained `overGame` (drawn in the screen, so it never blocks a running game); still the same callback.
   // Both keys changed when Sheet's Modal gained `supportedOrientations={SHEET_ORIENTATIONS}`; still the same two callbacks, with no new clocks.
   // Both changed again when Sheet took a footer from its content (`SheetFooter`, #393); still the same two callbacks, with no new clocks.
-  "src/components/ui.tsx#animation-callback#de906bd22fe0": "motion: a sheet unmounts once its closing slide finishes",
-  "src/components/ui.tsx#animation-callback#6d7b44a52b83": "motion: a sheet drawn over a game sends a screen reader to its title once it can be seen",
+  // Both changed again when Sheet took `returnFocusTo` (p1.20, the Pause sheet's web focus return); still the same two callbacks.
+  "src/components/ui.tsx#animation-callback#72ea9d383b1c": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#193328fc1522": "motion: a sheet drawn over a game sends a screen reader to its title once it can be seen",
+  "src/components/ui.tsx#timeout#b71595c49fcb": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
   // Ids, seeds and calendar days: read once, never shown, never time on a task
   "src/games/types.ts#clock#b42bb04d953d": "identity: a new session id",
   "src/learn/session.ts#clock#f9db8a2716c5": "identity: the default seed for a new School round",
