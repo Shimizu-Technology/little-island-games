@@ -6,38 +6,29 @@
  * - Light: a warm key light, a rim light from behind and a fill, per Home sky, from the world's own palette.
  * - Depth: haze veils between the distance layers, and light shafts through the canopy.
  * - Canopy and undergrowth: two rows of canopy clumps with short vines, wholly above the cloud layer as
- *   drawn (the front clouds pass in front of the back row, so the soft sky still reads as clouds), and ferns
- *   in front of the leaf floor, wholly below the leaf line as drawn.
+ *   drawn (the front clouds pass in front of the back row, so the soft sky still reads as clouds), and a row
+ *   of bushes and ferns in front of the leaf floor, wholly below the leaf line as drawn.
  * - Trunks: fuller (a climbing vine and moss, inside the counted width; pieces in raisedPieces.ts) with a
  *   leafy fringe round each opening that reaches at most 0.02 H past its trunk's edge. A fringe is soft:
- *   the rules never see it. When the rider's soft parts come within 0.02 H of a trunk edge, that edge's
- *   fringe flicks for 0.3 s (driven by distance, never by a hit).
- * - Golden fruit glow and twinkle; richer fruit, hit and landing effects (sparkles and a soft puff).
+ *   the rules never see it. When one of the rider's soft parts comes within 0.02 H of the trunk next to an
+ *   opening edge, that edge's fringe flicks for 0.3 s (driven by distance, never by a hit; `riderSoftReach`).
+ * - A golden glow and twinkle behind each golden fruit; richer fruit, hit and landing effects (sparkles and
+ *   a soft puff).
  * - Reduce Motion: no light shafts, no sway, no flick and no bursts; the glow holds still.
  *
  * Everything is instanced and pooled: nothing is built or allocated per frame, and `dispose` frees all.
  */
-import {
-  AdditiveBlending,
-  BufferGeometry,
-  DirectionalLight,
-  Euler,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  Quaternion,
-  Vector3,
-  type Material,
-} from 'three';
+import { AdditiveBlending, BufferGeometry, DirectionalLight, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Material } from 'three';
 import { merge, type SceneMaterials } from '../../../kit3d/paint';
 import type { FlightEffectsExtra } from './effects';
 import type { FlightRiderPlacement, FlightSceneFrame } from './frame';
 import type { FlightWorldLook, RaisedSkyLook, ResolvedFlightLook } from './look';
+import { hash01, IS_DEV, positiveMod } from './hash';
 import {
+  bushGeometry,
   canopyClumpGeometry,
   fernGeometry,
+  FRINGE_DEPTH,
   fringeGeometry,
   glowDiscGeometry,
   hazeVeilsGeometry,
@@ -46,7 +37,7 @@ import {
   sparkleGeometry,
   trunkVineGeometry,
 } from './raisedPieces';
-import { CAMERA_Z, RIDER_BOX, WORLD_H, type FlightView, type VisibleFlightXBounds } from './view';
+import { CAMERA_Z, WORLD_H, type FlightView, type VisibleFlightXBounds } from './view';
 
 /** A flick lasts this long (s). */
 export const FLICK_SECONDS = 0.3;
@@ -59,23 +50,25 @@ export const FRINGE_LIMIT_H = 0.02;
 export const CANOPY_BACK_Z = -5;
 export const CANOPY_FRONT_Z = -1.6;
 export const FERN_Z = 1.6;
+export const BUSH_Z = 1.0;
 /** Margin (world units, as drawn at the playfield's depth) between the canopy's lowest leaf and the cloud line. */
 const CANOPY_CLEAR = 0.15;
 
 /** The canopy's two rows: depth, spacing, height above the lowest allowed foot, placement salt, share of slots filled. */
 const CANOPY_ROWS = [
-  [CANOPY_BACK_Z, 2.3, 0, 11, 1],
-  [CANOPY_FRONT_Z, 3.1, 0.85, 29, 0.55],
+  [CANOPY_BACK_Z, 2.6, 0, 11, 1],
+  [CANOPY_FRONT_Z, 3.1, 0.85, 29, 0.5],
 ] as const;
 
 /** Pool sizes: what the widest screen can show, with headroom. */
 export const RAISED_POOL = {
   canopyPerVariant: 40,
   ferns: 30,
+  bushes: 24,
   /** One fringe per opening edge, up to 24 trees on screen. */
   fringesPerEdge: 32,
   glows: 24,
-  sparks: 120,
+  sparks: 96,
   puffs: 16,
   shafts: 4,
   /** Trees whose flicks are remembered at once. */
@@ -83,26 +76,72 @@ export const RAISED_POOL = {
   bursts: 24,
 } as const;
 
-/** A box around the rider, in world units. */
-export type ReachBox = { left: number; right: number; bottom: number; top: number };
+/** One soft part of the rider as drawn this frame: a disc in world units (centre and radius). */
+export type SoftPart = { x: number; y: number; r: number };
+
+/** The rider's soft parts this frame: the first `count` of `parts` are live. */
+export type SoftReach = { count: number; readonly parts: SoftPart[] };
+
+/** The most soft parts a frame may hand the leaf flick. */
+export const SOFT_PARTS_MAX = 8;
 
 /**
- * Where the rider's soft parts (heads and wings) reach this frame, in world units.
- *
- * Stand-in: the ride (#461) will export the reach of its own soft parts each frame. Until it lands this
- * reads the rider's drawn centre and `RIDER_BOX`, the most the drawing reaches. When #461 merges, this
- * one function changes to read its export.
+ * The stand-in's soft parts, at a level nose, relative to the oval centre (world units, x forward, y up),
+ * from the ride prototype's measurements (fruit-bat-ride-proto NOTES.md): the two heads about 0.25 u outside
+ * the oval (the oval's semi-axes are 0.3 u), forward and above, and the wing tips, which reach at most 1.25 u
+ * from the oval centre (the drawing's extent there: 0.70 back, 1.23 front, 0.83 below and 1.19 above).
  */
-export function riderSoftReach(rider: FlightRiderPlacement, out: ReachBox): ReachBox {
-  out.left = rider.worldX - RIDER_BOX.back;
-  out.right = rider.worldX + RIDER_BOX.front;
-  out.bottom = rider.worldY - RIDER_BOX.below;
-  out.top = rider.worldY + RIDER_BOX.above;
+export const STAND_IN_SOFT_PARTS: readonly SoftPart[] = [
+  { x: 0.05, y: 0.55, r: 0.16 }, // the Islander's head, on top
+  { x: 0.55, y: 0.05, r: 0.16 }, // Tavi's head, forward
+  { x: -0.25, y: 1.12, r: 0.1 }, // wing tip, top of the upstroke
+  { x: -0.4, y: -0.7, r: 0.1 }, // wing tip, foot of the downstroke
+  { x: 1.08, y: 0.33, r: 0.1 }, // wing tip, forward sweep
+];
+
+/**
+ * Where the rider's soft parts (heads and wing tips) are this frame, in world units: the leaf flick's one
+ * seam with the ride.
+ *
+ * The ride (#461) hands its own: a few discs (`SoftPart`, centre and radius in world units), posed as drawn
+ * this frame (wingbeat, nose angle and hover bob included), at most `SOFT_PARTS_MAX`, through
+ * `RaisedFrameInput.softParts` (FlightWorld's rider section fills it). Until it lands this stand-in poses
+ * `STAND_IN_SOFT_PARTS` about the drawn oval centre by the nose angle.
+ */
+export function riderSoftReach(rider: FlightRiderPlacement, out: SoftReach, posed?: readonly SoftPart[] | null): SoftReach {
+  out.count = 0;
+  if (posed) {
+    for (let i = 0; i < posed.length && i < SOFT_PARTS_MAX; i++) setPart(out, posed[i].x, posed[i].y, posed[i].r);
+    return out;
+  }
+  const a = (rider.noseDeg * Math.PI) / 180,
+    c = Math.cos(a),
+    sn = Math.sin(a);
+  for (const p of STAND_IN_SOFT_PARTS) setPart(out, rider.worldX + p.x * c - p.y * sn, rider.worldY + p.x * sn + p.y * c, p.r);
   return out;
 }
 
+function setPart(out: SoftReach, x: number, y: number, r: number): void {
+  const p = out.parts[out.count] ?? (out.parts[out.count] = { x: 0, y: 0, r: 0 });
+  p.x = x;
+  p.y = y;
+  p.r = r;
+  out.count++;
+}
+
+/** Whether any soft part comes within `near` (world units) of the box [x0, x1] by [y0, y1]. */
+export function softPartNear(reach: SoftReach, x0: number, x1: number, y0: number, y1: number, near: number): boolean {
+  for (let i = 0; i < reach.count; i++) {
+    const p = reach.parts[i];
+    const dx = Math.max(x0 - p.x, 0, p.x - x1),
+      dy = Math.max(y0 - p.y, 0, p.y - y1);
+    if (dx * dx + dy * dy <= (p.r + near) * (p.r + near)) return true;
+  }
+  return false;
+}
+
 /** The keys of the world's own raised shapes (FlightWorld builds them, one a step, with the world's scenery). */
-export const RAISED_WORLD_PARTS = ['raisedCanopyA', 'raisedCanopyB', 'raisedFern', 'raisedFringeLow', 'raisedFringeHigh'] as const;
+export const RAISED_WORLD_PARTS = ['raisedCanopyA', 'raisedCanopyB', 'raisedFern', 'raisedBush', 'raisedFringeLow', 'raisedFringeHigh'] as const;
 
 /** Builders for a world's raised shapes, one a step; a world without a raised look gets empty shapes. */
 export function raisedWorldSteps(L: FlightWorldLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
@@ -112,8 +151,9 @@ export function raisedWorldSteps(L: FlightWorldLook, put: (key: string, g: Buffe
     () => put('raisedCanopyA', canopyClumpGeometry(R, 3)),
     () => put('raisedCanopyB', canopyClumpGeometry(R, 20)),
     () => put('raisedFern', fernGeometry(R, 5)),
+    () => put('raisedBush', bushGeometry(R, 17)),
     () => put('raisedFringeLow', fringeGeometry(R, 7)),
-    () => put('raisedFringeHigh', fringeGeometry(R, 13)),
+    () => put('raisedFringeHigh', fringeGeometry(R, 13, true)),
   ];
 }
 
@@ -146,21 +186,24 @@ const _pos = new Vector3(),
   _euler = new Euler(),
   _mat = new Matrix4();
 
-function put(mesh: InstancedMesh, i: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, sx: number, sy: number, sz: number): void {
+const warned = new WeakSet<InstancedMesh>();
+
+/** Places the next instance of `mesh`; when its pool is full it places nothing and, in development, warns once. */
+function add(mesh: InstancedMesh, x: number, y: number, z: number, rx: number, ry: number, rz: number, sx: number, sy: number, sz: number): boolean {
+  if (mesh.count >= mesh.instanceMatrix.count) {
+    if (IS_DEV && !warned.has(mesh)) {
+      warned.add(mesh);
+      console.warn(`[RaisedForest] Pool "${mesh.name}" overflowed capacity ${mesh.instanceMatrix.count}; increase RAISED_POOL.`);
+    }
+    return false;
+  }
   _pos.set(x, y, z);
   _euler.set(rx, ry, rz);
   _quat.setFromEuler(_euler);
   _scale.set(sx, sy, sz);
   _mat.compose(_pos, _quat, _scale);
-  mesh.setMatrixAt(i, _mat);
-}
-
-/** Same hash as the forest's own placement, so the raised layers never use Math.random. */
-function hash01(n: number): number {
-  let x = (n | 0) ^ 0x9e3779b9;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return ((x ^ (x >>> 16)) >>> 0) / 0x100000000;
+  mesh.setMatrixAt(mesh.count++, _mat);
+  return true;
 }
 
 /** How far a fringe twists about its trunk `age` seconds into a flick (radians): a quick twist that settles. */
@@ -177,10 +220,10 @@ export function flickSquash(age: number): number {
 
 type BurstKind = 'hit' | 'golden' | 'trail' | 'land';
 const BURST: Record<BurstKind, { life: number; sparks: number; speed: number; ring: number; size: number }> = {
-  hit: { life: 0.6, sparks: 8, speed: 1.6, ring: 1.3, size: 1 },
-  golden: { life: 0.9, sparks: 12, speed: 2.4, ring: 1.6, size: 1 },
-  trail: { life: 0.45, sparks: 4, speed: 1.6, ring: 0, size: 0.6 },
-  land: { life: 1.0, sparks: 10, speed: 1.8, ring: 2.2, size: 1 },
+  hit: { life: 0.6, sparks: 6, speed: 1.6, ring: 1.3, size: 1 },
+  golden: { life: 0.8, sparks: 7, speed: 2.4, ring: 1.6, size: 1.1 },
+  trail: { life: 0.45, sparks: 2, speed: 1.6, ring: 0, size: 0.6 },
+  land: { life: 1.0, sparks: 7, speed: 1.8, ring: 2.2, size: 1 },
 };
 const KINDS: readonly BurstKind[] = ['hit', 'golden', 'trail', 'land'];
 
@@ -201,6 +244,8 @@ export type RaisedFrameInput = {
   readonly camX: number;
   readonly bounds: VisibleFlightXBounds;
   readonly rider: FlightRiderPlacement;
+  /** The ride's own soft parts this frame (#461), posed and in world units; absent, the stand-in's. */
+  readonly softParts?: readonly SoftPart[] | null;
 };
 
 /**
@@ -217,6 +262,7 @@ export class RaisedForest {
   private readonly shafts: InstancedMesh;
   private readonly canopy: InstancedMesh[];
   private readonly ferns: InstancedMesh;
+  private readonly bushes: InstancedMesh;
   private readonly fringeLow: InstancedMesh;
   private readonly fringeHigh: InstancedMesh;
   private readonly glows: InstancedMesh;
@@ -240,7 +286,7 @@ export class RaisedForest {
   private readonly nearLow = new Uint8Array(RAISED_POOL.flickSlots);
   private readonly nearHigh = new Uint8Array(RAISED_POOL.flickSlots);
   private readonly seenAt = new Float64Array(RAISED_POOL.flickSlots).fill(-1e9);
-  private readonly reach: ReachBox = { left: 0, right: 0, bottom: 0, top: 0 };
+  private readonly reach: SoftReach = { count: 0, parts: [] };
   /** Flicks started since the layer was built (for tests and the PR's evidence). */
   flicksStarted = 0;
 
@@ -269,7 +315,8 @@ export class RaisedForest {
     };
     const veilMat = see({});
     this.shaftMat = see({ blending: AdditiveBlending });
-    this.glowMat = see({ blending: AdditiveBlending });
+    // Blended over the scene, not added, so the glow stays golden and never clips to white.
+    this.glowMat = see({});
     this.puffMat = see({});
 
     this.veils = new Mesh(empty, veilMat);
@@ -282,13 +329,14 @@ export class RaisedForest {
       instanced('raised.canopyB', empty, materials.lit, RAISED_POOL.canopyPerVariant, -2),
     ];
     this.ferns = instanced('raised.ferns', empty, materials.lit, RAISED_POOL.ferns, 6);
+    this.bushes = instanced('raised.bushes', empty, materials.lit, RAISED_POOL.bushes, 5);
     this.fringeLow = instanced('raised.fringeLow', empty, materials.lit, RAISED_POOL.fringesPerEdge, 0);
     this.fringeHigh = instanced('raised.fringeHigh', empty, materials.lit, RAISED_POOL.fringesPerEdge, 0);
     this.glows = instanced('raised.fruitGlow', this.keep(glowDiscGeometry()), this.glowMat, RAISED_POOL.glows, -1);
     this.twinkles = instanced('raised.twinkles', this.keep(sparkleGeometry('#FFF6C8')), materials.glow, RAISED_POOL.glows, 8);
     this.sparks = instanced('raised.sparks', this.keep(sparkleGeometry('#FFFFFF')), materials.glow, RAISED_POOL.sparks, 9);
     this.puffs = instanced('raised.puffs', this.keep(puffRingGeometry()), this.puffMat, RAISED_POOL.puffs, 9);
-    this.all = [this.shafts, ...this.canopy, this.ferns, this.fringeLow, this.fringeHigh, this.glows, this.twinkles, this.sparks, this.puffs];
+    this.all = [this.shafts, ...this.canopy, this.bushes, this.ferns, this.fringeLow, this.fringeHigh, this.glows, this.twinkles, this.sparks, this.puffs];
     this.root.add(this.veils, ...this.all);
     this.root.visible = false;
   }
@@ -304,6 +352,7 @@ export class RaisedForest {
     this.canopy[0].geometry = get('raisedCanopyA');
     this.canopy[1].geometry = get('raisedCanopyB');
     this.ferns.geometry = get('raisedFern');
+    this.bushes.geometry = get('raisedBush');
     this.fringeLow.geometry = get('raisedFringeLow');
     this.fringeHigh.geometry = get('raisedFringeHigh');
     this.active = !!look.raised;
@@ -329,7 +378,7 @@ export class RaisedForest {
     this.glowStrength = sky.fruitGlowStrength;
   }
 
-  update({ frame, view, camX, bounds, rider }: RaisedFrameInput): void {
+  update({ frame, view, camX, bounds, rider, softParts }: RaisedFrameInput): void {
     for (const m of this.all) m.count = 0;
     if (this.active) {
       const clock = frame.clock;
@@ -340,8 +389,8 @@ export class RaisedForest {
       this.veils.position.set(camX, 0, 0);
       this.placeShafts(view, camX, clock, reduced);
       this.placeCanopy(view, camX, clock, reduced);
-      this.placeFerns(view, camX, clock, reduced);
-      this.placeFringes(frame, bounds, rider, clock, reduced);
+      this.placeUndergrowth(view, camX, clock, reduced);
+      this.placeFringes(frame, bounds, rider, softParts ?? null, clock, reduced);
       this.placeGlows(frame, bounds, clock, reduced);
       this.placeBursts(frame.effects, clock, reduced);
     }
@@ -370,7 +419,7 @@ export class RaisedForest {
     const span = view.visibleWorldWidth * 1.3 + 8;
     for (let i = 0; i < RAISED_POOL.shafts; i++) {
       const x = camX - span / 2 + positiveMod(i * (span / RAISED_POOL.shafts) + camX * 0.15 + clock * 0.12, span);
-      put(this.shafts, this.shafts.count++, x, WORLD_H * 0.55, -12 - i * 2, 0, 0, -0.42 + Math.sin(clock * 0.3 + i) * 0.03, 2.2 + hash01(i + 7) * 2, 22, 1);
+      add(this.shafts, x, WORLD_H * 0.55, -12 - i * 2, 0, 0, -0.42 + Math.sin(clock * 0.3 + i) * 0.03, 2.2 + hash01(i + 7) * 2, 22, 1);
     }
   }
 
@@ -391,26 +440,34 @@ export class RaisedForest {
         const h = hash01(slot * 73 + salt);
         if (h > keep) continue;
         const mesh = counts[Math.floor(hash01(slot * 31 + salt) * 2) % 2];
-        if (mesh.count >= RAISED_POOL.canopyPerVariant) continue;
         const sway = reduced ? 0 : Math.sin(clock * 0.8 + slot) * 0.03;
-        put(mesh, mesh.count++, slot * spacing + (h - 0.5) * 0.6, foot + lift + hash01(slot + 5) * 0.4, z - hash01(slot + 9) * 0.6, 0, 0, sway, 0.95 + hash01(slot + 3) * 0.3, 0.95 + hash01(slot + 3) * 0.3, 1);
+        add(mesh, slot * spacing + (h - 0.5) * 0.6, foot + lift + hash01(slot + 5) * 0.4, z - hash01(slot + 9) * 0.6, 0, 0, sway, 0.95 + hash01(slot + 3) * 0.3, 0.95 + hash01(slot + 3) * 0.3, 1);
       }
     }
   }
 
-  /** Ferns in front of the leaf floor, each top below the leaf line as drawn. A small sway, none under Reduce Motion. */
-  private placeFerns(view: FlightView, camX: number, clock: number, reduced: boolean): void {
-    const depth = (CAMERA_Z - FERN_Z) / CAMERA_Z;
-    const top = view.cameraY + (0 - view.cameraY) * depth;
-    const half = view.visibleWorldWidth * 0.5 * depth + 2;
-    const spacing = 2.4;
-    for (let slot = Math.floor((camX - half) / spacing); slot <= Math.ceil((camX + half) / spacing); slot++) {
-      const h = hash01(slot * 97 + 601);
-      if (h < 0.35 || this.ferns.count >= RAISED_POOL.ferns) continue;
-      const sway = reduced ? 0 : Math.sin(clock * 1.1 + slot) * 0.04;
-      const s = 0.85 + h * 0.35;
-      // Each top hangs a little lower than the leaf line so a sway never lifts it over.
-      put(this.ferns, this.ferns.count++, slot * spacing + h, top - 0.12 - hash01(slot + 3) * 0.25, FERN_Z + hash01(slot) * 0.4, 0, 0, sway, s, s, 1);
+  /**
+   * The undergrowth in front of the leaf floor: a row of bushes and, nearer still, ferns, each top below the
+   * leaf line as drawn at its depth. A small sway, none under Reduce Motion.
+   */
+  private placeUndergrowth(view: FlightView, camX: number, clock: number, reduced: boolean): void {
+    // [mesh, depth, spacing, salt, share of slots filled, sway, lowest top below the leaf line, extra drop]
+    const rows = [
+      [this.bushes, BUSH_Z, 2.9, 433, 0.7, 0.02, 0.06, 0.12],
+      [this.ferns, FERN_Z, 2.8, 601, 0.7, 0.03, 0.08, 0.12],
+    ] as const;
+    for (const [mesh, z, spacing, salt, keep, swing, clear, drop] of rows) {
+      const depth = (CAMERA_Z - z) / CAMERA_Z;
+      const top = view.cameraY + (0 - view.cameraY) * depth;
+      const half = view.visibleWorldWidth * 0.5 * depth + 2;
+      for (let slot = Math.floor((camX - half) / spacing); slot <= Math.ceil((camX + half) / spacing); slot++) {
+        const h = hash01(slot * 97 + salt);
+        if (h > keep) continue;
+        const sway = reduced ? 0 : Math.sin(clock * 1.1 + slot) * swing;
+        const sc = 0.9 + h * 0.4;
+        // Each top a little under the leaf line, so a sway never lifts it over.
+        add(mesh, slot * spacing + h, top - clear - hash01(slot + salt + 3) * drop, z + hash01(slot + salt) * 0.3, 0, 0, sway, sc, sc, 1);
+      }
     }
   }
 
@@ -432,11 +489,12 @@ export class RaisedForest {
   }
 
   /**
-   * One fringe at each opening edge, placed and sized with its trunk half. An edge flicks when the rider's soft
-   * parts come within 0.02 H of it, and again only after they have moved away and come back.
+   * One fringe at each opening edge, placed and sized with its trunk half. An edge flicks when one of the
+   * rider's soft parts comes within 0.02 H of its fringe's stretch of trunk (the trunk's width, from the edge
+   * `FRINGE_DEPTH` along the trunk), and again only after they have all moved away and come back.
    */
-  private placeFringes(frame: FlightSceneFrame, bounds: VisibleFlightXBounds, rider: FlightRiderPlacement, clock: number, reduced: boolean): void {
-    const reach = riderSoftReach(rider, this.reach);
+  private placeFringes(frame: FlightSceneFrame, bounds: VisibleFlightXBounds, rider: FlightRiderPlacement, softParts: readonly SoftPart[] | null, clock: number, reduced: boolean): void {
+    const reach = riderSoftReach(rider, this.reach, softParts);
     const near = FLICK_REACH_H * WORLD_H;
     for (let i = 0; i < frame.trees.length; i++) {
       const t = frame.trees[i];
@@ -449,9 +507,8 @@ export class RaisedForest {
       const k = this.slotFor(t.x, clock);
       this.seenAt[k] = clock;
       if (!reduced && rider.visible) {
-        const across = reach.right >= wx - w / 2 - near && reach.left <= wx + w / 2 + near;
-        const low = across && reach.bottom <= lowY + near;
-        const high = across && reach.top >= highY - near;
+        const low = softPartNear(reach, wx - w / 2, wx + w / 2, lowY - FRINGE_DEPTH, lowY, near);
+        const high = softPartNear(reach, wx - w / 2, wx + w / 2, highY, highY + FRINGE_DEPTH, near);
         if (low && !this.nearLow[k] && clock - this.flickLow[k] >= FLICK_SECONDS) {
           this.flickLow[k] = clock;
           this.flicksStarted++;
@@ -463,12 +520,13 @@ export class RaisedForest {
         this.nearLow[k] = low ? 1 : 0;
         this.nearHigh[k] = high ? 1 : 0;
       }
+      // Each fringe keeps its own small turn from its tree's x (its leaves cover the trunk's front: FRINGE_SPAN).
       const h = hash01(Math.round(t.x * 4096));
       const breeze = reduced ? 0 : Math.sin(clock * 1.3 + wx) * 0.05;
       const lo = reduced ? -1 : clock - this.flickLow[k],
         hi = reduced ? -1 : clock - this.flickHigh[k];
-      if (this.fringeLow.count < RAISED_POOL.fringesPerEdge) put(this.fringeLow, this.fringeLow.count++, wx, lowY, 0, 0, h * Math.PI * 2 + breeze + flickTwist(lo), 0, w, flickSquash(lo), w);
-      if (this.fringeHigh.count < RAISED_POOL.fringesPerEdge) put(this.fringeHigh, this.fringeHigh.count++, wx, highY, 0, 0, h * 7.1 + breeze + flickTwist(hi), Math.PI, w, flickSquash(hi), w);
+      add(this.fringeLow, wx, lowY, 0, 0, (h - 0.5) * 0.8 + breeze + flickTwist(lo), 0, w, flickSquash(lo), w);
+      add(this.fringeHigh, wx, highY, 0, 0, ((h * 7.1) % 1 - 0.5) * 0.8 + breeze + flickTwist(hi), Math.PI, w, flickSquash(hi), w);
     }
   }
 
@@ -489,14 +547,13 @@ export class RaisedForest {
     for (let i = 0; i < frame.fruit.length; i++) {
       const f = frame.fruit[i];
       if (f.kind !== 'golden' || f.taken || f.fading || f.x < bounds.minX || f.x > bounds.maxX) continue;
-      if (this.glows.count >= RAISED_POOL.glows) break;
       const x = f.x * WORLD_H,
         y = f.y * WORLD_H;
       // The fruit itself bobs (FlightWorld.placeFruit); its glow keeps to the fruit's own place.
       const pulse = reduced ? 1 : 1 + Math.sin(clock * 3 + x) * 0.08;
-      put(this.glows, this.glows.count++, x, y, -0.35, 0, 0, 0, 0.75 * pulse, 0.75 * pulse, 1);
+      if (!add(this.glows, x, y, -0.35, 0, 0, 0, pulse, pulse, 1)) break;
       const tw = reduced ? 0.6 : Math.max(0, Math.sin(clock * 2.3 + x * 1.7));
-      put(this.twinkles, this.twinkles.count++, x + 0.2, y + 0.24, 0.6, 0, 0, reduced ? 0 : clock * 0.8, 0.2 + tw * 0.6, 0.2 + tw * 0.6, 1);
+      add(this.twinkles, x + 0.2, y + 0.24, 0.6, 0, 0, reduced ? 0 : clock * 0.8, 0.2 + tw * 0.6, 0.2 + tw * 0.6, 1);
     }
   }
 
@@ -511,24 +568,23 @@ export class RaisedForest {
 
   /** Sparkles and a soft puff for each fruit taken, hit and landing. None under Reduce Motion. */
   private placeBursts(fx: FlightEffectsExtra | undefined, clock: number, reduced: boolean): void {
+    // The latest hit and landing are noted even under Reduce Motion, so turning it off later never plays one late.
+    const newHit = fx?.hit && fx.hit.clock !== this.lastHit ? fx.hit : null;
+    const newSoft = fx?.soft && fx.soft.clock !== this.lastSoft ? fx.soft : null;
+    if (newHit) this.lastHit = newHit.clock;
+    if (newSoft) this.lastSoft = newSoft.clock;
     if (reduced) {
       this.burstT0.fill(-1e9);
       return;
     }
+    if (newHit) this.startBurst('hit', newHit.clock, newHit.x * WORLD_H, newHit.y * WORLD_H);
     if (fx) {
-      if (fx.hit && fx.hit.clock !== this.lastHit) {
-        this.lastHit = fx.hit.clock;
-        this.startBurst('hit', fx.hit.clock, fx.hit.x * WORLD_H, fx.hit.y * WORLD_H);
-      }
       for (let i = 0; i < fx.collected.length; i++) {
         const c = fx.collected[i];
         this.startBurst(c.kind === 'golden' ? 'golden' : 'trail', c.clock, c.x * WORLD_H, c.y * WORLD_H);
       }
-      if (fx.soft && fx.soft.clock !== this.lastSoft) {
-        this.lastSoft = fx.soft.clock;
-        if (fx.soft.kind === 'landing') this.startBurst('land', fx.soft.clock, fx.soft.x * WORLD_H, fx.soft.y * WORLD_H - 0.3);
-      }
     }
+    if (newSoft?.kind === 'landing') this.startBurst('land', newSoft.clock, newSoft.x * WORLD_H, newSoft.y * WORLD_H - 0.3);
     for (let b = 0; b < RAISED_POOL.bursts; b++) {
       const kind = KINDS[this.burstKind[b]];
       const spec = BURST[kind];
@@ -537,11 +593,11 @@ export class RaisedForest {
       const u = age / spec.life;
       const bx = this.burstX[b],
         by = this.burstY[b];
-      if (spec.ring > 0 && this.puffs.count < RAISED_POOL.puffs) {
+      if (spec.ring > 0) {
         const r = spec.ring * (0.3 + 0.9 * Math.sqrt(u)) * (1 - u * 0.2) * 0.5;
-        put(this.puffs, this.puffs.count++, bx, by, 0.8, 0, 0, 0, r, kind === 'land' ? r * 0.35 : r, 1);
+        add(this.puffs, bx, by, 0.8, 0, 0, 0, r, kind === 'land' ? r * 0.35 : r, 1);
       }
-      for (let k = 0; k < spec.sparks && this.sparks.count < RAISED_POOL.sparks; k++) {
+      for (let k = 0; k < spec.sparks; k++) {
         const a = (k / spec.sparks) * Math.PI * 2 + hash01(b * 31 + k) * 0.5;
         const sp = spec.speed * (0.6 + hash01(b * 17 + k * 5) * 0.6);
         const up = kind === 'land' ? Math.abs(Math.sin(a)) * 0.6 + 0.2 : Math.sin(a);
@@ -549,7 +605,7 @@ export class RaisedForest {
         const y = by + up * sp * age - (kind === 'land' ? 1.5 * age * age : 0);
         const size = spec.size * (1 - u) * (0.8 + 0.4 * Math.sin(age * 20 + k));
         if (size <= 0.01) continue;
-        put(this.sparks, this.sparks.count++, x, y, 0.9, 0, 0, age * 4 + k, size, size, 1);
+        if (!add(this.sparks, x, y, 0.9, 0, 0, age * 4 + k, size, size, 1)) break;
       }
     }
     this.puffMat.opacity = 0.75;
@@ -564,8 +620,4 @@ export class RaisedForest {
     this.mats.length = 0;
     this.root.clear();
   }
-}
-
-function positiveMod(a: number, m: number): number {
-  return ((a % m) + m) % m;
 }

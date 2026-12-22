@@ -34,6 +34,7 @@ import type {
   FlightWindData,
 } from './frame';
 import { tailwindStrength } from './frame';
+import { hashInt, IS_DEV, positiveMod } from './hash';
 import {
   buildFlightRider,
   DEFAULT_GLIDER_DESIGN,
@@ -164,10 +165,6 @@ export const tailwindTint = (sky: { readonly skyMid: string; readonly cloudLit: 
   `#${new Color(sky.skyMid).lerp(new Color(sky.cloudLit), 0.5).getHexString()}`;
 export const TAILWIND_OPACITY = 0.55;
 
-const IS_DEV =
-  (typeof __DEV__ !== 'undefined' && __DEV__) ||
-  (typeof process !== 'undefined' && process.env?.NODE_ENV !== undefined && process.env.NODE_ENV !== 'production');
-
 const _pos = new Vector3();
 const _quat = new Quaternion();
 const _euler = new Euler(0, 0, 0, 'XYZ');
@@ -187,24 +184,12 @@ const FLOOR_BACK_Z = -4.2;
 const CROWN_Z = -0.9;
 /** Today's key light, from front-left-above so faces, gliders, trunks and fruit read with depth. */
 const SUN_POSITION = [-12, 16, 22] as const;
-/** The raised look's key: lower and more from the front, for a warm low sun and longer shading (A2). */
-const RAISED_SUN_POSITION = [-16, 11, 24] as const;
-
-/** Deterministic unsigned integer hash for scenery placement without Math.random. */
-function hashInt(n: number): number {
-  let x = (n | 0) ^ 0x9e3779b9;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return (x ^ (x >>> 16)) >>> 0;
-}
+/** The raised look's key: lower and more from the side, for a warm low sun and longer shading (A2). */
+const RAISED_SUN_POSITION = [-18, 11, 18] as const;
 
 function smooth01(u: number): number {
   const t = Math.max(0, Math.min(1, u));
   return t * t * (3 - 2 * t);
-}
-
-function positiveMod(a: number, m: number): number {
-  return ((a % m) + m) % m;
 }
 
 function makeBatch(name: string, scene: Scene, geo: BufferGeometry, mat: Material, capacity: number, renderOrder = 0): InstancedBatch {

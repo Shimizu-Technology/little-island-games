@@ -116,7 +116,7 @@ export type RaisedForestLook = {
   /** Canopy clumps above the cloud layer: deep, mid and lit leaf tones, and the short vines they trail. */
   readonly canopy: readonly [string, string, string];
   readonly vine: string;
-  /** Undergrowth below the leaf line: bushes behind it (deep, mid, lit) and ferns in front (lit, deep). */
+  /** Undergrowth in front of the leaf floor, below the leaf line: a row of bushes (deep, mid, lit) and ferns nearer still (lit, deep). */
   readonly bush: readonly [string, string, string];
   readonly fern: readonly [string, string];
   /** Leafy fringe round each opening: lit, mid and deep leaves, and its small flowers. */
@@ -181,8 +181,9 @@ export const NUNU_FOREST_SCENERY: FlightScenery = {
 };
 
 /**
- * Sunset Forest's raised look (A2): warm low sun with a golden rim, green-gold haze by day, rose haze at
- * sunset and a cool moonlit rim at night with no shafts.
+ * Sunset Forest's raised look (A2): a warm low sun from the side with less flat fill than today (more
+ * shading), a golden rim, green-gold haze by day, rose haze at sunset and a cool moonlit rim at night with no
+ * shafts.
  */
 export const SUNSET_FOREST_RAISED: RaisedForestLook = {
   canopy: ['#2F7F45', '#4FA552', '#7CCB5E'],
@@ -196,52 +197,52 @@ export const SUNSET_FOREST_RAISED: RaisedForestLook = {
   trunkMoss: '#5FA84A',
   skies: {
     day: {
-      key: '#FFE6BC',
-      keyIntensity: 2.75,
+      key: '#FFE2B0',
+      keyIntensity: 2.9,
       rim: '#FFD38A',
       rimIntensity: 1.6,
       hemiSky: '#E4F4FF',
       hemiGround: '#A8895E',
-      hemiIntensity: 1.22,
-      ambientIntensity: 0.16,
+      hemiIntensity: 1.05,
+      ambientIntensity: 0.1,
       haze: '#E6F2DC',
       hazeStrength: [0.5, 0.36, 0.16],
       shaft: '#FFF0C8',
-      shaftStrength: 0.28,
-      fruitGlow: '#FFD27A',
-      fruitGlowStrength: 0.8,
+      shaftStrength: 0.3,
+      fruitGlow: '#FFE68A',
+      fruitGlowStrength: 0.85,
     },
     sunset: {
-      key: '#FFCF8F',
-      keyIntensity: 2.7,
+      key: '#FFC27A',
+      keyIntensity: 3.2,
       rim: '#FF9F7A',
       rimIntensity: 1.7,
       hemiSky: '#FFE2CC',
       hemiGround: '#A87262',
-      hemiIntensity: 1.24,
-      ambientIntensity: 0.18,
+      hemiIntensity: 1.0,
+      ambientIntensity: 0.1,
       haze: '#F3B08E',
       hazeStrength: [0.5, 0.34, 0.14],
       shaft: '#FFD9A8',
       shaftStrength: 0.32,
-      fruitGlow: '#FFC870',
+      fruitGlow: '#FFD877',
       fruitGlowStrength: 0.85,
     },
     night: {
       key: '#DDEAFF',
-      keyIntensity: 2.3,
+      keyIntensity: 2.4,
       rim: '#9FC0FF',
       rimIntensity: 1.2,
       hemiSky: '#B8D4F8',
       hemiGround: '#5F6E88',
-      hemiIntensity: 1.32,
-      ambientIntensity: 0.28,
+      hemiIntensity: 1.2,
+      ambientIntensity: 0.22,
       haze: '#4B6690',
       hazeStrength: [0.45, 0.3, 0.1],
       shaft: '#CFE0FF',
       shaftStrength: 0,
       fruitGlow: '#FFE08A',
-      fruitGlowStrength: 0.95,
+      fruitGlowStrength: 0.85,
     },
   },
 };
