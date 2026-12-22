@@ -81,7 +81,9 @@ vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstru
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Palm Patrol has only its 3D grove (PP1.17), whose rounds draw the slim bar and never this usual header
 // (tests/patrol-entry.test.ts holds its header modes), so this file checks that none of its rounds draws it.
-const SLIM_ONLY = new Set(['palm-patrol']);
+// Beach Ball plays every round on its 3D court since the gate build (BB1.24), with the slim controls bar alone and
+// no header in two-player rounds (tests/beach-play-switch.test.ts holds its header modes), so it is checked the same way.
+const SLIM_ONLY = new Set(['palm-patrol', 'beach-ball']);
 // Every game's real play entry, its header mode included, with boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();

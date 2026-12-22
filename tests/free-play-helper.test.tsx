@@ -7,8 +7,8 @@
  * its Free Play line is checked on its own below. Canoe Cargo has only its 3D hold since its 2D game was retired
  * (CC1.18): it gives its own Free Play line, checked on its own below too. p1.17 ships Fruit Bat's switch with World 1
  * and Endless (its checkpoint), so it is emptied and checked on its own (tests/helpers/flight-switch.ts).
- * BB1.19 ships Beach Ball's switch with World 1 and Free Play (its checkpoint), so it is emptied and checked the
- * same way as well.
+ * BB1.24 ships Beach Ball's switch with every world, Counting Coast and Free Play (its gate build), so it is emptied and
+ * checked the same way as well.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -183,13 +183,13 @@ describe('Fruit Bat with Endless switched on', () => {
   });
 });
 
-describe('Beach Ball as it ships for the checkpoint (BB1.19; the set this file emptied stays empty)', () => {
+describe('Beach Ball as it ships for the gate build (BB1.24; the set this file emptied stays empty)', () => {
   const id: ArcadeId = 'beach-ball';
   const original: ArcadePlay = arcadePlays[id];
   afterEach(() => { arcadePlays[id] = original; });
 
   it('shows the 3D beach\'s own Free Play Helper line on the card and the Pause sheet, with no stars promised', async () => {
-    expect(beachShipped.worlds).toEqual(['w1', 'endless']);
+    expect(beachShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     expect(BEACH_3D.size).toBe(0);
     const on = new Set(beachShipped.worlds) as ReadonlySet<WorldId | 'endless'>;
     arcadePlays[id] = { ...original, helperDetail: beachHelper(original.helperDetail as string, on), helperDetailInFreePlay: beachFreePlayHelper(on) };

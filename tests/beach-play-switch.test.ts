@@ -2,10 +2,10 @@
  * BB1.01 (issue #269): Beach Ball's off switch (spec-beach-ball: "Off switch and shared-branch
  * rules"; Testing Decisions item 15, Stage 1). With BEACH_3D empty, every world, Counting Coast
  * and Free Play play today's exact 2D Beach Ball: today's levels, goals, words, scene, lesson and
- * board, built by today's engine. The switch ships with World 1 and Free Play on for the family
- * checkpoint (BB1.19), so this file hands every module an empty switch as it loads, and its last
- * tests load the app with the real switch, as it ships. This test runs on every PR until the
- * phase's last ticket deletes the old 2D code.
+ * board, built by today's engine. The switch ships with every world, Counting Coast and Free Play
+ * on for the gate build (BB1.24, Stage 3), so this file hands every module an empty switch as it
+ * loads, and its last tests load the app with the real switch, as it ships. This test runs on every
+ * PR until the phase's last ticket deletes the old 2D code.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ import { beachTally, tallyFrame } from "../src/arcade/games/beach-ball/play/mete
 import { allLevelIds, worldIds, type ArcadeResult, type WorldId } from "../src/arcade/types";
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
-// This is the off-switch test, so every module that reads the switch gets an empty one in place of the shipped checkpoint set.
+// This is the off-switch test, so every module that reads the switch gets an empty one in place of the shipped gate-build set.
 vi.mock("../src/arcade/games/beach-ball/play/choose", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/arcade/games/beach-ball/play/choose")>();
   const empty: ReadonlySet<WorldId | "endless"> = new Set<WorldId | "endless">();
@@ -54,10 +54,10 @@ const props = (level: unknown, over: Record<string, unknown> = {}) => ({
 });
 
 describe("with BEACH_3D empty (the off-switch test)", () => {
-  it("has no world switched on here, while the app ships World 1 and Free Play for the checkpoint", () => {
+  it("has no world switched on here, while the app ships every world, Counting Coast and Free Play for the gate build", () => {
     expect([...BEACH_3D]).toEqual([]);
     const src = readFileSync("src/arcade/games/beach-ball/play/choose.ts", "utf8");
-    expect(src).toMatch(/BEACH_3D: ReadonlySet<WorldId \| "endless"> = new Set<WorldId \| "endless">\(\["w1", "endless"\]\);/);
+    expect(src).toMatch(/BEACH_3D: ReadonlySet<WorldId \| "endless"> = new Set<WorldId \| "endless">\(\["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"\]\);/);
   });
 
   it("sends every world, Counting Coast and Free Play to today's game", () => {
@@ -181,12 +181,12 @@ describe("the closet and hero words with BEACH_3D empty", () => {
   });
 });
 
-describe("as it ships, loaded with the real switch (BB1.19)", () => {
-  it("plays World 1 and Free Play in 3D, and Worlds 2 to 6 and Counting Coast exactly as today", async () => {
+describe("as it ships, loaded with the real switch (BB1.24, Stage 3)", () => {
+  it("plays every world, Counting Coast and Free Play in 3D, solo and together, with the 3D lesson, Pause tools, header, family and intros", async () => {
     vi.doUnmock("../src/arcade/games/beach-ball/play/choose");
     vi.resetModules();
     const choose = await import("../src/arcade/games/beach-ball/play/choose");
-    expect([...choose.BEACH_3D]).toEqual(["w1", "endless"]);
+    expect([...choose.BEACH_3D]).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     // Everything below comes from the same fresh load, so each part can be compared by identity.
     const shipped = (await import("../src/arcade/plays")).arcadePlays["beach-ball"];
     const entry = await import("../src/arcade/games/beach-ball/play/entry");
@@ -196,7 +196,7 @@ describe("as it ships, loaded with the real switch (BB1.19)", () => {
     const { arcadeGames } = await import("../src/arcade/registry");
     const teach = (level: unknown, learning: boolean, together: boolean) =>
       (shipped.Teach as (p: object) => El)({ learning, together, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true, level });
-    const seen = { three: [] as string[], two: 0 };
+    const seen: string[] = [];
     for (const level of [...shipped.levels, "endless" as const]) {
       const id = level === "endless" ? level : level.id, learning = level !== "endless" && level.world === "learn";
       for (const mode of ["solo", "together"] as const) {
@@ -204,29 +204,23 @@ describe("as it ships, loaded with the real switch (BB1.19)", () => {
         const lesson = teach(level, learning, mode === "together");
         const extra = (shipped.PauseExtra as unknown as (p: object) => El | null)({ level });
         const name = `${id} ${mode}`;
-        if (level === "endless" || level.world === "w1") {
-          if (mode === "solo") seen.three.push(id);
-          expect((board.props.children as El).type, name).toBe(level === "endless" && mode === "solo" ? entry.BeachFreePlayLazy : entry.BeachBoard3DLazy);
-          expect((lesson.props.children as El).type, name).toBe(entry.BeachLessonLazy);
-          expect(extra, name).not.toBeNull();
-          expect(shipped.familyLearners!(level), name).toBe(true);
-          expect(shipped.headerMode!(level, { width: 390, height: 844, players: mode === "solo" ? 1 : 2 }), name).toBe(mode === "solo" ? "controls" : "hidden");
-          expect(shipped.speech(false, mode === "together", level), name).toBe(mode === "solo" ? "arcade-beach-intro-3d" : "arcade-beach-together-3d");
-        } else {
-          if (mode === "solo") seen.two++;
-          expect(board.type, name).toBe(Board2D);
-          expect(board.props.initial, name).toEqual(createBeach(beachLevel(level.id), 4321, false, mode, "gentle"));
-          expect(lesson.type, name).toBe(Demo2D);
-          expect(extra, name).toBeNull();
-          expect(shipped.familyLearners!(level), name).toBe(false);
-          expect(shipped.headerMode!(level, { width: 390, height: 844, players: mode === "solo" ? 1 : 2 }), name).toBeUndefined();
-          expect(shipped.speech(learning, mode === "together", level), name)
-            .toBe(mode === "together" ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro");
-        }
+        if (mode === "solo") seen.push(id);
+        expect(board.type, name).not.toBe(Board2D);
+        expect((board.props.children as El).type, name).toBe(level === "endless" && mode === "solo" ? entry.BeachFreePlayLazy : entry.BeachBoard3DLazy);
+        expect(lesson.type, name).not.toBe(Demo2D);
+        expect((lesson.props.children as El).type, name).toBe(entry.BeachLessonLazy);
+        expect(extra, name).not.toBeNull();
+        expect(shipped.familyLearners!(level), name).toBe(true);
+        expect(shipped.headerMode!(level, { width: 390, height: 844, players: mode === "solo" ? 1 : 2 }), name).toBe(mode === "solo" ? "controls" : "hidden");
+        expect(shipped.speech(learning, mode === "together", level), name)
+          .toBe(mode === "together" ? "arcade-beach-together-3d" : learning ? "arcade-beach-count-3d" : "arcade-beach-intro-3d");
       }
     }
-    expect(seen).toEqual({ three: ["w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8", "endless"], two: 48 });
-    for (const world of [...worldIds, "endless" as const]) expect(shipped.heroWithIslander!(world), world).toBe(world === "w1" || world === "endless");
+    expect(seen).toEqual([...allLevelIds, "endless"]);
+    expect(seen).toHaveLength(57);
+    for (const world of [...worldIds, "endless" as const]) expect(shipped.heroWithIslander!(world), world).toBe(true);
+    // Counting Coast still never records practice credit.
+    for (let k = 1; k <= 8; k++) expect(shipped.learningSkill(beachLevel(`learn-${k}` as "learn-1")), `learn-${k}`).toBeNull();
     const game = arcadeGames.find((g) => g.id === "beach-ball")!;
     expect(game.hero).toBe("Bibi, the beach-paddle opponent");
     expect(closetTitle(game)).toBe("Paddles");

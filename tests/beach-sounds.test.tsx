@@ -239,8 +239,8 @@ describe('the arcade player', () => {
   const frame = (clips: number[]) => { const haptics = beachHaptics(clips); clips.forEach((clip, k) => audio.tone(beachTone(clip), haptics[k])); };
 
   it('loads nothing new for Beach Ball while BEACH_3D is empty, and never even loads the clips\' module', async () => {
-    // The app ships World 1 and Free Play on for the family checkpoint (BB1.19); the beforeEach above empties the set for this test.
-    expect(shipped).toEqual(['w1', 'endless']);
+    // The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24); the beforeEach above empties the set for this test.
+    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     expect(loadedOnImport).toBe(0);
     await show();
     expect(beach()).toEqual([]);
@@ -268,6 +268,18 @@ describe('the arcade player', () => {
     }
     expect(felt()).toBe(0);
     expect(['palm-toss', 'beach-', 'beach-x', 'beach-1.5', 'beach-14'].map(beachPaired)).toEqual([false, false, false, false, false]);
+  });
+
+  it('loads every offline clip with the shipped gate-build switch, and plays each by its key', async () => {
+    for (const w of shipped) world.add(w);
+    await show();
+    expect([...new Set(beach().map(p => p.source))]).toEqual([...CLIPS]);
+    for (let clip = 0; clip < BEACH_CLIPS; clip++) {
+      audio.tone(beachTone(clip), false);
+      expect(played(clip), `clip ${clip}`).toBe(1);
+    }
+    // Every clip is bundled with the app, so none of them needs a connection.
+    for (const source of CLIPS) expect(source, 'an offline clip').toMatch(/^data:audio\/wav/);
   });
 
   it('starts two same-kind cues from two balls in one frame at once, and a third waits for a voice rather than being dropped', async () => {

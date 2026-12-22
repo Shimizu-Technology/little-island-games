@@ -16,7 +16,7 @@ import { worldIds, type ArcadeLevel, type LevelId, type WorldId } from '../../sr
 export type BeachSwitch = ReadonlySet<WorldId | 'endless'>;
 /**
  * This is the test's own switch with all eight entries on. These tests pass their own switches and never read the shipped
- * `BEACH_3D`, which holds World 1 and Free Play for the family checkpoint (BB1.19).
+ * `BEACH_3D`, which holds every world, Counting Coast and Free Play for the gate build (BB1.24).
  */
 export const ALL_3D: BeachSwitch = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
 /** This switch has some worlds on and the others left off. */

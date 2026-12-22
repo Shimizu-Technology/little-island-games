@@ -102,8 +102,8 @@ function helperOnScreen(level: ArcadeLevel | "endless") {
 beforeEach(() => served.clear());
 afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
 
-// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), as the set read when this file loaded shows.
-it("ships with World 1 and Free Play on for the checkpoint", () => expect(shipped).toEqual(["w1", "endless"]));
+// The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24), as the set read when this file loaded shows.
+it("ships with every world, Counting Coast and Free Play on for the gate build", () => expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]));
 
 describe.each(STATES)("with the switch holding %s", (_, modes) => {
   beforeEach(() => { served.clear(); for (const m of modes) served.add(m); });

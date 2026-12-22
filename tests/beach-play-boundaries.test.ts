@@ -3,15 +3,16 @@
  * from the version it plays, through play/choose.ts, at all three AR-00 stages (spec-beach-ball:
  * "Off switch (`BEACH_3D`) lifecycle & three-stage AR-00 boundary-table rule" and Testing Decisions
  * item 15). Each stage's switch is handed to choose.ts as its optional set, so the real BEACH_3D,
- * which holds World 1 and Free Play for the family checkpoint (BB1.19), is never changed. Since the
- * checkpoint, restBeats.ts holds Stage 2's 10 Beach Ball notes: the w2-1 serve note is retired.
+ * which holds every world, Counting Coast and Free Play for the gate build (BB1.24), is never changed.
+ * Since the gate build, restBeats.ts holds no Beach Ball note: all 11 old notes are retired. This file
+ * keeps its own copy of those 11 notes, exactly as they shipped, so the two earlier stages stay proved.
  *
- *   Stage 1, the switch empty: every level keeps today's 2D numbers, and the 10 notes plus the
- *   retired w2-1 serve note, put back, are all 11 green; without it only that easing is unexplained.
+ *   Stage 1, the switch empty: every level keeps today's 2D numbers, and the 11 old notes, put back,
+ *   are all green; without them every one of their easings is unexplained.
  *   Stage 2, World 1 and Free Play on: World 1 reads the new table and Worlds 2 to 6 keep today's,
- *   so the w2-1 serve easing is gone and the 10 notes that ship are green with no stale note.
- *   Stage 3, everything on: all 56 levels read the new table, nothing eases, all 10 remaining notes
- *   are stale, and Helper is strictly easier on every level.
+ *   so the w2-1 serve easing is gone and the other 10 notes, put back, are green with no stale note.
+ *   Stage 3, everything on, as it ships: all 56 levels read the new table, nothing eases, the
+ *   shipped notes are green, all 11 old notes would be stale, and Helper is strictly easier on every level.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EasingNote } from "../src/arcade/boundaries";
@@ -69,25 +70,52 @@ function fresh(id: LevelId) {
 const beachNote = (n: EasingNote) => n.game === "beach-ball";
 const noteKey = (n: EasingNote) => `${n.level} ${n.metric}`;
 const ALL: (WorldId | "endless")[] = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
-/** This is the note the checkpoint retired, the serve note AR-06 owns at w2-1, rebuilt from its w3-1 twin with its reviewed 3 % bound. */
+const serveReason = "Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing.";
+const windReason = (world: number) => `Wind also restarts at World ${world}, alongside the spin rest beat. AR-06 decides wind continuity with serve speed.`;
+const owned = (level: EasingNote["level"], metric: string, upTo: number, reason: string): EasingNote => ({ game: "beach-ball", level, metric, upTo, owner: "AR-06", reason });
+const rest = (level: EasingNote["level"], metric: string, upTo: number, teaches: string, reason: string): EasingNote => ({ game: "beach-ball", level, metric, upTo, restBeat: { teaches, reason } });
+/** These are the 11 old Beach Ball notes as restBeats.ts held them before the checkpoint, with their reviewed bounds. */
+const OLD_NOTES: readonly EasingNote[] = [
+  owned("w2-1", "serve", 3, serveReason),
+  owned("w3-1", "serve", 2.9, serveReason),
+  owned("w4-1", "serve", 2.7, serveReason),
+  owned("w5-1", "serve", 2.6, serveReason),
+  owned("w6-1", "serve", 2.5, serveReason),
+  rest("w3-1", "wind", 25, "a second ball", "Wind restarts gentler while a second ball joins the rally."),
+  rest("w4-1", "wind", 22.8, "edge spin", "Wind restarts gentler while edge returns start to spin."),
+  rest("w5-1", "spin", 29.2, "changing gusts", "Spin restarts gentler while gusts start changing direction."),
+  owned("w5-1", "wind", 20.9, windReason(5)),
+  rest("w6-1", "spin", 29.2, "the shifting tide", "Spin restarts gentler while the turtle tide starts moving."),
+  owned("w6-1", "wind", 19.3, windReason(6)),
+];
+/** This is the note the checkpoint retired, the serve note AR-06 owns at w2-1. */
 const RETIRED = "w2-1 serve";
-const retiredNote = (notes: readonly EasingNote[]): EasingNote => ({ ...notes.find((n) => beachNote(n) && noteKey(n) === "w3-1 serve")!, level: "w2-1", upTo: 3 });
-const UNEXPLAINED_AT_STAGE_1 = ["Unexplained easing: beach-ball w1-8 → w2-1 serve 271 → 263", "Unexplained easing: beach-ball w1-8 → w2-1 servePeak 298.1 → 293.245"];
+/** These are the 10 notes the checkpoint kept, which the gate build retires. */
+const CHECKPOINT_NOTES = OLD_NOTES.filter((n) => noteKey(n) !== RETIRED);
+/** Each stage's Beach Ball notes: all 11 when the switch is empty, 10 at the checkpoint, and none when everything is on. */
+const notesFor = (on: readonly string[]) => (on.length === 0 ? OLD_NOTES : on.length === ALL.length ? [] : CHECKPOINT_NOTES);
 
 describe("Beach Ball's difficulty table at the three AR-00 stages", () => {
-  it("Stage 1, the switch empty: every level keeps today's 2D numbers, and with the retired note put back all 11 notes stay green", async () => {
+  it("ships no Beach Ball note: all 11 old notes are retired at the gate build", async () => {
+    const { restBeats } = await import("../src/arcade/restBeats");
+    expect(restBeats.filter(beachNote)).toEqual([]);
+    expect(OLD_NOTES).toHaveLength(11);
+    expect(CHECKPOINT_NOTES).toHaveLength(10);
+  });
+
+  it("Stage 1, the switch empty: every level keeps today's 2D numbers, and with the 11 old notes put back all stay green", async () => {
     const m = await tableWith();
     expect([...m.served]).toEqual([]);
     expect(m.beach.rows).toHaveLength(56);
     for (const r of m.beach.rows) expect(r.values, r.level).toEqual(today(m, r.level));
     const at = (id: string) => m.beach.rows.find((r) => r.level === id)!.values;
     expect([at("w1-8").serve, at("w1-8").servePeak, at("w2-1").serve, at("w2-1").servePeak]).toEqual([271, 298.1, 263, 293.245]);
-    // Emptying the switch again means putting the retired note back: without it only its own easing is unexplained.
-    expect(m.boundaries.boundaryIssues(m.restBeats, m.tables)).toEqual(UNEXPLAINED_AT_STAGE_1);
-    const notes = [...m.restBeats.filter(beachNote), retiredNote(m.restBeats)];
-    expect(notes).toHaveLength(11);
-    expect(m.boundaries.boundaryIssues([...m.restBeats, retiredNote(m.restBeats)], m.tables)).toEqual([]);
-    expect(new Set(m.boundaries.easings(m.tables).filter((e) => e.game === "beach-ball").map((e) => `${e.level} ${e.param}`))).toEqual(new Set(notes.map(noteKey)));
+    // Emptying the switch again means putting the 11 old notes back: without them each of their easings is unexplained.
+    const issues = m.boundaries.boundaryIssues(m.restBeats, m.tables);
+    expect(issues.length).toBeGreaterThanOrEqual(11);
+    for (const issue of issues) expect(issue).toMatch(/^Unexplained easing: beach-ball w\d-8 → w\d-1 /);
+    expect(m.boundaries.boundaryIssues([...m.restBeats, ...OLD_NOTES], m.tables)).toEqual([]);
+    expect(new Set(m.boundaries.easings(m.tables).filter((e) => e.game === "beach-ball").map((e) => `${e.level} ${e.param}`))).toEqual(new Set(OLD_NOTES.map(noteKey)));
   });
 
   it("Stage 2, World 1 and Free Play on: World 1 reads the new table, Worlds 2 to 6 keep today's, and only the w2-1 serve note retires", async () => {
@@ -95,25 +123,22 @@ describe("Beach Ball's difficulty table at the three AR-00 stages", () => {
     for (const r of m.beach.rows) expect(r.values, r.level).toEqual(r.level.startsWith("w1-") ? fresh(r.level) : today(m, r.level));
     const at = (id: string) => m.beach.rows.find((r) => r.level === id)!.values;
     expect([at("w1-8").serve, at("w1-8").servePeak, at("w2-1").serve, at("w2-1").servePeak]).toEqual([254, 279.4, 263, 293.245]);
-    // The notes that ship are the 10 kept ones, with no stale note; the retired one would be the only stale note here.
-    const kept = m.restBeats.filter(beachNote);
-    expect(kept).toHaveLength(10);
-    expect(kept.map(noteKey)).not.toContain(RETIRED);
-    expect(m.boundaries.boundaryIssues(m.restBeats, m.tables)).toEqual([]);
-    expect(m.boundaries.boundaryIssues([...m.restBeats, retiredNote(m.restBeats)], m.tables)).toEqual(["Stale note, no easing here any more: beach-ball w2-1 serve"]);
-    expect(m.boundaries.boundaryMarkdown(m.restBeats, m.tables)).not.toContain("UNEXPLAINED");
+    // The checkpoint's 10 notes, put back, are green with no stale note; the retired one would be the only stale note here.
+    expect(CHECKPOINT_NOTES.map(noteKey)).not.toContain(RETIRED);
+    expect(m.boundaries.boundaryIssues([...m.restBeats, ...CHECKPOINT_NOTES], m.tables)).toEqual([]);
+    expect(m.boundaries.boundaryIssues([...m.restBeats, ...OLD_NOTES], m.tables)).toEqual(["Stale note, no easing here any more: beach-ball w2-1 serve"]);
+    expect(m.boundaries.boundaryMarkdown([...m.restBeats, ...CHECKPOINT_NOTES], m.tables)).not.toContain("UNEXPLAINED");
   });
 
-  it("Stage 3, everything on: all 56 levels read the new table with no easing, every old note retires, and Helper is strictly easier", async () => {
+  it("Stage 3, everything on, as it ships: all 56 levels read the new table with no easing, every old note is retired, and Helper is strictly easier", async () => {
     const m = await tableWith(...ALL);
     for (const r of m.beach.rows) expect(r.values, r.level).toEqual(fresh(r.level));
     expect(m.boundaries.easings(m.tables).filter((e) => e.game === "beach-ball")).toEqual([]);
-    const stale = m.restBeats.filter(beachNote).map((n) => `Stale note, no easing here any more: beach-ball ${n.level} ${n.metric}`);
-    expect(stale).toHaveLength(10);
-    expect(m.boundaries.boundaryIssues(m.restBeats, m.tables)).toEqual(stale);
-    const kept = m.restBeats.filter((n) => !beachNote(n));
-    expect(m.boundaries.boundaryIssues(kept, m.tables)).toEqual([]);
-    expect(m.boundaries.boundaryMarkdown(kept, m.tables)).not.toContain("UNEXPLAINED");
+    // The shipped notes are green, and each of the 11 old notes would be stale here.
+    expect(m.boundaries.boundaryIssues(m.restBeats, m.tables)).toEqual([]);
+    expect(m.boundaries.boundaryMarkdown(m.restBeats, m.tables)).not.toContain("UNEXPLAINED");
+    const stale = OLD_NOTES.map((n) => `Stale note, no easing here any more: beach-ball ${n.level} ${n.metric}`);
+    expect(new Set(m.boundaries.boundaryIssues([...m.restBeats, ...OLD_NOTES], m.tables))).toEqual(new Set(stale));
     // Helper slows every serve by 0.84 and widens the child's paddle to 116 u, on all 56 levels.
     expect(m.beach.helper).toHaveLength(56 * 2);
     for (const h of m.beach.helper) {
@@ -132,10 +157,8 @@ describe("Beach Ball's difficulty table at the three AR-00 stages", () => {
         const l = m.old.beachLevel(r.level);
         expect(r.values, `${on.join(" ") || "none"} ${r.level}`).toEqual(playsBeach3D(l, stage) ? fresh(r.level) : today(m, r.level));
       }
-      // Stage 1 needs the retired note back, and every stage then reads clean once its own stale notes go.
-      const notes = on.length ? m.restBeats : [...m.restBeats, retiredNote(m.restBeats)];
-      const retired = new Set(m.boundaries.boundaryIssues(notes, m.tables).map((i) => i.replace("Stale note, no easing here any more: beach-ball ", "")));
-      expect(m.boundaries.boundaryIssues(notes.filter((n) => !(beachNote(n) && retired.has(noteKey(n)))), m.tables)).toEqual([]);
+      // Each stage reads clean with exactly its own notes.
+      expect(m.boundaries.boundaryIssues([...m.restBeats, ...notesFor(on)], m.tables), on.join(" ") || "none").toEqual([]);
     }
   });
 });

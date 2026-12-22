@@ -14,7 +14,7 @@ vi.mock('react-native', () => ({
   View: 'View', Platform: { OS: 'ios' },
   AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), announceForAccessibility: () => {} },
 }));
-// Beach Ball's 3D board hides the header for two players and on short landscape phones since the checkpoint (BB1.19), so
+// Beach Ball's 3D board hides the header for two players and on short landscape phones in every level since the gate build (BB1.24), so
 // its real board is drawn here. Only what Node cannot run stands in: the GL surface, the 3D beach and the touch area.
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => true }));

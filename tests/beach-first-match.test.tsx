@@ -1,7 +1,8 @@
 /**
- * BB1.17 (issue #285) on the real screen, with World 1 and Free Play switched on, as the app ships them since the
+ * BB1.17 (issue #285) on the real screen, with World 1 and Free Play switched on, as the app shipped them at the
  * checkpoint (BB1.19): the Stage 2 checkpoint, where World 1 and Free Play play the 3D beach and Worlds 2 to 6 and
- * Counting Coast play today's 2D game.
+ * Counting Coast play today's 2D game. The app ships every world, Counting Coast and Free Play on for the gate build
+ * (BB1.24), and World 1 plays the same either way; this file keeps the mixed set so a 2D level's "Show me" stays held.
  *
  * Journey 1, "First solo rally": a child on a profile that has never played Beach Ball opens it and plays W1-1. From
  * the open game, the fourth tap at most starts the first match, with no adult help. The path is the level, "Show me
@@ -31,7 +32,8 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 and Free Play are switched on, matching the set the app ships for the checkpoint, held as this file's own copy.
+// World 1 and Free Play are switched on, matching the set the app shipped for the checkpoint, held as this file's own copy.
+// The app ships all eight for the gate build (BB1.24), which "the switch" below checks.
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/beach-ball/play/choose', () => {
   const BEACH_3D = new Set(['w1', 'endless']);
@@ -250,9 +252,9 @@ afterEach(async () => {
 });
 
 describe('the switch', () => {
-  it("is the one the app ships for the checkpoint (BB1.19): World 1 and Free Play", async () => {
+  it("is the checkpoint's own copy here (BB1.19), while the app ships every world, Counting Coast and Free Play (BB1.24)", async () => {
     const actual = await vi.importActual<typeof import('../src/arcade/games/beach-ball/play/choose')>('../src/arcade/games/beach-ball/play/choose');
-    expect([...actual.BEACH_3D]).toEqual(['w1', 'endless']);
+    expect([...actual.BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     expect([...BEACH_3D]).toEqual(['w1', 'endless']);
   });
 });

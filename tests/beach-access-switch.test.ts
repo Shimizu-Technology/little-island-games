@@ -1,9 +1,9 @@
 /**
  * BB1.22 (issue #290): Beach Ball's own play entry with every world on, with some on and some off, and with the
- * switch empty, as it ships. A world the switch leaves off gets exactly what the empty switch gives it: the same 2D
- * board dealt by today's engine, the same goal, words, lesson, header and family setup. A world that is on gets the
- * 3D board in both modes. The shipped `BEACH_3D` is never changed: it holds World 1 and Free Play for the family
- * checkpoint (BB1.19), so this file reads an empty one in its place. All names here are made up.
+ * switch empty. A world the switch leaves off gets exactly what the empty switch gives it: the same 2D board dealt by
+ * today's engine, the same goal, words, lesson, header and family setup. A world that is on gets the 3D board in both
+ * modes. The shipped `BEACH_3D` is never changed: it holds every world, Counting Coast and Free Play for the gate
+ * build (BB1.24), so this file reads an empty one in its place. All names here are made up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { beachLevels } from '../src/arcade/games/beach-ball/engine';
@@ -70,10 +70,10 @@ function entryOf(level: ArcadeLevel | 'endless') {
 beforeEach(() => { given.on = new Set(); });
 
 describe('worlds the switch leaves off', () => {
-  it('read an empty set here, while the app ships World 1 and Free Play on', async () => {
+  it('read an empty set here, while the app ships every world, Counting Coast and Free Play on', async () => {
     expect([...BEACH_3D]).toEqual([]);
     const actual = await vi.importActual<typeof import('../src/arcade/games/beach-ball/play/choose')>('../src/arcade/games/beach-ball/play/choose');
-    expect([...actual.BEACH_3D]).toEqual(['w1', 'endless']);
+    expect([...actual.BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 
   for (const [name, on] of [['some worlds on', MIXED_3D], ['only World 1 and Free Play on', new Set(['w1', 'endless']) as BeachSwitch]] as const) {

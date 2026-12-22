@@ -79,7 +79,7 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
 vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
-// Beach Ball's 3D switch ships with World 1 and Free Play on for the family checkpoint (BB1.19), and this file reads an empty
+// Beach Ball's 3D switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24), and this file reads an empty
 // one in its place. The flag turns on its first world (or the worlds a test names, Free Play included), so the opt-in can be seen on.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();

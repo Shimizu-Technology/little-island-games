@@ -39,15 +39,6 @@ export const restBeats: readonly EasingNote[] = [
   // review P2-1). The lead reviewed these and kept the waves as they are.
   beat("palm-patrol", "w4-1", "workload", 13.2, "aimed dives", "The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while dives start aiming at the Islander."),
   beat("palm-patrol", "w5-1", "workload", 13.2, "shield gaps", "The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while a missing leaf shield opens a lane to defend."),
-  // Beach Ball (BB1.19): World 1 plays the 3D beach at the checkpoint, and its serve now rises into World 2's
-  // first level, so the w2-1 serve note is retired. Worlds 2 to 6 still play today's 2D board and keep the other ten notes.
-  ...each({ "w3-1": 2.9, "w4-1": 2.7, "w5-1": 2.6, "w6-1": 2.5 }, (level, upTo) => owned("beach-ball", level, "serve", upTo, "AR-06", "Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing.")),
-  beat("beach-ball", "w3-1", "wind", 25, "a second ball", "Wind restarts gentler while a second ball joins the rally."),
-  beat("beach-ball", "w4-1", "wind", 22.8, "edge spin", "Wind restarts gentler while edge returns start to spin."),
-  beat("beach-ball", "w5-1", "spin", 29.2, "changing gusts", "Spin restarts gentler while gusts start changing direction."),
-  owned("beach-ball", "w5-1", "wind", 20.9, "AR-06", "Wind also restarts at World 5, alongside the spin rest beat. AR-06 decides wind continuity with serve speed."),
-  beat("beach-ball", "w6-1", "spin", 29.2, "the shifting tide", "Spin restarts gentler while the turtle tide starts moving."),
-  owned("beach-ball", "w6-1", "wind", 19.3, "AR-06", "Wind also restarts at World 6, alongside the spin rest beat. AR-06 decides wind continuity with serve speed."),
   // Fruit Bat Flight and Lagoon Run.
   ...each({ "w2-1": 10, "w3-1": 7.7, "w4-1": 6.3, "w5-1": 5.3, "w6-1": 4.6 }, (level, upTo) => owned("fruit-bat-flight", level, "gates", upTo, "AR-07", flightTarget)),
   ...each({ "w2-1": 9.6, "w3-1": 7.7, "w4-1": 6.5, "w5-1": 5.6, "w6-1": 4.9 }, (level, upTo) => owned("lagoon-run", level, "markers", upTo, "AR-08", runTarget)),

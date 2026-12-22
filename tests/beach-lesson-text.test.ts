@@ -39,8 +39,8 @@ vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 type Mode = WorldId | 'endless';
 const served = BEACH_3D as Set<Mode>;
 const play = arcadePlays['beach-ball'];
-// The app ships World 1 and Free Play on for the family checkpoint (BB1.19), and each test puts that set back after it.
-const SHIPPED: readonly Mode[] = ['w1', 'endless'];
+// The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24), and each test puts that set back after it.
+const SHIPPED: readonly Mode[] = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const serve = (...on: Mode[]) => { served.clear(); for (const world of on) served.add(world); };
 afterEach(() => serve(...SHIPPED));
 
@@ -77,13 +77,23 @@ describe('the spoken intros', () => {
     }
   });
 
-  it("follow the level with the shipped checkpoint switch: 3D for World 1 and Free Play, today's for Worlds 2 to 6 and Counting Coast", () => {
-    expect([...BEACH_3D]).toEqual(SHIPPED);
+  it("follow the level with the checkpoint's switch: 3D for World 1 and Free Play, today's for Worlds 2 to 6 and Counting Coast", () => {
+    serve('w1', 'endless');
     for (const level of [...play.levels, 'endless' as const]) {
       const on = level === 'endless' || level.world === 'w1', learning = level !== 'endless' && level.world === 'learn';
       const name = level === 'endless' ? level : level.id;
       expect(play.speech(learning, false, level), name).toBe(on ? in3D(INTRO) : learning ? COUNT : INTRO);
       expect(play.speech(learning, true, level), name).toBe(on ? in3D(TOGETHER) : TOGETHER);
+    }
+  });
+
+  it("are the 3D ones for every level and Free Play with the shipped gate-build switch, Counting Coast's own included", () => {
+    expect([...BEACH_3D]).toEqual(SHIPPED);
+    for (const level of [...play.levels, 'endless' as const]) {
+      const learning = level !== 'endless' && level.world === 'learn';
+      const name = level === 'endless' ? level : level.id;
+      expect(play.speech(learning, false, level), name).toBe(learning ? in3D(COUNT) : in3D(INTRO));
+      expect(play.speech(learning, true, level), name).toBe(in3D(TOGETHER));
     }
   });
 
