@@ -356,46 +356,46 @@ Helper (runtime start value, off → on): sway ×0.82, dive ×1.22, diveSpeed ×
 | w1-6 | 250 | 275 | 5 | 1 | 0 | 0 |
 | w1-7 | 252 | 277.2 | 5 | 1 | 0 | 0 |
 | w1-8 | 254 | 279.4 | 5 | 1 | 0 | 0 |
-| w2-1 | 263 | 293.245 | 5 | 1 | 13 | 0 |
-| w2-2 | 266 | 296.59 | 5 | 1 | 14 | 0 |
-| w2-3 | 269 | 299.935 | 5 | 1 | 15 | 0 |
-| w2-4 | 272 | 303.28 | 5 | 1 | 16 | 0 |
-| w2-5 | 275 | 306.625 | 5 | 1 | 17 | 0 |
-| w2-6 | 278 | 309.97 | 5 | 1 | 18 | 0 |
-| w2-7 | 281 | 313.315 | 5 | 1 | 19 | 0 |
-| w2-8 | 284 | 316.66 | 5 | 1 | 20 | 0 |
-| w3-1 | 276 ↓ | 311.88 ↓ | 5 | 2 | 15 ↓ | 0 |
-| w3-2 | 279 | 315.27 | 5 | 2 | 16 | 0 |
-| w3-3 | 282 | 318.66 | 5 | 2 | 17 | 0 |
-| w3-4 | 285 | 322.05 | 5 | 2 | 18 | 0 |
-| w3-5 | 288 | 325.44 | 5 | 2 | 19 | 0 |
-| w3-6 | 291 | 328.83 | 5 | 2 | 20 | 0 |
-| w3-7 | 294 | 332.22 | 5 | 2 | 21 | 0 |
-| w3-8 | 297 | 335.61 | 5 | 2 | 22 | 0 |
-| w4-1 | 289 ↓ | 330.905 ↓ | 7 | 2 | 17 ↓ | 34 |
-| w4-2 | 292 | 334.34 | 7 | 2 | 18 | 36 |
-| w4-3 | 295 | 337.775 | 7 | 2 | 19 | 38 |
-| w4-4 | 298 | 341.21 | 7 | 2 | 20 | 40 |
-| w4-5 | 301 | 344.645 | 7 | 2 | 21 | 42 |
-| w4-6 | 304 | 348.08 | 7 | 2 | 22 | 44 |
-| w4-7 | 307 | 351.515 | 7 | 2 | 23 | 46 |
-| w4-8 | 310 | 354.95 | 7 | 2 | 24 | 48 |
-| w5-1 | 302 ↓ | 350.32 ↓ | 7 | 2 | 19 ↓ | 34 ↓ |
-| w5-2 | 305 | 353.8 | 7 | 2 | 20 | 36 |
-| w5-3 | 308 | 357.28 | 7 | 2 | 21 | 38 |
-| w5-4 | 311 | 360.76 | 7 | 2 | 22 | 40 |
-| w5-5 | 314 | 364.24 | 7 | 2 | 23 | 42 |
-| w5-6 | 317 | 367.72 | 7 | 2 | 24 | 44 |
-| w5-7 | 320 | 371.2 | 7 | 2 | 25 | 46 |
-| w5-8 | 323 | 374.68 | 7 | 2 | 26 | 48 |
-| w6-1 | 315 ↓ | 370.125 ↓ | 7 | 2 | 21 ↓ | 34 ↓ |
-| w6-2 | 318 | 373.65 | 7 | 2 | 22 | 36 |
-| w6-3 | 321 | 377.175 | 7 | 2 | 23 | 38 |
-| w6-4 | 324 | 380.7 | 7 | 2 | 24 | 40 |
-| w6-5 | 327 | 384.225 | 7 | 2 | 25 | 42 |
-| w6-6 | 330 | 387.75 | 7 | 2 | 26 | 44 |
-| w6-7 | 333 | 391.275 | 7 | 2 | 27 | 46 |
-| w6-8 | 336 | 394.8 | 7 | 2 | 28 | 48 |
+| w2-1 | 256 | 285.44 | 5 | 1 | 12.4 | 0 |
+| w2-2 | 258 | 287.67 | 5 | 1 | 12.8 | 0 |
+| w2-3 | 260 | 289.9 | 5 | 1 | 13.2 | 0 |
+| w2-4 | 262 | 292.13 | 5 | 1 | 13.6 | 0 |
+| w2-5 | 264 | 294.36 | 5 | 1 | 14 | 0 |
+| w2-6 | 266 | 296.59 | 5 | 1 | 14.4 | 0 |
+| w2-7 | 268 | 298.82 | 5 | 1 | 14.8 | 0 |
+| w2-8 | 270 | 301.05 | 5 | 1 | 15.2 | 0 |
+| w3-1 | 272 | 307.36 | 5 | 2 | 15.6 | 0 |
+| w3-2 | 274 | 309.62 | 5 | 2 | 16 | 0 |
+| w3-3 | 276 | 311.88 | 5 | 2 | 16.4 | 0 |
+| w3-4 | 278 | 314.14 | 5 | 2 | 16.8 | 0 |
+| w3-5 | 280 | 316.4 | 5 | 2 | 17.2 | 0 |
+| w3-6 | 282 | 318.66 | 5 | 2 | 17.6 | 0 |
+| w3-7 | 284 | 320.92 | 5 | 2 | 18 | 0 |
+| w3-8 | 286 | 323.18 | 5 | 2 | 18.4 | 0 |
+| w4-1 | 288 | 329.76 | 7 | 2 | 18.8 | 34.2 |
+| w4-2 | 290 | 332.05 | 7 | 2 | 19.2 | 34.8 |
+| w4-3 | 292 | 334.34 | 7 | 2 | 19.6 | 35.4 |
+| w4-4 | 294 | 336.63 | 7 | 2 | 20 | 36 |
+| w4-5 | 296 | 338.92 | 7 | 2 | 20.4 | 36.6 |
+| w4-6 | 298 | 341.21 | 7 | 2 | 20.8 | 37.2 |
+| w4-7 | 300 | 343.5 | 7 | 2 | 21.2 | 37.8 |
+| w4-8 | 302 | 345.79 | 7 | 2 | 21.6 | 38.4 |
+| w5-1 | 304 | 352.64 | 7 | 2 | 22 | 39 |
+| w5-2 | 306 | 354.96 | 7 | 2 | 22.4 | 39.6 |
+| w5-3 | 308 | 357.28 | 7 | 2 | 22.8 | 40.2 |
+| w5-4 | 310 | 359.6 | 7 | 2 | 23.2 | 40.8 |
+| w5-5 | 312 | 361.92 | 7 | 2 | 23.6 | 41.4 |
+| w5-6 | 314 | 364.24 | 7 | 2 | 24 | 42 |
+| w5-7 | 316 | 366.56 | 7 | 2 | 24.4 | 42.6 |
+| w5-8 | 318 | 368.88 | 7 | 2 | 24.8 | 43.2 |
+| w6-1 | 320 | 376 | 7 | 2 | 25.2 | 43.8 |
+| w6-2 | 322 | 378.35 | 7 | 2 | 25.6 | 44.4 |
+| w6-3 | 324 | 380.7 | 7 | 2 | 26 | 45 |
+| w6-4 | 326 | 383.05 | 7 | 2 | 26.4 | 45.6 |
+| w6-5 | 328 | 385.4 | 7 | 2 | 26.8 | 46.2 |
+| w6-6 | 330 | 387.75 | 7 | 2 | 27.2 | 46.8 |
+| w6-7 | 332 | 390.1 | 7 | 2 | 27.6 | 47.4 |
+| w6-8 | 334 | 392.45 | 7 | 2 | 28 | 48 |
 | learn-1 | 210 | 231 | 10 | 1 | 0 | 0 |
 | learn-2 | 213 | 234.3 | 10 | 1 | 0 | 0 |
 | learn-3 | 216 | 237.6 | 10 | 1 | 0 | 0 |
@@ -405,22 +405,8 @@ Helper (runtime start value, off → on): sway ×0.82, dive ×1.22, diveSpeed ×
 | learn-7 | 228 | 250.8 | 25 | 1 | 0 | 0 |
 | learn-8 | 231 | 254.1 | 25 | 1 | 0 | 0 |
 
-**Easings**
+No easings.
 
-- w2-8 → w3-1, Serve speed at start: 284 → 276. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
-- w3-8 → w4-1, Serve speed at start: 297 → 289. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
-- w4-8 → w5-1, Serve speed at start: 310 → 302. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
-- w5-8 → w6-1, Serve speed at start: 323 → 315. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.5%.
-- w2-8 → w3-1, Serve speed at its hardest: 316.66 → 311.88. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.9%.
-- w3-8 → w4-1, Serve speed at its hardest: 335.61 → 330.905. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.7%.
-- w4-8 → w5-1, Serve speed at its hardest: 354.95 → 350.32. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.6%.
-- w5-8 → w6-1, Serve speed at its hardest: 374.68 → 370.125. Serve speed resets 8 px/s lower at every world. AR-06 applies speed[i] = max(authored, previous) and checks two-ball timing. (owner AR-06) Reviewed up to 2.5%.
-- w2-8 → w3-1, Wind: 20 → 15. Rest beat, teaches a second ball. Wind restarts gentler while a second ball joins the rally. Reviewed up to 25%.
-- w3-8 → w4-1, Wind: 22 → 17. Rest beat, teaches edge spin. Wind restarts gentler while edge returns start to spin. Reviewed up to 22.8%.
-- w4-8 → w5-1, Wind: 24 → 19. Wind also restarts at World 5, alongside the spin rest beat. AR-06 decides wind continuity with serve speed. (owner AR-06) Reviewed up to 20.9%.
-- w5-8 → w6-1, Wind: 26 → 21. Wind also restarts at World 6, alongside the spin rest beat. AR-06 decides wind continuity with serve speed. (owner AR-06) Reviewed up to 19.3%.
-- w4-8 → w5-1, Edge spin: 48 → 34. Rest beat, teaches changing gusts. Spin restarts gentler while gusts start changing direction. Reviewed up to 29.2%.
-- w5-8 → w6-1, Edge spin: 48 → 34. Rest beat, teaches the shifting tide. Spin restarts gentler while the turtle tide starts moving. Reviewed up to 29.2%.
 
 Helper (runtime start value, off → on): serve ×0.84, paddle ×1.35.
 
