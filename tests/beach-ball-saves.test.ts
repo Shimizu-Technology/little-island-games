@@ -37,7 +37,7 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/beach-saves/$
 const testBuild = fixture('test-4.0.0-21.json'), familyBuild = fixture('family-3.0.0-28.json');
 const SIX = 4040, EIGHT = 4041, DESIGNS = ['island', 'sunhat', 'explorer', 'starlight'];
 
-/** The app's modules, loaded fresh. */
+/** This loads a fresh copy of the app's modules. */
 async function loadIn() {
   vi.resetModules();
   const React = await import('react');
@@ -91,7 +91,7 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const SETTLED_3_0_0 = '9ee58819083524a2255b1115476d800081a45f53a63197215392fdc6f4a20da4';
 const lessRevision = (raw: string) => raw.replace(JSON.parse(raw).saveRevision, '');
 
-/** What each earlier save holds. */
+/** This is what each earlier save holds. */
 const FROM_TEST_BUILD = {
   comet: { stars: 78, levels: 26, best: 1790, design: 'starlight', designs: DESIGNS, stickers: 16, seaStar: true, chest: 'w3-1', dares: [SIX, EIGHT] },
   pebble: { stars: 36, levels: 12, best: 760, design: 'explorer', designs: DESIGNS.slice(0, 3), stickers: 1, seaStar: true, chest: null, dares: [SIX] },

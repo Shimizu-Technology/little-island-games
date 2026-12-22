@@ -323,7 +323,7 @@ describe("Beach Ball's lesson and Helper words get the level", () => {
     await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
     const id = (l: unknown) => l === 'endless' ? l : (l as { id: string }).id;
     for (const list of [asked.teach, asked.detail, asked.helper]) { expect(list.length).toBeGreaterThan(0); expect(new Set(list.map(id))).toEqual(new Set([level])); }
-    // The 3D game's own words, with World 2's sea breeze first (tests/beach-paddle-words.test.ts).
+    // The sheet shows the 3D game's own words, with World 2's sea breeze first (tests/beach-paddle-words.test.ts).
     const detail = r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail as string;
     expect(detail.endsWith(BEACH_TEACHING)).toBe(true);
     expect(detail === BEACH_TEACHING).toBe(level !== 'w2-1');
@@ -449,6 +449,32 @@ describe("Player 2's pick across the map", () => {
     await finish(r, 1);
     await toMap(r); await choose(r, 'endless');
     expect(picked(r)).toEqual([]);
+  });
+
+  it("keeps the pick when Player 1's name is edited or Player 2's input closes without typing", async () => {
+    const r = await held();
+    // Player 1's name and closing Player 2's input without typing are not edits of Player 2's name.
+    await act(async () => { input(r, 'Player 1 name').props.onChangeText('Tide Pal'); });
+    await act(async () => { input(r, 'Player 1 name').props.onEndEditing(); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    expect(picked(r)).toEqual(['Coral Bay']);
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual(['Coral Bay']);
+    expect(input(r, 'Player 2 name').props.value).toBe('Coral Bay');
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+    expect(board(r)!.props.family.names).toEqual(['Tide Pal', 'Coral Bay']);
+  });
+
+  it("clears when one letter is taken off Player 2's picked name, and keeps the name as typed", async () => {
+    const r = await held();
+    await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Ba'); });
+    await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    await toMap(r); await choose(r, 'w1-2');
+    expect(picked(r)).toEqual([]);
+    expect(input(r, 'Player 2 name').props.value).toBe('Coral Ba');
+    await start(r);
+    expect(partner(r)).toEqual(coral);
   });
 
   it('clears when 2 players is turned off', async () => {

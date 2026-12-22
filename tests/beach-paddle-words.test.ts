@@ -43,7 +43,7 @@ const beach = arcadeGames.find(g => g.id === "beach-ball")!;
 const levels: readonly (ArcadeLevel | "endless")[] = [...beachLevels, "endless"];
 const modeOf = (level: ArcadeLevel | "endless"): Mode => (level === "endless" ? level : level.world);
 
-/** Helper's line when the screen has no level yet, kept from before the 3D game. */
+/** This is Helper's line when the screen has no level yet, kept from before the 3D game. */
 const TODAY_HELPER = "A bigger paddle and a slower ball. Same stars.";
 /** Worlds 2 to 6 in 3D: the goal line alone and together, the sentence that opens "Show me", Helper's line and the map's note. */
 const LATER: Partial<Record<Mode, { goal: readonly [string, string]; twist: string; helper: string; note: string }>> = {
@@ -104,7 +104,7 @@ describe("every level and Free Play", () => {
       expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(opens ? `${opens} ${plain}` : plain);
       expect(helperOnScreen(level), where).toBe(level === "endless" ? BEACH_FREE_PLAY_HELPER : count ? BEACH_COUNT_HELPER : later?.helper ?? BEACH_HELPER);
     }
-    // Alone and together: all 56 levels and Free Play.
+    // Every one of the 56 levels and Free Play is checked alone and together.
     expect(own).toBe(114);
   });
 

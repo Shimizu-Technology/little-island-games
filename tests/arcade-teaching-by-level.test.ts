@@ -89,7 +89,7 @@ function checkEveryGame() {
       }
     }
   }
-  // Every game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball, its 56 levels and Free Play, alone and together.
+  // This counts every game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball, each with its 56 levels and Free Play, alone and together.
   expect(checked).toBe((arcadeGames.length - 4) * 57 * 2);
   return helped;
 }

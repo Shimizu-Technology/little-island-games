@@ -224,7 +224,7 @@ async function openCard(mode: Mode) {
   }
   return root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
 }
-/** Starts the round from its card and gives back its board. */
+/** This starts the round from its card and gives back its board. */
 async function startRound() {
   const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });

@@ -13,7 +13,7 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
-// The same mocks tests/rail-lesson-lazy.test.tsx uses for the other games, and nothing for Beach Ball's lesson.
+// These are the same mocks tests/rail-lesson-lazy.test.tsx uses for the other games, and Beach Ball's lesson is not mocked.
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -32,7 +32,7 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 
-/** Beach Ball's lesson modules, the GL surface and three.js, by the path this file mocks them with, and a name for each. */
+/** This lists Beach Ball's lesson modules, the GL surface and three.js, each by the path this file mocks it with and a name. */
 const LESSON_MODULES = [
   ['../src/arcade/games/beach-ball/play/ShowMe', 'ShowMe'],
   ['../src/arcade/games/beach-ball/play/lesson', 'lesson'],
@@ -43,7 +43,7 @@ const LESSON_MODULES = [
   ['three', 'three'],
 ] as const;
 
-/** Fresh modules in which each of Beach Ball's lesson modules records that it was loaded. */
+/** This loads fresh modules in which each of Beach Ball's lesson modules records that it was loaded. */
 function watchLessonModules(lesson?: (p: object) => null) {
   vi.resetModules();
   const loaded: string[] = [];

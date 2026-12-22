@@ -76,14 +76,14 @@ async function read(name: string) {
   const raw = fixture(name), save = await open(raw);
   const people = Object.keys(save.arcade!.people).sort();
   return {
-    // Each learner's whole Beach Ball record, so a dropped or renamed field shows here by name.
+    // This keeps each learner's whole Beach Ball record, so a dropped or renamed field shows here by name.
     beach: Object.fromEntries(people.map(id => {
       const person = progress.arcadeLearner(save.arcade, id), game = progress.gameProgress(person, 'beach-ball');
       return [id, { game, stars: types.starCount(game.stars), stickers: person.stickers, chest: person.chest, session: person.session ?? null }];
     })),
     scores: save.arcade!.scores.filter(s => s.game === 'beach-ball'),
     players: save.players ?? null,
-    // The whole save as the app holds it, and the bytes it stores, each less its revision id.
+    // This keeps the whole save as the app holds it, and the bytes it stores, each without its revision id.
     held: sha(lessRevision(JSON.stringify(save))),
     encoded: sha(lessRevision(profiles.encodeSave(save))),
     stored: sha(lessRevision(db.raw!)),

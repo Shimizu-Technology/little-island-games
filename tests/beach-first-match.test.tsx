@@ -156,7 +156,7 @@ vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
-// The level map's backdrop.
+// The level map's backdrop is a stand-in that draws nothing.
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');

@@ -45,7 +45,7 @@ export type Look = {
   /** The centre of the bot's own paddle, and its width. */
   paddle: number;
   width: number;
-  /** The line the ball's centre touches the front of the bot's paddle on: 511 u in 3D, and 513 u in the retired 2D engine. */
+  /** This is the line where the ball's centre touches the front of the bot's paddle: 511 u in 3D, and 513 u in the retired 2D engine. */
   contactY: number;
 };
 

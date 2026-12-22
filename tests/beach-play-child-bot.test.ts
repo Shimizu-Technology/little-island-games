@@ -34,7 +34,7 @@ function once(name: string, play: (seed: number) => ReturnType<typeof play3D>) {
 }
 const trio = (of: (k: 0 | 1 | 2) => Series): Trio => [of(0), of(1), of(2)];
 const now = (helper = false) => trio((k) => once(`3D w1-1 ${STRENGTHS[k]}, Helper ${helper ? "on" : "off"}`, (seed) => play3D(seed, { strength: STRENGTHS[k], helper })));
-/** What the bot measured against the retired 2D Bibi on w1-1, Helper off, at each strength. */
+/** This is what the bot measured against the retired 2D Bibi on w1-1, Helper off, at each strength. */
 type Measured = Omit<Series, "runs">;
 const measured2D = JSON.parse(readFileSync("tests/fixtures/beach-2d-child-bot.json", "utf8")) as Record<string, Measured>;
 const today = (): Trio => trio((k) => ({ runs: [], ...measured2D[`${STRENGTHS[k]}, Helper off`] }));
