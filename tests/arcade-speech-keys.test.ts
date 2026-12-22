@@ -46,7 +46,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Canoe Cargo's switch is emptied before the play entries are built, so its rows are today's 2D keys at every level.
 vi.mock('../src/arcade/games/canoe-cargo/play/switch', async importOriginal => (await import('./helpers/cargo-switch')).emptyCargoSwitch(await importOriginal()));
 afterAll(restoreCargoSwitch);
@@ -74,8 +74,7 @@ const SPEECH: Record<ArcadeId, Keys> = {
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),
-  // PP1.16 ships Palm Patrol's switch with every world, Number Grove and Endless, so every level, Endless and no
-  // level hear the 3D intros (tests/patrol-switch.test.ts holds the keys under a partial switch).
+  // Palm Patrol is 3D only (PP1.17), so every level, Endless and no level hear the 3D intros.
   'palm-patrol': same('arcade-palm-intro-3d', 'arcade-palm-math-3d'),
   'beach-ball': { 'false,false': 'arcade-beach-intro', 'true,false': 'arcade-beach-count', 'false,true': 'arcade-beach-together', 'true,true': 'arcade-beach-together' },
   'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),

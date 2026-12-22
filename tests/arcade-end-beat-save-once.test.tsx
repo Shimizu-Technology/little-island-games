@@ -171,7 +171,7 @@ vi.mock("../src/arcade/action/Playfield", async () => {
     }, [over, active, onResult]);
     return null;
   }
-  return { BeachBoard, PalmBoard: () => null };
+  return { BeachBoard };
 });
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {

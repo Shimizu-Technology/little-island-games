@@ -113,7 +113,7 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 vi.mock("../src/arcade/games/beach-ball/play/Surface", () => ({ BeachSurface: () => null }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { gl.stage = p; return null; } }));
 vi.mock("../src/arcade/games/beach-ball/three/BeachWorld", () => ({ BeachWorld: class { setAtmosphere() {} update() {} render() {} dispose() {} } }));

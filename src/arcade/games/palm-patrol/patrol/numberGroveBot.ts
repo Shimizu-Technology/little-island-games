@@ -7,7 +7,6 @@
  * until its picture shows what the press did, so it never presses twice for one answer. Its inputs are kept as
  * compact text, and the proofs replay them through the real rules, checking every state on every tick.
  */
-import { palmWorkedHint } from "../engine";
 import {
   createGrove,
   drawFact,
@@ -15,6 +14,7 @@ import {
   groveStep,
   groveView,
   HOVER_Y,
+  palmWorkedHint,
   POINTS_PER_FACT,
   SLOT_X,
   type GroveInput,

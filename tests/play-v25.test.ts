@@ -5,7 +5,7 @@ import { createMysterySession, applyMysteryIntent, tickMystery, BELL, PUMP, vali
 import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
 import { paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
 import { createReef, reefLevel, reefTransition } from "../src/arcade/games/reef-builder/engine";
-import { createPalm, palmLevel, palmWorkedHint, palmTransition } from "../src/arcade/games/palm-patrol/engine";
+import { createGrove, groveLevel, groveReduce, palmWorkedHint } from "../src/arcade/games/palm-patrol/patrol/numberGrove";
 import { createCargo, cargoLevel, cargoRowPreview, cargoTransition, COLS, ROWS } from "../src/arcade/games/canoe-cargo/engine";
 import { songChunks } from "../src/arcade/games/shell-song/engine";
 import * as coconut from "../src/board/coconut-drop/engine";
@@ -64,10 +64,12 @@ describe("2.5 play guidance and comfortable pacing", () => {
     expect(next.message).toContain("4 + 8 = 12"); expect(next.moves).toBe(s.moves); expect(next.board).toBe(fixture.board);
   });
   it("Palm help derives the worked objects and result from the same fact", () => {
-    const s = createPalm(palmLevel("learn-8"), 3, false);
+    // The 3D Number Grove (PP1.17 retired the 2D engine this used to read).
+    const s = createGrove(groveLevel("learn-8")!, 3, false);
     const hint = palmWorkedHint(s);
     expect(hint.answer).toBe(s.answer); expect(hint.groups.flat().filter(Boolean)).toHaveLength(s.answer);
-    expect(palmTransition(s, { type: "help" }).helped).toBe(true);
+    expect(s.helped).toBe(false);
+    expect(groveReduce(s, { type: "help" }).helped).toBe(true);
   });
   it("Cargo preview agrees with the real row bonus", () => {
     const s = createCargo(cargoLevel("learn-1"), 1, false);

@@ -5,8 +5,6 @@ import { applyArcadeAction } from "../src/arcade/saveAction";
 import { emptySave, parseSave } from "../src/state/validation";
 import { addLearner } from "../src/learn/learners";
 import { createReef, legalReefMoves, reefLevel, reefLevels, reefTransition } from "../src/arcade/games/reef-builder/engine";
-import { createPalm, palmLevel, palmResult, palmMarchSpeed, palmStep, palmTransition, palmWorkload, validPalm } from "../src/arcade/games/palm-patrol/engine";
-import { palmFrameStep } from "../src/arcade/action/controls";
 const finish = (round: string, stars = 3, game = "reef-builder"): ArcadeAction => ({ type: "finish", game, level: "w1-1", stars, round, score: 100, name: "Family" } as ArcadeAction);
 const expected = { epoch: 3, learner: "family" };
 describe("pending chest durability", () => {
@@ -62,46 +60,10 @@ describe("learner-owned versioned Reef sessions", () => {
     expect(applyArcadeAction(done, action, expected, 3)).toBe(done);
   });
 });
-describe("Palm fresh fact input and opener", () => {
-  it("does not reuse a held press on the next fact, or add misses; a new press fires", () => {
-    let s = createPalm(palmLevel("learn-1"), 42);
-    const target = s.beetles.find(b => b.value === s.answer)!;
-    s = palmTransition(s, { type: "move", x: target.x });
-    const input = { x: target.x, down: true, taps: 1, helper: false, finish: false };
-    s = palmFrameStep(s, input, 1 / 60);
-    for (let n = 0; n < 120 && s.fact === 0; n++) s = palmFrameStep(s, input, 1 / 60);
-    expect(s.fact).toBe(1); expect(s.shots).toBe(1);
-    for (let n = 0; n < 180; n++) s = palmFrameStep(s, input, 1 / 60);
-    expect(s.fact).toBe(1); expect(s.shots).toBe(1); expect(s.misses).toBe(0);
-    s = palmFrameStep(s, { ...input, down: false }, 1 / 60);
-    s = palmFrameStep(s, { ...input, taps: 2 }, 1 / 60);
-    expect(s.shots).toBe(2); expect(validPalm(s)).toBe(true);
-  });
-  it("keeps normal hold-to-fire", () => {
-    let s = createPalm(palmLevel("w1-1"), 42);
-    for (let n = 0; n < 60; n++) s = palmFrameStep(s, { x: 180, down: true, taps: 1, helper: false, finish: false }, 1 / 60);
-    expect(s.shots).toBeGreaterThan(3);
-  });
-  it("uses five beetles for the first three openers and preserves W6 challenge and saved stars", () => {
-    for (let index = 1; index <= 8; index++) {
-      const l = palmLevel(`w1-${index}` as Parameters<typeof palmLevel>[0]);
-      if (index <= 3) expect(l.count * l.waves * l.relays).toBe(5);
-      let s = createPalm(l, 1);
-      for (let n = 0; n < 10000 && s.phase === "play"; n++) {
-        const b = s.beetles.filter(b => !b.caught).sort((a,b) => b.y-a.y)[0];
-        if (b && !s.husks.length) {
-          const dx = s.direction * palmMarchSpeed(s) * (532 - b.y) / 560;
-          const x = b.x + dx > 335 || b.x + dx < 25 ? b.x - dx : b.x + dx;
-          s = palmTransition(s, { type: "move", x }); s = palmTransition(s, { type: "toss" });
-        }
-        s = palmStep(s, { type: "tick" }, 1 / 60);
-      }
-      expect(palmResult(s)?.cleared).toBe(true);
-      expect(s.time).toBeLessThan(l.par);
-      expect(palmResult(s)?.stars).toBe(3);
-    }
-    // AR-05 caps W6 at four waves of nine with armor and the crown counted apart, short of the old 180-beetle nominal.
-    const hard = palmLevel("w6-8"); expect(palmWorkload(hard)).toEqual({ beetles: 36, armorHits: 8, crowns: 1, crownHp: 5, nets: 48, crownWave: false });
+// Palm Patrol's 2D engine and its hold-to-fire controls are retired (PP1.17); the 3D grove's rules, inputs and
+// openers are held by tests/patrol-*.test.ts. Stars saved for Palm Patrol still load.
+describe("Palm Patrol saved stars", () => {
+  it("keeps stars saved for Palm Patrol through a save and reload", () => {
     const a = arcadeTransition(emptyArcade(), "family", finish("old-stars", 3, "palm-patrol"));
     expect(parseSave(JSON.stringify({ ...emptySave(), arcade: a }))?.arcade?.people.family.games["palm-patrol"]?.stars["w1-1"]).toBe(3);
   });

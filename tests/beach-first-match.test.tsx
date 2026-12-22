@@ -166,7 +166,7 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 // Today's 2D pictures, lesson and board, drawn by stand-ins that keep their props.
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => '' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; }, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; } }));
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');

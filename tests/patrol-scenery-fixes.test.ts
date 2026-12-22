@@ -190,7 +190,7 @@ describe('World 4: breadfruit on the ridge', () => {
 describe('World 5: rain in the Rain Garden', () => {
   const rainAt = (w: GroveWorld) => inside(w).gardenRain.mesh.visible ? inside(w).gardenRain.mesh.count : 0;
   it('makes the map note true under a clear Home sky, in that world only, and leaves the Home\'s own weather to it', () => {
-    expect(palmWorldNote('w5', new Set(['w5']))).toMatch(/^Rain on the leaves\./);
+    expect(palmWorldNote('w5')).toMatch(/^Rain on the leaves\./);
     for (const world of GROVE_WORLDS) {
       const w = new GroveWorld(defaultLook, { world });
       for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) {

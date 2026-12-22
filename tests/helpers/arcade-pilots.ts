@@ -1,16 +1,15 @@
 /**
  * Legal-input pilots for every Arcade engine, used as dare witnesses (AR-10).
- * Rail, Beach and Flight pilots are the v3 play-spec reachability policies
- * (artifacts v3/master-audit/play-spec/probes/reachability.ts), and Palm paces that
- * policy's aim to one toss every 0.9 s (AR-05); Reef and
+ * Beach and Flight pilots are the v3 play-spec reachability policies
+ * (artifacts v3/master-audit/play-spec/probes/reachability.ts); Reef and
  * Cargo replay tests/fixtures/puzzle-feel.json; Run uses the shipped runFixture.
  * Cargo with Helper on, or on another seed, uses a placement planner, because Helper
  * changes the garbage schedule and the recorded moves no longer fit.
  * Pilots only send real inputs to the real transitions: no state is patched. Every
  * pilot creates its engine in the requested Helper mode and reports the mode it ran in.
- * Rail and Crab pilots start where real play starts: the requested seed picks from the level's
- * bot-proved pool. Rail plays its planning bot (parade/prove.ts), as the proof does; Crab plays the
- * crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
+ * Rail, Crab and Palm pilots start where real play starts: the requested seed picks from the level's
+ * bot-proved pool. Rail and Palm play their planning bots (parade/prove.ts, patrol/prove.ts), as the proofs do;
+ * Crab plays the crossing's steady player (tests/helpers/crossing-player.ts), which plans like the proving bot.
  */
 import { readFileSync } from "node:fs";
 import * as reef from "../../src/arcade/games/reef-builder/engine";
@@ -21,7 +20,11 @@ import { proveLevelRun } from "../../src/arcade/games/rail-parade/parade/prove";
 import { paradeTerminal } from "../../src/arcade/games/rail-parade/play/words";
 import { createCrossing, crossingResult } from "../../src/arcade/games/crab-crossing/crossing/engine";
 import { crossingLevel, crossingSeed } from "../../src/arcade/games/crab-crossing/crossing/levels";
-import * as palm from "../../src/arcade/games/palm-patrol/engine";
+import { patrolAim, patrolResult } from "../../src/arcade/games/palm-patrol/patrol/engine";
+import { patrolLevel } from "../../src/arcade/games/palm-patrol/patrol/levels";
+import { proveLevelRun as provePatrolRun } from "../../src/arcade/games/palm-patrol/patrol/prove";
+import { patrolServedSeed } from "../../src/arcade/games/palm-patrol/play/seeds";
+import { patrolTerminal } from "../../src/arcade/games/palm-patrol/play/words";
 import * as beach from "../../src/arcade/games/beach-ball/engine";
 import * as flight from "../../src/arcade/games/fruit-bat-flight/engine";
 import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content";
@@ -29,7 +32,6 @@ import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
 import * as cargo from "../../src/arcade/games/canoe-cargo/engine";
 import type { ArcadeId, ArcadeResult, LevelId } from "../../src/arcade/types";
 import { steadyRun } from "./crossing-player";
-import { palmReplay } from "./palm-replay";
 
 const tick = { type: "tick" } as const;
 const fixtures = JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: LevelId; seed: number; moves: { slot: number; row: number; col: number }[] }[]; cargo: { id: LevelId; seed: number; moves: { turn: number; col: number }[] }[] };
@@ -51,10 +53,13 @@ function crabPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
   const level = crossingLevel(id)!, s = steadyRun(createCrossing(level, crossingSeed(level, seed), helper), () => false);
   return ran(crossingResult(s), s);
 }
-/** Palm plays the AR-05 steady replay: a lead-aimed toss at most every 0.9 s (tests/helpers/palm-replay.ts). */
-function palmPilot(level: palm.PalmLevel, seed: number, helper: boolean): PilotRun {
-  const run = palmReplay(level, seed, helper, "steady");
-  return { result: run.result, helper: run.helper };
+/** Palm plays the arcade worlds with its planning bot, on the served seed the requested one picks. */
+function palmPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
+  const level = patrolLevel(id);
+  if (!level) throw new Error(`Palm Patrol's pilot plays the arcade worlds, not ${id}`);
+  // The terminal result the board hands the app (play/words.ts), as every other pilot reports.
+  const s = provePatrolRun(level, patrolServedSeed(level, seed), helper).state, r = patrolResult(s);
+  return ran(r && patrolTerminal(r, s.caught, patrolAim(s), s.lives.hit), s);
 }
 function beachPilot(level: beach.BeachLevel, seed: number, helper: boolean): PilotRun {
   let s = beach.createBeach(level, seed, helper);
@@ -165,7 +170,7 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "shell-song": return songPilot(id, s, helper);
     case "rail-parade": return railPilot(id, s, helper);
     case "crab-crossing": return crabPilot(id, s, helper);
-    case "palm-patrol": return palmPilot(palm.palmLevel(id), s, helper);
+    case "palm-patrol": return palmPilot(id, s, helper);
     case "beach-ball": return beachPilot(beach.beachLevel(id), s, helper);
     case "fruit-bat-flight": return flightPilot(flightLevel(id), s, helper);
     case "lagoon-run": { const r = runFixture(runLevel(id), s, helper); return ran(r.result, r.state); }

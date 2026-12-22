@@ -2,7 +2,6 @@ import { arcadeIds, type ArcadeId, type ArcadeLevel } from "./types";
 import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
-import { PALM_3D } from "./games/palm-patrol/play/switch";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
@@ -46,8 +45,7 @@ export type ClosetWords = {
  * A game's own closet words, one row a game; a game with no row, or whose row gives nothing, keeps the
  * outfit closet below. Lagoon Run's runner is the child's own Islander, so its unlocks are kites instead
  * of outfits for a stock hero. Palm Patrol's unlocks are Coco's launcher and basket designs, which the
- * child's Islander uses, wherever a world plays the 3D grove (spec decision Q1); with the switch empty
- * its closet is today's. Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
+ * child's Islander uses (spec decision Q1). Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
  * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
  * A row is handed the game the closet is for, when there is one.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
@@ -63,10 +61,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     title: "Kites", verb: "fly", intro: "Kites open with your stars. Your Islander flies one in Kite Glide.", name: id => KITES[id].name,
     choose: "Fly it", chosen: "Flying", chooseLabel: "choose kite", chosenLabel: "flying",
   }),
-  "palm-patrol": () => PALM_3D.size ? {
+  "palm-patrol": () => ({
     title: "Launchers", verb: "use", intro: "Launchers open with your stars. Your Islander uses one to toss nets.", name: id => LAUNCHER_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose launcher", chosenLabel: "using", picture: "pair",
-  } : undefined,
+  }),
   "fruit-bat-flight": () => flightWholeGame() ? {
     title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",

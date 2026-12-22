@@ -9,13 +9,13 @@
  * the proof instead of passing it. Each watch returns plain problem strings; none means proved.
  */
 import { levelNumber, worldOf, type LevelId } from "../../../types";
-import { palmConfig, palmLevel, palmWorkload, type PalmState } from "../engine";
 import { botPlay, replayInputs, STEADY_PACE, type BotEngine, type BotInput, type BotOptions, type BotRun } from "./bot";
 import { createPatrolIn, patrolAim, patrolIn, patrolStars, type PatrolInput, type PatrolState } from "./engine";
 import { diveStep, marchCap, rxOf, ryOf, slotAt, swayBounds, swayStep } from "./grove";
 import { courseFor, dropOf, hpOf, type Course, type PatrolLevel, type PatrolWave, type Slot } from "./levels";
 import { beatOf, BUBBLE_STEP, living, playOver, TERMINAL, type Bubble } from "./state";
 import { BREATH_TICKS, BREATHER_TICKS, BURST_TICKS, CATCH_BOTTOM, CATCH_TOP, EDGE_HI, EDGE_LO, END_BEAT_TICKS, FLOOR_TOP, SHIELD_BUMPS, SHIELD_Y, TICKS_PER_SECOND } from "./tuning";
+import { retiredEndless, retiredLevel } from "./retired";
 import { validState } from "./validate";
 
 export const HELPERS = [false, true] as const;
@@ -115,7 +115,8 @@ export type WaveFacts = {
  * Watches an Endless run tick by tick (spec: "Endless", "Power-ups", AR-05): Waves 1–3 have no dives
  * or drops; every Wave 4+ drops exactly one bubble on its third netted beetle, Leaf Repair when a shield
  * is below 3 and otherwise Twin Toss; Crown waves are exactly 15 beetles with 20, 21 and 22 nets; settled
- * beetles never overlap; dives and sway are strictly slower than today's on every wave; a wave whose play
+ * beetles never overlap; dives and sway are strictly slower than the old 2D game's on every wave ("today" in
+ * the problem lines, read from retired.ts); a wave whose play
  * reaches 15.0 s opens a 2.0 s breather at once (start height, every beetle sent home) and then goes on.
  */
 export class EndlessWatch {
@@ -152,8 +153,8 @@ export class EndlessWatch {
       if (w < SPEC.firstDiveWave) this.fail(next, "a dive before Wave 4");
       for (const b of diving) if (b.mode === "tele" && b.left === b.total) f.dives++;
     }
-    // Dive speed and sway, measured, strictly below today's on this wave.
-    const today = palmConfig({ level: "endless", wave: w } as PalmState);
+    // Dive speed and sway, measured, strictly below the old 2D game's on this wave (retired.ts).
+    const today = retiredEndless(w);
     if (w === prev.wave)
       for (const b of next.beetles) {
         const was = prev.beetles.find((x) => x.id === b.id);
@@ -662,12 +663,13 @@ export function geometryProblems(wave: PatrolWave): string[] {
 export type CurveRow = { id: LevelId; sway: number; every: number | null; speed: number | null; divers: number };
 /**
  * Across the 48 levels in order: sway rises strictly, dives come strictly sooner and fall strictly faster
- * from W2-1, most divers at once never drops, and beetles fly strictly slower than today's on every level.
+ * from W2-1, most divers at once never drops, and beetles fly strictly slower than the old 2D game's on every
+ * level ("today" in the problem lines, read from retired.ts).
  */
 export function curveProblems(rows: readonly CurveRow[]): string[] {
   const out: string[] = [];
   rows.forEach((r, i) => {
-    const today = palmLevel(r.id),
+    const today = retiredLevel(r.id),
       before = rows[i - 1];
     if (!(r.sway < today.speed)) out.push(`${r.id}: sway ${r.sway} u/s, not slower than today's ${today.speed}`);
     if (r.speed !== null && !(r.speed < today.diveSpeed)) out.push(`${r.id}: dives at ${r.speed} u/s, not slower than today's ${today.diveSpeed}`);
@@ -712,7 +714,8 @@ export type LevelEntry = { level: PatrolLevel; course: (seed: number) => Course 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 /**
  * Every world rule, checked on the 48 levels as given (spec: "What makes each world different",
- * "Power-ups", "Formations"). Levels keep today's names, wave counts, beetles, armor and nets; speeds,
+ * "Power-ups", "Formations"). Levels keep the names, wave counts, beetles, armor and nets of the game as it
+ * shipped in 3.0 ("today" in the problem lines, read from retired.ts); speeds,
  * dives, aim and shield gaps follow the spec's ladders; each world shows its own idea; every wave's
  * shape fits; and the curves across all 48 levels rise as the spec says.
  */
@@ -724,7 +727,7 @@ export function worldProblems(entries: readonly LevelEntry[], seed = 1): string[
   for (const { level: l, course: courseOf } of entries) {
     const id = l.id,
       world = worldNo(id),
-      today = palmLevel(id),
+      today = retiredLevel(id),
       step = specStep(id),
       course = courseOf(seed),
       mine = new Set<string>(),
@@ -738,7 +741,7 @@ export function worldProblems(entries: readonly LevelEntry[], seed = 1): string[
     if (l.aim !== specAim(id)) add(`${id}: aim ${l.aim}%, spec ${specAim(id)}%`);
     if (l.shieldGap !== specGap(id) || course.shieldGap !== specGap(id)) add(`${id}: shield gap ${course.shieldGap}, spec ${specGap(id)}`);
     const waves = Array.from({ length: course.waves ?? 0 }, (_, i) => course.wave(i + 1)),
-      work = palmWorkload(today),
+      work = today,
       beetles = waves.reduce((n, w) => n + w.slots.length, 0),
       armor = waves.reduce((n, w) => n + w.slots.filter((s) => s.kind === "armored").length, 0),
       nets = waves.reduce((n, w) => n + w.slots.reduce((k, s) => k + hpOf(s.kind), 0), 0);

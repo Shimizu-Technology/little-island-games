@@ -95,7 +95,7 @@ vi.mock('../src/arcade/games/beach-ball/play/ShowMe', () => ({ BeachLesson: () =
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null, PalmBoard: () => null }));
+vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // The flag turns on the worlds a test names, Free Play included; otherwise an empty switch decides. The app ships World 1
 // and Free Play on for the family checkpoint (BB1.19), so this file reads an empty set in place of the shipped one.
 vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {

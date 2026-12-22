@@ -6,7 +6,8 @@ import { runInNewContext } from "node:vm";
 const hostRequire = createRequire(import.meta.url);
 const babel = hostRequire("@babel/core") as { transformSync: (code: string, options: object) => { code: string } };
 /** Vitest's ordinary TS transform does not build UI-runtime closures. Exercise the shipped transform too. */
-it("initializes both action engines and their complete worklet dependency graph without forward-capture errors", () => {
+// Palm Patrol's 2D engine and its frame step are retired (PP1.17); Beach Ball's are the shared action kit's last users.
+it("initializes the action engine and its complete worklet dependency graph without forward-capture errors", () => {
   const cache = new Map<string, { exports: Record<string, unknown> }>();
   function load(file: string): Record<string, unknown> {
     const found = cache.get(file);
@@ -33,13 +34,9 @@ it("initializes both action engines and their complete worklet dependency graph 
     return mod.exports;
   }
   const controls = load(resolve("src/arcade/action/controls.ts"));
-  expect(typeof controls.palmFrameStep).toBe("function");
   expect(typeof controls.beachFrameStep).toBe("function");
-  for (const file of ["palm-patrol", "beach-ball"]) {
-    const engine = load(resolve(`src/arcade/games/${file}/engine.ts`));
-    const prefix = file === "palm-patrol" ? "palm" : "beach";
-    const step = engine[`${prefix}Step`] as { __closure: Record<string, unknown>; __initData: { code: string } };
-    expect(step.__initData.code).toContain("function");
-    expect(Object.values(step.__closure).every((value) => value !== undefined)).toBe(true);
-  }
+  const engine = load(resolve("src/arcade/games/beach-ball/engine.ts"));
+  const step = engine.beachStep as { __closure: Record<string, unknown>; __initData: { code: string } };
+  expect(step.__initData.code).toContain("function");
+  expect(Object.values(step.__closure).every((value) => value !== undefined)).toBe(true);
 });

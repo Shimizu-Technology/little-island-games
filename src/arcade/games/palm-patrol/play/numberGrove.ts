@@ -1,24 +1,16 @@
 /**
- * Number Grove in 3D (spec: Number Grove, "Everything around the game"). A Number Grove level plays the 3D grove
- * only while the off switch holds Number Grove and the level has seeds the planning bot proved
- * (`patrol/numberGroveProved.ts`); every round plays one of those seeds and never an unproved one. This module
- * also holds the 3D Number Grove's own card line, Helper line and result line. It loads with the arcade, so it
- * starts nothing: the board itself loads only when a 3D round first shows it.
+ * Number Grove in 3D (spec: Number Grove, "Everything around the game"). Every round plays one of the seeds the
+ * planning bot proved for its level (`patrol/numberGroveProved.ts`), never an unproved one. This module also
+ * holds the 3D Number Grove's own card line, Helper line and result line. It loads with the arcade, so it starts
+ * nothing: the board itself loads only when a round first shows it.
  */
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
-import { groveLevel, type GroveLevel, type GroveResult } from '../patrol/numberGrove';
+import type { GroveResult } from '../patrol/numberGrove';
 import { provedGrove } from '../patrol/numberGroveProved';
 
 /** The proved seeds for a Number Grove level; empty when none are proved. */
 export function groveProvedPool(level: Pick<ArcadeLevel, 'id'>): readonly number[] {
   return provedGrove.levels[level.id] ?? [];
-}
-
-/** The 3D Number Grove level for this one, or null when it has no proved seeds (today's 2D board plays it). */
-export function numberGrove3D(level: Pick<ArcadeLevel, 'id' | 'world'>): GroveLevel | null {
-  if (level.world !== 'learn') return null;
-  const own = groveLevel(level.id);
-  return own && groveProvedPool(own).length ? own : null;
 }
 
 /** The proved seed a round plays, chosen by the round's own entropy. */
@@ -32,10 +24,7 @@ export function groveServedSeed(level: Pick<ArcadeLevel, 'id'>, entropy: number)
 export const GROVE_GOAL = 'Tap the beetle with the answer, or slide under it and tap.';
 /** What Helper does in the 3D Number Grove: no hearts, no timer, so only the glow. */
 export const GROVE_HELPER = 'The beetle with the answer glows. Same stars.';
-/**
- * The shared screen's own Helper line, which today's Palm Patrol entry leaves to the screen. Every level the
- * 3D Number Grove does not play keeps exactly this line.
- */
+/** The shared screen's own Helper line, word for word: Palm Patrol's Helper line when there is no level to ask about. */
 export const SCREEN_HELPER = 'Slower play. Five hearts. Same stars.';
 /** The first-answer tip, gone once the round's first husk is tossed. */
 export const GROVE_TIP = 'Tap a beetle, or slide and tap ↑';

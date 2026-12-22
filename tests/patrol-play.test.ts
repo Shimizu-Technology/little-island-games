@@ -4,7 +4,8 @@
  * "What makes each world different", "Endless").
  */
 import { describe, expect, it } from "vitest";
-import { palmConfig, palmLevel as todayLevel, type PalmState } from "../src/arcade/games/palm-patrol/engine";
+// The old 2D game's numbers, frozen when PP1.17 retired it, so "slower than today" stays a real comparison.
+import { retiredEndless, retiredLevel as todayLevel } from "../src/arcade/games/palm-patrol/patrol/retired";
 import { patrolEngine, patrolResult, patrolStars, type PatrolState } from "../src/arcade/games/palm-patrol/patrol/engine";
 import { diveStep, diveTicks, swayStep } from "../src/arcade/games/palm-patrol/patrol/grove";
 import { courseFor, endlessDives, fixedCourse, netsOf, patrolLevels, type Course } from "../src/arcade/games/palm-patrol/patrol/levels";
@@ -305,7 +306,7 @@ describe("Endless", () => {
 
   it("flies slower than today on every wave", () => {
     for (let w = 1; w <= 30; w++) {
-      const before = palmConfig({ level: "endless", wave: w } as PalmState),
+      const before = retiredEndless(w),
         now = course.wave(w);
       expect(now.sway, `wave ${w}`).toBeLessThan(before.speed);
       if (now.dives) expect(now.dives.speed, `wave ${w}`).toBeLessThan(before.diveSpeed);

@@ -1,7 +1,7 @@
 /**
  * Which seed a 3D round plays (spec: "Planning bot & certification"). Every round plays one of the bot's
- * proved seeds from `patrol/proved.ts`, never today's 2D pools and never an unproved seed. A level with
- * no proved seeds is not served in 3D at all, so the board serves whatever the proved pool holds.
+ * proved seeds from `patrol/proved.ts`, never an unproved seed. A level with no proved seeds is not
+ * served at all, so the board serves whatever the proved pool holds.
  */
 import { provedPatrol } from '../patrol/proved';
 import type { PatrolLevel } from '../patrol/levels';
