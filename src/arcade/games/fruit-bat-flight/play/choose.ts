@@ -1,8 +1,8 @@
 /**
  * Which Fruit Bat Flight a level plays (spec: "The off switch", "Two steps on"). A world in this set
  * plays the new 3D flight, with its own cards, goals, words and Pause meter; every other world keeps
- * today's 2D flight and everything around it. The set is the only switch and it ships empty: step 1
- * (the family checkpoint) adds 'w1' and 'endless' to it (play/switch.ts), a one-line change. Tests
+ * today's 2D flight and everything around it. The set is the only switch and it ships at step 1 (the
+ * family checkpoint), with 'w1' and 'endless' in it (play/switch.ts); emptying it switches all off. Tests
  * switch worlds on through the set itself, as Crab Crossing's and Rail Parade's do.
  *
  * The new rules describe every world (flight/levels.ts, #189), so listing a world is what turns it on. Its
