@@ -10,10 +10,10 @@ import { createOrder, orderStep, validateOrder, type OrderState } from '../src/a
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 import { FALL_SPEED } from '../src/arcade/games/tall-order/order/tuning';
+import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 /** The issue's numbers, written out: the tray 0.18 H wide, its zone 0.02 H more each side, the tower's 0.08 H, a 3 H/s glide. */
 const DT = 1 / 240, TRAY = 0.18, EMPTY_ZONE = 0.18 / 2 + 0.02, TOWER_ZONE = 0.08, GLIDE_STEP = 3 / 240, STEP = 0.05;
-import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 const tick = (s: OrderState) => orderStep(s, { type: 'tick' }, DT);
 const move = (s: OrderState, x: number) => orderStep(s, { type: 'move', id: 1, x }, 0);

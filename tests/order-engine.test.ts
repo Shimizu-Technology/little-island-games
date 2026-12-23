@@ -9,6 +9,7 @@ import { createOrder, MOST_TOWER, orderEngine, orderReduce, orderResult, orderSt
 import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 import * as tuning from '../src/arcade/games/tall-order/order/tuning';
+import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 /**
  * The issue's and the spec's own numbers, written out: every rule below is checked against these, never against the
@@ -16,7 +17,6 @@ import * as tuning from '../src/arcade/games/tall-order/order/tuning';
  */
 const SPEC = { fall: 0.32, fruit: 0.11, tray: 0.18, slack: 0.02, tower: 0.08, step: 0.05, range: 0.12, reach: 0.1, glide: 3, first: 1.5, round: 90 };
 const DT = 1 / 240;
-import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 const W1_1 = orderLevel('w1-1')!;
 const fresh = () => createOrder(W1_1, 7, false);
