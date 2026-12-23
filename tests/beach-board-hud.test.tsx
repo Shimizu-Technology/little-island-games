@@ -70,14 +70,13 @@ vi.mock('../src/arcade/games/beach-ball/play/Surface', () => ({
 
 const { BeachBoard3D } = await import('../src/arcade/games/beach-ball/play/Board');
 const { beach3DBoard } = await import('../src/arcade/games/beach-ball/play/entry');
-const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
 const { emsOf, fitted } = await import('../src/arcade/games/beach-ball/play/Hud');
 const { ballCues, bounceAltitude } = await import('../src/arcade/games/beach-ball/three/cues');
 const { beachFraming, courtToScreen, rectsOverlap, screenToCourt, BALL_R, RENDERED_REACH_U } = await import('../src/arcade/games/beach-ball/play/framing');
 const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene');
 const { ballAt, pointAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { BREATH_TICKS, PARTY_TICKS, ticksOf } = await import('../src/arcade/games/beach-ball/play/constants');
-const { beachLevel, beachLevels } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel, beachLevels } = await import('../src/arcade/games/beach-ball/play/levels');
 const { resetTip } = await import('../src/arcade/games/beach-ball/play/tip');
 
 const FRAME = 1 / 60;
@@ -326,8 +325,8 @@ describe('the scores, Pause and Finish in each layout', () => {
     expect(runtime.focus).toHaveLength(1);
   });
 
-  it('is what the play entry mounts for World 1, all eight Counting Coast levels and Free Play with a test switch, and the shipped switch mounts it for every level and Free Play', async () => {
-    const on = new Set(['w1', 'learn', 'endless'] as const), coast = beachLevels.filter(l => l.world === 'learn');
+  it('is what the play entry mounts for World 1, all eight Counting Coast levels and Free Play', async () => {
+    const coast = beachLevels.filter(l => l.world === 'learn');
     expect(coast).toHaveLength(8);
     const props = (level: unknown) => ({
       level, seed: 4, helper: false, active: true, outfit: 'sunhat', onResult: () => {}, onEnd: () => {}, onTone: () => {}, onSay: () => false, debug: false, onPause: () => {},
@@ -336,17 +335,11 @@ describe('the scores, Pause and Finish in each layout', () => {
     for (const level of [W1, ...coast, 'endless' as const]) {
       await unmount();
       current = { ...base };
-      await act(async () => { tree = create(<Suspense fallback={null}>{beach3DBoard(props(level), on)}</Suspense>); });
+      await act(async () => { tree = create(<Suspense fallback={null}>{beach3DBoard(props(level))}</Suspense>); });
       await vi.waitFor(async () => { await act(async () => {}); expect(has('beach-scores')).toBe(true); });
       expect(has('beach-finish')).toBe(level === 'endless');
       expect(has('beach-count-by')).toBe(level !== 'endless' && level.world === 'learn');
-      // A switch that leaves Counting Coast off, as the checkpoint's did, keeps it on today's board.
-      expect(beach3DBoard(props(level), new Set(['w1', 'endless'])) === null).toBe(level !== 'endless' && level.world === 'learn');
-      // The shipped switch holds every world, Counting Coast and Free Play for the gate build (BB1.24).
-      expect(beach3DBoard(props(level))).not.toBeNull();
-      expect(beach3DBoard(props(level), new Set())).toBeNull();
     }
-    expect([...BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 });
 

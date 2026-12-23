@@ -88,7 +88,7 @@ const { boardInsets } = await import('../src/arcade/games/beach-ball/play/scene'
 const { DRAG_TIP, TAP_TO_CONTINUE } = await import('../src/arcade/games/beach-ball/play/words');
 const { ballAt } = await import('../src/arcade/games/beach-ball/play/shape');
 const { coralIslander } = await import('../src/arcade/familyLearners');
-const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel } = await import('../src/arcade/games/beach-ball/play/levels');
 const { beach3DBoard, BeachPauseExtra } = await import('../src/arcade/games/beach-ball/play/entry');
 
 const FRAME = 1 / 60;
@@ -656,35 +656,18 @@ describe('the frame meter on the Pause sheet', () => {
     await mount({ seed: 9 });
     await frames(0.5);
     expect(beachTally().frames).toBeGreaterThan(first + 20);
-    expect(JSON.stringify(await sheet(<BeachPauseMeter level={W1} on={new Set(['w1', 'endless'])}/>))).toMatch(/s measured · 0\.0% of frames slower than 33 ms/);
-    expect(await sheet(<BeachPauseMeter level={beachLevel('w2-1')} on={new Set(['w1', 'endless'])}/>)).toBeNull();
-    // The shipped gate-build switch (BB1.24) shows the meter for every world, Counting Coast and Free Play in a test build.
-    for (const level of [W1, 'endless', beachLevel('w2-1'), beachLevel('w6-8'), beachLevel('learn-1')] as const) {
-      expect(JSON.stringify(await sheet(<BeachPauseMeter level={level}/>))).toMatch(/s measured · 0\.0% of frames slower than 33 ms/);
-    }
-    expect(await sheet(<BeachPauseMeter level={W1} on={new Set()}/>)).toBeNull();
+    // A test build shows the meter for every world, Counting Coast and Free Play.
+    expect(JSON.stringify(await sheet(<BeachPauseMeter/>))).toMatch(/s measured · 0\.0% of frames slower than 33 ms/);
     resetBeachTally();
     expect(beachTally().frames).toBe(0);
   });
 
   it('shows nothing in a family build', async () => {
     runtime.meter = false;
-    expect(await sheet(<BeachPauseMeter level={W1} on={new Set(['w1'])}/>)).toBeNull();
-    // A family build of the gate build shows it nowhere either.
-    expect(await sheet(<BeachPauseMeter level={W1}/>)).toBeNull();
-    expect(await sheet(<BeachPauseMeter level="endless"/>)).toBeNull();
-    expect(await sheet(<BeachPauseMeter level={beachLevel('w6-8')}/>)).toBeNull();
-    expect(await sheet(<BeachPauseMeter level={beachLevel('learn-1')}/>)).toBeNull();
+    expect(await sheet(<BeachPauseMeter/>)).toBeNull();
   });
 
-  it('goes through the play entry\'s PauseExtra, which shows nothing for a 2D round', () => {
-    expect(BeachPauseExtra({ level: W1, on: new Set() })).toBeNull();
-    expect(BeachPauseExtra({ level: 'endless', on: new Set() })).toBeNull();
-    expect(BeachPauseExtra({ level: W1, on: new Set(['w1']) })).not.toBeNull();
-    // A switch that leaves a world in 2D gives that round no Pause-sheet tools.
-    expect(BeachPauseExtra({ level: beachLevel('w2-1'), on: new Set(['w1', 'endless']) })).toBeNull();
-    expect(BeachPauseExtra({ level: beachLevel('learn-1'), on: new Set(['w1', 'endless']) })).toBeNull();
-    // The shipped gate-build switch (BB1.24) gives every world, Counting Coast and Free Play their Pause-sheet tools.
+  it('goes through the play entry\'s PauseExtra, which gives every world, Counting Coast and Free Play their Pause-sheet tools', () => {
     expect(BeachPauseExtra({ level: W1 })).not.toBeNull();
     expect(BeachPauseExtra({ level: 'endless' })).not.toBeNull();
     expect(BeachPauseExtra({ level: beachLevel('w2-1') })).not.toBeNull();
@@ -693,31 +676,24 @@ describe('the frame meter on the Pause sheet', () => {
   });
 });
 
-describe('the play entry with a test switch', () => {
+describe('the play entry', () => {
   const props = (level: unknown, over: Record<string, unknown> = {}) => ({
     level, seed: 4321, helper: true, active: true, outfit: 'explorer', onResult: vi.fn(), onEnd: vi.fn(), onTone: () => {}, onSay: () => false, debug: false, onPause: vi.fn(),
     width: 390, height: 700, overlayTop: 48, family: { mode: 'solo', strength: 'zippy', names: ['Wren Atoll', 'Bibi •••'] },
     scores: [{ game: 'beach-ball', name: 'Wren Atoll', score: 900 }, { game: 'palm-patrol', name: 'Wren Atoll', score: 50 }], ...over,
   });
-  const on = new Set(['w1', 'endless'] as const);
   type El = { props: { children: { props: Record<string, unknown> } } };
 
-  it('draws the 3D board for the worlds the switch names only, with the round\'s family, and the saved best for solo Free Play', () => {
-    const w1 = beach3DBoard(props(W1) as never, on) as unknown as El;
+  it('draws the 3D board for every level and Free Play, with the round\'s family, and the saved best for solo Free Play', () => {
+    const w1 = beach3DBoard(props(W1) as never) as unknown as El;
     expect(w1.props.children.props).toMatchObject({ level: W1, seed: 4321, helper: true, outfit: 'explorer', mode: 'solo', strength: 'zippy', names: ['Wren Atoll', 'Bibi •••'], overlayTop: 48, best: null, partner: undefined });
-    const free = beach3DBoard(props('endless') as never, on) as unknown as El;
+    const free = beach3DBoard(props('endless') as never) as unknown as El;
     expect(free.props.children.props.best).toBe(900);
-    const stranger = beach3DBoard(props('endless', { family: { mode: 'solo', strength: 'gentle', names: ['Sol Tidepool', 'Bibi'] } }) as never, on) as unknown as El;
+    const stranger = beach3DBoard(props('endless', { family: { mode: 'solo', strength: 'gentle', names: ['Sol Tidepool', 'Bibi'] } }) as never) as unknown as El;
     expect(stranger.props.children.props.best).toBeNull();
     const look = { own: 'partner' };
-    const two = beach3DBoard(props('endless', { family: { mode: 'together', strength: 'gentle', names: ['Wren Atoll', 'Juno Reef'], partner: { learner: 'kid', look } } }) as never, on) as unknown as El;
+    const two = beach3DBoard(props('endless', { family: { mode: 'together', strength: 'gentle', names: ['Wren Atoll', 'Juno Reef'], partner: { learner: 'kid', look } } }) as never) as unknown as El;
     expect(two.props.children.props).toMatchObject({ mode: 'together', partner: look, best: null });
-    for (const id of ['w2-1', 'w6-8', 'learn-1'] as const) expect(beach3DBoard(props(beachLevel(id)) as never, on), id).toBeNull();
-    // An empty switch plays nothing in 3D, and the shipped gate-build switch (BB1.24) plays every world, Counting Coast and Free Play.
-    expect(beach3DBoard(props(W1) as never, new Set())).toBeNull();
-    expect(beach3DBoard(props('endless') as never, new Set())).toBeNull();
-    expect(beach3DBoard(props(W1) as never)).not.toBeNull();
-    expect(beach3DBoard(props('endless') as never)).not.toBeNull();
     for (const id of ['w2-1', 'w6-8', 'learn-1'] as const) expect(beach3DBoard(props(beachLevel(id)) as never), id).not.toBeNull();
   });
 });

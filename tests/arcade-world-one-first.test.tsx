@@ -83,8 +83,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 // Every real entry keeps all its own fields; only its board is a stand-in this file finishes.
 vi.mock('../src/arcade/plays', async importOriginal => {

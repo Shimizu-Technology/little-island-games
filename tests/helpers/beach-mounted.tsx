@@ -1,6 +1,6 @@
 /**
  * The 3D Beach Ball board mounted the way the arcade mounts it, for the "every way to play" tests (BB1.22, issue
- * #290): through Beach Ball's own play entry under the test's switch of all eight worlds, on the web build's real
+ * #290): through Beach Ball's own play entry, on the web build's real
  * touch surface and keyboard. The GL surface and the beach are stand-ins that keep the last frame the board drew,
  * and the match is the real engine. Every way the app could reach the network is refused and recorded.
  *
@@ -18,7 +18,7 @@ import type { Mode, Seat } from '../../src/arcade/games/beach-ball/play/controls
 import type { BeachPlayState } from '../../src/arcade/games/beach-ball/play/engine';
 import type { BeachFraming, Rect } from '../../src/arcade/games/beach-ball/play/framing';
 import { drawnHosts, overlayTopOf } from './beach-hud';
-import { ALL_3D, shownNames, type BeachRound } from './beach-rounds';
+import { shownNames, type BeachRound } from './beach-rounds';
 
 export const runtime = {
   os: 'web',
@@ -104,8 +104,7 @@ export let board: Mounted;
 
 async function draw() {
   const { beach3DBoard } = await import('../../src/arcade/games/beach-ball/play/entry');
-  const el = beach3DBoard(board.props as never, ALL_3D);
-  if (!el) throw new Error(`${board.round.tag} has no 3D board under a switch with every world on`);
+  const el = beach3DBoard(board.props as never);
   const page = <Suspense fallback={null}>{el}</Suspense>;
   await act(async () => { if (tree) tree.update(page); else tree = create(page); });
 }

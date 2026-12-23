@@ -6,7 +6,6 @@ import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { wholeGameRides } from "./games/fruit-bat-flight/play/rideLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
-import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
@@ -72,8 +71,7 @@ export type ClosetWords = {
  * and pictures Poko himself in each outfit in place of the canoe picture and its outfit badge. Rail Parade's closet keeps
  * the words "Dress Rilla" and pictures the child's Islander leading Rilla in each outfit, with her
  * chicks behind. Beach Ball's unlocks
- * are the paddle designs the child's Islander uses, wherever a world plays the 3D beach, each pictured by
- * itself; with the switch empty its closet is today's "Dress Bibi", whatever the registry calls its hero.
+ * are the paddle designs the child's Islander uses, each pictured by itself.
  */
 export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -92,10 +90,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
   "canoe-cargo": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" }),
-  "beach-ball": () => BEACH_3D.size ? {
+  "beach-ball": () => ({
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
-  } : outfitWords({ hero: "Bibi" }),
+  }),
   "rail-parade": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" }),
 };
 

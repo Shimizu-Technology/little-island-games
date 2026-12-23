@@ -30,13 +30,10 @@ import { CrossingLesson } from "./games/crab-crossing/play/ShowMe";
 import { resetCrossingTally } from "./games/crab-crossing/play/meter";
 import { GridBackdrop } from "./games/grid/Art";
 import { palmPlay } from "./games/palm-patrol/play/entry";
-import { beachLevel, beachLevels, createBeach } from "./games/beach-ball/engine";
-import { BEACH_3D, playsBeach3D } from "./games/beach-ball/play/choose";
-import { beachFreePlayHelper, beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
+import { beachLevel, beachLevels } from "./games/beach-ball/play/levels";
+import { beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } from "./games/beach-ball/play/cardWords";
 import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
-import { Demo, actionInstruction } from "./action/Teaching";
-import { BeachBoard } from "./action/Playfield";
 import { wordEntry } from "../learn/kit/reading";
 import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
@@ -357,33 +354,33 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     learningSkill: level => ({ skill: level.index === 4 || level.index >= 7 ? "num.subtract-within-20" : "num.add-within-20", config: practice("math") }),
   }),
   "beach-ball": {
-    // Read on each use, so both follow the switch: with BEACH_3D empty, today's line here and the screen's own in Free Play.
-    get helperDetail() { return beachHelper("A bigger paddle and a slower ball. Same stars."); },
-    get helperDetailInFreePlay() { return beachFreePlayHelper(); },
+    // Each level has its own Helper line (play/cardWords.ts), and Free Play shows Beach Ball's own.
+    helperDetail: beachHelper("A bigger paddle and a slower ball. Same stars."),
+    helperDetailInFreePlay: true,
     levels: beachLevels, level: beachLevel,
-    // A level the switch plays in 3D hears the 3D intros (play/cardWords.ts); a level it leaves in 2D, and every level with BEACH_3D empty, hears today's.
-    speech: (learning, together, level) => beachSpeech(learning, !!together, BEACH_3D, level) ?? (together ? "arcade-beach-together" : learning ? "arcade-beach-count" : "arcade-beach-intro"),
+    // Every level and Free Play hear the intros recorded for the Islander on the sand (play/cardWords.ts).
+    speech: (learning, together) => beachSpeech(learning, !!together),
     clearedTitle: "What a splash!", familyMatch: true,
-    // Saved learners as Player 2 come with the new Beach Ball only, so with BEACH_3D empty no level turns them on.
-    familyLearners: level => playsBeach3D(level),
-    // A 3D level shows only Back and Pause (48 pt) for solo play, and no header for two players or a short landscape phone,
-    // the same short-landscape rule as the court's framing (`beachFraming`). Every 2D level keeps today's header.
-    headerMode: (level, view) => !playsBeach3D(level) ? undefined : view.players === 2 || (view.width > view.height && view.height <= 450) ? "hidden" : "controls",
-    // Worlds 1 to 6, Counting Coast and Free Play have their own words while they play in 3D; every other level keeps today's.
+    // Player 2 may be a saved learner in every level and Free Play.
+    familyLearners: () => true,
+    // Solo play shows only Back and Pause (48 pt), and two players or a short landscape phone show no header,
+    // the same short-landscape rule as the court's framing (`beachFraming`).
+    headerMode: (_level, view) => view.players === 2 || (view.width > view.height && view.height <= 450) ? "hidden" : "controls",
+    // Worlds 2 to 6 have their own note on the level map (play/cardWords.ts).
     worldNote: world => beachWorldNote(world),
-    goal: (level, together) => beachGoal(level, together) ?? actionInstruction(false, level !== "endless" && level.world === "learn", together),
+    goal: (level, together) => beachGoal(level, together),
     Scene: p => <ActionScene palm={false} {...p}/>,
-    // "Show me" plays the real 3D game for a level the switch plays in 3D (play/lesson.ts); every other level, and no level, keeps today's lesson.
-    Teach: p => beach3DLesson(p) ?? <Demo palm={false} learning={p.learning}/>,
-    teachingDetail: (_, together, level) => beachTeaching(level, together) ?? (together ? "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!" : "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball."),
-    // A world that plays in 3D is pictured with the child's Islander and their chosen paddle; every other keeps today's picture.
-    heroWithIslander: world => BEACH_3D.has(world),
+    // "Show me" plays the real 3D game (play/lesson.ts).
+    Teach: p => beach3DLesson(p),
+    teachingDetail: (_, together, level) => beachTeaching(level, together),
+    // Every world is pictured with the child's Islander and their chosen paddle.
+    heroWithIslander: () => true,
     // Shared counting is not evidence of an independently answered fact. The chest records actual practice.
     learningSkill: () => null,
     // A 3D level's Pause sheet shows Beach Ball's own frame meter in test builds, and the level map starts its tally again.
     PauseExtra: BeachPauseExtra,
     onMap: resetBeachTally,
-    // A level the 3D switch plays draws the 3D board; every other level, as every level today, draws today's 2D board.
-    Board: p => beach3DBoard(p) ?? <BeachBoard initial={createBeach(p.level === "endless" ? p.level : beachLevel(p.level.id), p.seed, p.helper, p.family.mode, p.family.strength)} {...p} names={p.family.names} onResult={(result, winner) => p.onResult(result, undefined, winner)}/>,
+    // Every level and Free Play draw the 3D board.
+    Board: p => beach3DBoard(p),
   },
 };
