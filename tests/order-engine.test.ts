@@ -241,6 +241,8 @@ describe('the round', () => {
     expect(validateOrder(s)).toBe(true);
     expect(checked).toBeGreaterThan(0);
     expect(s.tower).toHaveLength(MOST_TOWER);
+    // Only the top 120 fruit are bending pieces (order p1.03).
+    expect(s.bend.lean).toHaveLength(120);
     expect(s.missed).toBe(0);
     expect(catchLine(s.height)).toBeCloseTo((MOST_TOWER + 30) * SPEC.step, 9);
     expect(Math.min(...s.ribbons)).toBeGreaterThan(s.height - MOST_TOWER);
