@@ -1,0 +1,198 @@
+/**
+ * Tall Order's view seam: one pure function from the screen to the view (spec-tall-order L84–L89, L251; design note
+ * order p1.01, sections 3, 4 and 6). The screen's size, safe areas and text size go in; the playfield, the play
+ * envelope, the header band, Back, Pause, Finish, the order card and the face's box come out, in points from the
+ * screen's top-left. The stand-in board draws from it, and the 3D beach (`order p1.09`) draws against it. It imports
+ * no React and no three.
+ *
+ * - **The tray's line** sits the bottom safe inset plus 0.06 H above the screen's bottom edge, and after the climb the
+ *   tray's shadow is drawn on that same line, the playfield's bottom. The sand below it reaches the screen's edges.
+ * - **Upright,** the playfield is as tall as 75% of the screen allows with the header, the card and Finish above it,
+ *   never taller. On a phone the card sits in the controls bar's open middle, or under the bar where the middle is too
+ *   narrow; on an upright tablet, under the usual header. Larger text grows only the card's numbers and lowers the fill.
+ * - **Landscape,** the playfield reaches up to the top safe inset plus 4 pt, and the card and Finish stand beside the
+ *   envelope, over beach that doesn't matter to play.
+ * - **A view too narrow** for the 0.52 H envelope scales the playfield down and keeps the envelope whole.
+ * - **Fruit come into view** through the playfield's top edge: falling fruit are drawn only below it (`fruitShown`),
+ *   so none is ever drawn into the top inset, the header or the card, even while the camera eases.
+ * - **The face** (the Islander's front face, beside the first fruit or two) stays inside the envelope at both ends of
+ *   the tray's range, on whichever side the Islander holds the tray, so it never lowers the fill.
+ */
+import { finishSize, HUD_TEXT_MAX, KEEP } from '../../fruit-bat-flight/play/layout';
+import { FRUIT_SIZE, TRAY_RANGE } from '../order/tuning';
+import { EDGE_CLEAR, ENVELOPE_WIDTH, FACE_CLEARANCE, FACE_REACH, FACE_TOP } from '../three/view';
+import { BOTTOM_INSET_MAX, HEADER_TEXT_MAX, orderHeaderMode, usualHeaderHeight, type OrderHeaderMode, type OrderHeaderView } from './header';
+
+export { KEEP };
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+export type Insets = { top: number; bottom: number; left: number; right: number };
+
+/** The upright fill: at most 75% of the screen's height, and never under 70% (66% at the largest text sizes). */
+export const FILL_MAX = 0.75;
+export const FILL_FLOOR = 0.7;
+export const FILL_FLOOR_LARGEST_TEXT = 0.66;
+/** The text size the card's numbers and the header stop growing at; from here the spec's largest-text floor applies. */
+export const LARGEST_TEXT = HEADER_TEXT_MAX;
+/** On a landscape view the playfield reaches up to the top safe inset plus this (design note section 3). */
+export const LANDSCAPE_TOP = 4;
+/** The controls bar below the top safe area (ArcadeScreen's ARCADE_CONTROLS_BAR), its buttons and their side room. */
+export const CONTROLS_BAR = 48;
+export const BUTTON = 44;
+const SIDE = 14, GAP = 8;
+/** Finish's text stops at Fruit Bat's HUD cap, so it always fits the 48 pt bar. */
+export const FINISH_TEXT_MAX = HUD_TEXT_MAX;
+
+/**
+ * The order card: Rio's picture, one picture per kind with its count on it, and the score line under the pictures. The
+ * pictures keep their size at every text size; only the counts and the score line grow, up to 2x.
+ */
+export const CARD = { pad: 6, rio: 36, picture: 40, gap: 6, below: 2, scoreLine: 15, bottom: 3, widest: 300, textMax: 2 } as const;
+/** The card's height with its numbers at text size `s`: 66 pt at 1, 81 pt at 2. */
+export const cardHeight = (s: number) => CARD.pad + CARD.picture + CARD.below + CARD.scoreLine * Math.min(Math.max(s, 1), CARD.textMax) + CARD.bottom;
+/** The narrowest card that holds Rio and `kinds` pictures: World 1 asks for one kind, Free Play for up to two. */
+export const cardLeast = (kinds: number) => CARD.pad + CARD.rio + kinds * (CARD.gap + CARD.picture) + CARD.pad;
+
+export type OrderFraming = {
+  readonly width: number;
+  readonly height: number;
+  readonly insets: Insets;
+  readonly mode: OrderHeaderMode;
+  readonly landscape: boolean;
+  /** Points in one playfield height, and that height over the screen's. */
+  readonly H: number;
+  readonly fill: number;
+  /** The lowest fill the spec allows at this text size (upright views). */
+  readonly floor: number;
+  /** The envelope's middle (x) and the tray's line (y): the playfield's bottom, and the tray's shadow after the climb. */
+  readonly middle: number;
+  readonly line: number;
+  /** The playfield's top: fruit come into view through it. */
+  readonly fieldTop: number;
+  /** The play envelope on screen: 0.52 H wide, centred, from the playfield's top to the tray's line. */
+  readonly envelope: Box;
+  /** The header's band at the top: the controls bar, or the usual header laid over the sand. */
+  readonly band: Box;
+  readonly back: Box;
+  readonly pause: Box;
+  /** Free Play's Finish, at its capped text size; null in a level. */
+  readonly finish: Box | null;
+  readonly card: Box;
+  /** The card sits under the controls bar, because the bar's open middle is too narrow for it. */
+  readonly cardUnderBar: boolean;
+  /** The card's numbers and Finish's word are drawn at these text sizes. */
+  readonly cardText: number;
+  readonly finishText: number;
+  /** A fruit's width across, in points. */
+  readonly fruit: number;
+  /** The face's box at both ends of the tray's range, with the face on either side of the tray. */
+  readonly faces: readonly { tray: number; side: -1 | 1; box: Box }[];
+};
+
+const box = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0, y0, x1, y1 });
+const finite = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? Math.max(0, v) : 0);
+
+/** The lowest upright fill at text size `fontScale`. */
+export const fillFloor = (fontScale: number) => (fontScale >= LARGEST_TEXT ? FILL_FLOOR_LARGEST_TEXT : FILL_FLOOR);
+
+/** Whether the card fits under a header band ending at `bandBottom` with the playfield at the lowest fill allowed. */
+function cardFitsUnder(width: number, height: number, bottom: number, fontScale: number, bandBottom: number) {
+  const H = Math.min(fillFloor(fontScale) * height, width / ENVELOPE_WIDTH);
+  return bandBottom + KEEP + cardHeight(fontScale) + KEEP <= height - bottom - (1 + EDGE_CLEAR) * H + 1e-9;
+}
+
+/**
+ * The header a round gets on this window (the play entry's `headerMode`). The screen gives no bottom safe area, so this
+ * works with the tallest a home indicator takes, and the board's framing uses the same rule.
+ */
+export const orderRoundHeaderMode = (view: OrderHeaderView): OrderHeaderMode => {
+  const s = Math.max(view.fontScale ?? 1, 1);
+  return orderHeaderMode(view, band => cardFitsUnder(view.width, view.height, BOTTOM_INSET_MAX, s, band));
+};
+
+/**
+ * The view for a screen `width` by `height` with safe areas `insets`, at text size `fontScale`, for a level or Free Play.
+ * `overlayTop` is the usual header's measured bottom where the screen gives it ("overlay"); without it the header's own
+ * estimate stands in.
+ */
+export function orderFraming(width: number, height: number, insetsIn: Partial<Insets>, fontScale: number, freePlay: boolean, overlayTop?: number): OrderFraming {
+  const insets: Insets = { top: finite(insetsIn.top), bottom: finite(insetsIn.bottom), left: finite(insetsIn.left), right: finite(insetsIn.right) };
+  const { top, bottom, left, right } = insets;
+  const s = Math.max(Number.isFinite(fontScale) ? fontScale : 1, 1);
+  const landscape = width > height;
+  const mode = orderRoundHeaderMode({ width, height, fontScale: s, topInset: top });
+  const cardText = Math.min(s, CARD.textMax), finishText = Math.min(s, FINISH_TEXT_MAX);
+  const cardH = cardHeight(cardText), least = cardLeast(freePlay ? 2 : 1);
+  const bandBottom = mode === 'overlay' ? (overlayTop !== undefined && Number.isFinite(overlayTop) && overlayTop > 0 ? overlayTop : usualHeaderHeight(width, s, top)) : top + CONTROLS_BAR;
+  // Back and Pause stand centred in the controls bar, or in the usual header's row (8 pt inside it, top and bottom).
+  const buttonTop = mode === 'overlay' ? (top + bandBottom) / 2 - BUTTON / 2 : top + (CONTROLS_BAR - BUTTON) / 2;
+  const back = box(left + SIDE, buttonTop, left + SIDE + BUTTON, buttonTop + BUTTON);
+  const pause = box(width - right - SIDE - BUTTON, buttonTop, width - right - SIDE, buttonTop + BUTTON);
+  const band = box(0, 0, width, bandBottom);
+  const fw = finishSize(finishText);
+
+  let finish: Box | null = null, card: Box, cardUnderBar = false, H: number;
+  if (landscape) {
+    // Beside the envelope: the card on the left beach and Finish on the right, both under the corners' buttons.
+    const below = top + CONTROLS_BAR + KEEP;
+    if (freePlay) finish = box(width - right - SIDE - fw.w, below, width - right - SIDE, below + fw.h);
+    const leftRoom = width / 2 - (left + SIDE + least + KEEP), rightRoom = (finish ? finish.x0 : pause.x0) - KEEP - width / 2;
+    H = Math.min((height - bottom - top - LANDSCAPE_TOP) / (1 + EDGE_CLEAR), leftRoom / (ENVELOPE_WIDTH / 2), rightRoom / (ENVELOPE_WIDTH / 2), width / ENVELOPE_WIDTH);
+    H = Math.max(1, H);
+    const x0 = left + SIDE, x1 = Math.max(x0 + least, Math.min(x0 + CARD.widest, width / 2 - (ENVELOPE_WIDTH / 2) * H - KEEP));
+    card = box(x0, below, x1, below + cardH);
+  } else {
+    if (mode === 'controls') {
+      if (freePlay) finish = box(pause.x0 - GAP - fw.w, top + (CONTROLS_BAR - fw.h) / 2, pause.x0 - GAP, top + (CONTROLS_BAR + fw.h) / 2);
+      const m0 = back.x1 + GAP, m1 = (finish ? finish.x0 : pause.x0) - GAP;
+      if (m1 - m0 >= least) {
+        const w = Math.min(CARD.widest, m1 - m0), x0 = Math.max(m0, Math.min(width / 2 - w / 2, m1 - w));
+        card = box(x0, top + 4, x0 + w, top + 4 + cardH);
+      } else {
+        cardUnderBar = true;
+        const w = Math.max(least, Math.min(CARD.widest, width - left - right - 2 * SIDE)), y0 = top + CONTROLS_BAR + KEEP;
+        card = box(width / 2 - w / 2, y0, width / 2 + w / 2, y0 + cardH);
+      }
+    } else {
+      const y0 = bandBottom + KEEP;
+      if (freePlay) finish = box(width - right - SIDE - fw.w, y0, width - right - SIDE, y0 + fw.h);
+      const r0 = left + SIDE, r1 = finish ? finish.x0 - KEEP : width - right - SIDE;
+      const w = Math.max(least, Math.min(CARD.widest, r1 - r0)), x0 = Math.max(r0, Math.min(width / 2 - w / 2, r1 - w));
+      card = box(x0, y0, x0 + w, y0 + cardH);
+    }
+    // The playfield starts below everything above it, and fills at most 75% of the height.
+    const need = Math.max(band.y1, card.y1, finish ? finish.y1 : 0) + KEEP;
+    H = Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), width / ENVELOPE_WIDTH));
+  }
+
+  const middle = width / 2, line = height - bottom - EDGE_CLEAR * H, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
+  const faces: { tray: number; side: -1 | 1; box: Box }[] = [];
+  for (const tray of [-TRAY_RANGE, TRAY_RANGE]) for (const side of [-1, 1] as const) {
+    const a = middle + (tray + side * FACE_CLEARANCE) * H, b = middle + (tray + side * FACE_REACH) * H;
+    faces.push({ tray, side, box: box(Math.min(a, b), line - FACE_TOP * H, Math.max(a, b), line) });
+  }
+  return {
+    width, height, insets, mode, landscape, H, fill: H / height, floor: fillFloor(s), middle, line, fieldTop,
+    envelope: box(middle - half, fieldTop, middle + half, line), band, back, pause, finish, card, cardUnderBar, cardText, finishText,
+    fruit: FRUIT_SIZE * H, faces,
+  };
+}
+
+/** A playfield point (x from the envelope's middle, y above the tray's line, in H) on screen, with the camera's bottom edge at `cam`. */
+export const toScreen = (f: Pick<OrderFraming, 'H' | 'middle' | 'line'>, x: number, y: number, cam: number) => ({ x: f.middle + x * f.H, y: f.line - (y - cam) * f.H });
+
+/**
+ * What shows of a falling fruit whose bottom is `bottomH` (H above the tray's line), with the camera's bottom edge at
+ * `cam`: its drawn box, cut at the playfield's top edge, or null while it is still wholly above it. A fruit spawns at
+ * the top of the playfield as the camera will stand once any ease ends, so during an ease it slides in through the edge.
+ */
+export function fruitShown(f: Pick<OrderFraming, 'H' | 'middle' | 'line' | 'fieldTop' | 'fruit'>, x: number, bottomH: number, cam: number): Box | null {
+  const at = toScreen(f, x, bottomH, cam), y1 = at.y, y0 = Math.max(f.fieldTop, y1 - f.fruit);
+  return y1 <= f.fieldTop ? null : box(at.x - f.fruit / 2, y0, at.x + f.fruit / 2, y1);
+}
+
+/** Whether two boxes overlap (touching edges don't). */
+export const overlaps = (a: Box, b: Box) => a.x0 < b.x1 - 1e-9 && b.x0 < a.x1 - 1e-9 && a.y0 < b.y1 - 1e-9 && b.y0 < a.y1 - 1e-9;
+/** Whether a point lies inside a box. */
+export const inside = (b: Box, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+/** The controls a touch may start on: Back, Pause and Free Play's Finish. Such a touch works the control and never steers. */
+export const controls = (f: OrderFraming) => [f.back, f.pause, ...(f.finish ? [f.finish] : [])];
