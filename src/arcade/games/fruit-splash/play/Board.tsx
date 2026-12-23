@@ -42,7 +42,8 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, overlayTop = 0, width, height, driver }: SplashBoardProps) {
   const reduced = useReducedMotion();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
-  const world = useMemo(() => createSplashWorld(), [run]);
+  // One world per round: the board is keyed by round.
+  const [world] = useState(createSplashWorld);
   useEffect(() => () => world.dispose(), [world]);
   const [hud, setHud] = useState<Hud>(() => run.currentHud);
   const view = useMemo(() => splashView(width, height, overlayTop), [width, height, overlayTop]);
