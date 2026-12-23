@@ -113,6 +113,70 @@ export function fringeGeometry(R: RaisedForestLook, seed: number, upper = false)
   return clampRadius(s.geometry(), FRINGE_RADIUS);
 }
 
+/**
+ * How far a skirt reaches sideways past its trunk's side, in world units, at rest: 0.037 H, which leaves room
+ * inside the 0.04 H limit for the perspective of leaves a little nearer the camera than the trunk's axis.
+ */
+export const SKIRT_REACH = 0.37;
+/** How far a skirt's leaves hang down the trunk from the opening's edge, in world units. */
+export const SKIRT_DEPTH = 0.6;
+/** The highest any skirt leaf rises above the opening's edge, in world units (at rest). */
+export const SKIRT_RISE = 0.04;
+
+/**
+ * One side of the leafy skirt at an opening's rim (A2, round 2): a spray of broad leaves splayed sideways from
+ * the trunk's side and drooping away from the opening, like the prototype's. Built in world units (it is never
+ * scaled with its trunk) with its root at the origin: the trunk's counted side at the opening's edge. `dir` is
+ * the side it spreads to (+1 right, -1 left); the trunk's body is below (-y). Every point stays within
+ * `SKIRT_REACH` sideways past the side and at most `SKIRT_RISE` above the edge, and its leaves stay close to
+ * the trunk's depth (z within 0.15 of it), so as drawn it reaches at most 0.04 H sideways and 0.02 H into the
+ * opening (tests/flight-raised-forest.test.ts).
+ */
+export function skirtGeometry(R: RaisedForestLook, seed: number, dir: 1 | -1): BufferGeometry {
+  const s = new Sheet();
+  const [light, mid, deep] = R.fringe;
+  // [droop below level (radians), length, depth, width]: broad leaves from the nearly level top one to the
+  // hanging lowest, alternately in front of and behind the trunk's axis, and a short one in front.
+  const leaves: readonly (readonly [number, number, number, number])[] = [
+    [0.05, 0.4, 0.06, 0.25],
+    [0.2, 0.4, -0.08, 0.25],
+    [0.38, 0.42, 0.03, 0.24],
+    [0.58, 0.42, -0.12, 0.23],
+    [0.8, 0.44, 0.08, 0.22],
+    [1.02, 0.44, -0.04, 0.2],
+    [1.25, 0.46, 0.05, 0.18],
+    [0.3, 0.28, 0.12, 0.2],
+  ];
+  leaves.forEach(([droop, len, z, width], i) => {
+    const d = droop + (noise(seed + i * 2.1) - 0.5) * 0.1;
+    const l = (len + 0.04) * (0.9 + noise(seed + i * 3.7) * 0.15);
+    const base: P3 = [dir * -0.08, -0.05 - i * 0.015, z];
+    const tip: P3 = [base[0] + dir * Math.cos(d) * l, base[1] - Math.sin(d) * l, z + (noise(seed + i) - 0.5) * 0.06];
+    leaf(s, base, tip, width, [0, 0.35, 1], i % 2 ? mid : light, deep, 5, 0.03);
+  });
+  // A small flower at the spray's root, in front.
+  const c: P3 = [dir * 0.06, -0.1, 0.13];
+  const n: P3 = [0, 0, 1];
+  const at = (t: number, r: number, dz = 0): P3 => [c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r, c[2] + dz];
+  for (let k = 0; k < 5; k++) {
+    const t = (k / 5) * Math.PI * 2;
+    s.tri(c, at(t - 0.45, 0.075), at(t + 0.45, 0.075), R.fringeFlower, [n, n, n]);
+  }
+  for (let k = 0; k < 3; k++) {
+    const t = (k / 3) * Math.PI * 2;
+    s.tri(at(0, 0, 0.01), at(t, 0.025, 0.01), at(t + (Math.PI * 2) / 3, 0.025, 0.01), R.fringeFlowerCore, [n, n, n]);
+  }
+  const g = s.geometry();
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const out = pos.getX(i) * dir;
+    pos.setXYZ(i, dir * Math.min(out, SKIRT_REACH), Math.max(-SKIRT_DEPTH, Math.min(pos.getY(i), SKIRT_RISE)), Math.max(-0.15, Math.min(0.15, pos.getZ(i))));
+  }
+  pos.needsUpdate = true;
+  g.computeBoundingSphere();
+  return g;
+}
+
 /** Pulls any vertex that strays past `radius` from the y axis back onto it (leaf tips at their widest). */
 function clampRadius(g: BufferGeometry, radius: number): BufferGeometry {
   const pos = g.getAttribute('position');

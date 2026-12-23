@@ -2,13 +2,14 @@
  * #462 (spec amendment 2, "The look"): the raised forest for Sunset Forest and Endless, on the scene seam
  * (building, updating and freeing the forest without a screen) and the view seam.
  *
- * With the look on: drawn trunk edges match the counted edges within 1% of H and each leafy fringe reaches at
- * most 0.02 H past its trunk's edge, for every opening a W1 seed and an Endless run serve, flicks included;
+ * With the look on: drawn trunk edges match the counted edges within 1% of H, and each leafy fringe reaches at
+ * most 0.02 H into the opening and its skirt at most 0.04 H past the trunk's side, for every opening a W1 seed
+ * and an Endless run serve, flicks included;
  * the canopy and its vines stay above the cloud layer and the bushes and ferns below the leaf line, as drawn,
  * at every size; the next tree is on screen 1.5 s ahead; every see-through layer (light shafts, haze, glows,
  * puffs and sparkles) faces the camera and draws; Reduce Motion removes drifting decoration, moving light
- * shafts and the flick; the flick follows the rider's soft parts' distance from the trunk at an opening edge,
- * never a hit, and a clean pass through an opening's middle flicks nothing; the drawing limits hold on the
+ * shafts and the flick; the flick follows the rider's soft parts' distance from the fringe at an opening edge,
+ * or the oval passing into its leaves, never a hit, and a clean pass through an opening's middle flicks nothing; the drawing limits hold on the
  * widest screen and ten flights grow nothing; every Home sky lights the playfield nearly as brightly as today
  * with more shading.
  * With it off (`RIDE_LOOK` as shipped, empty), the scene is exactly today's.
@@ -37,8 +38,8 @@ import {
   type FlightSceneFrame,
   type FlightTreeData,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, riderSoftReach, softPartNear, STAND_IN_SOFT_PARTS, type RaisedForest, type SoftReach } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
-import { FRINGE_DEPTH } from '../src/arcade/games/fruit-bat-flight/three/raisedPieces';
+import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, STAND_IN_SOFT_PARTS, type RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
+import { FRINGE_DEPTH, SKIRT_REACH } from '../src/arcade/games/fruit-bat-flight/three/raisedPieces';
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
 import { wantsTap } from './helpers/flight';
 
@@ -65,6 +66,8 @@ type Layer = Pick<RaisedForest, 'flicksStarted' | 'flickAge' | 'rim' | 'root' | 
   bushes: InstancedMesh;
   fringeLow: InstancedMesh;
   fringeHigh: InstancedMesh;
+  skirtR: InstancedMesh;
+  skirtL: InstancedMesh;
   shafts: InstancedMesh;
   glows: InstancedMesh;
   twinkles: InstancedMesh;
@@ -113,29 +116,36 @@ function projectedPoint(world: FlightWorld, xH: number, yH: number): { x: number
 }
 
 /**
- * How far each fringe reaches past its own trunk (H), as drawn: sideways past the trunk's counted sides, and
- * up (lower edge) or down (upper edge) into the opening. Fringes are matched to trees by their place.
+ * How far each fringe reaches past its own trunk (H), as drawn: its collar and its skirt sideways past the
+ * trunk's counted sides, and every part up (lower edge) or down (upper edge) into the opening. Collars are
+ * matched to trees by their place on the trunk's axis, skirt sprays by their root on a trunk's side.
  */
-function fringeOverreach(world: FlightWorld, trees: readonly FlightTreeData[]): { side: number; into: number; count: number } {
+function fringeOverreach(world: FlightWorld, trees: readonly FlightTreeData[]): { side: number; skirtSide: number; into: number; count: number; skirts: number } {
   const L = layer(world);
-  const out = { side: 0, into: 0, count: 0 };
-  for (const [mesh, upper] of [[L.fringeLow, false], [L.fringeHigh, true]] as const) {
+  const out = { side: 0, skirtSide: 0, into: 0, count: 0, skirts: 0 };
+  const edgeY = (tr: FlightTreeData, upper: boolean) => (upper ? tr.openingY + tr.openingHeight / 2 : tr.openingY - tr.openingHeight / 2);
+  for (const [mesh, kind] of [[L.fringeLow, 'low'], [L.fringeHigh, 'high'], [L.skirtR, 'skirt'], [L.skirtL, 'skirt']] as const) {
     const pos = mesh.geometry.getAttribute('position');
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, _m);
       const wx = _m.elements[12] / WORLD_H,
         wy = _m.elements[13] / WORLD_H;
-      const t = trees.find(tr => Math.abs(tr.x - wx) < 1e-5 && Math.abs((upper ? tr.openingY + tr.openingHeight / 2 : tr.openingY - tr.openingHeight / 2) - wy) < 1e-5);
-      expect(t, 'every fringe sits on an opening edge').toBeTruthy();
+      // A skirt turned over (a half turn about z) sits on an upper edge.
+      const upper = kind === 'high' || (kind === 'skirt' && _m.elements[5] < 0);
+      const onEdge = (tr: FlightTreeData) => Math.abs(edgeY(tr, upper) - wy) < 1e-5;
+      const t = kind === 'skirt' ? trees.find(tr => onEdge(tr) && Math.min(Math.abs(tr.x - tr.width / 2 - wx), Math.abs(tr.x + tr.width / 2 - wx)) < 1e-5) : trees.find(tr => onEdge(tr) && Math.abs(tr.x - wx) < 1e-5);
+      expect(t, `every ${kind === 'skirt' ? 'skirt' : 'fringe'} sits on an opening edge`).toBeTruthy();
       const left = projectedPoint(world, t!.x - t!.width / 2, wy).x,
         right = projectedPoint(world, t!.x + t!.width / 2, wy).x,
         edge = projectedPoint(world, t!.x, wy).y;
-      out.count++;
+      if (kind === 'skirt') out.skirts++;
+      else out.count++;
       for (let j = 0; j < pos.count; j++) {
         _v.fromBufferAttribute(pos, j).applyMatrix4(_m).project(world.camera);
         const x = ((_v.x + 1) / 2) * world.currentView.visibleWidthH,
           y = ((_v.y + 1) / 2) * world.currentView.visibleHeightH;
-        out.side = Math.max(out.side, left - x, x - right);
+        if (kind === 'skirt') out.skirtSide = Math.max(out.skirtSide, left - x, x - right);
+        else out.side = Math.max(out.side, left - x, x - right);
         out.into = Math.max(out.into, upper ? edge - y : y - edge);
       }
     }
@@ -177,28 +187,25 @@ function trunkError(world: FlightWorld, trees: readonly FlightTreeData[]): { sid
   return worst;
 }
 
-/**
- * How far the rider's soft parts, as the world placed the rider this frame, are from the trunk beside an opening
- * edge (H): the trunk's width, from the edge `FRINGE_DEPTH` along the trunk. Negative: overlapping.
- */
-function softGapH(world: FlightWorld, tree: FlightTreeData, edge: 'low' | 'high'): number {
-  const reach = riderSoftReach(world.riderPlacementNow, { count: 0, parts: [] });
-  const x0 = (tree.x - tree.width / 2) * WORLD_H,
-    x1 = (tree.x + tree.width / 2) * WORLD_H;
+/** An opening edge's fringe box in world units: the trunk's width and the skirt's reach either side, from the edge `FRINGE_DEPTH` along the trunk. */
+function fringeBox(tree: FlightTreeData, edge: 'low' | 'high'): [number, number, number, number] {
   const y = (edge === 'low' ? tree.openingY - tree.openingHeight / 2 : tree.openingY + tree.openingHeight / 2) * WORLD_H;
   const [y0, y1] = edge === 'low' ? [y - FRINGE_DEPTH, y] : [y, y + FRINGE_DEPTH];
+  return [(tree.x - tree.width / 2) * WORLD_H - SKIRT_REACH, (tree.x + tree.width / 2) * WORLD_H + SKIRT_REACH, y0, y1];
+}
+
+/** How far the rider's soft parts, as the world placed the rider this frame, are from an edge's fringe box (H). Negative: overlapping. */
+function softGapH(world: FlightWorld, tree: FlightTreeData, edge: 'low' | 'high'): number {
+  const reach = riderSoftReach(world.riderPlacementNow, softReach());
   let gap = Infinity;
-  for (let i = 0; i < reach.count; i++) {
-    const p = reach.parts[i];
-    gap = Math.min(gap, Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(y0 - p.y, 0, p.y - y1)) - p.r);
-  }
+  for (let i = 0; i < reach.count; i++) gap = Math.min(gap, shapeGap(reach.parts[i], ...fringeBox(tree, edge)));
   return gap / WORLD_H;
 }
 
 /** The lowest and highest any soft part reaches from the drawn oval centre (world units), as the world placed the rider. */
 function softSpan(world: FlightWorld): { below: number; above: number } {
   const r = world.riderPlacementNow;
-  const reach = riderSoftReach(r, { count: 0, parts: [] });
+  const reach = riderSoftReach(r, softReach());
   let below = 0,
     above = 0;
   for (let i = 0; i < reach.count; i++) {
@@ -255,8 +262,8 @@ describe('the switch', () => {
 });
 
 describe('the raised forest', () => {
-  it('draws trunk edges within 1% of H and every fringe within 0.02 H of its trunk, for every opening a W1 seed and an Endless run serve', () => {
-    const worst = { side: 0, edge: 0, fringeSide: 0, fringeInto: 0, fringes: 0, flicked: 0, openings: 0 };
+  it('draws trunk edges within 1% of H, every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side, for every opening a W1 seed and an Endless run serve', () => {
+    const worst = { side: 0, edge: 0, fringeSide: 0, skirtSide: 0, fringeInto: 0, fringes: 0, skirts: 0, flicked: 0, openings: 0 };
     for (const size of [SIZES[0], SIZES[3], SIZES[5]]) {
       for (const [level, frames] of [[W11, 60 * 40], [W18, 60 * 60], ['endless', 60 * 95]] as const) {
         const stage = new FlightStage({ world: 'w1', look: defaultLook, raised: true, scenery: level === 'endless' ? endlessScenery() : undefined });
@@ -282,13 +289,17 @@ describe('the raised forest', () => {
           worst.side = Math.max(worst.side, e.side);
           worst.edge = Math.max(worst.edge, e.edge);
           worst.fringeSide = Math.max(worst.fringeSide, f.side);
+          worst.skirtSide = Math.max(worst.skirtSide, f.skirtSide);
           worst.fringeInto = Math.max(worst.fringeInto, f.into);
           worst.fringes += f.count;
+          worst.skirts += f.skirts;
           const tag = `${size.label} ${level === 'endless' ? 'Endless' : level.id} frame ${frame}`;
           expect(e.side, `${tag} trunk side`).toBeLessThan(0.01);
           expect(e.edge, `${tag} opening edge`).toBeLessThan(0.01);
-          expect(f.side, `${tag} fringe past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+          expect(f.side, `${tag} collar past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+          expect(f.skirtSide, `${tag} skirt past the trunk's side`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
           expect(f.into, `${tag} fringe into the opening`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+          expect(f.skirts, `${tag} a skirt spray each side of each edge`).toBe(f.count * 2);
         }
         worst.flicked += layer(stage.world).flicksStarted;
         worst.openings += seen.size;
@@ -439,9 +450,9 @@ describe('the raised forest', () => {
     console.log('opening heights served (H)', [...heights].sort());
   });
 
-  it('flicks by the ride\'s own posed soft parts when it hands them over (the seam #461 fills)', () => {
+  it('flicks by the ride\'s own posed soft parts, discs or one box, when it hands them over (the seam #461 and #468 fill)', () => {
     const rider = { x: 0, y: 0, worldX: 3, worldY: 4, noseDeg: 90, hoverBlend: 0, hovering: false, visible: true, protected: false };
-    const out: SoftReach = { count: 0, parts: [] };
+    const out = softReach();
     // The stand-in: its parts posed about the drawn oval centre by the nose angle, none past 1.25 u from it.
     riderSoftReach(rider, out);
     expect(out.count).toBe(STAND_IN_SOFT_PARTS.length);
@@ -451,12 +462,56 @@ describe('the raised forest', () => {
       expect(out.parts[i].y).toBeCloseTo(4 + p.x, 9);
       expect(Math.hypot(p.x, p.y) + p.r).toBeLessThanOrEqual(1.25 + 1e-9);
     }
-    // The ride's own: taken as given.
+    // The oval is the rider's own drawn centre, 0.06 H across.
+    expect(out.oval).toEqual({ x: 3, y: 4, r: 0.3 });
+    // The ride's own discs: taken as given.
     riderSoftReach(rider, out, [{ x: 1, y: 2, r: 0.1 }]);
     expect(out.count).toBe(1);
-    expect(out.parts[0]).toEqual({ x: 1, y: 2, r: 0.1 });
+    expect(out.parts[0]).toEqual({ x: 1, y: 2, r: 0.1, hw: 0, hh: 0 });
     expect(softPartNear(out, 1.2, 2, 0, 5, 0.15)).toBe(true);
     expect(softPartNear(out, 1.3, 2, 0, 5, 0.15)).toBe(false);
+    // The ride's one box round heads and wings: taken as given, as a box.
+    riderSoftReach(rider, out, { left: 0, right: 1, bottom: 1.5, top: 2.5 });
+    expect(out.count).toBe(1);
+    expect(out.parts[0]).toEqual({ x: 0.5, y: 2, r: 0, hw: 0.5, hh: 0.5 });
+    expect(softPartNear(out, 1.15, 2, -1, 1.4, 0.2)).toBe(true);
+    expect(softPartNear(out, 1.25, 2, -1, 1.4, 0.2)).toBe(false);
+    // The oval counts only when it passes into the box itself.
+    expect(softPartNear(out, 3.29, 5, 0, 1, 0)).toBe(false);
+    expect(softPartNear(out, 2, 2.75, 3.9, 4.1, 0)).toBe(true);
+    expect(softPartNear(out, 2, 2.69, 3.9, 4.1, 0)).toBe(false);
+  });
+
+  it('flicks when the rider\'s oval passes into a skirt\'s leaves, even with no soft part near', () => {
+    const tree: FlightTreeData = { x: 2, width: 0.07, openingY: 0.5, openingHeight: 0.32 };
+    const low = tree.openingY - tree.openingHeight / 2;
+    const world = new FlightWorld('w1', defaultLook, { raised: true });
+    // The ride hands no soft parts: only the oval can reach the fringe.
+    (world as unknown as { raisedInput: { softParts: readonly never[] } }).raisedInput.softParts = [];
+    const fly = (xH: number, yH: number, clock: number) => world.update(sceneFrame({ islander: { x: xH, y: yH, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
+    // Beside the trunk, level with the skirt, short of its leaves: nothing.
+    const besideX = tree.x - tree.width / 2 - (SKIRT_REACH + 0.32) / WORLD_H;
+    fly(besideX, low - 0.02, 1);
+    expect(layer(world).flicksStarted, 'short of the leaves').toBe(0);
+    // Into the skirt's leaves beside the trunk (not touching the trunk): the edge flicks.
+    const intoX = tree.x - tree.width / 2 - 0.32 / WORLD_H;
+    fly(intoX, low - 0.02, 1.1);
+    expect(layer(world).flicksStarted, 'the oval in the skirt').toBe(1);
+    expect(layer(world).flickAge(tree.x, 1.15).low).not.toBeNull();
+    // The oval really is among drawn skirt leaves: some leaf point of the left-hand spray lies inside it.
+    const r = world.riderPlacementNow;
+    const L = layer(world);
+    let inside = false;
+    const pos = L.skirtL.geometry.getAttribute('position');
+    for (let i = 0; i < L.skirtL.count && !inside; i++) {
+      L.skirtL.getMatrixAt(i, _m);
+      for (let j = 0; j < pos.count && !inside; j++) {
+        _v.fromBufferAttribute(pos, j).applyMatrix4(_m);
+        inside = Math.hypot(_v.x - r.worldX, _v.y - r.worldY) <= (ISLANDER_OVAL_W * WORLD_H) / 2;
+      }
+    }
+    expect(inside, 'the oval overlaps skirt leaves').toBe(true);
+    world.dispose();
   });
 
   it('Reduce Motion removes drifting decoration, moving light shafts, the flick and the bursts, and keeps the flying', () => {
@@ -465,7 +520,7 @@ describe('the raised forest', () => {
     const snapshot = (world: FlightWorld) => {
       const L = layer(world);
       const out: number[] = [];
-      for (const mesh of [...L.canopy, L.bushes, L.ferns, L.fringeLow, L.fringeHigh, L.glows, L.twinkles]) {
+      for (const mesh of [...L.canopy, L.bushes, L.ferns, L.fringeLow, L.fringeHigh, L.skirtR, L.skirtL, L.glows, L.twinkles]) {
         out.push(mesh.count);
         for (let i = 0; i < mesh.count; i++) {
           mesh.getMatrixAt(i, _m);
@@ -582,8 +637,8 @@ describe('the raised forest', () => {
     }
   });
 
-  it('keeps every fringe within 0.02 H of its trunk at the corners of the screen, at the flick\'s widest moments', () => {
-    let worst = { side: 0, into: 0 };
+  it('keeps every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side at the corners of the screen, at the flick\'s widest moments', () => {
+    let worst = { side: 0, skirtSide: 0, into: 0 };
     for (const size of [...SIZES, { label: 'phone portrait', w: 390, h: 844, clear: 0.24 }]) {
       const view = flightView(size.w, size.h, undefined, size.clear);
       for (const openingY of [0.21, 0.79]) {
@@ -609,9 +664,11 @@ describe('the raised forest', () => {
             expect(Math.abs(centre - edge), `${size.label}: the tree stands at ${edge} of the width`).toBeLessThan(0.05);
             const f = fringeOverreach(world, [tree]);
             expect(f.count).toBe(2);
+            expect(f.skirts).toBe(4);
             expect(f.side, `${size.label} ${openingY} ${edge} ${age}`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+            expect(f.skirtSide, `${size.label} ${openingY} ${edge} ${age} skirt`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
             expect(f.into, `${size.label} ${openingY} ${edge} ${age}`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
-            worst = { side: Math.max(worst.side, f.side), into: Math.max(worst.into, f.into) };
+            worst = { side: Math.max(worst.side, f.side), skirtSide: Math.max(worst.skirtSide, f.skirtSide), into: Math.max(worst.into, f.into) };
             world.dispose();
           }
         }
@@ -671,8 +728,8 @@ describe('the raised forest', () => {
       peaks[vp.label] = { ...counts[0], today: counts[1] };
       expect(counts[0].drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
       expect(counts[0].triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
-      // The ride (#461) still has to fit: on every phone the raised forest alone leaves it at least 35,000.
-      if (vp.width <= 932) expect(counts[0].triangles, `${vp.label} triangles, room for the ride`).toBeLessThanOrEqual(85_000);
+      // The ride (#461, about 11,000) still has to fit under 120,000: on every phone the raised forest alone stays at or under 90,000.
+      if (vp.width <= 932) expect(counts[0].triangles, `${vp.label} triangles, room for the ride`).toBeLessThanOrEqual(90_000);
     }
     console.log('raised forest peak while scrolling the densest forest (heaviest Islander, effects busy), with today\'s for comparison', peaks);
     expect(warn).not.toHaveBeenCalled();

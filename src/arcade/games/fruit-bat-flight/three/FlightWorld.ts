@@ -319,6 +319,7 @@ export class FlightWorld {
     hovering: true,
     visible: true,
     protected: false,
+    landingWorldX: null,
   };
   private readonly companionContext: Mutable<FlightSlotContext<FlightCompanionExtra>>;
   private readonly effectsContext: Mutable<FlightSlotContext<FlightEffectsExtra>>;
@@ -735,6 +736,9 @@ export class FlightWorld {
     placement.hovering = frame.islander.hovering;
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
+    // The raised look draws the landing where the rider is drawn; the ride (#468) hands its own settled x here.
+    // Off, nothing is given and landing bursts start at the rules' x, as today.
+    placement.landingWorldX = this.raised ? placement.worldX : null;
 
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
