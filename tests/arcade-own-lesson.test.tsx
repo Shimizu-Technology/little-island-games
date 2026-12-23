@@ -17,13 +17,15 @@ import { PlayTeaching } from "../src/arcade/PlayTeaching";
 import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { arcadeIds, playableArcadeIds, type ArcadeLevel } from "../src/arcade/types";
+import { arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type ArcadeLevel, type PlayableArcadeId } from "../src/arcade/types";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
+import { gameMarks, shippedLevelIds, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
+import { dressWorldOneFirst, WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
 
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 /** The switch modules this file has emptied, by path, in the order they first loaded. */
@@ -159,6 +161,63 @@ const showMe = () => {
   return sheets[0].props.children as React.ReactElement<Record<string, unknown>>;
 };
 
+const gameOf = (id: ArcadeId) => arcadeGames.find(game => game.id === id)!;
+/** Each game's own levels (56, or World 1's 8 for a game marked World-1-first) and Free Play, alone, and together too for a game with a two-player match. */
+const lessonCount = (ids: readonly PlayableArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * (arcadePlays[id].familyMatch ? 2 : 1), 0);
+
+/** Opens one game's screen and checks its lesson on each of its levels and Free Play, and counts the places checked. */
+async function lessonsOnScreen(game: ArcadeGame) {
+  let checked = 0;
+  const play = arcadePlays[game.id];
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { await new Promise(done => setTimeout(done, 20)); });
+  // On the level map there is no level, and the sheet is handed the lesson the screen has always chosen there.
+  expect(showMe().type, `${game.id} map`).toBe(play.Teach ? PlayTeaching : Teaching);
+  // Only a game with a two-player match can be played together on this screen.
+  const modes = play.familyMatch ? [false, true] : [false];
+  for (const level of [...play.levels, "endless"] as (ArcadeLevel | "endless")[]) {
+    const where = `${game.id} ${level === "endless" ? level : level.id}`;
+    if (level === "endless") await press(pressable(n => /^Play freely$/.test(textOf(n).trim())), `${where} Play freely`);
+    else {
+      // The map shows one world at a time, so the child picks the level's world first.
+      const index = game.worlds.findIndex(world => world.id === level.world), tab = game.worlds[index].learning ? "Discover" : `World ${index + 1}`;
+      const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
+      await press(tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n).trim() === tab), `${where} world`);
+      await press(pressable(n => n.props.testID === `level-${level.id}`), `${where} level`);
+    }
+    for (const together of modes) {
+      if (play.familyMatch) {
+        const setup = root!.root.findAll(n => typeof n.props.onMode === "function");
+        expect(setup.length, where).toBeGreaterThan(0);
+        await act(async () => { setup[0].props.onMode(together ? "together" : "solo"); });
+      }
+      const at = `${where} ${together ? "together" : "alone"}`;
+      const learning = level !== "endless" && level.world === "learn";
+      const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
+      const lesson = showMe();
+      if (play.Teach) {
+        expect(lesson.type, at).toBe(PlayTeaching);
+        expect(plain(lesson.props), at).toEqual({ goal, detail: play.teachingDetail?.(learning, together, level) ?? "" });
+        expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
+        const inner = lesson.props.children as React.ReactElement<Record<string, unknown>>;
+        expect(inner.type, at).toBe(play.Teach);
+        // The sheet is closed, so the lesson is not active.
+        expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
+        expect(callbacks(inner.props), at).toEqual(["onTone"]);
+      } else {
+        expect(lesson.type, at).toBe(Teaching);
+        expect(plain(lesson.props), at).toEqual({ game, learning });
+        expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
+      }
+      checked++;
+    }
+    await press(pressable(n => n.props.accessibilityLabel === "Map"), `${where} back to the map`);
+  }
+  await act(async () => { root!.unmount(); });
+  root = undefined;
+  return checked;
+}
+
 describe("ownLesson opt-in on the real arcade screen", () => {
   it("runs with every 3D switch empty from before the play entries are built", () => {
     expect([...emptied].sort()).toEqual(["beach-ball", "crab-crossing", "fruit-bat-flight"]);
@@ -175,57 +234,18 @@ describe("ownLesson opt-in on the real arcade screen", () => {
 
   it("draws the same lesson with the same inputs for every game, level and Free Play, alone and together", async () => {
     let checked = 0;
-    for (const game of arcadeGames) {
-      const play = arcadePlays[game.id];
-      await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
-      await act(async () => { await new Promise(done => setTimeout(done, 20)); });
-      // On the level map there is no level, and the sheet is handed the lesson the screen has always chosen there.
-      expect(showMe().type, `${game.id} map`).toBe(play.Teach ? PlayTeaching : Teaching);
-      // Only a game with a two-player match can be played together on this screen.
-      const modes = play.familyMatch ? [false, true] : [false];
-      for (const level of [...play.levels, "endless"] as (ArcadeLevel | "endless")[]) {
-        const where = `${game.id} ${level === "endless" ? level : level.id}`;
-        if (level === "endless") await press(pressable(n => /^Play freely$/.test(textOf(n).trim())), `${where} Play freely`);
-        else {
-          // The map shows one world at a time, so the child picks the level's world first.
-          const index = game.worlds.findIndex(world => world.id === level.world), tab = game.worlds[index].learning ? "Discover" : `World ${index + 1}`;
-          const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
-          await press(tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n).trim() === tab), `${where} world`);
-          await press(pressable(n => n.props.testID === `level-${level.id}`), `${where} level`);
-        }
-        for (const together of modes) {
-          if (play.familyMatch) {
-            const setup = root!.root.findAll(n => typeof n.props.onMode === "function");
-            expect(setup.length, where).toBeGreaterThan(0);
-            await act(async () => { setup[0].props.onMode(together ? "together" : "solo"); });
-          }
-          const at = `${where} ${together ? "together" : "alone"}`;
-          const learning = level !== "endless" && level.world === "learn";
-          const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
-          const lesson = showMe();
-          if (play.Teach) {
-            expect(lesson.type, at).toBe(PlayTeaching);
-            expect(plain(lesson.props), at).toEqual({ goal, detail: play.teachingDetail?.(learning, together, level) ?? "" });
-            expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
-            const inner = lesson.props.children as React.ReactElement<Record<string, unknown>>;
-            expect(inner.type, at).toBe(play.Teach);
-            // The sheet is closed, so the lesson is not active.
-            expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
-            expect(callbacks(inner.props), at).toEqual(["onTone"]);
-          } else {
-            expect(lesson.type, at).toBe(Teaching);
-            expect(plain(lesson.props), at).toEqual({ game, learning });
-            expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
-          }
-          checked++;
-        }
-        await press(pressable(n => n.props.accessibilityLabel === "Map"), `${where} back to the map`);
-      }
-      await act(async () => { root!.unmount(); });
-      root = undefined;
-    }
-    // Every game's 56 levels and Free Play, alone, and together for each game with a two-player match.
-    const matches = arcadeGames.filter(game => arcadePlays[game.id].familyMatch).length;
-    expect(checked).toBe((arcadeGames.length + matches) * 57);
+    for (const id of playableArcadeIds) checked += await lessonsOnScreen(gameOf(id));
+    // Every playable game's own levels (56 today) and Free Play, alone, and together for each game with a two-player match.
+    expect(checked).toBe(lessonCount(playableArcadeIds, gameMarks));
   }, 240_000);
+
+  it("draws the test World-1-first entry's World 1 and Free Play lessons, and fails a game that isn't marked and lacks levels", async () => {
+    const restore = dressWorldOneFirst(arcadePlays);
+    try {
+      expect(arcadePlays[WORLD_ONE_FIRST_ID].levels).toHaveLength(8);
+      const checked = await lessonsOnScreen(gameOf(WORLD_ONE_FIRST_ID));
+      expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
+      expect(checked).not.toBe(lessonCount([WORLD_ONE_FIRST_ID], gameMarks));
+    } finally { restore(); }
+  }, 60_000);
 });

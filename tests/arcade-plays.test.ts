@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
 import speech from "../scripts/arcade-speech.json";
 import { arcadeGames } from "../src/arcade/registry";
-import { arcadePlays } from "../src/arcade/plays";
-import { allLevelIds, arcadeIds, playableArcadeIds, type PlayableArcadeId } from "../src/arcade/types";
+import { arcadePlays, type ArcadePlay } from "../src/arcade/plays";
+import { allLevelIds, arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { validPracticeSettings } from "../src/practice/types";
+import { gameMarks, shippedLevelIds, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
+import { worldOneFirst, WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
 // Exercise the actual declarative table without loading native renderers in Node.
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("react-native", () => ({ View: () => null }));
@@ -24,35 +26,46 @@ vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
 vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
+const gameOf = (id: ArcadeId) => arcadeGames.find(game => game.id === id)!;
+
+/** One game's play entry: its level list for its marks, and a title, goals and speech for every level and Free Play. */
+function expectPlayEntry(game: ArcadeGame, play: ArcadePlay, marks: GameMarks) {
+  for (const level of [...play.levels, "endless" as const]) {
+    // A title given as a function is each level's own; every level still gets a real one.
+    const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
+    expect(typeof title).toBe("string");
+    expect(title.length).toBeGreaterThan(0);
+    // As it ships, only Fruit Bat's checkpoint rounds (World 1 and Endless, p1.17) draw out past the safe areas:
+    // `edgeToEdge` is each game's own per-level choice.
+    const flight3D = game.id === "fruit-bat-flight" && (level === "endless" || level.world === "w1");
+    expect(play.edgeToEdge?.(level) ?? false, `${game.id} ${level === "endless" ? level : level.id}`).toBe(flight3D);
+  }
+  // All 56 levels, or World 1's eight for a game marked World-1-first (tests/helpers/game-marks.ts).
+  expect(play.levels.map(l => l.id), game.id).toEqual(shippedLevelIds(game.id, marks));
+  for (const level of play.levels) {
+    expect(play.level(level.id)).toEqual(level);
+    expect(game.worlds.some(w => w.id === level.world)).toBe(true);
+    expect(level.goals).toHaveLength(3);
+    expect(play.goal?.(level, false)?.length).toBeGreaterThan(0);
+    for (const together of [false, true]) {
+      expect(speech).toHaveProperty(play.speech(level.world === "learn", together));
+      expect(speech).toHaveProperty((play.startSpeech ?? play.speech)(level.world === "learn", together));
+    }
+  }
+}
+
 describe("one play table for the arcade", () => {
-  it("covers every registered game with all 56 level identities and registered speech", () => {
+  it("covers every playable game with all 56 level identities, or World 1's for a World-1-first game, and registered speech", () => {
     // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
     for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
     for (const key of Object.keys(arcadePlays)) expect(arcadeIds as readonly string[]).toContain(key);
-    for (const game of arcadeGames) {
-      const play = arcadePlays[game.id];
-      for (const level of [...play.levels, "endless" as const]) {
-        // A title given as a function is each level's own; every level still gets a real one.
-        const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
-        expect(typeof title).toBe("string");
-        expect(title.length).toBeGreaterThan(0);
-        // As it ships, only Fruit Bat's checkpoint rounds (World 1 and Endless, p1.17) draw out past the safe areas:
-        // `edgeToEdge` is each game's own per-level choice.
-        const flight3D = game.id === "fruit-bat-flight" && (level === "endless" || level.world === "w1");
-        expect(play.edgeToEdge?.(level) ?? false, `${game.id} ${level === "endless" ? level : level.id}`).toBe(flight3D);
-      }
-      expect(play.levels.map(l => l.id)).toEqual(allLevelIds);
-      for (const level of play.levels) {
-        expect(play.level(level.id)).toEqual(level);
-        expect(game.worlds.some(w => w.id === level.world)).toBe(true);
-        expect(level.goals).toHaveLength(3);
-        expect(play.goal?.(level, false)?.length).toBeGreaterThan(0);
-        for (const together of [false, true]) {
-          expect(speech).toHaveProperty(play.speech(level.world === "learn", together));
-          expect(speech).toHaveProperty((play.startSpeech ?? play.speech)(level.world === "learn", together));
-        }
-      }
-    }
+    for (const id of playableArcadeIds) expectPlayEntry(gameOf(id), arcadePlays[id], gameMarks);
+  });
+  it("lets the test World-1-first entry ship World 1 only, and fails a game that isn't marked and lacks levels", () => {
+    const fake = worldOneFirst(arcadePlays[WORLD_ONE_FIRST_ID]);
+    expect(fake.levels.map(l => l.id)).toEqual(allLevelIds.slice(0, 8));
+    expectPlayEntry(gameOf(WORLD_ONE_FIRST_ID), fake, worldOneFirstMarks());
+    expect(() => expectPlayEntry(gameOf(WORLD_ONE_FIRST_ID), fake, gameMarks)).toThrow(WORLD_ONE_FIRST_ID);
   });
   it("preserves every learning skill, subject, and practice range", () => {
     for (const [id, play] of Object.entries(arcadePlays)) {
