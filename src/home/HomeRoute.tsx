@@ -4,7 +4,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "
 import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { arcadeLearner } from "../arcade/progress";
-import { badgesFor } from "../badges/engine";
+import { badgesFor, shownMilestones } from "../badges/engine";
 import { Recovery } from "../components/Recovery";
 import { SaveStatus } from "../components/SaveStatus";
 import { lockedReason, styleCatalog } from "../personalization/catalog";
@@ -25,6 +25,8 @@ import { HomeCharacter } from "./characterRenderer";
 import { validBadgeId } from "./HomeBadgesSheet";
 import { HomeScreen, type HomeClosetConfig, type HomeSheet } from "./HomeScreen";
 
+/** A learner with no arcade progress: one shared value, so the badge memo holds across renders. */
+const NO_GAMES = {};
 const renderDressedCharacter = (input: Parameters<import("./characterRenderer").CharacterRenderer>[0], look: import("../islander").IslanderLook) => <HomeCharacter input={input} look={look} />;
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -90,7 +92,10 @@ export function HomeRoute({
   const rounds = completedLearningRounds(store.save, owner);
   const packs = useMemo(() => unlockedSeasonalPacks(rounds, store.save.settings.unlockSeasonalPacks),
     [rounds, store.save.settings.unlockSeasonalPacks]);
-  const { look, earned, unseen, milestones } = person;
+  const { look, earned, unseen } = person;
+  // Badges read the milestones as shown: a World 3 marker that only kept games explain stays hidden.
+  const arcade = store.save.arcade, arcadeProgress = arcade && Object.hasOwn(arcade.people, owner) ? arcade.people[owner].games : NO_GAMES;
+  const milestones = useMemo(() => shownMilestones(person.milestones, arcadeProgress), [person.milestones, arcadeProgress]);
   const closet = useMemo<HomeClosetConfig>(() => ({
     look, earned, unseen,
     onWear: (next) => personalize({ look: next, made: true }, expected),

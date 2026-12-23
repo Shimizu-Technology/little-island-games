@@ -1,19 +1,38 @@
-import { arcadeIds, type ArcadeId, type ArcadeLevel } from "./types";
+import { playableArcade, worldRank, type ArcadeGame, type ArcadeId, type ArcadeLevel, type ArcadeWorld } from "./types";
 import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
+import { wholeGameRides } from "./games/fruit-bat-flight/play/rideLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
-export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
+/** "Back to" names only a playable game; a switched-off one is no game to go back to. */
+export const returnLabel = (id: string) => playableArcade(id) ? "Back to" : "Continue";
 export const freePlayBest = (save: ArcadeSave | undefined, game: ArcadeId) => Math.max(0, ...(save?.scores ?? []).filter(s => s.game === game).map(s => s.score));
 export const stickerSections = (person: ArcadeLearner) => [
   { name: "Collected · latest first", stickers: [...person.stickers].reverse() },
   { name: "Still to find", stickers: stickerIds.filter(id => !person.stickers.includes(id)) },
 ].filter(section => section.stickers.length);
+/**
+ * The worlds a game shows: those with at least one level in its own level list, in the game's order. Today's games
+ * list every level, so they show all seven worlds; a game that ships World 1 first shows World 1 alone.
+ */
+export const shownWorlds = (game: Pick<ArcadeGame, "worlds">, levels: readonly Pick<ArcadeLevel, "world">[]): ArcadeGame["worlds"] =>
+  game.worlds.filter(world => levels.some(level => level.world === world.id));
+/**
+ * The level after this one in a game's own level list, or nothing after its last level. A level missing from the
+ * list has no next level, never the list's first. For today's games, which list all 56 levels in order, this is the
+ * next id in `allLevelIds` (tests/arcade-next-level.test.ts).
+ */
+export function nextLevelId(levels: readonly Pick<ArcadeLevel, "id">[], id: ArcadeLevel["id"]): ArcadeLevel["id"] | undefined {
+  const index = levels.findIndex(level => level.id === id);
+  return index >= 0 ? levels[index + 1]?.id : undefined;
+}
+/** A world's label on the map, numbered by the world's own number (`w3` is World 3), whichever worlds are shown. */
+export const worldNumber = (world: ArcadeWorld) => worldRank(world.id) + 1;
 export const currentLevel = (person: ArcadeLearner, game: ArcadeId, levels: readonly ArcadeLevel[]) => levels.find(l => levelOpen(gameProgress(person, game), l.id) && !gameProgress(person, game).stars[l.id]);
 
 export function nextStarGoal(goals: readonly [string, string, string], earned: number): string {
@@ -25,11 +44,12 @@ export function nextStarGoal(goals: readonly [string, string, string], earned: n
  * unlock's name, the button on an open unlock and on the chosen one, what a screen reader hears for
  * those two, and whether each unlock is pictured with the child's Islander (`picture: "pair"`) or as the
  * hero by themselves (`picture: "alone"`), either drawn by the game's own companion picture in Art.tsx. The
- * `verb` says how the child takes up an unlock.
+ * `verb` says how the child takes up an unlock: "carry" is for a thing the Islander holds, such as a basket or a
+ * tray, so its closet never says "wear".
  */
 export type ClosetWords = {
   title: string;
-  verb: "wear" | "fly" | "use";
+  verb: "wear" | "fly" | "use" | "ride" | "carry";
   intro: string;
   name: (id: OutfitId) => string;
   choose: string;
@@ -43,8 +63,9 @@ export type ClosetWords = {
  * A game's own closet words, one row a game; a game with no row, or whose row gives nothing, keeps the
  * outfit closet below. Lagoon Run's runner is the child's own Islander, so its unlocks are kites instead
  * of outfits for a stock hero. Palm Patrol's unlocks are Coco's launcher and basket designs, which the
- * child's Islander uses (spec decision Q1). Fruit Bat Flight's unlocks are gliders the child's Islander flies, with Tavi
- * beside them, once every mode plays the new flight (its step 2); until then its closet is today's.
+ * child's Islander uses (spec decision Q1). Fruit Bat Flight's unlocks are saddles for Tavi, which the child's Islander
+ * rides on, once every mode plays the new flight and rides (its step 2, #466); with every mode on and no ride they are
+ * gliders; until step 2 its closet is today's. Each saddle keeps its outfit's id.
  * A row is handed the game the closet is for, when there is one.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and pictures Poko himself in each outfit in place of the canoe picture and its outfit badge. Rail Parade's closet keeps
@@ -61,7 +82,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     title: "Launchers", verb: "use", intro: "Launchers open with your stars. Your Islander uses one to toss nets.", name: id => LAUNCHER_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose launcher", chosenLabel: "using", picture: "pair",
   }),
-  "fruit-bat-flight": () => flightWholeGame() ? {
+  "fruit-bat-flight": () => wholeGameRides() ? {
+    title: "Saddles", verb: "ride", intro: "Saddles open with your stars. Your Islander rides Tavi on the one you choose.",
+    name: id => FLIGHT_GLIDERS[id].saddle, choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair",
+  } : flightWholeGame() ? {
     title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
   } : undefined,
@@ -72,6 +96,9 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
   }),
   "rail-parade": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" }),
 };
+
+/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. No game's row uses it yet. */
+export const carryButtons = { verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" } as const satisfies Partial<ClosetWords>;
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
 function outfitWords(game: { hero: string }): ClosetWords {

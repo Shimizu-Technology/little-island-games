@@ -17,7 +17,7 @@ import { PlayTeaching } from "../src/arcade/PlayTeaching";
 import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import type { ArcadeLevel } from "../src/arcade/types";
+import { arcadeIds, playableArcadeIds, type ArcadeLevel } from "../src/arcade/types";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import { StoreProvider } from "../src/state/Store";
@@ -160,7 +160,9 @@ describe("ownLesson opt-in on the real arcade screen", () => {
 
   it("leaves every play entry without ownLesson, so no game changes in this step", () => {
     const entries = Object.entries(arcadePlays);
-    expect(entries.length).toBe(arcadeGames.length);
+    // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const [id] of entries) expect(arcadeIds as readonly string[]).toContain(id);
     for (const [id, play] of entries) expect(play.ownLesson, id).toBeUndefined();
   });
 

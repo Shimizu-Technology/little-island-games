@@ -107,15 +107,18 @@ describe("Fruit Bat's entry in the registry", () => {
     expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Fly high through a glowing forest.', hero: 'Your Islander, flying with Tavi the fruit bat' });
   });
 
-  it('cannot make an import cycle: the registry reads play/whole.ts, which runs only play/switch.ts, which imports nothing', () => {
+  it('cannot make an import cycle: the registry reads play/whole.ts, which runs only play/switch.ts and play/rideLook.ts, which runs only play/switch.ts, which imports nothing', () => {
     const folder = 'src/arcade/games/fruit-bat-flight/play/';
     // Every static import, re-export, import type, require and import() in the source.
     const imports = (text: string) => ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName);
-    const sw = readFileSync(`${folder}switch.ts`, 'utf8'), whole = readFileSync(`${folder}whole.ts`, 'utf8');
+    const sw = readFileSync(`${folder}switch.ts`, 'utf8'), whole = readFileSync(`${folder}whole.ts`, 'utf8'), ride = readFileSync(`${folder}rideLook.ts`, 'utf8');
     expect(imports(sw)).toEqual([]);
     expect(sw).not.toMatch(/\brequire\b|\bimport\s*\(/);
     // What is left to run once types are taken out.
-    const run = ts.transpileModule(whole, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: true } }).outputText;
-    expect(imports(run)).toEqual(['./switch']);
+    const run = (text: string) => ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: true } }).outputText;
+    expect(imports(run(whole))).toEqual(['./rideLook', './switch']);
+    // The ride's switch reader (#466) runs only the switch too.
+    expect(imports(ride)).toEqual(['./switch']);
+    expect(ride).not.toMatch(/\brequire\b|\bimport\s*\(/);
   });
 });

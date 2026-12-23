@@ -14,9 +14,9 @@ import { arcadeIds, worldOf, type ArcadeFacts, type ArcadeId, type LevelId } fro
 
 export type ArcadeDare = { slot: number; game: ArcadeId; level: LevelId; fact: keyof ArcadeFacts; at: "least" | "most"; value: number; title: string; detail: string };
 
-/** Inline bank slots 500–508, one per game, far above the packed puzzle range that grows from 0. */
+/** Inline bank slots 500–510, one per game by its place in `arcadeIds`, far above the packed puzzle range that grows from 0. A game with no dares still reserves its place. */
 export const arcadeDareBank: Record<ArcadeId, number> = Object.fromEntries(arcadeIds.map((id, i) => [id, 500 + i])) as Record<ArcadeId, number>;
-/** Dare slots 4000–4071: eight per game, in shelf-independent `arcadeIds` order. Append only. */
+/** Dare slots 4000–4087: eight per game, in shelf-independent `arcadeIds` order. Append only. */
 const slot = (game: ArcadeId, n: number) => 4000 + arcadeIds.indexOf(game) * 8 + n;
 
 /**

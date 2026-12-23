@@ -13,9 +13,11 @@ export function destinationErrors(items) {
   // TOPICS is authored as makeTopic calls with the stable ID first.
   const provenance = JSON.parse(readFileSync('content/library/legacy-provenance.json', 'utf8'));
   Object.keys(provenance).forEach(id => legacy.add(id));
+  // A switched-off arcade game (arcadeOffIds) is known to the build but listed nowhere, so no link may name it.
+  const off = new Set(ids('src/arcade/types.ts', 'arcadeOffIds'));
   const games = new Set([
     ...ids('src/games/index.ts', 'gameIds'), ...ids('src/learn/generated/ids.ts', 'learnIds'),
-    ...ids('src/board/index.ts', 'boardIds'), ...ids('src/arcade/types.ts', 'arcadeIds'),
+    ...ids('src/board/index.ts', 'boardIds'), ...ids('src/arcade/types.ts', 'arcadeIds').filter(id => !off.has(id)),
     ...ids('src/state/activities.ts', 'activityIds'),
   ]);
   const engines = new Set([...readFileSync('src/library/navigation.ts', 'utf8').matchAll(/"([a-z-]+)":\s*"(?:oceans|weather|space)"/g)].map(m => m[1]));

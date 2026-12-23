@@ -22,7 +22,7 @@ import { flightHeaderMode } from "./games/fruit-bat-flight/play/header";
 import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
-import { flightSpeech, flightTeaching, teachesFlight3D } from "./games/fruit-bat-flight/play/lessonWords";
+import { flightSpeech, flightTeaching, teachesFlight3D, teachesRide } from "./games/fruit-bat-flight/play/lessonWords";
 import { LazyFlightLesson } from "./games/fruit-bat-flight/play/lessonEntry";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
@@ -35,7 +35,7 @@ import { beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } fr
 import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { wordEntry } from "../learn/kit/reading";
-import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId } from "./types";
+import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
@@ -195,6 +195,19 @@ export type ArcadePlay = {
    * app has it, and the screen loads and calls no orientation code for that game.
    */
   lockUpright?: () => (() => void) | undefined;
+  /**
+   * Holds a phone sideways, either way round, while this game's screen is open (`lockSideways` in `hold.ts`). The
+   * shared screen calls it and the function it returns exactly as it does `lockUpright`, with the same promises: phones
+   * only, never iPad or the web, a refused lock or unlock ignored, and the app's default rotation given back when the
+   * screen closes. An entry asks for at most one hold, upright or sideways, never both (tests/arcade-sideways-hold.test.tsx).
+   */
+  lockSideways?: () => (() => void) | undefined;
+  /**
+   * True for a level whose board draws its own weather. The shared 2D weather layer is then not drawn over that
+   * level's board. Leaving it out, or returning false, keeps the layer, as every game today has it apart from Fruit
+   * Bat Flight, which the screen leaves without it on its own.
+   */
+  ownWeather?: (level: ArcadeLevel | "endless") => boolean;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
@@ -203,9 +216,10 @@ const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trail
 let flightLevels3D: readonly ArcadeLevel[] | undefined;
 /**
  * One entry per playable game. Adding a game means adding an entry here; the shared
- * screen (ArcadeScreen) never branches on game ids.
+ * screen (ArcadeScreen) never branches on game ids. The compiler demands a row for every playable game;
+ * a switched-off game may have one (its entry can land before it is turned on) or none.
  */
-export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
+export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<ArcadeId, ArcadePlay>> = {
   "reef-builder": {
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels,
@@ -248,7 +262,8 @@ export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
     headerMode: flightHeaderMode,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : playsFlight3D(level) ? flightGoal(level === "endless" ? level : flight3DLevel(level)!) : "Tap to flap. Follow the glowing fruit.",
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
-    Teach: p => teachesFlight3D(p.level) ? <LazyFlightLesson learning={p.level !== "endless" && p.level?.world === "learn"} active={p.active}/> : <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
+    // Where the mode rides (RIDE_LOOK), the lesson shows the Islander riding Tavi in their outfit's saddle.
+    Teach: p => teachesFlight3D(p.level) ? <LazyFlightLesson learning={p.level !== "endless" && p.level?.world === "learn"} active={p.active} {...(teachesRide(p.level) ? { ride: true, outfit: p.outfit } : {})}/> : <Rehearsal game="fruit-bat-flight" learning={p.learning} onTone={p.onTone}/>,
     teachingDetail: (learning, _together, level) => flightTeaching(learning, level),
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,

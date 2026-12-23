@@ -11,7 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { InstancedMesh, Vector3, type Mesh, type Object3D } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { decodeSteps } from '../src/arcade/games/fruit-bat-flight/flight/bot';
 import { flightLevel, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
@@ -24,6 +24,13 @@ import { buildTavi, CHEER_SECONDS, poseTavi, TAVI_SIZE } from '../src/arcade/gam
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import type { Atmosphere } from '../src/atmosphere/palette';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
+import { restoreRideSwitch } from './helpers/ride-switch';
+
+// Reduce Motion over the glider era's rider: the ride's switch is emptied for this file (tests/helpers/ride-switch.ts;
+// it ships on since #464, and tests/flight-ride.test.ts holds the ride itself).
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal =>
+  (await import('./helpers/ride-switch')).emptyRideSwitch(await importOriginal()));
+afterAll(restoreRideSwitch);
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 

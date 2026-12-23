@@ -7,7 +7,7 @@ import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
-import { arcadeIds, type ArcadeLevel } from '../src/arcade/types';
+import { arcadeIds, playableArcadeIds, type ArcadeLevel } from '../src/arcade/types';
 
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({
@@ -100,7 +100,9 @@ const testEntry = (Board: ArcadePlay['Board']): ArcadePlay => ({ ...arcadePlays[
 
 describe('a hidden header always leaves a Pause on the board', () => {
   it('every real game whose header can be hidden offers a reachable, labelled Pause on its board', async () => {
-    expect(Object.keys(arcadePlays).sort()).toEqual([...arcadeIds].sort());
+    // Every playable game has an entry; a switched-off game's early entry is checked here too.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const key of Object.keys(arcadePlays)) expect(arcadeIds as readonly string[]).toContain(key);
     const gaps: string[] = [];
     for (const [id, play] of Object.entries(arcadePlays)) gaps.push(...(await boardPauseGaps(id, play)).gaps);
     expect(gaps).toEqual([]);

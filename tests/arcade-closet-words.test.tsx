@@ -8,18 +8,26 @@
 
  * Beach Ball has only its 3D game (BB1.25): its closet is titled Paddles, as program/4.0 drew it with every world
  * on, and the hash below for it was recorded from that shipped closet at d1ed535c.
+ *
+ * splash p1.01 (issue #469): a closet row can use the verb "carry", for a thing the Islander holds, with its own
+ * buttons ("Carry it", "Carrying"). No game uses it yet: all nine closets are pinned as they ship, and a test-only
+ * Baskets row shows a carry closet never says "wear".
+ *
+ * Fruit Bat A2.6 (issue #466): at Fruit Bat's step 2 with the ride (every mode on its new flight and riding), its row
+ * is the Saddles closet, verb "ride". As it ships the row gives nothing and its closet stays "Dress Tavi".
  */
 import { createHash } from "node:crypto";
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
-import { closetTitle, closetWords } from "../src/arcade/presentation";
+import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
-import { arcadeIds, type ArcadeId } from "../src/arcade/types";
+import { playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
+import { FLIGHT_3D, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -74,7 +82,7 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
  * Rail Parade's is the 3D parade's, as build 26 drew it: the child's Islander leading Rilla in each outfit.
  * Palm Patrol's is the 3D grove's Launchers closet, as program/4.0 drew it at 7849e9fb with every world on.
  */
-const PROGRAM_4_0: Record<ArcadeId, string> = {
+const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
   "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
   "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
@@ -138,9 +146,9 @@ describe("as it ships", () => {
 
 describe("every game's closet", () => {
   it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's, Palm Patrol's and Beach Ball's as their 3D games', and Canoe Cargo's as Poko's", async () => {
-    expect(arcadeGames.map(g => g.id).sort()).toEqual([...arcadeIds].sort());
+    expect(arcadeGames.map(g => g.id).sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = {};
-    for (const id of arcadeIds) now[id] = (await closet(id)).hash;
+    for (const id of playableArcadeIds) now[id] = (await closet(id)).hash;
     const { "canoe-cargo": cargo, ...others } = now, { "canoe-cargo": cargoBefore, ...before } = PROGRAM_4_0;
     expect(others).toEqual(before);
     // Canoe Cargo's closet draws Poko in each outfit (below), no longer program/4.0's canoe.
@@ -239,12 +247,105 @@ describe("the shelf and Home icon, and the stickers", () => {
   it("gives Palm Patrol and Rail Parade their own shelf and Home picture, and keeps every other game's", () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
-    for (const id of arcadeIds.filter(id => id !== "palm-patrol" && id !== "rail-parade")) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    for (const id of playableArcadeIds.filter(id => id !== "palm-patrol" && id !== "rail-parade")) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
   });
 
   it('draws the "coconut" and "sun-coral" stickers byte for byte as program/4.0 did', async () => {
     // Hashed on program/4.0 at 7849e9fb, before the 2D Palm Patrol was retired.
     expect(await sticker("coconut")).toBe("f3825c42574f52a36f6a807e4e1561fee076f2b431a41aa10bb62997efc19e0c");
     expect(await sticker("sun-coral")).toBe("f5230b3a804cb3c658937efb31d16a307865381e01abedfb9e58fe1c716cbc70");
+  });
+});
+
+describe("today's nine closets, as they ship", () => {
+  /**
+   * Each game's whole closet as it ships, with Beach Ball's switch holding its shipped worlds: every shape, word and
+   * label, hashed when the closet verb "carry" was added. Canoe Cargo's is Poko's own closet; the eight others match
+   * program/4.0's, Beach Ball's as its Paddles closet.
+   */
+  const SHIPPED: Record<PlayableArcadeId, string> = {
+    "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
+    "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
+    "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
+    "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",
+    "palm-patrol": "85667ad62ec3a72dfc722aabe17a4f98099126f5646ca69d3d8aafe12c768fb2",
+    "beach-ball": "3f7eba7b9ddd1012c7adb18e211cbd81bc72a96529530846a32e9d21e90709f2",
+    "fruit-bat-flight": "44cd344540010ea139313c4a336cbbc883de6c7dd39d31afdfda123e242e8d45",
+    "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
+    "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
+  };
+  /** How each game's closet says the child takes up an unlock, as it ships. No game carries yet. */
+  const VERBS: Record<PlayableArcadeId, ClosetWords["verb"]> = {
+    "reef-builder": "wear", "shell-song": "wear", "rail-parade": "wear", "crab-crossing": "wear", "palm-patrol": "use",
+    "beach-ball": "use", "fruit-bat-flight": "wear", "lagoon-run": "fly", "canoe-cargo": "wear",
+  };
+
+  it("draws all nine closets as they ship, each with its own words and verb, and none says carry", async () => {
+    const now: Record<string, string> = {}, verbs: Record<string, string> = {};
+    for (const game of arcadeGames) {
+      const drawn = await closet(game.id);
+      now[game.id] = drawn.hash;
+      verbs[game.id] = closetCopy(game).verb;
+      expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
+    }
+    expect(Object.keys(now).sort()).toEqual([...playableArcadeIds].sort());
+    expect(now).toEqual(SHIPPED);
+    expect(verbs).toEqual(VERBS);
+  });
+});
+
+describe("a closet that says carry", () => {
+  /** A test-only Baskets row, borrowing a game with no closet row of its own; it is removed again after each test. */
+  const borrowed = "reef-builder" as const;
+  const baskets = (): ClosetWords => ({
+    title: "Baskets", intro: "Baskets open with your stars. Your Islander carries the one you choose.", name: id => outfitNames[id],
+    chooseLabel: "choose basket", ...carryButtons,
+  });
+  beforeEach(() => { expect(closetWords[borrowed]).toBeUndefined(); closetWords[borrowed] = baskets; });
+  afterEach(() => { delete closetWords[borrowed]; });
+
+  it("gives the carry verb its own buttons and screen-reader words, never wear", () => {
+    expect(carryButtons).toEqual({ verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" });
+    const words = closetCopy(arcadeGames.find(g => g.id === borrowed)!);
+    expect(words).toMatchObject({ title: "Baskets", verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" });
+  });
+
+  it("draws a carry closet that says carry on every button and label, and never wear, outfit or Dress", async () => {
+    const { text, labels } = await closet(borrowed);
+    expect(text).toContain("Baskets");
+    expect(text).toContain("Carry it");
+    expect(text).toContain("Carrying");
+    expect(text).not.toMatch(/wear|outfit|Dress/i);
+    expect(labels).toEqual([
+      `${outfitNames.island}, choose basket`,
+      `${outfitNames.sunhat}, carrying`,
+      `${outfitNames.explorer}, choose basket`,
+      `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`,
+    ]);
+  });
+});
+
+describe("Fruit Bat Flight's closet at its step 2, with the ride", () => {
+  const EVERY = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
+  const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
+  const shipped = { flight: [...flight], ride: [...ride] };
+  const put = (set: Set<string>, modes: readonly string[]) => { set.clear(); for (const m of modes) set.add(m); };
+  afterEach(() => { put(flight, shipped.flight); put(ride, shipped.ride); });
+
+  it("is the Saddles row, verb ride, only when every mode plays the new flight and rides", async () => {
+    // As it ships, the row gives nothing: the pin above holds "Dress Tavi" and "wear".
+    expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
+    put(flight, EVERY);
+    put(ride, EVERY);
+    const game = arcadeGames.find(g => g.id === "fruit-bat-flight")!;
+    expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride", choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair" });
+    expect(closetTitle(game)).toBe("Saddles");
+    const { text, labels } = await closet("fruit-bat-flight");
+    expect(text).toContain("Saddles open with your stars. Your Islander rides Tavi on the one you choose.");
+    expect(text).not.toMatch(/wear|outfit|Dress|carry|glider/i);
+    expect(labels).toEqual(["Pandanus Weave, choose saddle", "Sunrise Weave, riding", "Reef Weave, choose saddle", `Night Sky Weave, opens at ${outfitStars.starlight} stars`]);
+    // One mode short of riding is not step 2's ride.
+    ride.delete("learn");
+    expect(closetCopy(game).verb).not.toBe("ride");
   });
 });

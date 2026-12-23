@@ -41,6 +41,7 @@ import { emptySave, parseSave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import type { LevelId, WorldId } from "../src/arcade/types";
 import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
+import { restoreRideSwitch } from "./helpers/ride-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -87,8 +88,14 @@ vi.mock("react-native", () => {
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
-vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
+// The glider era's pictures: the ride's switch is emptied too (tests/helpers/ride-switch.ts; it ships on since #464, and
+// tests/flight-ride-pictures.test.tsx draws the ride's pictures).
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => {
+  const real = (await import("./helpers/ride-switch")).emptyRideSwitch(await importOriginal());
+  return (await import("./helpers/flight-switch")).emptyFlightSwitch(real);
+});
 afterAll(restoreFlightSwitch);
+afterAll(restoreRideSwitch);
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native-svg", () => ({
   default: "Svg", Circle: "Circle", ClipPath: "ClipPath", Defs: "Defs", Ellipse: "Ellipse", G: "G", Line: "Line", LinearGradient: "LinearGradient",

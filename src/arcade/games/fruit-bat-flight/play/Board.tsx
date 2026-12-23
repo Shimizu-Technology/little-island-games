@@ -23,10 +23,12 @@ import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, HUD_STYLE, finishItem, finishSpot, flightHudItems, flightKeepBoxes, hudBox, hudFit, stillSpots, type Box, type StillSpots } from './layout';
+import { ridesTavi } from './rideLook';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
 import { StillCue } from './StillCue';
 import { FlightSurface } from './Surface';
+import { RIDE_LOOK } from './switch';
 import { flightTerminal, surfaceLabel } from './words';
 
 export type FlightBoardProps = {
@@ -101,9 +103,10 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
     // A level flies through its own world; Endless travels through every switched-on world, 25 trees each
     // (play/choose.ts: only Sunset Forest at the checkpoint). Tavi flies alongside (three/tavi.ts).
     () => {
-      if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider });
+      // The raised forest (A2, #462) follows RIDE_LOOK for this mode and shows in each world that has a raised look.
+      if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider, raised: RIDE_LOOK.has(level.world) });
       const scenery = endlessScenery();
-      return new FlightStage({ world: scenery[0], scenery, look, atmosphere, gliderDesign: glider });
+      return new FlightStage({ world: scenery[0], scenery, look, atmosphere, gliderDesign: glider, raised: RIDE_LOOK.has('endless') });
     },
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,7 +174,8 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const tap = useCallback(() => run.tap(), [run]);
   const finish = useCallback(() => run.finish(), [run]);
   const endless = level === 'endless';
-  const label = useMemo(() => surfaceLabel(endless), [endless]);
+  // Where the Islander rides Tavi (#463), the label says Tavi, not the glider.
+  const label = useMemo(() => surfaceLabel(endless, ridesTavi(level)), [endless, level]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
 

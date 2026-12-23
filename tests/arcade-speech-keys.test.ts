@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
-import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
+import { playableArcadeIds, type ArcadeLevel, type PlayableArcadeId } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
@@ -53,7 +53,7 @@ afterAll(restoreFlightSwitch);
  */
 type Keys = Record<'false,false' | 'true,false' | 'false,true' | 'true,true', string>;
 const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 'true,false': learn, 'false,true': intro, 'true,true': learn });
-type Checked = Exclude<ArcadeId, 'canoe-cargo'>;
+type Checked = Exclude<PlayableArcadeId, 'canoe-cargo'>;
 const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
@@ -80,7 +80,7 @@ describe('every game resolves the speech keys it did before the level argument',
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {
     let checked = 0;
-    expect(Object.keys(SPEECH).sort()).toEqual(arcadeIds.filter(id => id !== 'canoe-cargo').sort());
+    expect(Object.keys(SPEECH).sort()).toEqual(playableArcadeIds.filter(id => id !== 'canoe-cargo').sort());
     for (const id of Object.keys(SPEECH) as Checked[]) {
       const play = arcadePlays[id];
       const places: (ArcadeLevel | 'endless' | undefined)[] = [...play.levels, 'endless', undefined];
@@ -131,7 +131,15 @@ describe("today's flying and math intros are untouched", () => {
     const staged = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
     const { UNRECORDED } = await import('../src/arcade/unrecorded');
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
-    for (const key of ['arcade-flight3d-intro', 'arcade-flight3d-math']) {
+    // The checkpoint's glider intros were deleted with their clips at the look checkpoint (#464): nothing plays them.
+    // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo.
+    for (const key of ['intro', 'math'].map(line => ['arcade-flight3d', line].join('-'))) {
+      expect(speech, key).not.toHaveProperty(key);
+      expect(staged, key).not.toHaveProperty(key);
+      expect(voices, key).not.toContain(`"${key}"`);
+    }
+    // The ride's intros took their place.
+    for (const key of ['arcade-ride-intro', 'arcade-ride-math']) {
       expect(speech[key], key).toBeTruthy();
       // Recorded from these exact words, so "Hear how to play" says them rather than nothing.
       expect(staged[key], key).toBe(speech[key]);

@@ -22,6 +22,8 @@ export type GliderDesignId = OutfitId;
 export type GliderDesign = {
   readonly id: GliderDesignId;
   readonly name: string;
+  /** Its name as a woven saddle for Tavi (amendment 2), shown once the closet says "Saddles" (step 2). */
+  readonly saddle: string;
   /** Two leaf greens woven in a check, and the underside. */
   readonly weaveLight: string;
   readonly weaveDeep: string;

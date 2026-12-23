@@ -139,6 +139,8 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "beach-ball": return beachPilot(id, s, helper, rows);
     case "fruit-bat-flight": return flightPilot(flightLevel(id), s, helper);
     case "lagoon-run": { const r = runFixture(runLevel(id), s, helper); return ran(r.result, r.state); }
+    // A switched-off game has no pilot until it is turned on and brings its own.
+    default: throw new Error(`No pilot for ${game}`);
   }
 }
 export const pilot = (game: ArcadeId, id: LevelId, seed?: number, helper = false, rows = 1): ArcadeResult | null => pilotRun(game, id, seed, helper, rows).result;

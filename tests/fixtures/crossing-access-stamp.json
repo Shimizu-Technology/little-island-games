@@ -20,7 +20,7 @@
     "src/arcade/games/grid/rules.ts": "3924eab77c9d0226c56a93dfe014f8924921e21fbe354cf9d703124275c5dc30",
     "src/arcade/kit3d/paint.ts": "e98cce058faca28f71012feb41575621c6fb1720362df6111fc2a770bc42a9ba",
     "src/arcade/lives.ts": "fd8e24564cd8afe022acc1ac6003fe43a2f41151a0003d4883a9a9f223a5ce26",
-    "src/arcade/types.ts": "d9646528a03475642f03283cd96b7e9f81088cdda2cdee4ef6395e17ed6a7246",
+    "src/arcade/types.ts": "187f74e12fcf96a6df2056dfb200a36b6e7f1b5782591606d23949a56954e975",
     "tests/crossing-access-sweeps.ts": "6e93434d247338f8ab55b75e260c354fb3784d080ade65c3cd12dcdf767a1b60"
   },
   "result": {
@@ -307,6 +307,6 @@
         "asked": 384
       }
     },
-    "cpuSeconds": 62
+    "cpuSeconds": 59
   }
 }

@@ -27,7 +27,7 @@ import { createCargo3D, rowClock, tideEvery } from "./games/canoe-cargo/cargo/en
 import { cargoTarget, tideRule, voyageSum } from "./games/canoe-cargo/cargo/pace";
 import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { flightWorldTable } from "./games/fruit-bat-flight/flight/difficulty";
-import { allLevelIds, arcadeIds, worldOf, type ArcadeId, type LevelId, type WorldId } from "./types";
+import { allLevelIds, playableArcadeIds, worldOf, type ArcadeId, type LevelId, type PlayableArcadeId, type WorldId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
 export type Direction = "up" | "down";
@@ -72,7 +72,8 @@ export function songUnits(level: (typeof songLevels)[number]): { longestShown: n
   return { longestShown, longestUnits, firstNoteMs, fastestNoteMs };
 }
 
-function table(game: ArcadeId): GameTable {
+/** One table per playable game. A switched-off game's rows live beside the game until it is turned on. */
+function table(game: PlayableArcadeId): GameTable {
   switch (game) {
     case "reef-builder": return {
       game, metrics: [
@@ -274,7 +275,7 @@ function table(game: ArcadeId): GameTable {
 
 let cached: readonly GameTable[] | null = null;
 /** Builds the tables fresh from the engines. Tests use it after mutating an engine function. */
-export const buildBoundaryTables = (): readonly GameTable[] => arcadeIds.map(table);
+export const buildBoundaryTables = (): readonly GameTable[] => playableArcadeIds.map(table);
 export const boundaryTables = (): readonly GameTable[] => cached ??= buildBoundaryTables();
 
 /** Ordinary worlds form one chain, W1-1 … W6-8. The Learn world is its own chain. */

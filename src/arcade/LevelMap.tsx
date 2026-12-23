@@ -1,4 +1,4 @@
-import { bestLabel, closetTitle, currentLevel } from "./presentation";
+import { bestLabel, closetTitle, currentLevel, shownWorlds, worldNumber } from "./presentation";
 import React, { useEffect, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from "react-native-reanimated";
@@ -89,12 +89,14 @@ export function LevelMap({
   const pathWidth = Math.min(640, width - (width >= 600 ? 64 : 36));
   const unit = pathWidth / 4;
   const next = currentLevel(person, game.id, levels);
+  // Only the worlds with levels in this game's own list: a game that ships World 1 first shows World 1 and Free Play.
+  const worlds = shownWorlds(game, levels);
   // Title column sits beside the illustrated medallion inside page + card padding.
   const titleWidth = Math.max(112, width - 32 - 36 - heroSize - 14);
   const headingFace = nunitoLoaded
     ? ({ fontFamily: theme.fontFamily["800"], fontWeight: "normal" } as const)
     : ({ fontWeight: "800" } as const);
-  const [selectedWorld, setSelectedWorld] = useState(next?.world ?? game.worlds[0].id);
+  const [selectedWorld, setSelectedWorld] = useState(next?.world ?? worlds[0]?.id ?? game.worlds[0].id);
   const earnedStars = starCount(p.stars);
   const nextCode = next ? `${next.world === "learn" ? "Discover" : next.world.toUpperCase()}-${next.index}` : null;
 
@@ -202,7 +204,7 @@ export function LevelMap({
         accessibilityLabel="Choose a world"
         contentContainerStyle={{ paddingHorizontal: 16, gap: 8, alignItems: "center" }}
       >
-        {game.worlds.map((world, i) => {
+        {worlds.map(world => {
           const isSelected = selectedWorld === world.id;
           return (
             <Button
@@ -223,7 +225,7 @@ export function LevelMap({
               }}
               textStyle={{ color: isSelected ? PAPER : INK, fontSize: 15, fontWeight: "800" }}
             >
-              {world.learning ? "Discover" : `World ${i + 1}`}
+              {world.learning ? "Discover" : `World ${worldNumber(world)}`}
             </Button>
           );
         })}
@@ -231,7 +233,7 @@ export function LevelMap({
 
       {/* Elevated Warm Storybook World Path Card */}
       <View style={{ paddingHorizontal: 16 }}>
-        {game.worlds.map((world, worldIndex) => {
+        {worlds.map(world => {
           if (world.id !== selectedWorld) return null;
           const own = levels.filter(l => l.world === world.id), high = 312;
           const xs = [0, 1, 2, 3, 3, 2, 1, 0].map(c => c * unit + unit / 2), ys = [66, 48, 66, 86, 206, 224, 206, 188];
@@ -274,7 +276,7 @@ export function LevelMap({
                 }}
               >
                 <Copy style={{ color: LAGOON, fontSize: 12, lineHeight: 16, fontWeight: "800", letterSpacing: 1.4 }}>
-                  {world.learning ? "PLAY & DISCOVER" : `WORLD ${worldIndex + 1}`}
+                  {world.learning ? "PLAY & DISCOVER" : `WORLD ${worldNumber(world)}`}
                 </Copy>
                 <Heading style={{ ...headingFace, fontSize: 24, lineHeight: 29, color: INK }}>{world.name}</Heading>
                 <Copy style={{ color: SUBTLE_INK, fontSize: 14, lineHeight: 19 }}>{worldNote?.(world.id) ?? world.detail}</Copy>

@@ -5,6 +5,10 @@
  * and Endless get the new flying lesson and intro, while Worlds 2 to 6 keep today's and Number Canopy
  * keeps today's math lesson and intro. Only 'learn' in the set switches Number Canopy's. Lagoon Run's
  * lesson never changes. Where the screen has no level (the map), today's intro plays.
+ *
+ * The ride's switch (RIDE_LOOK) is emptied here, so each world's own lesson words are the glider's; since the look
+ * checkpoint (#464) every switched-on world speaks the ride's intro, the glider's having been deleted.
+ * tests/flight-ride-words.test.ts covers the ride's lesson and words in every state of both switches.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeLevel, WorldId } from '../src/arcade/types';
@@ -34,6 +38,8 @@ async function withWorlds(...on: (WorldId | 'endless')[]) {
   const served = choose.FLIGHT_3D as Set<WorldId | 'endless'>;
   served.clear();
   for (const w of on) served.add(w);
+  // A fresh switch module for each load, so emptying it here needs no restore.
+  ((await import('../src/arcade/games/fruit-bat-flight/play/switch')).RIDE_LOOK as Set<string>).clear();
   const { arcadePlays } = await import('../src/arcade/plays');
   return {
     choose,
@@ -51,8 +57,9 @@ const TODAY_INTRO = 'arcade-flight-intro';
 const TODAY_MATH = 'arcade-flight-math';
 const TODAY_TEACH = 'Tap anywhere for a flap, then glide.';
 const TODAY_MATH_TEACH = 'The flight slows down for numbers. A wrong gate just comes around again.';
-const NEW_INTRO = 'arcade-flight3d-intro';
-const NEW_MATH = 'arcade-flight3d-math';
+// The ride's intros: the only new ones left (#464).
+const NEW_INTRO = 'arcade-ride-intro';
+const NEW_MATH = 'arcade-ride-math';
 const NEW_TEACH = 'Tap anywhere to lift your glider. Let it glide down: the leaves are soft. Tap again to rise through each opening.';
 const NEW_MATH_TEACH = 'Your glider waits by three rings. Tap the ring with the answer to fly through it. Take as long as you like.';
 

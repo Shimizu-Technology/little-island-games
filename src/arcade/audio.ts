@@ -10,6 +10,7 @@ import type { Settings } from "../state/validation";
 import type { ArcadeId } from "./types";
 import { FLIGHT_3D } from "./games/fruit-bat-flight/play/choose";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
+import { gameSounds } from "./gameSounds";
 const tones: Record<string, AudioSource> = {
   // Reuse the bundled dry tap for rail contact; wall callbacks always disable haptics.
   wall: require("../../assets/audio/tap.wav"),
@@ -165,16 +166,19 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       : game === 'palm-patrol' ? palm3DTones
       : game === 'beach-ball' ? beach3DTones
       : game === 'canoe-cargo' ? cargo3DTones : {};
-    for (const [key, source] of Object.entries(gameTones)) sources[key] = source();
+    // A newer game brings its own clips through gameSounds.ts, merged after today's games' own.
+    const own = gameSounds[game];
+    for (const [key, source] of Object.entries({ ...gameTones, ...own?.tones })) sources[key] = source();
     if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
     }
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key);
+        || ['flight-flap', 'flight-fruit', 'flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key)
+        || !!own?.fast?.includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key);
+      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key) || !!own?.paired?.includes(key);
       bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
     }
     effects.current = bank;

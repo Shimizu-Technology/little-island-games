@@ -69,6 +69,8 @@ export type FlightIslanderFrame = {
   readonly hovering: boolean;
   readonly visible?: boolean;
   readonly protected?: boolean;
+  /** Out of hearts: fluttering down to the leaves, then down (the ride drifts clear of the trunks to land). */
+  readonly landing?: boolean;
 };
 
 export type FlightSceneFrame = {
@@ -109,6 +111,12 @@ export type FlightRiderPlacement = {
   readonly hovering: boolean;
   readonly visible: boolean;
   readonly protected: boolean;
+  /**
+   * Where the ride draws its landing, x in world units, when it draws it somewhere other than the rules' x
+   * (Amendment 2: the ride settles up to about 1.5 units back, clear of the trunk). Landing bursts start here
+   * when it is given, and at the rules' landing x otherwise, so the look with the switch off is today's.
+   */
+  readonly landingWorldX?: number | null;
 };
 
 /** Everything a slot sees each frame: the whole scene frame, the view, the rider and the step. */

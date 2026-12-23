@@ -34,6 +34,7 @@ import type {
   FlightWindData,
 } from './frame';
 import { tailwindStrength } from './frame';
+import { hashInt, IS_DEV, positiveMod } from './hash';
 import {
   buildFlightRider,
   DEFAULT_GLIDER_DESIGN,
@@ -43,6 +44,7 @@ import {
   type GliderDesign,
 } from './glider';
 import { resolveFlightLook, type ResolvedFlightLook } from './look';
+import { buildRide, poseRide, rideSoftDiscs, type RideRig, type RideSoftDisc } from './ride';
 import {
   celestialOrbGeometry,
   FLIGHT_INK_THICKNESS,
@@ -58,6 +60,7 @@ import {
   weatherSnowGeometry,
   windRibbonGeometry,
 } from './pieces';
+import { raisedSky, RaisedForest, raisedSkySteps, raisedTrunkSteps, raisedWorldSteps, type RaisedFrameInput } from './raisedForest';
 import { createEmptyRingsSlot, type FlightRingsExtra, type FlightRingsSlot } from './rings';
 import {
   applyFlightCamera,
@@ -89,6 +92,13 @@ export type FlightWorldOptions = {
   readonly companion?: (materials: SceneMaterials) => FlightCompanionSlot;
   readonly effects?: (materials: SceneMaterials, rider: FlightRiderRig) => FlightEffectsSlot;
   readonly rings?: (materials: SceneMaterials) => FlightRingsSlot;
+  /**
+   * Draw the raised forest (spec amendment 2, "The look"; three/raisedForest.ts) in each world that has a
+   * raised look. The flying boards pass the `RIDE_LOOK` switch; off, or absent, the scene is exactly today's.
+   */
+  readonly raised?: boolean;
+  /** Amendment 2 (#461): the Islander rides Tavi on a woven saddle in the design's colours (three/ride.ts) instead of the glider. */
+  readonly ride?: boolean;
 };
 
 type InstancedBatch = {
@@ -158,10 +168,6 @@ export const tailwindTint = (sky: { readonly skyMid: string; readonly cloudLit: 
   `#${new Color(sky.skyMid).lerp(new Color(sky.cloudLit), 0.5).getHexString()}`;
 export const TAILWIND_OPACITY = 0.55;
 
-const IS_DEV =
-  (typeof __DEV__ !== 'undefined' && __DEV__) ||
-  (typeof process !== 'undefined' && process.env?.NODE_ENV !== undefined && process.env.NODE_ENV !== 'production');
-
 const _pos = new Vector3();
 const _quat = new Quaternion();
 const _euler = new Euler(0, 0, 0, 'XYZ');
@@ -179,22 +185,14 @@ const CLOUD_FRONT_Z = -3.2;
 const CLOUD_BACK_Z = -10.5;
 const FLOOR_BACK_Z = -4.2;
 const CROWN_Z = -0.9;
-
-/** Deterministic unsigned integer hash for scenery placement without Math.random. */
-function hashInt(n: number): number {
-  let x = (n | 0) ^ 0x9e3779b9;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return (x ^ (x >>> 16)) >>> 0;
-}
+/** Today's key light, from front-left-above so faces, gliders, trunks and fruit read with depth. */
+const SUN_POSITION = [-12, 16, 22] as const;
+/** The raised look's key: lower and more from the side, for a warm low sun and longer shading (A2). */
+const RAISED_SUN_POSITION = [-18, 11, 18] as const;
 
 function smooth01(u: number): number {
   const t = Math.max(0, Math.min(1, u));
   return t * t * (3 - 2 * t);
-}
-
-function positiveMod(a: number, m: number): number {
-  return ((a % m) + m) % m;
 }
 
 function makeBatch(name: string, scene: Scene, geo: BufferGeometry, mat: Material, capacity: number, renderOrder = 0): InstancedBatch {
@@ -253,6 +251,9 @@ export class FlightWorld {
   readonly companion: FlightCompanionSlot;
   readonly effects: FlightEffectsSlot;
   readonly rings: FlightRingsSlot;
+  /** The ride, when the Islander rides Tavi (the same rig as `rider`), else null. */
+  readonly ride: RideRig | null;
+  private readonly softDiscs: RideSoftDisc[] = [];
 
   worldId: WorldId;
   look: ResolvedFlightLook;
@@ -286,6 +287,9 @@ export class FlightWorld {
   private readonly weatherSnow: InstancedBatch;
   private readonly weatherRain: InstancedBatch;
   private readonly weatherFireflies: InstancedBatch;
+  /** The raised forest (A2), or null when the flight draws today's look. */
+  private readonly raised: RaisedForest | null;
+  private readonly raisedInput: { -readonly [K in keyof RaisedFrameInput]: RaisedFrameInput[K] };
 
   /** Geometry owned for the life of the scene (fruit, stars, weather). */
   private readonly fixedGeometries: BufferGeometry[] = [];
@@ -321,6 +325,7 @@ export class FlightWorld {
     hovering: true,
     visible: true,
     protected: false,
+    landingWorldX: null,
   };
   private readonly companionContext: Mutable<FlightSlotContext<FlightCompanionExtra>>;
   private readonly effectsContext: Mutable<FlightSlotContext<FlightEffectsExtra>>;
@@ -365,8 +370,7 @@ export class FlightWorld {
     this.hemiLight = new HemisphereLight(S.hemiSky, S.hemiGround, S.hemiIntensity);
     this.ambientLight = new AmbientLight('#FFFFFF', S.ambientIntensity);
     this.sunLight = new DirectionalLight(S.sunColor, S.sunIntensity);
-    // Sun from front-left-above so faces, gliders, trunks and fruit read with depth.
-    this.sunLight.position.set(-12, 16, 22);
+    this.sunLight.position.set(...SUN_POSITION);
     this.scene.add(this.hemiLight, this.ambientLight, this.sunLight);
 
     const track = (b: InstancedBatch) => {
@@ -432,11 +436,17 @@ export class FlightWorld {
     this.weatherRain = track(makeBatch('weatherRain', this.scene, weather[2], mats.glow, FLIGHT_POOL_CAPACITIES.weatherParticles, 4));
     this.weatherFireflies = track(makeBatch('weatherFireflies', this.scene, weather[3], mats.glow, FLIGHT_POOL_CAPACITIES.weatherParticles, 4));
 
+    // The raised forest is built only when asked for: off, nothing of it exists.
+    this.raised = options.raised ? new RaisedForest(mats) : null;
+    if (this.raised) this.scene.add(this.raised.root);
+    this.raisedInput = { frame: undefined as unknown as FlightSceneFrame, view: this.viewScratch, camX: 0, bounds: this.xBoundsScratch, rider: this.riderPlacement };
+
     this.buildWorldGeometry();
     this.buildSkyGeometry();
     this.applyLights();
 
-    this.rider = buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
+    this.ride = options.ride ? buildRide(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN) : null;
+    this.rider = this.ride ?? buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
     this.scene.add(this.rider.root);
 
     this.companion = (options.companion ?? createEmptyCompanionSlot)(mats);
@@ -469,6 +479,17 @@ export class FlightWorld {
   /** Where the rider was drawn on the last update. */
   get riderPlacementNow(): FlightRiderPlacement {
     return this.riderPlacement;
+  }
+
+  /**
+   * Where the ride's soft parts reached on the last update, null without the ride: up to 8 discs `{ x, y, r }` in
+   * world units (x along the flight, y up), now 6 (Tavi's head, the rider's head, and each wing's arm and hand),
+   * the same array each frame. They are posed that frame, hit wobble included: `update` fills them after the
+   * slots and hands them to the raised forest the same frame, so the leaves they brush flick that frame (#462).
+   * Read them after `update` returns.
+   */
+  get riderSoftParts(): readonly RideSoftDisc[] | null {
+    return this.ride ? this.softDiscs : null;
   }
 
   /** Swap the glider design without touching the Islander rig (hook for p2.09). */
@@ -569,12 +590,14 @@ export class FlightWorld {
   private worldSteps(L: ResolvedFlightLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
     const sc = L.scenery;
     const steps: (() => void)[] = [];
+    // A raised world's trunks are fuller (a vine and moss inside the counted width); its ink is today's.
+    const fuller = this.raised ? raisedTrunkSteps(L) : null;
     if (sc.trunkInk) steps.push(() => put('ink', sc.trunkInk!()));
     for (let v = 0; v < this.trunks.length; v++) {
       steps.push(() => {
-        const geo = sc.trunk(L, v);
-        put(`trunk${v}`, geo);
-        if (!sc.trunkInk) put(`ink${v}`, inflate(geo, FLIGHT_INK_THICKNESS));
+        const plain = sc.trunk(L, v);
+        if (!sc.trunkInk) put(`ink${v}`, inflate(plain, FLIGHT_INK_THICKNESS));
+        put(`trunk${v}`, fuller ? fuller(plain, v) : plain);
       });
     }
     steps.push(() => put('crown', sc.crown ? sc.crown(L) : new BufferGeometry()));
@@ -582,6 +605,7 @@ export class FlightWorld {
     steps.push(() => put('floorB', sc.floor(L, 1)));
     steps.push(() => put('wind', windRibbonGeometry()));
     steps.push(() => put('decor', sc.decor ? sc.decor.geometry() : new BufferGeometry()));
+    if (this.raised) steps.push(...raisedWorldSteps(L, put));
     return steps;
   }
 
@@ -589,7 +613,9 @@ export class FlightWorld {
   private skySteps(L: ResolvedFlightLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
     const S = L.sky;
     const sc = L.scenery;
+    const raised = this.raised ? raisedSkySteps(L, put) : [];
     return [
+      ...raised,
       () => put('sky', skyGradientPlane(S)),
       () => put('orb', celestialOrbGeometry(S)),
       () => put('ridgeFar', sc.farHill(S)),
@@ -613,6 +639,7 @@ export class FlightWorld {
     this.floorB.mesh.geometry = get('floorB');
     this.windStreaks.mesh.geometry = get('wind');
     this.decor.mesh.geometry = get('decor');
+    this.raised?.applyWorld(parts, this.look);
   }
 
   private applySkyParts(parts: ReadonlyMap<string, BufferGeometry>): void {
@@ -626,6 +653,7 @@ export class FlightWorld {
     this.cloudsA.mesh.geometry = get('cloudA');
     this.cloudsB.mesh.geometry = get('cloudB');
     this.tailwindStreaks.mesh.geometry = get('tailwind');
+    this.raised?.applySky(parts);
   }
 
   private buildWorldGeometry(): void {
@@ -656,6 +684,18 @@ export class FlightWorld {
     this.ambientLight.intensity = S.ambientIntensity;
     this.sunLight.color.set(S.sunColor);
     this.sunLight.intensity = S.sunIntensity;
+    this.sunLight.position.set(...SUN_POSITION);
+    const R = this.raised?.active ? raisedSky(this.look) : null;
+    this.raised?.applyLights(R);
+    if (!R) return;
+    // The raised look's warm key, fill and ambient for this sky; the rim is the raised layer's own light.
+    this.hemiLight.color.set(R.hemiSky);
+    this.hemiLight.groundColor.set(R.hemiGround);
+    this.hemiLight.intensity = R.hemiIntensity;
+    this.ambientLight.intensity = R.ambientIntensity;
+    this.sunLight.color.set(R.key);
+    this.sunLight.intensity = R.keyIntensity;
+    this.sunLight.position.set(...RAISED_SUN_POSITION);
   }
 
   /** Lay out the forest, the rider, fruit, wind, weather and slots for one frame. `dt` is the step. */
@@ -702,7 +742,8 @@ export class FlightWorld {
     rp.clock = clock;
     rp.reducedMotion = frame.reducedMotion;
     rp.visible = frame.islander.visible ?? true;
-    poseFlightRider(this.rider, rp);
+    if (this.ride) poseRide(this.ride, rp, frame, step);
+    else poseFlightRider(this.rider, rp);
 
     const placement = this.riderPlacement;
     placement.x = islanderX;
@@ -714,6 +755,9 @@ export class FlightWorld {
     placement.hovering = frame.islander.hovering;
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
+    // With the ride or the raised look, landing bursts start where the rider is drawn (the ride's drifted x, which
+    // settles clear of the trunk). Off, nothing is given and they start at the rules' x, as today.
+    placement.landingWorldX = this.ride || this.raised ? placement.worldX : null;
 
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
@@ -732,6 +776,25 @@ export class FlightWorld {
     this.stepSlot(this.companion, this.companionContext, frame, step, frame.companion);
     this.stepSlot(this.effects, this.effectsContext, frame, step, frame.effects);
     this.stepSlot(this.rings, this.ringsContext, frame, step, frame.rings);
+
+    // The ride's soft discs as drawn this frame, after the effects slot's hit wobble; the rider rig is a child of
+    // the scene, so its own matrix update is enough.
+    if (this.ride) {
+      this.rider.root.updateMatrixWorld(true);
+      rideSoftDiscs(this.ride, this.softDiscs);
+    }
+    // The raised forest last, so its leaf flick reads this frame's discs. Without the ride `softParts` is never
+    // set, and the flick poses its stand-in.
+    if (this.raised) {
+      const r = this.raisedInput;
+      r.frame = frame;
+      r.view = view;
+      r.camX = camX;
+      r.bounds = bounds;
+      r.rider = placement;
+      if (this.ride) r.softParts = this.softDiscs;
+      this.raised.update(r);
+    }
 
     this.prevClock = clock;
     this.hasUpdated = true;
@@ -1160,6 +1223,7 @@ export class FlightWorld {
     this.companion.dispose();
     this.effects.dispose();
     this.rings.dispose();
+    this.raised?.dispose();
     disposeScene(this.scene, [...this.fixedGeometries, ...this.worldGeometries, ...this.skyGeometries]);
     this.materials.dispose();
     this.tailwindMaterial.dispose();
