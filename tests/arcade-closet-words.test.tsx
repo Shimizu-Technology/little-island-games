@@ -12,6 +12,9 @@
  * splash p1.01 (issue #469): a closet row can use the verb "carry", for a thing the Islander holds, with its own
  * buttons ("Carry it", "Carrying"). No game uses it yet: all nine closets are pinned as they ship, and a test-only
  * Baskets row shows a carry closet never says "wear".
+ *
+ * Fruit Bat A2.6 (issue #466): at Fruit Bat's step 2 with the ride (every mode on its new flight and riding), its row
+ * is the Saddles closet, verb "ride". As it ships the row gives nothing and its closet stays "Dress Tavi".
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -25,6 +28,7 @@ import { arcadeGames } from "../src/arcade/registry";
 import { playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
+import { FLIGHT_3D, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -321,5 +325,30 @@ describe("a closet that says carry", () => {
       `${outfitNames.explorer}, choose basket`,
       `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`,
     ]);
+  });
+});
+
+describe("Fruit Bat Flight's closet at its step 2, with the ride", () => {
+  const EVERY = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
+  const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
+  const shipped = { flight: [...flight], ride: [...ride] };
+  const put = (set: Set<string>, modes: readonly string[]) => { set.clear(); for (const m of modes) set.add(m); };
+  afterEach(() => { put(flight, shipped.flight); put(ride, shipped.ride); });
+
+  it("is the Saddles row, verb ride, only when every mode plays the new flight and rides", async () => {
+    // As it ships, the row gives nothing: the pin above holds "Dress Tavi" and "wear".
+    expect(closetWords["fruit-bat-flight"]!()).toBeUndefined();
+    put(flight, EVERY);
+    put(ride, EVERY);
+    const game = arcadeGames.find(g => g.id === "fruit-bat-flight")!;
+    expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride", choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair" });
+    expect(closetTitle(game)).toBe("Saddles");
+    const { text, labels } = await closet("fruit-bat-flight");
+    expect(text).toContain("Saddles open with your stars. Your Islander rides Tavi on the one you choose.");
+    expect(text).not.toMatch(/wear|outfit|Dress|carry|glider/i);
+    expect(labels).toEqual(["Pandanus Weave, choose saddle", "Sunrise Weave, riding", "Reef Weave, choose saddle", `Night Sky Weave, opens at ${outfitStars.starlight} stars`]);
+    // One mode short of riding is not step 2's ride.
+    ride.delete("learn");
+    expect(closetCopy(game).verb).not.toBe("ride");
   });
 });
