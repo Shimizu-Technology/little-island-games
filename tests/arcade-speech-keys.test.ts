@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
-import { arcadeIds, type ArcadeId, type ArcadeLevel } from '../src/arcade/types';
+import { playableArcadeIds, type ArcadeLevel, type PlayableArcadeId } from '../src/arcade/types';
 import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
@@ -64,7 +64,7 @@ afterAll(restoreFlightSwitch);
  */
 type Keys = Record<'false,false' | 'true,false' | 'false,true' | 'true,true', string>;
 const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 'true,false': learn, 'false,true': intro, 'true,true': learn });
-type Checked = Exclude<ArcadeId, 'canoe-cargo'>;
+type Checked = Exclude<PlayableArcadeId, 'canoe-cargo'>;
 const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
@@ -90,7 +90,7 @@ describe('every game resolves the speech keys it did before the level argument',
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {
     let checked = 0;
-    expect(Object.keys(SPEECH).sort()).toEqual(arcadeIds.filter(id => id !== 'canoe-cargo').sort());
+    expect(Object.keys(SPEECH).sort()).toEqual(playableArcadeIds.filter(id => id !== 'canoe-cargo').sort());
     for (const id of Object.keys(SPEECH) as Checked[]) {
       const play = arcadePlays[id];
       const places: (ArcadeLevel | 'endless' | undefined)[] = [...play.levels, 'endless', undefined];

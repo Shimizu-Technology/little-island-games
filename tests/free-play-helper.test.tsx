@@ -23,7 +23,7 @@ import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FLIGHT_ENDLESS_HELPER } from '../src/arcade/games/fruit-bat-flight/play/words';
 import { PATROL_FREE_PLAY_HELPER } from '../src/arcade/games/palm-patrol/play/words';
 import { CARGO_FREE_PLAY_HELPER } from '../src/arcade/games/canoe-cargo/play/words';
-import type { ArcadeGame, ArcadeId, WorldId } from '../src/arcade/types';
+import { arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type PlayableArcadeId, type WorldId } from '../src/arcade/types';
 import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { BEACH_FREE_PLAY_HELPER, beachFreePlayHelper, beachHelper } from '../src/arcade/games/beach-ball/play/cardWords';
 import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
@@ -131,7 +131,7 @@ async function freePlayHelper(game: ArcadeGame) {
 
 /** Each game's Free Play Helper line on program/4.0 (01896b46), by value. */
 const SCREEN_LINE = 'Slower play. No level stars in free play.';
-const TODAY: Record<ArcadeId, string> = {
+const TODAY: Record<PlayableArcadeId, string> = {
   'reef-builder': SCREEN_LINE,
   'shell-song': SCREEN_LINE,
   'canoe-cargo': SCREEN_LINE,
@@ -147,11 +147,13 @@ const game = (id: ArcadeId) => arcadeGames.find(g => g.id === id)! as ArcadeGame
 describe('with the switches empty', () => {
   it('lists every game in the arcade', () => {
     expect(Object.keys(TODAY).sort()).toEqual(arcadeGames.map(g => g.id).sort());
-    expect(Object.keys(arcadePlays).sort()).toEqual(arcadeGames.map(g => g.id).sort());
+    // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const key of Object.keys(arcadePlays)) expect(arcadeIds as readonly string[]).toContain(key);
   });
 
   // Palm Patrol has no switch since PP1.17 and Canoe Cargo none since CC1.18: each one's entry is its 3D game's, checked on its own below.
-  for (const id of (Object.keys(TODAY) as ArcadeId[]).filter(g => g !== 'palm-patrol' && g !== 'canoe-cargo')) {
+  for (const id of (Object.keys(TODAY) as PlayableArcadeId[]).filter(g => g !== 'palm-patrol' && g !== 'canoe-cargo')) {
     it(`${id}: Free Play shows today's Helper line on the card and the Pause sheet`, async () => {
       const s = await freePlayHelper(game(id));
       expect(s.card, 'card').toEqual([TODAY[id]]);

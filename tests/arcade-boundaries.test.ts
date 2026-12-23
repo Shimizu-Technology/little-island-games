@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { boundaryIssues, boundaryMarkdown, boundaryTables, easings, songUnits, type EasingNote, type GameTable } from "../src/arcade/boundaries";
 import { restBeats } from "../src/arcade/restBeats";
 import { songLevel } from "../src/arcade/games/shell-song/engine";
-import { arcadeIds } from "../src/arcade/types";
+import { playableArcadeIds } from "../src/arcade/types";
 import { exportedTree } from "./helpers/exported-tree";
 
 const file = "docs/ARCADE_BOUNDARIES.md";
@@ -12,7 +12,7 @@ const edit = (game: string, level: string, metric: string, value: number) => bou
 
 describe("AR-00 Arcade boundary table", () => {
   it("covers all 504 descriptors with real engine values", () => {
-    expect(boundaryTables().map(t => t.game)).toEqual([...arcadeIds]);
+    expect(boundaryTables().map(t => t.game)).toEqual([...playableArcadeIds]);
     expect(boundaryTables().reduce((n, t) => n + t.rows.length, 0)).toBe(504);
     for (const t of boundaryTables()) for (const r of t.rows) for (const m of t.metrics) expect(r.values[m.id] === null || Number.isFinite(r.values[m.id]), `${t.game} ${r.level} ${m.id}`).toBe(true);
   });

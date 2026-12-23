@@ -8,7 +8,7 @@ import { registeredDestinations, bridgeFor } from '../src/learn/destinations';
 import { shelfGames } from '../src/learn/home';
 import { learnIds } from '../src/learn/types';
 import { rules, launch, solve, move, puzzle, registration, type Payload } from './helpers/challenge-replay';
-import { allLevelIds, arcadeIds } from '../src/arcade/types';
+import { allLevelIds, playableArcadeIds } from '../src/arcade/types';
 import { arcadeTransition, arcadeLearner, emptyGameProgress, endlessOpen, levelOpen, validArcade } from '../src/arcade/progress';
 import { terminalBelongs, validTerminalResult } from '../src/arcade/terminal';
 import { emptySave, learningComfort, parseSave } from '../src/state/validation';
@@ -98,7 +98,7 @@ describe('registrations and D1',()=>{
     expect(readFileSync('src/challenge/replay.tsx','utf8')+readFileSync('src/challenge/types.ts','utf8')).not.toMatch(/\bany\b/);
   });
   it('opens every Arcade level and Endless with zero stars, accepting valid high-world finishes',()=>{
-    for(const game of arcadeIds){expect(endlessOpen(emptyGameProgress())).toBe(true);for(const level of allLevelIds){expect(levelOpen(emptyGameProgress(),level)).toBe(true);const a=arcadeTransition(undefined,'family',{type:'finish',game,level,stars:3,score:100,round:`${game}-${level}`,name:'Family'});expect(arcadeLearner(a).games[game]?.stars[level]).toBe(3);expect(validArcade(a)).toBe(true);}}
+    for(const game of playableArcadeIds){expect(endlessOpen(emptyGameProgress())).toBe(true);for(const level of allLevelIds){expect(levelOpen(emptyGameProgress(),level)).toBe(true);const a=arcadeTransition(undefined,'family',{type:'finish',game,level,stars:3,score:100,round:`${game}-${level}`,name:'Family'});expect(arcadeLearner(a).games[game]?.stars[level]).toBe(3);expect(validArcade(a)).toBe(true);}}
     expect(levelOpen(emptyGameProgress(),'w6-9')).toBe(false);
   });
   it('rejects malformed terminal results and callbacks from another round',()=>{

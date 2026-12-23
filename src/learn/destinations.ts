@@ -2,18 +2,21 @@ import type { Save } from '../state/validation';
 import { progressFor } from '../state/challengeDrafts';
 import { boardIds, isBoardId } from '../board';
 import { gameIds, type GameId } from '../games';
-import { arcadeIds, type ArcadeId } from '../arcade/types';
+import { arcadeIds, playableArcadeIds, type ArcadeId } from '../arcade/types';
 import { activityIds } from '../state/activities';
 import { engines } from './engines';
 import { learnIds, type LearnId } from './types';
 import type { ShelfId } from './home';
-/** One route table is shared by every shelf and the reachability gate. */
+/**
+ * One route table is shared by every shelf and the reachability gate. Any known arcade id, switched off or not,
+ * goes to `/arcade`, which shows the arcade shelf for a game that isn't playable; only playable games are registered.
+ */
 export function gameDestination(id:ShelfId) {
   return {pathname:id==='reef-sweep'?'/challenge':isBoardId(id)?'/board':arcadeIds.includes(id as ArcadeId)?'/arcade':learnIds.includes(id as LearnId)?'/learn':gameIds.includes(id as GameId)?'/play':'/activity',params:{game:id}} as const;
 }
 export const registeredDestinations = [
   ...learnIds.map(id=>({id,door:'school',shelf:id==='hafa-adai'?'chamoru':engines[id].island,taps:id==='hafa-adai'?2:3,route:gameDestination(id)})),
-  ...arcadeIds.map(id=>({id,door:'arcade',shelf:'arcade',taps:2,route:gameDestination(id)})),
+  ...playableArcadeIds.map(id=>({id,door:'arcade',shelf:'arcade',taps:2,route:gameDestination(id)})),
   ...[...boardIds,...gameIds,...activityIds].map(id=>({id,door:'hall',shelf:'classic',taps:2,route:gameDestination(id)})),
 ];
 export const bridgeFor = (game:LearnId,level:number,coveReady:boolean) =>

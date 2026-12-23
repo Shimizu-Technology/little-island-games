@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import speech from "../scripts/arcade-speech.json";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { allLevelIds, arcadeIds } from "../src/arcade/types";
+import { allLevelIds, arcadeIds, playableArcadeIds, type PlayableArcadeId } from "../src/arcade/types";
 import { validPracticeSettings } from "../src/practice/types";
 // Exercise the actual declarative table without loading native renderers in Node.
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
@@ -26,7 +26,9 @@ vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 describe("one play table for the arcade", () => {
   it("covers every registered game with all 56 level identities and registered speech", () => {
-    expect(Object.keys(arcadePlays).sort()).toEqual([...arcadeIds].sort());
+    // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const key of Object.keys(arcadePlays)) expect(arcadeIds as readonly string[]).toContain(key);
     for (const game of arcadeGames) {
       const play = arcadePlays[game.id];
       for (const level of [...play.levels, "endless" as const]) {
@@ -123,7 +125,7 @@ describe("one play table for the arcade", () => {
     const { Demo } = await import("../src/arcade/action/Teaching");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
-    const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
+    const teach = (id: PlayableArcadeId, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
       const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> } | null)({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });

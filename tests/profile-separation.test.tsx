@@ -32,7 +32,7 @@ import { createRaceSession, startRace, stepRace, raceBotInput } from '../src/rac
 import { raceCourse } from '../src/racer/courses';
 import { createPartySession, partyAction, partyActor } from '../src/party/engine';
 import { createMysterySession, playSoloIntent, chooseMysteryBot, mysteryView } from '../src/mystery/engine';
-import { arcadeIds } from '../src/arcade/types';
+import { playableArcadeIds } from '../src/arcade/types';
 import { arcadeLearner, gameProgress, levelOpen } from '../src/arcade/progress';
 import { createReef, reefLevel, reefTransition, legalReefMoves } from '../src/arcade/games/reef-builder/engine';
 import { libraryChild, newLibraryChild, type LibraryChildState } from '../src/library/state';
@@ -83,7 +83,7 @@ it('L03 completed-round readiness stays per learner on different days', () => {
 });
 it('R01 all nine Arcade games have independent stars, worlds, bests, outfits and coaching', async () => {
   await mount(); const rows=[];
-  for(const game of arcadeIds) {
+  for(const game of playableArcadeIds) {
     await choose('a'); for(let i=1;i<=8;i++) await arcade({type:'finish',game,level:`w1-${i}`,stars:3,score:i*10,round:`a-${game}-${i}`,name:'A'});
     await arcade({type:'coached',game}); await arcade({type:'outfit',game,outfit:'sunhat'});
     const p=gameProgress(arcadeLearner(store.save.arcade,'a'),game); expect(p.openWorlds).toContain('w2'); expect(p.best).toBe(80); expect(p.coached).toBe(true);

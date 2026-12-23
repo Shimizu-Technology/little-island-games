@@ -1,5 +1,5 @@
 import { arcadeDares } from '../arcade/dares';
-import { arcadeGames } from '../arcade/registry';
+import { allArcadeGames } from '../arcade/registry';
 import { badgeInfo, tracks as badgeTracks, type BadgeId } from '../badges/engine';
 import { catalog as boardCatalog } from '../board/index';
 import { HABITATS, PLACES } from '../explore/activities';
@@ -48,6 +48,11 @@ const FROZEN_DETAILS: Readonly<Record<string, string>> = {
 const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
   'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
 };
+/**
+ * The arcade games whose words are in the list: the nine 4.0.0 (21) had. A new game's name, tagline and world words,
+ * and turning a game on or off, never change which saved Word Hunt and Anagrams rounds any build accepts.
+ */
+const FROZEN_ARCADE_IDS: readonly string[] = ['palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'rail-parade', 'crab-crossing', 'reef-builder', 'canoe-cargo', 'shell-song'];
 /**
  * Dares whose words change with a game's switch, by slot (src/arcade/dares.ts), each title and detail as it read
  * when children found words in it. The list reads these copies whatever the switches say, so it keeps every word
@@ -134,7 +139,9 @@ export function getWordLexicon(): ReadonlySet<string> {
     prose(pack.name); prose(pack.description);
     for (const entry of pack.words) prose(entry.word);
   }
-  for (const game of arcadeGames) {
+  for (const id of FROZEN_ARCADE_IDS) {
+    const game = allArcadeGames.find(g => g.id === id);
+    if (!game) continue;
     prose(game.name); prose(FROZEN_TAGLINES[game.id] ?? game.tagline);
     // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
     // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
