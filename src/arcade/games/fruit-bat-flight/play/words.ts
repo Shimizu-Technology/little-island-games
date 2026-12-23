@@ -68,6 +68,11 @@ export function flightTerminal(r: FlightResult): ArcadeResult {
   return { cleared: r.cleared, outcome: r.outcome, stars: r.stars, score: r.score, detail: r.detail, ...(r.facts ? { facts: r.facts } : {}) };
 }
 
-/** What a screen reader hears over the forest. Constant for the round, so it never re-renders the surface. */
-export const surfaceLabel = (endless: boolean) =>
-  endless ? 'Fruit Bat Flight, Endless. Double-tap to lift the glider.' : 'Fruit Bat Flight. Double-tap to lift the glider through the openings.';
+/**
+ * What a screen reader hears over the forest, and the touch surface's label. Constant for the round, so it never
+ * re-renders the surface. `ride`: the mode shows the Islander riding Tavi (play/rideLook.ts, #463).
+ */
+export const surfaceLabel = (endless: boolean, ride = false) =>
+  ride
+    ? endless ? 'Fruit Bat Flight, Endless. Double-tap to lift Tavi.' : 'Fruit Bat Flight. Double-tap to lift Tavi through the openings.'
+    : endless ? 'Fruit Bat Flight, Endless. Double-tap to lift the glider.' : 'Fruit Bat Flight. Double-tap to lift the glider through the openings.';
