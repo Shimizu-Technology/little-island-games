@@ -1,7 +1,8 @@
 /**
  * The raised forest (spec amendment 2, "The look"; issue #462): Sunset Forest and Endless drawn at Lagoon
- * Run's level, in our own style. It is a layer of the forest (FlightWorld) and is built only when the flight
- * asks for it (`FlightWorldOptions.raised`, from the `RIDE_LOOK` switch): with it off the scene is today's.
+ * Run's level, in our own style, and Worlds 2 to 6 the same way, each from its own palette in worldLooks.ts
+ * (#465): one engine, each world's data. It is a layer of the forest (FlightWorld) and is built only when the
+ * flight asks for it (`FlightWorldOptions.raised`, from the `RIDE_LOOK` switch): with it off the scene is today's.
  *
  * - Light: a warm key light, a rim light from behind and a fill, per Home sky, from the world's own palette.
  * - Depth: haze veils between the distance layers, and light shafts through the canopy.

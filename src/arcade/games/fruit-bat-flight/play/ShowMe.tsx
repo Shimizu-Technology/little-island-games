@@ -11,7 +11,7 @@ import { equation } from '../../scrolling/content';
 import { TICKS_PER_SECOND } from '../flight/tuning';
 import type { OutfitId } from '../../../progress';
 import { flightGlider } from '../three/gliders';
-import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
+import { createRaisedRingsSlot, createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { projectFlightPoint } from '../three/view';
 import { CanopyLessonRound, FlightLessonRound, canopyLesson, flightLesson } from './lesson';
 import { LESSON_SUM, TAP_GROW, TAP_SIZE, lessonSumBox, lessonSumLayout, lessonSums, type LessonSumLayout } from './lessonSum';
@@ -52,7 +52,8 @@ function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>,
   // the raised forest too (#462), as its board does.
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({
-    world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}),
+    // In the raised forest the rings are the raised ones, as Number Canopy's board draws them (play/canopyStage.ts).
+    world: 'w1', look, ...(learning ? { rings: ride.on ? createRaisedRingsSlot : createRingsSlot } : {}),
     ride: ride.on, ...(ride.on ? { gliderDesign: flightGlider(ride.outfit), raised: true } : {}),
   });
   if (framing) stage.setClearTop(framing.clearTop);

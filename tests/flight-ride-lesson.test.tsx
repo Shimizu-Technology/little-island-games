@@ -47,6 +47,7 @@ const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play
 const { FlightLessonRound, flightLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const W = await import('../src/arcade/games/fruit-bat-flight/play/lessonWords');
+const { createRaisedRingsSlot, createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -116,7 +117,22 @@ describe('the ride lesson', () => {
     await act(async () => { tree = create(<FlightShowMe learning ride outfit="explorer"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true }));
-    expect(rt.stages[0].options.rings).toBeTruthy();
+    // The raised rings, as Number Canopy's board draws them in the raised forest (#465).
+    expect(rt.stages[0].options.rings).toBe(createRaisedRingsSlot);
+    expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
+  });
+
+  it("with Reduce Motion, Number Canopy's still is the ride waiting by the rings in the raised look", async () => {
+    rt.reduced = true;
+    await act(async () => { tree = create(<FlightShowMe learning ride outfit="sunhat"/>); });
+    lastGL().onFrame({} as never, 330, 248, 1 / 60);
+    expect(lastGL().active).toBe(false);
+    expect(rt.stages).toHaveLength(1);
+    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.sunhat, raised: true, rings: createRaisedRingsSlot }));
+    // The still is a hover in front of the rings (the canopy stage draws the wait as a hover: play/canopyRun.ts).
+    const views = rt.stages[0].views, still = views[views.length - 1];
+    expect(still.phase).toBe('hover');
+    expect(still.hovering).toBe(true);
     expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
   });
 
@@ -139,6 +155,7 @@ describe('the lesson without the ride', () => {
       expect(rt.stages[0].options.ride).toBe(false);
       expect(rt.stages[0].options).not.toHaveProperty('gliderDesign');
       expect(rt.stages[0].options).not.toHaveProperty('raised');
+      if (learning) expect(rt.stages[0].options.rings).toBe(createRingsSlot);
       expect(label()).toBe(learning ? W.CANOPY_LESSON_LABEL : W.FLIGHT_LESSON_LABEL);
       await act(async () => tree!.unmount());
       tree = undefined;

@@ -109,8 +109,9 @@ export type RaisedSkyLook = {
 };
 
 /**
- * A world's raised look (A2), drawn only when the flight asks for it (`FlightWorldOptions.raised`). A world
- * without one is drawn as today, so Worlds 2 to 6 take the look on by adding their own palette here (#465).
+ * A world's raised look (A2), drawn only when the flight asks for it (`FlightWorldOptions.raised`). Every flying
+ * world has its own: Sunset Forest's below, Worlds 2 to 6 in their own palettes in worldLooks.ts (#465). A world
+ * without one is drawn as today.
  */
 export type RaisedForestLook = {
   /** Canopy clumps above the cloud layer: deep, mid and lit leaf tones, and the short vines they trail. */
