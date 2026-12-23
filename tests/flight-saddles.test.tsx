@@ -561,6 +561,15 @@ describe("step 2: no hat on Tavi anywhere", () => {
     }
   });
 
+  it("draws one flat Tavi for every saddle: the same outlines, #522's drawing shape for shape, with no hat added", () => {
+    const outlines = (outfit: OutfitId) => { const { behind, front } = rideShapes(FLIGHT_GLIDERS[outfit]); return [...behind, ...front].map(s => s.d); };
+    for (const outfit of outfitIds) expect(outlines(outfit), outfit).toEqual(outlines("island"));
+    // #522's ride drawing (program/4.0 at 4607c370): 32 shapes under the rider and 2 over them. A shape added to it shows here.
+    const { behind, front } = rideShapes(FLIGHT_GLIDERS.island);
+    expect([behind.length, front.length]).toEqual([32, 2]);
+    expect(sha(outlines("island").join("\n"))).toBe("efe2881f5aeb7fc1a1eb905368b08ab8ab8ed9983542837974c6060dc4be7c17");
+  });
+
   it("draws the medallion's pictures with Tavi bare for every saddle, alone and with the Islander", async () => {
     switchTo("step 2");
     for (const companion of ["pair", "alone"] as const) {
