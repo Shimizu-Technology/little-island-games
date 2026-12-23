@@ -12,10 +12,9 @@ import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { crossingTestBuild, keptPlaces, type RawSave } from './helpers/kept-saves';
-import { arcadeIds } from '../src/arcade/types';
+import { allLevelIds, arcadeIds } from '../src/arcade/types';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { arcadeDareCatalog } from '../src/arcade/dares';
-import { allLevelIds } from '../src/arcade/types';
 import { emptyArcadeLearner, offeredSticker, stickerIds } from '../src/arcade/progress';
 import { badgesFor, shownMilestones } from '../src/badges/engine';
 import { homeContinue, shelfGames } from '../src/learn/home';
@@ -89,7 +88,8 @@ async function route(game: string | undefined) {
   fixture.params = game === undefined ? {} : { game };
   let screen!: ReactTestRenderer;
   await act(() => { screen = create(<ArcadeRoute/>); });
-  const shown = screen.root.findAll(n => n.type === 'arcade-game' || n.type === 'arcade-lobby').map(n => (n.type === 'arcade-game' ? `game ${(n.props.game as { id: string }).id}` : 'arcade shelf'));
+  const kind = (n: ReactTestInstance) => String(n.type);
+  const shown = screen.root.findAll(n => kind(n) === 'arcade-game' || kind(n) === 'arcade-lobby').map(n => (kind(n) === 'arcade-game' ? `game ${(n.props.game as { id: string }).id}` : 'arcade shelf'));
   await act(() => screen.unmount());
   return shown;
 }

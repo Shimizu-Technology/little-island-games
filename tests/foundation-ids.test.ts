@@ -112,7 +112,7 @@ describe('the Word Hunt and Anagrams word list', () => {
       return { ...actual, arcadeOffIds: [], playableArcade: (id: unknown) => actual.arcadeIds.includes(id as ArcadeId), playableArcadeIds: [...actual.arcadeIds] };
     });
     const registry = await import('../src/arcade/registry');
-    expect(registry.arcadeGames.some(g => g.id === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
+    expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
   it('has none of the fake entry\'s words', () => {
