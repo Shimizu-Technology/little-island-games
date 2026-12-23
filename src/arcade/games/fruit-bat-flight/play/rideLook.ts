@@ -1,10 +1,12 @@
 /**
- * Which surfaces show the ride (amendment 2, #463): the Islander riding Tavi, in the words, the spoken intro, the
- * Show me lesson and the pictures around the game. A mode rides when it plays the new flight (`FLIGHT_3D`) and is in
- * `RIDE_LOOK` (play/switch.ts), read by its own id: the world for a level, 'endless' for Endless and 'learn' for
- * Number Canopy. With `RIDE_LOOK` empty nothing rides, so every surface is today's, word for word and picture for
- * picture. The whole game's own surfaces (the closet, the shelf and Home icon, the tagline and the hero line) switch
- * only at step 2, and show the ride there only when every mode rides (`wholeGameRides`, #466).
+ * Which surfaces show the ride (amendment 2, #463): the Islander riding Tavi, in the words, the Show me lesson and the
+ * pictures around the game. A mode rides when it plays the new flight (`FLIGHT_3D`) and is in `RIDE_LOOK`
+ * (play/switch.ts), read by its own id: the world for a level, 'endless' for Endless and 'learn' for Number Canopy.
+ * With `RIDE_LOOK` empty nothing rides, so these surfaces are the checkpoint's glider, word for word and picture for
+ * picture. The spoken intro doesn't read this: since #464 a mode on the new flight always speaks the ride's
+ * (play/lessonWords.ts `flightSpeech`). The whole game's own surfaces (the closet, the shelf and Home icon, the
+ * tagline and the hero line) switch only at step 2, and show the ride there only when every mode rides
+ * (`wholeGameRides`, #466).
  *
  * Reads only the switch, which imports nothing, so the medallion's pictures may load it
  * (tests/arcade-art-imports.test.ts).
@@ -28,8 +30,9 @@ export const ridesTavi = (level: Mode) => {
  * the ride when every such mode rides, which is exact at every step the program ships: nothing on, the look
  * checkpoint (Sunset Forest and Endless in both sets) and everything on. If a mode ever plays the new flight without
  * the ride, every picture keeps the glider rather than show the ride where it isn't played; with no mode on the new
- * flight, nothing rides, so no picture does either. tests/flight-ride-switch.test.ts holds the shipped switches to
- * those states (RIDE_LOOK empty, or equal to FLIGHT_3D); a mixed state would need the pictures told their world.
+ * flight, nothing rides, so no picture does either. tests/flight-ride-switch.test.ts holds the shipped switches equal
+ * (RIDE_LOOK exactly FLIGHT_3D): a mixed state would need the pictures told their world, and since #464 an empty
+ * RIDE_LOOK would speak the ride's intro over the glider.
  */
 export const pictureRides = () => FLIGHT_3D.size > 0 && [...FLIGHT_3D].every(mode => RIDE_LOOK.has(mode));
 

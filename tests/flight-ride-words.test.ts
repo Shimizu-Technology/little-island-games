@@ -2,17 +2,18 @@
  * Amendment 2, #463: the words, spoken intros and "Show me" that go with the ride, in the three states the program
  * ships (each mode follows its own id in RIDE_LOOK; Number Canopy follows 'learn'):
  *
- * - (a) RIDE_LOOK empty, as the app ships: every surface is exactly today's, including build 30's checkpoint (the
- *   glider lesson and the arcade-flight3d-* intros in World 1 and Endless) and today's 2D-era lines elsewhere;
- * - (b) the look checkpoint (#464), 'w1' and 'endless' in both switches: World 1 and Endless get the ride's intro,
- *   lesson and words; Worlds 2 to 6 and Number Canopy stay as in (a);
+ * - (a) RIDE_LOOK emptied, the switch-off proof: World 1 and Endless keep build 30's glider lesson and words, and
+ *   speak the ride's intro, since the checkpoint's glider intros were deleted with the switch (#464); today's
+ *   2D-era lines elsewhere, word for word;
+ * - (b) the look checkpoint (#464), 'w1' and 'endless' in both switches, as the app ships: World 1 and Endless get
+ *   the ride's intro, lesson and words; Worlds 2 to 6 and Number Canopy stay as in (a);
  * - (c) everything on in both switches: every world rides, and Number Canopy gets the ride's math intro and lesson.
  *
  * Also: the ride's words never say glider, flap or wings, never make the bat the player and never say one heart in
- * free play; the checkpoint's glider lines and clips stay byte for byte; the new keys stay silent until recorded.
+ * free play; the checkpoint's glider lines are gone, with their clips, voice map and receipt entries, and no switch
+ * state resolves them; the ride's keys are recorded in both voices.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeLevel } from '../src/arcade/types';
 
@@ -60,12 +61,11 @@ async function withModes(flight: string[], ride: string[]) {
 type Loaded = Awaited<ReturnType<typeof withModes>>;
 type El = { type: unknown; props: Record<string, unknown> };
 
-// Today's keys and words, and the checkpoint's, written out.
+// Today's keys and words, and the checkpoint's glider words, written out.
 const TODAY_INTRO = 'arcade-flight-intro';
 const TODAY_MATH = 'arcade-flight-math';
 const TODAY_TEACH = 'Tap anywhere for a flap, then glide.';
 const TODAY_MATH_TEACH = 'The flight slows down for numbers. A wrong gate just comes around again.';
-const GLIDER_INTRO = 'arcade-flight3d-intro';
 const GLIDER_TEACH = 'Tap anywhere to lift your glider. Let it glide down: the leaves are soft. Tap again to rise through each opening.';
 const RIDE_INTRO = 'arcade-ride-intro';
 const RIDE_MATH = 'arcade-ride-math';
@@ -90,20 +90,17 @@ function surfaces(m: Loaded, level: ArcadeLevel | 'endless') {
 }
 const levelsOf = (m: Loaded, world: string) => m.play.levels.filter((l) => l.world === world);
 
-describe('(a) RIDE_LOOK empty, as the app ships', () => {
-  it('ships empty, so nothing rides', async () => {
+describe('(a) RIDE_LOOK emptied, the switch-off proof', () => {
+  it('rides nowhere', async () => {
     const m = await withModes(['w1', 'endless'], []);
-    vi.resetModules();
-    const sw = await import('../src/arcade/games/fruit-bat-flight/play/switch');
-    expect(sw.RIDE_LOOK.size).toBe(0);
     for (const mode of EVERY) expect(m.ride.ridesTavi(mode === 'endless' ? 'endless' : { world: mode }), mode).toBe(false);
     expect(m.ride.pictureRides()).toBe(false);
   });
 
-  it('keeps build 30\'s checkpoint in World 1 and Endless, and today\'s lines everywhere else, word for word', async () => {
+  it('keeps build 30\'s glider lesson and words in World 1 and Endless with the ride\'s intro, and today\'s lines everywhere else, word for word', async () => {
     const m = await withModes(['w1', 'endless'], []);
     for (const level of [...levelsOf(m, 'w1'), 'endless' as const]) {
-      expect(surfaces(m, level)).toEqual({ key: GLIDER_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
+      expect(surfaces(m, level)).toEqual({ key: RIDE_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
     }
     for (const world of ['w2', 'w3', 'w4', 'w5', 'w6']) for (const level of levelsOf(m, world)) {
       expect(surfaces(m, level), level.id).toEqual({ key: TODAY_INTRO, detail: TODAY_TEACH, lesson: 'today' });
@@ -114,11 +111,11 @@ describe('(a) RIDE_LOOK empty, as the app ships', () => {
     expect(m.play.speech(true, false)).toBe(TODAY_MATH);
   });
 
-  it('never resolves a ride key or ride words, with the new flight on in every mode', async () => {
+  it('never resolves the ride\'s words or lesson, with the new flight on in every mode; only the ride\'s intro is left to speak', async () => {
     const m = await withModes(EVERY, []);
     for (const level of [...m.play.levels, 'endless' as const]) {
-      const s = surfaces(m, level);
-      expect(s.key, String(level === 'endless' ? level : level.id)).not.toMatch(/ride/);
+      const s = surfaces(m, level), canopy = level !== 'endless' && level.world === 'learn';
+      expect(s.key, String(level === 'endless' ? level : level.id)).toBe(canopy ? RIDE_MATH : RIDE_INTRO);
       expect([m.words.RIDE_TEACHING, m.words.RIDE_CANOPY_TEACHING]).not.toContain(s.detail);
       expect(s.lesson).not.toHaveProperty('ride');
     }
@@ -149,10 +146,10 @@ describe('(b) the look checkpoint: Sunset Forest and Endless ride', () => {
     const m = await withModes(['w1', 'endless'], ['w1', 'endless', 'w2', 'learn']);
     for (const level of levelsOf(m, 'w2')) expect(surfaces(m, level).key, level.id).toBe(TODAY_INTRO);
     for (const level of levelsOf(m, 'learn')) expect(surfaces(m, level).key, level.id).toBe(TODAY_MATH);
-    // And each mode follows its own id: Endless can ride while World 1 keeps the glider.
+    // And each mode follows its own id: Endless can ride while World 1 keeps the glider's lesson and words.
     const e = await withModes(['w1', 'endless'], ['endless']);
-    expect(surfaces(e, 'endless').key).toBe(RIDE_INTRO);
-    for (const level of levelsOf(e, 'w1')) expect(surfaces(e, level), level.id).toEqual({ key: GLIDER_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
+    expect(surfaces(e, 'endless')).toEqual({ key: RIDE_INTRO, detail: e.words.RIDE_TEACHING, lesson: { learning: false, active: true, ride: true, outfit: 'explorer' } });
+    for (const level of levelsOf(e, 'w1')) expect(surfaces(e, level), level.id).toEqual({ key: RIDE_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
   });
 });
 
@@ -211,21 +208,38 @@ describe('the ride\'s words', () => {
   });
 });
 
-describe('the checkpoint\'s glider lines stay as recorded', () => {
-  const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
-  it('keeps their words and both voices\' clips byte for byte', () => {
+describe('the checkpoint\'s glider intros are deleted (#464)', () => {
+  // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo, these lines included.
+  const GLIDER = 'arcade-flight3d';
+  const GLIDER_KEYS = [`${GLIDER}-intro`, `${GLIDER}-math`];
+  it('from both speech manifests, the voice map, the public audio receipt and the clips on disk', () => {
     const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
     const recorded = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
-    for (const words of [speech, recorded]) {
-      expect(sha(words['arcade-flight3d-intro'])).toBe('f93aabf3ea722953951c4cac7c00e5868d35770ee190523e3abd4fcd30f62990');
-      expect(sha(words['arcade-flight3d-math'])).toBe('11b6a52953f8045395d20a3cc8e8d856d1554d06f0e33facb9f421cf7433d8ba');
+    const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
+    const receipt = JSON.parse(readFileSync('scripts/public-audio-receipt.json', 'utf8')) as { sha256: Record<string, string> };
+    for (const key of GLIDER_KEYS) {
+      expect(speech, key).not.toHaveProperty(key);
+      expect(recorded, key).not.toHaveProperty(key);
+      expect(voices, key).not.toContain(`"${key}"`);
+      for (const path of [`audio/${key}.m4a`, `audio/calm/${key}.m4a`]) {
+        expect(receipt.sha256, path).not.toHaveProperty(path);
+        expect(existsSync(`assets/${path}`), path).toBe(false);
+      }
     }
-    const clips: Record<string, string> = {
-      'assets/audio/arcade-flight3d-intro.m4a': 'ca60c09f2da2af8e0a59fe2a5d7fda10ffaafe1cbdad7e7c4a0db1ac8a8e9212',
-      'assets/audio/arcade-flight3d-math.m4a': 'd77369f797965d1ace48b6b6bb58a6f6594dfc792b2d96393e1cc8a3e003f0a1',
-      'assets/audio/calm/arcade-flight3d-intro.m4a': '2e5566e8e75d20a69327564e0ffc7712778d218772b71771937820a69e3bd4b8',
-      'assets/audio/calm/arcade-flight3d-math.m4a': 'a82a35a65e6d26d34bcd0f81bea40d7bed3efce81bf1890ce5f6cd4fa135bfe1',
-    };
-    for (const [path, hash] of Object.entries(clips)) expect(sha(readFileSync(path)), path).toBe(hash);
+  });
+
+  it('and no switch state speaks them, nor exports them from the lesson\'s words', async () => {
+    for (const [flight, ride] of [[[], []], [['w1', 'endless'], []], [['w1', 'endless'], ['w1', 'endless']], [['w1', 'endless'], ['endless']], [EVERY, []], [EVERY, EVERY]]) {
+      const m = await withModes(flight, ride);
+      for (const level of [...m.play.levels, 'endless' as const]) {
+        const learning = level !== 'endless' && level.world === 'learn';
+        for (const key of [m.play.speech(learning, false, level), m.play.speech(learning, true, level), (m.play.startSpeech ?? m.play.speech)(learning, false, level)]) {
+          expect(GLIDER_KEYS, `${flight}/${ride}`).not.toContain(key);
+        }
+      }
+      expect(GLIDER_KEYS).not.toContain(m.play.speech(false, false));
+      expect(GLIDER_KEYS).not.toContain(m.play.speech(true, false));
+      expect(Object.values(m.words)).not.toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^${GLIDER}-`))]));
+    }
   });
 });

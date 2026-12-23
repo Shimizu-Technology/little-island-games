@@ -5,7 +5,6 @@
  * These tests replay the scripted taps through the bare rules (flight/engine.ts, flight/canopy.ts), so a
  * lesson that drew anything the rules didn't do, or told a different story, fails here.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { answerRing, canopyIn, canopyLevel } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
 import { createFlight, flightReduce, flightStep, flightView, hearing, validFlight, type FlightCue, type FlightState } from '../src/arcade/games/fruit-bat-flight/flight/engine';
@@ -198,9 +197,11 @@ describe("Number Canopy's lesson", () => {
   });
 });
 
-describe('the words under the lessons and the new intros', () => {
-  const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
-  const lines = [FLIGHT_TEACHING, CANOPY_TEACHING, FLIGHT_LESSON_LABEL, CANOPY_LESSON_LABEL, speech['arcade-flight3d-intro'], speech['arcade-flight3d-math']];
+// The checkpoint's glider intros were deleted at the look checkpoint (#464); the ride's intros that replace them are
+// held to the same words in tests/flight-ride-words.test.ts. These are the glider lesson's own words, kept for a
+// world on the new flight with the ride switched off.
+describe('the words under the lessons', () => {
+  const lines = [FLIGHT_TEACHING, CANOPY_TEACHING, FLIGHT_LESSON_LABEL, CANOPY_LESSON_LABEL];
 
   it('never say flap, wings, the bat as the player, or one heart in free play', () => {
     for (const line of lines) {
@@ -222,13 +223,5 @@ describe('the words under the lessons and the new intros', () => {
     expect(CANOPY_TEACHING).toMatch(/ring with the answer/i);
     expect(CANOPY_TEACHING).toMatch(/fly through/i);
     expect(CANOPY_LESSON_LABEL).toMatch(/ring with the answer/i);
-    // The intros: the glider, the soft sky, the rings.
-    expect(speech['arcade-flight3d-intro']).toMatch(/glider/);
-    expect(speech['arcade-flight3d-intro']).toMatch(/sky/);
-    expect(speech['arcade-flight3d-intro']).toMatch(/soft/);
-    expect(speech['arcade-flight3d-math']).toMatch(/rings?/);
-    for (const key of ['arcade-flight3d-intro', 'arcade-flight3d-math']) {
-      for (const sentence of speech[key].split(/(?<=[.!?])\s+/)) expect(sentence.split(/\s+/).length, sentence).toBeLessThanOrEqual(12);
-    }
   });
 });

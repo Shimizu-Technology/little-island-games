@@ -12,7 +12,7 @@
  * or the oval passing into its leaves, never a hit, and a clean pass through an opening's middle flicks nothing; the drawing limits hold on the
  * widest screen and ten flights grow nothing; every Home sky lights the playfield nearly as brightly as today
  * with more shading.
- * With it off (`RIDE_LOOK` as shipped, empty), the scene is exactly today's.
+ * With it off (`RIDE_LOOK` emptied; the app ships it on since #464), the scene is exactly today's.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Color, DoubleSide, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Light, type Material, type Mesh, type MeshBasicMaterial, type Object3D, type Texture } from 'three';
@@ -24,6 +24,7 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import {
   buildFlightRider,
   flightView,
@@ -115,11 +116,24 @@ function projectedPoint(world: FlightWorld, xH: number, yH: number): { x: number
   return { x: ((_v.x + 1) / 2) * view.visibleWidthH, y: ((_v.y + 1) / 2) * view.visibleHeightH };
 }
 
-/** Turn the shipped switch on for `modes` until `restore` (it ships empty; #464 fills it). */
+/** Turn the shipped switch on for `modes` until `restore` (it ships with 'w1' and 'endless' since #464). */
 function switchOn(...modes: string[]): { restore(): void } {
   const set = RIDE_LOOK as Set<string>;
   const before = [...set];
   for (const m of modes) set.add(m);
+  return {
+    restore() {
+      set.clear();
+      for (const m of before) set.add(m);
+    },
+  };
+}
+
+/** Empty the shipped switch until `restore`: the switch-off proof. */
+function switchOff(): { restore(): void } {
+  const set = RIDE_LOOK as Set<string>;
+  const before = [...set];
+  set.clear();
   return {
     restore() {
       set.clear();
@@ -233,11 +247,18 @@ function sceneFrame(over: Partial<FlightSceneFrame> & Pick<FlightSceneFrame, 'tr
 }
 
 describe('the switch', () => {
-  it('ships off: no mode shows the ride or the raised look', () => {
-    expect([...RIDE_LOOK]).toEqual([]);
+  it('off: no mode shows the ride or the raised look', () => {
+    const off = switchOff();
+    try {
+      for (const mode of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']) expect(ridesTavi(mode === 'endless' ? 'endless' : { world: mode }), mode).toBe(false);
+    } finally {
+      off.restore();
+    }
   });
 
   it('off, the scene is exactly today\'s: the same meshes, shapes, lights and drawing through a whole flight', () => {
+    const off = switchOff();
+    try {
     const describeScene = (stage: FlightStage) => {
       const parts: string[] = [];
       stage.world.scene.traverse((o: Object3D) => {
@@ -250,7 +271,7 @@ describe('the switch', () => {
       return parts.join('|');
     };
     for (const level of [W11, 'endless' as const]) {
-      // As the board builds it with the switch as shipped, and as today's board built it (no such option).
+      // As the board builds it with the switch emptied, and as today's board built it (no such option).
       const shipped = new FlightStage({ world: 'w1', scenery: level === 'endless' ? endlessScenery() : undefined, look: defaultLook, raised: RIDE_LOOK.has(level === 'endless' ? 'endless' : level.world) });
       const today = new FlightStage({ world: 'w1', scenery: level === 'endless' ? endlessScenery() : undefined, look: defaultLook });
       const runs = [botFlight(level, 60 * 12), botFlight(level, 60 * 12)];
@@ -270,6 +291,9 @@ describe('the switch', () => {
       expect(frames).toBeGreaterThan(300);
       shipped.dispose();
       today.dispose();
+    }
+    } finally {
+      off.restore();
     }
   });
 });
@@ -814,13 +838,17 @@ describe('the raised forest', () => {
     }
     type Peak = { drawCalls: number; triangles: number };
     const peaks: Record<string, Peak & { today: Peak; withRide: Peak }> = {};
+    // Each with the header's share of the top the board clears (Board.tsx `clearShare`, as SIZES above): the view
+    // widens to keep the playfield below it, so leaving it out under-counts landscape by about 1,500 triangles.
     for (const vp of [
-      { label: '390x844 portrait', width: 390, height: 844 },
-      { label: '844x390 landscape', width: 844, height: 390 },
-      { label: '932x430 widest phone', width: 932, height: 430 },
-      { label: '1024x768 iPad', width: 1024, height: 768 },
-      { label: '1366x768', width: 1366, height: 768 },
-      { label: '2400x1000 wider than any device', width: 2400, height: 1000 },
+      { label: '390x844 portrait', width: 390, height: 844, clear: 0.24 },
+      { label: '844x390 landscape', width: 844, height: 390, clear: 0.16 },
+      { label: '932x430 widest phone', width: 932, height: 430, clear: 0.16 },
+      { label: '744x1133 iPad mini portrait', width: 744, height: 1133, clear: 0.14 },
+      { label: '1133x744 iPad mini landscape', width: 1133, height: 744, clear: 0.11 },
+      { label: '1024x768 iPad', width: 1024, height: 768, clear: 0.11 },
+      { label: '1366x768', width: 1366, height: 768, clear: 0.11 },
+      { label: '2400x1000 wider than any device', width: 2400, height: 1000, clear: 0.11 },
     ]) {
       // The raised forest with today's glider, today's scene, and the switch on: the forest and the ride (#468).
       const counts = [{ raised: true }, { raised: false }, { raised: true, ride: true }].map(on => {
@@ -836,6 +864,7 @@ describe('the raised forest', () => {
               wind: { direction: 1, state: 'blowing', secondsRemaining: 2 },
               width: vp.width,
               height: vp.height,
+              clearTop: vp.clear,
               clock,
               reducedMotion: false,
               effects: { hit: { clock: 4, x: 0.7, y: 0.5, treeX: 0.7 }, collected: s % 4 ? [] : [{ clock, x: 0.7, y: 0.5, kind: 'golden', inLine: 0 }], soft: { clock: 4.1, kind: 'landing', x: 0.7, y: 0 } },

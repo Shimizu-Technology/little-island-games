@@ -1,6 +1,6 @@
 /**
- * #462: the flying board hands the `RIDE_LOOK` switch to the forest, for World 1 and Endless. As shipped (empty)
- * it asks for today's forest; with a mode in it, for the raised one in that mode. Number Canopy's board and the
+ * #462: the flying board hands the `RIDE_LOOK` switch to the forest, for World 1 and Endless. Emptied (the switch-off
+ * proof) it asks for today's forest; with a mode in it, for the raised one in that mode. Number Canopy's board and the
  * "Show me" lesson never ask, even with the switch on (they keep today's look until their own tickets). The
  * forest itself is covered by tests/flight-raised-forest.test.ts.
  */
@@ -70,7 +70,7 @@ const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/sw
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { canopyLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
 
-/** The switch itself, filled and emptied by these tests (it ships empty) and put back as shipped afterwards. */
+/** The switch itself, filled and emptied by these tests and put back as shipped afterwards (tests/flight-ride-switch.test.ts pins it). */
 const ride = RIDE_LOOK as Set<string>;
 const shipped = [...ride];
 const turn = (modes: readonly string[]) => {
@@ -108,12 +108,8 @@ const flightBoard = (level: ReturnType<typeof flightLevel> | 'endless') => (
 );
 
 describe('the flying board and RIDE_LOOK', () => {
-  it('ships empty', () => {
-    expect(shipped).toEqual([]);
-  });
-
-  it('asks for today\'s forest with the switch as shipped, and the raised forest in each mode the switch holds', async () => {
-    for (const modes of [shipped, ['w1', 'endless'], ['w1'], ['endless']]) {
+  it('asks for today\'s forest with the switch emptied, and the raised forest in each mode the switch holds, as shipped too', async () => {
+    for (const modes of [[], shipped, ['w1', 'endless'], ['w1'], ['endless']]) {
       turn(modes);
       const w1 = await mount(flightBoard(flightLevel('w1-1')));
       const endless = await mount(flightBoard('endless'));
