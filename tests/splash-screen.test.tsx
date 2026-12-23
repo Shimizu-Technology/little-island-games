@@ -188,6 +188,25 @@ describe('Fruit Splash, switched on in this test', () => {
     expect(tester().games['fruit-splash'].stars).toEqual({});
   });
 
+  it('draws the round edge to edge with the whole safe area, the top inset included, under a Back-and-Pause bar upright and no header sideways', async () => {
+    await open();
+    await start('w1-1');
+    // Upright (390 × 844, insets 47/34): the 48 pt bar under the top inset.
+    expect(boards()[0].props.overlayInsets).toEqual({ top: 47, bottom: 34, left: 0, right: 0 });
+    expect(boards()[0].props.overlayTop).toBe(47 + 48);
+    expect(root!.root.findAll(n => n.props.testID === 'arcade-header')).not.toHaveLength(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    Object.assign(viewport, { width: 844, height: 390 });
+    try {
+      await open();
+      await start('w1-1');
+      expect(boards()[0].props.overlayTop).toBe(0);
+      expect(boards()[0].props.overlayInsets).toEqual(expect.objectContaining({ top: 47 }));
+      expect(root!.root.findAll(n => n.props.testID === 'arcade-header')).toHaveLength(0);
+    } finally { Object.assign(viewport, { width: 390, height: 844 }); }
+  });
+
   it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {
     await open();
     await act(async () => { press('Choose w1-1'); });

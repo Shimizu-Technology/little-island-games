@@ -11,7 +11,7 @@ import { arcadeIds, playableArcadeIds, type ArcadeLevel } from '../src/arcade/ty
 
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({
-  View: 'View', Platform: { OS: 'ios' },
+  View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 390, fontScale: 1 }),
   AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), announceForAccessibility: () => {} },
 }));
 // Beach Ball's 3D board hides the header for two players and on short landscape phones in every level since the gate build (BB1.24), so
@@ -25,6 +25,8 @@ vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ own: 
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: () => null }));
 vi.mock('../src/arcade/games/beach-ball/three/BeachWorld', () => ({ BeachWorld: class { setAtmosphere() {} update() {} render() {} dispose() {} } }));
 vi.mock('../src/arcade/games/beach-ball/play/Surface', () => ({ BeachSurface: () => null }));
+// Fruit Splash hides the header sideways (splash p1.13), so its real stand-in board is drawn here too; only its status bar stands in.
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 // Every board below is a stub that draws nothing. A game that starts returning "hidden" therefore fails this
 // file until it renders that game's real board here: replace its stub with the real module and what it needs.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -43,6 +45,7 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 // Beach Ball's 3D board loads lazily, so its module is loaded once here and every round below then draws it.
 await import('../src/arcade/games/beach-ball/play/Board');
+await import('../src/arcade/games/fruit-splash/play/Board');
 
 /** The host view, typed for the test boards below. */
 const View = 'View' as unknown as React.ComponentType<Record<string, unknown> & { children?: React.ReactNode }>;
