@@ -43,6 +43,7 @@ import {
   type GliderDesign,
 } from './glider';
 import { resolveFlightLook, type ResolvedFlightLook } from './look';
+import { buildRide, poseRide, rideSoftDiscs, type RideRig, type RideSoftDisc } from './ride';
 import {
   celestialOrbGeometry,
   FLIGHT_INK_THICKNESS,
@@ -89,6 +90,8 @@ export type FlightWorldOptions = {
   readonly companion?: (materials: SceneMaterials) => FlightCompanionSlot;
   readonly effects?: (materials: SceneMaterials, rider: FlightRiderRig) => FlightEffectsSlot;
   readonly rings?: (materials: SceneMaterials) => FlightRingsSlot;
+  /** Amendment 2 (#461): the Islander rides Tavi on a woven saddle in the design's colours (three/ride.ts) instead of the glider. */
+  readonly ride?: boolean;
 };
 
 type InstancedBatch = {
@@ -253,6 +256,9 @@ export class FlightWorld {
   readonly companion: FlightCompanionSlot;
   readonly effects: FlightEffectsSlot;
   readonly rings: FlightRingsSlot;
+  /** The ride, when the Islander rides Tavi (the same rig as `rider`), else null. */
+  readonly ride: RideRig | null;
+  private readonly softDiscs: RideSoftDisc[] = [];
 
   worldId: WorldId;
   look: ResolvedFlightLook;
@@ -436,7 +442,8 @@ export class FlightWorld {
     this.buildSkyGeometry();
     this.applyLights();
 
-    this.rider = buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
+    this.ride = options.ride ? buildRide(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN) : null;
+    this.rider = this.ride ?? buildFlightRider(islanderLook, mats, options.gliderDesign ?? DEFAULT_GLIDER_DESIGN);
     this.scene.add(this.rider.root);
 
     this.companion = (options.companion ?? createEmptyCompanionSlot)(mats);
@@ -469,6 +476,17 @@ export class FlightWorld {
   /** Where the rider was drawn on the last update. */
   get riderPlacementNow(): FlightRiderPlacement {
     return this.riderPlacement;
+  }
+
+  /**
+   * Where the ride's soft parts reached on the last update, null without the ride: up to 8 discs `{ x, y, r }` in
+   * world units (x along the flight, y up), now 6 (Tavi's head, the rider's head, and each wing's arm and hand),
+   * the same array each frame. They are posed that frame, hit wobble included: `update` fills them last, after
+   * the slots and the scene's matrix update, so read them after `update` returns (the leaf flick, #462, flicks
+   * the leaves they brush on the next frame's forest pass, or in a pass run after `update`).
+   */
+  get riderSoftParts(): readonly RideSoftDisc[] | null {
+    return this.ride ? this.softDiscs : null;
   }
 
   /** Swap the glider design without touching the Islander rig (hook for p2.09). */
@@ -702,7 +720,8 @@ export class FlightWorld {
     rp.clock = clock;
     rp.reducedMotion = frame.reducedMotion;
     rp.visible = frame.islander.visible ?? true;
-    poseFlightRider(this.rider, rp);
+    if (this.ride) poseRide(this.ride, rp, frame, step);
+    else poseFlightRider(this.rider, rp);
 
     const placement = this.riderPlacement;
     placement.x = islanderX;
@@ -736,6 +755,7 @@ export class FlightWorld {
     this.prevClock = clock;
     this.hasUpdated = true;
     this.scene.updateMatrixWorld(true);
+    if (this.ride) rideSoftDiscs(this.ride, this.softDiscs);
     // A world being prepared ahead gets one more piece built, after this frame's own work.
     this.advancePending();
   }
