@@ -113,7 +113,7 @@ export const MOONLIT_PALMS_RAISED: RaisedForestLook = {
       haze: '#EBAE9C', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFDCB0', shaftStrength: 0.3,
     },
     {
-      key: '#DDF0FF', keyIntensity: 2.4, rim: '#A8D8F2', rimIntensity: 1.2,
+      key: '#DDF0FF', keyIntensity: 2.5, rim: '#A8D8F2', rimIntensity: 1.2,
       hemiSky: '#BFE2F6', hemiGround: '#5C7484', hemiIntensity: 1.2, ambientIntensity: 0.22,
       haze: '#3F6F88', hazeStrength: [0.45, 0.3, 0.1], shaft: '#D6F0FF', shaftStrength: 0,
     },
@@ -505,7 +505,7 @@ export const DAWN_CANOPY_SCENERY: FlightScenery = {
 
 /**
  * Dawn Canopy's raised look: flame trees in scarlet bloom, so the canopy's lit tips and every fringe are the
- * blooms' scarlet over olive and gold leaves, with gold stamens; a warm dawn haze and long dawn rays.
+ * blooms' scarlet over olive and gold leaves, with small gold flowers; a warm dawn haze and long dawn rays.
  */
 export const DAWN_CANOPY_RAISED: RaisedForestLook = {
   canopy: ['#6E8A3A', '#9CB856', '#F2502E'],
@@ -514,7 +514,7 @@ export const DAWN_CANOPY_RAISED: RaisedForestLook = {
   fern: ['#C6D080', '#62723A'],
   fringe: ['#FF8A4C', '#FF6A3D', '#D93E24'],
   fringeFlower: '#FFD860',
-  fringeFlowerCore: '#FFF4C8',
+  fringeFlowerCore: '#FF5A36',
   trunkVine: ['#A6D676', '#7DB060'],
   trunkMoss: '#7DB060',
   skies: raisedSkies(
