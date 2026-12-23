@@ -50,9 +50,11 @@ describe('the bend', () => {
       expect(topLean(steady.b), `n ${n}`).toBeLessThan(0);
       expect(Math.abs(topLean(steady.b)), `n ${n}`).toBeCloseTo(want, 3);
       expect(sweep(tower(n, 0.5), 0.5, -1, 1).b.lean.reduce((a, l) => a + l, 0), `n ${n}`).toBeCloseTo(want, 3);
+      // Slower, it leans less: at 0.5 H/s, half as much.
+      expect(Math.abs(topLean(sweep(tower(n, -0.5), -0.5, 0.5, 1).b)), `n ${n}`).toBeCloseTo(want / 2, 3);
       // Across the tray's whole range, -0.12 to 0.12 H (0.24 s), it reaches at least 90% of that lean.
       expect(Math.abs(topLean(sweep(tower(n, -0.12), -0.12, 1, 0.24).b)), `n ${n}`).toBeGreaterThan(0.9 * want);
-      // Planted fault, lag: 0.02 s a fruit leans a two-fruit tower 0.04 H, and this fails.
+      // Planted fault, lag: 0.02 s a fruit leans a tower as far at 0.5 H/s as at 1 H/s, and this fails.
     }
   });
 
