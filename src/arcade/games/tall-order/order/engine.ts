@@ -12,11 +12,12 @@ import { validLevelId } from '../../../types';
 import { catchLine, spawnBottom } from './camera';
 import { crossingsInTick, judge } from './catch';
 import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } from './levels';
+import { END_CAP_LENGTH, landing, orderNeed, type Card } from './orders';
 import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
 import { FALL_SPEED, GLIDE_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH } from './tuning';
 
 export type OrderFruit = { n: number; kind: FruitKind; order: number; x: number; at: number; from: number };
-export type OrderCard = { index: number; kind: FruitKind; got: number };
+export type OrderCard = Card;
 export type OrderTray = { x: number; finger: { id: number; x: number } | null; glide: boolean };
 /** The fruit missed most lately, lying in the sand where they fell. */
 export const SAND_KEPT = 12;
@@ -79,7 +80,7 @@ const planRules = (level: LevelId | 'endless', rules: OrderLevel): PlanRules => 
 export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: number, helper: boolean): OrderState {
   const id = level === 'endless' ? 'endless' : level.id;
   if (id !== 'endless' && !orderLevel(id)) throw new Error(`Tall Order has no level ${id}`);
-  const s = seed >>> 0, plan = createPlan(s);
+  const s = seed >>> 0, plan = createPlan(s, roundRules(id).orderLength);
   return {
     version: 1, level: id, seed: s, helper, helped: helper, phase: 'play', tick: 0, carry: 0,
     tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
@@ -121,21 +122,27 @@ function tick(s: OrderState) {
       s.tower.shift();
       s.ribbons = s.ribbons.filter(r => r > s.height - MOST_TOWER);
     }
-    s.score++;
-    if (fruit.kind === s.card.kind) {
-      s.card.got++;
-      if (s.card.got >= rules.orderLength) {
-        s.score += rules.orderLength;
-        s.orders++;
-        s.ribbons.push(s.height);
-        s.card = { index: s.card.index + 1, kind: orderKind(s.seed, s.card.index + 1, s.card.kind), got: 0 };
-      }
-    }
+    // A kind the card needs now ticks it; any other fruit World 1 drops is needed, so it stacks as a plain catch.
+    const land = landing(s.card, fruit.kind);
+    s.score += land.points;
+    if (land.ticks) s.card.got++;
     return true;
   });
   if (judged.size) s.fruit = s.fruit.filter(f => !judged.has(f.n));
   // 5. The plan, then a new drop: drop i goes once the plan has reached it and the level's pace has passed.
-  s.plan = advancePlan(s.plan, planRules(s.level, rules), s.seed, s.outcomes, t);
+  const plan = planRules(s.level, rules);
+  s.plan = advancePlan(s.plan, plan, s.seed, s.outcomes, t);
+  // A finished order is tied off with its ribbon and earns its length; the next card is the plan's, which has read the
+  // same landing on its own clock and decided that order's length there.
+  if (s.card.got >= s.card.need) {
+    s.score += s.card.need;
+    s.orders++;
+    s.ribbons.push(s.height);
+    const index = s.card.index + 1;
+    s.card = s.plan.card.index === index
+      ? { ...s.plan.card, got: 0 }
+      : { index, kind: orderKind(s.seed, index, s.card.kind), need: orderNeed(rules.orderLength, s.plan.tick, plan.windowTicks, plan.paceTicks, plan.fall), got: 0 };
+  }
   const pending = s.plan.pending;
   if (pending && t >= earliestDrop(s.drops, s.last, rules.paceTicks)) {
     s.fruit.push({ n: pending.n, kind: pending.kind, order: pending.order, x: pending.x, at: t, from: spawnBottom(s.height) });
@@ -220,7 +227,7 @@ function validPlan(v: unknown, s: { tick: number; drops: number }): v is PlanSta
   if (!record(v) || !keys(v, ['tick', 'caught', 'card', 'air', 'drops', 'last', 'pending', 'closed'])) return false;
   const card = v.card;
   if (!whole(v.tick) || v.tick > s.tick || !whole(v.caught) || !whole(v.drops) || v.drops < s.drops || v.drops > s.drops + 1 || typeof v.closed !== 'boolean') return false;
-  if (!record(card) || !keys(card, ['index', 'kind', 'got']) || !whole(card.index) || !kind(card.kind) || !whole(card.got, 8)) return false;
+  if (!record(card) || !keys(card, ['index', 'kind', 'need', 'got']) || !whole(card.index) || !kind(card.kind) || !whole(card.need, 8) || card.need < 1 || !whole(card.got, card.need - 1)) return false;
   if (!(v.last === -1 || (whole(v.last) && v.last <= v.tick)) || !Array.isArray(v.air) || v.air.length > MOST_FALLING) return false;
   if (!v.air.every(f => record(f) && keys(f, ['n', 'order', 'at', 'from']) && whole(f.n) && f.n < (v.drops as number) && whole(f.order) && whole(f.at) && real(f.from))) return false;
   const pending = v.pending;
@@ -254,8 +261,13 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!Array.isArray(v.ribbons) || !v.ribbons.every((r, i, all) => whole(r) && r >= lowest && r <= caught && (i === 0 || r > (all[i - 1] as number)))) return false;
   if (!whole(v.orders) || v.ribbons.length > v.orders || (caught <= MOST_TOWER && v.orders !== v.ribbons.length)) return false;
   const rules = roundRules(level as LevelId | 'endless'), card = v.card;
-  if (!record(card) || !keys(card, ['index', 'kind', 'got']) || card.index !== v.orders || !kind(card.kind) || !whole(card.got, rules.orderLength - 1)) return false;
-  if (!whole(v.score) || v.score !== caught + v.orders * rules.orderLength) return false;
+  const full = rules.orderLength, short = Math.min(full, END_CAP_LENGTH);
+  if (!record(card) || !keys(card, ['index', 'kind', 'need', 'got']) || card.index !== v.orders || !kind(card.kind) || (card.need !== full && card.need !== short) || !whole(card.got, (card.need as number) - 1)) return false;
+  // Points: one per catch, and each finished order's length. Orders cut at the end are all after the full ones.
+  if (!whole(v.score)) return false;
+  const bonus = v.score - caught - v.orders * short;
+  if (full === short ? bonus !== 0 : bonus < 0 || bonus % (full - short) !== 0 || bonus / (full - short) > v.orders) return false;
+  if (card.need === full && full !== short && bonus / (full - short) !== v.orders) return false;
   if (!Array.isArray(v.sand) || v.sand.length > Math.min(SAND_KEPT, missed) || !v.sand.every(f => record(f) && keys(f, ['kind', 'x']) && kind(f.kind) && real(f.x))) return false;
   if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops })) return false;
   if (v.phase === 'end' && (v.fruit.length || !v.plan.closed)) return false;
