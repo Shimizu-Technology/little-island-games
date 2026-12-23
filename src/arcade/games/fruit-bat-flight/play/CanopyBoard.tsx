@@ -12,18 +12,18 @@ import type { ArcadeResult } from '../../../types';
 import { equation } from '../../scrolling/content';
 import type { LagoonInsets } from '../../scrolling/Board';
 import { RING_RADIUS, type CanopyCue, type CanopyLevel, type CanopyResult, type CanopyView, type RingIndex } from '../flight/canopy';
-import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
+import type { FlightRingsExtra } from '../three/rings';
 import { flightGlider } from '../three/gliders';
 import type { OutfitId } from '../../../progress';
 import { flightView, projectFlightPoint } from '../three/view';
 import { canopyHudFit, canopyHudItems, canopySumCap, HUD_STYLE, hudBox, textWidth } from './layout';
 import { announce, useScreenReader } from './announce';
 import { CanopyRun, canopyTone, type CanopyHud } from './canopyRun';
+import { createCanopyStage } from './canopyStage';
 import { CANOPY_SURFACE_LABEL, describeQuestion, ringLabel, sayRight, sayWrong } from './canopyWords';
 import { canopyKey } from './keys';
 import { RingButton } from './RingButton';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
-import { FlightStage } from './scene';
 import { FlightSurface } from './Surface';
 import { flightTerminal } from './words';
 
@@ -34,7 +34,10 @@ export type CanopyBoardProps = {
   helper: boolean;
   active: boolean;
   atmosphere?: Atmosphere;
-  /** The saved outfit: the Islander flies the glider it opens (three/gliders.ts), as in the flying worlds (#193). */
+  /**
+   * The saved outfit: the Islander flies the glider it opens (three/gliders.ts), as in the flying worlds (#193). Where
+   * Number Canopy rides ('learn' in RIDE_LOOK), it is the saddle the outfit maps to.
+   */
   outfit?: OutfitId;
   /** `helped` is the rules' own: Helper was on, or a ring was wrong, at some point this round. */
   onResult: (result: ArcadeResult, helped: boolean) => void;
@@ -67,8 +70,8 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const [look] = useState(islander);
   const [run] = useState(() => new CanopyRun(level, seed, helper));
   const [glider] = useState(() => flightGlider(outfit));
-  // Number Canopy keeps Sunset Forest's scenery in this build.
-  const stage = useMemo(() => new FlightStage({ world: 'w1', look, atmosphere, rings: createRingsSlot, gliderDesign: glider }),
+  // Sunset Forest's scenery; with 'learn' in RIDE_LOOK, the ride through the raised forest (play/canopyStage.ts, #465).
+  const stage = useMemo(() => createCanopyStage(look, atmosphere, glider),
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run, look]);
