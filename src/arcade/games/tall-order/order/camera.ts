@@ -33,18 +33,21 @@ export const createCamera = (): CameraEase => ({ from: 0, at: -1 });
 /** The ease's shape: smooth at both ends, and only ever rising. */
 export const cameraEase = (u: number) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
 
-/** The camera's bottom edge on a tick, `caught` fruit caught, eased toward its follow target. */
-export function cameraBottom(c: CameraEase, caught: number, tick: number): number {
+/**
+ * The camera's bottom edge on a tick, `caught` fruit caught, eased toward its follow target over `easeTicks` (the
+ * round's tuning, at most the Feel limit's 0.6 s).
+ */
+export function cameraBottom(c: CameraEase, caught: number, tick: number, easeTicks = CAMERA_EASE_TICKS): number {
   const target = followBottom(caught);
   if (c.at < 0) return target;
-  const u = (tick - c.at) / CAMERA_EASE_TICKS;
+  const u = (tick - c.at) / easeTicks;
   return u >= 1 ? target : c.from + (target - c.from) * cameraEase(u);
 }
 
 /** The camera after a tick's catches took the count from `before` to `after`: a raised target starts a new ease from where the camera stands. */
-export function followCamera(c: CameraEase, before: number, after: number, tick: number): CameraEase {
+export function followCamera(c: CameraEase, before: number, after: number, tick: number, easeTicks = CAMERA_EASE_TICKS): CameraEase {
   if (followBottom(after) === followBottom(before)) return c;
-  return { from: cameraBottom(c, before, tick), at: tick };
+  return { from: cameraBottom(c, before, tick, easeTicks), at: tick };
 }
 
 /** Refuses an ease no round reaches, `caught` fruit caught on tick `tick`. */

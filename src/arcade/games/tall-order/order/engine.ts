@@ -4,21 +4,32 @@
  *
  * Tick order, every 1/240 s: the tray (finger or glide), the tower's spring, fruit moving, judging in order of each
  * crossing's moment, then the plan and new drops, then the camera. The tower bends as the tray moves (tower.ts) and
- * the camera eases up after each catch that raises its follow target (camera.ts). Helper is recorded (a helped round
- * counts as helped) but changes nothing in play until `order p1.05`.
+ * the camera eases up after each catch that raises its follow target (camera.ts).
+ *
+ * Helper (spec-tall-order: "Helper"; design note order p1.01, section 1): fruit dropped while it is on fall at 0.26 H/s,
+ * and a catch judged while it is on uses the 0.22 H tray and the 0.10 H tower reach. Each fruit keeps the speed it
+ * dropped with, so switching mid-round changes the next drop and the next catch, never the fruit in the air. World 1's
+ * plan runs on the Helper-off fall whatever Helper does, and the round drops its drops in its order, each once the
+ * plan has reached it and the level's pace has passed: the same fruit, in the same order, for the same catches and
+ * misses. A round counts as helped from the first moment Helper was on.
+ *
+ * Pausing (spec-tall-order: "Pausing"): `pause` lets go of the tray and holds the round where it is; `resume` waits for a
+ * tap, which starts a 3, 2, 1 count of 1.5 s, then the round carries on exactly. Nothing steers until a touch that
+ * starts after the count. Held, the round takes no time; the count's ticks are its own.
  */
 import type { ArcadeEngine, ArcadeResult, LevelId } from '../../../types';
 import { validLevelId } from '../../../types';
-import { catchLine, createCamera, followCamera, spawnBottom, validCamera, type CameraEase } from './camera';
+import { CAMERA_EASE_TICKS, catchLine, createCamera, followCamera, spawnBottom, validCamera, type CameraEase } from './camera';
 import { crossingsInTick, judge } from './catch';
 import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } from './levels';
 import { END_CAP_LENGTH, END_CAP_TICKS, landing, longestDropGap, orderNeed, type Card } from './orders';
 import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
 import { bendStep, catchPiece, createBend, topOffset, validBend, type TowerBend } from './tower';
-import { FALL_SPEED, GLIDE_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH } from './tuning';
+import { COUNT_TICKS, FALL_SPEED, FEEL_EASE_SECONDS, FEEL_FALL_SPEED, GLIDE_STEP, HELPER_FALL_SPEED, HELPER_TOWER_REACH, HELPER_TRAY_WIDTH, KEY_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TOWER_REACH, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH, ticks as toTicks } from './tuning';
 import { keys, real, record } from './valid';
 
-export type OrderFruit = { n: number; kind: FruitKind; order: number; x: number; at: number; from: number };
+/** A falling fruit: its drop number, kind, order, place, the tick it dropped on, its spawn bottom and its own fall speed. */
+export type OrderFruit = { n: number; kind: FruitKind; order: number; x: number; at: number; from: number; fall: number };
 export type OrderCard = Card;
 export type OrderTray = { x: number; finger: { id: number; x: number } | null; glide: boolean };
 /** The fruit missed most lately, lying in the sand where they fell. */
@@ -31,6 +42,20 @@ export const MOST_FALLING = 8;
  */
 export const MOST_TOWER = 2000;
 
+/**
+ * A round's tuning inside the Feel limits: the Helper-off fall speed (0.32 H/s, tuned up to 0.33) and the camera ease
+ * in ticks (0.5 s, up to 0.6 s). Helper's 0.26 H/s is never tuned, and the Helper-off fall stays faster than it.
+ */
+export type OrderTune = { fall: number; easeTicks: number };
+export const ORDER_TUNE: OrderTune = { fall: FALL_SPEED, easeTicks: CAMERA_EASE_TICKS };
+const FEEL_EASE_TICKS = toTicks(FEEL_EASE_SECONDS);
+export const validTune = (v: unknown): v is OrderTune =>
+  record(v) && keys(v, ['fall', 'easeTicks']) && real(v.fall) && v.fall > HELPER_FALL_SPEED && v.fall <= FEEL_FALL_SPEED && Number.isInteger(v.easeTicks) && (v.easeTicks as number) >= 1 && (v.easeTicks as number) <= FEEL_EASE_TICKS;
+/** Held by Pause: "paused", then waiting for the tap ("tap"), then counting 3, 2, 1 ("count"); "none" while playing. */
+export type OrderHold = 'none' | 'paused' | 'tap' | 'count';
+/** The keys steering the tray on the web: -1 left, 1 right, 0 none. */
+export type OrderKey = -1 | 0 | 1;
+
 export type OrderState = {
   version: 1;
   level: LevelId | 'endless';
@@ -38,6 +63,12 @@ export type OrderState = {
   helper: boolean;
   /** Helper was on at some moment of the round. */
   helped: boolean;
+  tune: OrderTune;
+  /** Pause's hold, and the count's ticks left. */
+  hold: OrderHold;
+  count: number;
+  /** The arrow keys (or A and D) held, while no finger steers. */
+  key: OrderKey;
   /** "play", then "end" when the last fruit has landed after the drop window, or "finished" when Free Play is finished. */
   phase: 'play' | 'end' | 'finished';
   tick: number;
@@ -78,25 +109,39 @@ export type OrderInput =
   /** The system took the touch away: the steering finger lets go, wherever it is. */
   | { type: 'cancel' }
   | { type: 'helper'; on: boolean }
+  /** Pause: let go of the tray and hold the round where it is. Resume: wait for the tap. */
+  | { type: 'pause' }
+  | { type: 'resume' }
+  /** The tap that starts the 3, 2, 1 count, from the keyboard or a screen reader; a touch down does the same. */
+  | { type: 'tap' }
+  /** The web's arrow keys (and A and D): which way they move the tray, 0 when none is held. */
+  | { type: 'keys'; dir: OrderKey }
   | { type: 'finish' };
 
 export const clampTray = (x: number) => Math.max(-TRAY_RANGE, Math.min(TRAY_RANGE, x));
-const planRules = (level: LevelId | 'endless', rules: OrderLevel): PlanRules => ({ paceTicks: rules.paceTicks, orderLength: rules.orderLength, windowTicks: level === 'endless' ? null : ROUND_TICKS, fall: FALL_SPEED });
+/** The plan always runs on the Helper-off fall: the reference the round's drops follow, Helper on or off. */
+const planRules = (level: LevelId | 'endless', rules: OrderLevel, tune: OrderTune): PlanRules => ({ paceTicks: rules.paceTicks, orderLength: rules.orderLength, windowTicks: level === 'endless' ? null : ROUND_TICKS, fall: tune.fall });
 
-export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: number, helper: boolean): OrderState {
+export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: number, helper: boolean, tuning: Partial<OrderTune> = {}): OrderState {
   const id = level === 'endless' ? 'endless' : level.id;
   if (id !== 'endless' && !orderLevel(id)) throw new Error(`Tall Order has no level ${id}`);
+  const tune = { ...ORDER_TUNE, ...tuning };
+  if (!validTune(tune)) throw new Error('Tall Order tuning is outside the Feel limits');
   const s = seed >>> 0, plan = createPlan(s, roundRules(id).orderLength);
   return {
-    version: 1, level: id, seed: s, helper, helped: helper, phase: 'play', tick: 0, carry: 0,
+    version: 1, level: id, seed: s, helper, helped: helper, tune, hold: 'none', count: 0, key: 0, phase: 'play', tick: 0, carry: 0,
     tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], bend: createBend(0), camera: createCamera(), ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
     outcomes: [], drops: 0, last: -1, plan, missed: 0, sand: [], event: 0,
   };
 }
 
-/** The tray's part of a tick: a gliding tray moves toward its finger at 3 H/s and then follows it 1:1. */
-function moveTray(tray: OrderTray): OrderTray {
-  if (!tray.finger || !tray.glide) return tray;
+/**
+ * The tray's part of a tick: a gliding tray moves toward its finger at 3 H/s and then follows it 1:1. With no finger
+ * down, a held arrow key moves it at 1 H/s, stopping at the edge of its range.
+ */
+function moveTray(tray: OrderTray, key: OrderKey): OrderTray {
+  if (!tray.finger) return key ? { ...tray, x: clampTray(tray.x + key * KEY_STEP) } : tray;
+  if (!tray.glide) return tray;
   const target = clampTray(tray.finger.x), gap = target - tray.x;
   if (Math.abs(gap) <= GLIDE_STEP) return { ...tray, x: target, glide: false };
   return { ...tray, x: tray.x + Math.sign(gap) * GLIDE_STEP };
@@ -106,18 +151,20 @@ function tick(s: OrderState) {
   const t = s.tick + 1, rules = roundRules(s.level);
   // 1. The tray. 2. The tower's spring: the top fruit's bent place at the tick's start and end, for the catch.
   const tray0 = s.tray.x;
-  s.tray = moveTray(s.tray);
+  s.tray = moveTray(s.tray, s.key);
   const tray1 = s.tray.x, before = s.height;
   let top0 = tray0 + topOffset(s.bend, s.tick, tray0);
   s.bend = bendStep(s.bend, tray1);
   let top1 = tray1 + topOffset(s.bend, t, tray1);
   // 3. Fruit moving, and 4. judging, in order of each crossing's moment.
-  const falling = s.fruit.map(f => ({ n: f.n, b0: bottomAt(f.from, f.at, t - 1, FALL_SPEED), b1: bottomAt(f.from, f.at, t, FALL_SPEED) }));
+  // Each fruit falls at the speed it dropped with; the catch zone is Helper's while Helper is on as it is judged.
+  const falling = s.fruit.map(f => ({ n: f.n, b0: bottomAt(f.from, f.at, t - 1, f.fall), b1: bottomAt(f.from, f.at, t, f.fall) }));
+  const trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, reach = s.helper ? HELPER_TOWER_REACH : TOWER_REACH;
   const judged = new Set<number>();
   crossingsInTick(falling, catchLine(s.height), STEP_HEIGHT, (n, f) => {
     judged.add(n);
     const fruit = s.fruit.find(item => item.n === n)!;
-    const caught = judge(fruit.x, tray0, tray1, top0, top1, f, s.height, TRAY_WIDTH);
+    const caught = judge(fruit.x, tray0, tray1, top0, top1, f, s.height, trayWidth, reach);
     s.outcomes[n] = caught ? 1 : 0;
     s.event++;
     if (!caught) {
@@ -142,7 +189,7 @@ function tick(s: OrderState) {
   });
   if (judged.size) s.fruit = s.fruit.filter(f => !judged.has(f.n));
   // 5. The plan, then a new drop: drop i goes once the plan has reached it and the level's pace has passed.
-  const plan = planRules(s.level, rules);
+  const plan = planRules(s.level, rules, s.tune);
   s.plan = advancePlan(s.plan, plan, s.seed, s.outcomes, t);
   // A finished order is tied off with its ribbon and earns its length; the next card is the plan's, which has read the
   // same landing on its own clock and decided that order's length there.
@@ -157,28 +204,43 @@ function tick(s: OrderState) {
   }
   const pending = s.plan.pending;
   if (pending && t >= earliestDrop(s.drops, s.last, rules.paceTicks)) {
-    s.fruit.push({ n: pending.n, kind: pending.kind, order: pending.order, x: pending.x, at: t, from: spawnBottom(s.height) });
+    s.fruit.push({ n: pending.n, kind: pending.kind, order: pending.order, x: pending.x, at: t, from: spawnBottom(s.height), fall: s.helper ? HELPER_FALL_SPEED : s.tune.fall });
     s.drops++;
     s.last = t;
     s.plan = takeDrop(s.plan);
     s.event++;
   }
   // 6. The camera: a catch that raised its follow target starts an ease up.
-  s.camera = followCamera(s.camera, before, s.height, t);
+  s.camera = followCamera(s.camera, before, s.height, t, s.tune.easeTicks);
   s.tick = t;
   if (s.plan.closed && !s.fruit.length) { s.phase = 'end'; s.event++; }
 }
 
-const copy = (s: OrderState): OrderState => ({ ...s, tray: { ...s.tray, finger: s.tray.finger && { ...s.tray.finger } }, fruit: [...s.fruit], tower: [...s.tower], ribbons: [...s.ribbons], card: { ...s.card }, outcomes: [...s.outcomes], sand: [...s.sand] });
+const copy = (s: OrderState): OrderState => ({ ...s, tune: { ...s.tune }, tray: { ...s.tray, finger: s.tray.finger && { ...s.tray.finger } }, fruit: [...s.fruit], tower: [...s.tower], ribbons: [...s.ribbons], card: { ...s.card }, outcomes: [...s.outcomes], sand: [...s.sand] });
+
+const LET_GO = (tray: OrderTray): OrderTray => ({ x: tray.x, finger: null, glide: false });
 
 export function orderReduce(s: OrderState, input: OrderInput): OrderState {
   if (!input || s.phase !== 'play') return s;
   switch (input.type) {
     case 'helper':
-      return typeof input.on === 'boolean' ? { ...s, helper: input.on, helped: s.helped || input.on } : s;
+      return typeof input.on === 'boolean' && input.on !== s.helper ? { ...s, helper: input.on, helped: s.helped || input.on } : s;
     case 'finish':
       return s.level === 'endless' ? { ...s, phase: 'finished', event: s.event + 1 } : s;
+    case 'pause':
+      // Pause lets go of the tray and the keys, and holds the round exactly where it is.
+      return s.hold === 'paused' ? s : { ...s, hold: 'paused', count: 0, key: 0, tray: LET_GO(s.tray) };
+    case 'resume':
+      return s.hold === 'paused' ? { ...s, hold: 'tap' } : s;
+    case 'tap':
+      return s.hold === 'tap' ? { ...s, hold: 'count', count: COUNT_TICKS } : s;
+    case 'keys':
+      // Keys steer only in play: a key held through the count waits for its next press.
+      if (s.hold !== 'none' || (input.dir !== -1 && input.dir !== 0 && input.dir !== 1) || input.dir === s.key) return s;
+      return { ...s, key: input.dir };
     case 'down': {
+      // Held by Pause, a touch never steers: the tap that starts the count, and any touch during it, are stale.
+      if (s.hold !== 'none') return s.hold === 'tap' ? { ...s, hold: 'count', count: COUNT_TICKS } : s;
       // The first finger down steers; other fingers do nothing until it lifts. Only sideways position counts.
       if (s.tray.finger || !Number.isFinite(input.id) || !Number.isFinite(input.x)) return s;
       const finger = { id: input.id, x: input.x };
@@ -191,22 +253,30 @@ export function orderReduce(s: OrderState, input: OrderInput): OrderState {
       return { ...s, tray: s.tray.glide ? { ...s.tray, finger } : { x: clampTray(input.x), finger, glide: false } };
     }
     case 'up':
-      return s.tray.finger && s.tray.finger.id === input.id ? { ...s, tray: { x: s.tray.x, finger: null, glide: false } } : s;
+      return s.tray.finger && s.tray.finger.id === input.id ? { ...s, tray: LET_GO(s.tray) } : s;
     case 'cancel':
-      return s.tray.finger ? { ...s, tray: { x: s.tray.x, finger: null, glide: false } } : s;
+      return s.tray.finger ? { ...s, tray: LET_GO(s.tray) } : s;
     default:
       return s;
   }
 }
 
+/**
+ * `dt` seconds of play, in whole ticks with the remainder carried. Paused or waiting for the tap, the round takes no
+ * time. During the 3, 2, 1 count each tick counts down, and the round's own clock and every fruit stand still, so a
+ * round paused at any moment ends exactly like one never paused.
+ */
 export function orderStep(s: OrderState, input: OrderInput, dt: number): OrderState {
   if (!input || input.type !== 'tick') return orderReduce(s, input);
-  if (s.phase !== 'play' || !Number.isFinite(dt) || dt <= 0) return s;
+  if (s.phase !== 'play' || s.hold === 'paused' || s.hold === 'tap' || !Number.isFinite(dt) || dt <= 0) return s;
   const total = s.carry + Math.min(MAX_STEP_SECONDS, dt),
     count = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next = copy(s);
   next.carry = total - count / TICKS_PER_SECOND;
-  for (let i = 0; i < count && next.phase === 'play'; i++) tick(next);
+  for (let i = 0; i < count && next.phase === 'play'; i++) {
+    if (next.hold !== 'count') { tick(next); continue; }
+    if (--next.count <= 0) { next.count = 0; next.hold = 'none'; }
+  }
   if (next.phase !== 'play') next.carry = 0;
   return next;
 }
@@ -229,8 +299,8 @@ const KINDS: readonly string[] = FRUIT_KINDS;
 const kind = (v: unknown): v is FruitKind => typeof v === 'string' && KINDS.includes(v);
 const whole = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
 
-function validFruit(v: unknown, tick: number, drops: number, height: number): v is OrderFruit {
-  return record(v) && keys(v, ['n', 'kind', 'order', 'x', 'at', 'from']) && whole(v.n) && v.n < drops && kind(v.kind) && whole(v.order) && real(v.x) && Math.abs(v.x) <= LANDING_RANGE && whole(v.at) && v.at <= tick && real(v.from) && v.from >= 1 && v.from <= spawnBottom(height) + 1e-9;
+function validFruit(v: unknown, tick: number, drops: number, height: number, tune: OrderTune): v is OrderFruit {
+  return record(v) && keys(v, ['n', 'kind', 'order', 'x', 'at', 'from', 'fall']) && (v.fall === tune.fall || v.fall === HELPER_FALL_SPEED) && whole(v.n) && v.n < drops && kind(v.kind) && whole(v.order) && real(v.x) && Math.abs(v.x) <= LANDING_RANGE && whole(v.at) && v.at <= tick && real(v.from) && v.from >= 1 && v.from <= spawnBottom(height) + 1e-9;
 }
 
 function validPlan(v: unknown, s: { tick: number; drops: number }): v is PlanState {
@@ -250,16 +320,21 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!record(v) || v.version !== 1) return false;
   const level = v.level;
   if (!(level === 'endless' || (validLevelId(level) && orderLevel(level)))) return false;
-  if (!whole(v.seed, 0xffffffff) || typeof v.helper !== 'boolean' || typeof v.helped !== 'boolean' || (v.helper && !v.helped)) return false;
+  if (!whole(v.seed, 0xffffffff) || typeof v.helper !== 'boolean' || typeof v.helped !== 'boolean' || (v.helper && !v.helped) || !validTune(v.tune)) return false;
+  const tune = v.tune;
+  // Held, nothing steers; only the count has ticks left, at most its 1.5 s.
+  if (!(v.hold === 'none' || v.hold === 'paused' || v.hold === 'tap' || v.hold === 'count') || !whole(v.count, COUNT_TICKS) || (v.hold === 'count') !== (v.count > 0)) return false;
+  if (!(v.key === -1 || v.key === 0 || v.key === 1) || (v.hold !== 'none' && v.key !== 0)) return false;
   if (v.phase !== 'play' && v.phase !== 'end' && !(v.phase === 'finished' && level === 'endless')) return false;
   if (!whole(v.tick) || !real(v.carry) || v.carry < -1e-6 || v.carry >= 1 / TICKS_PER_SECOND) return false;
   const tray = v.tray;
   if (!record(tray) || !keys(tray, ['x', 'finger', 'glide']) || !real(tray.x) || Math.abs(tray.x) > TRAY_RANGE || typeof tray.glide !== 'boolean') return false;
   if (!(tray.finger === null || (record(tray.finger) && keys(tray.finger, ['id', 'x']) && real(tray.finger.id) && real(tray.finger.x))) || (tray.glide && tray.finger === null)) return false;
+  if (v.hold !== 'none' && tray.finger !== null) return false;
   if (!whole(v.drops) || !(v.last === -1 || (whole(v.last) && v.last <= v.tick)) || (v.drops === 0) !== (v.last === -1)) return false;
   if (!whole(v.height) || !Array.isArray(v.tower) || v.tower.length !== Math.min(v.height, MOST_TOWER) || !v.tower.every(kind)) return false;
   if (!validBend(v.bend, v.height, v.tick, TRAY_RANGE, LANDING_RANGE) || !validCamera(v.camera, v.height, v.tick)) return false;
-  if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number, v.height as number))) return false;
+  if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number, v.height as number, tune))) return false;
   if (!Array.isArray(v.outcomes) || v.outcomes.length > v.drops || !v.outcomes.every(o => o === 0 || o === 1)) return false;
   // Every dropped fruit is either falling or judged, never both.
   const falling = new Set(v.fruit.map(f => f.n));
@@ -279,13 +354,16 @@ export function validateOrder(v: unknown): v is OrderState {
   const bonus = v.score - caught - v.orders * short;
   if (full === short ? bonus !== 0 : bonus < 0 || bonus % (full - short) !== 0 || bonus / (full - short) > v.orders) return false;
   if (card.need === full && full !== short && bonus / (full - short) !== v.orders) return false;
+  // Every finished order's fruit and the open card's are among the catches (plain catches only add to them).
+  const kFull = full === short ? v.orders : bonus / (full - short);
+  if (caught < kFull * full + (v.orders - kFull) * short + (card.got as number)) return false;
   if (!Array.isArray(v.sand) || v.sand.length > Math.min(SAND_KEPT, missed) || !v.sand.every(f => record(f) && keys(f, ['kind', 'x']) && kind(f.kind) && real(f.x))) return false;
   if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops })) return false;
   // A cut order shows only near the window's end on the plan clock, and Free Play cuts none.
   const cut = full !== short && (card.need === short || bonus / (full - short) !== v.orders);
-  if (cut && (level === 'endless' || v.plan.tick < ROUND_TICKS - END_CAP_TICKS - longestDropGap(rules.paceTicks))) return false;
+  if (cut && (level === 'endless' || v.plan.tick < ROUND_TICKS - END_CAP_TICKS - longestDropGap(rules.paceTicks, tune.fall))) return false;
   if (v.phase === 'end' && (v.fruit.length || !v.plan.closed)) return false;
-  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'bend', 'camera', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
+  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'tune', 'hold', 'count', 'key', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'bend', 'camera', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
 }
 
 export const orderEngine: ArcadeEngine<OrderState, OrderInput> = {

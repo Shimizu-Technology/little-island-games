@@ -2,6 +2,10 @@
  * order p1.02 (issue #498): Tall Order's stand-in board. Touch and mouse drags move the tray (a mouse has no touch
  * identifier and is finger 0), only the sideways position counts, the first finger steers and others do nothing until
  * it lifts, and Free Play's Finish ends the round. The board runs the real engine on the arcade's shared loop.
+ *
+ * order p1.05 (issue #501): coming back from Pause, and after the screen changes size, nothing moves until a tap, which
+ * starts the 3, 2, 1 count; only a touch that starts after the count steers. On the web the arrow keys (and A and D)
+ * move the tray, and Escape pauses. Helper draws the wider tray.
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -14,14 +18,35 @@ vi.mock('react-native', () => ({ View: 'View', Text: 'Text', AppState: { addEven
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 
 let root: TestRenderer.ReactTestRenderer | undefined;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('requestAnimationFrame', () => 1); vi.stubGlobal('cancelAnimationFrame', () => {}); });
+/** The loop's frames, run by hand; and the window's key listeners. */
+let frames = new Map<number, FrameRequestCallback>(), nextFrame = 0, listeners: Record<string, ((e: object) => void)[]> = {};
+beforeEach(() => {
+  frames = new Map(); listeners = {};
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++nextFrame, cb); return nextFrame; });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id); });
+  vi.stubGlobal('window', {
+    addEventListener: (type: string, fn: (e: object) => void) => { (listeners[type] ??= []).push(fn); },
+    removeEventListener: (type: string, fn: (e: object) => void) => { listeners[type] = (listeners[type] ?? []).filter(f => f !== fn); },
+  });
+});
+let now = 1000;
+/** Runs the loop's frames for `seconds`, at 60 a second. */
+async function run(seconds: number) {
+  await act(async () => {
+    for (let i = 0; i < Math.round(seconds * 60) + 1; i++) { now += 1000 / 60; const next = [...frames.values()]; frames.clear(); for (const cb of next) cb(now); }
+  });
+}
+const key = async (type: 'keydown' | 'keyup', code: string, k = code) => {
+  await act(async () => { for (const fn of listeners[type] ?? []) fn({ type, code, key: k, repeat: false, preventDefault() {} }); });
+};
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 const W = 390, H = 700, frame = orderBoardFrame(W, H);
-async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true) {
+async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true, opts: { helper?: boolean; width?: number; height?: number; onPause?: () => void } = {}) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const at = level === 'endless' ? level : orderLevel(level)!;
-  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={W} height={H} onResult={onResult}/>;
+  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={opts.helper ?? false} active={on} width={opts.width ?? W} height={opts.height ?? H} onResult={onResult} onPause={opts.onPause}/>;
   if (root) await act(async () => { root!.update(element(active)); });
   else await act(async () => { root = TestRenderer.create(element(active)); });
   return root!.root.findByProps({ testID: 'order-board' });
@@ -29,6 +54,9 @@ async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), act
 /** A touch at a point, as React Native's responder hands it over: a changed touch with its identifier, or a mouse with none. */
 const touch = (x: number, y: number, id?: number) => ({ nativeEvent: { changedTouches: [{ ...(id === undefined ? {} : { identifier: id }), locationX: x, locationY: y }] } });
 const trayLeft = () => root!.root.findByProps({ testID: 'order-tray' }).props.style.left as number;
+const trayWidth = () => root!.root.findByProps({ testID: 'order-tray' }).props.style.width as number;
+const shown = (testID: string) => root!.root.findAllByProps({ testID }).length > 0;
+const counted = () => root!.root.findByProps({ testID: 'order-count' }).props.accessibilityLabel as string;
 const pointAt = (x: number) => frame.middle + x * frame.h;
 const send = async (surface: ReactTestInstance, handler: string, event: object) => { await act(async () => { surface.props[handler](event); }); };
 
@@ -77,7 +105,7 @@ describe('the stand-in board', () => {
     expect(trayLeft() - start).toBeCloseTo(-0.04 * frame.h, 6);
   });
 
-  it('a pause with a finger down drops that finger: after it, a new touch with a new id steers', async () => {
+  it('a pause with a finger down drops that finger; coming back, a tap starts the 3, 2, 1 count, and only a touch after it steers', async () => {
     let surface = await board();
     const start = trayLeft();
     await send(surface, 'onResponderGrant', touch(pointAt(0.05), 300, 101));
@@ -87,11 +115,84 @@ describe('the stand-in board', () => {
     await act(async () => { surface.props.onResponderTerminate(); });
     await send(surface, 'onResponderRelease', touch(pointAt(0.05), 300, 101));
     surface = await board('w1-1', vi.fn(), true);
+    // Nothing moves until a tap.
+    expect(shown('order-tap')).toBe(true);
+    await run(1);
+    expect(shown('order-tap')).toBe(true);
+    // The tap starts the count, and never steers.
     await send(surface, 'onResponderGrant', touch(pointAt(-0.03), 300, 102));
-    expect(trayLeft() - start).toBeCloseTo(-0.03 * frame.h, 6);
-    // And the old finger, still down from before, no longer steers.
+    expect(trayLeft() - start).toBeCloseTo(0.05 * frame.h, 6);
+    expect(shown('order-tap')).toBe(false);
+    expect(counted()).toBe('3');
+    await run(0.6);
+    expect(counted()).toBe('2');
+    // A touch during the count, and the finger kept down from the tap, never steer.
+    await send(surface, 'onResponderStart', touch(pointAt(0.08), 300, 103));
+    await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 102));
+    await run(1);
+    expect(shown('order-count')).toBe(false);
+    await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 102));
     await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 101));
+    expect(trayLeft() - start).toBeCloseTo(0.05 * frame.h, 6);
+    // A new touch after the count steers.
+    await send(surface, 'onResponderEnd', touch(pointAt(0.1), 300, 102));
+    await send(surface, 'onResponderStart', touch(pointAt(-0.03), 300, 104));
     expect(trayLeft() - start).toBeCloseTo(-0.03 * frame.h, 6);
+  });
+
+  it('turning the iPad mid-round holds the round as Pause does; the opening layout holds nothing', async () => {
+    await board();
+    await board('w1-1', vi.fn(), true, { width: 700, height: 390 });
+    expect(shown('order-tap')).toBe(false);
+    await run(0.5);
+    await board('w1-1', vi.fn(), true, { width: 390, height: 700 });
+    expect(shown('order-tap')).toBe(true);
+  });
+
+  it('on the web, the arrow keys and A and D move the tray at 1 H/s, Space taps after Pause, and Escape pauses as it comes up', async () => {
+    const onPause = vi.fn();
+    await board('w1-1', vi.fn(), true, { onPause });
+    const start = trayLeft();
+    await run(0.01);
+    await key('keydown', 'ArrowRight');
+    await run(0.05);
+    await key('keyup', 'ArrowRight');
+    // 0.05 s at 1 H/s, give or take one frame.
+    expect((trayLeft() - start) / frame.h).toBeGreaterThan(0.04);
+    expect((trayLeft() - start) / frame.h).toBeLessThan(0.07);
+    const right = trayLeft();
+    await run(0.2);
+    expect(trayLeft()).toBe(right);
+    await key('keydown', 'KeyA', 'a');
+    await run(0.5);
+    await key('keyup', 'KeyA', 'a');
+    expect((trayLeft() - start) / frame.h).toBeCloseTo(-0.12, 6);
+    await key('keydown', 'KeyD', 'd');
+    await run(0.05);
+    await key('keyup', 'KeyD', 'd');
+    expect(trayLeft()).toBeGreaterThan(start - 0.12 * frame.h);
+    // Escape opens Pause on its way up, never on its way down.
+    await key('keydown', 'Escape');
+    expect(onPause).not.toHaveBeenCalled();
+    await key('keyup', 'Escape');
+    expect(onPause).toHaveBeenCalledTimes(1);
+    // A keyup with no keydown here (one that closed the sheet) opens nothing.
+    await key('keyup', 'Escape');
+    expect(onPause).toHaveBeenCalledTimes(1);
+    await board('w1-1', vi.fn(), false, { onPause });
+    await board('w1-1', vi.fn(), true, { onPause });
+    expect(shown('order-tap')).toBe(true);
+    await key('keydown', 'Space', ' ');
+    expect(counted()).toBe('3');
+  });
+
+  it('Helper draws the wider tray: 0.22 H against 0.18 H', async () => {
+    await board();
+    expect(trayWidth() / frame.h).toBeCloseTo(0.18, 9);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await board('w1-1', vi.fn(), true, { helper: true });
+    expect(trayWidth() / frame.h).toBeCloseTo(0.22, 9);
   });
 
   it('a mouse drag, with no touch identifier, moves the tray in the web build', async () => {

@@ -26,6 +26,6 @@ export const orderPlay: ArcadePlay = {
   learningSkill: () => null,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
-    return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} onResult={p.onResult} onEnd={p.onEnd}/></Suspense>;
+    return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause}/></Suspense>;
   },
 };
