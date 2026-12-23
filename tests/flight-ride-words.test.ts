@@ -80,7 +80,8 @@ function surfaces(m: Loaded, level: ArcadeLevel | 'endless') {
     keys.add((m.play.startSpeech ?? m.play.speech)(learning, together, level));
   }
   expect(keys.size, String(level === 'endless' ? level : level.id)).toBe(1);
-  const el = m.play.Teach!({ learning, together: false, level, active: true, outfit: 'explorer', onTone: () => {} } as never) as unknown as El;
+  const Teach = m.play.Teach as (p: object) => unknown;
+  const el = Teach({ learning, together: false, level, active: true, outfit: 'explorer', onTone: () => {} } as never) as unknown as El;
   return {
     key: [...keys][0],
     detail: m.play.teachingDetail!(learning, false, level),

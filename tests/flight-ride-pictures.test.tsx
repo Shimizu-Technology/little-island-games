@@ -51,7 +51,7 @@ async function draw(outfit: (typeof OUTFITS)[number], alone: boolean, size = 91)
   return tree!.root;
 }
 const ids = (root: ReactTestInstance) => root.findAll((n) => typeof n.props.testID === 'string').map((n) => n.props.testID as string);
-const drawn = (root: ReactTestInstance) => root.findAll((n) => n.type === 'Path').map((n) => `${n.props.d}|${n.props.fill}|${n.props.stroke ?? ''}`);
+const drawn = (root: ReactTestInstance) => root.findAll((n) => (n.type as unknown) === 'Path').map((n) => `${n.props.d}|${n.props.fill}|${n.props.stroke ?? ''}`);
 const has = (root: ReactTestInstance, shapes: readonly { d: string; fill?: string; stroke?: string }[]) => {
   const all = new Set(drawn(root));
   return shapes.every((s) => all.has(`${s.d}|${s.fill ?? 'none'}|${s.stroke ?? ''}`));
