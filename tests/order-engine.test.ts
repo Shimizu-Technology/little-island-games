@@ -105,6 +105,8 @@ describe('dragging', () => {
     expect(s.tray.x).toBe(0.05);
     s = send(s, { type: 'down', id: 2, x: -0.02 });
     expect(s.tray).toEqual({ x: -0.02, finger: { id: 2, x: -0.02 }, glide: false });
+    // A touch the system takes away lets the tray go where it is.
+    expect(send(s, { type: 'cancel' }).tray).toEqual({ x: -0.02, finger: null, glide: false });
   });
 
   it('keeps the tray within 0.12 H of the middle, and lands every fruit within 0.12 H of it', () => {

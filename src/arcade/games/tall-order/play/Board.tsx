@@ -53,8 +53,6 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const frame = orderBoardFrame(width, height, overlayTop), field: OrderField = { h: frame.h, middle: frame.middle };
-  const fieldRef = useRef(field);
-  fieldRef.current = field;
   const reported = useRef(false);
 
   useEffect(() => {
@@ -76,11 +74,12 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     return () => clearTimeout(timer);
   }, [s, active, onResult]);
 
-  const feed = (kind: TouchKind) => (e: GestureResponderEvent) => {
+  const feed = (kind: TouchKind, e: GestureResponderEvent) => {
     const touches = e.nativeEvent.changedTouches?.length ? e.nativeEvent.changedTouches : [e.nativeEvent];
-    for (const t of touches) dispatch(touchInput(fieldRef.current, kind, t.identifier === undefined ? undefined : Number(t.identifier), t.locationX));
+    for (const t of touches) dispatch(touchInput(field, kind, t.identifier === undefined ? undefined : Number(t.identifier), t.locationX));
   };
-  const lift = () => { const finger = state.current.tray.finger; if (finger) dispatch({ type: 'up', id: finger.id }); };
+  // The system took the touch: the steering finger lets go.
+  const lift = () => { dispatch({ type: 'cancel' }); };
 
   const rules = roundRules(s.level), cam = followBottom(s.tower.length), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
   const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
@@ -89,8 +88,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   return (
     <View testID="order-board" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}
       onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
-      onResponderGrant={feed('down')} onResponderStart={feed('down')} onResponderMove={feed('move')}
-      onResponderRelease={feed('up')} onResponderEnd={feed('up')} onResponderTerminate={lift} onResponderTerminationRequest={() => false}
+      onResponderGrant={e => feed('down', e)} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
+      onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={() => false}
       accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}>
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
         <View style={{ position: 'absolute', left: 0, right: 0, top: frame.line, bottom: 0, backgroundColor: '#EBD7A3' }}/>

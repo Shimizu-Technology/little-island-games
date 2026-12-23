@@ -63,6 +63,8 @@ export type OrderInput =
   | { type: 'down'; id: number; x: number }
   | { type: 'move'; id: number; x: number }
   | { type: 'up'; id: number }
+  /** The system took the touch away: the steering finger lets go, wherever it is. */
+  | { type: 'cancel' }
   | { type: 'helper'; on: boolean }
   | { type: 'finish' };
 
@@ -160,6 +162,8 @@ export function orderReduce(s: OrderState, input: OrderInput): OrderState {
     }
     case 'up':
       return s.tray.finger && s.tray.finger.id === input.id ? { ...s, tray: { x: s.tray.x, finger: null, glide: false } } : s;
+    case 'cancel':
+      return s.tray.finger ? { ...s, tray: { x: s.tray.x, finger: null, glide: false } } : s;
     default:
       return s;
   }

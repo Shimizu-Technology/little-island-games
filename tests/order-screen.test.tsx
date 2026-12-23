@@ -113,7 +113,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const order = () => arcadeGames.find(g => g.id === 'tall-order') as ArcadeGame;
+const order = () => arcadeGames.find(g => (g.id as ArcadeId) === 'tall-order') as ArcadeGame;
 const press = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
 const labelled = (label: string) => root!.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0] as ReactTestInstance | undefined;
 const buttons = () => root!.root.findAll(n => String(n.type) === 'Button').map(textOf).filter(b => b !== 'Settings');
@@ -150,7 +150,7 @@ describe('Tall Order, switched on in this test', () => {
     await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeLobby/></StoreProvider>); });
     await settle();
     const cards = root!.root.findAll(n => String(n.type) === 'Copy' && /worlds explored$/.test(textOf(n))).map(textOf);
-    expect(cards[arcadeShelfGames().findIndex(g => g.id === 'tall-order')]).toBe('0 stars · 0/1 worlds explored');
+    expect(cards[arcadeShelfGames().findIndex(g => (g.id as ArcadeId) === 'tall-order')]).toBe('0 stars · 0/1 worlds explored');
   });
 
   it('W1-1 starts from its level card in one tap, and its real result is saved as stars and best, with no round saved', async () => {
