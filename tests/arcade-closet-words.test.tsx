@@ -8,6 +8,10 @@
 
  * BB1.24 ships Beach Ball's switch holding every world, Counting Coast and Free Play (the gate build), so the app shows
  * its Paddles closet; each test here starts from an empty set and its shipped worlds are put back afterwards.
+ *
+ * splash p1.01 (issue #469): a closet row can use the verb "carry", for a thing the Islander holds, with its own
+ * buttons ("Carry it", "Carrying"). No game uses it yet: all nine closets are pinned as they ship, and a test-only
+ * Baskets row shows a carry closet never says "wear".
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -16,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
-import { closetTitle, closetWords } from "../src/arcade/presentation";
+import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, type ArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
@@ -248,5 +252,74 @@ describe("the shelf and Home icon, and the stickers", () => {
     // Hashed on program/4.0 at 7849e9fb, before the 2D Palm Patrol was retired.
     expect(await sticker("coconut")).toBe("f3825c42574f52a36f6a807e4e1561fee076f2b431a41aa10bb62997efc19e0c");
     expect(await sticker("sun-coral")).toBe("f5230b3a804cb3c658937efb31d16a307865381e01abedfb9e58fe1c716cbc70");
+  });
+});
+
+describe("today's nine closets, as they ship", () => {
+  /**
+   * Each game's whole closet as it ships, with Beach Ball's switch holding its shipped worlds: every shape, word and
+   * label, hashed when the closet verb "carry" was added. Canoe Cargo's is Poko's own closet; the eight others match
+   * program/4.0's, Beach Ball's as its Paddles closet.
+   */
+  const SHIPPED: Record<ArcadeId, string> = {
+    "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
+    "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
+    "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
+    "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",
+    "palm-patrol": "85667ad62ec3a72dfc722aabe17a4f98099126f5646ca69d3d8aafe12c768fb2",
+    "beach-ball": "3f7eba7b9ddd1012c7adb18e211cbd81bc72a96529530846a32e9d21e90709f2",
+    "fruit-bat-flight": "44cd344540010ea139313c4a336cbbc883de6c7dd39d31afdfda123e242e8d45",
+    "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
+    "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
+  };
+  /** How each game's closet says the child takes up an unlock, as it ships. No game carries yet. */
+  const VERBS: Record<ArcadeId, ClosetWords["verb"]> = {
+    "reef-builder": "wear", "shell-song": "wear", "rail-parade": "wear", "crab-crossing": "wear", "palm-patrol": "use",
+    "beach-ball": "use", "fruit-bat-flight": "wear", "lagoon-run": "fly", "canoe-cargo": "wear",
+  };
+
+  it("draws all nine closets as they ship, each with its own words and verb, and none says carry", async () => {
+    for (const w of beachShipped) beach.add(w);
+    const now: Record<string, string> = {}, verbs: Record<string, string> = {};
+    for (const game of arcadeGames) {
+      const drawn = await closet(game.id);
+      now[game.id] = drawn.hash;
+      verbs[game.id] = closetCopy(game).verb;
+      expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
+    }
+    expect(Object.keys(now).sort()).toEqual([...arcadeIds].sort());
+    expect(now).toEqual(SHIPPED);
+    expect(verbs).toEqual(VERBS);
+  });
+});
+
+describe("a closet that says carry", () => {
+  /** A test-only Baskets row, borrowing a game with no closet row of its own; it is removed again after each test. */
+  const borrowed = "reef-builder" as const;
+  const baskets = (): ClosetWords => ({
+    title: "Baskets", intro: "Baskets open with your stars. Your Islander carries the one you choose.", name: id => outfitNames[id],
+    chooseLabel: "choose basket", ...carryButtons,
+  });
+  beforeEach(() => { expect(closetWords[borrowed]).toBeUndefined(); closetWords[borrowed] = baskets; });
+  afterEach(() => { delete closetWords[borrowed]; });
+
+  it("gives the carry verb its own buttons and screen-reader words, never wear", () => {
+    expect(carryButtons).toEqual({ verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" });
+    const words = closetCopy(arcadeGames.find(g => g.id === borrowed)!);
+    expect(words).toMatchObject({ title: "Baskets", verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" });
+  });
+
+  it("draws a carry closet that says carry on every button and label, and never wear, outfit or Dress", async () => {
+    const { text, labels } = await closet(borrowed);
+    expect(text).toContain("Baskets");
+    expect(text).toContain("Carry it");
+    expect(text).toContain("Carrying");
+    expect(text).not.toMatch(/wear|outfit|Dress/i);
+    expect(labels).toEqual([
+      `${outfitNames.island}, choose basket`,
+      `${outfitNames.sunhat}, carrying`,
+      `${outfitNames.explorer}, choose basket`,
+      `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`,
+    ]);
   });
 });
