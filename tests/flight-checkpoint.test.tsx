@@ -294,7 +294,7 @@ describe("every level and Endless, as it ships", () => {
     expect(FLIGHT_DARE_WORDS["w1-6"][0]).toBe("Collect 15 golden fruit");
   });
 
-  it("shows the Islander on the glider with Tavi for World 1 and Endless only, and keeps Firefly Grove's note", () => {
+  it("shows the Islander with Tavi (riding him, since #464) for World 1 and Endless only, and keeps Firefly Grove's note", () => {
     for (const world of ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"] as const) {
       expect(play.heroWithIslander!(world), world).toBe(world === "w1" || world === "endless");
       if (world !== "endless") expect(play.worldNote!(world), world).toBe(world === "w3" ? "Storm trails from level 5" : undefined);
