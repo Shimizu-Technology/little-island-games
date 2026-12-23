@@ -21,7 +21,7 @@ import { useIslanderLook } from '../../../../islander/lookContext';
 import { flightGlider } from '../three/gliders';
 import type { GliderDesign } from '../three/glider';
 import { gliderShapes, RIDE_BOX, RIDE_SEAT, rideShapes, SHELF_PLACES, taviShapes, type Shape } from './drawing';
-import { pictureRides } from './rideLook';
+import { pictureRides, wholeGameRides } from './rideLook';
 
 const paths = (shapes: readonly Shape[]) => shapes.map((s, i) => <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.stroke ? s.width ?? 1 : undefined}
   strokeLinecap={s.stroke ? 'round' : undefined} strokeLinejoin={s.stroke ? 'round' : undefined} opacity={s.opacity} />);
@@ -104,13 +104,14 @@ export function FlightCompanionArt({ size, outfit, happy, alone }: { size: numbe
 export const SHELF_RIDE = { left: 0.03, top: 0.11, width: 0.94, tilt: '-8deg' } as const;
 
 /**
- * The shelf and Home icon once the whole game is on (src/arcade/shelfArt.tsx). With the ride (#466; every mode rides,
- * play/rideLook.ts `pictureRides`): the child's own Islander riding Tavi in the Pandanus Weave saddle every child
- * starts with, climbing, from the ride's own drawing (`RideArt`). Without it: the woven pandanus glider climbing,
- * Tavi a little behind and above it, and no Islander. Tavi wears no hat in either.
+ * The shelf and Home icon once the whole game is on (src/arcade/shelfArt.tsx). With the ride (#466; every mode plays
+ * the new flight and rides, play/rideLook.ts `wholeGameRides`, as the closet and the tagline read it): the child's
+ * own Islander riding Tavi in the Pandanus Weave saddle every child starts with, climbing, from the ride's own drawing
+ * (`RideArt`). Without it: the woven pandanus glider climbing, Tavi a little behind and above it, and no Islander.
+ * Tavi wears no hat in either.
  */
 export function FlightShelfArt({ size }: { size: number }) {
-  if (pictureRides()) {
+  if (wholeGameRides()) {
     return <View testID="flight-shelf-ride" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
       <View style={{ position: 'absolute', left: size * SHELF_RIDE.left, top: size * SHELF_RIDE.top, transform: [{ rotate: SHELF_RIDE.tilt }] }}>
         <RideArt design={flightGlider('island')} width={size * SHELF_RIDE.width} rider />

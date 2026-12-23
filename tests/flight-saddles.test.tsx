@@ -39,6 +39,7 @@ import { FLIGHT_3D, FLIGHT_EVERY_MODE, flightWholeGame } from "../src/arcade/gam
 import { FLIGHT_HERO, FLIGHT_RIDE_HERO, FLIGHT_RIDE_TAGLINE, FLIGHT_TAGLINE } from "../src/arcade/games/fruit-bat-flight/play/whole";
 import { gliderShapes, rideShapes, taviShapes } from "../src/arcade/games/fruit-bat-flight/play/drawing";
 import { pictureRides, wholeGameRides } from "../src/arcade/games/fruit-bat-flight/play/rideLook";
+import { FlightShelfArt } from "../src/arcade/games/fruit-bat-flight/play/pictures";
 import { RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS, flightGlider } from "../src/arcade/games/fruit-bat-flight/three/gliders";
 import { buildRide } from "../src/arcade/games/fruit-bat-flight/three/ride";
@@ -477,6 +478,17 @@ describe("step 2: the shelf and Home icon, the tagline and the hero line", () =>
     expect(stickers.today.length).toBeGreaterThan(0);
   });
 
+  it("draws the ride shelf picture only at step 2, even drawn outside the shelf table: it reads the whole game, as the closet does", async () => {
+    for (const state of ["look checkpoint", "step 2"] as const) {
+      switchTo(state);
+      // At the look checkpoint the medallion's pictures ride; the shelf, a whole-game surface, must not.
+      expect(pictureRides(), state).toBe(true);
+      await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><FlightShelfArt size={74} /></IslanderLookContext.Provider>); });
+      expect(byPrefix(root!.root, "flight-shelf-ride").length, state).toBe(state === "step 2" ? 1 : 0);
+      await unmount();
+    }
+  });
+
   it("says ride in the tagline and hero line, never glider or flying, and the registry changes nowhere else", () => {
     switchTo("step 2");
     const game = flight();
@@ -754,12 +766,13 @@ describe("earned items are never lost", () => {
       db.raw = raw;
       await act(async () => { root = TestRenderer.create(screen()); });
       await settle();
-      const visited = db.raw!;
+      const visited = db.raw!, writes = db.writes;
       const open = root!.root.findAll(n => typeof n.props.onPress === "function" && textOf(n).includes(title))[0];
       await act(async () => { open.props.onPress(); });
       await settle();
-      // Showing the closet wrote nothing.
+      // Showing the closet wrote nothing: the same bytes, and no write at all.
       expect(db.raw, `${state} closet`).toBe(visited);
+      expect(db.writes, `${state} closet writes`).toBe(writes);
       const button = root!.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === "function")[0];
       await act(async () => { button.props.onPress(); });
       await settle();

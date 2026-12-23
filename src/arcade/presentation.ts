@@ -27,11 +27,12 @@ export function nextStarGoal(goals: readonly [string, string, string], earned: n
  * unlock's name, the button on an open unlock and on the chosen one, what a screen reader hears for
  * those two, and whether each unlock is pictured with the child's Islander (`picture: "pair"`) or as the
  * hero by themselves (`picture: "alone"`), either drawn by the game's own companion picture in Art.tsx. The
- * `verb` says how the child takes up an unlock.
+ * `verb` says how the child takes up an unlock: "carry" is for a thing the Islander holds, such as a basket or a
+ * tray, so its closet never says "wear".
  */
 export type ClosetWords = {
   title: string;
-  verb: "wear" | "fly" | "use" | "ride";
+  verb: "wear" | "fly" | "use" | "ride" | "carry";
   intro: string;
   name: (id: OutfitId) => string;
   choose: string;
@@ -79,6 +80,9 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
   } : outfitWords({ hero: "Bibi" }),
   "rail-parade": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" }),
 };
+
+/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. No game's row uses it yet. */
+export const carryButtons = { verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" } as const satisfies Partial<ClosetWords>;
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
 function outfitWords(game: { hero: string }): ClosetWords {
