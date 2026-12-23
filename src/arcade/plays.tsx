@@ -198,6 +198,19 @@ export type ArcadePlay = {
    * app has it, and the screen loads and calls no orientation code for that game.
    */
   lockUpright?: () => (() => void) | undefined;
+  /**
+   * Holds a phone sideways, either way round, while this game's screen is open (`lockSideways` in `hold.ts`). The
+   * shared screen calls it and the function it returns exactly as it does `lockUpright`, with the same promises: phones
+   * only, never iPad or the web, a refused lock or unlock ignored, and the app's default rotation given back when the
+   * screen closes. An entry asks for at most one hold, upright or sideways, never both (tests/arcade-sideways-hold.test.tsx).
+   */
+  lockSideways?: () => (() => void) | undefined;
+  /**
+   * True for a level whose board draws its own weather. The shared 2D weather layer is then not drawn over that
+   * level's board. Leaving it out, or returning false, keeps the layer, as every game today has it apart from Fruit
+   * Bat Flight, which the screen leaves without it on its own.
+   */
+  ownWeather?: (level: ArcadeLevel | "endless") => boolean;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });

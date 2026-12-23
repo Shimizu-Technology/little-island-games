@@ -5,20 +5,10 @@
  * game turn freely again. iPads and the web are never locked, and the native module loads only when a
  * phone is about to be locked. Nothing here runs when the file loads.
  */
-import { Dimensions, Platform } from 'react-native';
+import { isPhone } from '../../../hold';
 
-/** Android's own line between phones and tablets: a shortest side of 600 dp or more is a tablet. */
-const ANDROID_TABLET_DP = 600;
-
-/** True on a phone: an iPhone (never an iPad) or an Android phone. Never on the web. */
-export function isPhone(): boolean {
-  if (Platform.OS === 'ios') return !Platform.isPad;
-  if (Platform.OS === 'android') {
-    const { width, height } = Dimensions.get('screen');
-    return Math.min(width, height) < ANDROID_TABLET_DP;
-  }
-  return false;
-}
+/** True on a phone: an iPhone (never an iPad) or an Android phone. Never on the web. Shared with every held game (hold.ts). */
+export { isPhone };
 
 /** Whether Rail Parade holds this device upright: only on a phone. */
 export const holdsUpright = () => isPhone();
