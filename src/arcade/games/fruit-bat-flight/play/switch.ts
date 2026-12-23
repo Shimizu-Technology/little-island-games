@@ -18,8 +18,10 @@ export const FLIGHT_3D: ReadonlySet<string> = new Set(['w1', 'endless']);
 export const flightWholeGame = () => ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'].every(mode => FLIGHT_3D.has(mode));
 
 /**
- * Amendment 2: the ride and the raised look; on at the look checkpoint, #464. The modes, by id as in
- * FLIGHT_3D, that show them: read as `RIDE_LOOK.has(mode)`, the world id for a level, 'endless' for Endless and
- * 'learn' for Number Canopy.
+ * Amendment 2: the ride and the raised look, on at the look checkpoint (#464). The modes, by id as in FLIGHT_3D,
+ * that show them: read as `RIDE_LOOK.has(mode)`, the world for a level, 'endless' for Endless and 'learn' for
+ * Number Canopy. It holds exactly FLIGHT_3D's modes (tests/flight-ride-switch.test.ts): Sunset Forest and Endless
+ * ride Tavi through the raised forest. Emptied, they show the checkpoint's glider and forest again, and still speak
+ * the ride's intros: the glider's were deleted with this switch (play/lessonWords.ts).
  */
-export const RIDE_LOOK: ReadonlySet<string> = new Set();
+export const RIDE_LOOK: ReadonlySet<string> = new Set(['w1', 'endless']);
