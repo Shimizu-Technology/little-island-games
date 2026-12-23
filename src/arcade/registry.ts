@@ -1,5 +1,6 @@
 import { playableArcade, type ArcadeGame, type ArcadeId, type ArcadeWorld } from "./types";
 import { withFlightWholeGame } from "./games/fruit-bat-flight/play/whole";
+import { tallOrderGame } from "./games/tall-order/play/game";
 export const reefWorlds: readonly ArcadeWorld[] = [
   { id: "w1", name: "Little Lagoon", detail: "Make room for the first little fish.", stars: 0 },
   { id: "w2", name: "Coral Gardens", detail: "Turn corners. Open new channels.", stars: 12 },
@@ -107,6 +108,8 @@ export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
   // Switched off (types.ts `arcadeOffIds`): known here for its own tests and a local dev setup, listed nowhere.
   { id: "fruit-splash", name: "Fruit Splash", tagline: "Flip tosses the fruit. You make the splash!", color: "#1F6E7A", surface: "#D8EFEA", subject: "math", twoPlayer: false, worlds: splashWorlds, hero: "Flip the spinner dolphin" },
+  // Switched off in arcadeOffIds: listed nowhere until the switch turns it on.
+  tallOrderGame,
 ];
 /** The shelf list: playable games only, so a switched-off game lists, routes and counts nowhere. */
 export const arcadeGames: readonly ArcadeGame[] = allArcadeGames.filter((g): g is ArcadeGame => playableArcade(g.id));
