@@ -81,6 +81,30 @@ async function bank(game: ArcadeId): Promise<string[]> {
 }
 const voices = (loaded: readonly string[], clip: string) => loaded.filter(s => s === clip).length;
 
+/** What is wrong with a sound table: a fast or paired cue that is not one of the game's own clips, or a cue in both lists. */
+function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): string[] {
+  const issues: string[] = [];
+  for (const [game, sounds] of Object.entries(table) as [ArcadeId, GameSounds][]) {
+    const fast = sounds.fast ?? [], paired = sounds.paired ?? [];
+    for (const key of new Set([...fast, ...paired])) if (!Object.hasOwn(sounds.tones, key)) issues.push(`${game}: ${key} is not one of its clips`);
+    for (const key of fast) if (paired.includes(key)) issues.push(`${game}: ${key} is both fast and paired`);
+  }
+  return issues;
+}
+
+/** Each of today's nine games' loaded clips, in order, one entry per voice, as on program/4.0 before splash p1.02. */
+const TODAY_NINE: Partial<Record<ArcadeId, { voices: number; sha256: string }>> = {
+  'reef-builder': { voices: 10, sha256: 'd3493b141ddc8eafc37288101aaea41eca29adb405aac93a89d9c23b528fc0c4' },
+  'shell-song': { voices: 29, sha256: 'e8ee7e20e07545911939c36cb593c66202775e77214f87966a8e9b15a32f0f05' },
+  'rail-parade': { voices: 21, sha256: 'd6d3f651d630fec368fb3f6ab65563fae41a6ea1f151f1352a6d189019a4b006' },
+  'crab-crossing': { voices: 34, sha256: 'bb82a297eaa609a76592636c09dbb53738e4600a5ef293912d09f7c0f6f1b4c4' },
+  'palm-patrol': { voices: 25, sha256: 'ae5133f00816fd4cbb9de827ee41928060dcfe5adf9d8347be7562c30c6cf2bc' },
+  'beach-ball': { voices: 30, sha256: '017976ff5ffc8d0ebb489506e065c63ef3d0bd02e3454a180729fd92921de877' },
+  'fruit-bat-flight': { voices: 46, sha256: '9e2cf73c34856c03590e1c0490799c788d8e8a3c3d31979c4dc1e0aaf636d945' },
+  'lagoon-run': { voices: 41, sha256: '86ba7fc2a3f021e14fe6eb88d18cdcb16359b7fb3452732d69ce8c5eb2c0f72c' },
+  'canoe-cargo': { voices: 30, sha256: '14eae9b21e3304bd97f932da2be88e88409ede09d9aca43566181ff922c80e4d' },
+};
+
 describe('a game brings its own sounds', () => {
   it('loads a registered game\'s clips: four voices for a fast cue, two for a paired cue, one for the rest', async () => {
     const loaded = await bank(TEST_GAME);
@@ -102,30 +126,26 @@ describe('a game brings its own sounds', () => {
 
   it('keeps every real registration well formed: each fast or paired cue is one of the game\'s own, and in only one list', async () => {
     const { gameSounds } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
-    for (const [game, sounds] of Object.entries(gameSounds) as [ArcadeId, GameSounds][]) {
-      const keys = Object.keys(sounds.tones), fast = sounds.fast ?? [], paired = sounds.paired ?? [];
-      for (const key of [...fast, ...paired]) expect(keys, `${game}: ${key}`).toContain(key);
-      expect(fast.filter(key => paired.includes(key)), game).toEqual([]);
-    }
+    expect(registrationIssues(gameSounds)).toEqual([]);
+  });
+
+  it('finds a malformed registration: a fast or paired cue that is not one of the game\'s clips, and a cue in both lists', () => {
+    const tones = { 'own-a': () => 'a.wav', 'own-b': () => 'b.wav' };
+    expect(registrationIssues({ [TEST_GAME]: testSounds })).toEqual([]);
+    expect(registrationIssues({ [TEST_GAME]: { tones, fast: ['own-a', 'missing-fast'] } })).toEqual([`${TEST_GAME}: missing-fast is not one of its clips`]);
+    expect(registrationIssues({ [TEST_GAME]: { tones, paired: ['missing-pair'] } })).toEqual([`${TEST_GAME}: missing-pair is not one of its clips`]);
+    expect(registrationIssues({ [TEST_GAME]: { tones, fast: ['own-a'], paired: ['own-a', 'own-b'] } })).toEqual([`${TEST_GAME}: own-a is both fast and paired`]);
   });
 
   it('leaves today\'s nine games\' sound banks exactly as they were, voice for voice', async () => {
-    // Each game's loaded clips, in order, one entry per voice, as on program/4.0 before splash p1.02.
-    const pinned: Record<string, { voices: number; sha256: string }> = {};
-    for (const game of arcadeIds) {
-      const loaded = await bank(game);
-      pinned[game] = { voices: loaded.length, sha256: createHash('sha256').update(loaded.join('\n')).digest('hex') };
+    // Only today's nine are pinned, so a game added later (to arcadeIds or gameSounds.ts) leaves this test alone.
+    expect(Object.keys(TODAY_NINE)).toHaveLength(9);
+    for (const game of Object.keys(TODAY_NINE)) expect(arcadeIds, game).toContain(game);
+    const loaded: Record<string, { voices: number; sha256: string }> = {};
+    for (const game of Object.keys(TODAY_NINE) as ArcadeId[]) {
+      const clips = await bank(game);
+      loaded[game] = { voices: clips.length, sha256: createHash('sha256').update(clips.join('\n')).digest('hex') };
     }
-    expect(pinned).toEqual({
-      'reef-builder': { voices: 10, sha256: 'd3493b141ddc8eafc37288101aaea41eca29adb405aac93a89d9c23b528fc0c4' },
-      'shell-song': { voices: 29, sha256: 'e8ee7e20e07545911939c36cb593c66202775e77214f87966a8e9b15a32f0f05' },
-      'rail-parade': { voices: 21, sha256: 'd6d3f651d630fec368fb3f6ab65563fae41a6ea1f151f1352a6d189019a4b006' },
-      'crab-crossing': { voices: 34, sha256: 'bb82a297eaa609a76592636c09dbb53738e4600a5ef293912d09f7c0f6f1b4c4' },
-      'palm-patrol': { voices: 25, sha256: 'ae5133f00816fd4cbb9de827ee41928060dcfe5adf9d8347be7562c30c6cf2bc' },
-      'beach-ball': { voices: 30, sha256: '017976ff5ffc8d0ebb489506e065c63ef3d0bd02e3454a180729fd92921de877' },
-      'fruit-bat-flight': { voices: 46, sha256: '9e2cf73c34856c03590e1c0490799c788d8e8a3c3d31979c4dc1e0aaf636d945' },
-      'lagoon-run': { voices: 41, sha256: '86ba7fc2a3f021e14fe6eb88d18cdcb16359b7fb3452732d69ce8c5eb2c0f72c' },
-      'canoe-cargo': { voices: 30, sha256: '14eae9b21e3304bd97f932da2be88e88409ede09d9aca43566181ff922c80e4d' },
-    });
+    expect(loaded).toEqual(TODAY_NINE);
   });
 });
