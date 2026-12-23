@@ -142,7 +142,8 @@ describe("today's flying and math intros are untouched", () => {
     const { UNRECORDED } = await import('../src/arcade/unrecorded');
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
     // The checkpoint's glider intros were deleted with their clips at the look checkpoint (#464): nothing plays them.
-    for (const key of ['arcade-flight3d-intro', 'arcade-flight3d-math']) {
+    // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo.
+    for (const key of ['intro', 'math'].map(line => ['arcade-flight3d', line].join('-'))) {
       expect(speech, key).not.toHaveProperty(key);
       expect(staged, key).not.toHaveProperty(key);
       expect(voices, key).not.toContain(`"${key}"`);

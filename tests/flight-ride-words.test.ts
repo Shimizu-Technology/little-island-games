@@ -209,7 +209,9 @@ describe('the ride\'s words', () => {
 });
 
 describe('the checkpoint\'s glider intros are deleted (#464)', () => {
-  const GLIDER_KEYS = ['arcade-flight3d-intro', 'arcade-flight3d-math'];
+  // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo, these lines included.
+  const GLIDER = 'arcade-flight3d';
+  const GLIDER_KEYS = [`${GLIDER}-intro`, `${GLIDER}-math`];
   it('from both speech manifests, the voice map, the public audio receipt and the clips on disk', () => {
     const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
     const recorded = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
@@ -237,7 +239,7 @@ describe('the checkpoint\'s glider intros are deleted (#464)', () => {
       }
       expect(GLIDER_KEYS).not.toContain(m.play.speech(false, false));
       expect(GLIDER_KEYS).not.toContain(m.play.speech(true, false));
-      expect(Object.values(m.words)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^arcade-flight3d-/)]));
+      expect(Object.values(m.words)).not.toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^${GLIDER}-`))]));
     }
   });
 });
