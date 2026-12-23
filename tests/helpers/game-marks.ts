@@ -18,8 +18,8 @@ export type GameMarks = {
   readonly dareFree: readonly ArcadeId[];
 };
 
-/** The real marks. No game is World-1-first or dare-free today. */
-export const gameMarks: GameMarks = { worldOneFirst: [], dareFree: [] };
+/** The real marks. Tall Order (switched off) ships World 1 first, with no dares; every playable game has all of both. */
+export const gameMarks: GameMarks = { worldOneFirst: ['tall-order'], dareFree: ['tall-order'] };
 
 /** The marks with the test World-1-first entry's game (tests/helpers/world-one-first.ts) added to both lists. */
 export const worldOneFirstMarks = (id: ArcadeId = WORLD_ONE_FIRST_ID): GameMarks => ({

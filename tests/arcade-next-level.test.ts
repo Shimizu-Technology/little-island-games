@@ -7,7 +7,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { arcadePlays } from "../src/arcade/plays";
 import { nextLevelId } from "../src/arcade/presentation";
-import { allLevelIds, type LevelId } from "../src/arcade/types";
+import { allLevelIds, type ArcadeId, type LevelId } from "../src/arcade/types";
+import { gameMarks, isWorldOneFirst } from "./helpers/game-marks";
 // The real play table, without loading native renderers in Node (as tests/arcade-plays.test.ts does).
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("react-native", () => ({ View: () => null }));
@@ -31,8 +32,10 @@ vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 const oldNext = (id: LevelId): LevelId | undefined => allLevelIds[allLevelIds.indexOf(id) + 1];
 
 describe("the next level, from each game's own list", () => {
+  /** Every entry with all 56 levels; a World-1-first entry (tests/helpers/game-marks.ts) is checked on its own below. */
+  const full = () => Object.entries(arcadePlays).filter(([id]) => !isWorldOneFirst(id as ArcadeId));
   it("gives every level of every game today exactly the old rule's next level", () => {
-    const entries = Object.entries(arcadePlays);
+    const entries = full();
     expect(entries.length).toBeGreaterThan(0);
     let walked = 0;
     for (const [id, play] of entries) {
@@ -50,9 +53,18 @@ describe("the next level, from each game's own list", () => {
   });
 
   it("goes from World 6's last level to Discover's first, and offers nothing after Discover's last", () => {
-    for (const [id, play] of Object.entries(arcadePlays)) {
+    for (const [id, play] of full()) {
       expect(nextLevelId(play.levels, "w6-8"), id).toBe("learn-1");
       expect(nextLevelId(play.levels, "learn-8"), id).toBeUndefined();
+    }
+  });
+
+  it("offers nothing after W1-8 in a World-1-first entry, so never a hidden world", () => {
+    for (const id of gameMarks.worldOneFirst) {
+      const play = arcadePlays[id]!;
+      expect(play.levels.map(level => level.id), id).toEqual(allLevelIds.slice(0, 8));
+      expect(nextLevelId(play.levels, "w1-7"), id).toBe("w1-8");
+      expect(nextLevelId(play.levels, "w1-8"), id).toBeUndefined();
     }
   });
 });
