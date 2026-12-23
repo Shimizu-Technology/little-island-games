@@ -1,6 +1,23 @@
 /** Stable IDs shared with the later arcade slices. No UI or native imports in this API. */
 export const arcadeIds = ["reef-builder", "shell-song", "rail-parade", "crab-crossing", "palm-patrol", "beach-ball", "fruit-bat-flight", "lagoon-run", "canoe-cargo"] as const;
 export type ArcadeId = typeof arcadeIds[number];
+/**
+ * The off switch, a build constant: a game listed here is known to the build but plays, lists and counts nowhere.
+ * Turning a game on means deleting its id from this list. Empty today, so every known game is playable.
+ */
+export const arcadeOffIds = [] as const satisfies readonly ArcadeId[];
+export type PlayableArcadeId = Exclude<ArcadeId, typeof arcadeOffIds[number]>;
+/** Known to this build and switched on. Every action, list, route and badge count reads this. */
+export const playableArcade = (id: unknown): id is PlayableArcadeId => arcadeIds.includes(id as ArcadeId) && !(arcadeOffIds as readonly string[]).includes(id as string);
+export const playableArcadeIds: readonly PlayableArcadeId[] = arcadeIds.filter(playableArcade);
+/**
+ * An arcade game this build keeps but doesn't play: a short lowercase name of letters, digits and single hyphens,
+ * at most 32 characters, that isn't playable here (unknown, or known and switched off). Saves keep its data
+ * exactly, still checked for shape, and nothing shows or counts it.
+ */
+export const keptArcadeId = (id: unknown): id is string => typeof id === "string" && id.length <= 32 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(id) && !playableArcade(id);
+/** At most this many kept games per learner (and per family-wide or unassigned group), counted across their places. */
+export const MAX_KEPT_ARCADE = 15;
 export type WorldId = "w1" | "w2" | "w3" | "w4" | "w5" | "w6" | "learn";
 export type LevelId = `${WorldId}-${number}`;
 export type Stars = 1 | 2 | 3;
