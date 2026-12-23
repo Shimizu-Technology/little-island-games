@@ -3,9 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeLearner, arcadeTransition, emptyArcade, endlessOpen, gameProgress, levelOpen, migrateArcade, outfitStars, validArcade, type ArcadeAction, type ArcadeSave } from "../src/arcade/progress";
-import { allLevelIds, playableArcadeIds, type LevelId } from "../src/arcade/types";
+import { allLevelIds, playableArcadeIds, type ArcadeGame, type LevelId } from "../src/arcade/types";
 import { encodeSave, migrateProfiles } from "../src/state/profiles";
 import { parseSave } from "../src/state/validation";
+import { gameMarks, isWorldOneFirst, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
+import { WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
 
 /** Produced by tests/fixtures/arcade/PRODUCER.ts.txt with the shipped 3.0.0 (28) source. Never regenerated. */
 const fixtureText = readFileSync("tests/fixtures/arcade/arcade-d1-shipped.json", "utf8");
@@ -13,6 +15,12 @@ const shipped = JSON.parse(fixtureText) as ArcadeSave;
 const finish = (game: string, level: LevelId | "endless", round: string, stars: 0 | 1 | 2 | 3 = 2, score = 50): ArcadeAction => ({ type: "finish", game, level, stars, score, round, name: "Kid" } as ArcadeAction);
 /** Everything a child earned: stars, outfits worn and earned, stickers, chests, bests and the family board. */
 const earned = (a: ArcadeSave) => ({ scores: a.scores, people: Object.fromEntries(Object.entries(a.people).map(([id, p]) => [id, { stickers: p.stickers, chest: p.chest, games: Object.fromEntries(Object.entries(p.games).map(([g, v]) => [g, { stars: v.stars, outfit: v.outfit, unlockedOutfits: v.unlockedOutfits, best: v.best }])) }])) });
+
+/** Seven worlds for every game that isn't World-1-first; a World-1-first game still has World 1. */
+const expectWorlds = (game: ArcadeGame, marks: GameMarks) => {
+  if (isWorldOneFirst(game.id, marks)) expect(game.worlds.some(w => w.id === "w1"), game.id).toBe(true);
+  else expect(game.worlds, game.id).toHaveLength(7);
+};
 
 describe("AR-13 every Arcade world, level and Endless is open (family decision D1)", () => {
   it("keeps the frozen shipped fixture byte-identical", () => {
@@ -92,6 +100,13 @@ describe("QA-20 house rules: Arcade follows D1", () => {
       if (f !== "progress.ts") expect(text, f).not.toMatch(f === "types.ts" ? /unlockAll|openWorlds|openedWorlds/ : /unlockAll|openWorlds|openedWorlds|worldStars/);
     }
     // World cards still carry their historical star numbers only as data; nothing shows them as a gate.
-    expect(arcadeGames.every(g => g.worlds.length === 7)).toBe(true);
+    for (const id of playableArcadeIds) expectWorlds(arcadeGames.find(g => g.id === id)!, gameMarks);
+  });
+  it("lets the test World-1-first game skip the seven-world rule, and fails a game that isn't marked and lacks worlds", () => {
+    const own = arcadeGames.find(g => g.id === WORLD_ONE_FIRST_ID)!, short = { ...own, worlds: own.worlds.filter(w => w.id === "w1") };
+    // A World-1-first game may list all seven worlds (its map shows only those its levels name) or World 1 alone.
+    expectWorlds(own, worldOneFirstMarks());
+    expectWorlds(short, worldOneFirstMarks());
+    expect(() => expectWorlds(short, gameMarks)).toThrow(WORLD_ONE_FIRST_ID);
   });
 });

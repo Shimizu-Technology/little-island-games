@@ -5,7 +5,7 @@ import { arcadeDare, arcadeDareBank, arcadeDareCatalog, arcadeDares, dareMet, da
 import { applyArcadeAction, dareMarked } from "../src/arcade/saveAction";
 import { arcadeLearner, arcadeTransition, emptyArcade, gameProgress, reefSessionHelped, validReefSession, withReefHelp, type ArcadeAction } from "../src/arcade/progress";
 import { validTerminalResult } from "../src/arcade/terminal";
-import { arcadeIds, playableArcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arcade/types";
+import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arcade/types";
 import { createReef, reefLevel, reefResult, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import * as song from "../src/arcade/games/shell-song/engine";
 import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
@@ -21,15 +21,19 @@ import { encodeSave, migrateProfiles } from "../src/state/profiles";
 import { emptySave, parseSave, type Save } from "../src/state/validation";
 import { addLearner, familyLearners } from "../src/learn/learners";
 import { pilotRun } from "./helpers/arcade-pilots";
+import { daredArcadeIds, gameMarks, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
+import { WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
 
 const save = (): Save => migrateProfiles({ ...emptySave(), learning: addLearner(familyLearners(), "Kai", "kai") });
 const expected = (s: Save) => ({ epoch: 3, learner: s.learning!.active });
 const finish = (game: ArcadeId, level: LevelId, round: string, extra: Partial<Extract<ArcadeAction, { type: "finish" }>> = {}): ArcadeAction => ({ type: "finish", game, level, stars: 2, score: 10, round, name: "Kai", ...extra });
+/** The games with dares are exactly the playable games not marked dare-free (tests/helpers/game-marks.ts). */
+const expectDaredGames = (dares: readonly { game: ArcadeId }[], marks: GameMarks) => expect(new Set(dares.map(d => d.game))).toEqual(new Set(daredArcadeIds(marks)));
 const bankState = (s: Save, owner: string, bank: number) => progressFor(s, owner)?.banks.find(b => b[0] === bank);
 
 describe("AR-10 Arcade dares: registry", () => {
-  it("puts dares on all nine games, with unique append-only slots", () => {
-    expect(new Set(arcadeDares.map(d => d.game))).toEqual(new Set(playableArcadeIds));
+  it("puts dares on every playable game not marked dare-free, with unique append-only slots", () => {
+    expectDaredGames(arcadeDares, gameMarks);
     expect(new Set(arcadeDares.map(d => d.slot)).size).toBe(arcadeDares.length);
     for (const d of arcadeDares) {
       expect(d.slot).toBeGreaterThanOrEqual(4000); expect(d.slot).toBeLessThan(4072);
@@ -38,6 +42,12 @@ describe("AR-10 Arcade dares: registry", () => {
     }
     // One bank per id by its place, a switched-off game with no dares included.
     expect(Object.values(arcadeDareBank)).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510]);
+  });
+  it("lets the test World-1-first game be dare-free, and fails a game that isn't marked and lacks dares", () => {
+    const without = arcadeDares.filter(d => d.game !== WORLD_ONE_FIRST_ID);
+    expect(without.length).toBeLessThan(arcadeDares.length);
+    expectDaredGames(without, worldOneFirstMarks());
+    expect(() => expectDaredGames(without, gameMarks)).toThrow();
   });
   it("registers every dare in the frozen save manifest as an allowed-help pick-up mark", () => {
     const frozen = JSON.parse(readFileSync("src/state/save-catalog.json", "utf8"));
@@ -80,7 +90,7 @@ describe("AR-10 Arcade dares: witnesses", () => {
   }, 120000);
   it("runs every game's pilot in the Helper mode it is asked for", () => {
     // Review finding 5: Reef, Cargo and Song pilots used to drop the Helper argument.
-    for (const game of playableArcadeIds) {
+    for (const game of daredArcadeIds()) {
       const level = arcadeDares.find(d => d.game === game)!.level;
       for (const helper of [false, true]) expect(pilotRun(game, level, undefined, helper).helper, `${game} helper=${helper}`).toBe(helper);
     }
