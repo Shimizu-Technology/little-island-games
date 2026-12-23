@@ -11,7 +11,7 @@ it("accepts old saves and transfers only unique known game favorites", () => {
   const save = emptySave();
   expect(parseSave(JSON.stringify(save)).favoriteGames).toBeUndefined();
   expect(parseSave(JSON.stringify({ ...save, favoriteGames: ["memory", "racer"] })).favoriteGames).toEqual(["memory", "racer"]);
-  for (const favoriteGames of [["memory", "memory"], ["unknown"], "memory", [null]]) {
+  for (const favoriteGames of [["memory", "memory"], ["Unknown"], "memory", [null]]) {
     expect(() => parseSave(JSON.stringify({ ...save, favoriteGames }))).toThrow("invalid");
   }
 });
