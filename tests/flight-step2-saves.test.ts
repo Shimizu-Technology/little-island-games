@@ -63,7 +63,7 @@ const FIFTEEN = 4048, TWENTY_EIGHT = 4049;
 const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 
 /** The 2D-era rounds the mid-world save adds to the frozen one, each finished by 4.0.0 (21)'s own rule. */
-const PLAN: [id: string, levels: string[], stars: number][] = [
+const PLAN: [id: string, levels: LevelId[], stars: 1 | 2 | 3][] = [
   ['nova', ['w4-5', 'w4-6', 'w4-7', 'w4-8', 'w5-1', 'w5-2', 'w5-3', 'w5-4', 'w5-5', 'w5-6', 'w5-7', 'w5-8'], 3],
   ['nova', ['w6-1', 'w6-2', 'w6-3'], 2],
   ['nova', ['learn-1', 'learn-2', 'learn-3'], 3],
