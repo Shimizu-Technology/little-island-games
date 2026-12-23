@@ -115,9 +115,21 @@ describe('the Word Hunt and Anagrams word list', () => {
     expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
-  it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list', () => {
-    expect(readFileSync('src/wordgames/lexicon.ts', 'utf8')).toContain('const FROZEN_ARCADE_IDS: readonly string[] = arcadeIds.slice(0, 9);');
+  it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list, each with its entry', async () => {
     expect(arcadeIds.slice(0, 9)).toEqual(TODAY);
+    const { FROZEN_ARCADE_IDS } = await import('../src/wordgames/lexicon');
+    expect([...FROZEN_ARCADE_IDS]).toEqual(TODAY);
+    for (const id of FROZEN_ARCADE_IDS) expect(allArcadeGames.some(g => g.id === id), id).toBe(true);
+  });
+  it('throws, rather than leave a game\'s words out, when one of the nine has no entry', async () => {
+    vi.resetModules();
+    vi.doMock('../src/arcade/registry', async () => {
+      const actual = await vi.importActual<typeof import('../src/arcade/registry')>('../src/arcade/registry');
+      const all = actual.allArcadeGames.filter(g => g.id !== 'shell-song');
+      return { ...actual, allArcadeGames: all, arcadeGames: all };
+    });
+    const { getWordLexicon } = await import('../src/wordgames/lexicon');
+    expect(() => getWordLexicon()).toThrow('Missing frozen arcade game: shell-song');
   });
   it('has none of the fake entry\'s words', () => {
     for (const w of newWords) expect(frozen, w).not.toContain(w);

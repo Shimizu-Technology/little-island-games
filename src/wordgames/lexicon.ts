@@ -1,6 +1,6 @@
 import { arcadeDares } from '../arcade/dares';
 import { allArcadeGames } from '../arcade/registry';
-import { arcadeIds } from '../arcade/types';
+import { arcadeIds, type ArcadeId } from '../arcade/types';
 import { badgeInfo, tracks as badgeTracks, type BadgeId } from '../badges/engine';
 import { catalog as boardCatalog } from '../board/index';
 import { HABITATS, PLACES } from '../explore/activities';
@@ -52,9 +52,10 @@ const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
 /**
  * The arcade games whose words are in the list: the nine 4.0.0 (21) had, which are the first nine of the append-only
  * `arcadeIds` (src/arcade/types.ts). A new game's name, tagline and world words, and turning a game on or off, never
- * change which saved Word Hunt and Anagrams rounds any build accepts.
+ * change which saved Word Hunt and Anagrams rounds any build accepts. Each must have its entry: a missing one throws
+ * rather than leave its words out, since a word that leaves the list refuses a child's saved round.
  */
-const FROZEN_ARCADE_IDS: readonly string[] = arcadeIds.slice(0, 9);
+export const FROZEN_ARCADE_IDS: readonly ArcadeId[] = arcadeIds.slice(0, 9);
 /**
  * Dares whose words change with a game's switch, by slot (src/arcade/dares.ts), each title and detail as it read
  * when children found words in it. The list reads these copies whatever the switches say, so it keeps every word
@@ -143,13 +144,15 @@ export function getWordLexicon(): ReadonlySet<string> {
   }
   for (const id of FROZEN_ARCADE_IDS) {
     const game = allArcadeGames.find(g => g.id === id);
-    if (!game) continue;
+    if (!game) throw new Error(`Missing frozen arcade game: ${id}`);
     prose(game.name); prose(FROZEN_TAGLINES[game.id] ?? game.tagline);
     // A found word that leaves this list refuses a child's whole save, so new world text must keep every old word (FROZEN_DETAILS)
     // (tests/crossing-dares.test.ts checks against the words of 4.0.0 (21)).
     for (const world of game.worlds) { prose(world.name); prose(FROZEN_DETAILS[`${game.id}/${world.id}`] ?? world.detail); }
   }
   for (const dare of arcadeDares) {
+    // Only the frozen games' dares: a later game's dares never add words.
+    if (!FROZEN_ARCADE_IDS.includes(dare.game)) continue;
     // Crab Crossing's two dares change their words with the board that plays their level. A saved round is
     // checked against this list, so a word must not come or go with them. They add none of their own.
     if (dare.game === 'crab-crossing') continue;
