@@ -9,7 +9,8 @@
  *
  * With the ride (amendment 2, #463; play/rideLook.ts `pictureRides`), the level card, map and Pause sheet show the
  * child's own Islander riding Tavi in the saddle the outfit maps to, and the result shows Tavi in that saddle beside
- * the Islander already there. The shelf and Home icon keep today's picture: it switches at step 2 (#466).
+ * the Islander already there. The shelf and Home icon keep today's picture until step 2; at step 2 with the ride
+ * (#466) it is the child's own Islander riding Tavi in the Pandanus Weave saddle, from the same drawing.
  */
 import React from 'react';
 import { View } from 'react-native';
@@ -20,7 +21,7 @@ import { useIslanderLook } from '../../../../islander/lookContext';
 import { flightGlider } from '../three/gliders';
 import type { GliderDesign } from '../three/glider';
 import { gliderShapes, RIDE_BOX, RIDE_SEAT, rideShapes, SHELF_PLACES, taviShapes, type Shape } from './drawing';
-import { pictureRides } from './rideLook';
+import { pictureRides, wholeGameRides } from './rideLook';
 
 const paths = (shapes: readonly Shape[]) => shapes.map((s, i) => <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.stroke ? s.width ?? 1 : undefined}
   strokeLinecap={s.stroke ? 'round' : undefined} strokeLinejoin={s.stroke ? 'round' : undefined} opacity={s.opacity} />);
@@ -99,11 +100,24 @@ export function FlightCompanionArt({ size, outfit, happy, alone }: { size: numbe
   </View>;
 }
 
+/** Where the ride sits in the shelf and Home icon, as fractions of its size: a little tipped up, climbing. */
+export const SHELF_RIDE = { left: 0.03, top: 0.11, width: 0.94, tilt: '-8deg' } as const;
+
 /**
- * The shelf and Home icon once the whole game is on (src/arcade/shelfArt.tsx): the woven pandanus
- * glider climbing, Tavi a little behind and above it. No Islander: the icon is the game's own picture.
+ * The shelf and Home icon once the whole game is on (src/arcade/shelfArt.tsx). With the ride (#466; every mode plays
+ * the new flight and rides, play/rideLook.ts `wholeGameRides`, as the closet and the tagline read it): the child's
+ * own Islander riding Tavi in the Pandanus Weave saddle every child starts with, climbing, from the ride's own drawing
+ * (`RideArt`). Without it: the woven pandanus glider climbing, Tavi a little behind and above it, and no Islander.
+ * Tavi wears no hat in either.
  */
 export function FlightShelfArt({ size }: { size: number }) {
+  if (wholeGameRides()) {
+    return <View testID="flight-shelf-ride" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+      <View style={{ position: 'absolute', left: size * SHELF_RIDE.left, top: size * SHELF_RIDE.top, transform: [{ rotate: SHELF_RIDE.tilt }] }}>
+        <RideArt design={flightGlider('island')} width={size * SHELF_RIDE.width} rider />
+      </View>
+    </View>;
+  }
   return <View testID="flight-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
     <Svg width={size} height={size} viewBox="0 0 512 512" accessible={false}>
       <G transform={SHELF_PLACES.glider}>{paths(gliderShapes(flightGlider('island')))}</G>

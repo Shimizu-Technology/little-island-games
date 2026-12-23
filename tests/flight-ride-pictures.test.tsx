@@ -3,7 +3,8 @@
  * "alone", Art.tsx's companionArt) where the modes ride. They show the child's own Islander riding Tavi in the saddle
  * their outfit maps to (three/gliders.ts colours, play/drawing.ts `rideShapes`); the result shows Tavi in the saddle
  * beside the one Islander already there. In (a), RIDE_LOOK empty, every picture is the checkpoint's glider. The shelf
- * and Home icon and the closet's name never change here: they switch at step 2 (#466).
+ * and Home icon and the closet's name keep today's at the look checkpoint: they switch at step 2, (c) here, to the
+ * saddles and the ride (#466; tests/flight-saddles.test.tsx).
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -102,22 +103,23 @@ for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c)
       }
     });
 
-    it('keeps the closet\'s name and words, and the shelf and Home icon, as they are: they switch at step 2', () => {
+    it('keeps the closet\'s name and words, and the shelf and Home icon, until step 2, where they ride (#466)', () => {
       modes([...on], [...on]);
       const game = arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
-      // The closet follows the whole game alone (FLIGHT_3D), never the ride: (b) keeps today's, (c) step 2's.
-      expect(closetTitle(game)).toBe(on.length < EVERY.length ? 'Dress Tavi' : 'Gliders');
-      for (const words of Object.values(closetCopy(game))) if (typeof words === 'string') expect(words).not.toMatch(/saddle|\bride/i);
+      const step2 = on.length === EVERY.length;
+      // The closet follows the whole game (FLIGHT_3D) and the ride: (b) keeps today's, (c) is step 2's saddles.
+      expect(closetTitle(game)).toBe(step2 ? 'Saddles' : 'Dress Tavi');
+      if (!step2) for (const words of Object.values(closetCopy(game))) if (typeof words === 'string') expect(words).not.toMatch(/saddle|\bride/i);
       const shelf = arcadeShelfArt('fruit-bat-flight', 64);
-      if (on.length < EVERY.length) expect(shelf).toBeUndefined();
+      if (!step2) expect(shelf).toBeUndefined();
       else expect((shelf as React.ReactElement<{ size: number }>).props).toEqual({ size: 64 });
-      // At step 2 it is still the glider shelf picture (#466 changes it), not the ride.
+      // At step 2 it is the ride, never the glider.
       if (shelf) {
         let shown: ReactTestRenderer | undefined;
         act(() => { shown = TestRenderer.create(shelf); });
         const root = shown!.root;
-        expect(ids(root)).toContain('flight-shelf-art');
-        expect(ids(root).some((id) => id.startsWith('flight-ride'))).toBe(false);
+        expect(ids(root)).toEqual(expect.arrayContaining(['flight-shelf-ride', 'flight-ride-art-island', 'flight-ride-islander']));
+        expect(ids(root).some((id) => id === 'flight-shelf-art' || id.startsWith('flight-glider-art'))).toBe(false);
         act(() => shown!.unmount());
       }
     });
